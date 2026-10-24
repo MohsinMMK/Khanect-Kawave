@@ -1179,6 +1179,18 @@ pub async fn reset_confirm(
     Ok((StatusCode::OK, Json(out)).into_response())
 }
 
+/// Open the confirm link a Console email change sent to the new inbox.
+pub async fn email_change_confirm(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(body): Json<InspectRequest>,
+) -> Result<Response, AppError> {
+    crate::auth::rate_limit::throttle_public_route(&state, ip).await?;
+    let control = require_pool(&state.control)?;
+    let out = crate::auth::lifecycle::confirm_email_change(control, body.token.trim()).await?;
+    Ok((StatusCode::OK, Json(out)).into_response())
+}
+
 #[derive(Debug, Deserialize)]
 pub struct InspectRequest {
     pub token: String,

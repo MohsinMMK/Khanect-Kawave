@@ -14,6 +14,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AccessRouteImport } from './routes/access'
 import { Route as ApproveShopRouteImport } from './routes/approve-shop'
 import { Route as ChooseShopRouteImport } from './routes/choose-shop'
+import { Route as ConfirmEmailRouteImport } from './routes/confirm-email'
 import { Route as ConsoleRouteImport } from './routes/console'
 import { Route as CreatePasswordRouteImport } from './routes/create-password'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
@@ -92,6 +93,11 @@ const ApproveShopRoute = ApproveShopRouteImport.update({
 const ChooseShopRoute = ChooseShopRouteImport.update({
   id: '/choose-shop',
   path: '/choose-shop',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfirmEmailRoute = ConfirmEmailRouteImport.update({
+  id: '/confirm-email',
+  path: '/confirm-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConsoleRoute = ConsoleRouteImport.update({
@@ -376,6 +382,7 @@ export interface FileRoutesByFullPath {
   '/access': typeof AccessRoute
   '/approve-shop': typeof ApproveShopRoute
   '/choose-shop': typeof ChooseShopRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/console': typeof ConsoleRouteWithChildren
   '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -437,6 +444,7 @@ export interface FileRoutesByTo {
   '/access': typeof AccessRoute
   '/approve-shop': typeof ApproveShopRoute
   '/choose-shop': typeof ChooseShopRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
@@ -499,6 +507,7 @@ export interface FileRoutesById {
   '/access': typeof AccessRoute
   '/approve-shop': typeof ApproveShopRoute
   '/choose-shop': typeof ChooseShopRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/console': typeof ConsoleRouteWithChildren
   '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -562,6 +571,7 @@ export interface FileRouteTypes {
     | '/access'
     | '/approve-shop'
     | '/choose-shop'
+    | '/confirm-email'
     | '/console'
     | '/create-password'
     | '/forgot-password'
@@ -623,6 +633,7 @@ export interface FileRouteTypes {
     | '/access'
     | '/approve-shop'
     | '/choose-shop'
+    | '/confirm-email'
     | '/create-password'
     | '/forgot-password'
     | '/invite'
@@ -684,6 +695,7 @@ export interface FileRouteTypes {
     | '/access'
     | '/approve-shop'
     | '/choose-shop'
+    | '/confirm-email'
     | '/console'
     | '/create-password'
     | '/forgot-password'
@@ -747,6 +759,7 @@ export interface RootRouteChildren {
   AccessRoute: typeof AccessRoute
   ApproveShopRoute: typeof ApproveShopRoute
   ChooseShopRoute: typeof ChooseShopRoute
+  ConfirmEmailRoute: typeof ConfirmEmailRoute
   ConsoleRoute: typeof ConsoleRouteWithChildren
   CreatePasswordRoute: typeof CreatePasswordRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
@@ -801,6 +814,13 @@ declare module '@tanstack/react-router' {
       path: '/choose-shop'
       fullPath: '/choose-shop'
       preLoaderRoute: typeof ChooseShopRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confirm-email': {
+      id: '/confirm-email'
+      path: '/confirm-email'
+      fullPath: '/confirm-email'
+      preLoaderRoute: typeof ConfirmEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/console': {
@@ -1290,6 +1310,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccessRoute: AccessRoute,
   ApproveShopRoute: ApproveShopRoute,
   ChooseShopRoute: ChooseShopRoute,
+  ConfirmEmailRoute: ConfirmEmailRoute,
   ConsoleRoute: ConsoleRouteWithChildren,
   CreatePasswordRoute: CreatePasswordRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,

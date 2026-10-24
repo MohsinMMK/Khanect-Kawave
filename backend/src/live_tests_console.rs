@@ -15,8 +15,13 @@
 //! final second decline, asking for details and a new approver code;
 //! suspend ending sessions and refusing sign-in until reactivated, a closed
 //! shop staying closed; notes kept and audited without their text, the
-//! Internal tag, retrying a failed creation and the one setup reminder.
-//! Fictional fixture identities only.
+//! Internal tag, retrying a failed creation and the one setup reminder;
+//! people help (unlock leaving Console throttles alone, sign out, reset and
+//! setup links, the authenticator, suspend refused for a sole owner,
+//! reactivate, an email change confirmed once from the new inbox) and a
+//! person's place in a shop (role, permissions, remove, make owner with the
+//! old owner stepping down, invitations resent and cancelled) under the
+//! shop's own team rules. Fictional fixture identities only.
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -376,6 +381,84 @@ fn console_routes(business: &str) -> Vec<(Method, String, serde_json::Value)> {
             Method::POST,
             format!("/api/console/shops/{business}/approve"),
             serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            "/api/console/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/unlock".into(),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            "/api/console/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/sign-out".into(),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            "/api/console/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/reset-password".into(),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            "/api/console/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/resend-setup".into(),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            "/api/console/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/reset-authenticator".into(),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            "/api/console/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/suspend".into(),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            "/api/console/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/reactivate".into(),
+            serde_json::json!({"reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            "/api/console/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/email".into(),
+            serde_json::json!({"new_email": "x@example.com", "reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            format!(
+                "/api/console/shops/{business}/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/role"
+            ),
+            serde_json::json!({"role": "cashier", "expected_membership_version": 1, "reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            format!(
+                "/api/console/shops/{business}/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/permissions"
+            ),
+            serde_json::json!({"overrides": {}, "expected_permissions_version": 1, "reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            format!(
+                "/api/console/shops/{business}/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/remove"
+            ),
+            serde_json::json!({"expected_version": 1, "reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            format!(
+                "/api/console/shops/{business}/people/8a4f2a8e-1d0b-4c38-9a6f-3a2f0c1e7b55/make-owner"
+            ),
+            serde_json::json!({"expected_membership_version": 1, "reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            format!("/api/console/shops/{business}/invitations/inv-1/resend"),
+            serde_json::json!({"expected_version": 1, "reason": "checked", "idempotency_key": "key-0001"}),
+        ),
+        (
+            Method::POST,
+            format!("/api/console/shops/{business}/invitations/inv-1/revoke"),
+            serde_json::json!({"expected_version": 1, "reason": "checked", "idempotency_key": "key-0001"}),
         ),
         (
             Method::POST,
@@ -1938,4 +2021,588 @@ async fn notes_the_internal_tag_retry_and_the_setup_nudge() {
     assert_eq!(mail::send_setup_nudges(&pool, &mail_ctx).await.unwrap(), 0);
     assert_eq!(outbox_count(&pool, "setup_nudge").await, 1);
     assert_eq!(audit_count(&pool, "shop.setup_nudge").await, 1);
+}
+
+/// Link tokens in delivered mail whose body mentions `page`.
+fn spool_links(spool: &std::path::Path, page: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(spool) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let body = std::fs::read_to_string(entry.path()).unwrap_or_default();
+        for part in body.split(&format!("{page}#t=")).skip(1) {
+            let token: String = part
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+                .collect();
+            if !token.is_empty() && !out.contains(&token) {
+                out.push(token);
+            }
+        }
+    }
+    out
+}
+
+async fn login_status(router: &axum::Router, email: &str) -> (StatusCode, String) {
+    let reply = post(
+        router,
+        "/api/auth/login",
+        serde_json::json!({
+            "username": email,
+            "password": crate::live_tests_business_access::PASSWORD,
+        }),
+        None,
+    )
+    .await;
+    (reply.status, error_code(&reply).to_string())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn people_actions_help_with_sign_in_and_whole_accounts() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, pool) = console_state(&db).await;
+    let spool = with_mail(&mut state);
+    let shop = business(&state, "People Shop").await;
+    let owner = fixture(&state, &shop, "o.people@example.com", CanonicalRole::Admin).await;
+    let cashier = fixture(
+        &state,
+        &shop,
+        "c.people@example.com",
+        CanonicalRole::Cashier,
+    )
+    .await;
+    let owner_id = owner.actor.meta.identity_id.clone();
+    let cashier_id = cashier.actor.meta.identity_id.clone();
+    let drain_state = state.clone();
+    let router = app(state);
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    let person = |id: &str, action: &str| format!("/api/console/people/{id}/{action}");
+
+    // Unknown or non-canonical ids are simply not found.
+    for id in ["not-a-person", &cashier_id.to_uppercase()] {
+        let reply = post(
+            &router,
+            &person(id, "unlock"),
+            act("Locked", "unlock-0000"),
+            Some(&cookies),
+        )
+        .await;
+        assert!(is_not_found(&reply), "{}", reply.body);
+    }
+
+    // The detail shows each person's sign-in state and permissions.
+    let reply = get(
+        &router,
+        &format!("/api/console/shops/{shop}"),
+        Some(&cookies),
+    )
+    .await;
+    let members = reply.body["members"].as_array().expect("members").clone();
+    let row = members
+        .iter()
+        .find(|m| m["identity_id"] == cashier_id.as_str())
+        .expect("cashier row");
+    assert_eq!(row["account_active"], true);
+    assert_eq!(row["setup_pending"], false);
+    assert_eq!(row["two_factor_on"], false);
+    assert_eq!(row["sign_in_locked"], false);
+    assert!(row["sessions_open"].as_i64().unwrap() >= 1);
+    assert!(row["permissions"]["permissions"].is_array(), "{row}");
+    assert!(reply.body["invitations"].is_array());
+
+    // Unlock clears shop sign-in throttles, never a Console one.
+    for key in [
+        "10.0.0.1\nc.people@example.com",
+        "10.0.0.2\nc.people@example.com",
+        "console:10.0.0.1\nc.people@example.com",
+        "10.0.0.1\nxc.people@example.com",
+    ] {
+        sqlx::query(
+            "INSERT INTO kawave_control.login_throttle
+             (throttle_key, failure_count, window_started_at, blocked_until)
+             VALUES ($1, 9, now(), now() + interval '1 hour')",
+        )
+        .bind(key)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let reply = get(
+        &router,
+        &format!("/api/console/shops/{shop}"),
+        Some(&cookies),
+    )
+    .await;
+    assert!(reply.body.to_string().contains("\"sign_in_locked\":true"));
+    let reply = post(
+        &router,
+        &person(&cashier_id, "unlock"),
+        act("Locked out", "unlock-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"unlocked": true}),
+        "{}",
+        reply.body
+    );
+    let left: Vec<String> = sqlx::query_scalar(
+        "SELECT throttle_key FROM kawave_control.login_throttle
+             WHERE throttle_key LIKE '%people@example.com' ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        left,
+        vec![
+            "10.0.0.1\nxc.people@example.com".to_string(),
+            "console:10.0.0.1\nc.people@example.com".to_string(),
+        ]
+    );
+    // The same key answers the same; a new key finds nothing to clear.
+    let again = post(
+        &router,
+        &person(&cashier_id, "unlock"),
+        act("Locked out", "unlock-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(again.body, reply.body);
+    assert_eq!(audit_count(&pool, "person.unlock").await, 1);
+    let reply = post(
+        &router,
+        &person(&cashier_id, "unlock"),
+        act("Again", "unlock-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body, serde_json::json!({"unlocked": false}));
+    assert_eq!(outbox_count(&pool, "person_unlocked").await, 1);
+
+    // Sign out ends the person's sessions.
+    let reply = post(
+        &router,
+        &person(&cashier_id, "sign-out"),
+        act("Lost phone", "signout-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert!(
+        reply.body["sessions_ended"].as_u64().unwrap() >= 1,
+        "{}",
+        reply.body
+    );
+    assert_eq!(
+        get(&router, "/api/auth/me", Some(&cashier.cookies))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // A reset link for a ready person; nothing to resend for setup.
+    let reply = post(
+        &router,
+        &person(&cashier_id, "reset-password"),
+        act("Forgot", "reset-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"sent": true}),
+        "{}",
+        reply.body
+    );
+    let reply = post(
+        &router,
+        &person(&cashier_id, "resend-setup"),
+        act("Asked", "setup-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "nothing_pending", "{}", reply.body);
+
+    // No authenticator to turn off: nothing changes.
+    let reply = post(
+        &router,
+        &person(&cashier_id, "reset-authenticator"),
+        act("Lost phone", "factor-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"reset": false, "sessions_ended": 0}),
+        "{}",
+        reply.body
+    );
+
+    // The only owner of an open shop cannot be suspended.
+    let reply = post(
+        &router,
+        &person(&owner_id, "suspend"),
+        act("Unpaid", "suspend-p001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "last_active_admin", "{}", reply.body);
+    assert!(reply.body.to_string().contains("People Shop"));
+    assert_eq!(
+        get(&router, "/api/auth/me", Some(&owner.cookies))
+            .await
+            .status,
+        StatusCode::OK
+    );
+
+    // A suspended account cannot sign in until reactivated.
+    let reply = post(
+        &router,
+        &person(&cashier_id, "suspend"),
+        act("Left the job", "suspend-p002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["suspended"], true, "{}", reply.body);
+    assert_ne!(
+        login_status(&router, "c.people@example.com").await.0,
+        StatusCode::OK
+    );
+    let reply = post(
+        &router,
+        &person(&cashier_id, "suspend"),
+        act("Again", "suspend-p003"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["suspended"], false);
+    let reply = post(
+        &router,
+        &person(&cashier_id, "reactivate"),
+        act("Back", "react-p001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"reactivated": true}),
+        "{}",
+        reply.body
+    );
+    assert_eq!(
+        login_status(&router, "c.people@example.com").await.0,
+        StatusCode::OK
+    );
+    assert_eq!(outbox_count(&pool, "person_suspended").await, 1);
+    assert_eq!(outbox_count(&pool, "person_reactivated").await, 1);
+
+    // Email change: a taken address is refused; otherwise nothing changes
+    // until the new inbox opens the link.
+    let body = |email: &str, key: &str| serde_json::json!({"new_email": email, "reason": "New inbox", "idempotency_key": key});
+    let reply = post(
+        &router,
+        &person(&cashier_id, "email"),
+        body("O.People@example.com", "email-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "email_taken", "{}", reply.body);
+    let reply = post(
+        &router,
+        &person(&cashier_id, "email"),
+        body("c.people@example.com", "email-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let reply = post(
+        &router,
+        &person(&cashier_id, "email"),
+        body("c.new@example.com", "email-0003"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"sent": true}),
+        "{}",
+        reply.body
+    );
+    assert_eq!(outbox_count(&pool, "person_email_change").await, 1);
+    assert_eq!(
+        login_status(&router, "c.people@example.com").await.0,
+        StatusCode::OK
+    );
+    crate::auth::lifecycle::drain_lifecycle_once(&drain_state)
+        .await
+        .expect("drain");
+    let links = spool_links(&spool.0, "/confirm-email");
+    assert_eq!(links.len(), 1, "{links:?}");
+    let reply = post(
+        &router,
+        "/api/auth/email-change/confirm",
+        serde_json::json!({"token": links[0]}),
+        None,
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["confirmed"], true);
+    assert_eq!(
+        login_status(&router, "c.new@example.com").await.0,
+        StatusCode::OK
+    );
+    assert_ne!(
+        login_status(&router, "c.people@example.com").await.0,
+        StatusCode::OK
+    );
+    // The link works once.
+    let reply = post(
+        &router,
+        "/api/auth/email-change/confirm",
+        serde_json::json!({"token": links[0]}),
+        None,
+    )
+    .await;
+    assert!(reply.status.is_client_error(), "{}", reply.body);
+    assert_eq!(audit_count(&pool, "person.email_change").await, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn shop_people_actions_follow_the_team_rules() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (mut state, pool) = console_state(&db).await;
+    let _spool = with_mail(&mut state);
+    // Shop mail on too, so the owner can invite someone.
+    state.lifecycle.registration_enabled = true;
+    let shop = business(&state, "Team Shop").await;
+    let owner = fixture(&state, &shop, "o.team@example.com", CanonicalRole::Admin).await;
+    let cashier = fixture(&state, &shop, "c.team@example.com", CanonicalRole::Cashier).await;
+    let owner_id = owner.actor.meta.identity_id.clone();
+    let cashier_id = cashier.actor.meta.identity_id.clone();
+    let router = app(state);
+    let (secret, _) = ready_operator(&router, &pool, OPERATOR_EMAIL).await;
+    let cookies = sign_in(&router, &pool, OPERATOR_EMAIL, &secret).await;
+    let member = |id: &str, action: &str| format!("/api/console/shops/{shop}/people/{id}/{action}");
+    let versioned = |version: i32, key: &str| serde_json::json!({"expected_version": version, "reason": "Owner asked", "idempotency_key": key});
+
+    // The owner invites someone; the Console can resend and cancel it.
+    let reply = post(
+        &router,
+        "/api/business/invitations",
+        serde_json::json!({
+            "email": "new.team@example.com",
+            "role": "cashier",
+            "idempotency_key": "invite-0001",
+            "current_password": crate::live_tests_business_access::PASSWORD,
+        }),
+        Some(&owner.cookies),
+    )
+    .await;
+    assert!(reply.status.is_success(), "{}", reply.body);
+    let reply = get(
+        &router,
+        &format!("/api/console/shops/{shop}"),
+        Some(&cookies),
+    )
+    .await;
+    let invitation = reply.body["invitations"][0].clone();
+    assert_eq!(invitation["status"], "pending", "{}", reply.body);
+    let invitation_id = invitation["invitation_id"].as_str().unwrap().to_string();
+    let version = invitation["version"].as_i64().unwrap() as i32;
+    let invitations = format!("/api/console/shops/{shop}/invitations/{invitation_id}");
+    let reply = post(
+        &router,
+        &format!("{invitations}/resend"),
+        versioned(version, "inv-resend-1"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let version = reply.body["invitation"]["version"].as_i64().unwrap() as i32;
+    let reply = post(
+        &router,
+        &format!("{invitations}/revoke"),
+        versioned(version, "inv-revoke-1"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body["invitation"]["status"], "revoked",
+        "{}",
+        reply.body
+    );
+    let reply = post(
+        &router,
+        &format!("/api/console/shops/{shop}/invitations/nope/revoke"),
+        versioned(1, "inv-revoke-2"),
+        Some(&cookies),
+    )
+    .await;
+    assert!(is_not_found(&reply), "{}", reply.body);
+
+    // Role: a stale version is refused; the same role changes nothing.
+    let role = |role: &str, version: i32, key: &str| serde_json::json!({"role": role, "expected_membership_version": version, "reason": "Owner asked", "idempotency_key": key});
+    let reply = post(
+        &router,
+        &member(&cashier_id, "role"),
+        role("accountant", 7, "role-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "version_conflict", "{}", reply.body);
+    let reply = post(
+        &router,
+        &member(&cashier_id, "role"),
+        role("accountant", 1, "role-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["changed"], true, "{}", reply.body);
+    assert_eq!(reply.body["member"]["role"], "accountant");
+    let version = reply.body["member"]["membership_version"].as_i64().unwrap() as i32;
+    let reply = post(
+        &router,
+        &member(&cashier_id, "role"),
+        role("accountant", version, "role-0003"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["changed"], false, "{}", reply.body);
+    assert_eq!(
+        outbox_count(&pool, "member_role").await,
+        2,
+        "person and owner"
+    );
+    // The only owner cannot be moved off owner.
+    let reply = post(
+        &router,
+        &member(&owner_id, "role"),
+        role("cashier", 1, "role-0004"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "last_active_admin", "{}", reply.body);
+
+    // Permissions: replaced with the shop's own rules and versions.
+    let reply = get(
+        &router,
+        &format!("/api/console/shops/{shop}"),
+        Some(&cookies),
+    )
+    .await;
+    let row = reply.body["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["identity_id"] == cashier_id.as_str())
+        .unwrap()
+        .clone();
+    let adjustable = row["permissions"]["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["adjustable"] == true)
+        .expect("an adjustable permission")
+        .clone();
+    let key = adjustable["key"].as_str().unwrap();
+    let allowed = !adjustable["allowed"].as_bool().unwrap();
+    let permissions_version = row["permissions"]["permissions_version"].as_i64().unwrap() as i32;
+    let reply = post(
+        &router,
+        &member(&cashier_id, "permissions"),
+        serde_json::json!({
+            "overrides": {key: allowed},
+            "expected_permissions_version": permissions_version,
+            "reason": "Owner asked",
+            "idempotency_key": "perm-0001",
+        }),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let changed = reply.body["permissions"]["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["key"] == key)
+        .unwrap()
+        .clone();
+    assert_eq!(changed["allowed"], allowed, "{}", reply.body);
+
+    // The last owner cannot be removed; making someone else owner while
+    // the old owner steps down, then removing them, works.
+    let reply = post(
+        &router,
+        &member(&owner_id, "remove"),
+        versioned(1, "remove-0001"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(error_code(&reply), "last_active_admin", "{}", reply.body);
+    let reply = post(
+        &router,
+        &member(&cashier_id, "make-owner"),
+        serde_json::json!({
+            "expected_membership_version": version,
+            "former_owner": {"identity_id": owner_id, "role": "cashier", "expected_membership_version": 1},
+            "reason": "The owner sold the shop",
+            "idempotency_key": "owner-0001",
+        }),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.body["member"]["role"], "admin");
+    assert_eq!(reply.body["former_owner"]["role"], "cashier");
+    let former_version = reply.body["former_owner"]["membership_version"]
+        .as_i64()
+        .unwrap() as i32;
+    let reply = post(
+        &router,
+        &member(&owner_id, "remove"),
+        versioned(former_version, "remove-0002"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"removed": true}),
+        "{}",
+        reply.body
+    );
+    let reply = post(
+        &router,
+        &member(&owner_id, "remove"),
+        versioned(former_version + 1, "remove-0003"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(
+        reply.body,
+        serde_json::json!({"removed": false}),
+        "{}",
+        reply.body
+    );
+    assert_eq!(
+        get(&router, "/api/auth/me", Some(&owner.cookies))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+    // The shop's own audit trail says the Console did it.
+    let shop_audit: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM kawave_control.console_audit WHERE business_id = $1",
+    )
+    .bind(&shop)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(shop_audit >= 6, "{shop_audit}");
 }

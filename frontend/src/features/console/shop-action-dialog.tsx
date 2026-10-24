@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
@@ -53,7 +53,8 @@ export type ShopActionKind =
   | "markInternal"
   | "unmarkInternal"
 
-type ShopActionWords = {
+/** The words one reason-asking action shows. */
+export type ConsoleActionWords = {
   title: MessageKey
   description: MessageKey
   reason: MessageKey
@@ -64,7 +65,7 @@ type ShopActionWords = {
   destructive?: boolean
 }
 
-const SHOP_ACTION_WORDS: Record<ShopActionKind, ShopActionWords> = {
+const SHOP_ACTION_WORDS: Record<ShopActionKind, ConsoleActionWords> = {
   approve: {
     title: "console.approve.title",
     description: "console.approve.description",
@@ -180,6 +181,47 @@ export function ShopActionDialog({
   /** Sends the action; resolves once the server has answered. */
   run: (action: ConsoleTableAction) => Promise<void>
 }) {
+  const t = useT()
+  const words = SHOP_ACTION_WORDS[kind]
+  return (
+    <ConsoleActionDialog
+      words={words}
+      title={t(words.title, { name: shop.shop_name })}
+      description={t(description ?? words.description, {
+        owner: ownerWithEmail(shop, "sentence"),
+      })}
+      open={open}
+      onOpenChange={onOpenChange}
+      run={run}
+    />
+  )
+}
+
+/**
+ * Any Console action that asks why, with the same reason, fresh-code and
+ * retry steps as the shop actions. `fields` adds the action's own choices
+ * above the reason (read-only while sending or asking for a code); `check`
+ * validates them and shows their errors, answering false to stop.
+ */
+export function ConsoleActionDialog({
+  words,
+  title,
+  description,
+  open,
+  onOpenChange,
+  run,
+  fields,
+  check,
+}: {
+  words: ConsoleActionWords
+  title: string
+  description: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  run: (action: ConsoleTableAction) => Promise<void>
+  fields?: (locked: boolean) => ReactNode
+  check?: () => boolean
+}) {
   return (
     <Dialog
       open={open}
@@ -191,12 +233,12 @@ export function ShopActionDialog({
         {/* Mounted only while open, so each opening has its own key. */}
         {open ? (
           <ActionSteps
-            words={{
-              ...SHOP_ACTION_WORDS[kind],
-              description: description ?? SHOP_ACTION_WORDS[kind].description,
-            }}
-            shop={shop}
+            words={words}
+            title={title}
+            description={description}
             run={run}
+            fields={fields}
+            check={check}
             onClose={() => onOpenChange(false)}
           />
         ) : null}
@@ -207,13 +249,19 @@ export function ShopActionDialog({
 
 function ActionSteps({
   words,
-  shop,
+  title,
+  description,
   run,
+  fields,
+  check,
   onClose,
 }: {
-  words: ShopActionWords
-  shop: ConsoleShop
+  words: ConsoleActionWords
+  title: string
+  description: string
   run: (action: ConsoleTableAction) => Promise<void>
+  fields?: (locked: boolean) => ReactNode
+  check?: () => boolean
   onClose: () => void
 }) {
   const t = useT()
@@ -234,8 +282,10 @@ function ActionSteps({
     event.preventDefault()
     if (lock.current) return
     setFailure(null)
+    const fieldsReady = check ? check() : true
     const problem = reasonProblem(reason, words.reasonRequired, t)
     setReasonError(problem)
+    if (!fieldsReady) return
     if (problem) {
       reasonRef.current?.focus()
       return
@@ -244,7 +294,8 @@ function ActionSteps({
       setCodeError(t("settings.twoFactor.codeRequired"))
       return
     }
-    // A shop is never deleted, so a 404 here means the session ended.
+    // A shop or person is never deleted, so a 404 here means the session
+    // ended.
     // Close and reread: the frame then shows sign-in.
     function ended() {
       onClose()
@@ -284,14 +335,11 @@ function ActionSteps({
       className="flex flex-col gap-4"
     >
       <DialogHeader>
-        <DialogTitle>{t(words.title, { name: shop.shop_name })}</DialogTitle>
-        <DialogDescription>
-          {t(words.description, {
-            owner: ownerWithEmail(shop, "sentence"),
-          })}
-        </DialogDescription>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <FieldGroup density="form">
+        {fields?.(pending || askCode)}
         <Field data-invalid={reasonError ? true : undefined}>
           <FieldLabel htmlFor={`${id}-reason`}>{t(words.reason)}</FieldLabel>
           <Textarea
@@ -299,7 +347,7 @@ function ActionSteps({
             id={`${id}-reason`}
             value={reason}
             rows={3}
-            autoFocus
+            autoFocus={!fields}
             readOnly={pending || askCode}
             aria-invalid={reasonError ? true : undefined}
             aria-describedby={reasonError ? `${id}-reason-error` : undefined}

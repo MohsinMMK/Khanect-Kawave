@@ -19,7 +19,6 @@ import {
 } from "@/components/record-profile"
 import { StatusDot } from "@/components/register-cells"
 import { Badge } from "@/components/ui/badge"
-import type { StatusTone } from "@/lib/status-tones"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
@@ -32,6 +31,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
 
 import {
+  type ConsoleInvitation,
   type ConsoleMember,
   type ConsoleShop,
   type ConsoleShopSetup,
@@ -41,10 +41,7 @@ import {
   businessTypeLabel,
   formatConsoleDate,
   formatConsoleDateTime,
-  lastActiveLabel,
   lastActiveWhen,
-  memberRoleLabel,
-  memberStatusLabel,
   ownerWithEmail,
   taxStatusLabel,
   useConsoleWords,
@@ -53,6 +50,7 @@ import {
 import { STANDING_KEY, STANDING_TONE, shopStanding } from "./console-register"
 import { useConsoleEnded } from "./console-session"
 import { ShopNotes } from "./console-shop-notes"
+import { ShopPeople } from "./console-shop-people"
 import { useNow } from "./use-now"
 
 /** Shown once the server says the Console session has ended. */
@@ -164,18 +162,22 @@ export function ShopDetails({
  */
 export function ShopSections({
   businessId,
+  shopName,
   layout,
   details,
-  members,
+  people,
 }: {
   businessId: string
+  shopName: string
   layout: "sheet" | "page"
   details: ReactNode
-  members: ConsoleMember[] | undefined
+  /** `undefined` while the shop's detail is still loading. */
+  people:
+    | { members: ConsoleMember[]; invitations: ConsoleInvitation[] }
+    | undefined
 }) {
   const words = useConsoleWords()
   const { t } = words
-  const now = useNow()
   const fullPage = layout === "page"
   const [section, setSection] = useState<ShopSection>(
     fullPage ? "users" : "details"
@@ -213,10 +215,15 @@ export function ShopSections({
           </TabsContent>
         )}
         <TabsContent value="users" className={fullPage ? "mt-0" : "mt-2"}>
-          {members === undefined ? (
+          {people === undefined ? (
             <LoadingBlock label={t("console.detail.loading")} />
           ) : (
-            <ShopUsers members={members} now={now} words={words} />
+            <ShopPeople
+              businessId={businessId}
+              shopName={shopName}
+              members={people.members}
+              invitations={people.invitations}
+            />
           )}
         </TabsContent>
         <TabsContent value="notes" className={fullPage ? "mt-0" : "mt-2"}>
@@ -365,63 +372,5 @@ function SetupDetails({
         )}
       </RecordRow>
     </RecordSection>
-  )
-}
-
-const MEMBER_TONE: Record<ConsoleMember["status"], StatusTone> = {
-  active: "success",
-  suspended: "destructive",
-  revoked: "muted",
-}
-
-function ShopUsers({
-  members,
-  now,
-  words,
-}: {
-  members: ConsoleMember[]
-  now: number
-  words: ConsoleWords
-}) {
-  const { t, language } = words
-  const title = t("console.detail.users")
-  return (
-    <section aria-label={title} className="flex min-w-0 flex-col gap-1">
-      <SectionTitle size="sm" level={3}>
-        {title}
-      </SectionTitle>
-      {members.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {t("console.detail.noUsers")}
-        </p>
-      ) : (
-        <ul className="flex min-w-0 flex-col divide-y divide-border text-sm">
-          {members.map((member) => (
-            <li
-              key={member.identity_id}
-              className="flex min-h-11 min-w-0 flex-col gap-1 py-2"
-            >
-              <span className="flex min-w-0 flex-wrap items-center gap-2">
-                <bdi className="min-w-0 break-words text-foreground">
-                  {member.display_name || member.email}
-                </bdi>
-                <StatusDot tone={MEMBER_TONE[member.status]}>
-                  {memberStatusLabel(member.status, t)}
-                </StatusDot>
-              </span>
-              <span className="min-w-0 break-words text-muted-foreground">
-                {member.email} · {memberRoleLabel(member.role, t)}
-              </span>
-              <span className="text-muted-foreground">
-                {t("console.detail.joined", {
-                  date: formatConsoleDate(member.joined_at, language),
-                })}{" "}
-                · {lastActiveLabel(member.last_seen_at, now, words)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   )
 }

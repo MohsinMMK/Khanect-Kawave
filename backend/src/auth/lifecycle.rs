@@ -456,7 +456,7 @@ async fn revoke_live_caps_tx(
     Ok(())
 }
 
-async fn revoke_all_live_caps_tx(
+pub(crate) async fn revoke_all_live_caps_tx(
     tx: &mut Transaction<'_, Postgres>,
     identity_id: &str,
 ) -> Result<(), AppError> {
@@ -2133,6 +2133,358 @@ pub async fn run_recovery_worker(state: crate::AppState) {
             Err(error) => tracing::warn!("lifecycle recovery pass failed: {error:?}"),
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Console help for one person (CON-4, `docs/specs/platform.md`, Approved
+// Console contract). The Console transaction already holds the operator
+// lock; these take the address lock(s), then the person's credential lock,
+// then reread the live row, so they serialize with sign-in, reset and
+// signup exactly like the public paths.
+
+/// Confirms a new email address from its inbox (Console email change).
+pub const PURPOSE_EMAIL_CHANGE: &str = "email_change";
+/// How long a Console email-change link stays open.
+pub const EMAIL_CHANGE_TTL_SECS: i64 = 24 * 3600;
+
+fn person_not_found() -> AppError {
+    AppError::not_found("Person not found.")
+}
+
+fn account_changed() -> AppError {
+    AppError::conflict("This account just changed. Try again.")
+}
+
+fn account_suspended() -> AppError {
+    AppError::conflict("This account is suspended. Reactivate it first.")
+}
+
+pub(crate) fn email_taken() -> AppError {
+    AppError::new(
+        axum::http::StatusCode::CONFLICT,
+        "email_taken",
+        "Another account already uses this email.",
+    )
+}
+
+/// The person's address now, read without a lock (the caller locks it,
+/// then rereads).
+async fn probe_identity_email_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    identity_id: &str,
+) -> Result<String, AppError> {
+    sqlx::query_scalar(
+        "SELECT email_normalized FROM kawave_control.identities WHERE identity_id = $1",
+    )
+    .bind(identity_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(person_not_found)
+}
+
+/// Take two address locks in one fixed order, so two changes between the
+/// same addresses never wait on each other.
+async fn lock_email_pair_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    first: &str,
+    second: &str,
+) -> Result<(), AppError> {
+    let (low, high) = if first <= second {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    lock_email_tx(tx, low).await?;
+    if high != low {
+        lock_email_tx(tx, high).await?;
+    }
+    Ok(())
+}
+
+/// Address lock then credential lock for one person, returning the live
+/// address (an address that changed while waiting asks to try again).
+pub(crate) async fn console_lock_person_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    identity_id: &str,
+) -> Result<String, AppError> {
+    let email = probe_identity_email_tx(tx, identity_id).await?;
+    lock_email_tx(tx, &email).await?;
+    acquire_credential_lock_tx(tx, identity_id).await?;
+    if probe_identity_email_tx(tx, identity_id).await? != email {
+        return Err(account_changed());
+    }
+    Ok(email)
+}
+
+/// Email a password reset link the Console asked for. The person must be
+/// active, finished with setup and in an open shop, as for a reset they ask
+/// for themselves. Returns the address it went to.
+pub(crate) async fn console_send_reset_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &MailCtx,
+    identity_id: &str,
+) -> Result<String, AppError> {
+    let email = console_lock_person_tx(tx, identity_id).await?;
+    let (cred_ver, active, ready, in_open_shop): (i32, bool, bool, bool) = sqlx::query_as(concat!(
+        "SELECT i.credential_version, i.is_active, ",
+        crate::credential_ready_sql!("i."),
+        ", EXISTS (
+                 SELECT 1 FROM kawave_control.memberships m
+                 JOIN kawave_control.businesses b ON b.business_id = m.business_id
+                 WHERE m.identity_id = i.identity_id AND m.status = 'active'
+                   AND b.status = 'ready'
+               )
+             FROM kawave_control.identities i WHERE i.identity_id = $1"
+    ))
+    .bind(identity_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !active {
+        return Err(account_suspended());
+    }
+    if !ready {
+        return Err(AppError::conflict(
+            "This person has not finished setting up. Resend the setup email instead.",
+        ));
+    }
+    if !in_open_shop {
+        return Err(AppError::conflict(
+            "This person is not in an open shop, so a reset would not let them in.",
+        ));
+    }
+    revoke_live_caps_tx(tx, identity_id, PURPOSE_RESET).await?;
+    let lead = "Khanect support sent you this link to reset your Khanect Kawave password. It expires in 1 hour. If you did not ask for help, ignore it.";
+    mint_cap_with_mail_tx(
+        tx,
+        ctx,
+        PURPOSE_RESET,
+        CredentialPage::Reset,
+        "Reset your Khanect Kawave password",
+        lead,
+        lead,
+        &email,
+        identity_id,
+        None,
+        "",
+        cred_ver,
+        RESET_TTL_SECS,
+        None,
+    )
+    .await?;
+    Ok(email)
+}
+
+/// Send a fresh setup link for the person's waiting signup, ending the old
+/// one. `None` when nothing is waiting (setup finished, or the signup ran
+/// out); an expired signup is marked expired, never renewed.
+pub(crate) async fn console_resend_setup_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &MailCtx,
+    identity_id: &str,
+) -> Result<Option<String>, AppError> {
+    let email = console_lock_person_tx(tx, identity_id).await?;
+    let row: Option<(String, String, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(concat!(
+        "SELECT t.intent_id, t.business_id, t.expires_at
+             FROM kawave_control.identities i
+             JOIN kawave_control.signup_intents t
+               ON t.email_normalized = i.email_normalized AND t.status = 'pending'
+             WHERE i.identity_id = $1
+               AND NOT ",
+        crate::credential_ready_sql!("i."),
+        " FOR UPDATE OF t"
+    ))
+    .bind(identity_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((intent_id, business_id, intent_exp)) = row else {
+        return Ok(None);
+    };
+    let now: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&mut **tx)
+        .await?;
+    if intent_exp <= now {
+        sqlx::query(
+            "UPDATE kawave_control.signup_intents
+             SET status = 'expired', updated_at = clock_timestamp()
+             WHERE intent_id = $1 AND status = 'pending'",
+        )
+        .bind(&intent_id)
+        .execute(&mut **tx)
+        .await?;
+        return Ok(None);
+    }
+    revoke_live_caps_tx(tx, identity_id, PURPOSE_SETUP).await?;
+    let lead = "Here is a fresh link to confirm your email for Khanect Kawave. Open it and enter the password you chose. The previous link no longer works.";
+    mint_cap_with_mail_tx(
+        tx,
+        ctx,
+        PURPOSE_SETUP,
+        CredentialPage::Setup,
+        "Confirm your email for Khanect Kawave",
+        lead,
+        lead,
+        &email,
+        identity_id,
+        Some(intent_id.as_str()),
+        business_id.as_str(),
+        1,
+        SETUP_TTL_SECS,
+        Some(intent_exp),
+    )
+    .await?;
+    Ok(Some(email))
+}
+
+/// The address a Console email change moves to: a valid email that is not
+/// the person's own already.
+pub(crate) fn new_email_for_change(raw: &str, current: &str) -> Result<String, AppError> {
+    let email = normalize_email(raw);
+    if !is_email_identifier(&email) || validate_email_address(&email).is_err() {
+        return Err(AppError::validation("Enter a valid email address."));
+    }
+    if email == current {
+        return Err(AppError::validation("This is already their email."));
+    }
+    Ok(email)
+}
+
+async fn email_used_by_other_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    email: &str,
+    identity_id: &str,
+) -> Result<bool, AppError> {
+    let used: Option<bool> = sqlx::query_scalar(
+        "SELECT TRUE FROM kawave_control.identities
+         WHERE email_normalized = $1 AND identity_id <> $2",
+    )
+    .bind(email)
+    .bind(identity_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(used == Some(true))
+}
+
+/// Start moving a person to a new address: a confirm link goes to the new
+/// inbox and nothing changes until it is opened. Returns `(old, new)`.
+pub(crate) async fn console_start_email_change_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &MailCtx,
+    identity_id: &str,
+    new_email_raw: &str,
+) -> Result<(String, String), AppError> {
+    let old = probe_identity_email_tx(tx, identity_id).await?;
+    let new = new_email_for_change(new_email_raw, &old)?;
+    lock_email_pair_tx(tx, &old, &new).await?;
+    acquire_credential_lock_tx(tx, identity_id).await?;
+    let (live_email, cred_ver, active): (String, i32, bool) = sqlx::query_as(
+        "SELECT email_normalized, credential_version, is_active
+         FROM kawave_control.identities WHERE identity_id = $1 FOR UPDATE",
+    )
+    .bind(identity_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if live_email != old {
+        return Err(account_changed());
+    }
+    if !active {
+        return Err(account_suspended());
+    }
+    if email_used_by_other_tx(tx, &new, identity_id).await? {
+        return Err(email_taken());
+    }
+    revoke_live_caps_tx(tx, identity_id, PURPOSE_EMAIL_CHANGE).await?;
+    let lead = "Khanect support was asked to move your Khanect Kawave account to this email. Open this link within 24 hours to confirm it. Until then you sign in with your old email. If you did not ask for this, ignore it.";
+    mint_cap_with_mail_tx(
+        tx,
+        ctx,
+        PURPOSE_EMAIL_CHANGE,
+        CredentialPage::ConfirmEmail,
+        "Confirm your new email for Khanect Kawave",
+        lead,
+        lead,
+        &new,
+        identity_id,
+        None,
+        "",
+        cred_ver,
+        EMAIL_CHANGE_TTL_SECS,
+        None,
+    )
+    .await?;
+    Ok((old, new))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EmailChangeOutcome {
+    pub confirmed: bool,
+}
+
+/// Confirm a Console email change from the new inbox: the account moves to
+/// the new address, every session and open link ends, and the person signs
+/// in again with the new email and the same password.
+pub async fn confirm_email_change(
+    control: &PgPool,
+    raw_token: &str,
+) -> Result<EmailChangeOutcome, AppError> {
+    if !cap_preread_ok(control, PURPOSE_EMAIL_CHANGE, raw_token).await? {
+        return Err(AppError::unauthenticated());
+    }
+    // Lock-free discovery of both addresses; rechecked after the locks.
+    let probe: Option<(String, String)> = sqlx::query_as(
+        "SELECT c.email_normalized, i.email_normalized
+         FROM kawave_control.lifecycle_caps c
+         JOIN kawave_control.identities i ON i.identity_id = c.identity_id
+         WHERE c.token_hash = $1 AND c.purpose = $2",
+    )
+    .bind(hash_token(raw_token))
+    .bind(PURPOSE_EMAIL_CHANGE)
+    .fetch_optional(control)
+    .await?;
+    let Some((new, old)) = probe else {
+        return Err(AppError::unauthenticated());
+    };
+    let mut tx = control.begin().await?;
+    lock_email_pair_tx(&mut tx, &old, &new).await?;
+    let cap = consume_cap_tx(&mut tx, PURPOSE_EMAIL_CHANGE, raw_token).await?;
+    let live: Option<(String, i32, bool)> = sqlx::query_as(
+        "SELECT email_normalized, credential_version, is_active
+         FROM kawave_control.identities WHERE identity_id = $1 FOR UPDATE",
+    )
+    .bind(&cap.identity_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((live_email, live_cred, active)) = live else {
+        return Err(AppError::unauthenticated());
+    };
+    if !active || live_email != old || cap.email != new || live_cred != cap.credential_version {
+        return Err(AppError::unauthenticated());
+    }
+    if email_used_by_other_tx(&mut tx, &new, &cap.identity_id).await? {
+        return Err(email_taken());
+    }
+    sqlx::query(
+        "UPDATE kawave_control.identities
+         SET email_normalized = $2, credential_version = credential_version + 1,
+             email_verified_at = clock_timestamp()
+         WHERE identity_id = $1",
+    )
+    .bind(&cap.identity_id)
+    .bind(&new)
+    .execute(&mut *tx)
+    .await?;
+    crate::auth::credentials::revoke_all_identity_sessions_tx(&mut tx, &cap.identity_id).await?;
+    revoke_all_live_caps_tx(&mut tx, &cap.identity_id).await?;
+    crate::auth::console::audit::Entry::new(
+        crate::auth::console::audit::Actor::System,
+        "person.email_confirmed",
+    )
+    .target("person", &cap.identity_id)
+    .before(serde_json::json!({ "email": old }))
+    .after(serde_json::json!({ "email": new }))
+    .write_tx(&mut tx)
+    .await?;
+    tx.commit().await?;
+    Ok(EmailChangeOutcome { confirmed: true })
 }
 
 #[cfg(test)]

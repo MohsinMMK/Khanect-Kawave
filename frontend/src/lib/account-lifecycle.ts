@@ -15,6 +15,7 @@ export type FragmentPurpose =
   | "shop-access"
   | "console-setup"
   | "console-email"
+  | "shop-email"
 export type CapabilityInspection = {
   purpose: string
   status: string
@@ -125,3 +126,26 @@ export function newPasswordError(password: string) {
     ? "Use 15–256 characters without control characters."
     : null
 }
+const confirmations = new Map<string, Promise<unknown>>()
+/**
+ * Sends a one-use link's confirmation once per token: a page that mounts
+ * twice (React's development checks) shares the first request instead of
+ * spending the link and then being told it was already used.
+ */
+export function confirmOnce<T>(token: string, send: () => Promise<T>) {
+  const existing = confirmations.get(token)
+  if (existing) return existing as Promise<T>
+  const request = send()
+  confirmations.set(token, request)
+  void request.finally(() => confirmations.delete(token)).catch(() => undefined)
+  return request
+}
+/** Opens the link a Console email change sent to a shop person's new inbox. */
+export const confirmEmailChange = (token: string) =>
+  confirmOnce(token, () =>
+    apiRequest<{ confirmed: boolean }>(
+      "POST",
+      "/api/auth/email-change/confirm",
+      { anonymous: true, body: { token } }
+    )
+  )

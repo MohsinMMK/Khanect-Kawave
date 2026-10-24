@@ -19,6 +19,10 @@ use crate::auth::console::account::{
     self, Me, NewAuthenticator, ProfilePatch, SecurityView, SetupView,
 };
 use crate::auth::console::audit::{TableAction, parse_idempotency_key};
+use crate::auth::console::people::{
+    self, EmailChangeRequest as PersonEmailRequest, MakeOwnerRequest, PermissionsRequest,
+    RoleRequest, VersionedAction,
+};
 use crate::auth::console::session::{
     self, ConsoleSession, MaybeConsoleSession, RequestFacts, with_cookies, without_cookies,
 };
@@ -218,6 +222,146 @@ pub async fn pin_note(
     let key = parse_idempotency_key(&body.idempotency_key)?;
     Ok(Json(
         shop_actions::pin_note(&state, &session, &business_id, &note_id, body.pinned, &key).await?,
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// People and invitations (CON-4)
+
+macro_rules! person_action_handler {
+    ($name:ident, $action:path, $doc:literal) => {
+        #[doc = $doc]
+        pub async fn $name(
+            State(state): State<AppState>,
+            session: ConsoleSession,
+            Path(identity_id): Path<String>,
+            Json(body): Json<TableActionRequest>,
+        ) -> Result<Json<Value>, AppError> {
+            let action = TableAction::parse(&body.reason, &body.idempotency_key)?;
+            Ok(Json(
+                $action(&state, &session, &identity_id, &action).await?,
+            ))
+        }
+    };
+}
+
+person_action_handler!(
+    person_reset_password,
+    people::reset_password,
+    "Email the person a password reset link."
+);
+person_action_handler!(
+    person_resend_setup,
+    people::resend_setup,
+    "Send a fresh setup link for an unfinished signup."
+);
+person_action_handler!(
+    person_unlock,
+    people::unlock,
+    "Clear wrong password and authenticator tries."
+);
+person_action_handler!(
+    person_sign_out,
+    people::sign_out,
+    "End every session the person has."
+);
+person_action_handler!(
+    person_reset_authenticator,
+    people::reset_authenticator,
+    "Turn the person's authenticator off. Needs a code."
+);
+person_action_handler!(
+    person_suspend,
+    people::suspend,
+    "Pause the whole account. Needs a code."
+);
+person_action_handler!(
+    person_reactivate,
+    people::reactivate,
+    "Let a paused account sign in again. Needs a code."
+);
+
+/// Move the account to a new email once the new inbox confirms. Needs a code.
+pub async fn person_email(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path(identity_id): Path<String>,
+    Json(body): Json<PersonEmailRequest>,
+) -> Result<Json<Value>, AppError> {
+    Ok(Json(
+        people::change_email(&state, &session, &identity_id, body).await?,
+    ))
+}
+
+/// A person's role in one shop. Needs a code.
+pub async fn member_role(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path((business_id, identity_id)): Path<(String, String)>,
+    Json(body): Json<RoleRequest>,
+) -> Result<Json<Value>, AppError> {
+    Ok(Json(
+        people::change_role(&state, &session, &business_id, &identity_id, body).await?,
+    ))
+}
+
+/// A person's permission adjustments in one shop. Needs a code.
+pub async fn member_permissions(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path((business_id, identity_id)): Path<(String, String)>,
+    Json(body): Json<PermissionsRequest>,
+) -> Result<Json<Value>, AppError> {
+    Ok(Json(
+        people::set_permissions(&state, &session, &business_id, &identity_id, body).await?,
+    ))
+}
+
+/// Take a person out of one shop. Needs a code.
+pub async fn member_remove(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path((business_id, identity_id)): Path<(String, String)>,
+    Json(body): Json<VersionedAction>,
+) -> Result<Json<Value>, AppError> {
+    Ok(Json(
+        people::remove(&state, &session, &business_id, &identity_id, body).await?,
+    ))
+}
+
+/// Make a person an owner of one shop. Needs a code.
+pub async fn member_make_owner(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path((business_id, identity_id)): Path<(String, String)>,
+    Json(body): Json<MakeOwnerRequest>,
+) -> Result<Json<Value>, AppError> {
+    Ok(Json(
+        people::make_owner(&state, &session, &business_id, &identity_id, body).await?,
+    ))
+}
+
+/// Send a pending invitation again.
+pub async fn invitation_resend(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path((business_id, invitation_id)): Path<(String, String)>,
+    Json(body): Json<VersionedAction>,
+) -> Result<Json<Value>, AppError> {
+    Ok(Json(
+        people::resend_invitation(&state, &session, &business_id, &invitation_id, body).await?,
+    ))
+}
+
+/// Cancel a pending invitation.
+pub async fn invitation_revoke(
+    State(state): State<AppState>,
+    session: ConsoleSession,
+    Path((business_id, invitation_id)): Path<(String, String)>,
+    Json(body): Json<VersionedAction>,
+) -> Result<Json<Value>, AppError> {
+    Ok(Json(
+        people::revoke_invitation(&state, &session, &business_id, &invitation_id, body).await?,
     ))
 }
 

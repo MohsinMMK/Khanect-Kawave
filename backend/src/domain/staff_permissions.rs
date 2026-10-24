@@ -17,7 +17,7 @@ use crate::auth::capabilities::{
     Capability, PermissionOverride, PermissionView, parse_overrides, permission_views,
 };
 use crate::auth::extract::{AuthUser, Role};
-use crate::domain::business_access::ManagedActor;
+use crate::domain::business_access::{ConsoleChange, ManagedActor};
 use crate::error::AppError;
 use crate::ids::new_id;
 
@@ -186,6 +186,8 @@ fn normalized_stored(role: Role, stored: &[PermissionOverride]) -> Vec<Permissio
 }
 
 /// Shared replacement once the caller holds its authority locks and proof.
+/// `actor_user_id` is the stored author of the adjustments; a Console change
+/// (`console`) is audited with no staff actor and `actor_kind` `console`.
 async fn replace_locked(
     tx: &mut Transaction<'_, Postgres>,
     actor_user_id: &str,
@@ -193,6 +195,7 @@ async fn replace_locked(
     target: &str,
     requested: &[PermissionOverride],
     expected_version: i32,
+    console: Option<&ConsoleChange<'_>>,
 ) -> Result<StaffPermissionsView, AppError> {
     let row: Option<(String, bool, i32)> = sqlx::query_as(
         "SELECT role, is_active, permissions_version FROM users WHERE id = $1 FOR UPDATE",
@@ -262,16 +265,28 @@ async fn replace_locked(
          VALUES ($1, $2, 'staff.permissions_update', 'user', $3, $4)",
     )
     .bind(new_id())
-    .bind(actor_user_id)
+    .bind(console.is_none().then_some(actor_user_id))
     .bind(target)
-    .bind(serde_json::json!({
-        "business_id": business_id,
-        "role": role.as_str(),
-        "prior_version": version,
-        "version": next,
-        "overrides": summary,
-        "changed": changed,
-    }))
+    .bind(match console {
+        Some(change) => change.payload(
+            business_id.unwrap_or_default(),
+            serde_json::json!({
+                "role": role.as_str(),
+                "prior_version": version,
+                "version": next,
+                "overrides": summary,
+                "changed": changed,
+            }),
+        ),
+        None => serde_json::json!({
+            "business_id": business_id,
+            "role": role.as_str(),
+            "prior_version": version,
+            "version": next,
+            "overrides": summary,
+            "changed": changed,
+        }),
+    })
     .execute(&mut **tx)
     .await?;
     Ok(StaffPermissionsView {
@@ -321,10 +336,47 @@ pub async fn replace_managed(
         target,
         &requested,
         request.expected_permissions_version,
+        None,
     )
     .await?;
     tx.commit().await?;
     Ok(view)
+}
+
+/// Console change of one person's adjustments (CON-4). The caller holds
+/// `console_lock_shop_tx` with the target and the shop's oldest active owner,
+/// who is stored as the author (`updated_by` must be a person in the shop);
+/// the audit row says the Console made it.
+pub async fn replace_console_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+    owner_actor_id: &str,
+    target: &str,
+    overrides: &BTreeMap<String, bool>,
+    expected_version: i32,
+    change: &ConsoleChange<'_>,
+) -> Result<StaffPermissionsView, AppError> {
+    let requested = parse_request(overrides)?;
+    let status: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM kawave_control.memberships WHERE business_id = $1 AND identity_id = $2",
+    )
+    .bind(business_id)
+    .bind(target)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if status.as_deref() != Some("active") {
+        return Err(AppError::not_found("Staff member not found."));
+    }
+    replace_locked(
+        tx,
+        owner_actor_id,
+        Some(business_id),
+        target,
+        &requested,
+        expected_version,
+        Some(change),
+    )
+    .await
 }
 
 /// Legacy business: the owner, current password verified before the
@@ -380,6 +432,7 @@ pub async fn replace_legacy(
         target,
         &requested,
         request.expected_permissions_version,
+        None,
     )
     .await?;
     tx.commit().await?;

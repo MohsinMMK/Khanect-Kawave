@@ -151,6 +151,7 @@ pub enum CredentialPage {
     Setup,
     Invite,
     Reset,
+    ConfirmEmail,
 }
 
 impl CredentialPage {
@@ -159,6 +160,7 @@ impl CredentialPage {
             Self::Setup => "/setup",
             Self::Invite => "/invite",
             Self::Reset => "/reset",
+            Self::ConfirmEmail => "/confirm-email",
         }
     }
 }

@@ -37,7 +37,7 @@ impl ManagedActor {
     }
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct MemberRecord {
     pub identity_id: String,
     pub email: String,
@@ -46,7 +46,7 @@ pub struct MemberRecord {
     pub status: String,
     pub membership_version: i32,
 }
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct InvitationRecord {
     pub invitation_id: String,
     pub email: String,
@@ -404,6 +404,47 @@ pub async fn list_team(actor: &ManagedActor) -> Result<TeamView, AppError> {
     })
 }
 
+/// The membership change itself, shared by Settings › Team and the
+/// Console: the version compare-and-set, the last-active-owner rule, the
+/// shop's actor projection and the person's sessions in this shop ended.
+/// The caller holds the credential locks and the business row. Returns the
+/// prior record and the role and status now set.
+async fn change_member_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+    target: &str,
+    role: Option<&str>,
+    status: Option<&str>,
+    expected_version: i32,
+) -> Result<(MemberRecord, String, String), AppError> {
+    let old = member(tx, business_id, target).await?;
+    if old.membership_version != expected_version {
+        return Err(AppError::version_conflict(old.membership_version));
+    }
+    let role = role.unwrap_or(&old.role).to_string();
+    let status = status.unwrap_or(&old.status).to_string();
+    if old.role == "admin" && old.status == "active" && (role != "admin" || status != "active") {
+        let remaining: i64 = sqlx::query_scalar(concat!("SELECT count(*) FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id JOIN users u ON u.id=m.actor_user_id WHERE m.business_id=$1 AND m.identity_id<>$2 AND m.actor_user_id=m.identity_id AND m.canonical_role='admin' AND m.status='active' AND i.is_active AND ", crate::credential_ready_sql!("i."), " AND u.is_active AND u.role='owner'"))
+            .bind(business_id).bind(target).fetch_one(&mut **tx).await?;
+        if remaining == 0 {
+            return Err(AppError::last_active_admin());
+        }
+    }
+    let changed=sqlx::query("UPDATE kawave_control.memberships SET canonical_role=$3,status=$4,membership_version=membership_version+1,updated_at=clock_timestamp() WHERE business_id=$1 AND identity_id=$2 AND membership_version=$5")
+        .bind(business_id).bind(target).bind(&role).bind(&status).bind(old.membership_version).execute(&mut **tx).await?.rows_affected();
+    if changed != 1 {
+        return Err(AppError::version_conflict(old.membership_version));
+    }
+    crate::tenancy::project_actor_tx(tx, target, CanonicalRole::parse(&role)?).await?;
+    sqlx::query("UPDATE users SET is_active=$2,updated_at=clock_timestamp() WHERE id=$1")
+        .bind(target)
+        .bind(status == "active")
+        .execute(&mut **tx)
+        .await?;
+    crate::tenancy::revoke_managed_sessions_for_member_tx(tx, business_id, target).await?;
+    Ok((old, role, status))
+}
+
 pub async fn patch_member(
     actor: &ManagedActor,
     target: &str,
@@ -454,32 +495,15 @@ pub async fn patch_member(
         tx.commit().await?;
         return Ok(body);
     }
-    let old = member(&mut tx, &actor.meta.business_id, target).await?;
-    if old.membership_version != request.expected_membership_version {
-        return Err(AppError::version_conflict(old.membership_version));
-    }
-    let role = request.role.as_deref().unwrap_or(&old.role);
-    let status = request.status.as_deref().unwrap_or(&old.status);
-    if old.role == "admin" && old.status == "active" && (role != "admin" || status != "active") {
-        let remaining:i64=sqlx::query_scalar(concat!("SELECT count(*) FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id JOIN users u ON u.id=m.actor_user_id WHERE m.business_id=$1 AND m.identity_id<>$2 AND m.actor_user_id=m.identity_id AND m.canonical_role='admin' AND m.status='active' AND i.is_active AND ", crate::credential_ready_sql!("i."), " AND u.is_active AND u.role='owner'"))
-            .bind(&actor.meta.business_id).bind(target).fetch_one(&mut *tx).await?;
-        if remaining == 0 {
-            return Err(AppError::last_active_admin());
-        }
-    }
-    let changed=sqlx::query("UPDATE kawave_control.memberships SET canonical_role=$3,status=$4,membership_version=membership_version+1,updated_at=clock_timestamp() WHERE business_id=$1 AND identity_id=$2 AND membership_version=$5")
-        .bind(&actor.meta.business_id).bind(target).bind(role).bind(status).bind(old.membership_version).execute(&mut *tx).await?.rows_affected();
-    if changed != 1 {
-        return Err(AppError::version_conflict(old.membership_version));
-    }
-    crate::tenancy::project_actor_tx(&mut tx, target, CanonicalRole::parse(role)?).await?;
-    sqlx::query("UPDATE users SET is_active=$2,updated_at=clock_timestamp() WHERE id=$1")
-        .bind(target)
-        .bind(status == "active")
-        .execute(&mut *tx)
-        .await?;
-    crate::tenancy::revoke_managed_sessions_for_member_tx(&mut tx, &actor.meta.business_id, target)
-        .await?;
+    let (old, role, status) = change_member_tx(
+        &mut tx,
+        &actor.meta.business_id,
+        target,
+        request.role.as_deref(),
+        request.status.as_deref(),
+        request.expected_membership_version,
+    )
+    .await?;
     // Issuer-version binding also makes every older invitation unusable.
     let body = serde_json::to_value(member(&mut tx, &actor.meta.business_id, target).await?)
         .map_err(|_| AppError::internal())?;
@@ -604,6 +628,39 @@ pub async fn create_invitation(
     Ok(body)
 }
 
+/// Resend (`mail` set) or cancel a pending invitation, shared by Settings ›
+/// Team and the Console. The caller holds the address lock, the credential
+/// locks and the business row. `issuer` (identity, membership version) is
+/// the owner the invitation is issued from again, which acceptance checks.
+async fn reissue_invitation_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+    id: &str,
+    recipient: &str,
+    expected_version: i32,
+    mail: Option<&crate::auth::lifecycle::MailCtx>,
+    issuer: (&str, i32),
+) -> Result<InvitationRecord, AppError> {
+    let resend = mail.is_some();
+    let old = invitation(tx, business_id, id).await?;
+    if old.version != expected_version {
+        return Err(AppError::version_conflict(old.version));
+    }
+    if old.status != "pending" {
+        return Err(AppError::conflict(
+            "This invitation has already been accepted or cancelled.",
+        ));
+    }
+    let raw = crate::email::new_capability_token();
+    sqlx::query("UPDATE kawave_control.invitations SET status=$3,token_hash=$4,version=version+1,issued_by_identity_id=$5,issued_by_membership_version=$6,recipient_credential_version=(SELECT credential_version FROM kawave_control.identities WHERE identity_id=$7),expires_at=CASE WHEN $8 THEN clock_timestamp()+interval '48 hours' ELSE expires_at END,updated_at=clock_timestamp() WHERE business_id=$1 AND invitation_id=$2")
+        .bind(business_id).bind(id).bind(if resend {"pending"} else {"revoked"}).bind(hash_token(&raw)).bind(issuer.0).bind(issuer.1).bind(recipient).bind(resend).execute(&mut **tx).await?;
+    let record = invitation(tx, business_id, id).await?;
+    if let Some(mail) = mail {
+        enqueue_invite(tx, mail, &record, &raw).await?;
+    }
+    Ok(record)
+}
+
 pub async fn mutate_invitation(
     actor: &ManagedActor,
     mail: Option<&crate::auth::lifecycle::MailCtx>,
@@ -642,28 +699,20 @@ pub async fn mutate_invitation(
         tx.commit().await?;
         return Ok(body);
     }
-    let old = invitation(&mut tx, &actor.meta.business_id, id).await?;
-    if old.version != request.expected_version {
-        return Err(AppError::version_conflict(old.version));
-    }
-    if old.status != "pending" {
-        return Err(AppError::conflict(
-            "This invitation has already been accepted or cancelled.",
-        ));
-    }
-    let raw = crate::email::new_capability_token();
-    sqlx::query("UPDATE kawave_control.invitations SET status=$3,token_hash=$4,version=version+1,issued_by_identity_id=$5,issued_by_membership_version=$6,recipient_credential_version=(SELECT credential_version FROM kawave_control.identities WHERE identity_id=$7),expires_at=CASE WHEN $8 THEN clock_timestamp()+interval '48 hours' ELSE expires_at END,updated_at=clock_timestamp() WHERE business_id=$1 AND invitation_id=$2")
-        .bind(&actor.meta.business_id).bind(id).bind(if resend {"pending"} else {"revoked"}).bind(hash_token(&raw)).bind(&actor.meta.identity_id).bind(actor.meta.membership_version).bind(&recipient).bind(resend).execute(&mut *tx).await?;
-    let record = invitation(&mut tx, &actor.meta.business_id, id).await?;
-    if resend {
-        enqueue_invite(
-            &mut tx,
-            mail.ok_or_else(AppError::delivery_unavailable)?,
-            &record,
-            &raw,
-        )
-        .await?;
-    }
+    let record = reissue_invitation_tx(
+        &mut tx,
+        &actor.meta.business_id,
+        id,
+        &recipient,
+        request.expected_version,
+        if resend {
+            Some(mail.ok_or_else(AppError::delivery_unavailable)?)
+        } else {
+            None
+        },
+        (&actor.meta.identity_id, actor.meta.membership_version),
+    )
+    .await?;
     let body = serde_json::to_value(&record).map_err(|_| AppError::internal())?;
     audit(
         &mut tx,
@@ -685,6 +734,206 @@ pub async fn mutate_invitation(
     .await?;
     tx.commit().await?;
     Ok(body)
+}
+
+/// Who made a Console change inside a shop (CON-4). The shop's own staff
+/// audit records it with no staff actor and `actor_kind` `console`, so the
+/// shop's history shows it.
+pub struct ConsoleChange<'a> {
+    pub operator_id: &'a str,
+    pub operator_name: &'a str,
+    pub reason: &'a str,
+    pub idempotency_key: &'a str,
+}
+
+impl ConsoleChange<'_> {
+    pub(crate) fn payload(
+        &self,
+        business_id: &str,
+        fields: serde_json::Value,
+    ) -> serde_json::Value {
+        let mut payload = serde_json::json!({
+            "actor_kind": "console",
+            "operator_id": self.operator_id,
+            "operator_name": self.operator_name,
+            "business_id": business_id,
+            "reason": self.reason,
+            "request_key": self.idempotency_key.trim(),
+        });
+        if let (Some(payload), serde_json::Value::Object(fields)) =
+            (payload.as_object_mut(), fields)
+        {
+            payload.extend(fields);
+        }
+        payload
+    }
+
+    async fn audit_tx(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        business_id: &str,
+        action: &str,
+        entity: &str,
+        id: &str,
+        fields: serde_json::Value,
+    ) -> Result<(), AppError> {
+        audit(
+            tx,
+            None,
+            action,
+            entity,
+            id,
+            self.payload(business_id, fields),
+        )
+        .await
+    }
+}
+
+/// Lock one shop for a Console change on its schema-pinned pool, in the
+/// shop commands' order: the participants' credential locks, then the
+/// business row, which must be ready with the lease's schema in force.
+pub async fn console_lock_shop_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+    schema: &str,
+    participants: &[&str],
+) -> Result<(), AppError> {
+    lock_ids(tx, participants).await?;
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT status,schema_name FROM kawave_control.businesses WHERE business_id=$1 FOR UPDATE",
+    )
+    .bind(business_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let current: String = sqlx::query_scalar("SELECT current_schema()")
+        .fetch_one(&mut **tx)
+        .await?;
+    match row {
+        Some((status, found)) if status == "ready" && found == schema && current == schema => {
+            Ok(())
+        }
+        Some(_) => Err(AppError::conflict(
+            "This shop is not set up yet, so its people cannot be changed.",
+        )),
+        None => Err(AppError::not_found("Shop not found.")),
+    }
+}
+
+/// Console role or status change for one person in a shop, through the
+/// same rules as Settings › Team. Returns the prior and the new record.
+pub async fn console_change_member_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+    target: &str,
+    role: Option<&str>,
+    status: Option<&str>,
+    expected_version: i32,
+    change: &ConsoleChange<'_>,
+) -> Result<(MemberRecord, MemberRecord), AppError> {
+    if let Some(role) = role {
+        CanonicalRole::parse(role).map_err(|_| AppError::validation("Choose a valid role."))?;
+    }
+    let (old, role, status) =
+        change_member_tx(tx, business_id, target, role, status, expected_version).await?;
+    let new = member(tx, business_id, target).await?;
+    change
+        .audit_tx(
+            tx,
+            business_id,
+            "member.patch",
+            "membership",
+            target,
+            serde_json::json!({"prior_version":old.membership_version,"version":new.membership_version,"prior_role":old.role,"prior_status":old.status,"role":role,"status":status}),
+        )
+        .await?;
+    Ok((old, new))
+}
+
+/// The person's current record in a shop (no lock).
+pub async fn console_member_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+    target: &str,
+) -> Result<MemberRecord, AppError> {
+    member(tx, business_id, target).await
+}
+
+/// The shop's oldest valid owner (an active owner whose account is ready)
+/// at their current membership version: the issuer of Console invitations
+/// and the stored author of Console permission changes.
+pub async fn console_owner_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+) -> Result<(String, i32), AppError> {
+    let issuer: Option<(String, i32)> = sqlx::query_as(concat!("SELECT m.identity_id,m.membership_version FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id JOIN users u ON u.id=m.actor_user_id WHERE m.business_id=$1 AND m.canonical_role='admin' AND m.status='active' AND m.actor_user_id=m.identity_id AND i.is_active AND ", crate::credential_ready_sql!("i."), " AND u.role='owner' AND u.is_active ORDER BY m.created_at, m.identity_id LIMIT 1"))
+        .bind(business_id).fetch_optional(&mut **tx).await?;
+    issuer
+        .ok_or_else(|| AppError::conflict("This shop has no active owner to make the change for."))
+}
+
+/// A pending invitation's recipient and address (no lock), for the
+/// Console's lock order: address lock, then credential locks.
+pub async fn console_invitation_probe(
+    pool: &PgPool,
+    business_id: &str,
+    id: &str,
+) -> Result<(String, String), AppError> {
+    let probe: Option<(String,String)> = sqlx::query_as("SELECT recipient_identity_id,email_normalized FROM kawave_control.invitations WHERE business_id=$1 AND invitation_id=$2")
+        .bind(business_id).bind(id).fetch_optional(pool).await?;
+    probe.ok_or_else(|| AppError::not_found("Invitation not found."))
+}
+
+/// Take the address lock that invitation and lifecycle mail share.
+pub async fn console_lock_address_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    email: &str,
+) -> Result<(), AppError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("lifecycle-email:{email}"))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Console resend (`mail` set) or cancel of a pending invitation, issued
+/// again from the shop's oldest active owner. The caller holds the address
+/// lock and `console_lock_shop_tx` with the recipient and that owner.
+pub async fn console_reissue_invitation_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    business_id: &str,
+    id: &str,
+    recipient: &str,
+    expected_version: i32,
+    mail: Option<&crate::auth::lifecycle::MailCtx>,
+    change: &ConsoleChange<'_>,
+) -> Result<InvitationRecord, AppError> {
+    let issuer = console_owner_tx(tx, business_id).await?;
+    let record = reissue_invitation_tx(
+        tx,
+        business_id,
+        id,
+        recipient,
+        expected_version,
+        mail,
+        (&issuer.0, issuer.1),
+    )
+    .await?;
+    let action = if mail.is_some() {
+        "invite.resend"
+    } else {
+        "invite.revoke"
+    };
+    change
+        .audit_tx(
+            tx,
+            business_id,
+            action,
+            "invitation",
+            id,
+            serde_json::json!({"version":record.version}),
+        )
+        .await?;
+    Ok(record)
 }
 
 #[derive(sqlx::FromRow)]

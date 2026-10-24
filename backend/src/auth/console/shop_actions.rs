@@ -12,7 +12,7 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::AppState;
 use crate::auth::console::audit::{Entry, TableAction, replay_tx};
@@ -27,7 +27,7 @@ use crate::error::AppError;
 /// The most notes one shop lists.
 const NOTE_LIST_LIMIT: i64 = 200;
 
-fn mail_off() -> AppError {
+pub(super) fn mail_off() -> AppError {
     AppError::new(
         axum::http::StatusCode::CONFLICT,
         "mail_off",
@@ -35,7 +35,7 @@ fn mail_off() -> AppError {
     )
 }
 
-enum Begun {
+pub(super) enum Begun {
     Replayed(Value),
     Open(Transaction<'static, Postgres>),
 }
@@ -43,8 +43,32 @@ enum Begun {
 /// Open one Console change: the write limit, the session rechecked under
 /// the operator lock (with a code in the last 10 minutes when
 /// `code_again`), then an earlier answer for the same key.
-async fn begin(
+pub(super) async fn begin(
     state: &AppState,
+    session: &ConsoleSession,
+    target_id: &str,
+    idempotency_key: &str,
+    action: &'static str,
+    code_again: bool,
+) -> Result<Begun, AppError> {
+    let control = require_pool(&state.control)?;
+    begin_on(
+        state,
+        control,
+        session,
+        target_id,
+        idempotency_key,
+        action,
+        code_again,
+    )
+    .await
+}
+
+/// `begin` with the transaction on `pool`: a shop's schema-pinned pool for
+/// a change inside the shop (its control tables are the same database).
+pub(super) async fn begin_on(
+    state: &AppState,
+    pool: &PgPool,
     session: &ConsoleSession,
     target_id: &str,
     idempotency_key: &str,
@@ -56,7 +80,7 @@ async fn begin(
     }
     let control = require_pool(&state.control)?;
     reserve_console_write(control, &session.operator.operator_id).await?;
-    let mut tx = control.begin().await?;
+    let mut tx = pool.begin().await?;
     recheck_tx(&mut tx, session, code_again).await?;
     if let Some(earlier) = replay_tx(
         &mut tx,
@@ -74,18 +98,18 @@ async fn begin(
 
 /// The shop row, locked for the change.
 #[derive(sqlx::FromRow)]
-struct LockedShop {
-    shop_name: String,
-    status: String,
-    access_status: String,
-    waiting: bool,
-    suspended: bool,
-    closed: bool,
-    internal: bool,
-    rerequest_count: i32,
+pub(super) struct LockedShop {
+    pub(super) shop_name: String,
+    pub(super) status: String,
+    pub(super) access_status: String,
+    pub(super) waiting: bool,
+    pub(super) suspended: bool,
+    pub(super) closed: bool,
+    pub(super) internal: bool,
+    pub(super) rerequest_count: i32,
 }
 
-async fn lock_shop_tx(
+pub(super) async fn lock_shop_tx(
     tx: &mut Transaction<'_, Postgres>,
     business_id: &str,
 ) -> Result<LockedShop, AppError> {
@@ -103,7 +127,7 @@ async fn lock_shop_tx(
 }
 
 /// The shop's active owners with active accounts, oldest first.
-async fn owner_emails_tx(
+pub(super) async fn owner_emails_tx(
     tx: &mut Transaction<'_, Postgres>,
     business_id: &str,
 ) -> Result<Vec<String>, AppError> {

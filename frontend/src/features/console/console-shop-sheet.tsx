@@ -246,9 +246,10 @@ export function ConsoleShopSheet({
             <ShopSections
               key={shown.business_id}
               businessId={shown.business_id}
+              shopName={shown.shop_name}
               layout="page"
               details={details}
-              members={data?.members}
+              people={data}
             />
           ) : undefined
         }
@@ -302,9 +303,10 @@ export function ConsoleShopSheet({
                 <ShopSections
                   key={shown.business_id}
                   businessId={shown.business_id}
+                  shopName={shown.shop_name}
                   layout="sheet"
                   details={details}
-                  members={data?.members}
+                  people={data}
                 />
               ) : null}
             </div>

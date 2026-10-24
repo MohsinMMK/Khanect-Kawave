@@ -1,0 +1,802 @@
+import { useId, useState, type ReactNode } from "react"
+import { toast } from "sonner"
+
+import { StatusDot } from "@/components/register-cells"
+import { SheetMoreMenu } from "@/components/record-sheet-parts"
+import { Badge } from "@/components/ui/badge"
+import {
+  DropdownMenuGroup,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu"
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Switch } from "@/components/ui/switch"
+import { SectionTitle } from "@/components/workspace-heading"
+import {
+  businessRoleToRole,
+  readStaffPermissions,
+  permissionOverrides,
+  type PermissionSnapshot,
+} from "@/features/settings/team-access"
+import type { MessageKey } from "@/lib/i18n/i18n"
+import { PERMISSIONS, type PermissionKey } from "@/lib/permissions"
+import type { StatusTone } from "@/lib/status-tones"
+
+import {
+  changeConsoleMemberRole,
+  changeConsolePersonEmail,
+  makeConsoleMemberOwner,
+  removeConsoleMember,
+  runConsoleAccountAction,
+  runConsoleInvitationAction,
+  setConsoleMemberPermissions,
+  type ConsoleAccountAction,
+  type ConsoleInvitation,
+  type ConsoleMember,
+  type ConsoleMemberRole,
+  type ConsoleTableAction,
+} from "./console-api"
+import {
+  formatConsoleDate,
+  lastActiveLabel,
+  memberRoleLabel,
+  memberStatusLabel,
+  useConsoleWords,
+  type ConsoleWords,
+} from "./console-format"
+import { useRefreshShops } from "./console-shop-hooks"
+import {
+  ConsoleActionDialog,
+  type ConsoleActionWords,
+} from "./shop-action-dialog"
+import { useNow } from "./use-now"
+
+/** What the Console can do for one person, or one pending invitation. */
+type PersonActionKind =
+  | "resetPassword"
+  | "resendSetup"
+  | "unlock"
+  | "signOut"
+  | "resetAuthenticator"
+  | "suspendAccount"
+  | "reactivateAccount"
+  | "changeEmail"
+  | "changeRole"
+  | "permissions"
+  | "remove"
+  | "makeOwner"
+
+type InvitationActionKind = "resendInvitation" | "revokeInvitation"
+
+type Chosen =
+  | { kind: PersonActionKind; member: ConsoleMember }
+  | { kind: InvitationActionKind; invitation: ConsoleInvitation }
+
+/** The account actions that only send a reason, by their path. */
+const ACCOUNT_PATHS: Partial<Record<PersonActionKind, ConsoleAccountAction>> = {
+  resetPassword: "reset-password",
+  resendSetup: "resend-setup",
+  unlock: "unlock",
+  signOut: "sign-out",
+  resetAuthenticator: "reset-authenticator",
+  suspendAccount: "suspend",
+  reactivateAccount: "reactivate",
+}
+
+type ActionText = {
+  title: MessageKey
+  description: MessageKey
+  submit: MessageKey
+  pending: MessageKey
+  done: MessageKey
+  destructive?: boolean
+}
+
+const ACTION_TEXT: Record<PersonActionKind | InvitationActionKind, ActionText> =
+  {
+    resetPassword: {
+      title: "console.person.resetPassword.title",
+      description: "console.person.resetPassword.description",
+      submit: "console.person.resetPassword.submit",
+      pending: "console.sending",
+      done: "console.person.resetPassword.done",
+    },
+    resendSetup: {
+      title: "console.person.resendSetup.title",
+      description: "console.person.resendSetup.description",
+      submit: "console.person.resendSetup.submit",
+      pending: "console.sending",
+      done: "console.person.resendSetup.done",
+    },
+    unlock: {
+      title: "console.person.unlock.title",
+      description: "console.person.unlock.description",
+      submit: "console.person.unlock.submit",
+      pending: "console.saving",
+      done: "console.person.unlock.done",
+    },
+    signOut: {
+      title: "console.person.signOut.title",
+      description: "console.person.signOut.description",
+      submit: "console.person.signOut.submit",
+      pending: "console.saving",
+      done: "console.person.signOut.done",
+    },
+    resetAuthenticator: {
+      title: "console.person.resetAuthenticator.title",
+      description: "console.person.resetAuthenticator.description",
+      submit: "console.person.resetAuthenticator.submit",
+      pending: "console.saving",
+      done: "console.person.resetAuthenticator.done",
+      destructive: true,
+    },
+    suspendAccount: {
+      title: "console.person.suspendAccount.title",
+      description: "console.person.suspendAccount.description",
+      submit: "console.person.suspendAccount.submit",
+      pending: "console.saving",
+      done: "console.person.suspendAccount.done",
+      destructive: true,
+    },
+    reactivateAccount: {
+      title: "console.person.reactivateAccount.title",
+      description: "console.person.reactivateAccount.description",
+      submit: "console.person.reactivateAccount.submit",
+      pending: "console.saving",
+      done: "console.person.reactivateAccount.done",
+    },
+    changeEmail: {
+      title: "console.person.changeEmail.title",
+      description: "console.person.changeEmail.description",
+      submit: "console.person.changeEmail.submit",
+      pending: "console.sending",
+      done: "console.person.changeEmail.done",
+    },
+    changeRole: {
+      title: "console.person.changeRole.title",
+      description: "console.person.changeRole.description",
+      submit: "console.person.changeRole.submit",
+      pending: "console.saving",
+      done: "console.person.changeRole.done",
+    },
+    permissions: {
+      title: "console.person.permissions.title",
+      description: "console.person.permissions.description",
+      submit: "console.person.permissions.submit",
+      pending: "console.saving",
+      done: "console.person.permissions.done",
+    },
+    remove: {
+      title: "console.person.remove.title",
+      description: "console.person.remove.description",
+      submit: "console.person.remove.submit",
+      pending: "console.saving",
+      done: "console.person.remove.done",
+      destructive: true,
+    },
+    makeOwner: {
+      title: "console.person.makeOwner.title",
+      description: "console.person.makeOwner.description",
+      submit: "console.person.makeOwner.submit",
+      pending: "console.saving",
+      done: "console.person.makeOwner.done",
+    },
+    resendInvitation: {
+      title: "console.invitation.resend.title",
+      description: "console.invitation.resend.description",
+      submit: "console.invitation.resend.submit",
+      pending: "console.sending",
+      done: "console.invitation.resend.done",
+    },
+    revokeInvitation: {
+      title: "console.invitation.revoke.title",
+      description: "console.invitation.revoke.description",
+      submit: "console.invitation.revoke.submit",
+      pending: "console.saving",
+      done: "console.invitation.revoke.done",
+      destructive: true,
+    },
+  }
+
+function dialogWords(text: ActionText): ConsoleActionWords {
+  return {
+    title: text.title,
+    description: text.description,
+    reason: "console.approve.reason",
+    reasonRequired: "console.person.reasonRequired",
+    submit: text.submit,
+    pending: text.pending,
+    failed: "console.person.failed",
+    destructive: text.destructive,
+  }
+}
+
+function personName(member: ConsoleMember): string {
+  return member.display_name || member.email
+}
+
+const MEMBER_TONE: Record<ConsoleMember["status"], StatusTone> = {
+  active: "success",
+  suspended: "destructive",
+  revoked: "muted",
+}
+
+/**
+ * The shop's people, each with the Console's actions in a More menu: their
+ * place in this shop (role, permissions, owner, remove) and their account
+ * everywhere (sign-in help, sessions, suspension, email). Pending
+ * invitations follow, with Resend and Cancel. Every action asks why.
+ */
+export function ShopPeople({
+  businessId,
+  shopName,
+  members,
+  invitations,
+}: {
+  businessId: string
+  shopName: string
+  members: ConsoleMember[]
+  invitations: ConsoleInvitation[]
+}) {
+  const words = useConsoleWords()
+  const { t } = words
+  const now = useNow()
+  const [chosen, setChosen] = useState<Chosen | null>(null)
+  const pending = invitations.filter(
+    (invitation) => invitation.status === "pending"
+  )
+  const title = t("console.detail.users")
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <section aria-label={title} className="flex min-w-0 flex-col gap-1">
+        <SectionTitle size="sm" level={3}>
+          {title}
+        </SectionTitle>
+        {members.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {t("console.detail.noUsers")}
+          </p>
+        ) : (
+          <ul className="flex min-w-0 flex-col divide-y divide-border text-sm">
+            {members.map((member) => (
+              <PersonRow
+                key={member.identity_id}
+                member={member}
+                now={now}
+                words={words}
+                onChoose={(kind) => setChosen({ kind, member })}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
+      {pending.length > 0 ? (
+        <section
+          aria-label={t("console.invitation.title")}
+          className="flex min-w-0 flex-col gap-1"
+        >
+          <SectionTitle size="sm" level={3}>
+            {t("console.invitation.title")}
+          </SectionTitle>
+          <ul className="flex min-w-0 flex-col divide-y divide-border text-sm">
+            {pending.map((invitation) => (
+              <li
+                key={invitation.invitation_id}
+                className="flex min-h-11 min-w-0 items-start gap-2 py-2"
+              >
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <bdi dir="ltr" className="min-w-0 break-all text-foreground">
+                    {invitation.email}
+                  </bdi>
+                  <span className="text-muted-foreground">
+                    {memberRoleLabel(invitation.role, t)} ·{" "}
+                    {t("console.invitation.expires", {
+                      date: formatConsoleDate(
+                        invitation.expires_at,
+                        words.language
+                      ),
+                    })}
+                  </span>
+                </div>
+                <SheetMoreMenu
+                  label={t("console.invitation.menu", {
+                    email: invitation.email,
+                  })}
+                >
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem
+                      onClick={() =>
+                        setChosen({ kind: "resendInvitation", invitation })
+                      }
+                    >
+                      {t("console.invitation.resend.action")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() =>
+                        setChosen({ kind: "revokeInvitation", invitation })
+                      }
+                    >
+                      {t("console.invitation.revoke.action")}
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </SheetMoreMenu>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      <PersonActionFlow
+        businessId={businessId}
+        shopName={shopName}
+        members={members}
+        chosen={chosen}
+        onClose={() => setChosen(null)}
+      />
+    </div>
+  )
+}
+
+function PersonRow({
+  member,
+  now,
+  words,
+  onChoose,
+}: {
+  member: ConsoleMember
+  now: number
+  words: ConsoleWords
+  onChoose: (kind: PersonActionKind) => void
+}) {
+  const { t, language } = words
+  const name = personName(member)
+  const inShop = member.status === "active"
+  const locked = member.sign_in_locked || member.two_factor_locked
+  return (
+    <li className="flex min-h-11 min-w-0 items-start gap-2 py-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
+          <bdi className="min-w-0 break-words text-foreground">{name}</bdi>
+          <StatusDot tone={MEMBER_TONE[member.status]}>
+            {memberStatusLabel(member.status, t)}
+          </StatusDot>
+          {member.account_active ? null : (
+            <Badge variant="outline">
+              {t("console.person.badge.suspended")}
+            </Badge>
+          )}
+          {member.setup_pending ? (
+            <Badge variant="outline">{t("console.person.badge.setup")}</Badge>
+          ) : null}
+          {locked ? (
+            <Badge variant="outline">{t("console.person.badge.locked")}</Badge>
+          ) : null}
+        </span>
+        <span className="min-w-0 break-words text-muted-foreground">
+          {member.email} · {memberRoleLabel(member.role, t)}
+        </span>
+        <span className="text-muted-foreground">
+          {t("console.detail.joined", {
+            date: formatConsoleDate(member.joined_at, language),
+          })}{" "}
+          · {lastActiveLabel(member.last_seen_at, now, words)}
+        </span>
+      </div>
+      <SheetMoreMenu label={t("console.person.menu", { name })}>
+        {inShop ? (
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => onChoose("changeRole")}>
+              {t("console.person.changeRole.action")}
+            </DropdownMenuItem>
+            {member.role !== "admin" && member.permissions ? (
+              <DropdownMenuItem onClick={() => onChoose("permissions")}>
+                {t("console.person.permissions.action")}
+              </DropdownMenuItem>
+            ) : null}
+            {member.role !== "admin" ? (
+              <DropdownMenuItem onClick={() => onChoose("makeOwner")}>
+                {t("console.person.makeOwner.action")}
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
+        ) : null}
+        <DropdownMenuGroup>
+          {member.setup_pending ? (
+            <DropdownMenuItem onClick={() => onChoose("resendSetup")}>
+              {t("console.person.resendSetup.action")}
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onClick={() => onChoose("resetPassword")}>
+              {t("console.person.resetPassword.action")}
+            </DropdownMenuItem>
+          )}
+          {locked ? (
+            <DropdownMenuItem onClick={() => onChoose("unlock")}>
+              {t("console.person.unlock.action")}
+            </DropdownMenuItem>
+          ) : null}
+          {member.sessions_open > 0 ? (
+            <DropdownMenuItem onClick={() => onChoose("signOut")}>
+              {t("console.person.signOut.action")}
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem onClick={() => onChoose("changeEmail")}>
+            {t("console.person.changeEmail.action")}
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuGroup>
+          {member.two_factor_on ? (
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => onChoose("resetAuthenticator")}
+            >
+              {t("console.person.resetAuthenticator.action")}
+            </DropdownMenuItem>
+          ) : null}
+          {member.account_active ? (
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => onChoose("suspendAccount")}
+            >
+              {t("console.person.suspendAccount.action")}
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onClick={() => onChoose("reactivateAccount")}>
+              {t("console.person.reactivateAccount.action")}
+            </DropdownMenuItem>
+          )}
+          {member.status !== "revoked" ? (
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => onChoose("remove")}
+            >
+              {t("console.person.remove.action")}
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
+      </SheetMoreMenu>
+    </li>
+  )
+}
+
+/** The roles a person can be moved to; owners are made with Make owner. */
+const STAFF_ROLES: readonly ConsoleMemberRole[] = ["accountant", "cashier"]
+
+function PersonActionFlow({
+  businessId,
+  shopName,
+  members,
+  chosen,
+  onClose,
+}: {
+  businessId: string
+  shopName: string
+  members: ConsoleMember[]
+  chosen: Chosen | null
+  onClose: () => void
+}) {
+  const { t } = useConsoleWords()
+  const refresh = useRefreshShops()
+  const text = ACTION_TEXT[chosen?.kind ?? "resetPassword"]
+  const member = chosen && "member" in chosen ? chosen.member : null
+  const name = member ? personName(member) : ""
+  const values = {
+    name,
+    email:
+      member?.email ??
+      (chosen && "invitation" in chosen ? chosen.invitation.email : ""),
+    shop: shopName,
+    count: member?.sessions_open ?? 0,
+  }
+  const form = useActionFields(chosen, members)
+
+  async function run(action: ConsoleTableAction) {
+    if (!chosen) return
+    let done = t(text.done, values)
+    if ("invitation" in chosen) {
+      await runConsoleInvitationAction(
+        businessId,
+        chosen.invitation,
+        chosen.kind === "resendInvitation" ? "resend" : "revoke",
+        action
+      )
+    } else {
+      const target = chosen.member
+      const path = ACCOUNT_PATHS[chosen.kind]
+      if (path) {
+        await runConsoleAccountAction(target.identity_id, path, action)
+      } else if (chosen.kind === "changeEmail") {
+        const email = form.email.trim()
+        await changeConsolePersonEmail(target.identity_id, email, action)
+        done = t(text.done, { ...values, email })
+      } else if (chosen.kind === "changeRole") {
+        await changeConsoleMemberRole(businessId, target, form.role, action)
+        done = t(text.done, { ...values, role: memberRoleLabel(form.role, t) })
+      } else if (chosen.kind === "permissions" && form.snapshot) {
+        await setConsoleMemberPermissions(
+          businessId,
+          target.identity_id,
+          permissionOverrides(form.snapshot, form.draft),
+          form.snapshot.version,
+          action
+        )
+      } else if (chosen.kind === "remove") {
+        await removeConsoleMember(businessId, target, action)
+      } else if (chosen.kind === "makeOwner") {
+        const former = members.find(
+          (other) => other.identity_id === form.formerOwner
+        )
+        await makeConsoleMemberOwner(
+          businessId,
+          target,
+          former ? { member: former, role: form.formerRole } : null,
+          action
+        )
+      }
+    }
+    toast.success(done)
+    onClose()
+    await refresh()
+  }
+
+  return (
+    <ConsoleActionDialog
+      words={dialogWords(text)}
+      title={t(text.title, values)}
+      description={t(text.description, values)}
+      open={chosen !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+      run={run}
+      fields={form.render}
+      check={form.check}
+    />
+  )
+}
+
+type ActionForm = {
+  email: string
+  role: ConsoleMemberRole
+  snapshot: PermissionSnapshot | null
+  draft: Record<PermissionKey, boolean>
+  formerOwner: string
+  formerRole: ConsoleMemberRole
+  render?: (locked: boolean) => ReactNode
+  check?: () => boolean
+}
+
+/**
+ * The choices some actions add above the reason: the new email, the role,
+ * the permission switches, or which owner steps down. They reset whenever
+ * another action or person is chosen.
+ */
+function useActionFields(
+  chosen: Chosen | null,
+  members: ConsoleMember[]
+): ActionForm {
+  const key =
+    chosen === null
+      ? ""
+      : "member" in chosen
+        ? `${chosen.kind}:${chosen.member.identity_id}`
+        : `${chosen.kind}:${chosen.invitation.invitation_id}`
+  const [state, setState] = useState(() => initialFields(chosen))
+  const [shownKey, setShownKey] = useState(key)
+  const [emailError, setEmailError] = useState<string | null>(null)
+  // A different choice starts from its own values (set during render, as
+  // React recommends for state derived from a prop).
+  let current = state
+  if (shownKey !== key) {
+    current = initialFields(chosen)
+    setShownKey(key)
+    setState(current)
+    setEmailError(null)
+  }
+  const { t } = useConsoleWords()
+  const id = useId().replace(/[^\w-]/g, "")
+  const member = chosen && "member" in chosen ? chosen.member : null
+  const kind = chosen?.kind
+  const update = (patch: Partial<FieldValues>) =>
+    setState((value) => ({ ...value, ...patch }))
+
+  let render: ActionForm["render"]
+  let check: ActionForm["check"]
+  if (member && kind === "changeEmail") {
+    render = (locked) => (
+      <Field data-invalid={emailError ? true : undefined}>
+        <FieldLabel htmlFor={`${id}-email`}>
+          {t("console.person.changeEmail.field")}
+        </FieldLabel>
+        <Input
+          id={`${id}-email`}
+          type="email"
+          dir="ltr"
+          autoComplete="off"
+          autoFocus
+          value={current.email}
+          readOnly={locked}
+          aria-invalid={emailError ? true : undefined}
+          aria-describedby={emailError ? `${id}-email-error` : undefined}
+          onChange={(event) => {
+            update({ email: event.target.value })
+            setEmailError(null)
+          }}
+        />
+        <FieldError id={`${id}-email-error`}>{emailError}</FieldError>
+      </Field>
+    )
+    check = () => {
+      const email = current.email.trim()
+      const problem = !email
+        ? t("console.person.changeEmail.required")
+        : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+          ? t("console.person.changeEmail.invalid")
+          : email.toLowerCase() === member.email.toLowerCase()
+            ? t("console.person.changeEmail.same")
+            : null
+      setEmailError(problem)
+      return problem === null
+    }
+  } else if (member && kind === "changeRole") {
+    render = (locked) => (
+      <Field>
+        <FieldLabel htmlFor={`${id}-role`}>
+          {t("console.person.changeRole.field")}
+        </FieldLabel>
+        <NativeSelect
+          id={`${id}-role`}
+          className="w-full"
+          value={current.role}
+          disabled={locked}
+          onChange={(event) =>
+            update({ role: event.target.value as ConsoleMemberRole })
+          }
+        >
+          {STAFF_ROLES.map((role) => (
+            <NativeSelectOption key={role} value={role}>
+              {memberRoleLabel(role, t)}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </Field>
+    )
+  } else if (member && kind === "permissions" && current.snapshot) {
+    const snapshot = current.snapshot
+    const adjustable = PERMISSIONS.filter(
+      (definition) => snapshot.entries[definition.key].adjustable
+    )
+    render = (locked) =>
+      adjustable.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {t("console.person.permissions.none")}
+        </p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {adjustable.map((definition) => {
+            const switchId = `${id}-${definition.key}`
+            return (
+              <Field key={definition.key} orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel htmlFor={switchId}>
+                    {t(definition.label)}
+                  </FieldLabel>
+                  <FieldDescription>
+                    {t(definition.description)}
+                  </FieldDescription>
+                </FieldContent>
+                <Switch
+                  id={switchId}
+                  checked={current.draft[definition.key]}
+                  disabled={locked}
+                  onCheckedChange={(checked) =>
+                    update({
+                      draft: { ...current.draft, [definition.key]: checked },
+                    })
+                  }
+                />
+              </Field>
+            )
+          })}
+        </div>
+      )
+  } else if (member && kind === "makeOwner") {
+    const owners = members.filter(
+      (other) =>
+        other.identity_id !== member.identity_id &&
+        other.role === "admin" &&
+        other.status === "active"
+    )
+    if (owners.length > 0)
+      render = (locked) => (
+        <>
+          <Field>
+            <FieldLabel htmlFor={`${id}-former`}>
+              {t("console.person.makeOwner.former")}
+            </FieldLabel>
+            <NativeSelect
+              id={`${id}-former`}
+              className="w-full"
+              value={current.formerOwner}
+              disabled={locked}
+              onChange={(event) => update({ formerOwner: event.target.value })}
+            >
+              <NativeSelectOption value="">
+                {t("console.person.makeOwner.keepOwners")}
+              </NativeSelectOption>
+              {owners.map((owner) => (
+                <NativeSelectOption
+                  key={owner.identity_id}
+                  value={owner.identity_id}
+                >
+                  {personName(owner)}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          {current.formerOwner ? (
+            <Field>
+              <FieldLabel htmlFor={`${id}-former-role`}>
+                {t("console.person.makeOwner.formerRole")}
+              </FieldLabel>
+              <NativeSelect
+                id={`${id}-former-role`}
+                className="w-full"
+                value={current.formerRole}
+                disabled={locked}
+                onChange={(event) =>
+                  update({
+                    formerRole: event.target.value as ConsoleMemberRole,
+                  })
+                }
+              >
+                {STAFF_ROLES.map((role) => (
+                  <NativeSelectOption key={role} value={role}>
+                    {memberRoleLabel(role, t)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+          ) : null}
+        </>
+      )
+  }
+
+  return { ...current, render, check }
+}
+
+type FieldValues = Omit<ActionForm, "render" | "check">
+
+function initialFields(chosen: Chosen | null): FieldValues {
+  const member = chosen && "member" in chosen ? chosen.member : null
+  const snapshot = member?.permissions
+    ? readStaffPermissions(
+        businessRoleToRole(member.role),
+        member.permissions.permissions,
+        member.permissions.permissions_version
+      )
+    : null
+  const draft = {} as Record<PermissionKey, boolean>
+  for (const definition of PERMISSIONS)
+    draft[definition.key] = snapshot?.entries[definition.key].allowed ?? false
+  return {
+    email: "",
+    role:
+      member && member.role !== "admin"
+        ? member.role === "accountant"
+          ? "cashier"
+          : "accountant"
+        : "accountant",
+    snapshot,
+    draft,
+    formerOwner: "",
+    formerRole: "accountant",
+  }
+}

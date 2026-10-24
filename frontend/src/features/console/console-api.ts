@@ -2,6 +2,7 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 
 import { ApiRequestError, apiRequest } from "@/lib/http"
+import { confirmOnce } from "@/lib/account-lifecycle"
 
 /**
  * The Console: its own operator accounts, sessions and cookies, apart from
@@ -55,20 +56,55 @@ export type ConsoleShopSetup = {
   onboarding_completed_at: string | null
 }
 
+export type ConsoleMemberRole = "admin" | "accountant" | "cashier"
+
+export type ConsolePermission = {
+  key: string
+  allowed: boolean
+  default: boolean
+  adjustable: boolean
+}
+
 export type ConsoleMember = {
   identity_id: string
   email: string
   display_name: string
-  role: "admin" | "accountant" | "cashier"
+  role: ConsoleMemberRole
   status: "active" | "suspended" | "revoked"
   joined_at: string
   last_seen_at: string | null
+  membership_version: number
+  /** The account can sign in at all; false after a Console suspension. */
+  account_active: boolean
+  two_factor_on: boolean
+  /** Too many wrong authenticator codes. */
+  two_factor_locked: boolean
+  /** Too many wrong passwords. */
+  sign_in_locked: boolean
+  /** No password yet: setup was never finished. */
+  setup_pending: boolean
+  sessions_open: number
+  /** What the person may do here; null while the shop cannot be read. */
+  permissions: {
+    permissions: ConsolePermission[]
+    permissions_version: number
+  } | null
+}
+
+export type ConsoleInvitation = {
+  invitation_id: string
+  email: string
+  role: ConsoleMemberRole
+  status: string
+  version: number
+  expires_at: string
 }
 
 export type ConsoleShopDetail = {
   shop: ConsoleShop
   setup: ConsoleShopSetup | null
   members: ConsoleMember[]
+  invitations: ConsoleInvitation[]
 }
 
 type ConsoleSummary = { waiting: number }
@@ -249,6 +285,143 @@ export const pinConsoleShopNote = (
     { body: { pinned, idempotency_key: idempotencyKey } }
   )
 
+// ---------------------------------------------------------------------------
+// People: one person's account everywhere, and their place in one shop
+
+const personPath = (identityId: string, action: string) =>
+  `/api/console/people/${encodeURIComponent(identityId)}/${action}`
+
+const memberPath = (businessId: string, identityId: string, action: string) =>
+  shopPath(businessId, `people/${encodeURIComponent(identityId)}/${action}`)
+
+/** The account actions that take only a reason. */
+export type ConsoleAccountAction =
+  | "reset-password"
+  | "resend-setup"
+  | "unlock"
+  | "sign-out"
+  | "reset-authenticator"
+  | "suspend"
+  | "reactivate"
+
+/**
+ * Suspend, reactivate and resetting the authenticator need a recent code.
+ * Reset password and resend setup email the person a link.
+ */
+export const runConsoleAccountAction = (
+  identityId: string,
+  action: ConsoleAccountAction,
+  body: ConsoleTableAction
+) =>
+  apiRequest<Record<string, boolean | number>>(
+    "POST",
+    personPath(identityId, action),
+    { body }
+  )
+
+/** Needs a recent code. The new address gets a link; it changes once opened. */
+export const changeConsolePersonEmail = (
+  identityId: string,
+  newEmail: string,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ sent: boolean }>("POST", personPath(identityId, "email"), {
+    body: { new_email: newEmail, ...action },
+  })
+
+/** Needs a recent code. A shop always keeps one active owner. */
+export const changeConsoleMemberRole = (
+  businessId: string,
+  member: ConsoleMember,
+  role: ConsoleMemberRole,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ changed: boolean }>(
+    "POST",
+    memberPath(businessId, member.identity_id, "role"),
+    {
+      body: {
+        role,
+        expected_membership_version: member.membership_version,
+        ...action,
+      },
+    }
+  )
+
+/** Needs a recent code. Replaces the whole set of differences. */
+export const setConsoleMemberPermissions = (
+  businessId: string,
+  identityId: string,
+  overrides: Record<string, boolean>,
+  expectedVersion: number,
+  action: ConsoleTableAction
+) =>
+  apiRequest<unknown>(
+    "POST",
+    memberPath(businessId, identityId, "permissions"),
+    {
+      body: {
+        overrides,
+        expected_permissions_version: expectedVersion,
+        ...action,
+      },
+    }
+  )
+
+/** Needs a recent code. Ends the person's sessions in this shop. */
+export const removeConsoleMember = (
+  businessId: string,
+  member: ConsoleMember,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ removed: boolean }>(
+    "POST",
+    memberPath(businessId, member.identity_id, "remove"),
+    { body: { expected_version: member.membership_version, ...action } }
+  )
+
+/** Needs a recent code. An owner may step down in the same change. */
+export const makeConsoleMemberOwner = (
+  businessId: string,
+  member: ConsoleMember,
+  formerOwner: { member: ConsoleMember; role: ConsoleMemberRole } | null,
+  action: ConsoleTableAction
+) =>
+  apiRequest<{ changed: boolean }>(
+    "POST",
+    memberPath(businessId, member.identity_id, "make-owner"),
+    {
+      body: {
+        expected_membership_version: member.membership_version,
+        former_owner: formerOwner
+          ? {
+              identity_id: formerOwner.member.identity_id,
+              role: formerOwner.role,
+              expected_membership_version:
+                formerOwner.member.membership_version,
+            }
+          : null,
+        ...action,
+      },
+    }
+  )
+
+/** Resend emails a new link; revoke stops the old one. */
+export const runConsoleInvitationAction = (
+  businessId: string,
+  invitation: ConsoleInvitation,
+  action: "resend" | "revoke",
+  body: ConsoleTableAction
+) =>
+  apiRequest<unknown>(
+    "POST",
+    shopPath(
+      businessId,
+      `invitations/${encodeURIComponent(invitation.invitation_id)}/${action}`
+    ),
+    { body: { expected_version: invitation.version, ...body } }
+  )
+
 /** The refusal that asks for a fresh code before the action is tried again. */
 export function needsStepUp(error: unknown): boolean {
   return (
@@ -350,10 +523,12 @@ export const finishConsoleSetup = (token: string, code: string) =>
   )
 
 export const confirmConsoleEmail = (token: string) =>
-  apiRequest<void>("POST", "/api/console/auth/confirm-email", {
-    body: { token },
-    skipCsrf: true,
-  })
+  confirmOnce(token, () =>
+    apiRequest<void>("POST", "/api/console/auth/confirm-email", {
+      body: { token },
+      skipCsrf: true,
+    })
+  )
 
 /** An expired or used setup or email link. */
 export function consoleLinkInvalid(error: unknown): boolean {

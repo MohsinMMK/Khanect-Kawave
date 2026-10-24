@@ -335,7 +335,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 321.22,
+      "estimated_seconds": 327.22,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -655,6 +655,10 @@
         },
         {
           "name": "live_tests_console::setup_and_sign_in_follow_the_contract_with_zero_shops",
+          "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::shop_people_actions_follow_the_team_rules",
           "estimated_seconds": 6.0
         }
       ]
@@ -1007,7 +1011,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 319.117,
+      "estimated_seconds": 325.117,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1335,6 +1339,10 @@
         },
         {
           "name": "live_tests_console::operators_read_summary_list_and_detail",
+          "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_console::people_actions_help_with_sign_in_and_whole_accounts",
           "estimated_seconds": 6.0
         }
       ]

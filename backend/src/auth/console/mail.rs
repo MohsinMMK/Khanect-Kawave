@@ -407,6 +407,178 @@ pub async fn queue_shop_notice_tx(
     .await
 }
 
+/// What the Console did to one person's account or place in a shop. The
+/// in-shop changes go to the person and the shop's owners, so they name
+/// the person rather than saying "you".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PersonNotice<'a> {
+    Unlocked,
+    SignedOut,
+    AuthenticatorReset,
+    Suspended {
+        reason: &'a str,
+    },
+    Reactivated,
+    /// Sent to the old address; the confirm link goes to the new one.
+    EmailChangeRequested {
+        new_email: &'a str,
+    },
+    ShopRole {
+        shop: &'a str,
+        person: &'a str,
+        role: &'a str,
+    },
+    ShopPermissions {
+        shop: &'a str,
+        person: &'a str,
+    },
+    ShopRemoved {
+        shop: &'a str,
+        person: &'a str,
+    },
+    ShopOwner {
+        shop: &'a str,
+        person: &'a str,
+    },
+}
+
+impl PersonNotice<'_> {
+    fn purpose(self) -> &'static str {
+        match self {
+            PersonNotice::Unlocked => "person_unlocked",
+            PersonNotice::SignedOut => "person_signed_out",
+            PersonNotice::AuthenticatorReset => "person_two_factor_reset",
+            PersonNotice::Suspended { .. } => "person_suspended",
+            PersonNotice::Reactivated => "person_reactivated",
+            PersonNotice::EmailChangeRequested { .. } => "person_email_change",
+            PersonNotice::ShopRole { .. } => "member_role",
+            PersonNotice::ShopPermissions { .. } => "member_permissions",
+            PersonNotice::ShopRemoved { .. } => "member_removed",
+            PersonNotice::ShopOwner { .. } => "member_owner",
+        }
+    }
+}
+
+/// The word a shop uses for a stored role.
+pub fn role_label(role: &str) -> &'static str {
+    match role {
+        "admin" => "Owner",
+        "accountant" => "Accountant",
+        _ => "Cashier",
+    }
+}
+
+/// Tell a person (or a shop's owners) what the Console changed, in the
+/// change's transaction.
+pub async fn queue_person_notice_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    mail: &MailCtx,
+    recipient: &str,
+    notice: PersonNotice<'_>,
+) -> Result<(), AppError> {
+    let base = mail.app_url.trim_end_matches('/');
+    let sign_in = Some(("Sign in", format!("{base}/sign-in")));
+    let not_you = "If you did not ask for this, reply to this email.".to_string();
+    let (subject_line, paragraphs, link): (String, Vec<String>, Option<(&str, String)>) =
+        match notice {
+            PersonNotice::Unlocked => (
+                "Your Khanect Kawave sign-in is unlocked".to_string(),
+                vec!["Khanect support cleared the wrong tries on your account. You can sign in again.".to_string()],
+                sign_in,
+            ),
+            PersonNotice::SignedOut => (
+                "You were signed out of Khanect Kawave".to_string(),
+                vec![
+                    "Khanect support signed you out on every device. Sign in again to keep working.".to_string(),
+                    not_you,
+                ],
+                sign_in,
+            ),
+            PersonNotice::AuthenticatorReset => (
+                "Your Khanect Kawave sign-in code is off".to_string(),
+                vec![
+                    "Khanect support turned off the authenticator code on your account and signed you out. Sign in with your password, then set a new code up in Settings.".to_string(),
+                    not_you,
+                ],
+                sign_in,
+            ),
+            PersonNotice::Suspended { reason } => (
+                "Your Khanect Kawave account is paused".to_string(),
+                vec![
+                    "Khanect paused your account, so you cannot sign in for now. Your shops and records are kept.".to_string(),
+                    format!("The reason: {}", reason.trim()),
+                    "Reply to this email to talk to Khanect.".to_string(),
+                ],
+                None,
+            ),
+            PersonNotice::Reactivated => (
+                "Your Khanect Kawave account is open again".to_string(),
+                vec!["Khanect reopened your account. You can sign in again.".to_string()],
+                sign_in,
+            ),
+            PersonNotice::EmailChangeRequested { new_email } => (
+                "Your Khanect Kawave email is changing".to_string(),
+                vec![
+                    format!(
+                        "Khanect support was asked to move your account to {}. It changes only when the link sent there is opened. Until then you sign in with this email.",
+                        crate::auth::lifecycle::mask_email(new_email)
+                    ),
+                    not_you,
+                ],
+                None,
+            ),
+            PersonNotice::ShopRole { shop, person, role } => (
+                format!("A role changed in {}", plain(shop)),
+                vec![format!(
+                    "Khanect support changed {}'s role in {} to {}.",
+                    plain(person),
+                    plain(shop),
+                    role_label(role)
+                )],
+                None,
+            ),
+            PersonNotice::ShopPermissions { shop, person } => (
+                format!("Permissions changed in {}", plain(shop)),
+                vec![format!(
+                    "Khanect support changed what {} can do in {}.",
+                    plain(person),
+                    plain(shop)
+                )],
+                None,
+            ),
+            PersonNotice::ShopRemoved { shop, person } => (
+                format!("Someone left {}", plain(shop)),
+                vec![format!(
+                    "Khanect support removed {} from {}. Their past records stay.",
+                    plain(person),
+                    plain(shop)
+                )],
+                None,
+            ),
+            PersonNotice::ShopOwner { shop, person } => (
+                format!("A new owner in {}", plain(shop)),
+                vec![format!(
+                    "Khanect support made {} an owner of {}.",
+                    plain(person),
+                    plain(shop)
+                )],
+                None,
+            ),
+        };
+    queue_tx(
+        tx,
+        mail,
+        recipient,
+        subject_line,
+        &paragraphs,
+        link.as_ref().map(|(label, url)| (*label, url.as_str())),
+        format!("{}-{}", notice.purpose(), crate::ids::new_id()),
+        notice.purpose(),
+        24 * 7,
+    )
+    .await
+}
+
 /// The one "finish your setup" email to a shop that stalled in setup.
 pub async fn queue_setup_nudge_tx(
     tx: &mut Transaction<'_, Postgres>,

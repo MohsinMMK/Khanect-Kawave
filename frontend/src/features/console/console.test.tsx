@@ -621,6 +621,14 @@ function detail(overrides: Partial<ConsoleShopDetail> = {}): ConsoleShopDetail {
         status: "active",
         joined_at: "2026-10-10T08:00:00Z",
         last_seen_at: "2026-10-17T11:00:00Z",
+        membership_version: 1,
+        account_active: true,
+        two_factor_on: false,
+        two_factor_locked: false,
+        sign_in_locked: false,
+        setup_pending: false,
+        sessions_open: 0,
+        permissions: null,
       },
       {
         identity_id: "i-2",
@@ -630,8 +638,27 @@ function detail(overrides: Partial<ConsoleShopDetail> = {}): ConsoleShopDetail {
         status: "suspended",
         joined_at: "2026-10-11T08:00:00Z",
         last_seen_at: null,
+        membership_version: 1,
+        account_active: true,
+        two_factor_on: false,
+        two_factor_locked: false,
+        sign_in_locked: false,
+        setup_pending: false,
+        sessions_open: 2,
+        permissions: {
+          permissions: [
+            {
+              key: "sale_return",
+              allowed: false,
+              default: false,
+              adjustable: true,
+            },
+          ],
+          permissions_version: 3,
+        },
       },
     ],
+    invitations: [],
     ...overrides,
   }
 }
@@ -1188,6 +1215,157 @@ describe("Console shop actions", () => {
       await within(section).findByRole("button", { name: "Unpin" })
     ).toHaveAttribute("aria-pressed", "true")
     expect(within(section).getByText("Pinned")).toBeInTheDocument()
+  })
+})
+
+describe("Console people actions", () => {
+  it("removes a person from the shop with a reason, then rereads the shop", async () => {
+    const user = userEvent.setup()
+    let removed = false
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () => {
+        const base = detail()
+        return json(
+          removed
+            ? {
+                ...base,
+                members: base.members.filter((m) => m.identity_id !== "i-2"),
+              }
+            : base
+        )
+      },
+      "POST /api/console/shops/b-1/people/i-2/remove": () => {
+        removed = true
+        return json({ removed: true })
+      },
+    })
+    renderConsole("/console/b-1")
+    await screen.findByRole("heading", { level: 1, name: "Corner Mobiles" })
+    await user.click(
+      await screen.findByRole("button", { name: "Actions for Kamal" })
+    )
+    // Kamal has two sessions open, so signing out is offered.
+    expect(
+      await screen.findByRole("menuitem", { name: "Sign out everywhere" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("menuitem", { name: "Remove from shop" }))
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove Kamal from Corner Mobiles?",
+    })
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    expect(await within(dialog).findByText("Say why.")).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText(/Reason/), "Left the shop")
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Kamal is removed from Corner Mobiles."
+      )
+    )
+    expect(
+      calls.find(
+        (call) => call.url === "/api/console/shops/b-1/people/i-2/remove"
+      )?.body
+    ).toEqual({
+      expected_version: expect.any(Number),
+      reason: "Left the shop",
+      idempotency_key: expect.any(String),
+    })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Actions for Kamal" })
+      ).toBeNull()
+    )
+  })
+
+  it("checks the new email before sending a change link", async () => {
+    const user = userEvent.setup()
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () => json(detail()),
+      "POST /api/console/people/i-1/email": () => json({ sent: true }),
+    })
+    renderConsole("/console/b-1")
+    await user.click(
+      await screen.findByRole("button", { name: "Actions for Sara Ali" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Change email" })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Change Sara Ali’s email?",
+    })
+    const field = within(dialog).getByLabelText("New email")
+    await user.type(field, "sara@example.test")
+    await user.type(within(dialog).getByLabelText(/Reason/), "Asked by owner")
+    await user.click(within(dialog).getByRole("button", { name: "Send link" }))
+    expect(
+      await within(dialog).findByText("That’s their email already.")
+    ).toBeInTheDocument()
+    await user.clear(field)
+    await user.type(field, "sara.ali@example.test")
+    await user.click(within(dialog).getByRole("button", { name: "Send link" }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Link sent to sara.ali@example.test."
+      )
+    )
+    expect(
+      calls.find((call) => call.url === "/api/console/people/i-1/email")?.body
+    ).toEqual({
+      new_email: "sara.ali@example.test",
+      reason: "Asked by owner",
+      idempotency_key: expect.any(String),
+    })
+  })
+
+  it("lists pending invitations and cancels one", async () => {
+    const user = userEvent.setup()
+    const calls = mockApi({
+      "GET /api/console/shops/b-1": () =>
+        json(
+          detail({
+            invitations: [
+              {
+                invitation_id: "inv-1",
+                email: "new@example.test",
+                role: "cashier",
+                status: "pending",
+                version: 4,
+                expires_at: "2026-10-30T08:00:00Z",
+              },
+            ],
+          })
+        ),
+      "POST /api/console/shops/b-1/invitations/inv-1/revoke": () =>
+        json({ revoked: true }),
+    })
+    renderConsole("/console/b-1")
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Actions for the invitation to new@example.test",
+      })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Cancel invitation" })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Cancel the invitation to new@example.test?",
+    })
+    await user.type(within(dialog).getByLabelText(/Reason/), "Wrong address")
+    await user.click(
+      within(dialog).getByRole("button", { name: "Cancel invitation" })
+    )
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Invitation cancelled.")
+    )
+    expect(
+      calls.find(
+        (call) => call.url === "/api/console/shops/b-1/invitations/inv-1/revoke"
+      )?.body
+    ).toEqual({
+      expected_version: 4,
+      reason: "Wrong address",
+      idempotency_key: expect.any(String),
+    })
   })
 })
 

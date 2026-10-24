@@ -18,6 +18,7 @@ pub mod audit;
 pub mod factor;
 pub mod mail;
 pub mod operators;
+pub mod people;
 pub mod session;
 pub mod shop_actions;
 
@@ -184,6 +185,21 @@ pub struct ShopMember {
     pub status: String,
     pub joined_at: DateTime<Utc>,
     pub last_seen_at: Option<DateTime<Utc>>,
+    pub membership_version: i32,
+    /// The account can sign in at all (not suspended by the Console).
+    pub account_active: bool,
+    pub two_factor_on: bool,
+    /// Too many wrong authenticator codes; waits or a Console unlock.
+    pub two_factor_locked: bool,
+    /// Too many wrong passwords from some address; waits or an unlock.
+    pub sign_in_locked: bool,
+    /// The account has no usable password yet (setup not finished).
+    pub setup_pending: bool,
+    pub sessions_open: i64,
+    /// What the person may do in this shop; `None` while the shop is not
+    /// ready to read.
+    #[sqlx(skip)]
+    pub permissions: Option<crate::domain::staff_permissions::PersonPermissions>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -191,6 +207,8 @@ pub struct ShopDetail {
     pub shop: ShopRow,
     pub setup: Option<ShopSetup>,
     pub members: Vec<ShopMember>,
+    /// Invitations, newest first (pending ones can be resent or cancelled).
+    pub invitations: Vec<crate::domain::business_access::InvitationRecord>,
 }
 
 /// One shop with its setup details and people. An unknown or malformed id
@@ -199,16 +217,40 @@ pub async fn shop_detail(state: &AppState, raw_business_id: &str) -> Result<Shop
     let business_id = canonical_business_id(raw_business_id)?;
     let control = require_pool(&state.control)?;
     let shop = find_shop(control, &business_id).await?;
-    let members = sqlx::query_as::<_, ShopMember>(
+    let mut members = sqlx::query_as::<_, ShopMember>(concat!(
         "SELECT m.identity_id, i.email_normalized AS email, i.display_name,
                 m.canonical_role AS role, m.status, m.created_at AS joined_at,
                 (SELECT max(s.last_seen_at) FROM kawave_control.sessions s
                   WHERE s.business_id = m.business_id AND s.identity_id = m.identity_id)
-                    AS last_seen_at
+                    AS last_seen_at,
+                m.membership_version, i.is_active AS account_active,
+                (f.enabled_at IS NOT NULL) AS two_factor_on,
+                COALESCE(f.locked_until > clock_timestamp(), FALSE) AS two_factor_locked,
+                EXISTS (SELECT 1 FROM kawave_control.login_throttle t
+                         WHERE right(t.throttle_key, char_length(i.email_normalized) + 1)
+                               = E'\\n' || i.email_normalized
+                           AND t.throttle_key NOT LIKE 'console:%'
+                           AND t.blocked_until > clock_timestamp()) AS sign_in_locked,
+                NOT (",
+        crate::credential_ready_sql!("i."),
+        ") AS setup_pending,
+                (SELECT count(*) FROM kawave_control.sessions s
+                  WHERE s.identity_id = m.identity_id AND s.revoked_at IS NULL
+                    AND s.expires_at > clock_timestamp()) AS sessions_open
          FROM kawave_control.memberships m
          JOIN kawave_control.identities i ON i.identity_id = m.identity_id
+         LEFT JOIN kawave_control.identity_two_factor f ON f.identity_id = m.identity_id
          WHERE m.business_id = $1
-         ORDER BY m.created_at, m.identity_id",
+         ORDER BY m.created_at, m.identity_id"
+    ))
+    .bind(&business_id)
+    .fetch_all(control)
+    .await?;
+    let invitations = sqlx::query_as::<_, crate::domain::business_access::InvitationRecord>(
+        "SELECT invitation_id, email_normalized AS email, canonical_role AS role, status,
+                version, expires_at
+         FROM kawave_control.invitations WHERE business_id = $1
+         ORDER BY created_at DESC LIMIT 200",
     )
     .bind(&business_id)
     .fetch_all(control)
@@ -216,6 +258,7 @@ pub async fn shop_detail(state: &AppState, raw_business_id: &str) -> Result<Shop
     let setup = if shop.status == "ready" {
         match crate::tenancy::resolve_registered_business(state, &business_id).await {
             Ok(lease) => {
+                fill_permissions(lease.pool(), &mut members).await?;
                 let settings = crate::domain::settings::get_settings(lease.pool()).await?;
                 Some(ShopSetup {
                     business_profile: settings.business_profile,
@@ -239,7 +282,33 @@ pub async fn shop_detail(state: &AppState, raw_business_id: &str) -> Result<Shop
         shop,
         setup,
         members,
+        invitations,
     })
+}
+
+/// Each person's permissions in the shop: the stored list, or the role's
+/// defaults for someone not yet in the shop's own people table.
+async fn fill_permissions(pool: &PgPool, members: &mut [ShopMember]) -> Result<(), AppError> {
+    use crate::auth::capabilities::permission_views;
+    use crate::auth::extract::Role;
+    use crate::domain::staff_permissions::{PersonPermissions, load_people};
+    let ids: Vec<String> = members.iter().map(|m| m.identity_id.clone()).collect();
+    let mut stored = load_people(pool, &ids).await?;
+    for member in members {
+        member.permissions = match stored.remove(&member.identity_id) {
+            Some(found) => Some(found),
+            None => {
+                let role = Role::parse(
+                    crate::tenancy::CanonicalRole::parse(&member.role)?.domain_alias(),
+                )?;
+                Some(PersonPermissions {
+                    permissions: permission_views(role, &[]),
+                    permissions_version: 1,
+                })
+            }
+        };
+    }
+    Ok(())
 }
 
 /// Let a waiting shop in (a table action: code again, a reason and an
