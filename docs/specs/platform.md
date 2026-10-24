@@ -134,14 +134,113 @@ Owner decision 17 Oct 2026. There is no paywall; a shop started by signup waits 
 
 ## Console
 
-Owner decision 17 Oct 2026. The product owner's own page for every shop. Routes: [api](../api.md#console).
+Owner decisions 17 Oct, 23 Oct and 24 Oct 2026. The product owner's own system for running Kawave. Routes: [api](../api.md#console). The 24 Oct decision replaces the email-matched Console below with the [approved contract](#approved-console-contract), built in phases CON-1 to CON-9 ([status](../status.md#open-backlog)). Until CON-1 ships, the released Console works as described here.
+
+### Released Console
 
 - Exactly one person may use it: the managed identity whose email equals `KHANECT_CONSOLE_OWNER_EMAIL` (normalised like stored sign-in emails) and that is active. Unset or invalid turns the Console off; startup warns when the value is invalid and logs when the Console is on, and says nothing when it is unset. Legacy sessions never qualify. Every Console route answers `404 not_found` to any other signed-in person (a session still on the required create-password step gets `403 password_required` first, as on every authenticated route), and `me` reports `identity.console` only for the owner. The routes are not hidden from signed-out callers: the session check runs first, so they get the usual `401`, and a write without the CSRF token the usual `403`.
 - The owner reaches it with an ordinary managed session, so they need an active membership in a ready shop. Console routes accept that session even while the owner's current shop waits for approval (`AllowAccessPending`) or is still being set up. The shop app shows no Console link; the owner signs in at `/console/sign-in`, linked from the landing-page footer. That page uses the ordinary password sign-in, so a different account gets a full session there, which the page ends at once (`POST /api/auth/logout`) before saying the account can’t open the Console; the server's `404` on every Console route stays the guarantee.
 - It reads only the control plane (`kawave_control.businesses`, `memberships`, `identities`, `sessions`; a Google-confirmed approval also spends the `oidc_flows` confirmation and checks `identity_links`) and, for one shop's setup details, that shop's own `shop_settings` through a schema-pinned lease (`resolve_registered_business`); never another schema by qualified name. A shop that is not ready shows no setup details. No secrets, hashes or tokens are returned.
 - The shop list holds at most 500 shops: waiting shops first (oldest request first), then shops still in setup, then the rest, newest first.
 - Approving needs step-up (the current password or a Google confirmation, as for team changes), rechecked under the identity's credential lock with the session (not revoked or expired, current credential version) and owner email in the approval transaction; a changed email there is `404 not_found`, anything else `401 unauthenticated`. It uses the same approval as the operator command, recorded as `access_approved_via = 'command'`, so no migration is needed; the API logs each Console approval with the business id and the approving identity id (no email). Only a waiting shop (`pending` that finished setup, so `access_requested_at` is set) is let in. Approving any other shop, one still in setup or one already approved, returns `approved: false` and changes nothing; the step-up is still spent. The proof is checked before the shop is looked up, so a wrong proof is `401` even for an unknown shop id. An unknown shop id is `404 not_found` and rolls the transaction back, so a Google confirmation is not spent and can be used again; a malformed id is `404` before the proof is checked.
-- Phase 1 changes nothing else. Managing a shop's users or suspending a shop from the Console is a later decision.
+- It changes nothing else: no user management, suspension or limits. Those come with the approved contract.
+
+### Approved Console contract
+
+Owner decision 24 Oct 2026. Nothing in this section is released until its phase ships; each phase is one release, and a phase that adds a migration follows the [manual release](../operations.md#manual-release). Each new control table takes the next free control migration number when its SQL is added ([migrations](../architecture.md#migrations)).
+
+#### Accounts and roles
+
+- Console accounts (operators) live in `kawave_control.console_operators`, apart from `identities`. An operator belongs to no shop: no membership, no shop session, no business context. A shop identity is never an operator. One email may be both, unlinked: each has its own password, authenticator and sessions, and changing one never touches the other.
+- Roles: `super_admin` may do everything below. `support` reads and gives access help: reset link, resend a setup or confirm email, unlock, sign out a person, resend or revoke an invitation. `viewer` only reads. Only a super admin approves or declines a shop, suspends, reactivates or closes one, changes a person's role, permissions, email or account status, resets an authenticator, hands over ownership, changes plans, limits, Console settings or announcements, or manages the Console team. Until CON-8 there are only super admins.
+- Account states: `pending` (setup link sent; password or authenticator not set yet), `active` (both set), `disabled`. The Console refuses to disable or demote the last active super admin; the server command can, as the break-glass path.
+- There is no browser sign-up. `khanect-console create EMAIL --name NAME` makes a pending super admin and queues a setup email (`purpose` `console_setup`) with a single-use link to `/console/setup#t=…` that lasts 24 hours. The page sets the password (the [shop password rules](#account-lifecycle), 12 to 200 characters) and then the authenticator, and only then is the account active. Other subcommands: `list` (no secrets), `reset-two-factor EMAIL` (removes the factor, bumps the credential version, ends every session and sends a new setup link), `disable EMAIL` and `enable EMAIL`. Like `khanect-shop-access`, it reads only `DATABASE_URL`, never loads `.env` and never runs migrations; each command is audited with `actor_kind` `command`. Only the owner chooses or types their password.
+
+#### Sign-in and sessions
+
+- `/console/sign-in` asks for the email and password, then the authenticator code or a recovery code. No Google, no password-only path. A wrong email or password, and a pending or disabled account, all answer `401 unauthenticated`. A correct password answers `401 two_factor_required` with no session. Codes follow [two-factor sign-in](#two-factor-sign-in): RFC 6238, a used step refused, five misses lock the code step for 15 minutes, and ten single-use recovery codes stored as SHA-256 hashes. Throttling reuses `login_throttle` with `console:` keys per email and per client IP, apart from shop keys and with the same limits.
+- The authenticator secret is stored encrypted (AES-256-GCM) with `KHANECT_CONSOLE_TOTP_KEY`, a new 32-byte key in the server environment. Without a valid key the Console is off and startup says why.
+- Sessions live in `console_sessions` with their own session and CSRF cookies (`khanect_console_session`, `khanect_console_csrf`: HttpOnly session, Secure, SameSite Strict). Shop routes never accept them, and Console routes never accept a shop session. A session lasts at most 12 hours and ends after 30 minutes with no request. Changing the password or authenticator, disabling the account and the command's reset bump the credential version and end every session of that operator.
+- With no valid Console session, `GET /api/console/auth/me` answers `401 unauthenticated`, the sign-in and setup routes work, and every other Console route answers `404 not_found`. A Console session sent to a shop route counts as no shop session (`401`).
+- Code again: an action marked so in the table below needs an authenticator or recovery code entered on this session in the last 10 minutes (`stepped_up_at`). Otherwise it answers `403 step_up_required`; the screen asks for the code and repeats the action with the same idempotency key.
+- Profile: name, photo, email (a change is confirmed from the new inbox), language (English or Arabic), the time zone Console times show in, and theme. Security: change password, replace authenticator, new recovery codes, sessions as devices with Sign out for one or all, and sign-in history from the audit. The operator is emailed on a sign-in from a device name that account has not used before, and when the password, authenticator or recovery codes change.
+
+#### What the Console reads
+
+- From the control plane: shops, memberships, identities (never hashes), sessions (device name, shop and last seen), authenticator state (on or off, locked until, wrong attempts, recovery codes left; never the secret), invitations (never tokens), the email outbox (purpose, status, attempts, last error and times; never the body, link or token), sign-in blocks, plans and limits, and its own tables.
+- Inside a shop, through a schema-pinned lease and never by qualified name: the setup details in `shop_settings` (as today), plus counts and dates only. Counts cover products, customers, invoices and sales this calendar month in the shop's time zone, locations and tills; dates cover the last sale; storage used is also shown. It never reads amounts, names or contact details of a shop's customers or suppliers, documents or stock. Counts are read when a shop's Usage tab opens, never for a list.
+- There is no "view as shop", no editing of a shop's records, and no deploy, restore or migration button.
+
+#### Every change
+
+- Each write needs the Console CSRF token and an idempotency key, has a per-operator rate limit, and needs a reason of 1 to 500 characters unless the table says otherwise. It rechecks the operator's role, session and credential version under lock, and writes one `console_audit` row in the same transaction; a failed audit rolls the change back. A refusal names the rule in plain words, for example "A shop must keep one active owner."
+- The person a change affects, and for a change inside a shop that shop's active owners, get an email in the person's language. Reads, notes and Console-only settings send none.
+
+| Action | Phase | Who | Code again | Effect and rules |
+| --- | --- | --- | --- | --- |
+| Approve shop | CON-1 | Super admin | Yes | As today; `access_approved_via` gains `console`. The owner gets a "you're in" email |
+| Decline shop | CON-3 | Super admin | Yes | `access_status` `declined`, with a reason the owner reads by email and on the waiting page. The owner may fix the setup details and ask again once; a second decline is final |
+| Ask for details | CON-3 | Super admin | No | Emails the owner the question; the shop stays waiting with `access_info_requested_at` |
+| Resend approver email | CON-3 | Super admin | No | Mints a new link and code and emails them to the approver, so the old ones stop working |
+| Suspend shop | CON-3 | Super admin | Yes | See [shop states](#shop-states) |
+| Reactivate shop | CON-3 | Super admin | Yes | Clears the suspension; access returns on the next request |
+| Retry failed creation | CON-3 | Super admin | No | Reruns provisioning for a `failed` shop and shows its stored error; no reason needed |
+| Note on a shop | CON-3 | Super admin, Support | No | Private, pinnable, never deleted, audited, no email and no reason |
+| Send password reset | CON-4 | Super admin, Support | No | Queues the ordinary reset email. The Console never shows the link |
+| Resend setup or confirm email | CON-4 | Super admin, Support | No | Issues a fresh link by email and ends the old one |
+| Unlock sign-in | CON-4 | Super admin, Support | No | Clears the authenticator's wrong attempts and lock, and that email's `login_throttle` keys |
+| Sign out everywhere | CON-4 | Super admin, Support | No | Revokes every session of the person |
+| Reset authenticator | CON-4 | Super admin | Yes | Removes the factor, bumps the credential version, revokes sessions and emails the person (closes SEC-1) |
+| Suspend or reactivate person | CON-4 | Super admin | Yes | `identities.is_active`; suspending bumps the credential version and revokes sessions. Refused when it would leave a shop without an active owner |
+| Change email | CON-4 | Super admin | Yes | Confirmed from the new inbox before it applies; the old address is told |
+| Change role or permissions | CON-4 | Super admin | Yes | Through the shop's existing membership command path, so the last-admin rule, [staff permissions](#roles-and-capabilities) and plan limits apply as in Settings › Team |
+| Remove from shop | CON-4 | Super admin | Yes | Membership `revoked`; refused for the last active owner |
+| Hand over ownership | CON-4 | Super admin | Yes | Makes another active member of the shop an owner, then optionally changes the old owner's role |
+| Resend or revoke invitation | CON-4 | Super admin, Support | No | Shop-side rules and plan limits apply |
+| Change plan, allowance or trial | CON-5 | Super admin | Yes | See [plans and limits](#plans-and-limits); several shops may move at once |
+| Close shop | CON-9 | Super admin | Yes | Offers the owner a data export first; then a suspension the Console cannot undo. Deleting the data needs its own owner decision on a retention period |
+
+#### Shop states
+
+- `businesses.status` keeps its meaning: whether the shop's schema is provisioning, ready or failed. Console suspension never uses status `suspended`, because sign-in, workers, public links and leases all select `ready` shops.
+- `access_status` gains `declined`, with `access_declined_at`, `access_decline_reason` and `access_rerequest_count` (at most 1).
+- Suspension sets `suspended_at` and `suspended_reason`, and in the same transaction revokes every session in that shop. Staff sign-in, switch and every staff route then answer `403 shop_suspended` ("This shop is paused. Contact Kawave."). Customer invoice links and their PDFs keep working; quote approve and decline links answer as unavailable, like an expired link. The shop's own scheduled emails (document reminders, staff notices) are skipped while it is suspended. Data is never touched. Reactivating clears both fields.
+- `businesses.internal` marks the owner's own test shop (the 17 Oct Khanect Ai shop). It shows with an Internal tag and is left out of counts and trends.
+- Stalled setup: once a shop has gone 7 days without finishing setup, the owner gets one nudge email (`purpose` `setup_nudge`). A shop still unfinished at 30 days is listed under Approvals › Still in setup for the owner to remove after a backup. Nothing is deleted automatically.
+- Waiting reminder: one email to operators who chose it when a shop has waited 24 hours.
+
+#### Plans and limits
+
+- Plans (`console_plans`) set limits, never charges ([SET-7](../status.md#open-backlog)). Each plan sets most people (`max_members`), owners, accountants and cashiers, locations, tills, products and document emails per day, plus feature switches from a fixed list in code. A null limit means no limit. One plan is the default for new shops.
+- Seed: `Unlimited` (every limit null) for every existing shop, so nothing changes the day it ships. `Starter` for new shops: 3 people, of whom 1 owner, and 1 location.
+- Per shop: `business_plans` (plan and optional trial end) and `business_allowances` (extra for one limit, with an optional end date, for example 3 extra people until 31 Dec).
+- People count as active memberships plus pending invitations. The API checks the limit, under the shop's membership lock, when an invitation is created or accepted, a member is reactivated or changes role, and a location, till or product is added. Past the limit it answers `409 plan_limit_reached` with `{limit, allowed, used}` and the shop sees "Your plan allows 3 people. Contact Kawave for more." Lowering a limit below what a shop uses blocks new additions and removes nobody. Settings › Team shows "2 of 3 people".
+
+#### Audit
+
+- `console_audit` is append-only: a trigger refuses UPDATE and DELETE. Each row holds the actor (`operator`, `command` or `system` and its ID), the action, the target kind and ID, the shop when there is one, the reason, a safe before and after (JSON, never secrets, hashes, tokens or links), the session, the device name, the idempotency key and the time. Console sign-in, sign-out, failed sign-in and step-up are audited too. The Activity log page filters by operator, shop, person, action and date and exports CSV.
+- A change made inside a shop (role, permissions, removal) is also written to that shop's own staff audit with `actor_kind` `console`, so the shop's history shows it.
+
+#### Data model
+
+| Phase | Control tables and columns |
+| --- | --- |
+| CON-1 | `console_operators` (operator ID, normalised email unique, display name, role, status, Argon2 password hash, password set at, credential version, locale, time zone, photo, created at and by, disabled at, last sign-in at). `console_operator_two_factor` (encrypted secret, last used step, recovery code hashes, wrong attempts, locked until, enabled at). `console_sessions` (token hash, CSRF token, operator, credential version, created, expires at 12 hours, last seen, stepped up at, revoked at and reason, device name, client IP). `console_setup_links` (purpose setup, reset or email change, token hash, operator, expires at 24 hours, used at). `console_audit`. Sign-in throttling reuses `login_throttle` |
+| CON-3 | `businesses` gains `access_status` `declined`, decline time, reason and re-request count, `access_info_requested_at`, `suspended_at`, `suspended_reason`, `closed_at` and `internal`. `console_shop_notes` (shop, author, text, pinned, created) |
+| CON-4 | No new table: people actions use `identities`, `identity_two_factor`, `memberships`, `sessions`, `login_throttle`, the membership command path and new outbox purposes |
+| CON-5 | `console_plans` (name, limits, features, default for new shops, version). `business_plans` (shop, plan, trial ends at). `business_allowances` (shop, limit, extra, ends at) |
+| CON-6 | `console_daily_totals` (day, metric, value), collected each night. Operator notification choices |
+| CON-7 | No table: the backup job writes a small status file the API reads (path from a new environment setting); expiring credentials are a reviewed list in code |
+| CON-8 | `console_settings` (sign-up open, Google sign-up, approval required, allowed countries, blocked email domains, maintenance window; the server environment is the default). `console_announcements` (English and Arabic text, kind, audience, start and end, dismissible) and their dismissals |
+| CON-9 | `support_requests` and `shop_exports` |
+
+#### Moving from the released Console
+
+- CON-1 creates the owner's operator account with the command; the owner sets the password. Once it works, the 23 Oct shop made only to reach the Console is removed together with its identity, after an encrypted backup that has been checked by a restore. `KHANECT_CONSOLE_OWNER_EMAIL`, `identity.console` in `me` and the Console's use of shop sessions are removed. The 17 Oct shop is marked internal.
+
+#### Privacy wording
+
+- The privacy policy already covers protecting accounts and looking into problems, and the terms allow suspension. It does not yet say plainly what Khanect staff see. Proposed addition to "How we use it", for the owner's review with AUTH-5 and released with CON-3: "People at Khanect who run Kawave can see each shop's profile, the people in it and their sign-in activity, and counts such as how many invoices a shop has. They do not see the records themselves, such as customers, invoices, amounts or stock, and they cannot change them."
 
 ## Team and membership
 

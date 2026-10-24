@@ -283,6 +283,8 @@ Both link routes return `404 access_link_invalid` for an unknown, used or alread
 
 The product owner's page ([platform spec](specs/platform.md#console)). Every route needs a managed session whose identity is `KHANECT_CONSOLE_OWNER_EMAIL` (allowed while the owner's shop waits); any other signed-in person gets `404 not_found` (a session on the required create-password step gets `403 password_required` first, as on every authenticated route). Signed out is the usual `401 unauthenticated`, and the approve POST without the CSRF token the usual `403 csrf_rejected`. `GET /api/auth/me` reports `identity.console: true` for the owner only.
 
+These are the released routes. The [approved Console contract](specs/platform.md#approved-console-contract) (owner decision 24 Oct 2026) replaces them in phases CON-1 to CON-9 with Console-only accounts and sessions; this section changes as each phase ships.
+
 | Method | Route | Request → response |
 | --- | --- | --- |
 | GET | `/api/console/summary` | `{waiting}`: shops that finished setup and wait for approval |
