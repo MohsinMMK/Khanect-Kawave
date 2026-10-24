@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 333.572,
+      "estimated_seconds": 331.739,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -58,10 +58,6 @@
         {
           "name": "email::live_tests::enqueue_seals_bodies_no_plaintext_columns",
           "estimated_seconds": 1.866
-        },
-        {
-          "name": "email::live_tests::retry_exhaustion_reports_dead_and_counts_real_attempts",
-          "estimated_seconds": 1.833
         },
         {
           "name": "http::quote_approval::tests::live_tests_quote_approval_staff_artifact_history_scope_and_redaction",
@@ -677,7 +673,7 @@
     },
     {
       "index": 2,
-      "estimated_seconds": 329.913,
+      "estimated_seconds": 331.746,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -1022,6 +1018,10 @@
         {
           "name": "live_tests_console::overview_activity_and_sign_in_watch_match_the_database",
           "estimated_seconds": 6.0
+        },
+        {
+          "name": "email::live_tests::retry_exhaustion_reports_dead_and_counts_real_attempts",
+          "estimated_seconds": 1.833
         }
       ]
     },
