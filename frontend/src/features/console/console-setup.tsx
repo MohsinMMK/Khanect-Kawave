@@ -170,7 +170,11 @@ export function ConsoleSetupFlow({
       headingRef={heading}
       description={t("settings.twoFactor.saveCodesHelp")}
       action={
-        <Button render={<Link to="/console/sign-in" />}>
+        <Button
+          role="link"
+          nativeButton={false}
+          render={<Link to="/console/sign-in" />}
+        >
           {t("console.setup.toSignIn")}
         </Button>
       }
@@ -442,7 +446,11 @@ export function ConsoleConfirmEmail() {
         title={t("console.confirmEmail.done")}
         description={t("console.confirmEmail.doneNote")}
         action={
-          <Button render={<Link to="/console" />}>
+          <Button
+            role="link"
+            nativeButton={false}
+            render={<Link to="/console" />}
+          >
             {t("console.confirmEmail.open")}
           </Button>
         }

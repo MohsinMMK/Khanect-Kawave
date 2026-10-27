@@ -48,7 +48,12 @@ export function SecuritySection() {
       >
         {googleOnly ? (
           <div>
-            <Button variant="outline" render={<Link to="/create-password" />}>
+            <Button
+              role="link"
+              nativeButton={false}
+              variant="outline"
+              render={<Link to="/create-password" />}
+            >
               {t("settings.profile.setPassword")}
             </Button>
           </div>

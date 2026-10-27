@@ -16,7 +16,12 @@ function SignupPage() {
     <AccountPage
       title="Sign up for Kawave"
       headerAction={
-        <Button variant="ghost" render={<Link to="/login" />}>
+        <Button
+          role="link"
+          nativeButton={false}
+          variant="ghost"
+          render={<Link to="/login" />}
+        >
           Sign in
         </Button>
       }

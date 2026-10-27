@@ -1229,7 +1229,8 @@ export function NewPurchaseSheet({
               </Button>
             ) : (
               <Button
-                type="button"
+                role="link"
+                nativeButton={false}
                 render={
                   <Link
                     to="/documents/$documentId"

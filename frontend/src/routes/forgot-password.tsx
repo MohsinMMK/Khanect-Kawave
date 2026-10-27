@@ -10,7 +10,12 @@ function Recovery() {
     <AccountPage
       title="Recover account access"
       headerAction={
-        <Button variant="ghost" render={<Link to="/login" />}>
+        <Button
+          role="link"
+          nativeButton={false}
+          variant="ghost"
+          render={<Link to="/login" />}
+        >
           Sign in
         </Button>
       }

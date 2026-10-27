@@ -47,7 +47,15 @@ export function ConfirmEmailForm() {
       <AccountStep
         title="Your email is changed"
         description="Sign in with the new address from now on."
-        action={<Button render={<Link to="/login" />}>Sign in</Button>}
+        action={
+          <Button
+            role="link"
+            nativeButton={false}
+            render={<Link to="/login" />}
+          >
+            Sign in
+          </Button>
+        }
       />
     )
   return (
