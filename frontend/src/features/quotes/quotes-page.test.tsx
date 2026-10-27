@@ -277,7 +277,10 @@ describe("QuotesPage", () => {
       await screen.findByRole("button", { name: "Show QT-000001" })
     ).toBeInTheDocument()
     expect(pageRequests.at(-1)).toMatchObject({ offset: 50, limit: 25 })
-    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
   })
 
   it("holds search, type, stage and view in the URL and restores them from a shared one", async () => {

@@ -11,16 +11,19 @@ afterEach(cleanup)
 
 function Pager({
   page,
+  scope,
   pending = false,
   onPageChange = () => {},
 }: {
   page: number
+  scope?: string
   pending?: boolean
   onPageChange?: (page: number) => void
 }) {
   return (
     <TablePager
       page={page}
+      scope={scope}
       pageSize={10}
       sizeChoice={10}
       rowCount={10}
@@ -33,7 +36,7 @@ function Pager({
 }
 
 describe("DataTableFrame", () => {
-  it("locks only the table while rows settle, so the pager stays live and keeps focus", async () => {
+  it("marks the table busy while rows settle, and the pressed pager control keeps focus", async () => {
     const user = userEvent.setup()
     function Screen() {
       const [page, setPage] = useState(1)
@@ -64,18 +67,45 @@ describe("DataTableFrame", () => {
     await user.keyboard("{Enter}")
 
     const region = screen.getByRole("region", { name: "Rows" })
-    expect(region).toHaveAttribute("inert")
     expect(region).toHaveAttribute("aria-busy", "true")
-    // The pager is outside the inert part and the pressed control keeps focus.
-    expect(next.closest("[inert]")).toBeNull()
+    // Nothing turns inert, so the pressed control keeps focus.
+    expect(region).not.toHaveAttribute("inert")
     expect(next).toHaveFocus()
     expect(document.activeElement).not.toBe(document.body)
   })
 
-  it("scrolls back to the top on a new page and keeps the sideways scroll", () => {
-    function Screen({ page }: { page: number }) {
+  it("keeps focus on a column heading control that starts a new sort", async () => {
+    const user = userEvent.setup()
+    function Screen() {
+      const [settling, setSettling] = useState(false)
       return (
-        <DataTableFrame label="Rows" pager={<Pager page={page} />}>
+        <SettlingRows settling={settling}>
+          <DataTableFrame label="Rows" pager={<Pager page={1} />}>
+            <button type="button" onClick={() => setSettling(true)}>
+              Sort by name
+            </button>
+          </DataTableFrame>
+        </SettlingRows>
+      )
+    }
+    render(<Screen />)
+    const heading = screen.getByRole("button", { name: "Sort by name" })
+    heading.focus()
+    await user.keyboard("{Enter}")
+    expect(screen.getByRole("region", { name: "Rows" })).toHaveAttribute(
+      "aria-busy",
+      "true"
+    )
+    expect(heading).toHaveFocus()
+  })
+
+  it("scrolls back to the top on a new page or scope and keeps the sideways scroll", () => {
+    function Screen({ page, scope = "a" }: { page: number; scope?: string }) {
+      return (
+        <DataTableFrame
+          label="Rows"
+          pager={<Pager page={page} scope={scope} />}
+        >
           <p>Rows</p>
         </DataTableFrame>
       )
@@ -104,6 +134,11 @@ describe("DataTableFrame", () => {
     rerender(<Screen page={2} />)
     expect(top).toBe(0)
     expect(left).toBe(40)
+    // A new sort or filter stays on page 1 but starts at the first row.
+    rerender(<Screen page={1} />)
+    top = 90
+    rerender(<Screen page={1} scope="b" />)
+    expect(top).toBe(0)
   })
 
   it("does nothing special outside a frame", () => {

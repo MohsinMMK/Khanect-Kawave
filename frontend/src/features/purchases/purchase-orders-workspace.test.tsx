@@ -970,7 +970,10 @@ describe("PurchaseOrdersWorkspace", () => {
     ).toBeInTheDocument()
     expect(pageUrls.at(-1)?.get("offset")).toBe("50")
     expect(screen.getByText("51–60 of 60")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
   })
 
   it("sends the view, supplier, search and sort to the server", async () => {

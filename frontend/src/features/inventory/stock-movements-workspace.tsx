@@ -410,7 +410,7 @@ export function StockMovementsWorkspace({
   // The view is not a filter: an empty view names itself instead.
   const filtered = activeFilterCount > 0 || settledSearch !== ""
   // Typed text not yet sent, or rows still from the last search, view or
-  // page: they stay on screen, busy and inert, so they are not read as
+  // page: they stay on screen, busy and dimmed, so they are not read as
   // results.
   const settling =
     movements.isPlaceholderData || searchText.trim() !== settledSearch

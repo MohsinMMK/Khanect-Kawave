@@ -632,7 +632,7 @@ describe("WarrantyWorkspace", () => {
     vi.restoreAllMocks()
   })
 
-  it("searches claims on the server, keeps the last rows inert while typing and reads saved coverage", async () => {
+  it("searches claims on the server, keeps the last rows dimmed while typing and reads saved coverage", async () => {
     const { requested } = installFetch()
     const user = userEvent.setup()
     renderWarrantyWorkspace()
@@ -653,7 +653,7 @@ describe("WarrantyWorkspace", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     )
 
-    // Typing keeps the last rows on screen, busy and inert, with no spinner
+    // Typing keeps the last rows on screen, busy and dimmed, with no spinner
     // in their place.
     const search = screen.getByLabelText("Search claim notes")
     await user.type(search, "esim")
@@ -665,7 +665,7 @@ describe("WarrantyWorkspace", () => {
       .getByRole("button", { name: /SERIAL-EXPIRED-9.*Closed/ })
       .closest("[aria-busy]")
     expect(stale).toHaveAttribute("aria-busy", "true")
-    expect(stale).toHaveAttribute("inert")
+    expect(stale).toHaveClass("opacity-60")
     expect(screen.queryByText(/Total: 2 claim notes/)).not.toBeInTheDocument()
     await settled("Searching claim notes…")
     expect(
@@ -1006,7 +1006,7 @@ describe("WarrantyWorkspace", () => {
     expect(legacyDeviceCalls(requested)).toHaveLength(0)
   })
 
-  it("keeps device rows inert while a search settles, then shows one device's full history", async () => {
+  it("keeps device rows dimmed while a search settles, then shows one device's full history", async () => {
     const { snapshotPageCalls } = installFetch()
     const user = userEvent.setup()
     renderWarrantyWorkspace()
@@ -1027,7 +1027,7 @@ describe("WarrantyWorkspace", () => {
     expect(screen.queryByText(/Total: .* device warranties/)).toBeNull()
     const stale = previous.closest("[aria-busy]")
     expect(stale).toHaveAttribute("aria-busy", "true")
-    expect(stale).toHaveAttribute("inert")
+    expect(stale).toHaveClass("opacity-60")
 
     await settled("Searching device warranties…")
     expect(
@@ -1091,7 +1091,9 @@ describe("WarrantyWorkspace", () => {
     expect(
       screen.getByText("Saved expired snapshot coverage.")
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled()
+    expect(
+      screen.getByRole("button", { name: "Previous page" })
+    ).not.toHaveAttribute("aria-disabled")
     await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(
       await screen.findByText("Deep archive active snapshot.")

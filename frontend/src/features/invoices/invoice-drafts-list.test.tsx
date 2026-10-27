@@ -111,7 +111,10 @@ describe("InvoiceDraftsList", () => {
     // Without a measurable page the pager falls back to 25 rows.
     expect(urls[0]).toContain("/api/invoice-drafts/page?limit=25")
     expect(urls[1]).toContain("cursor=next-1")
-    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
     await user.click(screen.getByRole("button", { name: "Previous page" }))
     expect(
       await screen.findByRole("link", { name: "Maya Stores" })

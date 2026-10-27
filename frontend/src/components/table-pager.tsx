@@ -50,6 +50,11 @@ export type TablePagerProps = {
   failure?: { onRetry: () => void }
   /** Names the pager for screen readers (default "Pages"). */
   label?: string
+  /**
+   * Which rows are paged (the sort, filter and search); a new scope scrolls
+   * the table frame back to the top, as a new page does.
+   */
+  scope?: string
 }
 
 /**
@@ -57,10 +62,11 @@ export type TablePagerProps = {
  * Previous, page numbers, Next and Last, and the rows per page including
  * Fit. A route without a total shows no "of N", no numbers and no Last; a
  * cursor route shows Previous and Next only. Below the tablet breakpoint the
- * numbers give way to "Page X of Y". While a page loads the controls turn
- * `aria-disabled` instead of `disabled`, so the one you pressed keeps focus;
- * a failed page puts "Try again" where the range was, and the controls stay.
- * A new first row scrolls the table frame back to the top.
+ * numbers give way to "Page X of Y". A control the page cannot use (Next on
+ * the last page, any control while a page loads) turns `aria-disabled`
+ * instead of `disabled`, so the one you pressed keeps focus; a failed page
+ * puts "Try again" where the range was, and the controls stay. A new first
+ * row or scope scrolls the table frame back to the top.
  */
 export function TablePager({
   page,
@@ -76,6 +82,7 @@ export function TablePager({
   pending = false,
   failure,
   label,
+  scope = "",
 }: TablePagerProps) {
   const t = useT()
   const sizeId = useId()
@@ -90,16 +97,18 @@ export function TablePager({
   const to = total === undefined ? last : Math.min(last, total)
   const count = format(from, to, total, t)
   const jumps = !cursorOnly
-  useResetTableScroll(first)
-  /** A control the page cannot use now; while loading it stays focusable. */
-  const control = (unavailable: boolean, go: () => void) => ({
-    disabled: unavailable,
-    "aria-disabled": pending || undefined,
-    className: pending ? "pointer-events-none opacity-50" : undefined,
-    onClick: () => {
-      if (!pending) go()
-    },
-  })
+  useResetTableScroll(`${scope}:${first}`)
+  /** A control the page cannot use now; it stays focusable. */
+  const control = (unavailable: boolean, go: () => void) => {
+    const waits = unavailable || pending
+    return {
+      "aria-disabled": waits || undefined,
+      className: waits ? "pointer-events-none opacity-50" : undefined,
+      onClick: () => {
+        if (!waits) go()
+      },
+    }
+  }
   return (
     <div
       data-slot="table-pager"

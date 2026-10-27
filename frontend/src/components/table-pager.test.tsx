@@ -60,14 +60,37 @@ describe("TablePager with a total", () => {
 
   it("disables First and Previous on the first page and Next and Last on the last", () => {
     pager({ page: 1, rowCount: 25 })
-    expect(screen.getByRole("button", { name: "First page" })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "First page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
+    expect(
+      screen.getByRole("button", { name: "Previous page" })
+    ).toHaveAttribute("aria-disabled", "true")
+    expect(
+      screen.getByRole("button", { name: "Next page" })
+    ).not.toHaveAttribute("aria-disabled")
     cleanup()
     pager({ page: 14, rowCount: 15 })
     expect(screen.getByRole("status")).toHaveTextContent("326–340 of 340")
-    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Last page" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
+    expect(screen.getByRole("button", { name: "Last page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
+  })
+
+  it("keeps Next focused at the last page, where pressing it does nothing", async () => {
+    const user = userEvent.setup()
+    const props = pager({ page: 14, rowCount: 15 })
+    const next = screen.getByRole("button", { name: "Next page" })
+    next.focus()
+    await user.keyboard("{Enter}")
+    expect(props.onPageChange).not.toHaveBeenCalled()
+    expect(next).toHaveFocus()
   })
 
   it("waits while a page loads: controls ignore presses but stay focusable", async () => {
@@ -177,7 +200,10 @@ describe("TablePager without a total", () => {
     expect(props.onPageChange).toHaveBeenCalledWith(3)
     cleanup()
     pager({ total: undefined, page: 2, hasNext: false })
-    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
   })
 })
 

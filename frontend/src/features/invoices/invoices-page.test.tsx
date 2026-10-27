@@ -744,7 +744,10 @@ describe("InvoicesPage", () => {
       await screen.findByRole("button", { name: "Show SI-055" })
     ).toBeVisible()
     expect(screen.getAllByRole("button", { name: /^Show SI-/ })).toHaveLength(5)
-    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
     expect(
       pageRequests.map((request) => [request.offset, request.payment_state])
     ).toEqual([

@@ -1003,7 +1003,10 @@ describe("PurchasesWorkspace", () => {
     expect(
       await screen.findByRole("button", { name: "Show PO-001" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
   })
 
   it("shows a failed first page of purchases with Try again", async () => {

@@ -18,9 +18,9 @@ export function SettlingNote({ children }: { children: ReactNode }) {
 
 /**
  * Marks the last rows busy while a new search settles. The table inside
- * (`DataTableFrame`) dims and locks only its scroll area and leaves its
- * pager live, because `inert` cannot be undone further down and a pressed
- * pager control would lose keyboard focus.
+ * (`DataTableFrame`) dims its scroll area and stops its rows taking clicks;
+ * nothing turns inert, so a pressed column heading or pager control keeps
+ * keyboard focus.
  */
 export function SettlingRows({
   settling,

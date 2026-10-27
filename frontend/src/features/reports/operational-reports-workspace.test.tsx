@@ -289,7 +289,10 @@ describe("OperationalReportsWorkspace", () => {
     // nowhere to go.
     expect(await screen.findByText(/^Total:/)).toBeInTheDocument()
     expect(screen.getAllByText("QAR 180.00")).toHaveLength(2)
-    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
     expect(
       screen.queryByRole("button", { name: "Margin column options" })
     ).not.toBeInTheDocument()

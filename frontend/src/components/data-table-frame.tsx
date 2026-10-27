@@ -11,9 +11,10 @@ import { cn } from "@/lib/utils"
  * table's outer line, scrolls the table sideways and, if needed, up and down
  * with the column headings staying in view, and carries the pager bar under
  * it. Keyboard users reach the scroll area with Tab. Put a `Table` with
- * `grid` and `inFrame` inside. Inside `SettlingRows` only the scroll area
- * turns busy, dimmed and inert while the next rows load; the pager stays
- * live so the control you pressed keeps focus.
+ * `grid` and `inFrame` inside. Inside `SettlingRows` the scroll area turns
+ * busy and dimmed while the next rows load, and its rows ignore the pointer;
+ * nothing turns inert, so a column heading or pager control you pressed
+ * keeps keyboard focus.
  */
 export function DataTableFrame({
   label,
@@ -49,11 +50,10 @@ export function DataTableFrame({
         role={label ? "region" : undefined}
         aria-label={label}
         aria-busy={settling || undefined}
-        inert={settling}
         tabIndex={0}
         className={cn(
           "min-h-40 min-w-0 flex-1 overflow-auto rounded-xl border",
-          settling && "opacity-60",
+          settling && "opacity-60 [&_tbody]:pointer-events-none",
           tableScrollerClasses({ scrollHint, pinStart }),
           className
         )}

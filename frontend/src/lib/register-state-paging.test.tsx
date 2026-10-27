@@ -243,6 +243,37 @@ describe("useRegisterPage filters, failures and callbacks", () => {
     expect(onPageChange).not.toHaveBeenCalledWith(4)
   })
 
+  it("with no total, steps back one page from an empty page, then straight to page 1", async () => {
+    window.localStorage.setItem("t.reg7.page-size", "10")
+    const fetchPage = vi.fn(async (offset: number) => ({
+      rows: offset < 20 ? rowsOf(10, offset + 1) : [],
+      has_more: offset < 10,
+    }))
+    // A stale link to page 5000; the URL page lives outside the hook.
+    let urlPage = 5000
+    const onPageChange = vi.fn((next: number) => {
+      urlPage = next
+    })
+    const { rerender } = renderHook(
+      () => {
+        const size = useTablePageSize("t.reg7.page-size")
+        return useRegisterPage<Row>({
+          queryKey: ["t", "register7"],
+          fetchPage: (offset) => fetchPage(offset),
+          page: urlPage,
+          onPageChange: (next) => onPageChange(next),
+          size,
+        })
+      },
+      { wrapper: wrapper() }
+    )
+    await waitFor(() => expect(onPageChange).toHaveBeenCalledWith(4999))
+    rerender()
+    await waitFor(() => expect(onPageChange).toHaveBeenLastCalledWith(1))
+    expect(onPageChange.mock.calls).toEqual([[4999], [1]])
+    expect(fetchPage).toHaveBeenCalledTimes(2)
+  })
+
   it("keeps the last good page and its pager when the next page fails, and Try again reloads it", async () => {
     window.localStorage.setItem("t.reg5.page-size", "10")
     let failPage = false

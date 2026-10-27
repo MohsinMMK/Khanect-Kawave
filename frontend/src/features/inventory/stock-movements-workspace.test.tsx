@@ -297,16 +297,20 @@ describe("StockMovementsWorkspace", () => {
     const router = renderRoutedWorkspace()
 
     expect(await screen.findByText("SALE-0001")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: "Previous page" })
+    ).toHaveAttribute("aria-disabled", "true")
     await user.click(screen.getByRole("button", { name: "Next page" }))
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Previous page" })
-      ).toBeEnabled()
+      ).not.toHaveAttribute("aria-disabled")
     )
     await user.click(screen.getByRole("button", { name: "Previous page" }))
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Next page" })
+      ).not.toHaveAttribute("aria-disabled")
     )
 
     // On page 2, a link to another view (the sidebar, Back) keeps this page
@@ -315,7 +319,7 @@ describe("StockMovementsWorkspace", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Previous page" })
-      ).toBeEnabled()
+      ).not.toHaveAttribute("aria-disabled")
     )
     await router.navigate({
       to: "/stock-movements",

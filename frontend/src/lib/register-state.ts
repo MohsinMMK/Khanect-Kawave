@@ -128,7 +128,7 @@ export function useTablePagingState({
     setSeenKey(resetKey)
     setPage(1)
   }
-  return { size, page, setPage }
+  return { size, page, setPage, scope: seenKey ?? "" }
 }
 
 /**
@@ -137,7 +137,7 @@ export function useTablePagingState({
  */
 export function pageOfRows<R>(
   rows: readonly R[],
-  { size, page, setPage }: ReturnType<typeof useTablePagingState>
+  { size, page, setPage, scope }: ReturnType<typeof useTablePagingState>
 ): { area: TablePageSize["area"]; rows: R[]; pager: TablePagerProps } {
   const pages = Math.max(1, Math.ceil(rows.length / size.pageSize))
   const current = Math.min(page, pages)
@@ -159,6 +159,7 @@ export function pageOfRows<R>(
         size.choose(choice)
         setPage(1)
       },
+      scope,
     },
   }
 }
@@ -311,13 +312,23 @@ export function useRegisterPage<R extends { id: string }>({
   const rows = useMemo(() => uniqueRows(shown.data?.rows ?? []), [shown.data])
   const total = shown.data?.total
   const data = query.data
+  const steppedBack = useRef(false)
   useEffect(() => {
-    if (!data || settling || data.rows.length > 0 || page <= 1) return
-    // Past the end: the last page that exists, or one back when the total is unknown.
-    const last =
-      data.total === undefined
-        ? page - 1
-        : Math.max(1, Math.ceil(data.total / size.pageSize))
+    if (!data || settling) return
+    if (data.rows.length > 0 || page <= 1) {
+      steppedBack.current = false
+      return
+    }
+    // Past the end: the last page that exists. With no total, one page back
+    // (the last row was removed), then page 1 if that page is empty too, so
+    // a stale link costs two requests, not one per page.
+    let last: number
+    if (data.total !== undefined) {
+      last = Math.max(1, Math.ceil(data.total / size.pageSize))
+    } else {
+      last = steppedBack.current ? 1 : page - 1
+      steppedBack.current = true
+    }
     changePage(Math.max(1, Math.min(page - 1, last)))
   }, [data, settling, page, size.pageSize, changePage])
   const pager: TablePagerProps = {
@@ -327,7 +338,8 @@ export function useRegisterPage<R extends { id: string }>({
     rowCount: rows.length,
     offset: shown.offset,
     total,
-    hasNext: shown.data?.has_more,
+    // After a failed page, Next would skip it; Try again or Previous instead.
+    hasNext: !shown.kept && shown.data?.has_more,
     onPageChange: changePage,
     onSizeChange: (choice) => {
       size.choose(choice)
@@ -336,6 +348,7 @@ export function useRegisterPage<R extends { id: string }>({
     pending: settling || (shown.kept && query.isFetching),
     failure: shown.kept ? { onRetry: () => void query.refetch() } : undefined,
     label,
+    scope,
   }
   return {
     query,
@@ -453,6 +466,7 @@ export function useCursorPages<
     pending: settling || (shown.kept && query.isFetching),
     failure: shown.kept ? { onRetry: () => void query.refetch() } : undefined,
     label,
+    scope,
   }
   return {
     query,

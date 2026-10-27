@@ -843,7 +843,7 @@ export function WarrantyWorkspace({
     )
 
   // Typed text not yet sent, or rows still from the last search: the rows
-  // stay on screen, busy and inert, so they are not read as matches.
+  // stay on screen, busy and dimmed, so they are not read as matches.
   const typing = searchText.trim() !== settledSearch
   const claimsSettling = typing || claimsPlaceholder
   const claimsFiltered = settledSearch !== "" || status !== "all"

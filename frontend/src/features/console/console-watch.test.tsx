@@ -341,7 +341,10 @@ describe("Console Activity log", () => {
 
     await user.click(screen.getByRole("button", { name: "Next page" }))
     expect(await screen.findByText("Shop future thing")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
 
     await user.click(
       screen.getByRole("button", { name: "Clear Shop filter: Corner Café" })
