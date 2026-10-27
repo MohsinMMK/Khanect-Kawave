@@ -64,7 +64,7 @@ impl ProviderFailure {
     }
 }
 
-type Fetched = Result<Option<ProductFacts>, ProviderFailure>;
+pub(super) type Fetched = Result<Option<ProductFacts>, ProviderFailure>;
 
 pub(super) enum Provider {
     /// A TAC list on the server's disk, such as Osmocom's CSV export.
@@ -131,6 +131,11 @@ impl Provider {
     /// own sources found: Open Icecat, for a phone found by its TAC.
     pub(super) fn enriches(&self, code: &LookupCode) -> bool {
         matches!((self, code), (Self::Icecat { .. }, LookupCode::Tac(_)))
+    }
+
+    /// True for the one source whose answers carry photos staff may keep.
+    pub(super) fn offers_photos(&self) -> bool {
+        matches!(self, Self::Icecat { .. })
     }
 
     /// Calls allowed a minute, below the free limits every shop on this
@@ -551,11 +556,15 @@ async fn icecat_request(
     if let Some(failure) = failure_for(&reply) {
         return Err(failure);
     }
-    if !reply.status.is_success() {
-        return Ok(None);
+    // Any other status or error code (a wrong user name, a changed API)
+    // rests the source rather than keeping a week of misses.
+    if !reply.status.is_success() || status_code.is_some() {
+        return Err(ProviderFailure::Unavailable);
     }
-    let body = body.ok_or(ProviderFailure::Unavailable)?;
-    Ok(icecat_facts(&body))
+    match body {
+        Some(body) if body.get("data").is_some() => Ok(icecat_facts(&body)),
+        _ => Err(ProviderFailure::Unavailable),
+    }
 }
 
 /// Icecat feature names → Add item specification names. Display and

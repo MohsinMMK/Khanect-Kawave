@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 331.739,
+      "estimated_seconds": 333.739,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -334,6 +334,10 @@
         {
           "name": "live_tests_console::support_requests_shop_export_and_closing_a_shop_follow_the_contract",
           "estimated_seconds": 6.0
+        },
+        {
+          "name": "product_lookup::tests::keeps_answers_in_the_control_table",
+          "estimated_seconds": 2.0
         }
       ]
     },

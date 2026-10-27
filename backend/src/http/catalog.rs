@@ -434,19 +434,27 @@ pub async fn lookup_code(
     let Some(code) = code else {
         return Ok(Json(CodeLookup::missed()));
     };
-    Ok(Json(match state.product_lookup.lookup(&code).await {
-        Some(answer) => CodeLookup {
-            source: Some(answer.source),
-            source_name: Some(answer.source_name),
-            variant_ids: Vec::new(),
-            product: Some(answer.facts),
-            sources: answer.sources,
-            filled: answer.filled,
-            alternatives: answer.alternatives,
-            photos: answer.photos,
+    Ok(Json(
+        match state.product_lookup.lookup(&code, user_shop(&user)).await {
+            Some(answer) => CodeLookup {
+                source: Some(answer.source),
+                source_name: Some(answer.source_name),
+                variant_ids: Vec::new(),
+                product: Some(answer.facts),
+                sources: answer.sources,
+                filled: answer.filled,
+                alternatives: answer.alternatives,
+                photos: answer.photos,
+            },
+            None => CodeLookup::missed(),
         },
-        None => CodeLookup::missed(),
-    }))
+    ))
+}
+
+/// Whose outside look-up calls these are, for the per-shop limit; a
+/// legacy installation is one shop.
+fn user_shop(user: &AuthUser) -> &str {
+    user.business_id.as_deref().unwrap_or_default()
 }
 
 #[derive(Debug, Deserialize)]
@@ -466,7 +474,7 @@ pub async fn lookup_photo(
     catalog_write(&user)?;
     let photo = state
         .product_lookup
-        .photo(&query.url)
+        .photo(&query.url, user_shop(&user))
         .await
         .ok_or_else(|| AppError::not_found("This photo could not be fetched."))?;
     Ok((

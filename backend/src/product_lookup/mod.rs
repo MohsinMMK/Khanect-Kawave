@@ -27,7 +27,7 @@ use sqlx::PgPool;
 
 pub use facts::ProductFacts;
 pub use merge::{Alternative, Filled, LookupAnswer, Photo, SourceName};
-use providers::{Provider, ProviderFailure};
+use providers::{Fetched, Provider, ProviderFailure};
 
 /// Longest wait for one source.
 const PROVIDER_TIMEOUT: Duration = Duration::from_secs(3);
@@ -59,12 +59,18 @@ const REFUSED_REST: Duration = Duration::from_secs(60 * 60);
 /// Rest after a timeout, server error or unreadable answer.
 const UNAVAILABLE_REST: Duration = Duration::from_secs(60);
 const PACING_WINDOW: Duration = Duration::from_secs(60);
+/// Look-ups that ask an outside source, and photos, one shop may make a
+/// minute, so one shop cannot use up the free limits every shop shares.
+const SHOP_CALLS_PER_MINUTE: usize = 40;
+/// Photos fetched at once, across every shop.
+const PHOTOS_AT_ONCE: usize = 4;
 
 /// What may be asked of outside sources.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum LookupCode {
-    /// A retail barcode: GTIN-8, UPC-A, EAN-13 or GTIN-14 with a valid
-    /// check digit. A shop's own codes never leave.
+    /// A retail barcode: GTIN-8, UPC-A or EAN-13 with a valid check digit.
+    /// A shop's own codes never leave, nor 14 digits, which may be an IMEI
+    /// without its check digit.
     Barcode(String),
     /// The 8-digit Type Allocation Code that starts an IMEI.
     Tac(String),
@@ -73,7 +79,7 @@ pub enum LookupCode {
 impl LookupCode {
     pub fn barcode(code: &str) -> Option<Self> {
         let code = code.trim();
-        (matches!(code.len(), 8 | 12 | 13 | 14) && gtin_check_digit_is_valid(code))
+        (matches!(code.len(), 8 | 12 | 13) && gtin_check_digit_is_valid(code))
             .then(|| Self::Barcode(code.to_owned()))
     }
 
@@ -135,6 +141,8 @@ enum Store {
 #[derive(Default)]
 struct LookupState {
     sources: Vec<SourceState>,
+    /// Each shop's outside calls this minute.
+    shops: HashMap<String, VecDeque<Instant>>,
     last_pruned: Option<Instant>,
 }
 
@@ -175,6 +183,7 @@ pub struct ProductLookup {
     clock: Clock,
     provider_timeout: Duration,
     budget: Duration,
+    photos: tokio::sync::Semaphore,
 }
 
 impl std::fmt::Debug for ProductLookup {
@@ -199,12 +208,13 @@ impl ProductLookup {
             warnings: Vec::new(),
             state: Mutex::new(LookupState {
                 sources,
-                last_pruned: None,
+                ..LookupState::default()
             }),
             store: Store::Memory(Mutex::new(HashMap::new())),
             clock: Clock::default(),
             provider_timeout: PROVIDER_TIMEOUT,
             budget: LOOKUP_BUDGET,
+            photos: tokio::sync::Semaphore::new(PHOTOS_AT_ONCE),
         }
     }
 
@@ -239,7 +249,7 @@ impl ProductLookup {
         let client = crate::outbound::bounded_client(false).expect("test client");
         let mut lookup = Self::with_providers(providers, Some(client));
         lookup.provider_timeout = provider_timeout;
-        lookup.budget = provider_timeout * 3;
+        lookup.budget = provider_timeout * 3 + STORE_TIMEOUT;
         lookup
     }
 
@@ -255,73 +265,92 @@ impl ProductLookup {
 
     /// Merges what every source that knows this kind of code says about it.
     /// Kept answers are used as they are; the other sources are asked
-    /// together, unless resting or paced, within the look-up budget.
-    pub async fn lookup(&self, code: &LookupCode) -> Option<LookupAnswer> {
+    /// together, unless resting, paced or the shop is over its calls for
+    /// the minute, and everything is over within the look-up budget.
+    pub async fn lookup(&self, code: &LookupCode, shop: &str) -> Option<LookupAnswer> {
         let Some(client) = &self.client else {
             return None;
         };
         let started = Instant::now();
+        // The last store write's share of the budget is kept for the end.
+        let deadline = started + self.budget.saturating_sub(STORE_TIMEOUT);
         let mut answers: Vec<Option<Option<ProductFacts>>> = vec![None; self.providers.len()];
         let mut kept = self.kept(code).await;
-        let mut asked = Vec::new();
+        let mut unanswered = Vec::new();
         for (index, provider) in self.providers.iter().enumerate() {
             if !provider.answers(code) {
                 continue;
             }
-            if let Some(facts) = kept.remove(provider.id()) {
-                answers[index] = Some(facts);
-            } else if self.take_turn(index, provider) {
-                asked.push(index);
+            match kept.remove(provider.id()) {
+                Some(facts) => answers[index] = Some(facts),
+                None => unanswered.push(index),
             }
         }
-        let wait = self
-            .provider_timeout
-            .min(self.budget.saturating_sub(started.elapsed()));
-        let fetched = join_all(asked.into_iter().map(|index| async move {
+        // A file on the server's disk costs nobody's limit.
+        let outside = unanswered
+            .iter()
+            .any(|&index| !self.providers[index].is_local());
+        let may_go_outside = outside && self.shop_turn(shop);
+        let wait = self.wait_until(deadline);
+        let asked = unanswered.into_iter().filter(|&index| {
+            let provider = &self.providers[index];
+            (provider.is_local() || may_go_outside) && self.take_turn(index, provider)
+        });
+        let fetched = join_all(asked.map(|index| async move {
             let fetch = self.providers[index].fetch(client, code);
-            let outcome = match tokio::time::timeout(wait, fetch).await {
-                Ok(outcome) => outcome,
-                Err(_) => Err(ProviderFailure::Unavailable),
-            };
-            (index, outcome)
+            (index, self.ask(index, wait, fetch).await)
         }))
         .await;
         let mut fresh = Vec::new();
-        for (index, outcome) in fetched {
+        for (index, facts) in fetched {
+            let Some(facts) = facts else {
+                continue;
+            };
             let provider = &self.providers[index];
-            match outcome {
-                Ok(facts) => {
-                    if !provider.is_local() {
-                        fresh.push((provider.id(), facts.clone()));
-                    }
-                    answers[index] = Some(facts);
-                }
-                Err(failure) => self.rest(index, provider, failure),
+            if !provider.is_local() {
+                fresh.push((provider.id(), facts.clone()));
             }
+            answers[index] = Some(facts);
         }
-        self.keep(code, fresh).await;
         let mut found: Vec<(SourceName, ProductFacts)> = self
             .providers
             .iter()
             .zip(answers)
             .filter_map(|(provider, answer)| Some((source_name(provider), answer.flatten()?)))
             .collect();
-        if let Some(model) = self.enrich(client, code, &found, &mut kept, started).await {
+        let shop_may_ask = !outside || may_go_outside;
+        if let Some(model) = self
+            .enrich(
+                client,
+                code,
+                &found,
+                &mut kept,
+                deadline,
+                shop_may_ask,
+                &mut fresh,
+            )
+            .await
+        {
             found.push(model);
         }
+        self.keep(code, fresh).await;
         merge::merge(found)
     }
 
     /// Asks the enriching source about the brand and model number the
-    /// code's own sources found, within what is left of the budget. Its
-    /// answer is kept under the code like any other.
+    /// code's own sources found, when enough of the budget is left. A found
+    /// answer joins `fresh` to be kept under the code; a miss is not kept,
+    /// since the model number asked about depends on which sources answered.
+    #[allow(clippy::too_many_arguments)]
     async fn enrich(
         &self,
         client: &reqwest::Client,
         code: &LookupCode,
         found: &[(SourceName, ProductFacts)],
         kept: &mut HashMap<&'static str, Option<ProductFacts>>,
-        started: Instant,
+        deadline: Instant,
+        shop_may_ask: bool,
+        fresh: &mut Vec<(&'static str, Option<ProductFacts>)>,
     ) -> Option<(SourceName, ProductFacts)> {
         let (index, provider) = self
             .providers
@@ -333,34 +362,59 @@ impl ProductLookup {
         if let Some(facts) = kept.remove(provider.id()) {
             return Some((source_name(provider), facts?));
         }
-        let wait = self
-            .provider_timeout
-            .min(self.budget.saturating_sub(started.elapsed()));
-        if wait.is_zero() || !self.take_turn(index, provider) {
+        let wait = self.wait_until(deadline);
+        // Too little time left for an answer worth waiting for.
+        if !shop_may_ask || wait < self.provider_timeout / 3 || !self.take_turn(index, provider) {
             return None;
         }
-        let outcome = tokio::time::timeout(wait, provider.enrich(client, brand, model))
-            .await
-            .unwrap_or(Err(ProviderFailure::Unavailable));
-        match outcome {
-            Ok(facts) => {
-                self.keep(code, vec![(provider.id(), facts.clone())]).await;
-                Some((source_name(provider), facts?))
-            }
-            Err(failure) => {
-                self.rest(index, provider, failure);
-                None
-            }
-        }
+        let facts = self
+            .ask(index, wait, provider.enrich(client, brand, model))
+            .await??;
+        fresh.push((provider.id(), Some(facts.clone())));
+        Some((source_name(provider), facts))
+    }
+
+    /// One source's answer within `wait`, resting it on a failure. None
+    /// also when the budget cut the wait short: that source is neither
+    /// rested nor its silence kept.
+    async fn ask(
+        &self,
+        index: usize,
+        wait: Duration,
+        fetch: impl Future<Output = Fetched>,
+    ) -> Option<Option<ProductFacts>> {
+        let failure = match tokio::time::timeout(wait, fetch).await {
+            Ok(Ok(facts)) => return Some(facts),
+            Ok(Err(failure)) => failure,
+            Err(_) if wait < self.provider_timeout => return None,
+            Err(_) => ProviderFailure::Unavailable,
+        };
+        self.rest(index, &self.providers[index], failure);
+        None
+    }
+
+    /// How long a source may take: its own limit, or what is left before
+    /// `deadline`.
+    fn wait_until(&self, deadline: Instant) -> Duration {
+        self.provider_timeout
+            .min(deadline.saturating_duration_since(Instant::now()))
     }
 
     /// A product photo a look-up offered, for staff to keep: Open Icecat's
     /// image host only, no redirects, a JPEG, PNG or WebP picture of at most
-    /// 8 MB. None when look-ups are off or the photo cannot be fetched.
-    pub async fn photo(&self, url: &str) -> Option<LookupPhoto> {
+    /// 8 MB, a few at a time. None when Open Icecat is not set up, the shop
+    /// is over its calls for the minute or the photo cannot be fetched.
+    pub async fn photo(&self, url: &str, shop: &str) -> Option<LookupPhoto> {
         let client = self.client.as_ref()?;
         let url = providers::photo_url(url)?;
-        tokio::time::timeout(PHOTO_TIMEOUT, fetch_photo(client, url))
+        if !self.providers.iter().any(Provider::offers_photos) || !self.shop_turn(shop) {
+            return None;
+        }
+        let fetch = async {
+            let _permit = self.photos.acquire().await.ok()?;
+            fetch_photo(client, url).await
+        };
+        tokio::time::timeout(PHOTO_TIMEOUT, fetch)
             .await
             .ok()
             .flatten()
@@ -531,20 +585,23 @@ impl ProductLookup {
             return false;
         }
         source.resting_until = None;
-        while source
-            .recent_calls
-            .front()
-            .is_some_and(|call| now.duration_since(*call) >= PACING_WINDOW)
-        {
-            source.recent_calls.pop_front();
+        pace(&mut source.recent_calls, now, provider.calls_per_minute())
+    }
+
+    /// False when the shop has made its outside calls for this minute;
+    /// otherwise counts the call.
+    fn shop_turn(&self, shop: &str) -> bool {
+        let now = self.clock.now();
+        let mut state = self.state.lock().expect("lookup lock");
+        if state.shops.len() >= MEMORY_ENTRIES {
+            state.shops.retain(|_, calls| {
+                calls
+                    .back()
+                    .is_some_and(|last| now.duration_since(*last) < PACING_WINDOW)
+            });
         }
-        if let Some(per_minute) = provider.calls_per_minute()
-            && source.recent_calls.len() >= per_minute
-        {
-            return false;
-        }
-        source.recent_calls.push_back(now);
-        true
+        let calls = state.shops.entry(shop.to_owned()).or_default();
+        pace(calls, now, Some(SHOP_CALLS_PER_MINUTE))
     }
 
     fn rest(&self, index: usize, provider: &Provider, failure: ProviderFailure) {
@@ -572,6 +629,22 @@ impl ProductLookup {
         let mut state = self.state.lock().expect("lookup lock");
         state.sources[index].resting_until = Some(until);
     }
+}
+
+/// Forgets calls older than a minute, then counts this one unless
+/// `per_minute` are already counted.
+fn pace(calls: &mut VecDeque<Instant>, now: Instant, per_minute: Option<usize>) -> bool {
+    while calls
+        .front()
+        .is_some_and(|call| now.duration_since(*call) >= PACING_WINDOW)
+    {
+        calls.pop_front();
+    }
+    if per_minute.is_some_and(|limit| calls.len() >= limit) {
+        return false;
+    }
+    calls.push_back(now);
+    true
 }
 
 fn source_name(provider: &Provider) -> SourceName {

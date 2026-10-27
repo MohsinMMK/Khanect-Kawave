@@ -19,6 +19,7 @@ use super::tac_file::TacTable;
 use super::{FACTS_FORMAT, FOUND_FOR, LookupCode, MISSED_FOR, ProductLookup, fetch_photo};
 
 const QUICK: Duration = Duration::from_millis(400);
+const SHOP: &str = "shop-a";
 
 /// One scripted HTTP answer.
 #[derive(Clone)]
@@ -202,7 +203,7 @@ async fn uses_another_source_when_one_has_no_answer() {
         ],
         QUICK,
     );
-    let answer = lookup.lookup(&barcode("019019922050")).await.unwrap();
+    let answer = lookup.lookup(&barcode("019019922050"), SHOP).await.unwrap();
     assert_eq!(answer.source, "openproductsfacts");
     assert_eq!(answer.source_name, "Open Products Facts");
     assert_eq!(answer.facts.brand.as_deref(), Some("Apple"));
@@ -230,7 +231,7 @@ async fn merges_every_source_that_found_the_code() {
         ],
         QUICK,
     );
-    let answer = lookup.lookup(&barcode("880609529952")).await.unwrap();
+    let answer = lookup.lookup(&barcode("880609529952"), SHOP).await.unwrap();
     assert_eq!(answer.source, "upcitemdb");
     assert_eq!(answer.facts.name.as_deref(), Some("Galaxy S24 Ultra 5G"));
     assert_eq!(answer.facts.storage.as_deref(), Some("256 GB"));
@@ -270,11 +271,11 @@ async fn asks_only_the_sources_that_have_not_answered() {
     );
     let code = barcode("880609529952");
     assert_eq!(
-        lookup.lookup(&code).await.unwrap().source,
+        lookup.lookup(&code, SHOP).await.unwrap().source,
         "openproductsfacts"
     );
     lookup.clock.advance(Duration::from_secs(61));
-    let merged = lookup.lookup(&code).await.unwrap();
+    let merged = lookup.lookup(&code, SHOP).await.unwrap();
     assert_eq!(merged.source, "upcitemdb");
     assert_eq!(merged.sources.len(), 2);
     assert_eq!(
@@ -303,17 +304,17 @@ async fn rests_a_source_that_says_slow_down_and_uses_the_next() {
         ],
         QUICK,
     );
-    let first = lookup.lookup(&barcode("019019922050")).await.unwrap();
+    let first = lookup.lookup(&barcode("019019922050"), SHOP).await.unwrap();
     assert_eq!(first.source, "openproductsfacts");
     // Resting: the next scan goes straight to the next source.
-    let second = lookup.lookup(&barcode("019019922051")).await.unwrap();
+    let second = lookup.lookup(&barcode("019019922051"), SHOP).await.unwrap();
     assert_eq!(second.source, "openproductsfacts");
     assert_eq!((upcitemdb.calls(), open.calls()), (1, 2));
     lookup.clock.advance(Duration::from_secs(30));
-    lookup.lookup(&barcode("019019922052")).await.unwrap();
+    lookup.lookup(&barcode("019019922052"), SHOP).await.unwrap();
     assert_eq!(upcitemdb.calls(), 1, "Retry-After 38.545 rounds up to 39 s");
     lookup.clock.advance(Duration::from_secs(10));
-    let rested = lookup.lookup(&barcode("019019922053")).await.unwrap();
+    let rested = lookup.lookup(&barcode("019019922053"), SHOP).await.unwrap();
     assert_eq!(rested.source, "upcitemdb");
     assert_eq!(upcitemdb.calls(), 2);
 }
@@ -336,12 +337,27 @@ async fn rests_a_source_until_its_daily_limit_resets() {
     ])
     .await;
     let lookup = ProductLookup::for_tests(vec![upcitemdb.provider("upcitemdb")], QUICK);
-    assert!(lookup.lookup(&barcode("880609529952")).await.is_none());
+    assert!(
+        lookup
+            .lookup(&barcode("880609529952"), SHOP)
+            .await
+            .is_none()
+    );
     lookup.clock.advance(Duration::from_secs(60 * 60));
-    assert!(lookup.lookup(&barcode("880609529952")).await.is_none());
+    assert!(
+        lookup
+            .lookup(&barcode("880609529952"), SHOP)
+            .await
+            .is_none()
+    );
     assert_eq!(upcitemdb.calls(), 1, "still resting an hour later");
     lookup.clock.advance(Duration::from_secs(61 * 60));
-    assert!(lookup.lookup(&barcode("880609529952")).await.is_some());
+    assert!(
+        lookup
+            .lookup(&barcode("880609529952"), SHOP)
+            .await
+            .is_some()
+    );
     assert_eq!(upcitemdb.calls(), 2);
 }
 
@@ -357,11 +373,11 @@ async fn does_not_wait_for_a_slow_source() {
         Duration::from_millis(150),
     );
     let started = std::time::Instant::now();
-    let answer = lookup.lookup(&barcode("019019922050")).await.unwrap();
+    let answer = lookup.lookup(&barcode("019019922050"), SHOP).await.unwrap();
     assert_eq!(answer.source, "openproductsfacts");
     assert!(started.elapsed() < Duration::from_secs(2));
     // A slow source rests for a minute.
-    lookup.lookup(&barcode("019019922051")).await.unwrap();
+    lookup.lookup(&barcode("019019922051"), SHOP).await.unwrap();
     assert_eq!(slow.calls(), 1);
 }
 
@@ -388,14 +404,14 @@ async fn rests_a_refused_key_and_a_failing_source() {
     );
     assert_eq!(
         lookup
-            .lookup(&barcode("019019922050"))
+            .lookup(&barcode("019019922050"), SHOP)
             .await
             .unwrap()
             .source,
         "openproductsfacts"
     );
     lookup.clock.advance(Duration::from_secs(61));
-    lookup.lookup(&barcode("019019922051")).await.unwrap();
+    lookup.lookup(&barcode("019019922051"), SHOP).await.unwrap();
     assert_eq!(
         failing.calls(),
         2,
@@ -411,25 +427,25 @@ async fn remembers_answers_and_settled_misses() {
     let open = Source::start(vec![open_products_found(), open_products_missed()]).await;
     let lookup = ProductLookup::for_tests(vec![open.provider("openproductsfacts")], QUICK);
     let found = barcode("019019922050");
-    let first = lookup.lookup(&found).await;
-    assert_eq!(lookup.lookup(&found).await, first);
+    let first = lookup.lookup(&found, SHOP).await;
+    assert_eq!(lookup.lookup(&found, SHOP).await, first);
     assert_eq!(open.calls(), 1);
 
     let missed = barcode("400638133393");
-    assert!(lookup.lookup(&missed).await.is_none());
-    assert!(lookup.lookup(&missed).await.is_none());
+    assert!(lookup.lookup(&missed, SHOP).await.is_none());
+    assert!(lookup.lookup(&missed, SHOP).await.is_none());
     assert_eq!(open.calls(), 2, "a settled miss is remembered");
     lookup.clock.advance(MISSED_FOR);
-    assert!(lookup.lookup(&missed).await.is_none());
+    assert!(lookup.lookup(&missed, SHOP).await.is_none());
     assert_eq!(open.calls(), 3, "a miss is asked again after a week");
     assert_eq!(
-        lookup.lookup(&found).await,
+        lookup.lookup(&found, SHOP).await,
         first,
         "an answer lasts a month"
     );
     assert_eq!(open.calls(), 3);
     lookup.clock.advance(FOUND_FOR - MISSED_FOR);
-    lookup.lookup(&found).await;
+    lookup.lookup(&found, SHOP).await;
     assert_eq!(open.calls(), 4, "and is asked again after it");
 }
 
@@ -442,9 +458,12 @@ async fn does_not_remember_a_miss_while_a_source_failed() {
     .await;
     let lookup = ProductLookup::for_tests(vec![failing.provider("upcitemdb")], QUICK);
     let code = barcode("880609529952");
-    assert!(lookup.lookup(&code).await.is_none());
+    assert!(lookup.lookup(&code, SHOP).await.is_none());
     lookup.clock.advance(Duration::from_secs(61));
-    assert_eq!(lookup.lookup(&code).await.unwrap().source, "upcitemdb");
+    assert_eq!(
+        lookup.lookup(&code, SHOP).await.unwrap().source,
+        "upcitemdb"
+    );
     assert_eq!(failing.calls(), 2);
 }
 
@@ -456,7 +475,7 @@ async fn keeps_a_brand_only_answer_when_no_source_names_the_product() {
     )])
     .await;
     let lookup = ProductLookup::for_tests(vec![open.provider("openproductsfacts")], QUICK);
-    let answer = lookup.lookup(&barcode("880609097336")).await.unwrap();
+    let answer = lookup.lookup(&barcode("880609097336"), SHOP).await.unwrap();
     assert_eq!(answer.facts.brand.as_deref(), Some("Samsung"));
     assert_eq!(answer.facts.name, None);
 }
@@ -467,7 +486,7 @@ async fn paces_keyless_sources_below_their_free_limit() {
     let lookup = ProductLookup::for_tests(vec![open.provider("openproductsfacts")], QUICK);
     for index in 0..11 {
         let code = barcode(&format!("4006381333{index:02}"));
-        assert!(lookup.lookup(&code).await.is_none());
+        assert!(lookup.lookup(&code, SHOP).await.is_none());
     }
     assert_eq!(
         open.calls(),
@@ -475,8 +494,35 @@ async fn paces_keyless_sources_below_their_free_limit() {
         "the eleventh scan in a minute is not sent"
     );
     lookup.clock.advance(Duration::from_secs(60));
-    lookup.lookup(&barcode("400638133380")).await;
+    lookup.lookup(&barcode("400638133380"), SHOP).await;
     assert_eq!(open.calls(), 11);
+}
+
+#[tokio::test]
+async fn limits_each_shops_outside_calls_a_minute() {
+    let source = Source::start(vec![Reply::json(
+        "404 Not Found",
+        json!({"success": false}),
+    )])
+    .await;
+    let lookup = ProductLookup::for_tests(vec![source.provider("upcdatabase")], QUICK);
+    for index in 0..40 {
+        let code = barcode(&format!("4006381333{index:02}"));
+        assert!(lookup.lookup(&code, SHOP).await.is_none());
+    }
+    assert_eq!(source.calls(), 40);
+    let next = barcode("400638133399");
+    assert!(lookup.lookup(&next, SHOP).await.is_none());
+    assert_eq!(
+        source.calls(),
+        40,
+        "the shop is over its calls for the minute"
+    );
+    lookup.lookup(&next, "shop-b").await;
+    assert_eq!(source.calls(), 41, "another shop is not");
+    lookup.clock.advance(Duration::from_secs(60));
+    lookup.lookup(&barcode("400638133398"), SHOP).await;
+    assert_eq!(source.calls(), 42);
 }
 
 #[tokio::test]
@@ -506,7 +552,7 @@ async fn sends_hicelltek_only_the_tac() {
         QUICK,
     );
     let answer = lookup
-        .lookup(&LookupCode::tac("35391012").unwrap())
+        .lookup(&LookupCode::tac("35391012").unwrap(), SHOP)
         .await
         .unwrap();
     assert_eq!(answer.source_name, "HiCellTek");
@@ -557,7 +603,7 @@ async fn asks_icecat_about_the_model_number_a_tac_names() {
         QUICK,
     );
     let tac = LookupCode::tac("35391012").unwrap();
-    let answer = lookup.lookup(&tac).await.unwrap();
+    let answer = lookup.lookup(&tac, SHOP).await.unwrap();
     let request = icecat.requests().remove(0);
     assert!(
         request.contains("&Brand=Samsung&ProductCode=SM-S928B "),
@@ -592,7 +638,7 @@ async fn asks_icecat_about_the_model_number_a_tac_names() {
         Some("icecat")
     );
 
-    lookup.lookup(&tac).await.unwrap();
+    lookup.lookup(&tac, SHOP).await.unwrap();
     assert_eq!(
         (hicelltek.calls(), icecat.calls()),
         (1, 1),
@@ -612,11 +658,94 @@ async fn asks_icecat_nothing_without_a_model_number() {
         QUICK,
     );
     let answer = lookup
-        .lookup(&LookupCode::tac("35391012").unwrap())
+        .lookup(&LookupCode::tac("35391012").unwrap(), SHOP)
         .await
         .unwrap();
     assert_eq!(answer.facts.name.as_deref(), Some("Galaxy S24 Ultra"));
     assert_eq!(icecat.calls(), 0);
+}
+
+fn icecat_galaxy() -> Reply {
+    Reply::json(
+        "200 OK",
+        json!({"msg": "OK", "data": {"GeneralInfo": {
+            "Title": "Samsung Galaxy S24 Ultra SM-S928B",
+            "ProductName": "Galaxy S24 Ultra",
+            "Brand": "Samsung"
+        }}}),
+    )
+}
+
+#[tokio::test]
+async fn asks_icecat_nothing_when_the_budget_is_nearly_spent() {
+    let timeout = Duration::from_secs(1);
+    let hicelltek = Source::start(vec![hicelltek_galaxy().after(Duration::from_millis(800))]).await;
+    let icecat = Source::start(vec![icecat_galaxy()]).await;
+    let mut lookup = ProductLookup::for_tests(
+        vec![hicelltek.provider("hicelltek"), icecat.provider("icecat")],
+        timeout,
+    );
+    lookup.budget = timeout + super::STORE_TIMEOUT;
+    let tac = LookupCode::tac("35391012").unwrap();
+    assert_eq!(lookup.lookup(&tac, SHOP).await.unwrap().source, "hicelltek");
+    assert_eq!(icecat.calls(), 0);
+
+    // Nothing was kept for Icecat, so the next scan asks it.
+    let answer = lookup.lookup(&tac, SHOP).await.unwrap();
+    assert_eq!((hicelltek.calls(), icecat.calls()), (1, 1));
+    assert_eq!(
+        answer.sources.last().map(|source| source.id),
+        Some("icecat")
+    );
+}
+
+#[tokio::test]
+async fn neither_rests_nor_keeps_a_source_the_budget_cut_short() {
+    let timeout = Duration::from_secs(1);
+    let hicelltek = Source::start(vec![hicelltek_galaxy().after(Duration::from_millis(600))]).await;
+    let icecat = Source::start(vec![
+        icecat_galaxy().after(Duration::from_secs(3)),
+        icecat_galaxy(),
+    ])
+    .await;
+    let mut lookup = ProductLookup::for_tests(
+        vec![hicelltek.provider("hicelltek"), icecat.provider("icecat")],
+        timeout,
+    );
+    lookup.budget = timeout * 3 / 2 + super::STORE_TIMEOUT;
+    let tac = LookupCode::tac("35391012").unwrap();
+    let started = std::time::Instant::now();
+    assert_eq!(lookup.lookup(&tac, SHOP).await.unwrap().source, "hicelltek");
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert_eq!(icecat.calls(), 1);
+
+    let answer = lookup.lookup(&tac, SHOP).await.unwrap();
+    assert_eq!(icecat.calls(), 2, "Icecat was not rested");
+    assert_eq!(
+        answer.sources.last().map(|source| source.id),
+        Some("icecat")
+    );
+}
+
+#[tokio::test]
+async fn rests_icecat_on_a_reply_it_does_not_know() {
+    let icecat = Source::start(vec![
+        Reply::json("200 OK", json!({"msg": "Wrong user name", "StatusCode": 1})),
+        Reply::json("200 OK", json!({"msg": "OK"})),
+        Reply::json("200 OK", json!({"msg": "Not found", "StatusCode": 8})),
+    ])
+    .await;
+    let lookup = ProductLookup::for_tests(vec![icecat.provider("icecat")], QUICK);
+    let code = barcode("880609529952");
+    for calls in 1..=2 {
+        assert!(lookup.lookup(&code, SHOP).await.is_none());
+        assert!(lookup.lookup(&code, SHOP).await.is_none());
+        assert_eq!(icecat.calls(), calls, "resting for a minute");
+        lookup.clock.advance(Duration::from_secs(61));
+    }
+    assert!(lookup.lookup(&code, SHOP).await.is_none());
+    assert!(lookup.lookup(&code, SHOP).await.is_none());
+    assert_eq!(icecat.calls(), 3, "not found is a settled miss");
 }
 
 #[tokio::test]
@@ -643,8 +772,13 @@ async fn fetches_only_pictures_from_the_photo_host() {
 
     // Only Open Icecat's image host is ever fetched.
     let lookup = ProductLookup::for_tests(vec![pictures.provider("icecat")], QUICK);
-    assert!(lookup.photo(&pictures.base).await.is_none());
+    assert!(lookup.photo(&pictures.base, SHOP).await.is_none());
     assert_eq!(pictures.calls(), 3);
+
+    // Photos come only with an Open Icecat set-up.
+    let lookup = ProductLookup::for_tests(vec![pictures.provider("upcitemdb")], QUICK);
+    let photo = "https://images.icecat.biz/img/gallery/1.jpg";
+    assert!(lookup.photo(photo, SHOP).await.is_none());
 }
 
 #[test]
@@ -657,6 +791,8 @@ fn offers_photo_links_only_on_the_photo_host() {
     assert!(allowed("https://images.icecat.biz:8443/img/1.jpg").is_none());
     assert!(allowed("https://user@images.icecat.biz/img/1.jpg").is_none());
     assert!(allowed("https://images.icecat.biz.example.com/img/1.jpg").is_none());
+    assert!(allowed("https://images.icecat.biz./img/1.jpg").is_none());
+    assert!(allowed("https://example.com\\@images.icecat.biz/img/1.jpg").is_none());
     assert!(allowed("https://127.0.0.1/img/1.jpg").is_none());
     assert!(allowed("file:///etc/passwd").is_none());
 }
@@ -696,14 +832,14 @@ async fn reads_a_tac_file_without_the_network() {
     let table = TacTable::parse("tac,brand,model\n35391012,Samsung,Galaxy S24 Ultra\n").unwrap();
     let lookup = ProductLookup::for_tests(vec![Provider::TacFile(Arc::new(table))], QUICK);
     let answer = lookup
-        .lookup(&LookupCode::tac("35391012").unwrap())
+        .lookup(&LookupCode::tac("35391012").unwrap(), SHOP)
         .await
         .unwrap();
     assert_eq!(answer.source, "tac_file");
     assert_eq!(answer.facts.brand.as_deref(), Some("Samsung"));
     assert!(
         lookup
-            .lookup(&LookupCode::tac("35391013").unwrap())
+            .lookup(&LookupCode::tac("35391013").unwrap(), SHOP)
             .await
             .is_none()
     );
@@ -713,7 +849,12 @@ async fn reads_a_tac_file_without_the_network() {
 async fn shop_records_only_asks_nobody() {
     let lookup = ProductLookup::disabled();
     assert!(lookup.source_ids().is_empty());
-    assert!(lookup.lookup(&barcode("880609529952")).await.is_none());
+    assert!(
+        lookup
+            .lookup(&barcode("880609529952"), SHOP)
+            .await
+            .is_none()
+    );
 }
 
 /// `cargo test keeps_answers_in_the_control_table -- --ignored --test-threads=1`
@@ -735,13 +876,13 @@ async fn keeps_answers_in_the_control_table() {
     let code = barcode("880609529952");
     let first = ProductLookup::for_tests(providers(), QUICK)
         .keeping_answers_in(control.clone())
-        .lookup(&code)
+        .lookup(&code, SHOP)
         .await
         .unwrap();
     // A new process, as after a restart, reuses both kept answers.
     let again = ProductLookup::for_tests(providers(), QUICK)
         .keeping_answers_in(control.clone())
-        .lookup(&code)
+        .lookup(&code, SHOP)
         .await;
     assert_eq!(again.as_ref(), Some(&first));
     assert_eq!((upcitemdb.calls(), open.calls()), (1, 1));
@@ -773,7 +914,7 @@ async fn keeps_answers_in_the_control_table() {
         .unwrap();
     ProductLookup::for_tests(providers(), QUICK)
         .keeping_answers_in(control.clone())
-        .lookup(&code)
+        .lookup(&code, SHOP)
         .await
         .unwrap();
     assert_eq!((upcitemdb.calls(), open.calls()), (2, 1));
@@ -792,6 +933,10 @@ fn accepts_only_retail_barcodes_and_tacs() {
     assert!(LookupCode::barcode("SKU-1001").is_none());
     assert!(LookupCode::barcode("12345").is_none());
     assert!(LookupCode::barcode("353910120000000").is_none(), "an IMEI");
+    assert!(
+        LookupCode::barcode("35391012000000").is_none(),
+        "14 digits may be an IMEI without its check digit"
+    );
     assert!(LookupCode::tac("35391012").is_some());
     assert!(LookupCode::tac("353910120000000").is_none());
     assert!(LookupCode::tac("3539101A").is_none());

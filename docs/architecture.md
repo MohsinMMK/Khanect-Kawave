@@ -122,7 +122,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (81 files, latest `0092_shop_country_zone_currency.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0020_console_support.sql`).
+- `backend/migrations/` holds business migrations (81 files, latest `0092_shop_country_zone_currency.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0021_product_lookup_answers.sql`).
 - **Next free business number: 0093.** Next free control number: 0022.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
