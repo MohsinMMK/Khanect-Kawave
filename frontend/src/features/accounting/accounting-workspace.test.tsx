@@ -583,6 +583,70 @@ describe("AccountingWorkspace", () => {
     expect(keys).toContainEqual(businessQueryKey(["reports"]))
   })
 
+  it("takes a dual-SIM opening device's two IMEIs and stops the same one twice", async () => {
+    const openings: Record<string, unknown>[] = []
+    mockBooksApi((url, init) => {
+      if (url.endsWith("/api/variants")) {
+        return json([
+          {
+            id: "v-phone",
+            product_id: "p1",
+            sku: "QA-PHONE",
+            name: "Phone",
+            tracking_mode: "serialized",
+            condition_default: "new",
+            required_identifier_kind: "imei",
+            is_active: true,
+          },
+        ])
+      }
+      if (url.endsWith("/api/opening-balances") && init?.method === "POST") {
+        openings.push(
+          (typeof init.body === "string"
+            ? JSON.parse(init.body)
+            : {}) as Record<string, unknown>
+        )
+        return json({ doc_number: "OB-2" })
+      }
+      return null
+    })
+    const user = userEvent.setup()
+    renderAccounting()
+    await user.click(viewTab("Opening balances"))
+    await user.click(await screen.findByLabelText("Accounting period"))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    await user.click(screen.getByLabelText("Opening device"))
+    await user.click(await screen.findByRole("option", { name: "QA-PHONE" }))
+    await user.type(screen.getByLabelText("IMEI 1"), "490154203237518")
+    await user.type(screen.getByLabelText("IMEI 2"), "490154203237518")
+    await user.type(screen.getByLabelText("Device cost"), "900")
+
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(
+      screen.getByText("IMEI 1 and IMEI 2 are the same. Enter the second IMEI.")
+    ).toBeVisible()
+
+    await user.clear(screen.getByLabelText("IMEI 2"))
+    await user.type(screen.getByLabelText("IMEI 2"), "356938035643809")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Post opening" }))
+
+    await waitFor(() => expect(openings).toHaveLength(1))
+    expect(openings[0]).toMatchObject({
+      devices: [
+        {
+          variant_id: "v-phone",
+          unit_cost: "900.00",
+          identifiers: [
+            { identifier_type: "imei", value: "490154203237518" },
+            { identifier_type: "imei", value: "356938035643809" },
+          ],
+        },
+      ],
+    })
+  })
+
   it("filters GL by selected account id from labeled picker", async () => {
     const glUrls: string[] = []
     mockBooksApi((url) => {

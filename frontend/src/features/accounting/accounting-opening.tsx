@@ -66,6 +66,7 @@ export function OpeningPanel({
   const [p2, setP2] = useState("")
   const [deviceVariant, setDeviceVariant] = useState("")
   const [imei, setImei] = useState("")
+  const [imei2, setImei2] = useState("")
   const [deviceCost, setDeviceCost] = useState("")
   const [accVariant, setAccVariant] = useState("")
   const [accPackId, setAccPackId] = useState("")
@@ -148,7 +149,10 @@ export function OpeningPanel({
                       variant_id: deviceVariant,
                       condition: "new",
                       unit_cost: parseStaffMoney(deviceCost) ?? deviceCost,
-                      identifiers: [{ identifier_type: "imei", value: imei }],
+                      identifiers: [imei, imei2]
+                        .map((value) => value.trim())
+                        .filter(Boolean)
+                        .map((value) => ({ identifier_type: "imei", value })),
                     },
                   ]
                 : [],
@@ -264,15 +268,21 @@ export function OpeningPanel({
               "Choose the period and enter any opening inventory. Leave stock fields empty if there is none.",
             valid: Boolean(
               periodId &&
-              (!(deviceVariant || imei || deviceCost) ||
-                (deviceVariant && imei.trim() && positiveAmount(deviceCost))) &&
+              (!(deviceVariant || imei || imei2 || deviceCost) ||
+                (deviceVariant &&
+                  imei.trim() &&
+                  imei2.trim() !== imei.trim() &&
+                  positiveAmount(deviceCost))) &&
               (!(accVariant || accQty || accCost) ||
                 (accVariant &&
                   /^\d+(?:\.\d{1,4})?$/.test(accQty.trim()) &&
                   Number(accQty) > 0 &&
                   positiveAmount(accCost)))
             ),
-            hint: "Choose an accounting period and complete each selected stock item with a quantity and cost above zero.",
+            hint:
+              imei.trim() && imei2.trim() === imei.trim()
+                ? "IMEI 1 and IMEI 2 are the same. Enter the second IMEI."
+                : "Choose an accounting period and complete each selected stock item with a quantity and cost above zero.",
           },
           {
             title: "Opening balances",
@@ -313,11 +323,19 @@ export function OpeningPanel({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="ob-imei">IMEI</FieldLabel>
+              <FieldLabel htmlFor="ob-imei">IMEI 1</FieldLabel>
               <Input
                 id="ob-imei"
                 value={imei}
                 onChange={(event) => setImei(event.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="ob-imei2">IMEI 2</FieldLabel>
+              <Input
+                id="ob-imei2"
+                value={imei2}
+                onChange={(event) => setImei2(event.target.value)}
               />
             </Field>
             <Field>

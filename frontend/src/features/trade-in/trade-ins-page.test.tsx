@@ -698,6 +698,18 @@ describe("New trade-in sheet", () => {
 
     await user.clear(screen.getByLabelText("Applied amount"))
     await user.type(screen.getByLabelText("Applied amount"), "50")
+    await user.clear(screen.getByLabelText("IMEI 2"))
+    await user.type(screen.getByLabelText("IMEI 2"), "IN-1")
+    await user.click(screen.getByRole("button", { name: "Save trade-in" }))
+    expect(
+      await screen.findByText(
+        "IMEI 1 and IMEI 2 are the same. Enter the second IMEI."
+      )
+    ).toBeInTheDocument()
+    expect(fixture.getPosts()).toBe(0)
+
+    await user.clear(screen.getByLabelText("IMEI 2"))
+    await user.type(screen.getByLabelText("IMEI 2"), "IN-2")
     await user.click(screen.getByRole("button", { name: "Save trade-in" }))
     await waitFor(() => expect(fixture.getPosts()).toBe(1))
     expect(fixture.getPayload()).toMatchObject({

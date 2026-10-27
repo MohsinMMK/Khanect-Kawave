@@ -202,12 +202,18 @@ export function useTradeInAdd({
   // a kept id: one that disappears on a refresh blocks saving again.
   const partyValid = Boolean(!parties.isPending && !parties.error && party)
   const periodValid = Boolean(!periods.isPending && !periods.error && period)
+  // A dual-SIM phone has two different IMEIs.
+  const sameImeiTwice =
+    identifierKind !== "serial" &&
+    Boolean(buyImei2.trim()) &&
+    buyImei2.trim() === buyImei.trim()
   const incomingValid = Boolean(
     !variants.isPending &&
     !variants.error &&
     variant &&
     buyImei.trim() &&
     (identifierKind !== "serial" || buySerialScope.trim()) &&
+    !sameImeiTwice &&
     moneyPositive(buyCostMoney ?? "")
   )
   const outgoingValid = Boolean(
@@ -247,6 +253,9 @@ export function useTradeInAdd({
       : identifierKind === "serial"
         ? "Enter the serial number."
         : "Enter the IMEI.",
+    secondImei: sameImeiTwice
+      ? "IMEI 1 and IMEI 2 are the same. Enter the second IMEI."
+      : undefined,
     brand:
       identifierKind !== "serial" || buySerialScope.trim()
         ? undefined
@@ -559,6 +568,7 @@ export function useTradeInAdd({
                     id: "trade-in-imei-2",
                     icon: BarCode01Icon,
                     label: "IMEI 2",
+                    problem: problems.secondImei,
                     children: textInput(buyImei2, setBuyImei2),
                   })}
               {row({

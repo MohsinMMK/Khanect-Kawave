@@ -88,7 +88,7 @@ pub fn parse_identifiers(
             "Enter an IMEI or serial number for each device.",
         ));
     }
-    let mut parsed = Vec::new();
+    let mut parsed: Vec<IdentifierInput> = Vec::new();
     let mut has_required = false;
     for item in identifiers {
         let value = item.value.trim();
@@ -110,6 +110,16 @@ pub fn parse_identifiers(
                 {
                     return Err(AppError::validation(
                         "An IMEI does not need a manufacturer. Remove it.",
+                    ));
+                }
+                // A dual-SIM phone has two different IMEIs; the same one twice
+                // is a scan or typing slip.
+                if parsed
+                    .iter()
+                    .any(|other| other.identifier_type == "imei" && other.value == value)
+                {
+                    return Err(AppError::validation(
+                        "IMEI 1 and IMEI 2 are the same. Enter the second IMEI.",
                     ));
                 }
                 if required_kind == "imei" {
@@ -481,6 +491,22 @@ mod tests {
         assert!(error.message.contains("device"));
         assert!(!error.message.contains("device_id"));
         reject_duplicate_values(["a", "b"], "device_id").unwrap();
+    }
+
+    #[test]
+    fn a_device_takes_two_different_imeis() {
+        let imei = |value: &str| IdentifierInput {
+            identifier_type: "imei".into(),
+            value: value.into(),
+            manufacturer_scope: None,
+        };
+        let parsed =
+            parse_identifiers("imei", &[imei("490154203237518"), imei("356938035643809")]).unwrap();
+        assert_eq!(parsed.len(), 2);
+        let error = parse_identifiers("imei", &[imei("490154203237518"), imei(" 490154203237518")])
+            .unwrap_err();
+        assert_eq!(error.code, "validation_failed");
+        assert!(error.message.contains("the same"));
     }
 
     #[test]
