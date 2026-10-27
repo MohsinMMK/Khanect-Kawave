@@ -1,4 +1,3 @@
-import { useBusinessAction } from "@/lib/use-business-action"
 import {
   type ReactNode,
   useDeferredValue,
@@ -10,9 +9,7 @@ import {
 import { Package01Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { toast } from "sonner"
 
-import { errorMessage } from "@/components/form-utils"
 import { PermissionAlert, QueryGate } from "@/components/query-state"
 import {
   RecordsTable,
@@ -31,8 +28,6 @@ import {
   fetchProducts,
   fetchServices,
   fetchVariants,
-  updateProduct,
-  updateVariant,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { keys } from "@/lib/query-keys"
@@ -219,8 +214,6 @@ export function CatalogWorkspace({
   filters?: CatalogFilters
   onFiltersChange?: (patch: Partial<CatalogFilters>) => void
 }) {
-  const businessAction = useBusinessAction()
-
   const { user } = useAuth()
   const navigate = useNavigate()
   // Catalog and pricing edits follow the per-person catalog permission;
@@ -559,43 +552,6 @@ export function CatalogWorkspace({
     changeFilters({ view: undefined, category: categoryId })
   }
 
-  const statusChangePending = useRef(false)
-  async function changeProductStatus(product: Product) {
-    if (!canWrite || statusChangePending.current) return
-    statusChangePending.current = true
-    try {
-      await businessAction(() =>
-        updateProduct(product.id, {
-          is_active: !product.is_active,
-        })
-      )
-      await queryClient.invalidateQueries({ queryKey: keys.products })
-      toast.success(
-        product.is_active ? "Product archived." : "Product restored."
-      )
-    } catch (cause) {
-      toast.error(errorMessage(cause))
-    } finally {
-      statusChangePending.current = false
-    }
-  }
-
-  async function changeVariantStatus(variant: Variant) {
-    if (!canWrite || statusChangePending.current) return
-    statusChangePending.current = true
-    try {
-      await businessAction(() =>
-        updateVariant(variant.id, { is_active: !variant.is_active })
-      )
-      await queryClient.invalidateQueries({ queryKey: keys.variants })
-      toast.success(variant.is_active ? "Item archived." : "Item restored.")
-    } catch (cause) {
-      toast.error(errorMessage(cause))
-    } finally {
-      statusChangePending.current = false
-    }
-  }
-
   function openLabels({
     productId = null,
     variantId = null,
@@ -820,7 +776,6 @@ export function CatalogWorkspace({
       onPrintLabels={(productId, variantId) =>
         openLabels({ productId, variantId })
       }
-      onChangeStatus={(variant) => void changeVariantStatus(variant)}
       sheetLayout={itemSheetLayout}
       presentation={pageLevel === "item" ? "page" : "drawer"}
       onBack={() => pageBack(closeItem)}
@@ -841,7 +796,6 @@ export function CatalogWorkspace({
       }}
       onAddItem={(productId) => requestAdd({ productId })}
       onPrintLabels={(productId) => openLabels({ productId })}
-      onChangeStatus={(product) => void changeProductStatus(product)}
       sheetLayout={productSheetLayout}
       presentation={pageLevel === "product" ? "page" : "drawer"}
       onBack={() => pageBack(closeProduct)}

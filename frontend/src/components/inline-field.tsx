@@ -85,6 +85,7 @@ export function InlineField({
   onSave,
   actions,
   half = false,
+  third = false,
   startEditing = false,
   onCancel,
   onRemove,
@@ -115,6 +116,8 @@ export function InlineField({
   actions?: ReactNode
   /** Takes half of a wide section, beside another half row, as in add forms. */
   half?: boolean
+  /** Takes a third of a wide section, for a short fact beside two others. */
+  third?: boolean
   /** Takes the focus when it appears, as a just-added extra mobile does. */
   startEditing?: boolean
   /** Called when a just-added field is left blank or Escape is pressed. */
@@ -291,7 +294,12 @@ export function InlineField({
       ? null
       : (display ?? (code ? <bdi dir="ltr">{value}</bdi> : value))
     return (
-      <RecordRow label={label} half={half} actions={blank ? null : actions}>
+      <RecordRow
+        label={label}
+        half={half}
+        third={third}
+        actions={blank ? null : actions}
+      >
         {shown ?? <NotAdded />}
       </RecordRow>
     )
@@ -326,6 +334,7 @@ export function InlineField({
       label={label}
       htmlFor={controlId}
       half={half}
+      third={third}
       invalid={Boolean(failure)}
       saved={justSaved}
       onBlur={onRowBlur}

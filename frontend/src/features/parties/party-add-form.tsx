@@ -74,30 +74,22 @@ const WORDS: Record<
   {
     noun: string
     title: string
-    personHint: string
-    companyHint: string
     otherRole: string
   }
 > = {
   customer: {
     noun: "customer",
     title: "Add customer",
-    personHint: "Someone buying for themselves",
-    companyHint: "A business and the person you deal with",
     otherRole: "Also a supplier",
   },
   supplier: {
     noun: "supplier",
     title: "Add supplier",
-    personHint: "Someone you buy stock from directly",
-    companyHint: "A business and the person you order from",
     otherRole: "Also a customer",
   },
   both: {
     noun: "customer",
     title: "Add trade-in customer",
-    personHint: "Someone buying for themselves",
-    companyHint: "A business and the person you deal with",
     otherRole: "",
   },
 }
@@ -319,13 +311,11 @@ export function usePartyAdd({
       value: "person",
       icon: UserIcon,
       label: "Person",
-      hint: words.personHint,
     },
     {
       value: "company",
       icon: Building03Icon,
       label: "Company",
-      hint: words.companyHint,
     },
   ]
 
@@ -360,11 +350,7 @@ export function usePartyAdd({
 
   const body =
     type === null ? (
-      <ChoiceTiles
-        intro="Who are you adding? You can change this later."
-        choices={typeChoices}
-        onChoose={setType}
-      />
+      <ChoiceTiles label="Type" choices={typeChoices} onChoose={setType} />
     ) : (
       // The Settings form shape: labels over fields, no icons; short
       // fields pair up on a wide sheet.

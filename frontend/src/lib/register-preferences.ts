@@ -8,39 +8,41 @@ import { useCallback, useState } from "react"
 
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 
-function readTabs<V extends string>(
+/** The viewer's saved tabs, or null before they first choose. */
+function readStoredTabs<V extends string>(
   storageKey: string,
-  views: readonly RegisterViewDefinition<V>[],
-  defaults: readonly V[]
-): V[] {
+  views: readonly RegisterViewDefinition<V>[]
+): V[] | null {
   try {
     const raw = window.localStorage.getItem(storageKey)
-    if (!raw) return [...defaults]
+    if (!raw) return null
     const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return [...defaults]
+    if (!Array.isArray(parsed)) return null
     const tabs = views
       .map((item) => item.value)
       .filter((value) => parsed.includes(value))
-    return tabs.length ? tabs : [...defaults]
+    return tabs.length ? tabs : null
   } catch {
-    return [...defaults]
+    return null
   }
 }
 
 /**
  * The viewer's own set of register tabs, kept in this browser only under
- * `storageKey`. Tabs keep picker order; at least one always stays.
+ * `storageKey`. Tabs keep picker order; at least one always stays. Until
+ * the viewer first chooses (`chosen`), the tabs are `defaults`.
  */
 export function useRegisterTabs<V extends string>(
   storageKey: string,
   views: readonly RegisterViewDefinition<V>[],
   defaults: readonly V[]
 ) {
-  const [tabs, setTabs] = useState<V[]>(() =>
-    readTabs(storageKey, views, defaults)
+  const [stored, setStored] = useState<V[] | null>(() =>
+    readStoredTabs(storageKey, views)
   )
-  const update = useCallback(
-    (next: V[]) => {
+  const tabs: readonly V[] = stored ?? defaults
+  const replace = useCallback(
+    (next: readonly V[]) => {
       const ordered = views
         .map((item) => item.value)
         .filter((value) => next.includes(value))
@@ -50,16 +52,19 @@ export function useRegisterTabs<V extends string>(
       } catch {
         // Storage can be unavailable (private window); the tabs still work.
       }
-      setTabs(ordered)
+      setStored(ordered)
     },
     [storageKey, views]
   )
-  const add = useCallback((view: V) => update([...tabs, view]), [tabs, update])
-  const remove = useCallback(
-    (view: V) => update(tabs.filter((value) => value !== view)),
-    [tabs, update]
+  const add = useCallback(
+    (view: V) => replace([...tabs, view]),
+    [tabs, replace]
   )
-  return { tabs, add, remove }
+  const remove = useCallback(
+    (view: V) => replace(tabs.filter((value) => value !== view)),
+    [tabs, replace]
+  )
+  return { tabs, chosen: stored !== null, add, remove, replace }
 }
 
 function readHidden<C extends string>(

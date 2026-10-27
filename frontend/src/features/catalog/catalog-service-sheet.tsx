@@ -1,11 +1,8 @@
-import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Money03Icon, Wrench01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { toast } from "sonner"
 
 import { FormSheet } from "@/components/form-sheet"
-import { errorMessage } from "@/components/form-utils"
 import { IconTile } from "@/components/icon-tile"
 import { InlineField } from "@/components/inline-field"
 import { ErrorAlert } from "@/components/query-state"
@@ -27,7 +24,7 @@ import {
   useRecordAddMode,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
-import { StatusDot } from "@/components/register-cells"
+import { RecordStatusField } from "@/components/record-status-field"
 import { Button } from "@/components/ui/button"
 import { updateService } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
@@ -40,8 +37,7 @@ export const SERVICE_LAYOUT_STORAGE_KEY = "kawave.catalog.service-sheet-layout"
 /**
  * A service fee as a record, like a customer: a drawer or, with
  * `presentation="page"`, a full page in place of the register. Its name and
- * notes are edited in place; its price is set in Pricing; Deactivate or
- * Activate changes its status.
+ * notes and status are edited in place; its price is set in Pricing.
  */
 export function CatalogServiceSheet({
   serviceId,
@@ -78,7 +74,6 @@ export function CatalogServiceSheet({
   const { open, viewId } = useRecordAddMode({ recordId: serviceId })
   const page = presentation === "page"
   const service = services.find((entry) => entry.id === viewId)
-  const [statusPending, setStatusPending] = useState(false)
 
   async function save(patch: Parameters<typeof updateService>[1]) {
     if (!service) return
@@ -87,21 +82,6 @@ export function CatalogServiceSheet({
       client.invalidateQueries({ queryKey: keys.services }),
       client.invalidateQueries({ queryKey: keys.sellServices }),
     ])
-  }
-
-  async function changeStatus() {
-    if (!service || statusPending) return
-    setStatusPending(true)
-    try {
-      await save({ is_active: !service.is_active })
-      toast.success(
-        service.is_active ? "Service deactivated." : "Service activated."
-      )
-    } catch (cause) {
-      toast.error(errorMessage(cause))
-    } finally {
-      setStatusPending(false)
-    }
   }
 
   const nameRow = service ? (
@@ -149,26 +129,14 @@ export function CatalogServiceSheet({
         onSave={(value) => save({ notes: value.trim() })}
         onRemove={service.notes ? () => save({ notes: "" }) : undefined}
       />
-      <RecordRow
-        label="Status"
-        actions={
-          canWrite ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={statusPending}
-              onClick={() => void changeStatus()}
-            >
-              {service.is_active ? "Deactivate" : "Activate"}
-            </Button>
-          ) : null
-        }
-      >
-        <StatusDot tone={service.is_active ? "success" : "muted"}>
-          {service.is_active ? "Active" : "Inactive"}
-        </StatusDot>
-      </RecordRow>
+      <RecordStatusField
+        active={service.is_active}
+        canEdit={canWrite}
+        name={service.name}
+        archiveEffect="It leaves Sell. Its past sales stay."
+        inactiveLabel="Inactive"
+        onChange={(active) => save({ is_active: active })}
+      />
     </>
   ) : null
 

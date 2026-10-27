@@ -51,9 +51,10 @@ type FieldGroupProps = React.ComponentProps<"div"> & {
   density?: "default" | "compact" | "comfortable" | "form" | "form-compact"
   /**
    * `rows`: Settings rows under a group heading, separated by spacing only
-   * (owner decision, 20 Oct 2026).
+   * (owner decision, 20 Oct 2026). `record-rows`: an add form's rows, 16px
+   * apart like a saved record's detail rows (owner decision, 27 Oct 2026).
    */
-  layout?: "stack" | "responsive-two-column" | "rows"
+  layout?: "stack" | "responsive-two-column" | "rows" | "record-rows"
 }
 
 function FieldGroup({
@@ -75,6 +76,7 @@ function FieldGroup({
         density === "form-compact" && "gap-4 md:gap-5",
         layout === "responsive-two-column" && "grid sm:grid-cols-2",
         layout === "rows" && "gap-5",
+        layout === "record-rows" && "gap-4",
         className
       )}
       {...props}

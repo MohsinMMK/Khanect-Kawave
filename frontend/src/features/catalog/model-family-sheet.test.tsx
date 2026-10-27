@@ -163,10 +163,7 @@ describe("ModelFamilySheet", () => {
     await user.click(await screen.findByRole("combobox", { name: "Brand" }))
     await user.click(await screen.findByRole("option", { name: "Apple" }))
     await user.type(screen.getByRole("textbox", { name: "Model" }), "Cable")
-    await user.selectOptions(
-      screen.getByLabelText("Counted as"),
-      "Accessory (counted by quantity)"
-    )
+    await user.selectOptions(screen.getByLabelText("Counted as"), "Accessory")
     await user.type(screen.getByLabelText("Color / finish"), "White")
     await user.type(screen.getByLabelText("Item code"), "CABLE-W")
     await user.click(screen.getByRole("button", { name: "Save items" }))

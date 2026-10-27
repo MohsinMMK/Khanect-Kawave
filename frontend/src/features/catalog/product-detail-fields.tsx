@@ -44,9 +44,11 @@ function useProductSave(product: Product) {
 export function ProductBrandField({
   product,
   canEdit,
+  half = false,
 }: {
   product: Product
   canEdit: boolean
+  half?: boolean
 }) {
   const save = useProductSave(product)
   const brands = useQuery({
@@ -62,6 +64,7 @@ export function ProductBrandField({
   return (
     <InlineField
       label="Brand"
+      half={half}
       value={brandId}
       display={productBrandName(product)}
       // A brand typed before brands were managed reads until one is chosen.
@@ -77,9 +80,11 @@ export function ProductBrandField({
 export function ProductCategoryField({
   product,
   canEdit,
+  half = false,
 }: {
   product: Product
   canEdit: boolean
+  half?: boolean
 }) {
   const save = useProductSave(product)
   const categories = useQuery({
@@ -94,6 +99,7 @@ export function ProductCategoryField({
   return (
     <InlineField
       label="Category"
+      half={half}
       value={categoryId}
       display={product.category_name ?? undefined}
       editor={{ kind: "select", options }}
@@ -105,8 +111,9 @@ export function ProductCategoryField({
 }
 
 /**
- * The Specifications rows (one per name, with Add specification) and the
- * Notes row, which shows while empty so a note can be added.
+ * The Specifications rows (one per name, two to a line on a wide sheet,
+ * with Add specification) and the Notes row, which shows while empty so a
+ * note can be added.
  */
 export function ProductSpecificationFields({
   product,
@@ -129,6 +136,7 @@ export function ProductSpecificationFields({
         <InlineField
           key={attribute.name}
           label={attribute.name}
+          half
           value={attribute.value}
           editor={{ kind: "text", maxLength: 200 }}
           canEdit={canEdit}
@@ -158,7 +166,7 @@ export function ProductSpecificationFields({
           onAddAnother={() => setAddRowKey((key) => key + 1)}
         />
       ) : canEdit && attributes.length < MAX_SPECIFICATIONS ? (
-        <RecordRow label="Specification">
+        <RecordRow label="Specification" half>
           <Button
             type="button"
             variant="inline-edit-start"

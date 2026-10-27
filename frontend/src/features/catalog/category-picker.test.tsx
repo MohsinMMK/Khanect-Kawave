@@ -26,6 +26,12 @@ function renderPicker() {
   return onChange
 }
 
+/** Opens the Category list and chooses its last choice, New category. */
+async function chooseNewCategory(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("combobox", { name: "Category" }))
+  await user.click(await screen.findByRole("option", { name: "New category" }))
+}
+
 describe("CategoryPicker", () => {
   it("creates a category from New category with Enter and chooses it", async () => {
     const posts: unknown[] = []
@@ -46,13 +52,13 @@ describe("CategoryPicker", () => {
     const onChange = renderPicker()
     const user = userEvent.setup()
 
-    await user.click(
-      await screen.findByRole("button", { name: "New category" })
-    )
+    await chooseNewCategory(user)
     // The cursor starts in the name, so the shop can type right away.
-    expect(
-      screen.getByRole("textbox", { name: "New category name" })
-    ).toHaveFocus()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "New category name" })
+      ).toHaveFocus()
+    )
     await user.keyboard("Laptops{Enter}")
 
     await waitFor(() =>
@@ -73,7 +79,12 @@ describe("CategoryPicker", () => {
     const user = userEvent.setup()
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled())
-    await user.click(screen.getByRole("button", { name: "New category" }))
+    await chooseNewCategory(user)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "New category name" })
+      ).toHaveFocus()
+    )
     await user.keyboard("phones{Enter}")
 
     expect(onChange).toHaveBeenCalledWith("phones", "Phones")

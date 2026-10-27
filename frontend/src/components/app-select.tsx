@@ -1,11 +1,19 @@
+import { useRef } from "react"
+import { Add01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
 import {
   Select,
   SelectContent,
   SelectGroup,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+
+/** The value of a list's last "New …" choice; never saved. */
+export const SELECT_ACTION_VALUE = "__app_select_action__"
 
 export function AppSelect({
   id,
@@ -17,6 +25,7 @@ export function AppSelect({
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
   clearLabel,
+  action,
 }: {
   id: string
   value: string
@@ -27,19 +36,42 @@ export function AppSelect({
   "aria-invalid"?: boolean
   "aria-describedby"?: string
   clearLabel?: string
+  /**
+   * A last choice that starts something instead of choosing a value (New
+   * category). It runs once the list has closed, so a field it opens keeps
+   * the focus, and the chosen value stays as it was.
+   */
+  action?: { label: string; onSelect: () => void }
 }) {
   const emptyValue = "__app_select_empty__"
+  const actionChosen = useRef(false)
   const selectableOptions = clearLabel
     ? [{ value: emptyValue, label: clearLabel }, ...options]
     : options
   return (
     <Select
       value={value || null}
-      onValueChange={(next) =>
+      onValueChange={(next) => {
+        if (next === SELECT_ACTION_VALUE) {
+          actionChosen.current = true
+          return
+        }
         onChange(!next || next === emptyValue ? "" : next)
-      }
+      }}
+      onOpenChangeComplete={(open) => {
+        if (open || !actionChosen.current) return
+        actionChosen.current = false
+        action?.onSelect()
+      }}
       disabled={disabled}
-      items={selectableOptions}
+      items={
+        action
+          ? [
+              ...selectableOptions,
+              { value: SELECT_ACTION_VALUE, label: action.label },
+            ]
+          : selectableOptions
+      }
     >
       <SelectTrigger
         id={id}
@@ -57,6 +89,17 @@ export function AppSelect({
             </SelectItem>
           ))}
         </SelectGroup>
+        {action ? (
+          <>
+            <SelectSeparator />
+            <SelectGroup>
+              <SelectItem value={SELECT_ACTION_VALUE}>
+                <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+                {action.label}
+              </SelectItem>
+            </SelectGroup>
+          </>
+        ) : null}
       </SelectContent>
     </Select>
   )

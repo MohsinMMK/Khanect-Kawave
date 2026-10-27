@@ -32,7 +32,6 @@ import {
 import { viewCustomerLink } from "@/features/invoices/invoice-links"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { DocumentActionMenuGroups } from "@/features/sales-documents/record-sheet-menu"
-import { useIsMobile } from "@/hooks/use-mobile"
 import { fetchSalesWorkItem } from "@/lib/api"
 import type { DocumentActionGroup } from "@/lib/document-actions"
 import { keys } from "@/lib/query-keys"
@@ -321,7 +320,6 @@ export function QuoteActionChips({
   /** Two rows of chips (the full page's left column). */
   rows?: boolean
 }) {
-  const isMobile = useIsMobile()
   const kind = row?.kind ?? work?.kind
   const noun = kind ? kindLabel(kind).toLocaleLowerCase() : "quote"
   const next = nextStep(actions)
@@ -385,10 +383,7 @@ export function QuoteActionChips({
       storageKey={ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
       chip={chip}
-      // Desktop always shows each chip's word, wrapping onto more lines
-      // instead; phones fit the row (icons alone when tight).
-      rows={rows || !isMobile}
-      keepLabels={!isMobile}
+      rows={rows}
     />
   )
 }

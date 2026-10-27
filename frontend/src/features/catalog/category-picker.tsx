@@ -16,9 +16,10 @@ import { useBusinessAction } from "@/lib/use-business-action"
 import { sameText } from "./add-item-model"
 
 /**
- * The optional Category row of the catalog's add forms, with an inline New
- * category panel like the Brand row's New brand, so a laptop or power bank
- * can be filed under its own category without leaving the form.
+ * The optional Category row of the catalog's add forms. New category, the
+ * list's last choice, opens an inline panel like the Brand row's New brand,
+ * so a laptop or power bank can be filed under its own category without
+ * leaving the form.
  */
 export function CategoryPicker({
   id,
@@ -102,59 +103,51 @@ export function CategoryPicker({
           value: category.id,
           label: category.name,
         }))}
+        action={
+          canWrite && !creating
+            ? { label: "New category", onSelect: () => setCreating(true) }
+            : undefined
+        }
       />
-      {canWrite ? (
-        creating ? (
-          <RecordPanel padding="sm" spacing="compact" className="flex flex-col">
-            <FieldLabel htmlFor={`${id}-new`}>New category name</FieldLabel>
-            <Input
-              id={`${id}-new`}
-              value={name}
-              maxLength={200}
-              // Opened by New category: typing goes straight to the name.
-              autoFocus
-              autoComplete="off"
-              dir="auto"
-              placeholder="Laptops"
-              onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => {
-                // Inside the sheet's form: Enter adds the category instead of
-                // submitting the item.
-                if (event.key !== "Enter" || event.nativeEvent.isComposing)
-                  return
-                event.preventDefault()
-                void saveCategory()
-              }}
-            />
-            {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                disabled={!name.trim() || pending}
-                onClick={() => void saveCategory()}
-              >
-                {pending ? "Creating…" : "Create category"}
-              </Button>
-              <Button type="button" variant="outline" onClick={close}>
-                Cancel
-              </Button>
-            </div>
-          </RecordPanel>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            className="self-start"
-            disabled={disabled}
-            onClick={() => setCreating(true)}
-          >
-            New category
-          </Button>
-        )
+      {canWrite && creating ? (
+        <RecordPanel padding="sm" spacing="compact" className="flex flex-col">
+          <FieldLabel htmlFor={`${id}-new`}>New category name</FieldLabel>
+          <Input
+            id={`${id}-new`}
+            value={name}
+            maxLength={200}
+            // Opened by New category: typing goes straight to the name.
+            autoFocus
+            autoComplete="off"
+            dir="auto"
+            placeholder="Laptops"
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              // Inside the sheet's form: Enter adds the category instead of
+              // submitting the item.
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              void saveCategory()
+            }}
+          />
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={!name.trim() || pending}
+              onClick={() => void saveCategory()}
+            >
+              {pending ? "Creating…" : "Create category"}
+            </Button>
+            <Button type="button" variant="outline" onClick={close}>
+              Cancel
+            </Button>
+          </div>
+        </RecordPanel>
       ) : null}
     </RecordFieldRow>
   )

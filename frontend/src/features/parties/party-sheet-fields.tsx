@@ -39,7 +39,6 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useFitRowActions } from "@/hooks/use-fit-row-actions"
-import { useIsMobile } from "@/hooks/use-mobile"
 import {
   partyEmailProblem as emailProblem,
   partyPhoneProblem as phoneProblem,
@@ -730,7 +729,6 @@ export function PartyActionChips<A extends string>({
   /** The kind's own actions; the contact actions are drawn here. */
   chip?: (action: A) => ReactNode
 }) {
-  const isMobile = useIsMobile()
   const mobiles = partyPhoneChoices(party).map((choice) => ({
     ...choice,
     value: formatPhone(choice.value),
@@ -776,11 +774,7 @@ export function PartyActionChips<A extends string>({
           ? contactChip(action)
           : (chip?.(action) ?? null)
       }
-      // Desktop always shows each chip's word, the sheet and the page
-      // wrapping onto more lines instead; phones fit the row like other
-      // records (icons alone when tight).
-      rows={rows || !isMobile}
-      keepLabels={!isMobile}
+      rows={rows}
     />
   )
 }

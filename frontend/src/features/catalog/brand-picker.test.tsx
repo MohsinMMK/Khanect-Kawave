@@ -27,6 +27,12 @@ function renderPicker(canWrite = true) {
   return onChange
 }
 
+/** Opens the Brand list and chooses its last choice, New brand. */
+async function chooseNewBrand(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("combobox", { name: "Brand" }))
+  await user.click(await screen.findByRole("option", { name: "New brand" }))
+}
+
 describe("BrandPicker", () => {
   it("selects logo brand by ID, not legacy text", async () => {
     vi.stubGlobal(
@@ -43,7 +49,6 @@ describe("BrandPicker", () => {
     )
     const onChange = renderPicker()
     const user = userEvent.setup()
-    await screen.findByRole("button", { name: "New brand" })
     await user.click(screen.getByRole("combobox", { name: "Brand" }))
     const appleOption = await screen.findByRole("option", { name: "Apple" })
     expect(appleOption.querySelector("img")).toHaveAttribute(
@@ -70,10 +75,12 @@ describe("BrandPicker", () => {
     vi.stubGlobal("fetch", fetchMock)
     const onChange = renderPicker()
     const user = userEvent.setup()
-    await user.click(screen.getByRole("button", { name: "New brand" }))
-    expect(
-      screen.getByRole("textbox", { name: "New brand name" })
-    ).toHaveFocus()
+    await chooseNewBrand(user)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "New brand name" })
+      ).toHaveFocus()
+    )
     await user.type(
       screen.getByRole("textbox", { name: "New brand name" }),
       "New brand"
@@ -103,9 +110,12 @@ describe("BrandPicker", () => {
       vi.fn(async () => new Response(JSON.stringify([])))
     )
     renderPicker(false)
-    await screen.findByRole("combobox", { name: "Brand" })
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("combobox", { name: "Brand" }))
+    await screen.findByRole("listbox")
     expect(
-      screen.queryByRole("button", { name: "New brand" })
+      screen.queryByRole("option", { name: "New brand" })
     ).not.toBeInTheDocument()
   })
 
@@ -148,7 +158,7 @@ describe("BrandPicker", () => {
       </QueryClientProvider>
     )
     const user = userEvent.setup()
-    await user.click(screen.getByRole("button", { name: "New brand" }))
+    await chooseNewBrand(user)
     await user.type(
       screen.getByRole("textbox", { name: "New brand name" }),
       "Nokia{Enter}"
