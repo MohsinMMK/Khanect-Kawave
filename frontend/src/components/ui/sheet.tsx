@@ -4,12 +4,41 @@ import * as React from "react"
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
 
+import {
+  SheetStackContext,
+  setSheetStackElement,
+  setSheetStackOverlay,
+  useSheetStack,
+} from "@/components/sheet-stack"
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 
-function Sheet({ ...props }: SheetPrimitive.Root.Props) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />
+/**
+ * Joins the shared sheet stack while open (`components/sheet-stack.ts`):
+ * lower sheets stay in view beside the top one, pressing one closes the
+ * sheets above it and Escape closes the top sheet only.
+ */
+function Sheet({
+  actionsRef,
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: SheetPrimitive.Root.Props) {
+  const stack = useSheetStack({ actionsRef, open, defaultOpen, onOpenChange })
+  return (
+    <SheetStackContext.Provider value={stack.entry}>
+      <SheetPrimitive.Root
+        data-slot="sheet"
+        actionsRef={stack.actionsRef}
+        open={open}
+        defaultOpen={defaultOpen}
+        onOpenChange={stack.onOpenChange}
+        {...props}
+      />
+    </SheetStackContext.Provider>
+  )
 }
 
 function SheetTrigger({ ...props }: SheetPrimitive.Trigger.Props) {
@@ -25,11 +54,21 @@ function SheetPortal({ ...props }: SheetPrimitive.Portal.Props) {
 }
 
 function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
+  const entry = React.useContext(SheetStackContext)
+  const overlayRef = React.useCallback(
+    (overlay: HTMLDivElement | null) => {
+      if (entry) setSheetStackOverlay(entry, overlay)
+    },
+    [entry]
+  )
   return (
     <SheetPrimitive.Backdrop
+      ref={overlayRef}
       data-slot="sheet-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-black/30 transition-opacity duration-(--duration-quick) ease-(--ease-standard) data-ending-style:opacity-0 data-starting-style:opacity-0 supports-backdrop-filter:backdrop-blur-sm",
+        // Over another sheet only the bottom backdrop dims, so the lower
+        // sheets stay sharp.
+        "fixed inset-0 z-50 bg-black/30 transition-opacity duration-(--duration-quick) ease-(--ease-standard) data-ending-style:opacity-0 data-starting-style:opacity-0 data-[stack=upper]:bg-transparent data-[stack=upper]:backdrop-blur-none supports-backdrop-filter:backdrop-blur-sm",
         className
       )}
       {...props}
@@ -64,6 +103,13 @@ function SheetContent({
   /** Keep the closed sheet in the DOM so an unsaved draft survives reopening. */
   keepMounted?: boolean
 }) {
+  const entry = React.useContext(SheetStackContext)
+  const popupRef = React.useCallback(
+    (element: HTMLDivElement | null) => {
+      if (entry) setSheetStackElement(entry, element, side)
+    },
+    [entry, side]
+  )
   return (
     <SheetPortal
       keepMounted={keepMounted}
@@ -71,6 +117,7 @@ function SheetContent({
     >
       <SheetOverlay className={overlayClassName} />
       <SheetPrimitive.Popup
+        ref={popupRef}
         data-slot="sheet-content"
         data-side={side}
         data-variant={variant}
@@ -92,6 +139,9 @@ function SheetContent({
             "data-[side=left]:sm:max-w-[calc(100vw-1rem)] data-[side=right]:sm:max-w-[calc(100vw-1rem)]",
           size === "profile" &&
             "data-[side=left]:sm:max-w-(--sheet-width-profile) data-[side=right]:sm:max-w-(--sheet-width-profile) data-[side=left]:lg:max-w-(--sheet-width-profile-wide) data-[side=right]:lg:max-w-(--sheet-width-profile-wide)",
+          // A lower sheet in the stack is one press target that closes the
+          // sheets above it.
+          "data-[stack=below]:cursor-pointer data-[stack=below]:*:pointer-events-none",
           variant === "catalog-profile" &&
             "data-nested-dialog-open:scale-[0.98] data-nested-dialog-open:duration-(--duration-moderate) data-nested-dialog-open:ease-(--ease-standard) data-[side=left]:data-nested-dialog-open:translate-x-2 data-[side=right]:data-nested-dialog-open:-translate-x-2 motion-reduce:transition-none",
           variant === "adaptive-width" &&

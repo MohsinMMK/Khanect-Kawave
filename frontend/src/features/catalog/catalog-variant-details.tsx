@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import {
   Copy01Icon,
-  Image01Icon,
   InformationCircleIcon,
   Layers01Icon,
   Money03Icon,
@@ -21,6 +20,7 @@ import { InlineField } from "@/components/inline-field"
 import { RecordAddSheet } from "@/components/record-add-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
+import { RecordPhotoHero } from "@/components/record-photo-hero"
 import {
   RecordPage,
   RecordPageDetails,
@@ -60,17 +60,16 @@ import {
   fetchVariantImages,
   fetchVariantSuppliers,
   updateVariant,
-  variantImageUrl,
 } from "@/lib/api"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
-import type { Product, Variant, VariantImage } from "@/lib/types"
+import type { Product, Variant } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import { type AddItemRequest, type SavedItem } from "./add-item-model"
 import { useAddItem } from "./use-add-item"
-import { copyCatalogText } from "./catalog-utils"
+import { copyCatalogText, shownVariantPhotos } from "./catalog-utils"
 import { CatalogVariantStock } from "./catalog-variant-stock"
 import {
   ProductCategoryField,
@@ -81,7 +80,7 @@ import { VariantImageGallery } from "./variant-image-gallery"
 
 const NO_ADD_REQUEST: AddItemRequest = { key: 0 }
 
-type ItemSection = "details" | "photos" | "stock" | "suppliers"
+type ItemSection = "details" | "stock" | "suppliers"
 
 type ItemAction = "labels" | "add" | "pricing" | "receive" | "devices" | "copy"
 
@@ -141,26 +140,22 @@ function brandOf(product: Product | undefined): string {
 }
 
 /**
- * The picture beside a catalog item's name, in registers and the sheet
- * header: the brand logo when it has one, else the kind's icon.
+ * The picture beside a catalog item's name, in registers, the sheet header
+ * and the full page: the brand logo when it has one, else the kind's icon.
+ * The item's photo leads its Details instead (`RecordPhotoHero`).
  */
 export function CatalogItemTile({
   variant,
   product,
-  photoUrl,
   size = "sm",
 }: {
   variant: Variant
   product: Product | undefined
-  /** The item's own photo, when the sheet has loaded it. */
-  photoUrl?: string
   size?: "sm" | "default" | "hero"
 }) {
   return (
     <IconTile size={size}>
-      {photoUrl ? (
-        <img src={photoUrl} alt="" className="size-full object-contain" />
-      ) : product?.brand_id && product.brand_has_logo ? (
+      {product?.brand_id && product.brand_has_logo ? (
         <img
           src={brandLogoUrl(product.brand_id)}
           alt=""
@@ -184,14 +179,15 @@ export function CatalogItemTile({
  * Catalog item profile beside the register (`item=<id>`), shaped like the
  * customer sheet: its picture and name in the header, one-tap actions
  * (labels, add another item, pricing, receive stock, devices, copy code)
- * with + Action, Drawer or Full page and a More menu, then Details, Photos,
- * Stock and Suppliers tabs. The name, item code and barcode are edited in
- * place; the rest of the item and its product keep their editors, opened
- * over the profile. With `adding` and no item yet, the same sheet holds the
- * add form; once saved it becomes that item's profile without closing.
- * With `presentation="page"` the item fills the catalog page in place of
- * the register, laid out like the customer's full page (`RecordPage`):
- * details on the left, Photos, Stock and Suppliers on the right.
+ * with + Action, Drawer or Full page and a More menu, then Details, Stock
+ * and Suppliers tabs. Details open on the item's photo, brand and product
+ * name (`RecordPhotoHero`), then its rows. The name, item code and barcode
+ * are edited in place; the rest of the item, its photos and its product keep
+ * their editors, opened over the profile. With `adding` and no item yet, the
+ * same sheet holds the add form; once saved it becomes that item's profile
+ * without closing. With `presentation="page"` the item fills the catalog
+ * page in place of the register, laid out like the customer's full page
+ * (`RecordPage`): details on the left, Stock and Suppliers on the right.
  */
 export function CatalogItemSheet({
   itemId,
@@ -269,12 +265,6 @@ export function CatalogItemSheet({
     queryFn: () => fetchVariantImages(variant?.id ?? ""),
     enabled: open && Boolean(variant),
   })
-  const visibleImages = (images.data ?? [])
-    .filter((image) => image.is_active)
-    .sort(
-      (a, b) =>
-        Number(b.is_primary) - Number(a.is_primary) || a.position - b.position
-    )
   const [editor, setEditor] = useState<ItemEditor | null>(null)
 
   if (record.showAdd)
@@ -295,11 +285,6 @@ export function CatalogItemSheet({
     )
 
   const brand = brandOf(product)
-  const primaryImage = visibleImages[0]
-  const photoUrl =
-    variant && primaryImage
-      ? variantImageUrl(variant.id, primaryImage.id)
-      : undefined
   const description = variant
     ? [brand, product?.name, variant.is_active ? "" : "Archived"]
         .filter(Boolean)
@@ -381,6 +366,35 @@ export function CatalogItemSheet({
       </p>
     ) : null
 
+  const hero = variant ? (
+    <RecordPhotoHero
+      photos={shownVariantPhotos(variant.id, images.data)}
+      status={images.isPending ? "pending" : images.isError ? "error" : "ready"}
+      onRetry={() => void images.refetch()}
+      alt={`${[brand, product?.name ?? "product"].filter(Boolean).join(" ")} — ${variant.name}`}
+      caption="Model reference · color may differ"
+      brand={
+        brand
+          ? {
+              name: brand,
+              logoUrl:
+                product?.brand_id && product.brand_has_logo
+                  ? brandLogoUrl(product.brand_id)
+                  : undefined,
+            }
+          : undefined
+      }
+      title={product?.name ?? variant.name}
+      subtitle={product ? variant.name : undefined}
+      fallbackIcon={
+        variant.tracking_mode === "serialized"
+          ? SmartPhone01Icon
+          : Package01Icon
+      }
+      onManagePhotos={canWrite ? () => setEditor("images") : undefined}
+    />
+  ) : null
+
   function sections(layout: "sheet" | "page") {
     return variant ? (
       <SheetBody
@@ -391,8 +405,7 @@ export function CatalogItemSheet({
         layout={layout}
         canWrite={canWrite}
         canViewSuppliers={canViewSuppliers}
-        images={images}
-        visibleImages={visibleImages}
+        hero={hero}
         editor={editor}
         onEditorChange={setEditor}
       />
@@ -415,7 +428,6 @@ export function CatalogItemSheet({
                   variant={variant}
                   product={product}
                   size="hero"
-                  photoUrl={photoUrl}
                 />
               }
               title={<bdi dir="auto">{variant.name}</bdi>}
@@ -428,6 +440,7 @@ export function CatalogItemSheet({
                 variant={variant}
                 product={product}
                 canWrite={canWrite}
+                hero={hero}
               />
             </RecordPageDetails>
           </>
@@ -449,12 +462,7 @@ export function CatalogItemSheet({
       headerLayout="record"
       titleLeading={
         variant ? (
-          <CatalogItemTile
-            variant={variant}
-            product={product}
-            size="default"
-            photoUrl={photoUrl}
-          />
+          <CatalogItemTile variant={variant} product={product} size="default" />
         ) : undefined
       }
       description={description}
@@ -594,8 +602,7 @@ function SheetBody({
   layout,
   canWrite,
   canViewSuppliers,
-  images,
-  visibleImages,
+  hero,
   editor,
   onEditorChange,
 }: {
@@ -605,8 +612,8 @@ function SheetBody({
   layout: "sheet" | "page"
   canWrite: boolean
   canViewSuppliers: boolean
-  images: { isPending: boolean; isError: boolean; refetch: () => unknown }
-  visibleImages: readonly VariantImage[]
+  /** The photo, brand and product name that open Details. */
+  hero: ReactNode
   editor: ItemEditor | null
   onEditorChange: (editor: ItemEditor | null) => void
 }) {
@@ -614,9 +621,9 @@ function SheetBody({
   const content = fullPage ? "mt-0" : "mt-2"
   const [section, setSection] = useState<ItemSection>("details")
   // Details sit in the left column on the full page, so its tabs start at
-  // Photos.
+  // Stock.
   const shownSection: ItemSection =
-    fullPage && section === "details" ? "photos" : section
+    fullPage && section === "details" ? "stock" : section
 
   const list = (
     <TabsList variant="bar" aria-label="Item sections">
@@ -626,10 +633,6 @@ function SheetBody({
           Details
         </TabsTrigger>
       )}
-      <TabsTrigger value="photos">
-        <HugeiconsIcon icon={Image01Icon} aria-hidden="true" />
-        Photos
-      </TabsTrigger>
       <TabsTrigger value="stock">
         <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
         Stock
@@ -656,19 +659,10 @@ function SheetBody({
               variant={variant}
               product={product}
               canWrite={canWrite}
+              hero={hero}
             />
           </TabsContent>
         )}
-        <TabsContent value="photos" className={content}>
-          <ItemPhotos
-            variant={variant}
-            product={product}
-            images={images}
-            visibleImages={visibleImages}
-            canWrite={canWrite}
-            onManage={() => onEditorChange("images")}
-          />
-        </TabsContent>
         <TabsContent value="stock" className={content}>
           {variant.tracking_mode === "quantity" ? (
             <CatalogVariantStock variantId={variant.id} enabled={open} />
@@ -757,19 +751,25 @@ function barcodeProblem(value: string): string | undefined {
   return undefined
 }
 
+/**
+ * The item's Details: its photo, brand and product name first (`hero`), then
+ * the item, its codes and the product's specifications.
+ */
 function ItemDetails({
   variant,
   product,
   canWrite,
+  hero,
 }: {
   variant: Variant
   product: Product | undefined
   canWrite: boolean
+  hero: ReactNode
 }) {
   const save = useItemFieldSave(variant)
-  const brand = brandOf(product)
   return (
     <RecordSections>
+      {hero}
       <RecordSection title="Item">
         <InlineField
           label="Name"
@@ -781,18 +781,17 @@ function ItemDetails({
           }
           onSave={(value) => save({ name: value.trim() })}
         />
-        <RecordRow label="Product" half>
-          {product ? (
-            <bdi>{[brand, product.name].filter(Boolean).join(" · ")}</bdi>
-          ) : (
-            <NotAdded />
-          )}
-        </RecordRow>
         {product ? (
-          <ProductCategoryField product={product} canEdit={canWrite} half />
+          <ProductCategoryField
+            product={product}
+            canEdit={canWrite}
+            half={Boolean(variant.trim_name)}
+          />
         ) : null}
         {variant.trim_name ? (
-          <RecordRow label="Edition">{variant.trim_name}</RecordRow>
+          <RecordRow label="Edition" half={Boolean(product)}>
+            {variant.trim_name}
+          </RecordRow>
         ) : null}
         <RecordRow label="Selling price" third>
           {variant.base_selling_price ? (
@@ -899,95 +898,6 @@ function ItemUnitField({
         await client.invalidateQueries({ queryKey: keys.catalogUnitProfiles })
       }}
     />
-  )
-}
-
-function ItemPhotos({
-  variant,
-  product,
-  images,
-  visibleImages,
-  canWrite,
-  onManage,
-}: {
-  variant: Variant
-  product: Product | undefined
-  images: { isPending: boolean; isError: boolean; refetch: () => unknown }
-  visibleImages: readonly VariantImage[]
-  canWrite: boolean
-  onManage: () => void
-}) {
-  const [selectedImageId, setSelectedImageId] = useState<string | null>(null)
-  const selectedImage =
-    visibleImages.find((image) => image.id === selectedImageId) ??
-    visibleImages[0]
-  const brand = brandOf(product) || "Brand not set"
-  const manage = canWrite ? (
-    <Button type="button" variant="outline" size="sm" onClick={onManage}>
-      {selectedImage ? "Manage photos" : "Add photo"}
-    </Button>
-  ) : null
-
-  if (images.isPending)
-    return (
-      <p role="status" className="py-6 text-sm text-foreground/70">
-        Loading product photo…
-      </p>
-    )
-  if (images.isError)
-    return (
-      <div className="flex items-center gap-2 py-6 text-sm">
-        <p role="alert">Photo unavailable.</p>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => void images.refetch()}
-        >
-          Retry photo
-        </Button>
-      </div>
-    )
-  if (!selectedImage)
-    return (
-      <div className="flex items-center justify-between gap-3 py-4 text-sm">
-        <p className="text-foreground/70">No product photo yet</p>
-        {manage}
-      </div>
-    )
-  return (
-    <figure className="flex flex-col gap-3 py-2">
-      <img
-        src={variantImageUrl(variant.id, selectedImage.id)}
-        alt={`${brand} ${product?.name ?? "product"} — ${variant.name}`}
-        className="aspect-square max-h-64 w-full object-contain"
-      />
-      <figcaption className="text-center text-xs text-foreground/70">
-        Model reference · color may differ
-      </figcaption>
-      {visibleImages.length > 1 ? (
-        <div className="flex justify-center gap-2">
-          {visibleImages.map((image, index) => (
-            <Button
-              key={image.id}
-              type="button"
-              size="icon"
-              variant={image.id === selectedImage.id ? "outline" : "ghost"}
-              aria-label={`Show photo ${index + 1}`}
-              aria-pressed={image.id === selectedImage.id}
-              onClick={() => setSelectedImageId(image.id)}
-            >
-              <img
-                src={variantImageUrl(variant.id, image.id)}
-                alt=""
-                className="size-8 object-contain"
-              />
-            </Button>
-          ))}
-        </div>
-      ) : null}
-      {manage ? <div className="flex justify-center">{manage}</div> : null}
-    </figure>
   )
 }
 

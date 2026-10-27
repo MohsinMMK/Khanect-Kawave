@@ -16,6 +16,7 @@ import { InlineField } from "@/components/inline-field"
 import { MoneyText } from "@/components/money-text"
 import { useNavMemory, useRecordRecent } from "@/components/nav-memory"
 import { QueryGate } from "@/components/query-state"
+import { RecordPhotoHero } from "@/components/record-photo-hero"
 import { RecordPageTabs, StaleRecordAlert } from "@/components/record-page"
 import { useOpenRecordPage } from "@/components/record-page-model"
 import {
@@ -47,7 +48,13 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatBusinessDate } from "@/lib/qatar"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
-import { fetchDevice, updateDevice } from "@/lib/api"
+import {
+  brandLogoUrl,
+  fetchBrands,
+  fetchDevice,
+  fetchVariantImages,
+  updateDevice,
+} from "@/lib/api"
 import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
 import {
@@ -68,6 +75,7 @@ import {
   hasDeviceActions,
 } from "./device-identity"
 import { statusTone } from "@/lib/status-tones"
+import { shownVariantPhotos } from "@/features/catalog/catalog-utils"
 
 type DeviceSection = "details" | "warranty"
 
@@ -540,9 +548,52 @@ export function DeviceSections({
 }
 
 /**
- * The device's details in one list: its item code, then its IMEI and serial
- * numbers to copy, its condition, location and status, and for the owner and
- * accountant its cost.
+ * The top of a device's Details: its catalog item's photo, then the brand
+ * with its logo, the model and the item. Devices show the photos of the
+ * catalog item they belong to; they are changed from that item's sheet.
+ */
+function DevicePhotoHero({ device }: { device: DeviceView }) {
+  const images = useQuery({
+    queryKey: keys.variantImages(device.variant_id),
+    queryFn: () => fetchVariantImages(device.variant_id),
+  })
+  const brands = useQuery({ queryKey: keys.brands, queryFn: fetchBrands })
+  const brandName = device.product_brand.trim()
+  const brand = brandName
+    ? brands.data?.find(
+        (entry) => entry.name.trim().toLowerCase() === brandName.toLowerCase()
+      )
+    : undefined
+  return (
+    <RecordPhotoHero
+      photos={shownVariantPhotos(device.variant_id, images.data)}
+      status={images.isPending ? "pending" : images.isError ? "error" : "ready"}
+      onRetry={() => void images.refetch()}
+      alt={catalogIdentity(device).name}
+      caption="Model reference · color may differ"
+      brand={
+        brandName
+          ? {
+              name: brandName,
+              logoUrl: brand?.has_logo ? brandLogoUrl(brand.id) : undefined,
+            }
+          : undefined
+      }
+      title={device.product_name || device.variant_name}
+      subtitle={
+        device.product_name && device.product_name !== device.variant_name
+          ? device.variant_name
+          : undefined
+      }
+      fallbackIcon={SmartPhone01Icon}
+    />
+  )
+}
+
+/**
+ * The device's details in one list: its photo, brand and model first, then
+ * its item code, its IMEI and serial numbers to copy, its condition, location
+ * and status, and for the owner and accountant its cost.
  */
 export function DeviceDetails({
   device,
@@ -565,6 +616,7 @@ export function DeviceDetails({
   )
   return (
     <RecordSections>
+      <DevicePhotoHero device={device} />
       <RecordSection title="Device details">
         <RecordRow label="Item code">
           {sku ? (

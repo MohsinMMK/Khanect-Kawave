@@ -3,6 +3,10 @@ import { TaskActionBarContainedContext } from "@/components/task-action-bar-cont
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useFitLabels } from "@/hooks/use-fit-labels"
 import { useToastClearanceRegion } from "@/components/toast-clearance"
+import {
+  SheetStackContext,
+  stopSheetStackClose,
+} from "@/components/sheet-stack"
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
@@ -15,6 +19,7 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer"
 import {
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -246,6 +251,8 @@ export function FormSheet({
 
   function keepEditing() {
     setConfirmDiscard(false)
+    // Closing down a stack of sheets stops at the one kept.
+    stopSheetStackClose()
     ;(
       priorSheetFocus ??
       initialFocusRef?.current ??
@@ -434,6 +441,12 @@ export function FormSheet({
     </>
   )
 
+  // Opened from inside another sheet, the discard prompt nests in this one:
+  // as a sibling it would stand in for this sheet in the outer sheet's count
+  // of what is open over it, and on phones the outer drawer would lose its
+  // strip. On its own the prompt keeps its backdrop.
+  const insideSheet = useContext(SheetStackContext) !== null
+
   const handleOpenChange = (next: boolean, details: { cancel: () => void }) => {
     if (next) {
       setConfirmDiscard(false)
@@ -443,6 +456,7 @@ export function FormSheet({
     }
     if (pending) {
       details.cancel()
+      stopSheetStackClose()
       return
     }
     if (confirmDiscard) {
@@ -487,6 +501,32 @@ export function FormSheet({
     </>
   )
 
+  const discardPrompt = (
+    <AlertDialog
+      open={confirmDiscard}
+      onOpenChange={(next) => !next && keepEditing()}
+    >
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Your unsaved changes will be cleared.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel autoFocus>Keep editing</AlertDialogCancel>
+          <AlertDialogAction
+            type="button"
+            variant="outline"
+            onClick={discardAndClose}
+          >
+            Discard
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+
   return (
     <>
       {isMobile ? (
@@ -515,6 +555,7 @@ export function FormSheet({
           >
             {content}
           </DrawerContent>
+          {insideSheet ? discardPrompt : null}
         </Drawer>
       ) : (
         <Sheet
@@ -542,31 +583,10 @@ export function FormSheet({
           >
             {content}
           </SheetContent>
+          {insideSheet ? discardPrompt : null}
         </Sheet>
       )}
-      <AlertDialog
-        open={confirmDiscard}
-        onOpenChange={(next) => !next && keepEditing()}
-      >
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Your unsaved changes will be cleared.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel autoFocus>Keep editing</AlertDialogCancel>
-            <AlertDialogAction
-              type="button"
-              variant="outline"
-              onClick={discardAndClose}
-            >
-              Discard
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {insideSheet ? null : discardPrompt}
     </>
   )
 }

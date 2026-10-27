@@ -130,6 +130,7 @@ const variants = [
 ]
 
 function catalogResponse(url: string) {
+  if (url.endsWith("/images")) return json([])
   if (url.includes("/api/products")) return json(products)
   if (url.includes("/api/variants")) return json(variants)
   return null
@@ -212,6 +213,53 @@ describe("DevicesWorkspace", () => {
     expect(write).toHaveBeenCalledWith("001234567890123")
     expect(screen.queryByText(/Cost/)).not.toBeInTheDocument()
     write.mockRestore()
+  })
+
+  it("opens a device's details on its catalog item's photo, brand and model", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.endsWith("/api/variants/var-1/images"))
+          return json([
+            {
+              id: "img-1",
+              variant_id: "var-1",
+              mime: "image/webp",
+              position: 0,
+              is_primary: true,
+              is_active: true,
+            },
+          ])
+        if (url.endsWith("/api/brands"))
+          return json([
+            {
+              id: "brand-apple",
+              name: " apple",
+              has_logo: true,
+              is_active: true,
+            },
+          ])
+        const catalog = catalogResponse(url)
+        if (catalog) return catalog
+        if (url.includes("/api/devices/dev-1")) return json(device)
+        return json([])
+      })
+    )
+    renderPage(<DevicePage deviceId="dev-1" />)
+    const photo = await screen.findByRole("img", { name: sheetName })
+    expect(photo).toHaveAttribute("src", "/api/variants/var-1/images/img-1")
+    const hero = photo.closest("[data-slot=record-photo-hero]") as HTMLElement
+    expect(hero).toHaveTextContent("AppleiPhone 15128GB Black")
+    await waitFor(() =>
+      expect(
+        hero.querySelector("[data-slot=record-photo-hero-brand] img")
+      ).toHaveAttribute("src", "/api/brands/brand-apple/logo")
+    )
+    // Photos are changed from the catalog item, not the device.
+    expect(
+      within(hero).queryByRole("button", { name: /photo/i })
+    ).not.toBeInTheDocument()
   })
 
   it("keeps purchase links in More, receives a device in place and refreshes devices after the save", async () => {

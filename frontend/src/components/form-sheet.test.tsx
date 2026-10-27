@@ -90,6 +90,198 @@ function SheetHarness({
   )
 }
 
+/** An item sheet whose Photos editor opens inside it, as in the catalog. */
+function StackHarness() {
+  const [itemOpen, setItemOpen] = useState(true)
+  const [photosOpen, setPhotosOpen] = useState(false)
+  const [caption, setCaption] = useState("")
+  return (
+    <FormSheet
+      open={itemOpen}
+      onOpenChange={setItemOpen}
+      title="Item"
+      footer={null}
+    >
+      <Button type="button" onClick={() => setPhotosOpen(true)}>
+        Open photos
+      </Button>
+      {photosOpen ? (
+        <FormSheet
+          open
+          onOpenChange={(next) => {
+            if (next) return
+            setPhotosOpen(false)
+            setCaption("")
+          }}
+          title="Photos"
+          dirty={caption !== ""}
+          footer={null}
+        >
+          <Field>
+            <FieldLabel htmlFor="photo-caption">Caption</FieldLabel>
+            <Input
+              id="photo-caption"
+              value={caption}
+              onChange={(event) => setCaption(event.target.value)}
+            />
+          </Field>
+        </FormSheet>
+      ) : null}
+    </FormSheet>
+  )
+}
+
+/**
+ * The open sheet titled `name`. Lower sheets are hidden from assistive tech
+ * while one is open above, so they cannot be found by role and name.
+ */
+function querySheet(name: string) {
+  return (
+    [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="sheet-content"]'),
+    ].find(
+      (sheet) =>
+        sheet.querySelector('[data-slot="sheet-title"]')?.textContent === name
+    ) ?? null
+  )
+}
+
+function getSheet(name: string) {
+  const sheet = querySheet(name)
+  if (!sheet) throw new Error(`No open sheet titled ${name}`)
+  return sheet
+}
+
+const findSheet = (name: string) => waitFor(() => getSheet(name))
+
+/** Gives a sheet popup a layout box, which jsdom does not compute. */
+function placeSheet(element: Element, left: number, width: number) {
+  Object.defineProperty(element, "offsetLeft", {
+    configurable: true,
+    value: left,
+  })
+  Object.defineProperty(element, "offsetWidth", {
+    configurable: true,
+    value: width,
+  })
+  element.getBoundingClientRect = () =>
+    DOMRect.fromRect({ x: left, y: 8, width, height: 784 })
+}
+
+describe("sheet stack", () => {
+  it("keeps the lower sheet in view, closes down to a pressed sheet and asks before losing changes", async () => {
+    const user = userEvent.setup()
+    render(<StackHarness />)
+    const openPhotos = async () => {
+      await user.click(
+        await screen.findByRole("button", { name: "Open photos" })
+      )
+      return findSheet("Photos")
+    }
+
+    const photos = await openPhotos()
+    const item = getSheet("Item")
+    expect(item).toHaveAttribute("data-stack", "below")
+    expect(photos).not.toHaveAttribute("data-stack")
+    expect(
+      document.querySelector('[data-slot="sheet-overlay"]')
+    ).toHaveAttribute("data-stack", "base")
+    // Two 672px sheets at the right edge of a 1280px screen: the lower one
+    // slides left until 22% of it shows.
+    placeSheet(item, 600, 672)
+    placeSheet(photos, 600, 672)
+    window.dispatchEvent(new Event("resize"))
+    expect(item.style.transform).toBe("translateX(-148px)")
+
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(querySheet("Photos")).toBeNull())
+    expect(getSheet("Item")).toBeVisible()
+    expect(item).not.toHaveAttribute("data-stack")
+    expect(item.style.transform).toBe("")
+
+    await openPhotos()
+    await user.click(getSheet("Item"))
+    await waitFor(() => expect(querySheet("Photos")).toBeNull())
+    expect(getSheet("Item")).toBeVisible()
+
+    await openPhotos()
+    await user.type(screen.getByLabelText("Caption"), "Front")
+    const backdrop = document.querySelector('[data-slot="sheet-overlay"]')!
+    await user.click(backdrop)
+    expect(
+      await screen.findByText("Discard unsaved changes?")
+    ).toBeInTheDocument()
+    // The prompt nests in the Photos sheet, so the Item sheet still counts
+    // Photos as the sheet over it (on phones this keeps its strip).
+    expect(getSheet("Photos")).toHaveAttribute("data-nested-dialog-open")
+    expect(getSheet("Item")).toHaveAttribute("data-nested-dialog-open")
+    await user.click(screen.getByRole("button", { name: "Keep editing" }))
+    expect(screen.getByLabelText("Caption")).toHaveValue("Front")
+    expect(getSheet("Item")).toBeVisible()
+    expect(getSheet("Item")).toHaveAttribute("data-stack", "below")
+
+    await user.click(backdrop)
+    await user.click(await screen.findByRole("button", { name: "Discard" }))
+    await waitFor(() => expect(querySheet("Item")).toBeNull())
+    expect(querySheet("Photos")).toBeNull()
+  })
+
+  it("closes only the top of two sheets opened side by side on Escape or a press on the lower one", async () => {
+    const user = userEvent.setup()
+    function Siblings() {
+      const [customerOpen, setCustomerOpen] = useState(true)
+      const [invoiceOpen, setInvoiceOpen] = useState(true)
+      return (
+        <>
+          <FormSheet
+            open={customerOpen}
+            onOpenChange={setCustomerOpen}
+            title="Customer"
+            footer={null}
+          >
+            <p>Customer details</p>
+          </FormSheet>
+          <FormSheet
+            open={invoiceOpen}
+            onOpenChange={setInvoiceOpen}
+            title="Invoice"
+            footer={null}
+          >
+            <p>Invoice lines</p>
+          </FormSheet>
+          <Button type="button" onClick={() => setInvoiceOpen(true)}>
+            Reopen invoice
+          </Button>
+        </>
+      )
+    }
+    render(<Siblings />)
+    await findSheet("Invoice")
+    const overlays = document.querySelectorAll('[data-slot="sheet-overlay"]')
+    expect(overlays[0]).toHaveAttribute("data-stack", "base")
+    expect(overlays[1]).toHaveAttribute("data-stack", "upper")
+
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(querySheet("Invoice")).toBeNull())
+    expect(getSheet("Customer")).toBeVisible()
+
+    act(() => {
+      screen.getByText("Reopen invoice").click()
+    })
+    await findSheet("Invoice")
+    placeSheet(getSheet("Customer"), 452, 672)
+    placeSheet(getSheet("Invoice"), 600, 672)
+    // The invoice's clear backdrop lies over the customer's strip.
+    await user.pointer({
+      keys: "[MouseLeft]",
+      target: document.querySelectorAll('[data-slot="sheet-overlay"]')[1],
+      coords: { clientX: 500, clientY: 300 },
+    })
+    await waitFor(() => expect(querySheet("Invoice")).toBeNull())
+    expect(getSheet("Customer")).toBeVisible()
+  })
+})
+
 describe("FormSheet", () => {
   it("starts an on-demand layered editor closed before opening and focusing its own field", async () => {
     render(

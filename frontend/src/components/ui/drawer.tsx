@@ -2,6 +2,13 @@ import * as React from "react"
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer"
 import { cn } from "cn"
 
+import {
+  SheetStackContext,
+  setSheetStackElement,
+  setSheetStackOverlay,
+  useSheetStack,
+} from "@/components/sheet-stack"
+
 type DrawerContextProps = {
   hasSnapPoints: boolean
   modal: DrawerPrimitive.Root.Props["modal"]
@@ -21,11 +28,21 @@ function useDrawer() {
   return context
 }
 
+/**
+ * Joins the shared sheet stack while open (`components/sheet-stack.ts`), as
+ * `Sheet` does: a nested drawer leaves the drawer below it a strip in view,
+ * pressing the strip closes the drawers above it and Escape closes the top
+ * drawer only.
+ */
 function Drawer({
   modal = true,
   showSwipeHandle = false,
   snapPoints,
   swipeDirection = "down",
+  actionsRef,
+  open,
+  defaultOpen = false,
+  onOpenChange,
   ...props
 }: DrawerPrimitive.Root.Props & {
   showSwipeHandle?: boolean
@@ -35,16 +52,23 @@ function Drawer({
     () => ({ hasSnapPoints, modal, showSwipeHandle, swipeDirection }),
     [hasSnapPoints, modal, showSwipeHandle, swipeDirection]
   )
+  const stack = useSheetStack({ actionsRef, open, defaultOpen, onOpenChange })
 
   return (
     <DrawerContext.Provider value={contextValue}>
-      <DrawerPrimitive.Root
-        data-slot="drawer"
-        modal={modal}
-        snapPoints={snapPoints}
-        swipeDirection={swipeDirection}
-        {...props}
-      />
+      <SheetStackContext.Provider value={stack.entry}>
+        <DrawerPrimitive.Root
+          data-slot="drawer"
+          modal={modal}
+          snapPoints={snapPoints}
+          swipeDirection={swipeDirection}
+          actionsRef={stack.actionsRef}
+          open={open}
+          defaultOpen={defaultOpen}
+          onOpenChange={stack.onOpenChange}
+          {...props}
+        />
+      </SheetStackContext.Provider>
     </DrawerContext.Provider>
   )
 }
@@ -65,11 +89,20 @@ function DrawerOverlay({
   className,
   ...props
 }: DrawerPrimitive.Backdrop.Props) {
+  const entry = React.useContext(SheetStackContext)
+  const overlayRef = React.useCallback(
+    (overlay: HTMLDivElement | null) => {
+      if (entry) setSheetStackOverlay(entry, overlay)
+    },
+    [entry]
+  )
   return (
     <DrawerPrimitive.Backdrop
+      ref={overlayRef}
       data-slot="drawer-overlay"
       className={cn(
-        "fixed inset-0 z-50 min-h-dvh bg-black/30 opacity-[max(var(--drawer-overlay-min-opacity,0),calc(1-var(--drawer-swipe-progress)))] transition-opacity duration-(--duration-slow) ease-(--ease-glide) select-none data-ending-style:pointer-events-none data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*var(--duration-slow))] data-snap-points:[--drawer-overlay-min-opacity:0.5] data-starting-style:opacity-0 data-swiping:duration-0 supports-backdrop-filter:backdrop-blur-sm supports-[-webkit-touch-callout:none]:absolute",
+        // Over another drawer only the bottom backdrop dims, as with sheets.
+        "fixed inset-0 z-50 min-h-dvh bg-black/30 opacity-[max(var(--drawer-overlay-min-opacity,0),calc(1-var(--drawer-swipe-progress)))] transition-opacity duration-(--duration-slow) ease-(--ease-glide) select-none data-ending-style:pointer-events-none data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*var(--duration-slow))] data-snap-points:[--drawer-overlay-min-opacity:0.5] data-starting-style:opacity-0 data-swiping:duration-0 data-[stack=upper]:bg-transparent data-[stack=upper]:backdrop-blur-none supports-backdrop-filter:backdrop-blur-sm supports-[-webkit-touch-callout:none]:absolute",
         className
       )}
       {...props}
@@ -94,6 +127,14 @@ function DrawerSwipeHandle({
   )
 }
 
+/** The screen edge each swipe direction's drawer sits on. */
+const drawerSides = {
+  down: "bottom",
+  up: "top",
+  left: "left",
+  right: "right",
+} as const
+
 function DrawerContent({
   className,
   children,
@@ -114,6 +155,14 @@ function DrawerContent({
   const { hasSnapPoints, modal, showSwipeHandle, swipeDirection } = useDrawer()
   const swipeAxis =
     swipeDirection === "down" || swipeDirection === "up" ? "y" : "x"
+  const entry = React.useContext(SheetStackContext)
+  const popupRef = React.useCallback(
+    (element: HTMLDivElement | null) => {
+      if (entry)
+        setSheetStackElement(entry, element, drawerSides[swipeDirection])
+    },
+    [entry, swipeDirection]
+  )
 
   return (
     <DrawerPortal
@@ -130,6 +179,7 @@ function DrawerContent({
         className="pointer-events-none fixed inset-0 z-50 select-none data-[modal=true]:pointer-events-auto"
       >
         <DrawerPrimitive.Popup
+          ref={popupRef}
           data-slot="drawer-popup"
           data-swipe-axis={swipeAxis}
           data-snap-points={hasSnapPoints ? "" : undefined}
@@ -137,30 +187,36 @@ function DrawerContent({
           className={cn(
             // Base.
             "group/drawer-popup pointer-events-auto fixed z-50 m-(--drawer-inset,0px) flex h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 w-(--drawer-content-width,auto) transform-[translate3d(var(--translate-x,0px),var(--translate-y,0px),0)_scale(var(--stack-scale))] flex-col rounded-4xl border border-popover bg-popover text-sm text-popover-foreground shadow-xl transition-[transform,height,opacity,filter] duration-(--duration-slow) ease-(--ease-glide) will-change-transform outline-none select-none [--drawer-bleed-background:transparent] [--drawer-inset:--spacing(2)] [--drawer-stacked-shadow:0_-20px_25px_-5px_rgb(0_0_0/0.1),0_-8px_10px_-6px_rgb(0_0_0/0.1)] [interpolate-size:allow-keywords] data-[swipe-direction=down]:data-nested-drawer-open:shadow-(--drawer-stacked-shadow) motion-reduce:transition-none dark:border-border",
-            // Nested.
-            "data-nested-drawer-open:overflow-hidden data-nested-drawer-open:brightness-95",
+            // Nested. A lower drawer stays `--stack-strip` taller than the
+            // drawer on top, shared between the lower drawers, so its header
+            // shows above it (owner decision, 27 Oct 2026); the drawer on top
+            // stops short enough to leave the strip on screen. Pressing the
+            // strip closes the drawers above (`components/sheet-stack.ts`).
+            "data-nested-drawer-open:overflow-hidden data-nested-drawer-open:brightness-95 data-[stack=below]:cursor-pointer data-[stack=below]:*:pointer-events-none data-[swipe-direction=down]:data-nested:not-data-nested-drawer-open:[--drawer-content-max-height:min(var(--drawer-size-max-height),calc(100dvh-var(--stack-strip)-3rem))]",
             // Bleed.
             "after:pointer-events-none after:absolute after:bg-(--drawer-bleed-background,var(--color-popover)) data-[swipe-axis=x]:after:inset-y-0 data-[swipe-axis=x]:after:w-(--bleed) data-[swipe-axis=y]:after:inset-x-0 data-[swipe-axis=y]:after:h-(--bleed) data-[swipe-direction=down]:after:top-full data-[swipe-direction=left]:after:end-full data-[swipe-direction=right]:after:start-full data-[swipe-direction=up]:after:bottom-full",
             // Sizing.
-            "[--drawer-content-height:var(--drawer-height,auto)] data-[swipe-axis=x]:[--drawer-content-width:75%] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-6rem)] data-[swipe-axis=y]:data-snap-points:[--drawer-content-height:100dvh] data-[swipe-axis=x]:sm:[--drawer-content-width:24rem]",
+            "[--drawer-content-height:var(--drawer-height,auto)] data-[swipe-axis=x]:[--drawer-content-width:75%] data-[swipe-axis=y]:[--drawer-content-max-height:var(--drawer-size-max-height)] data-[swipe-axis=y]:data-snap-points:[--drawer-content-height:100dvh] data-[swipe-axis=x]:sm:[--drawer-content-width:24rem]",
+            size === "default" &&
+              "[--drawer-size-max-height:calc(100dvh-6rem)]",
             size === "short" &&
-              "data-[swipe-axis=y]:[--drawer-content-max-height:var(--drawer-height-short)]",
+              "[--drawer-size-max-height:var(--drawer-height-short)]",
             size === "medium" &&
-              "data-[swipe-axis=y]:[--drawer-content-max-height:var(--drawer-height-medium)]",
+              "[--drawer-size-max-height:var(--drawer-height-medium)]",
             size === "tall" &&
-              "data-[swipe-axis=y]:[--drawer-content-max-height:var(--drawer-height-tall)]",
+              "[--drawer-size-max-height:var(--drawer-height-tall)]",
             size === "full" &&
-              "data-[swipe-axis=y]:[--drawer-content-max-height:calc(var(--drawer-height-full)-1rem)]",
+              "[--drawer-size-max-height:calc(var(--drawer-height-full)-1rem)]",
             // Without fill the drawer keeps following its measured height.
             size !== "default" &&
               fill &&
               "data-[swipe-axis=y]:[--drawer-content-height:var(--drawer-content-max-height)]",
             // Stack.
-            "[--bleed:3rem] [--peek:1rem] [--stack-height:var(--drawer-frontmost-height,var(--drawer-height,0px))] [--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))] [--stack-progress:clamp(0,var(--drawer-swipe-progress),1)] [--stack-scale-base:max(0,calc(1-(var(--nested-drawers)*var(--stack-step))))] [--stack-scale:clamp(0,calc(var(--stack-scale-base)+(var(--stack-step)*var(--stack-progress))),1)] [--stack-shrink:calc(1-var(--stack-scale))] [--stack-step:0.05]",
+            "[--bleed:3rem] [--peek:1rem] [--stack-height:var(--drawer-frontmost-height,var(--drawer-height,0px))] [--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))] [--stack-progress:clamp(0,var(--drawer-swipe-progress),1)] [--stack-scale-base:max(0,calc(1-(var(--nested-drawers)*var(--stack-step))))] [--stack-scale:clamp(0,calc(var(--stack-scale-base)+(var(--stack-step)*var(--stack-progress))),1)] [--stack-shrink:calc(1-var(--stack-scale))] [--stack-step:0.05] [--stack-strip:22dvh]",
             // Transitions.
             "data-ending-style:transform-(--closed-transform) data-ending-style:opacity-[0.9999] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*var(--duration-slow))] data-nested-drawer-swiping:duration-0 data-ending-style:data-nested-drawer-swiping:duration-[calc(var(--drawer-swipe-strength)*var(--duration-slow))] data-starting-style:transform-(--closed-transform) data-swiping:duration-0 data-ending-style:data-swiping:duration-[calc(var(--drawer-swipe-strength)*var(--duration-slow))]",
             // Axis: y.
-            "data-[swipe-axis=y]:inset-x-0 data-[swipe-axis=y]:data-nested-drawer-open:h-(--stack-height)",
+            "data-[swipe-axis=y]:inset-x-0 data-[swipe-axis=y]:data-nested-drawer-open:h-[calc(var(--stack-height)+var(--nested-drawers)*var(--stack-strip)/var(--stack-lower,1))]",
             // Axis: x.
             "data-[swipe-axis=x]:inset-y-0 data-[swipe-axis=x]:flex-row",
             // Direction: down.
@@ -179,7 +235,7 @@ function DrawerContent({
           <DrawerPrimitive.Content
             data-slot="drawer-content"
             className={cn(
-              "flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain rounded-[inherit] transition-opacity duration-(--duration-moderate) ease-(--ease-enter) select-text group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100 group-data-swiping/drawer-popup:select-none"
+              "flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain rounded-[inherit] select-text group-data-swiping/drawer-popup:select-none"
             )}
           >
             {children}

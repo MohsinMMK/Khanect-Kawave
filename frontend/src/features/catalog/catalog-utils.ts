@@ -1,6 +1,8 @@
 import { toast } from "sonner"
 import { errorMessage } from "@/components/form-utils"
-import type { Variant } from "@/lib/types"
+import type { RecordPhoto } from "@/components/record-photo-hero"
+import { variantImageUrl } from "@/lib/api"
+import type { Variant, VariantImage } from "@/lib/types"
 
 /** The item fields an edit can change. */
 export type VariantWrite = Pick<
@@ -50,4 +52,24 @@ export async function copyCatalogText(value: string) {
   } catch (cause) {
     toast.error(`Could not copy: ${errorMessage(cause)}`)
   }
+}
+
+/**
+ * An item's photos as staff see them: active ones only, the primary first,
+ * then in their saved order.
+ */
+export function shownVariantPhotos(
+  variantId: string,
+  images: readonly VariantImage[] | undefined
+): RecordPhoto[] {
+  return (images ?? [])
+    .filter((image) => image.is_active)
+    .sort(
+      (a, b) =>
+        Number(b.is_primary) - Number(a.is_primary) || a.position - b.position
+    )
+    .map((image) => ({
+      id: image.id,
+      url: variantImageUrl(variantId, image.id),
+    }))
 }
