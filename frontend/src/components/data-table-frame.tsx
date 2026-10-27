@@ -12,9 +12,9 @@ import { cn } from "@/lib/utils"
  * with the column headings staying in view, and carries the pager bar under
  * it. Keyboard users reach the scroll area with Tab. Put a `Table` with
  * `grid` and `inFrame` inside. Inside `SettlingRows` the scroll area turns
- * busy and dimmed while the next rows load, and its rows ignore the pointer;
- * nothing turns inert, so a column heading or pager control you pressed
- * keeps keyboard focus.
+ * busy and dimmed while the next rows load, and only its rows turn inert
+ * (`TableBody`), so a column heading or pager control you pressed keeps
+ * keyboard focus.
  */
 export function DataTableFrame({
   label,
@@ -53,7 +53,7 @@ export function DataTableFrame({
         tabIndex={0}
         className={cn(
           "min-h-40 min-w-0 flex-1 overflow-auto rounded-xl border",
-          settling && "opacity-60 [&_tbody]:pointer-events-none",
+          settling && "opacity-60",
           tableScrollerClasses({ scrollHint, pinStart }),
           className
         )}

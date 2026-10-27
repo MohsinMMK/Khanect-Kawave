@@ -3,6 +3,15 @@ import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+
 import { DataTableFrame } from "./data-table-frame"
 import { SettlingRows } from "./settling-rows"
 import { TablePager } from "./table-pager"
@@ -81,9 +90,24 @@ describe("DataTableFrame", () => {
       return (
         <SettlingRows settling={settling}>
           <DataTableFrame label="Rows" pager={<Pager page={1} />}>
-            <button type="button" onClick={() => setSettling(true)}>
-              Sort by name
-            </button>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>
+                    <button type="button" onClick={() => setSettling(true)}>
+                      Sort by name
+                    </button>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <TableRow>
+                  <TableCell>
+                    <button type="button">Open row</button>
+                  </TableCell>
+                </TableRow>
+              </TableBody>
+            </Table>
           </DataTableFrame>
         </SettlingRows>
       )
@@ -97,6 +121,9 @@ describe("DataTableFrame", () => {
       "true"
     )
     expect(heading).toHaveFocus()
+    // The rows about to go take no clicks and no Tab stops.
+    const row = screen.getByText("Open row")
+    expect(row.closest("tbody")).toHaveAttribute("inert")
   })
 
   it("scrolls back to the top on a new page or scope and keeps the sideways scroll", () => {

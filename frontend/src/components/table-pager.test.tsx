@@ -158,8 +158,47 @@ describe("TablePager with a total", () => {
     )
     await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(onRetry).toHaveBeenCalledTimes(1)
+    // Next would skip the failed page.
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    )
     await user.click(screen.getByRole("button", { name: "Previous page" }))
     expect(props.onPageChange).toHaveBeenCalledWith(1)
+  })
+
+  it("keeps focus on Try again while the retry loads", async () => {
+    const user = userEvent.setup()
+    const onRetry = vi.fn()
+    function Screen() {
+      const [pending, setPending] = useState(false)
+      return (
+        <TablePager
+          page={2}
+          pageSize={25}
+          sizeChoice={25}
+          rowCount={25}
+          total={340}
+          onPageChange={() => {}}
+          onSizeChange={() => {}}
+          pending={pending}
+          failure={{
+            onRetry: () => {
+              onRetry()
+              setPending(true)
+            },
+          }}
+        />
+      )
+    }
+    render(<Screen />)
+    const retry = screen.getByRole("button", { name: "Try again" })
+    retry.focus()
+    await user.keyboard("{Enter}")
+    expect(retry).toHaveAttribute("aria-disabled", "true")
+    expect(retry).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
   it("offers Fit and the fixed sizes, and reports the viewer's choice", async () => {

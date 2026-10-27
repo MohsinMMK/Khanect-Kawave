@@ -338,8 +338,7 @@ export function useRegisterPage<R extends { id: string }>({
     rowCount: rows.length,
     offset: shown.offset,
     total,
-    // After a failed page, Next would skip it; Try again or Previous instead.
-    hasNext: !shown.kept && shown.data?.has_more,
+    hasNext: shown.data?.has_more,
     onPageChange: changePage,
     onSizeChange: (choice) => {
       size.choose(choice)

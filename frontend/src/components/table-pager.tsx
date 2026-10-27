@@ -65,7 +65,7 @@ export type TablePagerProps = {
  * numbers give way to "Page X of Y". A control the page cannot use (Next on
  * the last page, any control while a page loads) turns `aria-disabled`
  * instead of `disabled`, so the one you pressed keeps focus; a failed page
- * puts "Try again" where the range was, and the controls stay. A new first
+ * puts "Try again" where the range was and holds Next. A new first
  * row or scope scrolls the table frame back to the top.
  */
 export function TablePager({
@@ -89,7 +89,9 @@ export function TablePager({
   const pages =
     total === undefined ? undefined : Math.max(1, Math.ceil(total / pageSize))
   const canPrevious = page > 1
-  const canNext = pages === undefined ? Boolean(hasNext) : page < pages
+  // After a failed page, Next would skip it; Try again or Previous instead.
+  const canNext =
+    !failure && (pages === undefined ? Boolean(hasNext) : page < pages)
   const first = rowCount === 0 ? 0 : (offset ?? (page - 1) * pageSize) + 1
   // Never past the total (rows of an older page beside a smaller total).
   const from = total === undefined ? first : Math.min(first, total)
@@ -121,8 +123,7 @@ export function TablePager({
             type="button"
             variant="outline"
             size="sm"
-            disabled={pending}
-            onClick={failure.onRetry}
+            {...control(false, failure.onRetry)}
           >
             {t("table.tryAgain")}
           </Button>

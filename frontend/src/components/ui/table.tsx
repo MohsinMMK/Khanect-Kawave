@@ -3,6 +3,8 @@
 import * as React from "react"
 import { cn } from "cn"
 
+import { useSettling } from "@/hooks/use-settling"
+
 /**
  * What makes a box the scroller of a table: the phone edge fade, or the
  * pinned column's fades and scroll timeline. `Table` puts them on its own
@@ -128,9 +130,13 @@ function TableHeader({
 }
 
 function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
+  // Inside `SettlingRows` the last rows wait for the next ones: no clicks,
+  // no Tab stops. The headings and the pager stay usable.
+  const settling = useSettling()
   return (
     <tbody
       data-slot="table-body"
+      inert={settling || undefined}
       className={cn("[&_tr:last-child]:border-0", className)}
       {...props}
     />
