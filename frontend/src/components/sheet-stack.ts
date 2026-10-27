@@ -6,8 +6,9 @@
  * - each lower left or right sheet slides toward the far side until at
  *   least `STRIP_SHARE` of its width shows beside the sheet above it, never
  *   closer than `GUTTER` to the screen edge;
- * - only the bottom sheet's backdrop dims and blurs the page, so the lower
- *   sheets stay sharp;
+ * - only the bottom sheet's backdrop dims and blurs the page; a lower sheet
+ *   is not dimmed and only slightly blurred (`--stack-blur`), so it reads as
+ *   the way back;
  * - pressing a lower sheet closes every sheet above it, and pressing the
  *   backdrop closes them all, top first, so a sheet with unsaved changes
  *   still asks (Keep editing stops there, `stopSheetStackClose`);

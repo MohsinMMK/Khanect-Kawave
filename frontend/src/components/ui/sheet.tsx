@@ -140,12 +140,12 @@ function SheetContent({
           size === "profile" &&
             "data-[side=left]:sm:max-w-(--sheet-width-profile) data-[side=right]:sm:max-w-(--sheet-width-profile) data-[side=left]:lg:max-w-(--sheet-width-profile-wide) data-[side=right]:lg:max-w-(--sheet-width-profile-wide)",
           // A lower sheet in the stack is one press target that closes the
-          // sheets above it.
-          "data-[stack=below]:cursor-pointer data-[stack=below]:*:pointer-events-none",
+          // sheets above it, slightly blurred so it reads as the way back.
+          "data-[stack=below]:cursor-pointer data-[stack=below]:blur-(--stack-blur) data-[stack=below]:*:pointer-events-none",
           variant === "catalog-profile" &&
             "data-nested-dialog-open:scale-[0.98] data-nested-dialog-open:duration-(--duration-moderate) data-nested-dialog-open:ease-(--ease-standard) data-[side=left]:data-nested-dialog-open:translate-x-2 data-[side=right]:data-nested-dialog-open:-translate-x-2 motion-reduce:transition-none",
           variant === "adaptive-width" &&
-            "motion-safe:transition-[width,max-width,translate,opacity] motion-reduce:transition-none",
+            "motion-safe:transition-[width,max-width,translate,opacity,filter] motion-reduce:transition-none",
           variant === "content-height" &&
             "max-h-(--drawer-height-tall) data-[side=left]:top-1/2 data-[side=left]:bottom-auto data-[side=left]:h-auto data-[side=left]:-translate-y-1/2 data-[side=right]:top-1/2 data-[side=right]:bottom-auto data-[side=right]:h-auto data-[side=right]:-translate-y-1/2 data-[side=left]:lg:top-1/2 data-[side=left]:lg:bottom-auto data-[side=left]:lg:h-auto data-[side=right]:lg:top-1/2 data-[side=right]:lg:bottom-auto data-[side=right]:lg:h-auto",
           motion === "layered" &&

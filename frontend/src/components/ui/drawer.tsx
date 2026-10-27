@@ -190,9 +190,10 @@ function DrawerContent({
             // Nested. A lower drawer stays `--stack-strip` taller than the
             // drawer on top, shared between the lower drawers, so its header
             // shows above it (owner decision, 27 Oct 2026); the drawer on top
-            // stops short enough to leave the strip on screen. Pressing the
-            // strip closes the drawers above (`components/sheet-stack.ts`).
-            "data-nested-drawer-open:overflow-hidden data-nested-drawer-open:brightness-95 data-[stack=below]:cursor-pointer data-[stack=below]:*:pointer-events-none data-[swipe-direction=down]:data-nested:not-data-nested-drawer-open:[--drawer-content-max-height:min(var(--drawer-size-max-height),calc(100dvh-var(--stack-strip)-3rem))]",
+            // stops short enough to leave the strip on screen. The strip is
+            // slightly blurred, and pressing it closes the drawers above
+            // (`components/sheet-stack.ts`).
+            "data-nested-drawer-open:overflow-hidden data-nested-drawer-open:brightness-95 data-[stack=below]:cursor-pointer data-[stack=below]:blur-(--stack-blur) data-[stack=below]:*:pointer-events-none data-[swipe-direction=down]:data-nested:not-data-nested-drawer-open:[--drawer-content-max-height:min(var(--drawer-size-max-height),calc(100dvh-var(--stack-strip)-3rem))]",
             // Bleed.
             "after:pointer-events-none after:absolute after:bg-(--drawer-bleed-background,var(--color-popover)) data-[swipe-axis=x]:after:inset-y-0 data-[swipe-axis=x]:after:w-(--bleed) data-[swipe-axis=y]:after:inset-x-0 data-[swipe-axis=y]:after:h-(--bleed) data-[swipe-direction=down]:after:top-full data-[swipe-direction=left]:after:end-full data-[swipe-direction=right]:after:start-full data-[swipe-direction=up]:after:bottom-full",
             // Sizing.
