@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vite-plus/test"
 
 import {
-  addLabelSighting,
+  addLabelFrame,
   classifyLabelCode,
+  isRetailBarcode,
   labelCodeNames,
   labelCodeOf,
   trustedLabelCodes,
+  type LabelRead,
   type LabelSighting,
 } from "./label-codes"
 
@@ -13,14 +15,19 @@ const IMEI_1 = "490154203237518"
 const IMEI_2 = "356938035643809"
 const EID = "89049032000001000000012345678954"
 
-/** Reads each code `times` frames running, at the given height. */
-function readAll(
-  reads: readonly { text: string; top?: number | null; times?: number }[]
+/** Feeds the camera frames in turn; each frame reads its codes together. */
+function readFrames(
+  ...frames: readonly (readonly (string | [text: string, top: number])[])[]
 ): LabelSighting[] {
   let sightings: LabelSighting[] = []
-  for (const { text, top = null, times = 2 } of reads)
-    for (let frame = 0; frame < times; frame += 1)
-      sightings = addLabelSighting(sightings, text, top)
+  for (const frame of frames) {
+    const reads: LabelRead[] = frame.map((read) =>
+      typeof read === "string"
+        ? { text: read, top: null }
+        : { text: read[0], top: read[1] }
+    )
+    sightings = addLabelFrame(sightings, reads)
+  }
   return sightings
 }
 
@@ -59,6 +66,15 @@ describe("classifyLabelCode", () => {
     })
   })
 
+  it("takes only 8, 12 and 13 digits as a retail barcode, so 14 digits stay an IMEI's", () => {
+    // 10012345678902 has a valid GTIN-14 check digit, but may be an IMEI
+    // missing its own, so no outside source is asked about it.
+    expect(isRetailBarcode("10012345678902")).toBe(false)
+    expect(classifyLabelCode("10012345678902")?.kind).toBe("other")
+    expect(isRetailBarcode("036000291452")).toBe(true)
+    expect(isRetailBarcode("96385074")).toBe(true)
+  })
+
   it("keeps anything else as another code, and nothing for an empty read", () => {
     expect(classifyLabelCode("490154203237519")?.kind).toBe("other")
     expect(classifyLabelCode("MADE IN VIETNAM")?.kind).toBe("other")
@@ -68,24 +84,24 @@ describe("classifyLabelCode", () => {
 
 describe("trustedLabelCodes", () => {
   it("lists a code only once two frames read it", () => {
-    const sightings = readAll([
-      { text: IMEI_1 },
-      { text: "8806095299525", times: 1 },
-    ])
+    const sightings = readFrames([IMEI_1, "8806095299525"], [IMEI_1])
     expect(trustedLabelCodes(sightings)).toEqual([
       { kind: "imei", value: IMEI_1 },
     ])
   })
 
+  it("counts a code once per frame, however many times the frame shows it", () => {
+    expect(trustedLabelCodes(readFrames([IMEI_1, IMEI_1]))).toEqual([])
+  })
+
   it("puts the higher IMEI on the label first, whatever order they were read in", () => {
-    const codes = trustedLabelCodes(
-      readAll([
-        { text: "R58N12345AB", top: 0.9 },
-        { text: IMEI_2, top: 0.5 },
-        { text: "8806095299525", top: 0.1 },
-        { text: IMEI_1, top: 0.3 },
-      ])
-    )
+    const frame: (string | [string, number])[] = [
+      ["R58N12345AB", 0.9],
+      [IMEI_2, 0.5],
+      ["8806095299525", 0.1],
+      [IMEI_1, 0.3],
+    ]
+    const codes = trustedLabelCodes(readFrames(frame, frame))
     expect(codes).toEqual([
       { kind: "imei", value: IMEI_1 },
       { kind: "imei", value: IMEI_2 },
@@ -102,9 +118,40 @@ describe("trustedLabelCodes", () => {
     expect(labelCodeOf(codes, "part")).toBeNull()
   })
 
+  it("keeps the label order while the camera pans past one IMEI", () => {
+    // Each frame is a different view, so heights only compare within one.
+    const codes = trustedLabelCodes(
+      readFrames(
+        [[IMEI_1, 0.2]],
+        [
+          [IMEI_1, 0.3],
+          [IMEI_2, 0.5],
+        ],
+        [[IMEI_2, 0.1]]
+      )
+    )
+    expect(codes.map((code) => code.value)).toEqual([IMEI_1, IMEI_2])
+  })
+
+  it("orders IMEIs read one at a time once a frame shows them together", () => {
+    // IMEI 2 is read first and alone, higher in a later view than IMEI 1 was.
+    const codes = trustedLabelCodes(
+      readFrames(
+        [[IMEI_2, 0.1]],
+        [[IMEI_1, 0.8]],
+        [
+          [IMEI_1, 0.3],
+          [IMEI_2, 0.6],
+        ],
+        [[IMEI_2, 0.2]]
+      )
+    )
+    expect(codes.map((code) => code.value)).toEqual([IMEI_1, IMEI_2])
+  })
+
   it("keeps the read order when the reader gives no position", () => {
     const codes = trustedLabelCodes(
-      readAll([{ text: IMEI_2 }, { text: IMEI_1 }])
+      readFrames([IMEI_2, IMEI_1], [IMEI_2, IMEI_1])
     )
     expect(codes.map((code) => code.value)).toEqual([IMEI_2, IMEI_1])
     expect(labelCodeNames([codes[0]])).toEqual(["IMEI"])

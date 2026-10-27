@@ -526,8 +526,11 @@ export function NewPurchaseSheet({
       )
       return
     }
-    if (first) setImei1(first)
-    if (second) setImei2(second)
+    if (first) {
+      setImei1(first)
+      // A one-IMEI label must not keep the earlier phone's IMEI 2.
+      setImei2(second ?? "")
+    }
     if (labelSerial) setSerial(labelSerial)
   }
 

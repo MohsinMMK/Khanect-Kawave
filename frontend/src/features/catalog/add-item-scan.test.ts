@@ -231,15 +231,17 @@ describe("findImeiMatch", () => {
 })
 
 describe("isRetailBarcode", () => {
-  it("takes GTIN-8, UPC-A, EAN-13 and GTIN-14 with a valid check digit", () => {
+  it("takes GTIN-8, UPC-A and EAN-13 with a valid check digit", () => {
     expect(isRetailBarcode("96385074")).toBe(true)
     expect(isRetailBarcode("036000291452")).toBe(true)
     expect(isRetailBarcode("4006381333931")).toBe(true)
     expect(isRetailBarcode("8806095299525")).toBe(true)
-    expect(isRetailBarcode("10012345678902")).toBe(true)
   })
 
   it("leaves a wrong check digit, other lengths and shop codes alone", () => {
+    // A valid GTIN-14 check digit, but 14 digits may be an IMEI without its own.
+    expect(isRetailBarcode("10012345678902")).toBe(false)
+    expect(isImeiLike("10012345678902")).toBe(true)
     expect(isRetailBarcode("4006381333932")).toBe(false)
     expect(isRetailBarcode("1234567")).toBe(false)
     expect(isRetailBarcode("490154203237518")).toBe(false)

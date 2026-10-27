@@ -1151,6 +1151,145 @@ describe("CatalogWorkspace", () => {
     expect(writes).toHaveLength(0)
   })
 
+  it("puts the first scan's values back before a second scan, so two products never mix", async () => {
+    const iphone16: LookupReply = {
+      source: "icecat",
+      source_name: "Open Icecat",
+      variant_ids: [],
+      product: {
+        brand: "Apple",
+        name: "iPhone 16",
+        title: "Apple iPhone 16",
+        kind: "device",
+        category: null,
+        color: null,
+        storage: null,
+        memory: null,
+        specifications: [],
+      },
+    }
+    const writes = stubCatalog({
+      brands: managedBrands,
+      lookup: (body) =>
+        body.barcode === "8806095299525"
+          ? mergedGalaxyLookup
+          : body.barcode === "4006381333931"
+            ? iphone16
+            : null,
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await startAddItem(user, /^Device/)
+    const scan = screen.getByLabelText("Scan to fill")
+    await user.type(scan, "8806095299525{Enter}")
+    await screen.findByRole("group", { name: "Scan result" })
+    expect(screen.getByLabelText("Product name")).toHaveValue("Galaxy S25")
+    expect(screen.getByLabelText("Color")).toHaveValue("Navy")
+    expect(screen.getByLabelText("Display")).toHaveValue("6.2 in")
+
+    // Another box, without undoing the first: nothing of the first is left.
+    await user.clear(scan)
+    await user.type(scan, "4006381333931{Enter}")
+    await waitFor(() =>
+      expect(screen.getByLabelText("Product name")).toHaveValue("iPhone 16")
+    )
+    expect(screen.getByRole("combobox", { name: "Brand" })).toHaveTextContent(
+      "Apple"
+    )
+    expect(screen.getByLabelText("Color")).toHaveValue("")
+    expect(screen.getByLabelText("RAM")).toHaveTextContent("Choose RAM")
+    expect(screen.queryByLabelText("Display")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Barcode on the box")).toHaveValue(
+      "4006381333931"
+    )
+    const panel = screen.getByRole("group", { name: "Scan result" })
+    // Only the second box's details are listed.
+    expect(scanResultRows(panel)).toEqual([
+      "Brand: Apple",
+      "Product name: iPhone 16",
+      "Category: Phones",
+    ])
+    expect(writes).toHaveLength(0)
+  })
+
+  it("keeps what staff changed after the first scan when a second scan starts", async () => {
+    stubCatalog({
+      brands: managedBrands,
+      lookup: (body) =>
+        body.barcode === "8806095299525" ? mergedGalaxyLookup : null,
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await startAddItem(user, /^Device/)
+    const scan = screen.getByLabelText("Scan to fill")
+    await user.type(scan, "8806095299525{Enter}")
+    await screen.findByRole("group", { name: "Scan result" })
+    await user.clear(screen.getByLabelText("Color"))
+    await user.type(screen.getByLabelText("Color"), "Black")
+
+    await user.clear(scan)
+    await user.type(scan, "NEWBOX-1{Enter}")
+    expect(await screen.findByText(/No item in the catalog/)).toBeVisible()
+    // The scan's values are gone; staff's color is not.
+    expect(screen.queryByLabelText("Product name")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Color")).toHaveValue("Black")
+    expect(screen.getByLabelText("Barcode on the box")).toHaveValue("NEWBOX-1")
+    expect(
+      screen.queryByRole("group", { name: "Scan result" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps the scan field focused when a shop item's scan chooses the type", async () => {
+    stubCatalog()
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await user.click(await screen.findByRole("button", { name: "Add item" }))
+    await user.type(
+      await screen.findByLabelText("Scan to fill"),
+      "0123456789012{Enter}"
+    )
+    expect(await screen.findByText(/Filled the product/)).toBeVisible()
+    expect(screen.getByLabelText("Type")).toHaveValue("device")
+    // The form was rebuilt around the chosen type; a scanner's next code
+    // still lands in the field.
+    expect(screen.getByLabelText("Scan to fill")).toHaveFocus()
+  })
+
+  it("keeps the scan field focused when an IMEI scan chooses the type", async () => {
+    stubCatalog({
+      lookup: () => ({
+        source: "tac_file",
+        source_name: "the TAC database",
+        variant_ids: [],
+        product: {
+          brand: "Apple",
+          name: "iPhone 15",
+          title: "Apple iPhone 15",
+          kind: "device",
+          category: null,
+          color: null,
+          storage: null,
+          memory: null,
+          specifications: [],
+        },
+      }),
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await user.click(await screen.findByRole("button", { name: "Add item" }))
+    await user.type(
+      await screen.findByLabelText("Scan to fill"),
+      "490154203237518{Enter}"
+    )
+    expect(await screen.findByText(/Filled the product/)).toBeVisible()
+    expect(screen.getByLabelText("Type")).toHaveValue("device")
+    expect(screen.getByLabelText("Scan to fill")).toHaveFocus()
+  })
+
   it("saves no photo once staff unchoose it, and says when a photo didn’t save", async () => {
     const writes = stubCatalog({
       brands: managedBrands,

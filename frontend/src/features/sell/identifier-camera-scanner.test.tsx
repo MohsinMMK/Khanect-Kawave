@@ -5,6 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
 
+// Counts the scanner's renders: it asks once per render.
+const layout = vi.hoisted(() => ({ asked: vi.fn(() => false) }))
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: layout.asked }))
+
 type ScanCallback = (
   result: { getText: () => string } | undefined,
   error: unknown,
@@ -32,6 +36,9 @@ const originalPermissions = Object.getOwnPropertyDescriptor(
 )
 
 afterEach(() => {
+  layout.asked.mockClear()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   scannerMocks.decodeFromConstraints.mockReset()
   if (originalMediaDevices) {
     Object.defineProperty(navigator, "mediaDevices", originalMediaDevices)
@@ -128,11 +135,7 @@ describe("identifier camera scanner", () => {
     const user = userEvent.setup()
 
     render(
-      <IdentifierCameraScanner
-        onOpenChange={onOpenChange}
-        onScan={vi.fn()}
-        onLabel={onLabel}
-      />
+      <IdentifierCameraScanner onOpenChange={onOpenChange} onLabel={onLabel} />
     )
     expect(
       screen.getByRole("heading", { name: "Scan box label" })
@@ -194,7 +197,6 @@ describe("identifier camera scanner", () => {
     render(
       <IdentifierCameraScanner
         onOpenChange={vi.fn()}
-        onScan={vi.fn()}
         onLabel={vi.fn()}
         swappable={false}
       />
@@ -211,6 +213,114 @@ describe("identifier camera scanner", () => {
     expect(
       screen.queryByRole("button", { name: "Swap IMEI 1 and 2" })
     ).not.toBeInTheDocument()
+  })
+
+  it("announces the codes it reads politely, from a region that is there before the first code", async () => {
+    enableCamera()
+    const controls: IScannerControls = { stop: vi.fn() }
+    let decode: ScanCallback | undefined
+    scannerMocks.decodeFromConstraints.mockImplementation(
+      async (
+        _constraints: MediaStreamConstraints,
+        _preview: HTMLVideoElement,
+        callback: ScanCallback
+      ) => {
+        decode = callback
+        return controls
+      }
+    )
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onLabel={vi.fn()} />)
+    await waitFor(() => expect(decode).toBeDefined())
+    const region = document.querySelector('[aria-live="polite"]')
+    expect(region).toBeInTheDocument()
+    expect(region).toBeEmptyDOMElement()
+
+    for (const code of ["490154203237518", "490154203237518"])
+      act(() => decode?.({ getText: () => code }, undefined, controls))
+
+    // The same region now holds the list, so the code is announced.
+    expect(document.querySelector('[aria-live="polite"]')).toBe(region)
+    expect(region).toContainElement(screen.getByLabelText("Codes read"))
+  })
+
+  it("renders again only when the list of codes read changes, not on every frame", async () => {
+    enableCamera()
+    const controls: IScannerControls = { stop: vi.fn() }
+    let decode: ScanCallback | undefined
+    scannerMocks.decodeFromConstraints.mockImplementation(
+      async (
+        _constraints: MediaStreamConstraints,
+        _preview: HTMLVideoElement,
+        callback: ScanCallback
+      ) => {
+        decode = callback
+        return controls
+      }
+    )
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onLabel={vi.fn()} />)
+    await waitFor(() => expect(decode).toBeDefined())
+    const read = (text: string) =>
+      act(() => decode?.({ getText: () => text }, undefined, controls))
+    read("490154203237518")
+    read("490154203237518")
+    expect(screen.getByLabelText("Codes read")).toBeInTheDocument()
+
+    layout.asked.mockClear()
+    // More frames of the same code, and a first sighting of another.
+    for (let frame = 0; frame < 5; frame += 1) read("490154203237518")
+    read("8806095299525")
+    expect(layout.asked).not.toHaveBeenCalled()
+
+    // The second frame that reads it lists it.
+    read("8806095299525")
+    expect(layout.asked).toHaveBeenCalled()
+    expect(screen.getByLabelText("Codes read")).toHaveTextContent(
+      "8806095299525"
+    )
+  })
+
+  it("keeps IMEI 1 and IMEI 2 in label order while the camera pans across the label", async () => {
+    enableCamera()
+    const controls: IScannerControls = { stop: vi.fn() }
+    scannerMocks.decodeFromConstraints.mockResolvedValue(controls)
+    // The browser's own reader gives every code of a frame with its place in
+    // the frame. IMEI 1 is above IMEI 2 on the label, but the camera moves
+    // between frames, so IMEI 2 alone later sits higher in the picture.
+    const imei1 = "490154203237518"
+    const imei2 = "356938035643809"
+    const code = (rawValue: string, top: number) => ({
+      rawValue,
+      boundingBox: { top },
+    })
+    const detect = vi
+      .fn()
+      .mockResolvedValueOnce([code(imei1, 200)])
+      .mockResolvedValueOnce([code(imei1, 300), code(imei2, 500)])
+      .mockResolvedValueOnce([code(imei2, 100)])
+      .mockResolvedValue([])
+    vi.stubGlobal(
+      "BarcodeDetector",
+      class {
+        detect = detect
+      }
+    )
+    vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4)
+    vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(
+      1000
+    )
+
+    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onLabel={vi.fn()} />)
+
+    await waitFor(
+      () => expect(detect.mock.calls.length).toBeGreaterThanOrEqual(4),
+      { timeout: 3000 }
+    )
+    const list = screen.getByLabelText("Codes read")
+    expect(
+      [...list.querySelectorAll("dt")].map(
+        (term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`
+      )
+    ).toEqual([`IMEI 1: ${imei1}`, `IMEI 2: ${imei2}`])
   })
 
   it("explains when camera scanning is unavailable without offering Try again", async () => {

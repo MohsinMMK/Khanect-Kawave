@@ -18,10 +18,15 @@ import {
 } from "@/lib/keyboard-wedge"
 import { labelCodeOf, type LabelCode } from "@/lib/label-codes"
 
+/** The scan input's id, which the add form refocuses when it is rebuilt. */
+export const SCAN_FIELD_ID = "new-item-scan"
+
 /**
  * The code on a box label that says most about the item: the retail barcode,
- * else IMEI 1 (its first digits name the model), else the first code read.
- * With both, IMEI 1 comes along for when nobody knows the barcode.
+ * else IMEI 1 (its first digits name the model), else a code that fits
+ * nothing known. A lone serial or part number names no product, so it is
+ * never looked up as the box barcode. With a barcode and an IMEI, IMEI 1
+ * comes along for when nobody knows the barcode.
  */
 function lookupCodes(
   codes: readonly LabelCode[]
@@ -29,7 +34,7 @@ function lookupCodes(
   const barcode = labelCodeOf(codes, "barcode")
   const imei = labelCodeOf(codes, "imei")
   if (barcode) return imei ? { code: barcode, imei } : { code: barcode }
-  const code = imei ?? codes[0]?.value
+  const code = imei ?? labelCodeOf(codes, "other")
   return code ? { code } : null
 }
 
@@ -83,10 +88,10 @@ export function AddItemScanField({
   }
 
   return (
-    <RecordFieldRow label="Scan to fill" htmlFor="new-item-scan">
+    <RecordFieldRow label="Scan to fill" htmlFor={SCAN_FIELD_ID}>
       <InputGroup>
         <InputGroupInput
-          id="new-item-scan"
+          id={SCAN_FIELD_ID}
           value={value}
           autoComplete="off"
           spellCheck={false}
@@ -127,10 +132,6 @@ export function AddItemScanField({
         <IdentifierCameraScanner
           title="Scan to fill"
           onOpenChange={setCameraOpen}
-          onScan={(code) => {
-            onChange(code.trim())
-            onScan(code)
-          }}
           onLabel={(codes) => {
             const read = lookupCodes(codes)
             if (!read) return

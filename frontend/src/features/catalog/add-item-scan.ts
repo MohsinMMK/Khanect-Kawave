@@ -1,4 +1,5 @@
 import { fetchDevices, lookupCatalogCode } from "@/lib/api"
+import { isRetailBarcode } from "@/lib/label-codes"
 import type {
   CatalogCodeLookup,
   DeviceView,
@@ -51,12 +52,12 @@ export function priceForField(value: string | null | undefined): string {
 }
 
 /**
- * A code shaped like an IMEI (14 to 16 digits, check digit or not). It is
- * looked up as a device and never set as a box barcode; only a valid
- * 15-digit IMEI is also matched by model.
+ * A code shaped like an IMEI (14 to 16 digits, check digit or not) that is
+ * not a retail barcode. It is looked up as a device and never set as a box
+ * barcode; only a valid 15-digit IMEI is also matched by model.
  */
 export function isImeiLike(code: string): boolean {
-  return /^\d{14,16}$/.test(code)
+  return !isRetailBarcode(code) && /^\d{14,16}$/.test(code)
 }
 
 /** The first 8 digits of an IMEI name the phone model (its TAC). */

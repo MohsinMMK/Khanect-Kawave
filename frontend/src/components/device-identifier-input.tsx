@@ -170,18 +170,20 @@ export function DeviceIdentifierInput({
         </InputGroupAddon>
       </InputGroup>
       {scannerOpen ? (
-        <IdentifierCameraScanner
-          onOpenChange={setScannerOpen}
-          onScan={acceptIdentifier}
-          onLabel={
-            onLabel
-              ? (codes) => {
-                  onLabel(codes)
-                  inputRef.current?.focus()
-                }
-              : undefined
-          }
-        />
+        onLabel ? (
+          <IdentifierCameraScanner
+            onOpenChange={setScannerOpen}
+            onLabel={(codes) => {
+              onLabel(codes)
+              inputRef.current?.focus()
+            }}
+          />
+        ) : (
+          <IdentifierCameraScanner
+            onOpenChange={setScannerOpen}
+            onScan={acceptIdentifier}
+          />
+        )
       ) : null}
     </>
   )

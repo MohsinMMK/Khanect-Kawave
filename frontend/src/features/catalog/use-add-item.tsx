@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react"
 import {
   ArrowDown01Icon,
   Package01Icon,
@@ -90,7 +97,7 @@ import {
   type OutsideMatch,
   type SourcedValue,
 } from "./add-item-scan"
-import { AddItemScanField } from "./add-item-scan-field"
+import { AddItemScanField, SCAN_FIELD_ID } from "./add-item-scan-field"
 import {
   AddItemScanResult,
   type ScanFill,
@@ -109,7 +116,7 @@ import { PriceRow, ProductSearch } from "./add-item-fields"
 
 type BarcodeSource = "shop" | "box"
 
-/** An outside source's answer to a scan, waiting to fill the form. */
+/** An outside source's answer to a scan, to fill the form with. */
 type ArrivedLookup = { match: OutsideMatch; via: "barcode" | "imei" }
 
 const KIND_CHOICES: readonly ChoiceTile<NewItemKind>[] = [
@@ -276,8 +283,6 @@ export function useAddItem({
   const [scanCode, setScanCode] = useState("")
   const [scanNote, setScanNote] = useState<string | null>(null)
   const [scanPending, setScanPending] = useState(false)
-  /** An outside answer, filled on the next render (see below). */
-  const [arrived, setArrived] = useState<ArrivedLookup | null>(null)
   /** A scanned product's brand the shop doesn't have yet, for New brand. */
   const [suggestedBrand, setSuggestedBrand] = useState("")
   /** What the last outside answer filled, listed under the scan field. */
@@ -288,10 +293,15 @@ export function useAddItem({
   const scanRun = useRef(0)
   /** Cancels the running look-up's requests when the form starts over. */
   const scanAbort = useRef<AbortController | null>(null)
+  /** Fills the form from an outside answer; set again by every render. */
+  const fillArrived = useRef<(answer: ArrivedLookup) => void>(() => undefined)
+  /** A scan field that had focus when the type was chosen, and is rebuilt. */
+  const refocusScan = useRef(false)
   const formKey = useRef(request.key)
   useEffect(() => {
     formKey.current = startedKey
     scanAbort.current?.abort()
+    refocusScan.current = false
   }, [startedKey])
   useEffect(() => () => scanAbort.current?.abort(), [])
 
@@ -324,7 +334,6 @@ export function useAddItem({
     setScanCode("")
     setScanNote(null)
     setScanPending(false)
-    setArrived(null)
     setSuggestedBrand("")
     setScanFill(null)
     setPhotoChoice(null)
@@ -518,6 +527,10 @@ export function useAddItem({
   )
 
   function chooseKind(next: NewItemKind) {
+    // The scan field is rebuilt once there is a type, which would drop the
+    // focus a barcode scanner's next code needs.
+    if (kind === null && document.activeElement?.id === SCAN_FIELD_ID)
+      refocusScan.current = true
     setKind(next)
     setError(null)
     if (next !== "accessory") {
@@ -927,12 +940,11 @@ export function useAddItem({
   }
 
   /**
-   * Undo for Scan to fill: every field the scan filled goes back to what it
-   * held before, unless staff have changed it since; the type stays.
+   * Puts every field a scan filled back to what it held before, unless staff
+   * have changed it since; the type stays.
    */
-  function undoScanFill() {
-    if (!scanFill) return
-    for (const row of scanFill.rows) {
+  function restoreScanFill(fill: ScanFill) {
+    for (const row of fill.rows) {
       const restore = (current: string) =>
         current === row.held ? (row.before ?? "") : current
       switch (row.field) {
@@ -965,11 +977,17 @@ export function useAddItem({
           break
       }
     }
-    for (const spec of scanFill.specifications)
+    for (const spec of fill.specifications)
       specs.fields.clearFilled(spec.name, spec.value)
-    setSuggestedBrand("")
     setScanFill(null)
     setPhotoChoice(null)
+  }
+
+  /** Undo for Scan to fill: see `restoreScanFill`. */
+  function undoScanFill() {
+    if (!scanFill) return
+    restoreScanFill(scanFill)
+    setSuggestedBrand("")
     setScanNote(
       scanFill.via === "barcode"
         ? "Removed what the scan filled. The barcode on the box stays."
@@ -1049,6 +1067,12 @@ export function useAddItem({
     return abort
   }
 
+  /** Ends the running look-up once its answer is in. */
+  function finishLookup() {
+    scanAbort.current = null
+    setScanPending(false)
+  }
+
   /**
    * Scan to fill: a catalog item's barcode or item code fills from that
    * item; a valid IMEI fills from another shop phone of the same model or
@@ -1067,8 +1091,10 @@ export function useAddItem({
     const stale = (abort: AbortController) =>
       abort.signal.aborted || scanRun.current !== run || formKey.current !== key
     setError(null)
-    setScanFill(null)
-    setPhotoChoice(null)
+    // The earlier scan's values go back first, or they would pass for staff's
+    // and mix two products.
+    if (scanFill) restoreScanFill(scanFill)
+    setSuggestedBrand("")
 
     const item = findCatalogItem(value, allVariants)
     if (item) {
@@ -1100,10 +1126,9 @@ export function useAddItem({
         failed = true
       }
       if (stale(abort)) return
-      scanAbort.current = null
-      setScanPending(false)
+      finishLookup()
       if (match?.kind === "outside") {
-        setArrived({ match, via: "imei" })
+        fillArrived.current({ match, via: "imei" })
         return
       }
       // The box's barcode is kept; an IMEI nobody knows adds nothing to say.
@@ -1119,14 +1144,16 @@ export function useAddItem({
     }
 
     const digits = value.replace(/\s+/g, "")
-    if (isImeiLike(digits)) {
+    const retail = isRetailBarcode(value)
+    if (!retail && isImeiLike(digits)) {
       await fillFromImei(digits, false)
       return
     }
-    if (!isRetailBarcode(value)) {
+    if (!retail) {
       setBarcodeSource("box")
       setBoxBarcode(value)
-      setScanNote(missed)
+      if (labelImei) await fillFromImei(labelImei, true)
+      else setScanNote(missed)
       return
     }
     const abort = startLookup()
@@ -1140,8 +1167,7 @@ export function useAddItem({
       // Outside sources only add details; the code is still the box's.
     }
     if (stale(abort)) return
-    scanAbort.current = null
-    setScanPending(false)
+    finishLookup()
     if (shopItem) {
       // Added since the catalog list loaded: refresh it for the next scan.
       void queryClient.invalidateQueries({ queryKey: keys.variants })
@@ -1152,23 +1178,30 @@ export function useAddItem({
     }
     setBarcodeSource("box")
     setBoxBarcode(value)
-    if (outside) setArrived({ match: outside, via: "barcode" })
+    if (outside) fillArrived.current({ match: outside, via: "barcode" })
     else if (labelImei) await fillFromImei(labelImei, true)
     else setScanNote(missed)
   }
 
-  // An outside answer fills on the render after it arrives, so it reads the
-  // form as it is now: anything typed while it was looked up stays.
-  if (arrived) {
-    setArrived(null)
-    setScanNote(
-      outsideNote(
-        arrived.match,
-        fillFromOutside(arrived.match, arrived.via),
-        arrived.via
+  // An outside answer fills through the newest render's form, not the one the
+  // scan started with: anything typed while it was looked up stays.
+  useLayoutEffect(() => {
+    fillArrived.current = (answer) =>
+      setScanNote(
+        outsideNote(
+          answer.match,
+          fillFromOutside(answer.match, answer.via),
+          answer.via
+        )
       )
-    )
-  }
+  })
+
+  // Choosing the type by a scan rebuilds the scan field: focus the new one.
+  useLayoutEffect(() => {
+    if (kind === null || !refocusScan.current) return
+    refocusScan.current = false
+    document.getElementById(SCAN_FIELD_ID)?.focus()
+  }, [kind])
 
   // The fields a scan's details leave empty, while its result shows.
   const stillToFill: StillToFill[] =

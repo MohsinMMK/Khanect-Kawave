@@ -23,11 +23,12 @@ export function isValidImei(code: string): boolean {
 }
 
 /**
- * A retail barcode (GTIN-8, UPC-A, EAN-13 or GTIN-14) with a valid check
- * digit, which outside sources may know. A shop's own codes are never sent.
+ * A retail barcode (GTIN-8, UPC-A or EAN-13) with a valid check digit, which
+ * outside sources may know. A shop's own codes are never sent. A 14-digit
+ * code is none of these: it may be an IMEI missing its check digit.
  */
 export function isRetailBarcode(code: string): boolean {
-  if (!/^(?:\d{8}|\d{12,14})$/.test(code)) return false
+  if (!/^(?:\d{8}|\d{12,13})$/.test(code)) return false
   let sum = 0
   // From the right, after the check digit: weights 3, 1, 3, 1…
   for (let index = 1; index < code.length; index += 1) {
@@ -83,32 +84,23 @@ export function classifyLabelCode(text: string): LabelCode | null {
 export type LabelSighting = LabelCode & {
   /** How many frames read it. One read can be a misread; two are trusted. */
   seen: number
-  /** How far down the label it sits, 0 at the top, when the reader says. */
+  /**
+   * Its place in the list, lowest first. It starts as the order the code was
+   * first read in; a frame that shows two codes of a kind together puts them
+   * in the order they sit on the label (see `addLabelFrame`).
+   */
+  order: number
+}
+
+/** One code a frame read, and how far down the frame it sits if known. */
+export type LabelRead = {
+  text: string
+  /** 0 at the top of the frame, 1 at the bottom; null when the reader can't say. */
   top: number | null
-  /** The order it was first read in. */
-  first: number
 }
 
 /** Frames that must read a code before it is listed. */
 export const LABEL_SIGHTINGS = 2
-
-/** Adds one read to the sightings, by value. */
-export function addLabelSighting(
-  sightings: readonly LabelSighting[],
-  text: string,
-  top: number | null
-): LabelSighting[] {
-  const code = classifyLabelCode(text)
-  if (!code) return [...sightings]
-  const known = sightings.find((sighting) => sighting.value === code.value)
-  if (!known)
-    return [...sightings, { ...code, seen: 1, top, first: sightings.length }]
-  return sightings.map((sighting) =>
-    sighting === known
-      ? { ...sighting, seen: sighting.seen + 1, top: top ?? sighting.top }
-      : sighting
-  )
-}
 
 const KIND_ORDER: readonly LabelCodeKind[] = [
   "imei",
@@ -120,10 +112,53 @@ const KIND_ORDER: readonly LabelCodeKind[] = [
 ]
 
 /**
+ * Adds what one camera frame read to the sightings, by value. Heights are
+ * only comparable inside a frame, because the camera moves between frames,
+ * so only codes of one kind that a single frame shows together can be put in
+ * label order; the order they were first read in is kept until then, and
+ * kept after, however the camera pans.
+ */
+export function addLabelFrame(
+  sightings: readonly LabelSighting[],
+  reads: readonly LabelRead[]
+): LabelSighting[] {
+  const next = sightings.map((sighting) => ({ ...sighting }))
+  const inFrame = new Set<string>()
+  const tops = new Map<string, number>()
+  for (const { text, top } of reads) {
+    const code = classifyLabelCode(text)
+    // A frame counts a code once, however many times it shows it.
+    if (!code || inFrame.has(code.value)) continue
+    inFrame.add(code.value)
+    const known = next.find((sighting) => sighting.value === code.value)
+    if (known) known.seen += 1
+    else next.push({ ...code, seen: 1, order: next.length })
+    if (top !== null) tops.set(code.value, top)
+  }
+  const topOf = (sighting: LabelSighting) => tops.get(sighting.value) ?? 0
+  for (const kind of KIND_ORDER) {
+    const together = next.filter(
+      (sighting) => sighting.kind === kind && tops.has(sighting.value)
+    )
+    if (together.length < 2) continue
+    // The places these codes held, handed out again from the top down.
+    const places = together
+      .map((sighting) => sighting.order)
+      .toSorted((a, b) => a - b)
+    together
+      .toSorted((a, b) => topOf(a) - topOf(b))
+      .forEach((sighting, index) => {
+        sighting.order = places[index]
+      })
+  }
+  return next
+}
+
+/**
  * The codes read often enough to trust, sorted the way a form takes them:
  * IMEIs first, the higher one on the label as IMEI 1 (the order they were
- * read in when the reader gives no position), then barcode, serial, part
- * number, EID and anything else.
+ * read in until a frame shows both), then barcode, serial, part number, EID
+ * and anything else.
  */
 export function trustedLabelCodes(
   sightings: readonly LabelSighting[]
@@ -133,8 +168,7 @@ export function trustedLabelCodes(
     .toSorted(
       (a, b) =>
         KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
-        (a.top !== null && b.top !== null ? a.top - b.top : 0) ||
-        a.first - b.first
+        a.order - b.order
     )
     .map(({ kind, value }) => ({ kind, value }))
 }

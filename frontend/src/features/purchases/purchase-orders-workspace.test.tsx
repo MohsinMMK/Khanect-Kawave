@@ -15,7 +15,7 @@ import {
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
-import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type {
   AuthUser,
@@ -50,7 +50,15 @@ vi.mock("@/components/ui/sidebar", () => ({
   SidebarTrigger: () => null,
 }))
 
-// The camera reads a dual-SIM phone's box label.
+// The camera reads a dual-SIM phone's box label, unless a test sets another.
+const box = vi.hoisted(() => ({
+  dualSim: [
+    { kind: "imei", value: "490154203237518" },
+    { kind: "imei", value: "356938035643809" },
+    { kind: "barcode", value: "8806095299525" },
+  ] as { kind: string; value: string }[],
+  label: [] as { kind: string; value: string }[],
+}))
 vi.mock("@/features/sell/identifier-camera-scanner", () => ({
   IdentifierCameraScanner: ({
     onLabel,
@@ -62,11 +70,7 @@ vi.mock("@/features/sell/identifier-camera-scanner", () => ({
     <button
       type="button"
       onClick={() => {
-        onLabel?.([
-          { kind: "imei", value: "490154203237518" },
-          { kind: "imei", value: "356938035643809" },
-          { kind: "barcode", value: "8806095299525" },
-        ])
+        onLabel?.(box.label)
         onOpenChange(false)
       }}
     >
@@ -74,6 +78,10 @@ vi.mock("@/features/sell/identifier-camera-scanner", () => ({
     </button>
   ),
 }))
+
+beforeEach(() => {
+  box.label = box.dualSim
+})
 
 afterEach(() => {
   authMock.user = { id: "owner-1", username: "owner", role: "owner" }
@@ -454,6 +462,45 @@ describe("PurchaseOrdersWorkspace", () => {
         .getAllByLabelText("IMEI 2", { exact: true })
         .map((input) => (input as HTMLInputElement).value)
     ).toEqual(["", "356938035643809"])
+  })
+
+  it("clears a unit's IMEI 2 when its next label read has only one IMEI", async () => {
+    mockReceiptOrder(order("confirmed", 2))
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openOrder(user)
+    await user.click(
+      await screen.findByRole("button", { name: "Receive items" })
+    )
+    await user.type(screen.getByLabelText("Receive now"), "2")
+    const readLabel = async () => {
+      await user.click(
+        screen.getAllByRole("button", { name: "Scan IMEI with camera" })[1]
+      )
+      await user.click(
+        screen.getByRole("button", { name: "Read test box label" })
+      )
+    }
+    const secondImeis = () =>
+      screen
+        .getAllByLabelText("IMEI 2", { exact: true })
+        .map((input) => (input as HTMLInputElement).value)
+
+    await readLabel()
+    expect(secondImeis()).toEqual(["", "356938035643809"])
+
+    // A single-SIM phone's label: the earlier read's IMEI 2 must not stay.
+    box.label = [
+      { kind: "imei", value: "352099001761481" },
+      { kind: "barcode", value: "8806095299525" },
+    ]
+    await readLabel()
+    expect(
+      screen
+        .getAllByLabelText("IMEI", { exact: true })
+        .map((input) => (input as HTMLInputElement).value)
+    ).toEqual(["", "352099001761481"])
+    expect(secondImeis()).toEqual(["", ""])
   })
 
   it("retains device drafts, serial scope and condition through blank and smaller counts, validating and posting only active units", async () => {

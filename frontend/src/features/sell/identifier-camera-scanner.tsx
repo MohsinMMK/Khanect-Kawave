@@ -21,22 +21,16 @@ import {
 } from "@/components/ui/drawer"
 import { useIsMobile } from "@/hooks/use-mobile"
 import {
-  addLabelSighting,
+  addLabelFrame,
   labelCodeNames,
   trustedLabelCodes,
   type LabelCode,
+  type LabelRead,
   type LabelSighting,
 } from "@/lib/label-codes"
 
 type IdentifierCameraScannerProps = {
   onOpenChange: (open: boolean) => void
-  onScan: (identifier: string) => void
-  /**
-   * Reads a whole box label instead of one code: the camera keeps reading,
-   * lists every code it has read twice, and hands them over sorted (IMEIs
-   * first) when staff choose Use these codes.
-   */
-  onLabel?: (codes: LabelCode[]) => void
   /**
    * Offers Swap IMEI 1 and 2 on a dual-SIM label. Off where only one code
    * is used, such as a lookup, since both IMEIs name the same model.
@@ -44,7 +38,22 @@ type IdentifierCameraScannerProps = {
   swappable?: boolean
   title?: string
   description?: string
-}
+} & (
+  | {
+      /** Reads one code and closes. */
+      onScan: (identifier: string) => void
+      onLabel?: undefined
+    }
+  | {
+      /**
+       * Reads a whole box label instead of one code: the camera keeps
+       * reading, lists every code it has read twice, and hands them over
+       * sorted (IMEIs first) when staff choose Use these codes.
+       */
+      onLabel: (codes: LabelCode[]) => void
+      onScan?: undefined
+    }
+)
 
 /** The browser's own barcode reader, which reads every code in a frame. */
 type NativeBarcodeDetector = {
@@ -127,6 +136,17 @@ async function readCameraPermission(): Promise<PermissionStatus | null> {
   }
 }
 
+/** Whether two lists name the same codes in the same order. */
+function sameCodes(a: readonly LabelCode[], b: readonly LabelCode[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (code, index) =>
+        code.kind === b[index].kind && code.value === b[index].value
+    )
+  )
+}
+
 function CameraProblemNotice({ problem }: { problem: CameraProblem }) {
   if (problem.kind === "denied") {
     return (
@@ -197,17 +217,20 @@ export function IdentifierCameraScanner({
   const [cameraReady, setCameraReady] = useState(false)
   const [problem, setProblem] = useState<CameraProblem | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const [sightings, setSightings] = useState<LabelSighting[]>([])
+  /** Every code the label's frames have read, counted outside React state. */
+  const sightings = useRef<LabelSighting[]>([])
+  /** The codes read often enough to list; the state changes only with them. */
+  const [read, setRead] = useState<LabelCode[]>([])
+  const listed = useRef<LabelCode[]>([])
   const [swapped, setSwapped] = useState(false)
   const isMobile = useIsMobile()
   const labelMode = onLabel !== undefined
-  const read = trustedLabelCodes(sightings)
   const codes = swapped ? swapImeis(read) : read
   const names = labelCodeNames(codes)
   const imeiCount = codes.filter((code) => code.kind === "imei").length
 
   const completeScan = useEffectEvent((identifier: string) => {
-    onScan(identifier)
+    onScan?.(identifier)
     onOpenChange(false)
   })
 
@@ -225,8 +248,18 @@ export function IdentifierCameraScanner({
     let permission: PermissionStatus | null = null
     let detectTimer: number | undefined
     const detector = labelMode ? nativeBarcodeDetector() : null
-    const seeCode = (text: string, top: number | null) =>
-      setSightings((current) => addLabelSighting(current, text, top))
+    /**
+     * Counts what one frame read. The state changes only when the listed
+     * codes do (one reaches `LABEL_SIGHTINGS` or changes place), not at every
+     * frame, so the camera doesn't re-render the sheet 5 times a second.
+     */
+    const seeFrame = (reads: LabelRead[]) => {
+      sightings.current = addLabelFrame(sightings.current, reads)
+      const trusted = trustedLabelCodes(sightings.current)
+      if (sameCodes(listed.current, trusted)) return
+      listed.current = trusted
+      setRead(trusted)
+    }
 
     /** Reads every code in the frame with the browser's reader, if any. */
     function detectFrames() {
@@ -240,8 +273,13 @@ export function IdentifierCameraScanner({
         .detect(video)
         .then((found) => {
           if (cancelled) return
-          for (const code of found)
-            seeCode(code.rawValue, heightIn(video, code.boundingBox.top))
+          // One frame, so the heights of its codes compare with each other.
+          seeFrame(
+            found.map((code) => ({
+              text: code.rawValue,
+              top: heightIn(video, code.boundingBox.top),
+            }))
+          )
         })
         .catch(() => undefined)
         .finally(next)
@@ -285,8 +323,14 @@ export function IdentifierCameraScanner({
             const identifier = result.getText().trim()
             if (!identifier) return
             if (labelMode) {
+              // This reader gives one code per frame: nothing to compare with.
               const [point] = result.getResultPoints?.() ?? []
-              seeCode(identifier, heightIn(videoRef.current, point?.getY()))
+              seeFrame([
+                {
+                  text: identifier,
+                  top: heightIn(videoRef.current, point?.getY()),
+                },
+              ])
               return
             }
 
@@ -352,22 +396,27 @@ export function IdentifierCameraScanner({
           : "Hold the barcode steady inside the frame."}
     </p>
   )
-  const labelCodes =
-    labelMode && codes.length > 0 ? (
-      <dl
-        aria-label="Codes read"
-        className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"
-      >
-        {codes.map((code, index) => (
-          <Fragment key={code.value}>
-            <dt className="text-muted-foreground">{names[index]}</dt>
-            <dd className="min-w-0 break-all tabular-nums">
-              <bdi dir="ltr">{code.value}</bdi>
-            </dd>
-          </Fragment>
-        ))}
-      </dl>
-    ) : null
+  // A polite live region, present before the first code, so a screen reader
+  // hears each code as the camera reads it.
+  const labelCodes = labelMode ? (
+    <div aria-live="polite" className="empty:hidden">
+      {codes.length > 0 ? (
+        <dl
+          aria-label="Codes read"
+          className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"
+        >
+          {codes.map((code, index) => (
+            <Fragment key={code.value}>
+              <dt className="text-muted-foreground">{names[index]}</dt>
+              <dd className="min-w-0 break-all tabular-nums">
+                <bdi dir="ltr">{code.value}</bdi>
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+      ) : null}
+    </div>
+  ) : null
   const actions = (
     <>
       <Button

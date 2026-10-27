@@ -315,14 +315,9 @@ export function PurchaseOrderReceiptSheet({
       toast.error("No IMEI was read. Scan the IMEI barcode on its own.")
       return
     }
-    const second = labelCodeOf(codes, "imei", 1)
-    updateDevice(
-      lineId,
-      deviceId,
-      second
-        ? { identifier: first, second_imei: second }
-        : { identifier: first }
-    )
+    // A one-IMEI label must not keep the earlier read's IMEI 2.
+    const second = labelCodeOf(codes, "imei", 1) ?? ""
+    updateDevice(lineId, deviceId, { identifier: first, second_imei: second })
   }
 
   const mutation = useMutation({

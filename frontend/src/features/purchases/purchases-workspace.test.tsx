@@ -51,7 +51,16 @@ vi.mock("@/lib/auth", () => ({
   }),
 }))
 
-// The camera reads a dual-SIM phone's box label.
+// The camera reads a dual-SIM phone's box label, unless a test sets another.
+const box = vi.hoisted(() => ({
+  dualSim: [
+    { kind: "imei", value: "490154203237518" },
+    { kind: "imei", value: "356938035643809" },
+    { kind: "barcode", value: "8806095299525" },
+    { kind: "serial", value: "R58N12345AB" },
+  ] as { kind: string; value: string }[],
+  label: [] as { kind: string; value: string }[],
+}))
 vi.mock("@/features/sell/identifier-camera-scanner", () => ({
   IdentifierCameraScanner: ({
     onLabel,
@@ -63,12 +72,7 @@ vi.mock("@/features/sell/identifier-camera-scanner", () => ({
     <button
       type="button"
       onClick={() => {
-        onLabel?.([
-          { kind: "imei", value: "490154203237518" },
-          { kind: "imei", value: "356938035643809" },
-          { kind: "barcode", value: "8806095299525" },
-          { kind: "serial", value: "R58N12345AB" },
-        ])
+        onLabel?.(box.label as LabelCode[])
         onOpenChange(false)
       }}
     >
@@ -79,6 +83,7 @@ vi.mock("@/features/sell/identifier-camera-scanner", () => ({
 
 const originalViewportWidth = window.innerWidth
 beforeEach(() => {
+  box.label = box.dualSim
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
     value: 1280,
@@ -673,7 +678,8 @@ describe("PurchasesWorkspace", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("fills IMEI 1, IMEI 2 and the serial from one box label read", async () => {
+  /** A New purchase sheet with one IMEI-tracked phone to receive. */
+  async function openPhonePurchase(user: ReturnType<typeof userEvent.setup>) {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -695,7 +701,6 @@ describe("PurchasesWorkspace", () => {
         return json([])
       })
     )
-    const user = userEvent.setup()
     renderPurchases()
     await user.click(
       await screen.findByRole("button", { name: "New purchase" })
@@ -704,17 +709,48 @@ describe("PurchasesWorkspace", () => {
     await user.click(
       await screen.findByRole("option", { name: "Phone · PHONE-1" })
     )
+  }
+
+  async function readBoxLabel(user: ReturnType<typeof userEvent.setup>) {
     await user.click(
       screen.getByRole("button", { name: "Scan IMEI 1 with camera" })
     )
     await user.click(
       screen.getByRole("button", { name: "Read test box label" })
     )
+  }
+
+  it("fills IMEI 1, IMEI 2 and the serial from one box label read", async () => {
+    const user = userEvent.setup()
+    await openPhonePurchase(user)
+    await readBoxLabel(user)
 
     expect(screen.getByLabelText("IMEI 1")).toHaveValue("490154203237518")
     expect(screen.getByLabelText("IMEI 2")).toHaveValue("356938035643809")
     expect(screen.getByLabelText("Serial")).toHaveValue("R58N12345AB")
     expect(screen.getByLabelText("IMEI 1")).toHaveFocus()
+  })
+
+  it("clears IMEI 2 when the next label read has only one IMEI", async () => {
+    const user = userEvent.setup()
+    await openPhonePurchase(user)
+    await readBoxLabel(user)
+    expect(screen.getByLabelText("IMEI 2")).toHaveValue("356938035643809")
+
+    // A single-SIM phone's label: the earlier phone's IMEI 2 must not stay.
+    box.label = [
+      { kind: "imei", value: "352099001761481" },
+      { kind: "barcode", value: "8806095299525" },
+    ]
+    await readBoxLabel(user)
+
+    expect(screen.getByLabelText("IMEI 1")).toHaveValue("352099001761481")
+    expect(screen.getByLabelText("IMEI 2")).toHaveValue("")
+    // A serial-only label leaves the IMEIs alone.
+    box.label = [{ kind: "serial", value: "R58N99999ZZ" }]
+    await readBoxLabel(user)
+    expect(screen.getByLabelText("IMEI 1")).toHaveValue("352099001761481")
+    expect(screen.getByLabelText("Serial")).toHaveValue("R58N99999ZZ")
   })
 
   it("posts both IMEIs on one device, retains zeros and rejects repeated draft identifiers", async () => {
