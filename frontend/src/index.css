@@ -87,7 +87,7 @@
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
   /* Stacked sheets (DESIGN.md Record sheet): the slight blur on a lower sheet. */
-  --stack-blur: 2px;
+  --stack-blur: 1px;
 }
 
 .dark {
