@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { errorMessage } from "@/components/form-utils"
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
+  RecordFieldPair,
   RecordFieldRow,
   RecordFieldSection,
   RecordSections,
@@ -54,9 +55,9 @@ type OptionDraft = {
 type Tracking = "imei" | "serial" | "quantity"
 
 const TRACKING_CHOICES: { value: Tracking; label: string }[] = [
-  { value: "imei", label: "Device with an IMEI" },
-  { value: "serial", label: "Device with a serial number" },
-  { value: "quantity", label: "Accessory (counted by quantity)" },
+  { value: "imei", label: "IMEI device" },
+  { value: "serial", label: "Serial number device" },
+  { value: "quantity", label: "Accessory" },
 ]
 
 const MAX_OPTIONS = 30
@@ -387,134 +388,138 @@ export function ModelFamilySheet({
     >
       <RecordSections>
         <RecordFieldSection title="Model">
-          <BrandPicker
-            id="family-brand"
-            brandId={brandId}
-            brandName={brandName}
-            canWrite={canWrite}
-            error={shown(brandProblem) ?? undefined}
-            onChange={(id, name) => {
-              setBrandId(id)
-              setBrandName(name)
-              setModelName("")
-              edited()
-            }}
-          />
-          <RecordFieldRow
-            label="Model"
-            htmlFor="family-model"
-            invalid={Boolean(shown(modelProblem))}
-          >
-            <Input
-              id="family-model"
-              value={modelName}
-              maxLength={200}
-              autoComplete="off"
-              placeholder="iPhone 16 or USB-C cable"
-              aria-invalid={shown(modelProblem) ? true : undefined}
-              aria-describedby={
-                shown(modelProblem) ? "family-model-error" : undefined
-              }
-              disabled={pending !== null}
-              onChange={(event) => {
-                setModelName(event.target.value)
-                edited()
-              }}
-            />
-            {shown(modelProblem) ? (
-              <FieldError id="family-model-error">{modelProblem}</FieldError>
-            ) : existingProduct ? (
-              <FieldDescription>
-                {savedItems.length
-                  ? `Adds to ${existingProduct.name}. Saved items: ${savedItems
-                      .map((variant) => variant.name)
-                      .join(", ")}.`
-                  : `Adds to ${existingProduct.name}.`}
-              </FieldDescription>
-            ) : null}
-            <ModelSuggestions
-              label="Already in this shop"
-              names={businessModels.map((product) => product.name)}
-              onPick={(name) => {
-                setModelName(name)
-                edited()
-              }}
-            />
-            <ModelSuggestions
-              label="Manufacturer models"
-              names={marketModels.map((reference) => reference.name)}
-              onPick={(name) => {
-                const reference = marketModels.find(
-                  (entry) => entry.name === name
-                )
-                setModelName(name)
-                if (reference) setTracking(reference.identifierKind)
-                edited()
-              }}
-            />
-            {selectedReference ? (
-              <Button
-                variant="link"
-                size="text-link"
-                className="self-start"
-                render={
-                  <a
-                    href={selectedReference.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  />
-                }
-                nativeButton={false}
-              >
-                View {selectedReference.brand} specifications
-              </Button>
-            ) : null}
-          </RecordFieldRow>
-          {existingProduct ? null : (
-            <CategoryPicker
-              id="family-category"
-              categoryId={categoryId}
+          <RecordFieldPair>
+            <BrandPicker
+              id="family-brand"
+              brandId={brandId}
+              brandName={brandName}
               canWrite={canWrite}
-              disabled={pending !== null}
+              error={shown(brandProblem) ?? undefined}
               onChange={(id, name) => {
-                setCategoryId(id)
-                // A laptop or watch category: its devices have serial numbers.
-                if (
-                  tracking === "imei" &&
-                  suggestedIdentifier(
-                    productSpecKind({
-                      kind: "device",
-                      productName: model,
-                      categoryName: name,
-                    })
-                  ) === "serial"
-                )
-                  setTracking("serial")
+                setBrandId(id)
+                setBrandName(name)
+                setModelName("")
                 edited()
               }}
             />
-          )}
-          <RecordFieldRow label="Counted as" htmlFor="family-tracking">
-            <NativeSelect
-              id="family-tracking"
-              className="w-full"
-              value={tracking}
-              disabled={pending !== null}
-              onChange={(event) => {
-                const choice = TRACKING_CHOICES.find(
-                  (entry) => entry.value === event.target.value
-                )
-                if (choice) setTracking(choice.value)
-                edited()
-              }}
+            {existingProduct ? null : (
+              <CategoryPicker
+                id="family-category"
+                categoryId={categoryId}
+                canWrite={canWrite}
+                disabled={pending !== null}
+                onChange={(id, name) => {
+                  setCategoryId(id)
+                  // A laptop or watch category: its devices have serial numbers.
+                  if (
+                    tracking === "imei" &&
+                    suggestedIdentifier(
+                      productSpecKind({
+                        kind: "device",
+                        productName: model,
+                        categoryName: name,
+                      })
+                    ) === "serial"
+                  )
+                    setTracking("serial")
+                  edited()
+                }}
+              />
+            )}
+          </RecordFieldPair>
+          <RecordFieldPair>
+            <RecordFieldRow
+              label="Model"
+              htmlFor="family-model"
+              invalid={Boolean(shown(modelProblem))}
             >
-              {TRACKING_CHOICES.map((choice) => (
-                <NativeSelectOption key={choice.value} value={choice.value}>
-                  {choice.label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </RecordFieldRow>
+              <Input
+                id="family-model"
+                value={modelName}
+                maxLength={200}
+                autoComplete="off"
+                placeholder="iPhone 16 or USB-C cable"
+                aria-invalid={shown(modelProblem) ? true : undefined}
+                aria-describedby={
+                  shown(modelProblem) ? "family-model-error" : undefined
+                }
+                disabled={pending !== null}
+                onChange={(event) => {
+                  setModelName(event.target.value)
+                  edited()
+                }}
+              />
+              {shown(modelProblem) ? (
+                <FieldError id="family-model-error">{modelProblem}</FieldError>
+              ) : existingProduct ? (
+                <FieldDescription>
+                  {savedItems.length
+                    ? `Adds to ${existingProduct.name}. Saved items: ${savedItems
+                        .map((variant) => variant.name)
+                        .join(", ")}.`
+                    : `Adds to ${existingProduct.name}.`}
+                </FieldDescription>
+              ) : null}
+              <ModelSuggestions
+                label="Already in this shop"
+                names={businessModels.map((product) => product.name)}
+                onPick={(name) => {
+                  setModelName(name)
+                  edited()
+                }}
+              />
+              <ModelSuggestions
+                label="Manufacturer models"
+                names={marketModels.map((reference) => reference.name)}
+                onPick={(name) => {
+                  const reference = marketModels.find(
+                    (entry) => entry.name === name
+                  )
+                  setModelName(name)
+                  if (reference) setTracking(reference.identifierKind)
+                  edited()
+                }}
+              />
+              {selectedReference ? (
+                <Button
+                  variant="link"
+                  size="text-link"
+                  className="self-start"
+                  render={
+                    <a
+                      href={selectedReference.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    />
+                  }
+                  nativeButton={false}
+                >
+                  View {selectedReference.brand} specifications
+                </Button>
+              ) : null}
+            </RecordFieldRow>
+            <RecordFieldRow label="Counted as" htmlFor="family-tracking">
+              <NativeSelect
+                id="family-tracking"
+                className="w-full"
+                value={tracking}
+                disabled={pending !== null}
+                onChange={(event) => {
+                  const choice = TRACKING_CHOICES.find(
+                    (entry) => entry.value === event.target.value
+                  )
+                  if (choice) setTracking(choice.value)
+                  edited()
+                }}
+              >
+                {TRACKING_CHOICES.map((choice) => (
+                  <NativeSelectOption key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </RecordFieldRow>
+          </RecordFieldPair>
         </RecordFieldSection>
         <RecordFieldSection title="Items">
           <div className="flex flex-col gap-3">
@@ -735,8 +740,12 @@ function OptionLine({
         </Field>
       </div>
       {problems.name ? <FieldError>{problems.name}</FieldError> : null}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field data-invalid={problems.sku ? true : undefined}>
+      {/* Item code takes two columns so Suggest leaves room for the code. */}
+      <div className="grid gap-3 sm:grid-cols-4">
+        <Field
+          data-invalid={problems.sku ? true : undefined}
+          className="sm:col-span-2"
+        >
           <FieldLabel htmlFor={`${id}-sku`}>Item code</FieldLabel>
           <div className="flex gap-1">
             {/* The input does not shrink on its own; Suggest stays in its column. */}

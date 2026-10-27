@@ -1,4 +1,5 @@
 import {
+  Children,
   useId,
   type FocusEventHandler,
   type KeyboardEventHandler,
@@ -8,6 +9,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Tick02Icon } from "@hugeicons/core-free-icons"
 import { cn } from "cn"
 
+import { SettingsFieldPair } from "@/components/settings-rows"
 import { FieldGroup, FieldLabel } from "@/components/ui/field"
 import { SectionTitle } from "@/components/workspace-heading"
 
@@ -22,7 +24,7 @@ import { SectionTitle } from "@/components/workspace-heading"
 
 /** The sections of a profile tab or add form, stacked with room between. */
 export function RecordSections({ children }: { children: ReactNode }) {
-  return <div className="flex min-w-0 flex-col gap-8">{children}</div>
+  return <div className="flex min-w-0 flex-col gap-6">{children}</div>
 }
 
 /** A titled group of detail rows, read as a description list. */
@@ -50,10 +52,13 @@ export function RecordSection({
 /**
  * The list that holds detail rows, spaced like the add forms' rows. Inside a
  * `RecordSection` on a wide column, two `half` rows sit side by side (Name
- * and Type), as a `SettingsFieldPair` does in an add form.
+ * and Type), as a `SettingsFieldPair` does in an add form, and three `third`
+ * rows share a line once there is room for them (Condition, Tracking and
+ * Unit on a desktop sheet; two to a line in between). Phones keep one
+ * column.
  */
 export const RECORD_ROWS =
-  "grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 text-sm @md/record:grid-cols-2 [&>:not([data-half])]:col-span-full"
+  "grid min-w-0 grid-cols-1 gap-x-4 gap-y-4 text-sm @md/record:grid-cols-6 [&>:not([data-half],[data-third])]:col-span-full @md/record:[&>[data-half]]:col-span-3 @md/record:[&>[data-third]]:col-span-3 @lg/record:[&>[data-third]]:col-span-2"
 
 /**
  * A detail row: its label over the value or field, at every width. A row
@@ -75,6 +80,7 @@ export function RecordRow({
   label,
   labelId,
   half = false,
+  third = false,
   children,
   actions,
 }: {
@@ -82,11 +88,17 @@ export function RecordRow({
   labelId?: string
   /** Takes half of a wide section, beside another half row. */
   half?: boolean
+  /** Takes a third of a wide section: a short fact beside two others. */
+  third?: boolean
   children: ReactNode
   actions?: ReactNode
 }) {
   return (
-    <div data-half={half || undefined} className={RECORD_ROW_STACK}>
+    <div
+      data-half={half || undefined}
+      data-third={third || undefined}
+      className={RECORD_ROW_STACK}
+    >
       <dt id={labelId} className={RECORD_ROW_LABEL}>
         <span className="truncate">{label}</span>
       </dt>
@@ -113,6 +125,7 @@ export function RecordOpenRow({
   label,
   htmlFor,
   half = false,
+  third = false,
   invalid = false,
   saved,
   onBlur,
@@ -122,6 +135,7 @@ export function RecordOpenRow({
   label: string
   htmlFor?: string
   half?: boolean
+  third?: boolean
   invalid?: boolean
   /**
    * A field that saves itself: true for a moment after a save, when a small
@@ -137,6 +151,7 @@ export function RecordOpenRow({
     <div
       data-slot="record-field"
       data-half={half || undefined}
+      data-third={third || undefined}
       data-invalid={invalid || undefined}
       className={RECORD_ROW_STACK}
     >
@@ -179,8 +194,8 @@ export function NotAdded({ children = "Not added" }: { children?: string }) {
 
 /**
  * A titled group of add-form fields, like a profile section. Its fields sit
- * in a `FieldGroup` of rows, so a `SettingsFieldPair` inside puts two short
- * fields side by side on wide columns.
+ * in a `FieldGroup` of rows spaced like a profile's detail rows, so a
+ * `RecordFieldPair` inside puts short fields side by side on wide columns.
  */
 export function RecordFieldSection({
   title,
@@ -195,8 +210,25 @@ export function RecordFieldSection({
       <SectionTitle id={titleId} size="sm" level={3}>
         {title}
       </SectionTitle>
-      <FieldGroup layout="rows">{children}</FieldGroup>
+      <FieldGroup layout="record-rows">{children}</FieldGroup>
     </section>
+  )
+}
+
+/**
+ * Two or three short add-form fields on one line of a wide sheet (Type and
+ * Product; Color, RAM and Storage), as `half` and `third` rows sit in a
+ * saved record's details. Three share a line once there is room for them,
+ * two before that; phones keep one column.
+ */
+export function RecordFieldPair({ children }: { children: ReactNode }) {
+  const count = Children.toArray(children).length
+  return (
+    <SettingsFieldPair
+      className={cn("gap-4", count > 2 && "@lg/field-group:grid-cols-3")}
+    >
+      {children}
+    </SettingsFieldPair>
   )
 }
 

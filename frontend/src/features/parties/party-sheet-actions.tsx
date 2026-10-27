@@ -1,8 +1,3 @@
-import { useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
-
-import { errorMessage } from "@/components/form-utils"
 import { useNavMemory, useRecordRecent } from "@/components/nav-memory"
 import {
   SheetLayoutMenu,
@@ -16,17 +11,13 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { restoreParty } from "@/lib/api"
-import { useAuth } from "@/lib/auth"
-import { refreshPartyViews } from "@/lib/query-keys"
 import type { Party } from "@/lib/types"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import { PartyArchiveDialog } from "./party-archive-dialog"
 
 /**
  * Header controls of a customer or supplier sheet, beside the close button:
  * the Drawer or Full page switch (its own button on tablets and desktops,
- * inside More on phones) and a More menu to pin, archive or restore. Opening the sheet remembers it in the sidebar's
+ * inside More on phones) and a More menu to pin it. Archive and Restore are
+ * the Status row in Details. Opening the sheet remembers it in the sidebar's
  * Recent list, which reopens this same sheet on its register.
  */
 export function PartySheetHeaderActions({
@@ -42,21 +33,7 @@ export function PartySheetHeaderActions({
   showLayout: boolean
   onLayoutChange: (layout: SheetLayout) => void
 }) {
-  const queryClient = useQueryClient()
-  const { user } = useAuth()
-  const owner = user?.role === "owner"
-  const [archiveOpen, setArchiveOpen] = useState(false)
   const isMobile = useIsMobile()
-  const restore = useMutation({
-    mutationFn: () => restoreParty(party.id),
-    onSuccess: async () => {
-      toast.success("Restored. It appears in lists again.")
-      await refreshPartyViews(queryClient, party.id)
-    },
-    onError: (error) => {
-      toast.error(errorMessage(error))
-    },
-  })
 
   const navEntry = {
     href:
@@ -94,37 +71,7 @@ export function PartySheetHeaderActions({
             {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
           </DropdownMenuItem>
         </DropdownMenuGroup>
-        {owner ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              {party.is_active ? (
-                <DropdownMenuItem onClick={() => setArchiveOpen(true)}>
-                  Archive
-                </DropdownMenuItem>
-              ) : (
-                <DropdownMenuItem
-                  disabled={restore.isPending}
-                  onClick={() => restore.mutate()}
-                >
-                  Restore
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuGroup>
-          </>
-        ) : null}
       </SheetMoreMenu>
-      {owner ? (
-        <PartyArchiveDialog
-          party={party}
-          open={archiveOpen}
-          onOpenChange={setArchiveOpen}
-          onArchived={async () => {
-            toast.success("Archived. Find it in the Archived view.")
-            await refreshPartyViews(queryClient, party.id)
-          }}
-        />
-      ) : null}
     </>
   )
 }

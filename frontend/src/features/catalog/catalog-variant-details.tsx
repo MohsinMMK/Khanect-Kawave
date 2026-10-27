@@ -2,13 +2,13 @@ import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import {
-  Add01Icon,
   Copy01Icon,
   Image01Icon,
   InformationCircleIcon,
   Layers01Icon,
   Money03Icon,
   Package01Icon,
+  PackageAddIcon,
   PackageReceiveIcon,
   PrinterIcon,
   SmartPhone01Icon,
@@ -45,7 +45,7 @@ import {
   useRecordAddMode,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
-import { StatusDot } from "@/components/register-cells"
+import { RecordStatusField } from "@/components/record-status-field"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
@@ -97,7 +97,7 @@ const ITEM_ACTIONS: readonly RegisterViewDefinition<ItemAction>[] = [
     value: "add",
     label: "Add item",
     description: "Add another color or size of this product",
-    icon: Add01Icon,
+    icon: PackageAddIcon,
   },
   {
     value: "pricing",
@@ -210,7 +210,6 @@ export function CatalogItemSheet({
   onManagePricing,
   onAddVariant,
   onPrintLabels,
-  onChangeStatus,
   sheetLayout,
   presentation = "drawer",
   onBack,
@@ -239,7 +238,6 @@ export function CatalogItemSheet({
   onManagePricing: (variantId: string) => void
   onAddVariant: (productId: string) => void
   onPrintLabels: (productId: string, variantId: string) => void
-  onChangeStatus: (variant: Variant) => void
   sheetLayout: SheetLayoutChoice
   presentation?: "drawer" | "page"
   /** The full page's Back; the drawer closes instead. */
@@ -357,19 +355,13 @@ export function CatalogItemSheet({
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => setEditor("variant")}>
-                Edit item & IMEI or serial rule
+                Edit item
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setEditor("images")}>
                 Manage photos
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onManagePricing(variant.id)}>
                 Manage pricing
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => onChangeStatus(variant)}>
-                {variant.is_active ? "Archive item" : "Restore item"}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </>
@@ -466,6 +458,9 @@ export function CatalogItemSheet({
         ) : undefined
       }
       description={description}
+      // The brand and product make way for the item's name; phones drop
+      // them, as Details names both.
+      descriptionFit="yield"
       headerRow={chips(false)}
       size="profile"
       contentSizing="fill"
@@ -527,7 +522,7 @@ function ItemActionChips({
             aria-label={`Add another item to ${product.name}`}
             onClick={() => onAddVariant(product.id)}
           >
-            <ActionChipLabel icon={Add01Icon} label="Add item" />
+            <ActionChipLabel icon={PackageAddIcon} label="Add item" />
           </Button>
         ) : null
       case "pricing":
@@ -786,7 +781,7 @@ function ItemDetails({
           }
           onSave={(value) => save({ name: value.trim() })}
         />
-        <RecordRow label="Product">
+        <RecordRow label="Product" half>
           {product ? (
             <bdi>{[brand, product.name].filter(Boolean).join(" · ")}</bdi>
           ) : (
@@ -794,26 +789,29 @@ function ItemDetails({
           )}
         </RecordRow>
         {product ? (
-          <ProductCategoryField product={product} canEdit={canWrite} />
+          <ProductCategoryField product={product} canEdit={canWrite} half />
         ) : null}
         {variant.trim_name ? (
           <RecordRow label="Edition">{variant.trim_name}</RecordRow>
         ) : null}
-        <RecordRow label="Selling price">
+        <RecordRow label="Selling price" third>
           {variant.base_selling_price ? (
             <MoneyText value={variant.base_selling_price} />
           ) : (
             <NotAdded>Manual at sale</NotAdded>
           )}
         </RecordRow>
-        <RecordRow label="Condition">
+        <RecordRow label="Condition" third>
           {staffLabel(variant.condition_default)}
         </RecordRow>
-        <RecordRow label="Status">
-          <StatusDot tone={variant.is_active ? "success" : "muted"}>
-            {variant.is_active ? "Active" : "Archived"}
-          </StatusDot>
-        </RecordRow>
+        <RecordStatusField
+          active={variant.is_active}
+          canEdit={canWrite}
+          name={variant.name}
+          archiveEffect="It leaves Sell and the catalog lists. Its stock and history stay."
+          onChange={(active) => save({ is_active: active })}
+          third
+        />
       </RecordSection>
       <RecordSection title="Codes and tracking">
         <InlineField
@@ -825,6 +823,7 @@ function ItemDetails({
             value.trim() ? undefined : "Enter an item code."
           }
           onSave={(value) => save({ sku: value.trim() })}
+          half
         />
         <InlineField
           label="Barcode"
@@ -833,11 +832,12 @@ function ItemDetails({
           canEdit={canWrite}
           validate={(value) => barcodeProblem(value.trim())}
           onSave={(value) => save({ barcode: value.trim() || null })}
+          half
         />
-        <RecordRow label="Tracking">
+        <RecordRow label="Tracking" third>
           {staffLabel(variant.tracking_mode)}
         </RecordRow>
-        <RecordRow label="IMEI or serial">
+        <RecordRow label="IMEI or serial" third>
           {variant.required_identifier_kind ? (
             staffLabel(variant.required_identifier_kind)
           ) : (
@@ -882,6 +882,7 @@ function ItemUnitField({
   return (
     <InlineField
       label="Unit"
+      third
       value={variant.base_unit_id ?? ""}
       display={variant.base_unit_name || undefined}
       editor={{ kind: "select", options }}

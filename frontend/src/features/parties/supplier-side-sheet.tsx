@@ -172,6 +172,7 @@ export function SupplierDetails({
         {fields.address}
         {fields.about}
         {fields.role}
+        {fields.status}
         {books ? (
           <InlineField
             label="Pay within"

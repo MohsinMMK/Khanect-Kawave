@@ -1,4 +1,11 @@
-import { Fragment, useState, type ReactNode } from "react"
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useId,
+  useState,
+  type ReactNode,
+} from "react"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
   FullScreenIcon,
@@ -23,7 +30,9 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { IconTile } from "@/components/icon-tile"
+import { RECORD_ROW_LABEL } from "@/components/record-profile"
 import { useFitRows } from "@/hooks/use-fit-rows"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { useT } from "@/lib/i18n/i18n"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import type { SheetLayout } from "@/components/record-sheet-model"
@@ -31,9 +40,15 @@ import type { SheetLayout } from "@/components/record-sheet-model"
 /**
  * The record sheet's shared header and add-flow parts, from the customer
  * sheet: one-tap action chips with a + picker, the Drawer / Full page
- * layout switch, the More menu trigger and the two large choice tiles that
+ * layout switch, the More menu trigger and the compact choice tiles that
  * start an add form.
  */
+
+/** A record header shows at most this many chips until + Action adds more. */
+const DEFAULT_CHIP_LIMIT = 4
+
+/** The row's first chip, the record's main next step, keeps its word. */
+const LeadChipContext = createContext(false)
 
 /** Icon and short label inside an action chip; a narrow sheet keeps the icon. */
 export function ActionChipLabel({
@@ -43,13 +58,17 @@ export function ActionChipLabel({
   icon: IconSvgElement
   label: string
 }) {
+  const lead = useContext(LeadChipContext)
   return (
     <>
       <HugeiconsIcon icon={icon} aria-hidden="true" />
-      {/* When the labels would not fit on the row (a narrow window or a
-          phone), the chips keep their icons only, so the row never wraps or
-          clips; the word stays as the chip's name for screen readers. */}
-      <span className="in-data-[labels=icons]:sr-only">{label}</span>
+      {/* When the labels would not fit on a phone's one row, the chips keep
+          their icons only, so the row never wraps or clips; the word stays
+          as the chip's name for screen readers. The first chip keeps its
+          word, so the row always says what its main step does. */}
+      <span className={lead ? undefined : "in-data-[labels=icons]:sr-only"}>
+        {label}
+      </span>
     </>
   )
 }
@@ -57,8 +76,11 @@ export function ActionChipLabel({
 /**
  * The record header's second row (`FormSheet headerRow`): one-tap actions
  * as `view-chip` buttons or links, then + Action to choose which show (kept
- * in this browser under `storageKey`). `chip` returns null for an action the
- * record cannot take, which leaves it out.
+ * in this browser under `storageKey`; the first four of `defaults` until
+ * then). `chip` returns null for an action the record cannot take, which
+ * leaves it out. Desktop always shows each chip's word, wrapping onto more
+ * lines instead; phones keep one row, icons alone when tight, except the
+ * first chip.
  */
 export function RecordActionChips<A extends string>({
   label,
@@ -78,36 +100,59 @@ export function RecordActionChips<A extends string>({
   words: RegisterPickerWords
   chip: (action: A) => ReactNode
   /**
-   * Let the chips wrap for a full record page's left column, labels kept:
-   * one line when they fit (+ Action giving up its word first), else two,
-   * never three. The sheet header keeps one row and drops labels instead.
+   * Let the chips wrap on a phone too, for a full record page's left
+   * column: one line when they fit (+ Action giving up its word first),
+   * else two, never three. A phone's sheet header keeps one row and drops
+   * labels instead. Desktop always wraps.
    */
   rows?: boolean
   /**
    * With `rows`, never drop the labels: when two lines are not enough the
-   * chips take a third (a desktop customer sheet or page).
+   * chips take a third. Desktop always keeps them.
    */
   keepLabels?: boolean
 }) {
+  const isMobile = useIsMobile()
+  const wrap = rows || !isMobile
   const shown = useRegisterTabs(storageKey, actions, defaults)
+  const available = shown.tabs
+    .map((action) => ({ action, node: chip(action) }))
+    .filter(({ node }) => node !== null && node !== undefined && node !== false)
+  // Until the viewer picks their own, the first few chips this record can
+  // take; a chosen set shows in full.
+  const visible = shown.chosen
+    ? available
+    : available.slice(0, DEFAULT_CHIP_LIMIT)
+  const held = available.slice(visible.length).map(({ action }) => action)
+  const added = shown.tabs.filter((action) => !held.includes(action))
   const [rowsElement, setRowsElement] = useState<HTMLElement | null>(null)
-  useFitRows(rowsElement, { keepLabels })
+  useFitRows(rowsElement, {
+    keepLabels: keepLabels || !isMobile,
+  })
   const picker = (
     <RegisterItemPicker
       items={actions}
-      added={shown.tabs}
+      added={added}
       words={words}
       chip
-      onPick={(action, added) => {
-        if (!added) shown.add(action)
+      onPick={(action, isAdded) => {
+        if (!isAdded) shown.replace([...added, action])
       }}
-      onRemove={shown.remove}
+      onRemove={(action) =>
+        shown.replace(added.filter((value) => value !== action))
+      }
     />
   )
-  const chips = shown.tabs.map((action) => (
-    <Fragment key={action}>{chip(action)}</Fragment>
-  ))
-  if (rows) {
+  const chips = visible.map(({ action, node }, index) =>
+    index === 0 ? (
+      <LeadChipContext.Provider key={action} value>
+        {node}
+      </LeadChipContext.Provider>
+    ) : (
+      <Fragment key={action}>{node}</Fragment>
+    )
+  )
+  if (wrap) {
     return (
       // Each line is the sheet's 44px action row: 44px chips 8px apart on
       // phones, 32px chips on the same 44px step wider.
@@ -222,38 +267,43 @@ export function SheetMoreMenu({
   )
 }
 
-/** One large choice that starts an add form. */
+/** One choice that starts an add form: an icon and a word. */
 export type ChoiceTile<V extends string> = {
   value: V
   icon: IconSvgElement
   label: string
-  hint: string
 }
 
 /**
  * The first step of an add form that needs one kind decision (Person or
- * Company; Device, Accessory or Service): an intro line and two or three
- * large tiles. Choosing one shows the rows for that kind.
+ * Company; Device, Accessory or Service): a short label and one row of
+ * compact tiles, an icon over a word, at every width. Choosing one shows
+ * the rows for that kind, where the choice can still be changed.
  */
 export function ChoiceTiles<V extends string>({
-  intro,
+  label,
   choices,
   onChoose,
 }: {
-  intro: string
+  label: string
   choices: readonly ChoiceTile<V>[]
   onChoose: (value: V) => void
 }) {
+  const labelId = useId()
   return (
-    <div className="@container flex min-w-0 flex-col gap-3">
-      <p className="text-sm text-foreground/70">{intro}</p>
-      {/* Two tiles always share a row; three share one only when the sheet
-          is wide enough for their hints, and stack on phones. */}
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      className="flex min-w-0 flex-col gap-1.5"
+    >
+      <span id={labelId} className={RECORD_ROW_LABEL}>
+        {label}
+      </span>
       <div
         className={
           choices.length > 2
-            ? "grid grid-cols-1 gap-3 @md:grid-cols-3"
-            : "grid grid-cols-2 gap-3"
+            ? "grid grid-cols-3 gap-2"
+            : "grid grid-cols-2 gap-2"
         }
       >
         {choices.map((choice) => (
@@ -261,21 +311,16 @@ export function ChoiceTiles<V extends string>({
             key={choice.value}
             render={<button type="button" />}
             interactive="selectable"
-            padding="roomy"
-            spacing="compact"
+            padding="sm"
+            spacing="tight"
             className="flex flex-col items-center text-center"
             onClick={() => onChoose(choice.value)}
           >
-            <IconTile size="lg">
-              <HugeiconsIcon
-                icon={choice.icon}
-                aria-hidden="true"
-                className="size-6"
-              />
+            <IconTile size="sm">
+              <HugeiconsIcon icon={choice.icon} aria-hidden="true" />
             </IconTile>
-            <span className="flex flex-col gap-0.5">
-              <span className="text-base font-medium">{choice.label}</span>
-              <span className="text-foreground/70">{choice.hint}</span>
+            <span className="max-w-full truncate font-medium">
+              {choice.label}
             </span>
           </RecordPanel>
         ))}

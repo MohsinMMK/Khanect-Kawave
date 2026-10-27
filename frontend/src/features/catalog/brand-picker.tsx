@@ -1,9 +1,12 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useRef, useState } from "react"
+import { Add01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import { SELECT_ACTION_VALUE } from "@/components/app-select"
 import { RecordFieldRow } from "@/components/record-profile"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { FieldError, FieldLabel } from "@/components/ui/field"
@@ -13,6 +16,7 @@ import {
   SelectContent,
   SelectGroup,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
@@ -21,8 +25,9 @@ import { keys } from "@/lib/query-keys"
 import { errorMessage } from "@/components/form-utils"
 
 /**
- * The required Brand row of the catalog's add and edit forms (icon and label
- * beside the field), with an inline New brand panel for writers.
+ * The required Brand row of the catalog's add and edit forms. For writers,
+ * New brand, the list's last choice, opens an inline panel for its name and
+ * logo.
  */
 export function BrandPicker({
   id,
@@ -49,6 +54,10 @@ export function BrandPicker({
   const [logo, setLogo] = useState<File | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // New brand was chosen; the panel opens once the list has closed, so its
+  // name field keeps the focus.
+  const newChosen = useRef(false)
+  const offerNew = canWrite && !creating
   const active = brands.data?.filter((brand) => brand.is_active) ?? []
   const [legacy] = useState(() => (brandId ? "" : brandName.trim()))
   const selectedBrand = active.find((brand) => brand.id === brandId)
@@ -98,16 +107,28 @@ export function BrandPicker({
     <Select
       value={brandId ?? (brandName.trim() && legacy ? "__legacy__" : null)}
       onValueChange={(next) => {
+        if (next === SELECT_ACTION_VALUE) {
+          newChosen.current = true
+          return
+        }
         const brand = active.find((entry) => entry.id === next)
         onChange(
           brand?.id ?? null,
           brand?.name ?? (next === "__legacy__" ? legacy : "")
         )
       }}
+      onOpenChangeComplete={(open) => {
+        if (open || !newChosen.current) return
+        newChosen.current = false
+        setCreating(true)
+      }}
       items={[
         ...(legacy ? [{ value: "__legacy__", label: legacy }] : []),
         ...(inactiveSelection ? [{ value: brandId, label: brandName }] : []),
         ...active.map((brand) => ({ value: brand.id, label: brand.name })),
+        ...(offerNew
+          ? [{ value: SELECT_ACTION_VALUE, label: "New brand" }]
+          : []),
       ]}
     >
       <SelectTrigger
@@ -160,6 +181,17 @@ export function BrandPicker({
             </SelectItem>
           ))}
         </SelectGroup>
+        {offerNew ? (
+          <>
+            <SelectSeparator />
+            <SelectGroup>
+              <SelectItem value={SELECT_ACTION_VALUE}>
+                <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+                New brand
+              </SelectItem>
+            </SelectGroup>
+          </>
+        ) : null}
       </SelectContent>
     </Select>
   )
@@ -183,92 +215,78 @@ export function BrandPicker({
         </div>
       ) : null}
       {problem ? <FieldError id={`${id}-error`}>{problem}</FieldError> : null}
-      {canWrite ? (
-        creating ? (
-          <RecordPanel padding="sm" spacing="compact" className="flex flex-col">
-            <FieldLabel htmlFor={`${id}-new`}>New brand name</FieldLabel>
-            <Input
-              id={`${id}-new`}
-              value={name}
-              maxLength={200}
-              // Opened by New brand: typing goes straight to the name.
-              autoFocus
-              onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => {
-                // This panel sits inside the surrounding sheet's form: Enter
-                // creates the brand instead of submitting that form.
-                if (event.key !== "Enter" || event.nativeEvent.isComposing)
-                  return
-                event.preventDefault()
-                void saveBrand()
+      {canWrite && creating ? (
+        <RecordPanel padding="sm" spacing="compact" className="flex flex-col">
+          <FieldLabel htmlFor={`${id}-new`}>New brand name</FieldLabel>
+          <Input
+            id={`${id}-new`}
+            value={name}
+            maxLength={200}
+            // Opened by New brand: typing goes straight to the name.
+            autoFocus
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              // This panel sits inside the surrounding sheet's form: Enter
+              // creates the brand instead of submitting that form.
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              void saveBrand()
+            }}
+          />
+          <FieldLabel htmlFor={`${id}-logo`}>
+            Logo (optional, max 512 KB)
+          </FieldLabel>
+          <Input
+            id={`${id}-logo`}
+            type="file"
+            accept="image/png,image/webp,image/jpeg,image/svg+xml"
+            onChange={(event) => {
+              const file = event.target.files?.[0] ?? null
+              if (
+                file &&
+                (![
+                  "image/png",
+                  "image/webp",
+                  "image/jpeg",
+                  "image/svg+xml",
+                ].includes(file.type) ||
+                  file.size > 512 * 1024)
+              ) {
+                setError("Choose a PNG, WebP, JPEG, or SVG logo under 512 KB.")
+                setLogo(null)
+                event.target.value = ""
+              } else {
+                setError(null)
+                setLogo(file)
+              }
+            }}
+          />
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={!name.trim() || pending}
+              onClick={() => void saveBrand()}
+            >
+              {pending ? "Creating…" : "Create brand"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setCreating(false)
+                setError(null)
+                setLogo(null)
               }}
-            />
-            <FieldLabel htmlFor={`${id}-logo`}>
-              Logo (optional, max 512 KB)
-            </FieldLabel>
-            <Input
-              id={`${id}-logo`}
-              type="file"
-              accept="image/png,image/webp,image/jpeg,image/svg+xml"
-              onChange={(event) => {
-                const file = event.target.files?.[0] ?? null
-                if (
-                  file &&
-                  (![
-                    "image/png",
-                    "image/webp",
-                    "image/jpeg",
-                    "image/svg+xml",
-                  ].includes(file.type) ||
-                    file.size > 512 * 1024)
-                ) {
-                  setError(
-                    "Choose a PNG, WebP, JPEG, or SVG logo under 512 KB."
-                  )
-                  setLogo(null)
-                  event.target.value = ""
-                } else {
-                  setError(null)
-                  setLogo(file)
-                }
-              }}
-            />
-            {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                disabled={!name.trim() || pending}
-                onClick={() => void saveBrand()}
-              >
-                {pending ? "Creating…" : "Create brand"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setCreating(false)
-                  setError(null)
-                  setLogo(null)
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </RecordPanel>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            className="self-start"
-            onClick={() => setCreating(true)}
-          >
-            New brand
-          </Button>
-        )
+            >
+              Cancel
+            </Button>
+          </div>
+        </RecordPanel>
       ) : null}
     </RecordFieldRow>
   )

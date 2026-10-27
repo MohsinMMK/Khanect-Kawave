@@ -77,7 +77,6 @@ import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { DocumentActionMenuGroups } from "@/features/sales-documents/record-sheet-menu"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
 import { useNewSale } from "@/features/sell/use-new-sale"
-import { useIsMobile } from "@/hooks/use-mobile"
 import {
   fetchDocument,
   fetchFulfillments,
@@ -666,7 +665,6 @@ export function InvoiceActionChips({
   onOpen: (dialog: PanelDialog) => void
 }) {
   const { user } = useAuth()
-  const isMobile = useIsMobile()
   const document = usePanelDocument(documentId)
   const view = document.data
   const payment = usePanelPayment(documentId, row, view)
@@ -762,8 +760,7 @@ export function InvoiceActionChips({
       storageKey={ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
       chip={chip}
-      rows={rows || !isMobile}
-      keepLabels={!isMobile}
+      rows={rows}
     />
   )
 }

@@ -70,7 +70,7 @@ export function AddItemScanField({
           spellCheck={false}
           dir="ltr"
           enterKeyHint="search"
-          placeholder="Barcode, item code or IMEI"
+          placeholder="Scan or type a barcode, item code or IMEI"
           disabled={disabled}
           readOnly={pending}
           aria-busy={pending}
@@ -92,9 +92,13 @@ export function AddItemScanField({
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
-      <FieldDescription id="new-item-scan-note" role="status">
-        {note ??
-          "Scan the box or a phone’s IMEI to fill in what your shop already knows."}
+      {/* Says what a scan found; kept for screen readers while empty. */}
+      <FieldDescription
+        id="new-item-scan-note"
+        role="status"
+        className={note ? undefined : "sr-only"}
+      >
+        {note}
       </FieldDescription>
       {cameraOpen ? (
         <IdentifierCameraScanner

@@ -1,10 +1,9 @@
 import { useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
-  Add01Icon,
-  CheckmarkCircle02Icon,
   InformationCircleIcon,
   Layers01Icon,
+  PackageAddIcon,
   PrinterIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -35,19 +34,19 @@ import {
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
+import { RecordStatusField } from "@/components/record-status-field"
 import { StatusDot } from "@/components/register-cells"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { updateProduct } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
-import type { Product, Variant } from "@/lib/types"
+import type { Variant } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import { CatalogProductTile } from "./catalog-registers"
@@ -65,26 +64,20 @@ import {
 
 type ProductSection = "items" | "details"
 
-type ProductAction = "add" | "labels" | "status"
+type ProductAction = "add" | "labels"
 
 const PRODUCT_ACTIONS: readonly RegisterViewDefinition<ProductAction>[] = [
   {
     value: "add",
     label: "Add item",
     description: "Add another color or size of this product",
-    icon: Add01Icon,
+    icon: PackageAddIcon,
   },
   {
     value: "labels",
     label: "Labels",
     description: "Print price and barcode labels",
     icon: PrinterIcon,
-  },
-  {
-    value: "status",
-    label: "Status",
-    description: "Archive or restore the product",
-    icon: CheckmarkCircle02Icon,
   },
 ]
 
@@ -112,7 +105,6 @@ export function CatalogProductSheet({
   onOpenItem,
   onAddItem,
   onPrintLabels,
-  onChangeStatus,
   sheetLayout,
   presentation = "drawer",
   onBack,
@@ -127,7 +119,6 @@ export function CatalogProductSheet({
   onOpenItem: (variantId: string) => void
   onAddItem: (productId: string) => void
   onPrintLabels: (productId: string) => void
-  onChangeStatus: (product: Product) => void
   sheetLayout: SheetLayoutChoice
   presentation?: "drawer" | "page"
   /** The full page's Back; the drawer closes instead. */
@@ -154,7 +145,7 @@ export function CatalogProductSheet({
             aria-label={`Add item to ${product.name}`}
             onClick={() => onAddItem(product.id)}
           >
-            <ActionChipLabel icon={Add01Icon} label="Add item" />
+            <ActionChipLabel icon={PackageAddIcon} label="Add item" />
           </Button>
         ) : null
       case "labels":
@@ -167,23 +158,6 @@ export function CatalogProductSheet({
             onClick={() => onPrintLabels(product.id)}
           >
             <ActionChipLabel icon={PrinterIcon} label="Labels" />
-          </Button>
-        ) : null
-      case "status":
-        return canWrite ? (
-          <Button
-            type="button"
-            variant="view-chip"
-            size="view-chip"
-            aria-label={
-              product.is_active ? "Archive product" : "Restore product"
-            }
-            onClick={() => onChangeStatus(product)}
-          >
-            <ActionChipLabel
-              icon={CheckmarkCircle02Icon}
-              label={product.is_active ? "Archive" : "Restore"}
-            />
           </Button>
         ) : null
     }
@@ -234,16 +208,6 @@ export function CatalogProductSheet({
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuGroup>
-        {canWrite ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => onChangeStatus(product)}>
-                {product.is_active ? "Archive product" : "Restore product"}
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          </>
-        ) : null}
       </SheetMoreMenu>
     </>
   ) : undefined
@@ -323,6 +287,9 @@ export function CatalogProductSheet({
         ) : undefined
       }
       description={description}
+      // The brand and category make way for the product's name; phones drop
+      // them, as Details names both.
+      descriptionFit="yield"
       headerRow={chips(false)}
       size="profile"
       contentSizing="fill"
@@ -377,16 +344,24 @@ function ProductDetails({
             await client.invalidateQueries({ queryKey: keys.products })
           }}
         />
-        <ProductBrandField product={product} canEdit={canWrite} />
-        <ProductCategoryField product={product} canEdit={canWrite} />
-        <RecordRow label="Items">
+        <ProductBrandField product={product} canEdit={canWrite} half />
+        <ProductCategoryField product={product} canEdit={canWrite} half />
+        <RecordRow label="Items" half>
           {summary.items.length.toLocaleString("en")}
         </RecordRow>
-        <RecordRow label="Status">
-          <StatusDot tone={product.is_active ? "success" : "muted"}>
-            {product.is_active ? "Active" : "Archived"}
-          </StatusDot>
-        </RecordRow>
+        <RecordStatusField
+          active={product.is_active}
+          canEdit={canWrite}
+          name={product.name}
+          archiveEffect="Its items leave Sell and the catalog lists. Their stock and history stay."
+          onChange={async (active) => {
+            await businessAction(() =>
+              updateProduct(product.id, { is_active: active })
+            )
+            await client.invalidateQueries({ queryKey: keys.products })
+          }}
+          half
+        />
       </RecordSection>
       <RecordSection title="Specifications">
         <ProductSpecificationFields product={product} canEdit={canWrite} />

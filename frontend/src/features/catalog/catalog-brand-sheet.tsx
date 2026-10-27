@@ -2,7 +2,6 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   Add01Icon,
-  CheckmarkCircle02Icon,
   Image01Icon,
   InformationCircleIcon,
   Package01Icon,
@@ -41,6 +40,7 @@ import {
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
+import { RecordStatusField } from "@/components/record-status-field"
 import { StatusDot } from "@/components/register-cells"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -48,7 +48,6 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -67,7 +66,7 @@ type BrandSection = "products" | "details"
 /** The viewer's Drawer or Full page choice for brands. */
 export const BRAND_LAYOUT_STORAGE_KEY = "kawave.catalog.brand-sheet-layout"
 
-type BrandAction = "add" | "logo" | "status"
+type BrandAction = "add" | "logo"
 
 const BRAND_ACTIONS: readonly RegisterViewDefinition<BrandAction>[] = [
   {
@@ -81,12 +80,6 @@ const BRAND_ACTIONS: readonly RegisterViewDefinition<BrandAction>[] = [
     label: "Logo",
     description: "Upload or change the brand logo",
     icon: Image01Icon,
-  },
-  {
-    value: "status",
-    label: "Status",
-    description: "Deactivate or activate the brand",
-    icon: CheckmarkCircle02Icon,
   },
 ]
 
@@ -185,24 +178,6 @@ export function CatalogBrandSheet({
     }
   }
 
-  // A double tap sends one change, never two opposite ones.
-  const statusChangePending = useRef(false)
-  const [statusPending, setStatusPending] = useState(false)
-  async function changeStatus() {
-    if (!brand || statusChangePending.current) return
-    statusChangePending.current = true
-    setStatusPending(true)
-    try {
-      await save(brand, { is_active: !brand.is_active })
-      toast.success(brand.is_active ? "Brand deactivated." : "Brand activated.")
-    } catch (cause) {
-      toast.error(errorMessage(cause))
-    } finally {
-      statusChangePending.current = false
-      setStatusPending(false)
-    }
-  }
-
   if (record.showAdd)
     return (
       <BrandAddSheet
@@ -256,22 +231,6 @@ export function CatalogBrandSheet({
             />
           </Button>
         )
-      case "status":
-        return (
-          <Button
-            type="button"
-            variant="view-chip"
-            size="view-chip"
-            aria-label={brand.is_active ? "Deactivate brand" : "Activate brand"}
-            disabled={statusPending}
-            onClick={() => void changeStatus()}
-          >
-            <ActionChipLabel
-              icon={CheckmarkCircle02Icon}
-              label={brand.is_active ? "Deactivate" : "Activate"}
-            />
-          </Button>
-        )
     }
   }
 
@@ -290,6 +249,7 @@ export function CatalogBrandSheet({
         />
         <RecordRow
           label="Logo"
+          half
           actions={
             canWrite ? (
               <Button
@@ -306,17 +266,23 @@ export function CatalogBrandSheet({
         >
           {brand.has_logo ? "Uploaded" : <NotAdded />}
         </RecordRow>
-        <RecordRow label="Status">
-          <StatusDot tone={brand.is_active ? "success" : "muted"}>
-            {brand.is_active ? "Active" : "Inactive"}
-          </StatusDot>
-        </RecordRow>
+        <RecordStatusField
+          active={brand.is_active}
+          canEdit={canWrite}
+          name={brand.name}
+          archiveEffect="New products can’t choose it. Its products stay as they are."
+          inactiveLabel="Inactive"
+          onChange={(active) => save(brand, { is_active: active })}
+          half
+        />
       </RecordSection>
       <RecordSection title="In the catalog">
-        <RecordRow label="Products">
+        <RecordRow label="Products" half>
           {owned.length.toLocaleString("en")}
         </RecordRow>
-        <RecordRow label="Items">{itemCount.toLocaleString("en")}</RecordRow>
+        <RecordRow label="Items" half>
+          {itemCount.toLocaleString("en")}
+        </RecordRow>
       </RecordSection>
     </RecordSections>
   ) : null
@@ -430,15 +396,6 @@ export function CatalogBrandSheet({
                 Remove logo
               </DropdownMenuItem>
             ) : null}
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuGroup>
-            <DropdownMenuItem
-              disabled={statusPending}
-              onClick={() => void changeStatus()}
-            >
-              {brand.is_active ? "Deactivate brand" : "Activate brand"}
-            </DropdownMenuItem>
           </DropdownMenuGroup>
         </SheetMoreMenu>
       ) : null}

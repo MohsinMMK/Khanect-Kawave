@@ -1,6 +1,9 @@
 import { useState, type ReactNode } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 
 import { InlineField, type InlineEditor } from "@/components/inline-field"
+import { RecordStatusField } from "@/components/record-status-field"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
+import { restoreParty } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import {
   partyEmailProblem as emailProblem,
@@ -20,7 +24,9 @@ import {
   type PartyCommercialProfile,
 } from "@/lib/party-profile"
 import { formatPhone } from "@/lib/phone-number"
+import { refreshPartyViews } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
+import { useBusinessAction } from "@/lib/use-business-action"
 import type { Party, PartyEntityType } from "@/lib/types"
 
 const SUPPLIER_ROLE_OPTIONS: readonly { value: string; label: string }[] = [
@@ -33,6 +39,7 @@ const CUSTOMER_ROLE_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "also", label: "Also a supplier" },
 ]
 
+import { PartyArchiveDialog } from "./party-archive-dialog"
 import { mapLinkLabel } from "./party-contact-links"
 import { type PartyExtraContactField } from "./party-request"
 import {
@@ -55,8 +62,10 @@ import {
 /**
  * The detail rows a customer and a supplier share, each edited in place,
  * for their Details to place in their own order: name, type, legal name,
- * mobiles, emails, location, address, about and the contact person's rows.
- * Legal name, location and address show for a company, or once set.
+ * mobiles, emails, location, address, about, Also, Status and the contact
+ * person's rows. Legal name, location and address show for a company, or
+ * once set. Only the owner archives or restores, and archiving asks for a
+ * reason and the name first.
  */
 export function usePartyDetailFields(
   party: Party,
@@ -64,8 +73,12 @@ export function usePartyDetailFields(
   kind: PartyRecordKind
 ) {
   const saveField = usePartyFieldSave(party, kind)
+  const queryClient = useQueryClient()
+  const businessAction = useBusinessAction()
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
+  const owner = user?.role === "owner"
+  const [archiveOpen, setArchiveOpen] = useState(false)
   // The role being removed while its "Stop treating..." question is open.
   const [roleRemoval, setRoleRemoval] = useState<{
     role: PartyRecordKind
@@ -173,6 +186,7 @@ export function usePartyDetailFields(
   const alsoCustomer = (
     <InlineField
       label="Also"
+      half
       value={party.is_customer ? "also" : "only"}
       display={
         party.is_customer ? (
@@ -193,6 +207,7 @@ export function usePartyDetailFields(
   const alsoSupplier = (
     <InlineField
       label="Also"
+      half
       value={party.is_supplier ? "also" : "only"}
       display={
         party.is_supplier ? (
@@ -231,6 +246,33 @@ export function usePartyDetailFields(
             ? alsoCustomer
             : alsoSupplier}
         {roleRemovalDialog}
+      </>
+    ),
+    status: (
+      <>
+        <RecordStatusField
+          active={party.is_active}
+          canEdit={canEdit && owner}
+          name={party.display_name}
+          onArchive={() => setArchiveOpen(true)}
+          onChange={async (active) => {
+            if (!active) return
+            await businessAction(() => restoreParty(party.id))
+            await refreshPartyViews(queryClient, party.id)
+          }}
+          half
+        />
+        {owner ? (
+          <PartyArchiveDialog
+            party={party}
+            open={archiveOpen}
+            onOpenChange={setArchiveOpen}
+            onArchived={async () => {
+              toast.success("Archived. Find it in the Archived view.")
+              await refreshPartyViews(queryClient, party.id)
+            }}
+          />
+        ) : null}
       </>
     ),
     name: (

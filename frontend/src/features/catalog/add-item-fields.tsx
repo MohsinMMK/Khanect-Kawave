@@ -11,7 +11,7 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox"
-import { FieldDescription, FieldError } from "@/components/ui/field"
+import { FieldError } from "@/components/ui/field"
 import {
   InputGroup,
   InputGroupAddon,
@@ -68,7 +68,6 @@ export function ProductSearch({
   variants,
   value,
   disabled,
-  fixed,
   problem,
   onQueryChange,
   onSelect,
@@ -78,8 +77,6 @@ export function ProductSearch({
   variants: Variant[]
   value: string
   disabled: boolean
-  /** The item is added to the product the sheet started from. */
-  fixed: boolean
   problem: string | null
   onQueryChange: (query: string) => void
   onSelect: (productId: string) => void
@@ -182,11 +179,7 @@ export function ProductSearch({
       </Combobox>
       {problem ? (
         <FieldError id="new-item-product-error">{problem}</FieldError>
-      ) : fixed ? null : (
-        <FieldDescription>
-          Not in the list? Type its name and choose Add new product.
-        </FieldDescription>
-      )}
+      ) : null}
     </>
   )
 }
