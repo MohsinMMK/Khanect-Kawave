@@ -36,7 +36,7 @@ Paths are relative to `backend/src/`.
 | `local_business_upgrade.rs`, `bin/khanect-migrate-business.rs` | Operator upgrade of existing business schemas ([runbook](operations.md#managed-business-upgrade-runbook)) |
 | `auth/` | Sessions, CSRF/origin, password hashing, rate limiting, capabilities, business context, account lifecycle, managed identities, Sign in with Google (`google.rs` OIDC flow and ID token checks, `google_account.rs` link, unlink and first password), new-shop approval (`shop_access.rs` code, approve link, approver email; `bin/khanect-shop-access.rs` operator command), the Console (`console/`: `operators.rs` accounts and the command's actions, `session.rs` Console sessions, cookies and step-up, `factor.rs` sealed authenticator, `account.rs` profile, photo, email and security, `audit.rs` the append-only `console_audit`, `mail.rs` setup and alert mail, `mod.rs` shop list, detail and approval) |
 | `outbound.rs` | Shared bounded HTTP client for third-party calls (mail delivery, Google, product look-ups) |
-| `product_lookup/` | Scan to fill's outside sources: the chain with timeouts, rests and cache (`mod.rs`), the sources and their settings (`providers.rs`: HiCellTek, Open Icecat, UPCitemdb, UPC Database, Open Products Facts), the server TAC file (`tac_file.rs`) and normalizing answers into Add item fields (`facts.rs`); only a retail barcode or an IMEI's first 8 digits are sent ([product lookups](development.md#product-lookups)) |
+| `product_lookup/` | Scan to fill's outside sources: asking them together with timeouts, rests and kept answers (`mod.rs`, `product_lookup_answers`), merging their fields with alternatives (`merge.rs`), the sources and their settings (`providers.rs`: HiCellTek, Open Icecat, UPCitemdb, UPC Database, Open Products Facts), the server TAC file (`tac_file.rs`) and normalizing answers into Add item fields (`facts.rs`); only a retail barcode or an IMEI's first 8 digits are sent ([product lookups](development.md#product-lookups)) |
 | `http/` | Axum handlers; routes are mounted in `http/mod.rs` (plus `quote_approval.rs`, `invoice_followup.rs`, `google_auth.rs`, `shop_access.rs`, `console.rs`) |
 | `email/` | Encrypted outbox, Resend or spool transport, quote notifications, sanitizing |
 | `document_delivery/`, `document_runtime.rs`, `document_dispatch_guard.rs` | PDF artifacts, Chrome renderer, delivery queue and transport, reminders ([spec](specs/document-delivery.md)) |
@@ -123,7 +123,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 ## Migrations
 
 - `backend/migrations/` holds business migrations (81 files, latest `0092_shop_country_zone_currency.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0020_console_support.sql`).
-- **Next free business number: 0093.** Next free control number: 0021.
+- **Next free business number: 0093.** Next free control number: 0022.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -165,5 +165,6 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | Control 0018 | Nullable `email_outbox.business_id` and its index: which shop a queued email is about, so each shop has its own share of the staff notice budget and the Console shows each shop's use; routing metadata only |
 | Control 0019 | Console settings: `console_settings` (one row: sign-up switches, approval, allowed countries, blocked email domains, maintenance window, version), `console_announcements` (never deleted; ended instead) and `console_announcement_dismissals`; `businesses.access_approved_via` gains `automatic` |
 | Control 0020 | Console support: `support_requests` (never deleted; marked done) and `shop_exports` (one row per records download: tables, rows, size) |
+| Control 0021 | Scan to fill: `product_lookup_answers` (one row per source per retail barcode or TAC: public product facts or NULL for a miss, facts layout, expiry; 30 days found, 7 missed; no shop or person data) |
 
 0018 departs from the [CON-7 contract](specs/platform.md#data-model), which planned no control migration for that phase: it adds one column to the email outbox for the per-shop staff notice share (EMAIL-1) and adds no table.

@@ -49,7 +49,10 @@ async fn look_up(
 }
 
 fn missed() -> Value {
-    json!({"source": null, "source_name": null, "variant_ids": [], "product": null})
+    json!({
+        "source": null, "source_name": null, "variant_ids": [], "product": null,
+        "sources": [], "filled": [], "alternatives": []
+    })
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -84,7 +87,10 @@ async fn scan_to_fill_finds_shop_items_by_barcode_and_model_code() {
     assert_eq!(status, StatusCode::OK, "{found}");
     assert_eq!(
         found,
-        json!({"source": "shop", "source_name": "shop records", "variant_ids": ["scan-128"], "product": null})
+        json!({
+            "source": "shop", "source_name": "shop records", "variant_ids": ["scan-128"],
+            "product": null, "sources": [], "filled": [], "alternatives": []
+        })
     );
 
     // Same model code: the item with the most recently added device first.

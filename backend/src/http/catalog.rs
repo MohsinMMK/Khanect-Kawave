@@ -38,7 +38,7 @@ use crate::domain::catalog_units::{
     validate_conversion as validate_conversion_record,
 };
 use crate::error::AppError;
-use crate::product_lookup::{LookupCode, ProductFacts};
+use crate::product_lookup::{Alternative, Filled, LookupCode, ProductFacts, SourceName};
 
 #[derive(Debug, Deserialize)]
 pub struct VariantQuery {
@@ -354,14 +354,19 @@ pub struct CodeLookupRequest {
     pub tac: Option<String>,
 }
 
-/// Where Scan to fill found a code: shop records (`variant_ids`), an
-/// outside source (`product`), or nowhere (every field empty).
+/// Where Scan to fill found a code: shop records (`variant_ids`), outside
+/// sources (`product`, merged), or nowhere (every field empty). `source`
+/// is the source that named the product; `filled` says which source gave
+/// each field and `alternatives` are other sources' different values.
 #[derive(Debug, Serialize)]
 pub struct CodeLookup {
     pub source: Option<&'static str>,
     pub source_name: Option<&'static str>,
     pub variant_ids: Vec<String>,
     pub product: Option<ProductFacts>,
+    pub sources: Vec<SourceName>,
+    pub filled: Vec<Filled>,
+    pub alternatives: Vec<Alternative>,
 }
 
 impl CodeLookup {
@@ -371,6 +376,9 @@ impl CodeLookup {
             source_name: None,
             variant_ids: Vec::new(),
             product: None,
+            sources: Vec::new(),
+            filled: Vec::new(),
+            alternatives: Vec::new(),
         }
     }
 
@@ -379,14 +387,14 @@ impl CodeLookup {
             source: Some("shop"),
             source_name: Some("shop records"),
             variant_ids,
-            product: None,
+            ..Self::missed()
         }
     }
 }
 
-/// Shop records first, then the outside sources in their set order. A
-/// source that is resting, slow or failing is skipped without an error;
-/// nothing is saved.
+/// Shop records first, then every outside source that knows the code,
+/// merged. A source that is resting, slow or failing is skipped without an
+/// error; nothing is saved to the shop.
 pub async fn lookup_code(
     State(state): State<AppState>,
     user: AuthUser,
@@ -428,6 +436,9 @@ pub async fn lookup_code(
             source_name: Some(answer.source_name),
             variant_ids: Vec::new(),
             product: Some(answer.facts),
+            sources: answer.sources,
+            filled: answer.filled,
+            alternatives: answer.alternatives,
         },
         None => CodeLookup::missed(),
     }))

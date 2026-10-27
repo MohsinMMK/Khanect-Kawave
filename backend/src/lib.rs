@@ -233,6 +233,12 @@ impl AppState {
                 other => other.clone(),
             });
         let database_url = std::env::var("DATABASE_URL").ok();
+        let product_lookup = match &control {
+            DatabaseState::Configured(pool) => {
+                product_lookup::ProductLookup::from_env().keeping_answers_in(pool.clone())
+            }
+            _ => product_lookup::ProductLookup::from_env(),
+        };
         Self {
             control,
             tenants: tenancy::TenantRegistry::new(),
@@ -255,7 +261,7 @@ impl AppState {
                     .as_deref(),
             ),
             console_settings: auth::console::settings::SettingsCache::new(),
-            product_lookup: std::sync::Arc::new(product_lookup::ProductLookup::from_env()),
+            product_lookup: std::sync::Arc::new(product_lookup),
         }
     }
 
@@ -270,7 +276,7 @@ impl AppState {
             tracing::info!("Scan to fill reads shop records only");
         } else {
             tracing::info!(
-                "Scan to fill asks shop records, then {}",
+                "Scan to fill asks shop records, then merges {}",
                 sources.join(", ")
             );
         }

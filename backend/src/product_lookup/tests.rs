@@ -1,6 +1,6 @@
-//! The look-up chain against loopback test sources: order, rests, pacing,
-//! the cache and how each source's answer becomes Add item's fields. No
-//! test reaches the network.
+//! Product look-ups against loopback test sources: merging, rests, pacing,
+//! kept answers and how each source's answer becomes Add item's fields. No
+//! test reaches the network; the kept-answers table test needs Docker.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -9,13 +9,14 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use super::facts::{ItemKind, Specification};
+use super::facts::{ItemKind, ProductFacts, Specification};
+use super::merge::Field;
 use super::providers::{
     self, Provider, hicelltek_facts, icecat_facts, open_products_facts_facts, upcdatabase_facts,
     upcitemdb_facts,
 };
 use super::tac_file::TacTable;
-use super::{LookupCode, MISSED_FOR, ProductLookup};
+use super::{FACTS_FORMAT, FOUND_FOR, LookupCode, MISSED_FOR, ProductLookup};
 
 const QUICK: Duration = Duration::from_millis(400);
 
@@ -186,7 +187,7 @@ fn open_products_missed() -> Reply {
 }
 
 #[tokio::test]
-async fn asks_the_next_source_when_one_has_no_answer() {
+async fn uses_another_source_when_one_has_no_answer() {
     let upcitemdb = Source::start(vec![upcitemdb_missed()]).await;
     let open = Source::start(vec![open_products_found()]).await;
     let lookup = ProductLookup::for_tests(
@@ -206,9 +207,17 @@ async fn asks_the_next_source_when_one_has_no_answer() {
 }
 
 #[tokio::test]
-async fn stops_at_the_first_source_that_names_the_product() {
+async fn merges_every_source_that_found_the_code() {
     let upcitemdb = Source::start(vec![upcitemdb_found()]).await;
-    let open = Source::start(vec![open_products_found()]).await;
+    let open = Source::start(vec![Reply::json(
+        "200 OK",
+        json!({"code": "8806095299525", "status": 1, "product": {
+            "product_name": "Galaxy S24 Ultra",
+            "brands": "Samsung",
+            "categories_tags": ["en:electronics", "en:smartphones"]
+        }}),
+    )])
+    .await;
     let lookup = ProductLookup::for_tests(
         vec![
             upcitemdb.provider("upcitemdb"),
@@ -223,10 +232,51 @@ async fn stops_at_the_first_source_that_names_the_product() {
     assert_eq!(answer.facts.memory.as_deref(), Some("12 GB"));
     // The title's color, not UPCitemdb's often-wrong color field.
     assert_eq!(answer.facts.color.as_deref(), Some("Titanium Black"));
-    assert_eq!(open.calls(), 0);
+    let sources: Vec<_> = answer.sources.iter().map(|source| source.id).collect();
+    assert_eq!(sources, ["upcitemdb", "openproductsfacts"]);
+    // Both were asked together; the shorter name is offered instead.
+    assert_eq!((upcitemdb.calls(), open.calls()), (1, 1));
+    let names: Vec<_> = answer
+        .alternatives
+        .iter()
+        .filter(|alternative| alternative.field == Field::Name)
+        .map(|alternative| (alternative.value.as_str(), alternative.source))
+        .collect();
+    assert_eq!(names, [("Galaxy S24 Ultra", "openproductsfacts")]);
     let request = &upcitemdb.requests()[0];
     assert!(request.starts_with("GET /prod/trial/lookup?upc=8806095299525 "));
     assert!(request.contains("user-agent: Khanect-Kawave/"));
+}
+
+#[tokio::test]
+async fn asks_only_the_sources_that_have_not_answered() {
+    let upcitemdb = Source::start(vec![
+        Reply::json("500 Internal Server Error", json!({})),
+        upcitemdb_found(),
+    ])
+    .await;
+    let open = Source::start(vec![open_products_found()]).await;
+    let lookup = ProductLookup::for_tests(
+        vec![
+            upcitemdb.provider("upcitemdb"),
+            open.provider("openproductsfacts"),
+        ],
+        QUICK,
+    );
+    let code = barcode("880609529952");
+    assert_eq!(
+        lookup.lookup(&code).await.unwrap().source,
+        "openproductsfacts"
+    );
+    lookup.clock.advance(Duration::from_secs(61));
+    let merged = lookup.lookup(&code).await.unwrap();
+    assert_eq!(merged.source, "upcitemdb");
+    assert_eq!(merged.sources.len(), 2);
+    assert_eq!(
+        (upcitemdb.calls(), open.calls()),
+        (2, 1),
+        "Open Products Facts' kept answer is reused"
+    );
 }
 
 #[tokio::test]
@@ -291,7 +341,7 @@ async fn rests_a_source_until_its_daily_limit_resets() {
 }
 
 #[tokio::test]
-async fn moves_on_when_a_source_is_too_slow() {
+async fn does_not_wait_for_a_slow_source() {
     let slow = Source::start(vec![upcitemdb_found().after(Duration::from_secs(5))]).await;
     let open = Source::start(vec![open_products_found()]).await;
     let lookup = ProductLookup::for_tests(
@@ -366,9 +416,16 @@ async fn remembers_answers_and_settled_misses() {
     assert_eq!(open.calls(), 2, "a settled miss is remembered");
     lookup.clock.advance(MISSED_FOR);
     assert!(lookup.lookup(&missed).await.is_none());
-    assert_eq!(open.calls(), 3, "a miss is asked again after an hour");
-    assert_eq!(lookup.lookup(&found).await, first, "an answer lasts a day");
+    assert_eq!(open.calls(), 3, "a miss is asked again after a week");
+    assert_eq!(
+        lookup.lookup(&found).await,
+        first,
+        "an answer lasts a month"
+    );
     assert_eq!(open.calls(), 3);
+    lookup.clock.advance(FOUND_FOR - MISSED_FOR);
+    lookup.lookup(&found).await;
+    assert_eq!(open.calls(), 4, "and is asked again after it");
 }
 
 #[tokio::test]
@@ -480,6 +537,70 @@ async fn shop_records_only_asks_nobody() {
     let lookup = ProductLookup::disabled();
     assert!(lookup.source_ids().is_empty());
     assert!(lookup.lookup(&barcode("880609529952")).await.is_none());
+}
+
+/// `cargo test keeps_answers_in_the_control_table -- --ignored --test-threads=1`
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn keeps_answers_in_the_control_table() {
+    let _guard = crate::test_support::LIVE_DB.lock().await;
+    let postgres = crate::test_support::OwnedTestPostgres::spawn();
+    postgres.migrated_pool().await;
+    let control = crate::tenancy::connect_control_pool(&postgres.url).expect("control pool");
+    let upcitemdb = Source::start(vec![upcitemdb_found()]).await;
+    let open = Source::start(vec![open_products_missed()]).await;
+    let providers = || {
+        vec![
+            upcitemdb.provider("upcitemdb"),
+            open.provider("openproductsfacts"),
+        ]
+    };
+    let code = barcode("880609529952");
+    let first = ProductLookup::for_tests(providers(), QUICK)
+        .keeping_answers_in(control.clone())
+        .lookup(&code)
+        .await
+        .unwrap();
+    // A new process, as after a restart, reuses both kept answers.
+    let again = ProductLookup::for_tests(providers(), QUICK)
+        .keeping_answers_in(control.clone())
+        .lookup(&code)
+        .await;
+    assert_eq!(again.as_ref(), Some(&first));
+    assert_eq!((upcitemdb.calls(), open.calls()), (1, 1));
+    type Row = (String, Option<sqlx::types::Json<ProductFacts>>, i16, bool);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT source, facts, format,
+                expires_at > now() + interval '29 days' AND expires_at < now() + interval '31 days'
+         FROM product_lookup_answers WHERE code_kind = 'barcode' AND code = $1 ORDER BY source",
+    )
+    .bind("8806095299525")
+    .fetch_all(&control)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    let (source, facts, format, month) = &rows[0];
+    assert_eq!(source, "openproductsfacts");
+    assert!(facts.is_none() && !month, "a miss lasts a week");
+    assert_eq!(*format, FACTS_FORMAT);
+    let (source, facts, _, month) = &rows[1];
+    assert_eq!(source, "upcitemdb");
+    assert_eq!(facts.as_ref().map(|facts| &facts.0), Some(&first.facts));
+    assert!(month, "an answer lasts a month");
+
+    // A row in another facts layout is asked again.
+    sqlx::query("UPDATE product_lookup_answers SET format = $1 WHERE source = 'upcitemdb'")
+        .bind(FACTS_FORMAT + 1)
+        .execute(&control)
+        .await
+        .unwrap();
+    ProductLookup::for_tests(providers(), QUICK)
+        .keeping_answers_in(control.clone())
+        .lookup(&code)
+        .await
+        .unwrap();
+    assert_eq!((upcitemdb.calls(), open.calls()), (2, 1));
+    control.close().await;
 }
 
 #[test]

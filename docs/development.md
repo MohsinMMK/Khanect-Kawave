@@ -152,7 +152,7 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 | `KHANECT_RESEND_API_KEY` | API, `resend` mode | unset | **Secret.** Required for `resend`. |
 | `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` | API (`document_runtime.rs`), PDF tests, `verify-local.sh full`, CI integration | unset | Absolute, non-symlink Chrome/Chromium. Enables HTTP PDF exports. |
 | `KHANECT_DOCUMENT_DELIVERY_ENABLED` | API (`document_runtime.rs`) | unset = off | `true`/`1` starts the document worker and requires the renderer plus valid email config and key; `false`/`0` off; any other value stops startup. See [document delivery](specs/document-delivery.md). |
-| `KHANECT_PRODUCT_LOOKUPS` | API (`product_lookup/`) | unset = every source whose setting is present, in the order below | Outside sources for Add item's Scan to fill ([product lookups](#product-lookups)). `off` or `none`: shop records only. Otherwise a comma list of source ids sets which are asked and in what order; a listed source whose setting is missing, or an unknown id, is logged as a warning and skipped. Startup logs the sources in use ("Scan to fill asks shop records, then …" or "Scan to fill reads shop records only"). |
+| `KHANECT_PRODUCT_LOOKUPS` | API (`product_lookup/`) | unset = every source whose setting is present, in the order below | Outside sources for Add item's Scan to fill ([product lookups](#product-lookups)). `off` or `none`: shop records only. Otherwise a comma list of source ids sets which are asked and their merge priority; a listed source whose setting is missing, or an unknown id, is logged as a warning and skipped. Startup logs the sources in use ("Scan to fill asks shop records, then merges …" or "Scan to fill reads shop records only"). |
 | `KHANECT_TAC_DATABASE_FILE` | API, `tac_file` source | unset | Path to a TAC list CSV read once at start (at most 64 MB): a `tac` column with brand and model columns, such as Osmocom's export or `tac,brand,model`. An unreadable or unrecognised file is logged as a warning and the source is off. Not a secret. |
 | `KHANECT_HICELLTEK_KEY` | API, `hicelltek` source | unset | **Secret.** HiCellTek IMEI TAC API key. Unset: the source is off. |
 | `KHANECT_ICECAT_USERNAME` | API, `icecat` source | unset | Open Icecat account username (free registration). Unset: the source is off. Not a secret. |
@@ -170,18 +170,18 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 
 ### Product lookups
 
-Add item's Scan to fill (`POST /api/catalog/lookup`, [API](api.md#catalog)) reads shop records first and, on a miss, asks outside sources one at a time until one names the product. Every source is optional; with none configured Scan to fill reads shop records only. A retail barcode goes only to the barcode sources and a phone's TAC (the first 8 IMEI digits; the full IMEI never leaves the server) only to the TAC sources. Free quotas count per server IP and are shared by every shop on the server.
+Add item's Scan to fill (`POST /api/catalog/lookup`, [API](api.md#catalog)) reads shop records first and, on a miss, asks every outside source that knows that kind of code together and merges their answers. Each field comes from the first source in the order below that has it; a later source's different value is returned as an alternative, and specification rows are pooled by name (at most 20). Every source is optional; with none configured Scan to fill reads shop records only. A retail barcode goes only to the barcode sources and a phone's TAC (the first 8 IMEI digits; the full IMEI never leaves the server) only to the TAC sources. Free quotas count per server IP and are shared by every shop on the server.
 
-| Order | Id | Looks up | Needs | Free use |
+| Priority | Id | Looks up | Needs | Free use |
 | --- | --- | --- | --- | --- |
-| 1 | `tac_file` | TAC | `KHANECT_TAC_DATABASE_FILE` | Local file, no calls |
-| 2 | `hicelltek` | TAC | `KHANECT_HICELLTEK_KEY` | Free key, check its terms before turning it on |
+| 1 | `hicelltek` | TAC | `KHANECT_HICELLTEK_KEY` | Free key, check its terms before turning it on |
+| 2 | `tac_file` | TAC | `KHANECT_TAC_DATABASE_FILE` | Local file, no calls |
 | 3 | `icecat` | Barcode | `KHANECT_ICECAT_USERNAME` | Open Icecat brands only; best specifications |
 | 4 | `upcitemdb` | Barcode | nothing (`KHANECT_UPCITEMDB_KEY` optional) | Keyless trial: 100 a day, paced to 5 a minute |
 | 5 | `upcdatabase` | Barcode | `KHANECT_UPCDATABASE_TOKEN` | Free account |
 | 6 | `openproductsfacts` | Barcode | nothing | Paced to 10 a minute |
 
-Each source gets 3 seconds and the whole look-up 6. A source that answers 429 or a quota error rests for its `Retry-After` (15 minutes without one, between 30 seconds and a day); a refused key rests it an hour and logs a warning; a timeout or other error rests it a minute. Staff never see these errors: the chain moves to the next source. Answers stay in memory for a day and a miss for an hour (only when every source answered), so a restart clears them. Logs name the source, never the code scanned. Unit tests use mocked sources (`cargo test --locked product_lookup`) and make no network calls.
+Each source gets 3 seconds and the whole look-up 6. A source that answers 429 or a quota error rests for its `Retry-After` (15 minutes without one, between 30 seconds and a day); a refused key rests it an hour and logs a warning; a timeout or other error rests it a minute. Staff never see these errors: the other sources' answers are used. Each outside source's answer is kept per code in the control table `product_lookup_answers`: a found answer for 30 days, a miss for 7; a failure is never kept. A repeated scan, a restart or another shop asks only the sources with no kept answer, so a source added later is the only one called. The TAC file is never kept; without a database the answers are kept in memory instead. Reading or keeping answers waits at most a second and a problem only logs a warning; expired rows are removed at most hourly. Rows hold public product data keyed by a retail barcode or a TAC, never a shop, person or full IMEI. Raise `FACTS_FORMAT` in `product_lookup/mod.rs` when a source's facts gain a field, so older rows are asked again. Logs name the source, never the code scanned. Unit tests use mocked sources (`cargo test --locked product_lookup`) and make no network calls; `keeps_answers_in_the_control_table` checks the table on owned Docker PostgreSQL (`--ignored`).
 
 ## Scripts and binaries
 

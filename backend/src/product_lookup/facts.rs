@@ -2,28 +2,30 @@
 //! name, storage, memory, color and specification rows named as Add item
 //! names them (`frontend/src/features/catalog/product-spec-templates.ts`).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Longest text kept from a provider: the catalog's name limit.
 const MAX_TEXT: usize = 200;
 /// A product keeps at most 20 specifications.
-const MAX_SPECIFICATIONS: usize = 20;
+pub(super) const MAX_SPECIFICATIONS: usize = 20;
 
 /// Device or accessory, when the source says what the product is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ItemKind {
     Device,
     Accessory,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Specification {
     pub name: String,
     pub value: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+/// One source's answer, also as kept in `product_lookup_answers`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ProductFacts {
     pub brand: Option<String>,
     /// The product (model) name without brand, sizes or color, such as

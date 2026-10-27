@@ -27,19 +27,20 @@ const AGENT: &str = concat!(
 /// Largest answer read from a source; product records are a few KB.
 const MAX_BODY: usize = 512 * 1024;
 
-/// Every source in the order it is asked when `KHANECT_PRODUCT_LOOKUPS`
-/// is unset. Barcode and TAC sources never mix, so only the order within
-/// each kind matters.
+/// Every source when `KHANECT_PRODUCT_LOOKUPS` is unset. All are asked
+/// together; the order decides whose value fills a field when they differ.
+/// Barcode and TAC sources never mix, so only the order within each kind
+/// matters.
 const DEFAULT_ORDER: &[&str] = &[
-    "tac_file",
     "hicelltek",
+    "tac_file",
     "icecat",
     "upcitemdb",
     "upcdatabase",
     "openproductsfacts",
 ];
 
-/// Why a source gave no answer this time; the chain rests it and moves on.
+/// Why a source gave no answer this time; it rests while the others answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ProviderFailure {
     /// A rate or quota limit, with when to come back when the source says.
@@ -111,6 +112,11 @@ impl Provider {
         }
     }
 
+    /// Answers from the server's own disk, so they are never kept.
+    pub(super) fn is_local(&self) -> bool {
+        matches!(self, Self::TacFile(_))
+    }
+
     pub(super) fn answers(&self, code: &LookupCode) -> bool {
         match self {
             Self::TacFile(_) | Self::HiCellTek { .. } => matches!(code, LookupCode::Tac(_)),
@@ -142,7 +148,8 @@ impl Provider {
     }
 }
 
-/// The sources `KHANECT_PRODUCT_LOOKUPS` and their keys turn on, in order.
+/// The sources `KHANECT_PRODUCT_LOOKUPS` and their keys turn on, in their
+/// set order.
 /// A listed source that is missing its key or file is skipped with a
 /// warning; unset, every source that needs nothing more is on.
 pub(super) fn configured(

@@ -1119,6 +1119,7 @@ dependencies = [
  "crc32fast",
  "dotenvy",
  "flate2",
+ "futures-util",
  "hex",
  "http-body-util",
  "quick-xml",
