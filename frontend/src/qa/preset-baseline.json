@@ -301,45 +301,6 @@
         "whitespace-nowrap"
       ]
     },
-    "breadcrumb.tsx": {
-      "BreadcrumbList": [
-        "breadcrumb-list",
-        "flex",
-        "flex-wrap",
-        "gap-1.5",
-        "items-center",
-        "sm:gap-2.5",
-        "text-muted-foreground",
-        "text-sm",
-        "wrap-break-word"
-      ],
-      "BreadcrumbItem": [
-        "breadcrumb-item",
-        "gap-1.5",
-        "inline-flex",
-        "items-center"
-      ],
-      "BreadcrumbLink": [
-        "breadcrumb-link",
-        "hover:text-foreground",
-        "transition-colors"
-      ],
-      "BreadcrumbPage": ["breadcrumb-page", "font-normal", "text-foreground"],
-      "BreadcrumbSeparator": [
-        "[&>svg]:size-3.5",
-        "breadcrumb-separator",
-        "rtl:rotate-180"
-      ],
-      "BreadcrumbEllipsis": [
-        "[&>svg]:size-4",
-        "breadcrumb-ellipsis",
-        "flex",
-        "items-center",
-        "justify-center",
-        "size-5",
-        "sr-only"
-      ]
-    },
     "button-group.tsx": {
       "buttonGroupVariants": [
         "*:data-slot:rounded-b-none",
