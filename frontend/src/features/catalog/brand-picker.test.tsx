@@ -71,6 +71,9 @@ describe("BrandPicker", () => {
     const onChange = renderPicker()
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "New brand" }))
+    expect(
+      screen.getByRole("textbox", { name: "New brand name" })
+    ).toHaveFocus()
     await user.type(
       screen.getByRole("textbox", { name: "New brand name" }),
       "New brand"

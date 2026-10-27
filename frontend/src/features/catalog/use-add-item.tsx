@@ -42,15 +42,20 @@ import type { Product, Variant } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import { BrandPicker } from "./brand-picker"
+import { CategoryPicker } from "./category-picker"
 import { CatalogLabelSample } from "./catalog-label-print"
 import { canPrintAsBarcode, fitsStandardLabel } from "./label-barcode"
 import { suggestItemCode, uniqueItemCode } from "./item-code"
 import {
+  capacityText,
+  memoryOptions,
   parseStorage,
-  splitStorageName,
+  splitCapacityName,
   storageOptions,
-  storageText,
 } from "./storage-capacity"
+import { NewProductSpecsSection } from "./new-product-specs"
+import { useNewProductSpecs } from "./use-new-product-specs"
+import { productSpecKind, suggestedIdentifier } from "./product-spec-templates"
 import {
   SAME_MODEL_PAGE_SIZE,
   SAME_MODEL_PAGES,
@@ -202,13 +207,18 @@ export function useAddItem({
 
   // Item
   const [color, setColor] = useState("")
+  /** A memory (RAM) choice such as "12 GB", or none. */
+  const [memory, setMemory] = useState("")
   /** A size choice such as "256 GB", or none. */
   const [storage, setStorage] = useState("")
+  /** An accessory's size or length, such as "2 m". */
+  const [size, setSize] = useState("")
   const [itemName, setItemName] = useState("")
   const [price, setPrice] = useState("")
-  const [identifierKind, setIdentifierKind] = useState<"imei" | "serial">(
-    "imei"
-  )
+  /** How devices are recorded, once chosen; until then it follows the product. */
+  const [identifierChoice, setIdentifierChoice] = useState<
+    "imei" | "serial" | null
+  >(null)
   const [trimId, setTrimId] = useState("")
   const [baseUnitId, setBaseUnitId] = useState("")
 
@@ -220,6 +230,7 @@ export function useAddItem({
   const [boxBarcode, setBoxBarcode] = useState("")
 
   const [serviceName, setServiceName] = useState("")
+  const specState = useNewProductSpecs()
   const [submitted, setSubmitted] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -250,10 +261,13 @@ export function useAddItem({
     setBrandName(next.brand ? productBrand(next.brand) : "")
     setCategoryId("")
     setColor("")
+    setMemory("")
     setStorage("")
+    setSize("")
     setItemName("")
     setPrice("")
-    setIdentifierKind("imei")
+    setIdentifierChoice(null)
+    specState.reset()
     setTrimId("")
     setBaseUnitId("")
     setItemCode(null)
@@ -313,13 +327,29 @@ export function useAddItem({
     .filter((unit) => unit.is_active)
     .map((unit) => ({ value: unit.id, label: `${unit.name} (${unit.symbol})` }))
 
+  const categoryName = product
+    ? (product.category_name ?? "")
+    : ((categories.data ?? []).find((entry) => entry.id === categoryId)?.name ??
+      "")
+  const specKind = productSpecKind({
+    kind,
+    productName: selectedProductName,
+    categoryName,
+  })
+  const identifierKind = identifierChoice ?? suggestedIdentifier(specKind)
+  const specs = specState.view(specKind)
+
   const storageSize = parseStorage(storage)
-  const generatedName =
+  const memorySize = parseStorage(memory)
+  const generatedName = (
     kind === "device"
-      ? [storageSize ? storageText(storageSize) : "", color.trim()]
-          .filter(Boolean)
-          .join(" · ")
-      : ""
+      ? [capacityText(memory, storage), color.trim()]
+      : kind === "accessory"
+        ? [size.trim(), color.trim()]
+        : []
+  )
+    .filter(Boolean)
+    .join(" · ")
   const resolvedName = (itemName.trim() || generatedName).trim()
   const nameTaken = siblings.some((variant) =>
     sameText(variant.name, resolvedName)
@@ -343,6 +373,7 @@ export function useAddItem({
       product: selectedProductName,
       edition: editionName,
       name: resolvedName,
+      memory: kind === "device" ? (memorySize?.amount ?? "") : "",
       storage: kind === "device" ? (storageSize?.amount ?? "") : "",
       storageUnit: storageSize?.unit ?? "GB",
       color: kind === "device" ? color : "",
@@ -406,6 +437,7 @@ export function useAddItem({
     price: priceError,
     code: isService ? null : codeError,
     box: isService ? null : boxError,
+    specs: creatingProduct && !isService ? specs.problem : null,
   }
   const productStepValid =
     isService ||
@@ -423,7 +455,11 @@ export function useAddItem({
     (!initialBrand && brandId) ||
     categoryId ||
     color.trim() ||
+    memory ||
     storage ||
+    size.trim() ||
+    identifierChoice ||
+    specs.dirty ||
     itemName.trim() ||
     price.trim() ||
     itemCode !== null ||
@@ -437,7 +473,11 @@ export function useAddItem({
   function chooseKind(next: NewItemKind) {
     setKind(next)
     setError(null)
-    if (next !== "accessory") setBaseUnitId("")
+    if (next !== "accessory") {
+      setBaseUnitId("")
+      setSize("")
+    }
+    if (next !== "device") setMemory("")
   }
 
   function chooseProduct(nextId: string) {
@@ -492,22 +532,34 @@ export function useAddItem({
     if (fill === "product") return filled
     if (sameProduct) setTrimId(variant.trim_id ?? "")
     if (fillKind === "device") {
-      const split = splitStorageName(variant.name)
+      const split = splitCapacityName(variant.name)
       if (split) {
+        setMemory(split.memory)
         setStorage(split.storage)
         setColor(split.rest)
         setItemName("")
-        filled.push(split.rest ? "storage, color" : "storage")
+        filled.push(
+          [
+            split.memory ? "memory" : "",
+            split.storage ? "storage" : "",
+            split.rest ? "color" : "",
+          ]
+            .filter(Boolean)
+            .join(", ")
+        )
       } else {
+        setMemory("")
         setStorage("")
         setColor("")
         setItemName(variant.name)
         filled.push("item name")
       }
-      setIdentifierKind(
+      setIdentifierChoice(
         variant.required_identifier_kind === "serial" ? "serial" : "imei"
       )
     } else {
+      setSize("")
+      setColor("")
       setItemName(variant.name)
       filled.push("item name")
       if (fillKind === "accessory") setBaseUnitId(variant.base_unit_id ?? "")
@@ -599,7 +651,7 @@ export function useAddItem({
     if (isImeiLike(digits)) {
       const validImei = isValidImei(digits)
       if (!contextual) chooseKind("device")
-      setIdentifierKind("imei")
+      setIdentifierChoice("imei")
       setScanPending(true)
       setScanNote(null)
       scanAbort.current?.abort()
@@ -671,6 +723,10 @@ export function useAddItem({
             name: selectedProductName,
             brand_id: brandId,
             category_id: categoryId || null,
+            ...(specs.attributes.length > 0
+              ? { attributes: specs.attributes }
+              : {}),
+            ...(specs.notes ? { notes: specs.notes } : {}),
           })
         )
         setCreatedProduct(created)
@@ -951,19 +1007,13 @@ export function useAddItem({
               </FieldError>
             ) : null}
           </RecordFieldRow>
-          <RecordFieldRow label="Category" htmlFor="new-product-category">
-            <AppSelect
-              id="new-product-category"
-              value={categoryId}
-              onChange={setCategoryId}
-              placeholder="No category"
-              clearLabel="No category"
-              options={(categories.data ?? []).map((category) => ({
-                value: category.id,
-                label: category.name,
-              }))}
-            />
-          </RecordFieldRow>
+          <CategoryPicker
+            id="new-product-category"
+            categoryId={categoryId}
+            onChange={(id) => setCategoryId(id)}
+            canWrite
+            disabled={pending}
+          />
           <Button
             type="button"
             variant="link"
@@ -1011,16 +1061,38 @@ export function useAddItem({
 
   const itemSection = isService ? null : (
     <RecordFieldSection title="Item">
+      {textRow({
+        id: "new-item-color",
+        icon: PaintBoardIcon,
+        label: "Color",
+        value: color,
+        onChange: setColor,
+        placeholder: kind === "device" ? "Black" : "White",
+      })}
+      {kind === "accessory"
+        ? textRow({
+            id: "new-item-size",
+            icon: TextIcon,
+            label: "Size or length",
+            value: size,
+            onChange: setSize,
+            placeholder: "2 m",
+            maxLength: 60,
+          })
+        : null}
       {kind === "device" ? (
         <>
-          {textRow({
-            id: "new-item-color",
-            icon: PaintBoardIcon,
-            label: "Color",
-            value: color,
-            onChange: setColor,
-            placeholder: "Black",
-          })}
+          <RecordFieldRow label="Memory (RAM)" htmlFor="new-item-memory">
+            <AppSelect
+              id="new-item-memory"
+              value={memory}
+              onChange={setMemory}
+              placeholder="Choose memory"
+              clearLabel="No memory"
+              disabled={pending}
+              options={memoryOptions(memory)}
+            />
+          </RecordFieldRow>
           <RecordFieldRow label="Storage" htmlFor="new-item-storage">
             <AppSelect
               id="new-item-storage"
@@ -1041,7 +1113,7 @@ export function useAddItem({
         value: itemName || generatedName,
         onChange: setItemName,
         problem: problems.itemName,
-        placeholder: kind === "device" ? "256 GB · Black" : "1 m, white",
+        placeholder: kind === "device" ? "256 GB · Black" : "2 m · White",
         hint: nameTaken
           ? "This product already has an item with this name. Check it isn’t the same item."
           : undefined,
@@ -1055,7 +1127,7 @@ export function useAddItem({
             value={identifierKind}
             disabled={pending}
             onChange={(event) =>
-              setIdentifierKind(
+              setIdentifierChoice(
                 event.target.value === "serial" ? "serial" : "imei"
               )
             }
@@ -1231,6 +1303,14 @@ export function useAddItem({
           <>
             {productSection}
             {itemSection}
+            {creatingProduct ? (
+              <NewProductSpecsSection
+                idPrefix="new-product"
+                fields={specs.fields}
+                problem={shown(problems.specs)}
+                disabled={pending}
+              />
+            ) : null}
             {barcodeSection}
             {labelSection}
           </>

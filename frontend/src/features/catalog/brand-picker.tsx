@@ -191,6 +191,8 @@ export function BrandPicker({
               id={`${id}-new`}
               value={name}
               maxLength={200}
+              // Opened by New brand: typing goes straight to the name.
+              autoFocus
               onChange={(event) => setName(event.target.value)}
               onKeyDown={(event) => {
                 // This panel sits inside the surrounding sheet's form: Enter

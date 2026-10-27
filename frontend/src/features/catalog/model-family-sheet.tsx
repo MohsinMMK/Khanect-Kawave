@@ -3,7 +3,6 @@ import { PackageAddIcon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
@@ -29,12 +28,17 @@ import {
   fetchProducts,
   fetchVariants,
   previewCatalogImport,
+  updateProduct,
 } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { CatalogImportIssue, CatalogImportRow } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
+import { CategoryPicker } from "./category-picker"
 import { marketModelsForBrand } from "./market-models"
+import { NewProductSpecsSection } from "./new-product-specs"
+import { productSpecKind, suggestedIdentifier } from "./product-spec-templates"
+import { useNewProductSpecs } from "./use-new-product-specs"
 
 type OptionDraft = {
   id: string
@@ -162,6 +166,7 @@ export function ModelFamilySheet({
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     crypto.randomUUID()
   )
+  const specState = useNewProductSpecs()
 
   const model = modelName.trim()
   const businessModels = brandName.trim()
@@ -189,6 +194,16 @@ export function ModelFamilySheet({
     (categories.data ?? []).find((category) => category.id === categoryId)
       ?.name ?? ""
   const serialized = tracking !== "quantity"
+  // Specifications belong to a new model; an existing one keeps its own.
+  const specs = specState.view(
+    existingProduct
+      ? null
+      : productSpecKind({
+          kind: serialized ? "device" : "accessory",
+          productName: model,
+          categoryName,
+        })
+  )
   const rows: CatalogImportRow[] = options.map((option, index) => ({
     row_number: index + 1,
     product_name: model,
@@ -202,7 +217,7 @@ export function ModelFamilySheet({
     required_identifier_kind: serialized ? tracking : "",
     trim: option.edition.trim(),
     base_selling_price: option.price.trim(),
-    attributes: [],
+    attributes: existingProduct ? [] : specs.attributes,
   }))
 
   const repeatedNames = repeated(
@@ -230,9 +245,11 @@ export function ModelFamilySheet({
   })
   const brandProblem = brandId ? null : "Choose a brand."
   const modelProblem = model ? null : "Enter the model name."
+  const specsProblem = existingProduct ? null : specs.problem
   const ready =
     !brandProblem &&
     !modelProblem &&
+    !specsProblem &&
     optionProblems.every((problems) => Object.keys(problems).length === 0)
   const shown = (problem: string | null | undefined) =>
     submitted ? (problem ?? null) : null
@@ -258,6 +275,7 @@ export function ModelFamilySheet({
     setCategoryId("")
     setTracking("imei")
     setOptions([newOption()])
+    specState.reset()
     setSubmitted(false)
     setIssues([])
     setError(null)
@@ -293,6 +311,7 @@ export function ModelFamilySheet({
           ? "Item saved."
           : `${result.variants_created} items saved.`
       )
+      if (!existingProduct && specs.notes) await saveNotes(specs.notes)
       await onCommitted({ brandId: brandId ?? "", productName: model })
       reset()
       onOpenChange(false)
@@ -301,6 +320,23 @@ export function ModelFamilySheet({
       if (committing) setIdempotencyKey(crypto.randomUUID())
     } finally {
       setPending(null)
+    }
+  }
+
+  /** The import has no notes column: they are saved on the new model after. */
+  async function saveNotes(notes: string) {
+    try {
+      const saved = (await fetchProducts()).find(
+        (product) =>
+          product.brand_id === brandId &&
+          product.name.toLocaleLowerCase() === model.toLocaleLowerCase()
+      )
+      if (!saved) throw new Error("Model not found")
+      await businessAction(() => updateProduct(saved.id, { notes }))
+    } catch {
+      toast.warning(
+        "Items saved, but the notes weren’t. Add them on the model."
+      )
     }
   }
 
@@ -321,6 +357,7 @@ export function ModelFamilySheet({
         model ||
         categoryId ||
         tracking !== "imei" ||
+        specs.dirty ||
         options.length > 1 ||
         options.some(
           (option) =>
@@ -434,21 +471,28 @@ export function ModelFamilySheet({
             ) : null}
           </RecordFieldRow>
           {existingProduct ? null : (
-            <RecordFieldRow label="Category" htmlFor="family-category">
-              <AppSelect
-                id="family-category"
-                value={categoryId}
-                onChange={setCategoryId}
-                placeholder="No category"
-                clearLabel="No category"
-                options={(categories.data ?? [])
-                  .filter((category) => category.is_active)
-                  .map((category) => ({
-                    value: category.id,
-                    label: category.name,
-                  }))}
-              />
-            </RecordFieldRow>
+            <CategoryPicker
+              id="family-category"
+              categoryId={categoryId}
+              canWrite={canWrite}
+              disabled={pending !== null}
+              onChange={(id, name) => {
+                setCategoryId(id)
+                // A laptop or watch category: its devices have serial numbers.
+                if (
+                  tracking === "imei" &&
+                  suggestedIdentifier(
+                    productSpecKind({
+                      kind: "device",
+                      productName: model,
+                      categoryName: name,
+                    })
+                  ) === "serial"
+                )
+                  setTracking("serial")
+                edited()
+              }}
+            />
           )}
           <RecordFieldRow label="Counted as" htmlFor="family-tracking">
             <NativeSelect
@@ -518,6 +562,14 @@ export function ModelFamilySheet({
             </Button>
           ) : null}
         </RecordFieldSection>
+        {existingProduct ? null : (
+          <NewProductSpecsSection
+            idPrefix="family"
+            fields={specs.fields}
+            problem={shown(specsProblem)}
+            disabled={pending !== null}
+          />
+        )}
         {issues.length || error ? (
           <Alert variant="destructive">
             <AlertTitle>Not saved</AlertTitle>
@@ -687,15 +739,18 @@ function OptionLine({
         <Field data-invalid={problems.sku ? true : undefined}>
           <FieldLabel htmlFor={`${id}-sku`}>Item code</FieldLabel>
           <div className="flex gap-1">
-            <Input
-              id={`${id}-sku`}
-              value={option.sku}
-              placeholder="Unique code"
-              disabled={disabled}
-              aria-invalid={problems.sku ? true : undefined}
-              aria-describedby={problems.sku ? `${id}-sku-error` : undefined}
-              onChange={(event) => onChange({ sku: event.target.value })}
-            />
+            {/* The input does not shrink on its own; Suggest stays in its column. */}
+            <div className="min-w-0 flex-1">
+              <Input
+                id={`${id}-sku`}
+                value={option.sku}
+                placeholder="Unique code"
+                disabled={disabled}
+                aria-invalid={problems.sku ? true : undefined}
+                aria-describedby={problems.sku ? `${id}-sku-error` : undefined}
+                onChange={(event) => onChange({ sku: event.target.value })}
+              />
+            </div>
             <Button
               type="button"
               size="sm"

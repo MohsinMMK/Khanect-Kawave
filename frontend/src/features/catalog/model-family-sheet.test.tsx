@@ -225,4 +225,109 @@ describe("ModelFamilySheet", () => {
       screen.getAllByLabelText("Item code")[0]
     ).toHaveAccessibleDescription("Enter an item code.")
   })
+
+  it("saves a new model's specifications on every item and its notes on the model", async () => {
+    const previews: { rows: { attributes: unknown }[] }[] = []
+    const patches: unknown[] = []
+    let committed = false
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith("/api/brands"))
+          return json([
+            { id: "apple", name: "Apple", has_logo: false, is_active: true },
+          ])
+        if (url.endsWith("/api/products"))
+          return json(
+            committed
+              ? [{ id: "iphone-16", brand_id: "apple", name: "iPhone 16" }]
+              : []
+          )
+        if (url.endsWith("/api/variants")) return json([])
+        if (url.endsWith("/api/catalog/categories")) return json([])
+        if (url.endsWith("/api/catalog/imports/preview")) {
+          previews.push(JSON.parse(init?.body as string))
+          return json({
+            preview_token: "reviewed-token",
+            row_count: 2,
+            product_create_count: 1,
+            variant_create_count: 2,
+            service_create_count: 0,
+            error_count: 0,
+            rows: [],
+            issues: [],
+          })
+        }
+        if (url.endsWith("/api/catalog/imports/commit")) {
+          committed = true
+          return json({
+            imported_rows: 2,
+            products_created: 1,
+            variants_created: 2,
+            trims_created: 0,
+            services_created: 0,
+            replayed: false,
+          })
+        }
+        if (url.endsWith("/api/products/iphone-16")) {
+          patches.push(JSON.parse(init?.body as string))
+          return json({ id: "iphone-16" })
+        }
+        return json({ error: { code: "not_found", message: url } })
+      })
+    )
+    const user = userEvent.setup()
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ModelFamilySheet
+          open
+          onOpenChange={() => {}}
+          canWrite
+          onCommitted={async () => {}}
+        />
+      </QueryClientProvider>
+    )
+
+    await user.click(await screen.findByRole("combobox", { name: "Brand" }))
+    await user.click(await screen.findByRole("option", { name: "Apple" }))
+    await user.click(screen.getByRole("button", { name: /^iPhone 16$/ }))
+    // A phone suggests phone specifications; only filled ones are saved.
+    await user.click(screen.getByRole("button", { name: "Add specifications" }))
+    await user.type(screen.getByLabelText("Display"), "6.1-inch OLED")
+    await user.type(screen.getByLabelText("Battery"), "3561 mAh")
+    // Add specification puts the cursor on the new row's name.
+    await user.click(screen.getByRole("button", { name: "Add specification" }))
+    expect(
+      screen.getByRole("textbox", { name: "Specification name" })
+    ).toHaveFocus()
+    await user.keyboard("Material{Tab}Aluminium")
+    await user.type(screen.getByLabelText("Notes"), "Dual eSIM")
+    await user.click(screen.getByRole("button", { name: "Add another item" }))
+    const sizes = screen.getAllByLabelText("Memory / size")
+    const colors = screen.getAllByLabelText("Color / finish")
+    await user.type(sizes[0], "128 GB")
+    await user.type(colors[0], "Black")
+    await user.type(sizes[1], "256 GB")
+    await user.type(colors[1], "Pink")
+    for (const suggest of screen.getAllByRole("button", { name: "Suggest" }))
+      await user.click(suggest)
+    await user.click(screen.getByRole("button", { name: "Save items" }))
+
+    await waitFor(() => expect(previews).toHaveLength(1))
+    const attributes = [
+      { name: "Display", value: "6.1-inch OLED" },
+      { name: "Battery", value: "3561 mAh" },
+      { name: "Material", value: "Aluminium" },
+    ]
+    expect(previews[0].rows.map((row) => row.attributes)).toEqual([
+      attributes,
+      attributes,
+    ])
+    await waitFor(() => expect(patches).toEqual([{ notes: "Dual eSIM" }]))
+  })
 })

@@ -117,6 +117,8 @@ export function ProductSpecificationFields({
 }) {
   const save = useProductSave(product)
   const [adding, setAdding] = useState(false)
+  // A new key gives the next specification a fresh, focused row.
+  const [addRowKey, setAddRowKey] = useState(0)
   const attributes = product.attributes
   function saveAttributes(next: CatalogAttribute[]) {
     return save({ attributes: next })
@@ -149,9 +151,11 @@ export function ProductSpecificationFields({
       ))}
       {adding ? (
         <SpecificationAddRow
+          key={addRowKey}
           attributes={attributes}
           onSave={(added) => saveAttributes([...attributes, added])}
           onDone={() => setAdding(false)}
+          onAddAnother={() => setAddRowKey((key) => key + 1)}
         />
       ) : canEdit && attributes.length < MAX_SPECIFICATIONS ? (
         <RecordRow label="Specification">
@@ -183,30 +187,38 @@ export function ProductSpecificationFields({
   )
 }
 
-/** A new specification's name and value, saved together. */
+/**
+ * A new specification's name and value, saved together. Enter saves and
+ * opens the next row, so a shop can type a device's specifications in one
+ * go; leaving the row saves and closes it.
+ */
 function SpecificationAddRow({
   attributes,
   onSave,
   onDone,
+  onAddAnother,
 }: {
   attributes: readonly CatalogAttribute[]
   onSave: (added: CatalogAttribute) => Promise<unknown>
   onDone: () => void
+  onAddAnother: () => void
 }) {
   const [name, setName] = useState("")
   const [value, setValue] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
   const nameId = useId()
   const save = useMutation({
-    mutationFn: (added: CatalogAttribute) => onSave(added),
-    onSuccess: () => {
+    mutationFn: ({ added }: { added: CatalogAttribute; another: boolean }) =>
+      onSave(added),
+    onSuccess: (_saved, { another }) => {
       toast.success("Specification saved.")
-      onDone()
+      if (another && attributes.length + 1 < MAX_SPECIFICATIONS) onAddAnother()
+      else onDone()
     },
   })
   const failure = problem ?? (save.error ? errorMessage(save.error) : null)
 
-  function submit() {
+  function submit(another = false) {
     if (save.isPending) return
     const added = { name: name.trim(), value: value.trim() }
     const issue = attributeError([...attributes, added])
@@ -219,7 +231,7 @@ function SpecificationAddRow({
       return
     }
     setProblem(null)
-    save.mutate(added)
+    save.mutate({ added, another })
   }
 
   // Like every record field: Enter or leaving the row keeps it, Escape (or
@@ -228,7 +240,7 @@ function SpecificationAddRow({
     if (event.nativeEvent.isComposing) return
     if (event.key === "Enter") {
       event.preventDefault()
-      submit()
+      submit(true)
       return
     }
     if (event.key !== "Escape") return

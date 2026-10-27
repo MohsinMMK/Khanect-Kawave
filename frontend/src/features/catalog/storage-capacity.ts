@@ -80,3 +80,83 @@ export function storageOptions(
     .sort((left, right) => gigabytes(left.size) - gigabytes(right.size))
     .map(({ value }) => ({ value, label: value }))
 }
+
+/**
+ * Memory (RAM) sizes for device items. With a storage size the item name
+ * reads "12 GB + 256 GB · Black", memory first, as phone and laptop makers
+ * list it; alone it reads "16 GB RAM".
+ */
+const STANDARD_MEMORY_SIZES: readonly string[] = [
+  "2 GB",
+  "3 GB",
+  "4 GB",
+  "6 GB",
+  "8 GB",
+  "12 GB",
+  "16 GB",
+  "18 GB",
+  "24 GB",
+  "32 GB",
+  "36 GB",
+  "48 GB",
+  "64 GB",
+  "96 GB",
+  "128 GB",
+]
+
+const MEMORY_STORAGE_NAME =
+  /^(\d+(?:\.\d+)?)\s*GB\s*\+\s*(\d+(?:\.\d+)?)\s*(GB|TB)\s*[·-]?\s*(.*)$/i
+const MEMORY_ONLY_NAME = /^(\d+(?:\.\d+)?)\s*GB\s+RAM\s*[·-]?\s*(.*)$/i
+
+/** The memory choices, smallest first, plus `current` when it is another size. */
+export function memoryOptions(
+  current = ""
+): { value: string; label: string }[] {
+  const values = [...STANDARD_MEMORY_SIZES]
+  const parsed = parseStorage(current)
+  if (parsed?.unit === "GB") {
+    const text = storageText(parsed)
+    if (!values.includes(text)) values.push(text)
+  }
+  return values
+    .sort((left, right) => Number.parseFloat(left) - Number.parseFloat(right))
+    .map((value) => ({ value, label: value }))
+}
+
+/** The size part of a device item's name: "12 GB + 256 GB", "256 GB" or "16 GB RAM". */
+export function capacityText(memory: string, storage: string): string {
+  const ram = parseStorage(memory)
+  const size = parseStorage(storage)
+  if (ram && size) return `${storageText(ram)} + ${storageText(size)}`
+  if (ram) return `${storageText(ram)} RAM`
+  return size ? storageText(size) : ""
+}
+
+/**
+ * An item name that starts with memory and storage ("12 GB + 256 GB ·
+ * Black"), storage alone ("256 GB · Black") or memory alone ("16 GB RAM")
+ * → those sizes and the rest; null when the name starts with no size.
+ */
+export function splitCapacityName(
+  name: string
+): { memory: string; storage: string; rest: string } | null {
+  const both = MEMORY_STORAGE_NAME.exec(name.trim())
+  if (both && Number(both[1]) > 0 && Number(both[2]) > 0) {
+    const unit = both[3].toUpperCase() === "TB" ? "TB" : "GB"
+    return {
+      memory: `${both[1]} GB`,
+      storage: `${both[2]} ${unit}`,
+      rest: both[4].trim(),
+    }
+  }
+  const memoryOnly = MEMORY_ONLY_NAME.exec(name.trim())
+  if (memoryOnly && Number(memoryOnly[1]) > 0) {
+    return {
+      memory: `${memoryOnly[1]} GB`,
+      storage: "",
+      rest: memoryOnly[2].trim(),
+    }
+  }
+  const storageOnly = splitStorageName(name)
+  return storageOnly ? { memory: "", ...storageOnly } : null
+}

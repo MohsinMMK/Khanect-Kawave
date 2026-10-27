@@ -141,4 +141,16 @@ it("adds a specification beside the saved ones and offers an empty Notes row", a
       },
     ])
   )
+  // Enter opens the next row, empty and ready to type.
+  await waitFor(() =>
+    expect(
+      screen.getByRole("textbox", { name: "Specification name" })
+    ).toHaveFocus()
+  )
+  expect(
+    screen.getByRole("textbox", { name: "Specification name" })
+  ).toHaveValue("")
+  expect(
+    screen.getByRole("textbox", { name: "Specification value" })
+  ).toHaveValue("")
 })

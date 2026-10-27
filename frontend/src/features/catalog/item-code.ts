@@ -56,6 +56,7 @@ export function suggestItemCode({
   product,
   edition = "",
   name = "",
+  memory = "",
   storage = "",
   storageUnit = "GB",
   color = "",
@@ -65,13 +66,17 @@ export function suggestItemCode({
   edition?: string
   /** The item name, used when it has no color or storage. */
   name?: string
+  /** Memory (RAM) in GB, before the storage: "12" → "12-256". */
+  memory?: string
   storage?: string
   storageUnit?: string
   color?: string
 }): string {
-  const options = [storagePart(storage, storageUnit), colorPart(color)].filter(
-    Boolean
-  )
+  const options = [
+    storagePart(memory, "GB"),
+    storagePart(storage, storageUnit),
+    colorPart(color),
+  ].filter(Boolean)
   const tail = options.length > 0 ? options : [modelPart(name)].filter(Boolean)
   const fullModel = `${modelPart(product)}${modelPart(edition, 1)}`
   // A model code already names the brand; accessories keep it for context.

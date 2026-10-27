@@ -26,6 +26,15 @@ describe("suggestItemCode", () => {
     expect(
       suggestItemCode({ brand: "Apple", product: "iPhone 16", color: "Blue" })
     ).toBe("IP16-BLU")
+    expect(
+      suggestItemCode({
+        brand: "vivo",
+        product: "X200 Pro",
+        memory: "12",
+        storage: "256",
+        color: "Black",
+      })
+    ).toBe("X200-12-256-BLC")
   })
 
   it("keeps the brand for accessories, stays scannable on the standard label and ignores letters outside A–Z", () => {
