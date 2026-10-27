@@ -1052,6 +1052,37 @@ export type Variant = {
   is_active: boolean
 }
 
+/** What an outside source says about a scanned code, for Scan to fill. */
+export type LookedUpProduct = {
+  brand: string | null
+  /** The product (model) name without brand, sizes or color. */
+  name: string | null
+  /** The source's full product title. */
+  title: string | null
+  kind: "device" | "accessory" | null
+  /** The source's most specific category, such as "Mobile Phones". */
+  category: string | null
+  color: string | null
+  /** "256 GB" or "1 TB". */
+  storage: string | null
+  /** RAM such as "12 GB". */
+  memory: string | null
+  specifications: CatalogAttribute[]
+}
+
+/**
+ * Where Scan to fill found a code: the shop's own items (`variant_ids`), an
+ * outside source (`product`), or nowhere (every field empty).
+ */
+export type CatalogCodeLookup = {
+  /** "shop", an outside source's id, or null for a miss. */
+  source: string | null
+  /** Its name for staff, such as "UPCitemdb". */
+  source_name: string | null
+  variant_ids: string[]
+  product: LookedUpProduct | null
+}
+
 export type ProductTrim = {
   id: string
   product_id: string

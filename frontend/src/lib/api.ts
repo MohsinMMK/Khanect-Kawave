@@ -2,6 +2,7 @@ import { apiBlob, apiRequest, apiText, ApiRequestError } from "@/lib/http"
 import { stepUpBody, type StepUpProof } from "@/lib/google-sign-in"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import type {
+  CatalogCodeLookup,
   PosHeldCartContent,
   PosHeldCartView,
   PosHeldCartPage,
@@ -1330,6 +1331,20 @@ export function fetchVariantByBarcode(barcode: string) {
     "GET",
     `/api/catalog/barcodes/${encodeURIComponent(barcode)}`
   )
+}
+
+/**
+ * Scan to fill's look-up: the shop's items first, then outside sources. An
+ * IMEI is sent as its first 8 digits (its TAC) only. Nothing is saved.
+ */
+export function lookupCatalogCode(
+  body: { barcode: string } | { tac: string },
+  signal?: AbortSignal
+) {
+  return apiRequest<CatalogCodeLookup>("POST", "/api/catalog/lookup", {
+    body,
+    signal,
+  })
 }
 
 export function createVariant(

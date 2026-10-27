@@ -1,6 +1,6 @@
 //! Shared outbound HTTP client for calls to third-party services (mail
-//! delivery, Google sign-in). Bounded time, no proxy, never follows
-//! redirects, https only outside loopback test mocks.
+//! delivery, Google sign-in, product look-ups). Bounded time, no proxy,
+//! never follows redirects, https only outside loopback test mocks.
 
 use std::time::Duration;
 

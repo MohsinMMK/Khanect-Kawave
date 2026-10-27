@@ -31,6 +31,7 @@ export function BrandPicker({
   onChange,
   canWrite,
   error: problem,
+  suggestedName = "",
 }: {
   id: string
   brandId: string | null
@@ -39,6 +40,8 @@ export function BrandPicker({
   canWrite: boolean
   /** A problem shown under the picker, for example after a submit. */
   error?: string
+  /** A name New brand starts with, such as a scanned product's brand. */
+  suggestedName?: string
 }) {
   const businessAction = useBusinessAction()
 
@@ -264,7 +267,10 @@ export function BrandPicker({
             type="button"
             variant="outline"
             className="self-start"
-            onClick={() => setCreating(true)}
+            onClick={() => {
+              setCreating(true)
+              if (!name.trim()) setName(suggestedName.trim())
+            }}
           >
             New brand
           </Button>
