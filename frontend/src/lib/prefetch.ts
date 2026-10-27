@@ -135,6 +135,39 @@ export async function prefetchPosWorkspace(queryClient: QueryClient) {
   await prefetchPosPieces(queryClient)
 }
 
+/** Home reads only the shop settings, open periods and cash sessions. */
+export async function prefetchHome(queryClient: QueryClient) {
+  await Promise.allSettled([
+    queryClient.ensureQueryData({
+      queryKey: keys.settings,
+      queryFn: fetchSettings,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.openPeriods,
+      queryFn: fetchOpenPeriods,
+      staleTime: STALE.reference,
+    }),
+    queryClient.ensureQueryData({
+      queryKey: keys.cash,
+      queryFn: fetchCashSessions,
+      staleTime: STALE.reference,
+    }),
+  ])
+}
+
+/** Money adds customers and suppliers for its payment forms. */
+export async function prefetchMoney(queryClient: QueryClient) {
+  await Promise.allSettled([
+    prefetchHome(queryClient),
+    queryClient.ensureQueryData({
+      queryKey: keys.parties,
+      queryFn: fetchParties,
+      staleTime: STALE.reference,
+    }),
+  ])
+}
+
 export function prefetchDocumentRegisters(queryClient: QueryClient) {
   return queryClient.ensureQueryData({
     queryKey: keys.parties,

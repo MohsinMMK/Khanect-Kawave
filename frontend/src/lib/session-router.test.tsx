@@ -62,20 +62,8 @@ it("re-reads retired Me through real logout, auth query and login guard without 
       return response.promise
     }
     if (path === "/api/auth/logout") return finishLogout.promise
-    if (path === "/api/settings") return Promise.resolve(json({}))
-    if (path === "/api/pos/bootstrap")
-      return Promise.resolve(
-        json({
-          settings: {},
-          open_periods: [],
-          parties: [],
-          variants: [],
-          services: [],
-          cash_sessions: [],
-          warranty_policies: [],
-          products: [],
-        })
-      )
+    const reference = referenceFixture(path)
+    if (reference) return Promise.resolve(reference)
     throw new Error(`Unexpected fixture request: ${path}`)
   })
   vi.stubGlobal("fetch", fetchMock)
@@ -170,26 +158,26 @@ it("re-reads retired Me through real logout, auth query and login guard without 
   }
 })
 
+/** Empty shop reference data for the Home and Money route loaders. */
+function referenceFixture(path: string): Response | null {
+  if (path === "/api/settings") return json({})
+  if (
+    path === "/api/periods/open" ||
+    path === "/api/cash-sessions" ||
+    path === "/api/parties"
+  )
+    return json([])
+  return null
+}
+
 /** Renders the real route tree at `path` with `/api/auth/me` answering `me`. */
 function renderStartRoute(path: string, me: Response) {
   vi.stubGlobal(
     "fetch",
     vi.fn((request: string): Promise<Response> => {
       if (request === "/api/auth/me") return Promise.resolve(me.clone())
-      if (request === "/api/settings") return Promise.resolve(json({}))
-      if (request === "/api/pos/bootstrap")
-        return Promise.resolve(
-          json({
-            settings: {},
-            open_periods: [],
-            parties: [],
-            variants: [],
-            services: [],
-            cash_sessions: [],
-            warranty_policies: [],
-            products: [],
-          })
-        )
+      const reference = referenceFixture(request)
+      if (reference) return Promise.resolve(reference)
       return Promise.resolve(
         json({ error: { code: "not_found", message: "Fixture" } }, 404)
       )

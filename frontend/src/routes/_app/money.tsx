@@ -5,7 +5,7 @@ import {
   validateMoneySearch,
   type MoneySearch,
 } from "@/features/money/money-search"
-import { prefetchPosWorkspace } from "@/lib/prefetch"
+import { prefetchMoney } from "@/lib/prefetch"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**
@@ -16,7 +16,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  * out of the URL.
  */
 export const Route = createFileRoute("/_app/money")({
-  loader: ({ context }) => prefetchPosWorkspace(context.queryClient),
+  loader: ({ context }) => prefetchMoney(context.queryClient),
   validateSearch: validateMoneySearch,
   component: MoneyRoute,
 })

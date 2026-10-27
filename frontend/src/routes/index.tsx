@@ -7,7 +7,7 @@ import { HomePage } from "@/features/home/home-page"
 import { LandingPage } from "@/features/landing/landing-page"
 import { shellOnboardingRedirect } from "@/features/onboarding/onboarding-access"
 import { useAuth } from "@/lib/auth"
-import { prefetchPosWorkspace } from "@/lib/prefetch"
+import { prefetchHome } from "@/lib/prefetch"
 import { readCurrentSession } from "@/lib/session-api"
 import { keys } from "@/lib/query-keys"
 import { STALE } from "@/lib/query-policy"
@@ -42,7 +42,7 @@ export const Route = createFileRoute("/")({
     return { user }
   },
   loader: ({ context }) =>
-    context.user ? prefetchPosWorkspace(context.queryClient) : undefined,
+    context.user ? prefetchHome(context.queryClient) : undefined,
   component: StartPage,
 })
 
