@@ -36,7 +36,7 @@ import {
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { useRegisterDownload } from "@/hooks/use-register-download"
-import { exportColumnsFromTable } from "@/lib/export-table"
+import { collectPages, exportColumnsFromTable } from "@/lib/export-table"
 import { locationLabel } from "@/lib/location-label"
 import { sumMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
@@ -218,15 +218,24 @@ export function OperationalReportsWorkspace({
     () => reportTableColumns(shownSpecs, firstId),
     [shownSpecs, firstId]
   )
-  // CSV is the server's own export (full scope, 5,000 rows at most); Excel
-  // and PDF are built from the same scope's rows.
+  // CSV is the server's own export (full scope and every field, 5,000 rows
+  // at most); Excel, PDF and a CSV the server finds too large are built from
+  // the same scope's rows, 100 at a time, in the columns on screen.
   const download = useRegisterDownload({
     name: reportView(kind).label,
     columns: exportColumnsFromTable(columns),
-    load: async (limit) => {
-      const full = await fetchOperationalReport(kind, { ...scope, limit })
-      return { rows: full.rows, truncated: full.next_cursor !== null }
-    },
+    load: (limit) =>
+      collectPages({
+        limit,
+        fetchPage: async (cursor: string | null, pageSize) => {
+          const page = await fetchOperationalReport(kind, {
+            ...scope,
+            ...(cursor ? { cursor } : {}),
+            limit: pageSize,
+          })
+          return { rows: page.rows, next: page.next_cursor ?? null }
+        },
+      }),
     serverCsv: async () => ({
       text: await fetchOperationalReportCsv(kind, scope),
       truncated: false,

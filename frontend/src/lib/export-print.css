@@ -1,18 +1,15 @@
 /*
  * The hidden table behind a PDF download (`export-print.ts`). It never shows
- * on screen; when the person prints, only this table prints.
+ * on screen; when the person prints, only this table prints. The rules hold
+ * only while the table is on the page (its own `@page` rule goes with it),
+ * so any other print is untouched.
  */
 .export-print-root {
   display: none;
 }
 
 @media print {
-  @page {
-    size: A4 landscape;
-    margin: 12mm;
-  }
-
-  body > :not(.export-print-root) {
+  body:has(> .export-print-root) > :not(.export-print-root) {
     display: none !important;
   }
 

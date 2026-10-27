@@ -13,6 +13,7 @@ import {
   numberCell,
   printedCell,
   reactNodeText,
+  shownNumber,
   spreadsheetSafe,
 } from "./export-table"
 
@@ -25,6 +26,18 @@ describe("spreadsheetSafe", () => {
     expect(spreadsheetSafe("\tx")).toBe("'\tx")
     expect(spreadsheetSafe("Maya Stores")).toBe("Maya Stores")
     expect(spreadsheetSafe("356938035643809")).toBe("356938035643809")
+  })
+})
+
+describe("shownNumber", () => {
+  it("reads counts and amounts as shown, without the currency code or commas", () => {
+    expect(shownNumber("1,234")).toBe(1234)
+    expect(shownNumber("QAR 1,200.50")).toBe(1200.5)
+    expect(shownNumber("-QAR 5.00")).toBe(-5)
+    expect(shownNumber("USD 12")).toBe(12)
+    expect(shownNumber("12 left")).toBe("12 left")
+    expect(shownNumber("1,23")).toBe("1,23")
+    expect(shownNumber("007")).toBe("007")
   })
 })
 
@@ -43,7 +56,8 @@ describe("buildCsv", () => {
     expect(csv.split("\r\n")[0]).toBe('"Name","Qty"')
     expect(csv).toContain('"\'=HYPERLINK(""x"")","-3"')
     expect(csv).toContain('"Say ""hi""\nthere","12.5"')
-    expect(csv).toContain('"356938035643809"')
+    // An IMEI keeps its digits when a spreadsheet opens the CSV.
+    expect(csv).toContain('"\'356938035643809","0"')
   })
 })
 

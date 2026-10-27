@@ -81,17 +81,29 @@ export function printTable<T>(
   // A print that never reported its end must not leave a stale block or title.
   pendingCleanup?.()
   const root = buildPrintTable(doc, options)
+  // The page size leaves with the table, so later prints keep their own.
+  root.append(
+    element(doc, "style", "@page { size: A4 landscape; margin: 12mm; }")
+  )
   doc.body.append(root)
   const previousTitle = doc.title
   // "Save as PDF" suggests the page title as the file name.
   doc.title = options.documentTitle
+  // Some phone browsers never send `afterprint`; leaving print mode also ends it.
+  const printing =
+    typeof target.matchMedia === "function" ? target.matchMedia("print") : null
+  const onPrintChange = (event: MediaQueryListEvent) => {
+    if (!event.matches) cleanup()
+  }
   const cleanup = () => {
     root.remove()
     doc.title = previousTitle
     target.removeEventListener("afterprint", cleanup)
+    printing?.removeEventListener("change", onPrintChange)
     if (pendingCleanup === cleanup) pendingCleanup = null
   }
   pendingCleanup = cleanup
   target.addEventListener("afterprint", cleanup)
+  printing?.addEventListener("change", onPrintChange)
   target.print()
 }

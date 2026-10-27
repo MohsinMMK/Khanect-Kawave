@@ -76,6 +76,26 @@ describe("purchaseExportColumns", () => {
 
     expect(csv).toContain('"\'=SUM(1,2)"')
     expect(csv).toContain("111111111111111 | 222222222222222 | =unsafe")
+    // A single IMEI keeps its digits when a spreadsheet opens the CSV.
+    const single = buildCsv(
+      purchaseExportColumns(parties, () => ""),
+      [
+        {
+          ...documents[0],
+          lines: [
+            {
+              ...documents[0].lines[0],
+              identity: {
+                ...documents[0].lines[0].identity,
+                imeis: ["333333333333333"],
+                serial: null,
+              },
+            },
+          ],
+        },
+      ] as unknown as DocumentListRow[]
+    )
+    expect(single).toContain('"\'333333333333333"')
     // Totals are numbers, so a negative total is not mistaken for a formula.
     expect(csv).toContain('"-900"')
 

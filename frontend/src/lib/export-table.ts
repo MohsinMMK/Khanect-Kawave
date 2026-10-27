@@ -60,10 +60,22 @@ export function numberCell(value: string | number | null | undefined) {
 }
 
 /**
+ * The number a numeric cell shows ("1,234", "QAR 1,200.50", "-QAR 5.00")
+ * without its currency code and thousands commas, so a spreadsheet can add
+ * it up; anything else stays text.
+ */
+export function shownNumber(text: string): ExportCell {
+  const match = /^(-?)(?:[A-Z]{3} )?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?$/.exec(
+    text
+  )
+  return numberCell(
+    match ? `${match[1]}${match[2].replaceAll(",", "")}${match[3] ?? ""}` : text
+  )
+}
+
+/**
  * Same rule as the backend exports (`domain/csv.rs`): a leading tab or CR,
- * or `= + - @` after leading whitespace, gets a leading apostrophe. Long
- * digit runs (IMEI, barcode) stay exact: a spreadsheet shows a CSV's
- * apostrophe literally, so the Excel download keeps them as text instead.
+ * or `= + - @` after leading whitespace, gets a leading apostrophe.
  */
 export function spreadsheetSafe(value: string) {
   const trimmed = value.trimStart()
@@ -73,13 +85,22 @@ export function spreadsheetSafe(value: string) {
   return value
 }
 
+/**
+ * A digit run as long as an IMEI or barcode. A spreadsheet opening a CSV
+ * turns it into a rounded number and drops leading zeros, so the CSV keeps
+ * a leading apostrophe on it (the Excel download stores it as text).
+ */
+const LONG_DIGITS = /^\d{11,}$/
+
 function csvCell(cell: ExportCell) {
   const text =
     typeof cell === "number"
       ? Number.isFinite(cell)
         ? String(cell)
         : ""
-      : spreadsheetSafe(cell)
+      : LONG_DIGITS.test(cell.trim())
+        ? `'${cell}`
+        : spreadsheetSafe(cell)
   return `"${text.replaceAll('"', '""')}"`
 }
 
@@ -155,7 +176,7 @@ const SKIPPED_COLUMN_IDS = /^(photo|image|avatar|thumbnail|select|actions?)$/i
 /**
  * The export columns of a register's visible table columns: header text and
  * `exportValue` (or the text inside the cell, as a number in a numeric column
- * when it is a plain one); photo columns, columns without
+ * when it shows one); photo columns, columns without
  * a header and action columns without an `exportValue` are left out.
  */
 export function exportColumnsFromTable<T>(
@@ -186,12 +207,15 @@ export function exportColumnsFromTable<T>(
               text: (row: T) => shown(row) || String(exportValue(row)),
             }
       }
-      return {
-        header: column.header,
-        // A plain count in a numeric column exports as a real number.
-        value: (row: T) =>
-          column.numeric ? numberCell(shown(row)) : shown(row),
-      }
+      // A count or amount in a numeric column exports as a real number;
+      // the PDF prints it as shown.
+      return column.numeric
+        ? {
+            header: column.header,
+            value: (row: T) => shownNumber(shown(row)),
+            text: shown,
+          }
+        : { header: column.header, value: shown }
     })
 }
 
