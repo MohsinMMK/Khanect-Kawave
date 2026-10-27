@@ -611,7 +611,7 @@ Products include `brand_id`, `brand_name`, `brand_has_logo`, nullable `category_
 
 Variant unit, tracking and receiving/fulfillment settings are locked (409) while quantity history, an outstanding confirmed purchase order, an outstanding accepted sales order or a reorder policy depends on them.
 
-Variant `tracking_mode`: `serialized` takes `required_identifier_kind` `imei` or `serial` (`imei` when missing or null) and no `base_unit_id`; `quantity` forbids a kind. IMEI is unique globally (digit string, leading zeros kept); serial is unique per `manufacturer_scope`; dual IMEI is two `imei` rows on one device.
+Variant `tracking_mode`: `serialized` takes `required_identifier_kind` `imei` or `serial` (`imei` when missing or null) and no `base_unit_id`; `quantity` forbids a kind. IMEI is unique globally (digit string, leading zeros kept); serial is unique per `manufacturer_scope`; dual IMEI is two `imei` rows on one device, and a purchase or opening-stock device giving the same IMEI twice is `400 validation_failed` (“IMEI 1 and IMEI 2 are the same. Enter the second IMEI.”).
 
 Catalog import creates products, variants, trims and services only (never stock, costs or documents). Every variant row needs a brand (inactive names rejected; new names become managed brands). Rows accept `trim`, `base_selling_price`, `stock_precision_class` (`whole`/`measured`, with `base_unit_symbol`) and an optional full pack set (`pack_name`, `pack_symbol`, `stock_numerator`, `stock_denominator`). Categories must already exist. Duplicate SKUs, barcodes and service names are rejected. Keep SKU and barcode cells as text.
 
