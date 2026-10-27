@@ -19,8 +19,9 @@ import {
 
 /**
  * Scan to fill: a barcode scanner, the camera or typing a code and pressing
- * Enter reads the code and fills what the shop already knows about it. The
- * note under the field says what was filled; every field stays editable.
+ * Enter reads the code and fills what the shop's records or an outside
+ * source know about it. The note under the field says what was filled and
+ * from where; every field stays editable.
  */
 export function AddItemScanField({
   value,

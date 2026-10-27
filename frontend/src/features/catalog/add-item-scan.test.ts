@@ -1,20 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
-import type { DeviceView, Variant } from "@/lib/types"
+import type {
+  CatalogCodeLookup,
+  DeviceView,
+  LookedUpProduct,
+  Variant,
+} from "@/lib/types"
 
 const api = vi.hoisted(() => ({
   fetchDevices: vi.fn(),
-  fetchDevicePage: vi.fn(),
+  lookupCatalogCode: vi.fn(),
 }))
 vi.mock("@/lib/api", () => api)
 
 import {
-  SAME_MODEL_PAGES,
   findCatalogItem,
   findImeiMatch,
   isImeiLike,
+  isRetailBarcode,
   isValidImei,
+  listedName,
+  outsideMatch,
   priceForField,
+  sourceAtStart,
 } from "./add-item-scan"
 
 function variant(overrides: Partial<Variant>): Variant {
@@ -60,9 +68,31 @@ function device(id: string, variantId: string, imei: string): DeviceView {
   }
 }
 
+const galaxy: LookedUpProduct = {
+  brand: "Samsung",
+  name: "Galaxy S25",
+  title: "Samsung Galaxy S25",
+  kind: "device",
+  category: "Phones",
+  color: null,
+  storage: null,
+  memory: null,
+  specifications: [{ name: "Screen size", value: "6.2 in" }],
+}
+
+function lookup(overrides: Partial<CatalogCodeLookup>): CatalogCodeLookup {
+  return {
+    source: null,
+    source_name: null,
+    variant_ids: [],
+    product: null,
+    ...overrides,
+  }
+}
+
 beforeEach(() => {
   api.fetchDevices.mockReset()
-  api.fetchDevicePage.mockReset()
+  api.lookupCatalogCode.mockReset()
 })
 
 describe("isValidImei", () => {
@@ -123,71 +153,63 @@ describe("findImeiMatch", () => {
 
     await expect(
       findImeiMatch("490154203237518", { sameModel: true })
-    ).resolves.toEqual({
-      match: { kind: "same-device", device: same },
-      complete: true,
-    })
+    ).resolves.toEqual({ kind: "same-device", device: same })
     expect(api.fetchDevices).toHaveBeenCalledWith(
       { imei: "490154203237518" },
       undefined
     )
-    expect(api.fetchDevicePage).not.toHaveBeenCalled()
+    expect(api.lookupCatalogCode).not.toHaveBeenCalled()
   })
 
-  it("finds a phone of the same model by the first 8 digits", async () => {
+  it("asks for the model by its first 8 digits only", async () => {
     api.fetchDevices.mockResolvedValueOnce([])
-    api.fetchDevicePage
-      .mockResolvedValueOnce({
-        items: [device("other", "variant-9", "356938035643809")],
-        next_cursor: "page-2",
+    api.lookupCatalogCode.mockResolvedValueOnce(
+      lookup({
+        source: "shop",
+        source_name: "shop records",
+        variant_ids: ["variant-1", "variant-2"],
       })
-      .mockResolvedValueOnce({
-        items: [
-          device("d2", "variant-1", "490154201111111"),
-          device("d3", "variant-2", "490154209999990"),
-        ],
-        next_cursor: null,
-      })
+    )
+    const signal = new AbortController().signal
 
-    const lookup = await findImeiMatch("490154203237518", { sameModel: true })
-    expect(lookup).toMatchObject({
-      match: {
-        kind: "same-model",
-        device: { id: "d2" },
-        variantIds: ["variant-1", "variant-2"],
-      },
-      complete: true,
+    await expect(
+      findImeiMatch("490154203237518", { sameModel: true }, signal)
+    ).resolves.toEqual({
+      kind: "same-model",
+      variantIds: ["variant-1", "variant-2"],
     })
-    expect(api.fetchDevicePage).toHaveBeenNthCalledWith(
-      2,
-      { cursor: "page-2", limit: 100 },
-      undefined
+    expect(api.lookupCatalogCode).toHaveBeenCalledWith(
+      { tac: "49015420" },
+      signal
     )
   })
 
-  it("stops after a few pages and says the search was not complete", async () => {
+  it("passes on an outside source's details when the shop has no such phone", async () => {
     api.fetchDevices.mockResolvedValueOnce([])
-    api.fetchDevicePage.mockResolvedValue({
-      items: [device("other", "variant-9", "356938035643809")],
-      next_cursor: "more",
-    })
+    api.lookupCatalogCode.mockResolvedValueOnce(
+      lookup({
+        source: "tac_file",
+        source_name: "the TAC database",
+        product: galaxy,
+      })
+    )
 
     await expect(
       findImeiMatch("490154203237518", { sameModel: true })
-    ).resolves.toEqual({ match: null, complete: false })
-    expect(api.fetchDevicePage).toHaveBeenCalledTimes(SAME_MODEL_PAGES)
+    ).resolves.toEqual({
+      kind: "outside",
+      sourceName: "the TAC database",
+      product: galaxy,
+    })
   })
 
-  it("reads every device and says there is no match", async () => {
+  it("finds nothing when no source knows the model", async () => {
     api.fetchDevices.mockResolvedValueOnce([])
-    api.fetchDevicePage.mockResolvedValueOnce({
-      items: [device("other", "variant-9", "356938035643809")],
-      next_cursor: null,
-    })
+    api.lookupCatalogCode.mockResolvedValueOnce(lookup({}))
 
     await expect(
       findImeiMatch("490154203237518", { sameModel: true })
-    ).resolves.toEqual({ match: null, complete: true })
+    ).resolves.toBeNull()
   })
 
   it("looks up only the exact number for a code without a valid check digit", async () => {
@@ -195,8 +217,87 @@ describe("findImeiMatch", () => {
 
     await expect(
       findImeiMatch("4901542032375199", { sameModel: false })
-    ).resolves.toEqual({ match: null, complete: true })
-    expect(api.fetchDevicePage).not.toHaveBeenCalled()
+    ).resolves.toBeNull()
+    expect(api.lookupCatalogCode).not.toHaveBeenCalled()
+  })
+})
+
+describe("isRetailBarcode", () => {
+  it("takes GTIN-8, UPC-A, EAN-13 and GTIN-14 with a valid check digit", () => {
+    expect(isRetailBarcode("96385074")).toBe(true)
+    expect(isRetailBarcode("036000291452")).toBe(true)
+    expect(isRetailBarcode("4006381333931")).toBe(true)
+    expect(isRetailBarcode("8806095299525")).toBe(true)
+    expect(isRetailBarcode("10012345678902")).toBe(true)
+  })
+
+  it("leaves a wrong check digit, other lengths and shop codes alone", () => {
+    expect(isRetailBarcode("4006381333932")).toBe(false)
+    expect(isRetailBarcode("1234567")).toBe(false)
+    expect(isRetailBarcode("490154203237518")).toBe(false)
+    expect(isRetailBarcode("SHOP-0042")).toBe(false)
+    expect(isRetailBarcode("")).toBe(false)
+  })
+})
+
+describe("outsideMatch", () => {
+  it("names the source that answered", () => {
+    expect(
+      outsideMatch(
+        lookup({
+          source: "upcitemdb",
+          source_name: "UPCitemdb",
+          product: galaxy,
+        })
+      )
+    ).toEqual({ sourceName: "UPCitemdb", product: galaxy })
+    expect(outsideMatch(lookup({ product: galaxy }))?.sourceName).toBe(
+      "an outside source"
+    )
+  })
+
+  it("is empty when no source had details", () => {
+    expect(
+      outsideMatch(
+        lookup({
+          source: "shop",
+          source_name: "shop records",
+          variant_ids: ["v"],
+        })
+      )
+    ).toBeNull()
+  })
+})
+
+describe("listedName", () => {
+  it("keeps a title that already names the brand", () => {
+    expect(listedName(galaxy)).toBe("Samsung Galaxy S25")
+  })
+
+  it("puts the brand in front of a title or name without it", () => {
+    expect(listedName({ ...galaxy, brand: "Apple", title: "iPhone 15" })).toBe(
+      "Apple iPhone 15"
+    )
+    expect(
+      listedName({ ...galaxy, brand: "Apple", name: "iPhone 15", title: null })
+    ).toBe("Apple iPhone 15")
+  })
+
+  it("falls back to what the source gave", () => {
+    expect(listedName({ ...galaxy, brand: null, title: "Galaxy S25" })).toBe(
+      "Galaxy S25"
+    )
+    expect(listedName({ ...galaxy, name: null, title: null })).toBe("Samsung")
+    expect(
+      listedName({ ...galaxy, brand: null, name: null, title: null })
+    ).toBe("")
+  })
+})
+
+describe("sourceAtStart", () => {
+  it("capitalizes a source name that opens a sentence", () => {
+    expect(sourceAtStart("the TAC database")).toBe("The TAC database")
+    expect(sourceAtStart("UPCitemdb")).toBe("UPCitemdb")
   })
 })
 

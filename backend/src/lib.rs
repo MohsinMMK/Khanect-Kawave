@@ -14,6 +14,7 @@ pub mod local_business_upgrade;
 mod locale;
 mod money;
 mod outbound;
+mod product_lookup;
 mod seed;
 pub mod tenancy;
 
@@ -23,6 +24,8 @@ mod live_tests;
 mod live_tests_business;
 #[cfg(test)]
 mod live_tests_business_access;
+#[cfg(test)]
+mod live_tests_catalog_lookup;
 #[cfg(test)]
 mod live_tests_catalog_media;
 #[cfg(test)]
@@ -149,6 +152,8 @@ pub struct AppState {
     pub trust_loopback_proxy: bool,
     /// The last read of the Console sign-up and access settings.
     pub console_settings: std::sync::Arc<auth::console::settings::SettingsCache>,
+    /// Outside sources for Scan to fill; empty means shop records only.
+    pub(crate) product_lookup: std::sync::Arc<product_lookup::ProductLookup>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -169,6 +174,7 @@ impl std::fmt::Debug for AppState {
             .field("session_ttl", &self.session_ttl)
             .field("lifecycle", &self.lifecycle)
             .field("trust_loopback_proxy", &self.trust_loopback_proxy)
+            .field("product_lookup", &self.product_lookup)
             .finish_non_exhaustive()
     }
 }
@@ -187,6 +193,7 @@ impl AppState {
             lifecycle: auth::lifecycle::LifecycleConfig::disabled(),
             trust_loopback_proxy: false,
             console_settings: auth::console::settings::SettingsCache::new(),
+            product_lookup: std::sync::Arc::new(product_lookup::ProductLookup::disabled()),
         }
     }
 
@@ -210,6 +217,7 @@ impl AppState {
             lifecycle: auth::lifecycle::LifecycleConfig::disabled(),
             trust_loopback_proxy: false,
             console_settings: auth::console::settings::SettingsCache::new(),
+            product_lookup: std::sync::Arc::new(product_lookup::ProductLookup::disabled()),
         }
     }
 
@@ -247,6 +255,24 @@ impl AppState {
                     .as_deref(),
             ),
             console_settings: auth::console::settings::SettingsCache::new(),
+            product_lookup: std::sync::Arc::new(product_lookup::ProductLookup::from_env()),
+        }
+    }
+
+    /// Logs the Scan to fill sources once at start, and any setting that
+    /// turned one off.
+    pub fn log_product_lookups(&self) {
+        for warning in self.product_lookup.warnings() {
+            tracing::warn!("{warning}");
+        }
+        let sources = self.product_lookup.source_ids();
+        if sources.is_empty() {
+            tracing::info!("Scan to fill reads shop records only");
+        } else {
+            tracing::info!(
+                "Scan to fill asks shop records, then {}",
+                sources.join(", ")
+            );
         }
     }
 }

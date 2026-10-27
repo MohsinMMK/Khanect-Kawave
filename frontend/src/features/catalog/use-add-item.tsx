@@ -35,17 +35,24 @@ import {
   createProduct,
   createService,
   createVariant,
+  fetchBrands,
   fetchCatalogBaseUnits,
   fetchCatalogCategories,
   fetchProductTrims,
   fetchProducts,
   fetchVariants,
+  lookupCatalogCode,
   replaceItemPricing,
 } from "@/lib/api"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
-import type { Product, Variant } from "@/lib/types"
+import type {
+  CatalogCategory,
+  LookedUpProduct,
+  Product,
+  Variant,
+} from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import { BrandPicker } from "./brand-picker"
@@ -59,19 +66,23 @@ import {
   parseStorage,
   splitCapacityName,
   storageOptions,
+  storageText,
 } from "./storage-capacity"
 import { NewProductSpecsSection } from "./new-product-specs"
-import { useNewProductSpecs } from "./use-new-product-specs"
+import { MAX_SPECIFICATIONS, useNewProductSpecs } from "./use-new-product-specs"
 import { productSpecKind, suggestedIdentifier } from "./product-spec-templates"
 import {
-  SAME_MODEL_PAGE_SIZE,
-  SAME_MODEL_PAGES,
   findCatalogItem,
   findImeiMatch,
   isImeiLike,
+  isRetailBarcode,
   isValidImei,
+  listedName,
+  outsideMatch,
   priceForField,
-  type ImeiLookup,
+  sourceAtStart,
+  type ImeiMatch,
+  type OutsideMatch,
 } from "./add-item-scan"
 import { AddItemScanField } from "./add-item-scan-field"
 import {
@@ -85,6 +96,9 @@ import {
 import { PriceRow, ProductSearch } from "./add-item-fields"
 
 type BarcodeSource = "shop" | "box"
+
+/** An outside source's answer to a scan, waiting to fill the form. */
+type ArrivedLookup = { match: OutsideMatch; via: "barcode" | "imei" }
 
 const KIND_CHOICES: readonly ChoiceTile<NewItemKind>[] = [
   {
@@ -163,6 +177,11 @@ export function useAddItem({
   const categories = useQuery({
     queryKey: keys.catalogCategories,
     queryFn: fetchCatalogCategories,
+    enabled: active,
+  })
+  const brands = useQuery({
+    queryKey: keys.brands,
+    queryFn: fetchBrands,
     enabled: active,
   })
   const baseUnits = useQuery({
@@ -245,9 +264,13 @@ export function useAddItem({
   const [scanCode, setScanCode] = useState("")
   const [scanNote, setScanNote] = useState<string | null>(null)
   const [scanPending, setScanPending] = useState(false)
-  /** Bumped by every scan and reset, so a slow IMEI look-up never fills a newer form. */
+  /** An outside answer, filled on the next render (see below). */
+  const [arrived, setArrived] = useState<ArrivedLookup | null>(null)
+  /** A scanned product's brand the shop doesn't have yet, for New brand. */
+  const [suggestedBrand, setSuggestedBrand] = useState("")
+  /** Bumped by every scan and reset, so a slow look-up never fills a newer form. */
   const scanRun = useRef(0)
-  /** Cancels the running IMEI look-up's requests when the form starts over. */
+  /** Cancels the running look-up's requests when the form starts over. */
   const scanAbort = useRef<AbortController | null>(null)
   const formKey = useRef(request.key)
   useEffect(() => {
@@ -285,6 +308,8 @@ export function useAddItem({
     setScanCode("")
     setScanNote(null)
     setScanPending(false)
+    setArrived(null)
+    setSuggestedBrand("")
   }
 
   // Each new Add item starts fresh.
@@ -595,19 +620,21 @@ export function useAddItem({
   }
 
   function imeiNote(
-    { match, complete }: ImeiLookup,
+    match: Exclude<ImeiMatch, { kind: "outside" }> | null,
     validImei: boolean
   ): string {
     const recorded = "Record the IMEI itself when the phone is received."
     if (!match) {
-      if (!validImei)
-        return `This looks like an IMEI. No phone with it is in the shop, so enter its details. ${recorded}`
-      return complete
+      return validImei
         ? `This is an IMEI. No phone of this model is in the shop yet, so enter its details. ${recorded}`
-        : `This is an IMEI. No phone of this model was found in the ${(SAME_MODEL_PAGE_SIZE * SAME_MODEL_PAGES).toLocaleString("en")} phones checked, so enter its details. ${recorded}`
+        : `This looks like an IMEI. No phone with it is in the shop, so enter its details. ${recorded}`
     }
     const variant = allVariants.find(
-      (entry) => entry.id === match.device.variant_id
+      (entry) =>
+        entry.id ===
+        (match.kind === "same-device"
+          ? match.device.variant_id
+          : match.variantIds[0])
     )
     if (!variant) {
       return `This is an IMEI, but its item isn’t in the catalog list. Enter the details. ${recorded}`
@@ -629,10 +656,188 @@ export function useAddItem({
   }
 
   /**
+   * The shop category for a looked-up product: one with the source's
+   * category name, or else the only one that suggests the same
+   * specifications (a "Mobile Phones" product files under "Phones"). None
+   * is ever created.
+   */
+  function shopCategoryFor(
+    found: LookedUpProduct,
+    fillKind: NewItemKind | null
+  ): CatalogCategory | undefined {
+    const activeCategories = (categories.data ?? []).filter(
+      (entry) => entry.is_active
+    )
+    const sourceCategory = found.category ?? ""
+    const named = sourceCategory
+      ? activeCategories.find((entry) => sameText(entry.name, sourceCategory))
+      : undefined
+    if (named) return named
+    const wanted = productSpecKind({
+      kind: fillKind,
+      productName: found.name ?? found.title ?? "",
+      categoryName: sourceCategory,
+    })
+    // "device" and "accessory" say too little to choose a category.
+    if (!wanted || wanted === fillKind) return undefined
+    const alike = activeCategories.filter(
+      (entry) =>
+        productSpecKind({
+          kind: fillKind,
+          productName: "",
+          categoryName: entry.name,
+        }) === wanted
+    )
+    return alike.length === 1 ? alike[0] : undefined
+  }
+
+  /**
+   * Fills the empty fields from an outside source's details: the type,
+   * product (an existing one with the same brand and name, or else a new
+   * product's name, brand and category), memory, storage, color or size and,
+   * for a new product, its specifications. Anything already chosen or typed
+   * stays. A brand the shop doesn't have is only suggested; a scan never
+   * saves. Returns what was filled, in words, and that brand.
+   */
+  function fillFromOutside({ product: found }: OutsideMatch): {
+    filled: string[]
+    newBrand: string
+  } {
+    const filled: string[] = []
+    let newBrand = ""
+    const fillKind = contextual || kind ? kind : found.kind
+    if (fillKind === "service") return { filled, newBrand }
+    if (!contextual && kind === null && found.kind) chooseKind(found.kind)
+
+    const foundName = found.name ?? ""
+    const foundBrand = found.brand ?? ""
+    const shopBrand = foundBrand
+      ? (brands.data ?? []).find(
+          (entry) => entry.is_active && sameText(entry.name, foundBrand)
+        )
+      : undefined
+    let creating = creatingProduct
+    const typedName = (newProductName ?? "").trim()
+    if (!contextual && !product && !typedName && foundName) {
+      const known = foundBrand
+        ? activeProducts.find(
+            (entry) =>
+              sameText(entry.name, foundName) &&
+              sameText(productBrand(entry), foundBrand)
+          )
+        : undefined
+      if (known) {
+        chooseProduct(known.id)
+        filled.push("product")
+        creating = false
+      } else {
+        setProductId("")
+        setNewProductName(foundName)
+        filled.push("product name")
+        creating = true
+      }
+    }
+    if (creating && !brandId && foundBrand) {
+      if (shopBrand) {
+        setBrandId(shopBrand.id)
+        setBrandName(shopBrand.name)
+        filled.unshift("brand")
+      } else {
+        newBrand = foundBrand
+        setSuggestedBrand(foundBrand)
+      }
+    }
+    const category =
+      creating && !categoryId ? shopCategoryFor(found, fillKind) : undefined
+    if (category) {
+      setCategoryId(category.id)
+      filled.push("category")
+    }
+
+    const foundMemory = found.memory ? parseStorage(found.memory) : null
+    const foundStorage = found.storage ? parseStorage(found.storage) : null
+    if (fillKind === "device" && !memory && foundMemory?.unit === "GB") {
+      setMemory(storageText(foundMemory))
+      filled.push("memory")
+    }
+    if (fillKind === "device" && !storage && foundStorage) {
+      setStorage(storageText(foundStorage))
+      filled.push("storage")
+    }
+    if (fillKind === "accessory" && !size.trim() && found.storage) {
+      setSize(found.storage)
+      filled.push("size")
+    }
+    if (!color.trim() && found.color) {
+      setColor(found.color)
+      filled.push("color")
+    }
+
+    if (creating) {
+      const { values, extras } = specs.fields
+      let room = MAX_SPECIFICATIONS - specs.attributes.length
+      let added = 0
+      for (const { name, value } of found.specifications) {
+        if (room <= 0) break
+        const taken =
+          (values[name] ?? "").trim() ||
+          extras.some((extra) => sameText(extra.name, name))
+        if (taken) continue
+        specs.fields.setValue(name, value)
+        room -= 1
+        added += 1
+      }
+      if (added > 0)
+        filled.push(added === 1 ? "1 specification" : `${added} specifications`)
+    }
+    return { filled, newBrand }
+  }
+
+  /** What an outside answer filled, and from where. */
+  function outsideNote(
+    match: OutsideMatch,
+    { filled, newBrand }: { filled: string[]; newBrand: string },
+    via: ArrivedLookup["via"]
+  ): string {
+    const lead =
+      via === "barcode"
+        ? "This code is set as the barcode on the box. "
+        : "No phone of this model is in the shop yet. "
+    const brandHint = newBrand
+      ? ` ${newBrand} isn’t one of your brands yet; add it with New brand.`
+      : ""
+    const tail =
+      via === "imei"
+        ? " Record the IMEI itself when the phone is received."
+        : ""
+    if (filled.length === 0) {
+      const listed = listedName(match.product)
+      return `${lead}${sourceAtStart(match.sourceName)} lists it${listed ? ` as ${listed}` : ""}; the details already entered stay.${brandHint}${tail}`
+    }
+    const choose =
+      kind === null && !match.product.kind
+        ? " Choose what you are adding to see the details."
+        : " Check the details before you save."
+    return `${lead}Filled the ${filledWords(filled)} from ${match.sourceName}.${choose}${brandHint}${tail}`
+  }
+
+  /** Starts a look-up, cancelling any earlier one. */
+  function startLookup(): AbortController {
+    setScanPending(true)
+    setScanNote(null)
+    scanAbort.current?.abort()
+    const abort = new AbortController()
+    scanAbort.current = abort
+    return abort
+  }
+
+  /**
    * Scan to fill: a catalog item's barcode or item code fills from that
-   * item; a valid IMEI fills from another shop phone of the same model; an
-   * IMEI-shaped code is only looked up as a phone; any other code becomes
-   * the barcode on the box. Nothing is saved.
+   * item; a valid IMEI fills from another shop phone of the same model or
+   * else from an outside source that knows the model; an IMEI-shaped code
+   * is only looked up as a phone; any other code becomes the barcode on the
+   * box, and a retail barcode also fills from an outside source that knows
+   * it. Nothing is saved.
    */
   async function scan(raw: string) {
     const value = raw.trim()
@@ -640,6 +845,8 @@ export function useAddItem({
     scanRun.current += 1
     const run = scanRun.current
     const key = formKey.current
+    const stale = (abort: AbortController) =>
+      abort.signal.aborted || scanRun.current !== run || formKey.current !== key
     setError(null)
 
     const item = findCatalogItem(value, allVariants)
@@ -656,15 +863,11 @@ export function useAddItem({
       const validImei = isValidImei(digits)
       if (!contextual) chooseKind("device")
       setIdentifierChoice("imei")
-      setScanPending(true)
-      setScanNote(null)
-      scanAbort.current?.abort()
-      const abort = new AbortController()
-      scanAbort.current = abort
-      let lookup: ImeiLookup = { match: null, complete: true }
+      const abort = startLookup()
+      let match: ImeiMatch | null = null
       let failed = false
       try {
-        lookup = await findImeiMatch(
+        match = await findImeiMatch(
           digits,
           { sameModel: validImei },
           abort.signal
@@ -672,26 +875,62 @@ export function useAddItem({
       } catch {
         failed = true
       }
-      if (
-        abort.signal.aborted ||
-        scanRun.current !== run ||
-        formKey.current !== key
-      )
-        return
+      if (stale(abort)) return
       scanAbort.current = null
       setScanPending(false)
+      if (match?.kind === "outside") {
+        setArrived({ match, via: "imei" })
+        return
+      }
       setScanNote(
         failed
           ? "This is an IMEI, but the shop’s phones couldn’t be checked. Enter the details. Record the IMEI itself when the phone is received."
-          : imeiNote(lookup, validImei)
+          : imeiNote(match, validImei)
       )
       return
     }
 
+    const missed =
+      "No item in the catalog uses this code, so it is set as the barcode on the box. Enter the other details."
+    if (!isRetailBarcode(value)) {
+      setBarcodeSource("box")
+      setBoxBarcode(value)
+      setScanNote(missed)
+      return
+    }
+    const abort = startLookup()
+    let outside: OutsideMatch | null = null
+    let shopItem = false
+    try {
+      const lookup = await lookupCatalogCode({ barcode: value }, abort.signal)
+      shopItem = lookup.source === "shop"
+      outside = outsideMatch(lookup)
+    } catch {
+      // Outside sources only add details; the code is still the box's.
+    }
+    if (stale(abort)) return
+    scanAbort.current = null
+    setScanPending(false)
+    if (shopItem) {
+      // Added since the catalog list loaded: refresh it for the next scan.
+      void queryClient.invalidateQueries({ queryKey: keys.variants })
+      setScanNote(
+        "An item added since this list loaded uses this barcode. Scan it again to fill from that item."
+      )
+      return
+    }
     setBarcodeSource("box")
     setBoxBarcode(value)
+    if (outside) setArrived({ match: outside, via: "barcode" })
+    else setScanNote(missed)
+  }
+
+  // An outside answer fills on the render after it arrives, so it reads the
+  // form as it is now: anything typed while it was looked up stays.
+  if (arrived) {
+    setArrived(null)
     setScanNote(
-      "No item in the catalog uses this code, so it is set as the barcode on the box. Enter the other details."
+      outsideNote(arrived.match, fillFromOutside(arrived.match), arrived.via)
     )
   }
 
@@ -967,6 +1206,7 @@ export function useAddItem({
               brandName={brandName}
               canWrite
               error={shown(problems.brand) ?? undefined}
+              suggestedName={suggestedBrand}
               onChange={(id, name) => {
                 setBrandId(id)
                 setBrandName(name)

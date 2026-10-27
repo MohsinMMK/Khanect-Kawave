@@ -152,6 +152,12 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 | `KHANECT_RESEND_API_KEY` | API, `resend` mode | unset | **Secret.** Required for `resend`. |
 | `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` | API (`document_runtime.rs`), PDF tests, `verify-local.sh full`, CI integration | unset | Absolute, non-symlink Chrome/Chromium. Enables HTTP PDF exports. |
 | `KHANECT_DOCUMENT_DELIVERY_ENABLED` | API (`document_runtime.rs`) | unset = off | `true`/`1` starts the document worker and requires the renderer plus valid email config and key; `false`/`0` off; any other value stops startup. See [document delivery](specs/document-delivery.md). |
+| `KHANECT_PRODUCT_LOOKUPS` | API (`product_lookup/`) | unset = every source whose setting is present, in the order below | Outside sources for Add item's Scan to fill ([product lookups](#product-lookups)). `off` or `none`: shop records only. Otherwise a comma list of source ids sets which are asked and in what order; a listed source whose setting is missing, or an unknown id, is logged as a warning and skipped. Startup logs the sources in use ("Scan to fill asks shop records, then …" or "Scan to fill reads shop records only"). |
+| `KHANECT_TAC_DATABASE_FILE` | API, `tac_file` source | unset | Path to a TAC list CSV read once at start (at most 64 MB): a `tac` column with brand and model columns, such as Osmocom's export or `tac,brand,model`. An unreadable or unrecognised file is logged as a warning and the source is off. Not a secret. |
+| `KHANECT_HICELLTEK_KEY` | API, `hicelltek` source | unset | **Secret.** HiCellTek IMEI TAC API key. Unset: the source is off. |
+| `KHANECT_ICECAT_USERNAME` | API, `icecat` source | unset | Open Icecat account username (free registration). Unset: the source is off. Not a secret. |
+| `KHANECT_UPCITEMDB_KEY` | API, `upcitemdb` source | unset | **Secret.** UPCitemdb paid-plan key. Unset: the keyless trial is used (no account). |
+| `KHANECT_UPCDATABASE_TOKEN` | API, `upcdatabase` source | unset | **Secret.** UPC Database API token (free account). Unset: the source is off. |
 | `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` | PDF tests, `verify-local.sh full`, CI | temp dir created by `verify-local.sh full` | Owned directory for rendered PDF evidence. |
 | `KHANECT_LIVE_TEST_TRACE` | live DB tests (`test_support.rs`) | unset | Any value appends fixture lifecycle trace lines to a temp log. |
 | `KHANECT_LOCAL_MIGRATION_DATABASE_URL` | `khanect-migrate-business` | required | **Secret.** Explicit owned loopback database. The CLI never reads `DATABASE_URL` or dotenv. |
@@ -161,6 +167,21 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 | `MOBITRON_LOGOS` | `scripts/seed-brand-logos.sh` | owner's local Mobitron `public/brand-logos` | Logo source directory (must be a real directory). |
 | `CI_PLAN_JSON`, `CI_NEEDS_JSON`, `CI_EVENT_NAME`, `GITHUB_*` | CI scripts | set by workflow | Plan, job results and event data for `ci-shards.py`, `ci-gate.py`, `ci-plan.py`. |
 | `WORKER_TIMEOUT_SECONDS`, `CODEX_MODEL`, `MUSE_MODEL`, `GROK_MODEL` | `scripts/agents/run-worker.sh` | see script | Optional overrides for headless worker runs. |
+
+### Product lookups
+
+Add item's Scan to fill (`POST /api/catalog/lookup`, [API](api.md#catalog)) reads shop records first and, on a miss, asks outside sources one at a time until one names the product. Every source is optional; with none configured Scan to fill reads shop records only. A retail barcode goes only to the barcode sources and a phone's TAC (the first 8 IMEI digits; the full IMEI never leaves the server) only to the TAC sources. Free quotas count per server IP and are shared by every shop on the server.
+
+| Order | Id | Looks up | Needs | Free use |
+| --- | --- | --- | --- | --- |
+| 1 | `tac_file` | TAC | `KHANECT_TAC_DATABASE_FILE` | Local file, no calls |
+| 2 | `hicelltek` | TAC | `KHANECT_HICELLTEK_KEY` | Free key, check its terms before turning it on |
+| 3 | `icecat` | Barcode | `KHANECT_ICECAT_USERNAME` | Open Icecat brands only; best specifications |
+| 4 | `upcitemdb` | Barcode | nothing (`KHANECT_UPCITEMDB_KEY` optional) | Keyless trial: 100 a day, paced to 5 a minute |
+| 5 | `upcdatabase` | Barcode | `KHANECT_UPCDATABASE_TOKEN` | Free account |
+| 6 | `openproductsfacts` | Barcode | nothing | Paced to 10 a minute |
+
+Each source gets 3 seconds and the whole look-up 6. A source that answers 429 or a quota error rests for its `Retry-After` (15 minutes without one, between 30 seconds and a day); a refused key rests it an hour and logs a warning; a timeout or other error rests it a minute. Staff never see these errors: the chain moves to the next source. Answers stay in memory for a day and a miss for an hour (only when every source answered), so a restart clears them. Logs name the source, never the code scanned. Unit tests use mocked sources (`cargo test --locked product_lookup`) and make no network calls.
 
 ## Scripts and binaries
 

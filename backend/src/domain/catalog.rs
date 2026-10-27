@@ -866,6 +866,41 @@ pub async fn get_variant_by_barcode(pool: &PgPool, barcode: &str) -> Result<Vari
     map_variant(row)
 }
 
+/// The item that carries this barcode exactly, for Scan to fill.
+pub async fn variant_id_by_barcode(
+    pool: &PgPool,
+    barcode: &str,
+) -> Result<Option<String>, AppError> {
+    Ok(
+        sqlx::query_scalar::<_, String>("SELECT id FROM variants WHERE barcode = $1")
+            .bind(barcode)
+            .fetch_optional(pool)
+            .await?,
+    )
+}
+
+/// Items with a device whose IMEI starts with this TAC (the 8-digit model
+/// code), most recently added device first, for Scan to fill.
+pub async fn variant_ids_by_tac(pool: &PgPool, tac: &str) -> Result<Vec<String>, AppError> {
+    if tac.len() != 8 || !tac.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(AppError::validation(
+            "A TAC is the first 8 digits of an IMEI.",
+        ));
+    }
+    Ok(sqlx::query_scalar::<_, String>(
+        "SELECT d.variant_id
+         FROM devices d
+         JOIN device_identifiers i ON i.device_id = d.id
+         WHERE i.identifier_type = 'imei' AND i.value LIKE $1 || '%'
+         GROUP BY d.variant_id
+         ORDER BY MAX(d.created_at) DESC, d.variant_id
+         LIMIT 20",
+    )
+    .bind(tac)
+    .fetch_all(pool)
+    .await?)
+}
+
 pub async fn update_variant(
     pool: &PgPool,
     id: &str,

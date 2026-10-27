@@ -5,7 +5,9 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type {
+  CatalogCodeLookup,
   DeviceView,
+  LookedUpProduct,
   Role,
   Service,
   Variant,
@@ -260,6 +262,7 @@ function stubCatalog({
   brands = [],
   stock = emptyVariantStock,
   devices = [],
+  lookup = () => null,
   failWrite = () => null,
 }: {
   products?: typeof catalogProducts
@@ -269,6 +272,14 @@ function stubCatalog({
   stock?: VariantStock
   /** The shop's devices, for scan to fill. */
   devices?: DeviceView[]
+  /**
+   * An outside source's answer to a code look-up, or null for none. Shop
+   * matches by model code come from `devices`, as on the server.
+   */
+  lookup?: (body: {
+    barcode?: string
+    tac?: string
+  }) => CatalogCodeLookup | null
   /** Returns a response to fail a write at this path, or null to accept it. */
   failWrite?: (path: string, body: unknown) => Response | null
 } = {}) {
@@ -285,6 +296,37 @@ function stubCatalog({
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input)
       const method = init?.method ?? "GET"
+      if (method === "POST" && url.endsWith("/api/catalog/lookup")) {
+        const body = JSON.parse(
+          typeof init?.body === "string" ? init.body : "{}"
+        ) as {
+          barcode?: string
+          tac?: string
+        }
+        const tac = body.tac
+        const sameModel = tac
+          ? devices
+              .filter((device) =>
+                device.identifiers.some((entry) => entry.value.startsWith(tac))
+              )
+              .map((device) => device.variant_id)
+          : []
+        if (sameModel.length > 0)
+          return json({
+            source: "shop",
+            source_name: "shop records",
+            variant_ids: [...new Set(sameModel)],
+            product: null,
+          })
+        return json(
+          lookup(body) ?? {
+            source: null,
+            source_name: null,
+            variant_ids: [],
+            product: null,
+          }
+        )
+      }
       if (method !== "GET") {
         const path = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0]
         const body =
@@ -318,8 +360,6 @@ function stubCatalog({
       if (url.endsWith("/api/catalog/unit-profiles"))
         return json(catalogUnitProfiles)
       if (url.endsWith("/api/services")) return json(served.services)
-      if (url.includes("/api/devices/page"))
-        return json({ items: devices, next_cursor: null })
       if (url.includes("/api/devices")) {
         const imei = new URL(url, "http://localhost").searchParams.get("imei")
         return json(
@@ -750,6 +790,176 @@ describe("CatalogWorkspace", () => {
       )
     ).toBeInTheDocument()
     // Scanning never saves.
+    expect(writes).toHaveLength(0)
+  })
+
+  it("fills a new product from an outside source, keeping what was typed", async () => {
+    const galaxy: LookedUpProduct = {
+      brand: "Samsung",
+      name: "Galaxy S25",
+      title: "Samsung Galaxy S25 5G 128GB Navy",
+      kind: "device",
+      category: "Mobile Phones",
+      color: "Navy",
+      storage: "128 GB",
+      memory: "12 GB",
+      specifications: [
+        { name: "Display", value: "6.2 in Dynamic AMOLED 2X" },
+        { name: "Operating system", value: "Android 15" },
+        { name: "Bluetooth", value: "5.4" },
+      ],
+    }
+    const asked: unknown[] = []
+    const writes = stubCatalog({
+      brands: managedBrands,
+      lookup: (body) => {
+        asked.push(body)
+        return body.barcode === "8806095299525"
+          ? {
+              source: "upcitemdb",
+              source_name: "UPCitemdb",
+              variant_ids: [],
+              product: galaxy,
+            }
+          : null
+      },
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await startAddItem(user, /^Device/)
+    await user.type(screen.getByLabelText("Color"), "Icy Blue")
+    await user.type(
+      screen.getByLabelText("Scan to fill"),
+      "8806095299525{Enter}"
+    )
+    expect(
+      await screen.findByText(
+        "This code is set as the barcode on the box. Filled the brand, product name, category, memory, storage and 3 specifications from UPCitemdb. Check the details before you save."
+      )
+    ).toBeInTheDocument()
+    expect(asked).toEqual([{ barcode: "8806095299525" }])
+    expect(screen.getByLabelText("Product name")).toHaveValue("Galaxy S25")
+    // Typed before the scan, so it stays.
+    expect(screen.getByLabelText("Color")).toHaveValue("Icy Blue")
+    expect(screen.getByLabelText("Item name")).toHaveValue(
+      "12 GB + 128 GB · Icy Blue"
+    )
+    expect(screen.getByLabelText("Display")).toHaveValue(
+      "6.2 in Dynamic AMOLED 2X"
+    )
+    expect(screen.getByLabelText("Bluetooth")).toHaveValue("5.4")
+    expect(screen.getByLabelText("Barcode on the box")).toHaveValue(
+      "8806095299525"
+    )
+    // Scanning never saves.
+    expect(writes).toHaveLength(0)
+
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+    await screen.findByRole("dialog", { name: "12 GB + 128 GB · Icy Blue" })
+    expect(writes[0]).toMatchObject({
+      path: "/api/products",
+      body: {
+        name: "Galaxy S25",
+        brand_id: "brand-samsung",
+        category_id: "category-phones",
+        attributes: [
+          { name: "Display", value: "6.2 in Dynamic AMOLED 2X" },
+          { name: "Operating system", value: "Android 15" },
+          { name: "Bluetooth", value: "5.4" },
+        ],
+      },
+    })
+    expect(writes[1].body).toMatchObject({ barcode: "8806095299525" })
+  })
+
+  it("chooses the shop's product for a phone model an outside source knows", async () => {
+    const asked: unknown[] = []
+    const writes = stubCatalog({
+      lookup: (body) => {
+        asked.push(body)
+        return {
+          source: "tac_file",
+          source_name: "the TAC database",
+          variant_ids: [],
+          product: {
+            brand: "Apple",
+            name: "iPhone 15",
+            title: "Apple iPhone 15",
+            kind: "device",
+            category: null,
+            color: null,
+            storage: null,
+            memory: null,
+            specifications: [],
+          },
+        }
+      },
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await user.click(await screen.findByRole("button", { name: "Add item" }))
+    await user.type(
+      await screen.findByLabelText("Scan to fill"),
+      "490154203237518{Enter}"
+    )
+    expect(
+      await screen.findByText(
+        "No phone of this model is in the shop yet. Filled the product from the TAC database. Check the details before you save. Record the IMEI itself when the phone is received."
+      )
+    ).toBeInTheDocument()
+    // Only the model code leaves the shop, never the full IMEI.
+    expect(asked).toEqual([{ tac: "49015420" }])
+    expect(screen.getByLabelText("Type")).toHaveValue("device")
+    expect(screen.getByRole("combobox", { name: "Product" })).toHaveValue(
+      "Apple · iPhone 15"
+    )
+    expect(screen.getByLabelText("Recorded by")).toHaveValue("imei")
+    expect(writes).toHaveLength(0)
+  })
+
+  it("only suggests a scanned product's brand the shop doesn't have", async () => {
+    const writes = stubCatalog({
+      brands: managedBrands,
+      lookup: () => ({
+        source: "openproductsfacts",
+        source_name: "Open Products Facts",
+        variant_ids: [],
+        product: {
+          brand: "Nothing",
+          name: "Ear (a)",
+          title: "Nothing Ear (a)",
+          kind: "accessory",
+          category: "Earbuds",
+          color: "Yellow",
+          storage: null,
+          memory: null,
+          specifications: [],
+        },
+      }),
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await user.click(await screen.findByRole("button", { name: "Add item" }))
+    await user.type(
+      await screen.findByLabelText("Scan to fill"),
+      "4006381333931{Enter}"
+    )
+    expect(
+      await screen.findByText(
+        "This code is set as the barcode on the box. Filled the product name and color from Open Products Facts. Check the details before you save. Nothing isn’t one of your brands yet; add it with New brand."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Type")).toHaveValue("accessory")
+    expect(screen.getByLabelText("Product name")).toHaveValue("Ear (a)")
+    expect(screen.getByLabelText("Color")).toHaveValue("Yellow")
+    await user.click(screen.getByRole("combobox", { name: "Brand" }))
+    await user.click(await screen.findByRole("option", { name: "New brand" }))
+    expect(await screen.findByLabelText("New brand name")).toHaveValue(
+      "Nothing"
+    )
     expect(writes).toHaveLength(0)
   })
 

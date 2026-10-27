@@ -1,7 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::auth::capabilities::Capability;
@@ -19,10 +19,11 @@ use crate::domain::catalog::{
     get_variant_by_barcode as get_variant_by_barcode_record,
     list_base_units as list_base_unit_records, list_categories as list_category_records,
     list_products as list_product_records, list_services as list_service_records,
-    list_trims as list_trim_records, list_variants as list_variant_records,
+    list_trims as list_trim_records, list_variants as list_variant_records, normalize_barcode,
     update_base_unit as update_base_unit_record, update_category as update_category_record,
     update_product as update_product_record, update_service as update_service_record,
     update_trim as update_trim_record, update_variant as update_variant_record,
+    variant_id_by_barcode, variant_ids_by_tac,
 };
 use crate::domain::catalog_import::{
     CatalogImportCommitRequest, CatalogImportCommitResult, CatalogImportPreview,
@@ -37,6 +38,7 @@ use crate::domain::catalog_units::{
     validate_conversion as validate_conversion_record,
 };
 use crate::error::AppError;
+use crate::product_lookup::{LookupCode, ProductFacts};
 
 #[derive(Debug, Deserialize)]
 pub struct VariantQuery {
@@ -341,6 +343,94 @@ pub async fn get_variant_by_barcode(
     catalog_read(&user)?;
     let pool = &__tenant_pool;
     Ok(Json(get_variant_by_barcode_record(pool, &barcode).await?))
+}
+
+/// Scan to fill: a retail barcode or the TAC of a scanned IMEI. The
+/// browser keeps the full IMEI; only its first 8 digits are sent.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CodeLookupRequest {
+    pub barcode: Option<String>,
+    pub tac: Option<String>,
+}
+
+/// Where Scan to fill found a code: shop records (`variant_ids`), an
+/// outside source (`product`), or nowhere (every field empty).
+#[derive(Debug, Serialize)]
+pub struct CodeLookup {
+    pub source: Option<&'static str>,
+    pub source_name: Option<&'static str>,
+    pub variant_ids: Vec<String>,
+    pub product: Option<ProductFacts>,
+}
+
+impl CodeLookup {
+    fn missed() -> Self {
+        Self {
+            source: None,
+            source_name: None,
+            variant_ids: Vec::new(),
+            product: None,
+        }
+    }
+
+    fn shop(variant_ids: Vec<String>) -> Self {
+        Self {
+            source: Some("shop"),
+            source_name: Some("shop records"),
+            variant_ids,
+            product: None,
+        }
+    }
+}
+
+/// Shop records first, then the outside sources in their set order. A
+/// source that is resting, slow or failing is skipped without an error;
+/// nothing is saved.
+pub async fn lookup_code(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<CodeLookupRequest>,
+) -> Result<Json<CodeLookup>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    catalog_write(&user)?;
+    let pool = &__tenant_pool;
+    let code = match (body.barcode.as_deref(), body.tac.as_deref()) {
+        (Some(barcode), None) => {
+            let barcode = normalize_barcode(Some(barcode))?
+                .ok_or_else(|| AppError::validation("Enter a barcode."))?;
+            if let Some(id) = variant_id_by_barcode(pool, &barcode).await? {
+                return Ok(Json(CodeLookup::shop(vec![id])));
+            }
+            // A shop's own codes (no valid retail check digit) never leave.
+            LookupCode::barcode(&barcode)
+        }
+        (None, Some(tac)) => {
+            let tac = tac.trim();
+            let variant_ids = variant_ids_by_tac(pool, tac).await?;
+            if !variant_ids.is_empty() {
+                return Ok(Json(CodeLookup::shop(variant_ids)));
+            }
+            LookupCode::tac(tac)
+        }
+        _ => {
+            return Err(AppError::validation(
+                "Send either a barcode or the first 8 digits of an IMEI.",
+            ));
+        }
+    };
+    let Some(code) = code else {
+        return Ok(Json(CodeLookup::missed()));
+    };
+    Ok(Json(match state.product_lookup.lookup(&code).await {
+        Some(answer) => CodeLookup {
+            source: Some(answer.source),
+            source_name: Some(answer.source_name),
+            variant_ids: Vec::new(),
+            product: Some(answer.facts),
+        },
+        None => CodeLookup::missed(),
+    }))
 }
 
 pub async fn update_variant(
