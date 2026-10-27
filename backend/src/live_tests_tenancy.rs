@@ -1660,10 +1660,13 @@ mod live {
         let _ = pool;
     }
 
+    // Client connections only: autovacuum and parallel workers also carry
+    // this datname and would otherwise be counted against the budget.
     async fn backend_count(pool: &sqlx::PgPool) -> i64 {
         sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity
-             WHERE datname = current_database() AND pid <> pg_backend_pid()",
+             WHERE datname = current_database() AND pid <> pg_backend_pid()
+               AND backend_type = 'client backend'",
         )
         .fetch_one(pool)
         .await

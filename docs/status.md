@@ -114,7 +114,6 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | REV-7 | `kawave_control.request_cooldowns` rows are never swept (expired rows are only reused on the next request from the same address); add them to the minute sweep beside `login_throttle` |
 | TEST-1 | `invoice-editor-page.test.tsx` terms/date case can time out under heavy parallel CPU load |
 | TEST-2 | `provider_transport::live_tests::required_pdf_shared_quota_and_provider_timeout_boundaries` loopback stub read can time out (3 s) under heavy parallel load; passes alone |
-| TEST-3 | `live_tests_tenancy::live::measured_connection_footprint_within_budget` can count one extra database connection (18 instead of 17) on a busy CI runner; passes on rerun |
 | FU-14 | Stock count page logs a Base UI warning (an uncontrolled `FieldControl` changes its default value); document pages cancel and resend their balances, activity, credit-notes and deliveries requests (`net::ERR_ABORTED`, data still loads) |
 | REV-8 | The card refund guard on returns is business-wide: it refuses only when card clearing would go negative (`commerce.rs`), so a refund against a receipt already paid out still passes while other card sales await payout. Cancellation already checks the receipt's own payout (`reversal.rs`); give returns the same per-payment check (see REV-1) |
 | REV-9 | Every database statement timeout answers "The report took too long. Choose a shorter date range.", including non-report actions; word it per route |
