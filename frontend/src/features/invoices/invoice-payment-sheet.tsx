@@ -3,7 +3,6 @@ import {
   useId,
   useState,
   type FormEvent,
-  type KeyboardEvent,
 } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { MoneyReceive01Icon } from "@hugeicons/core-free-icons"
@@ -25,6 +24,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { fetchOpenPeriods, postReceipt } from "@/lib/api"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
 import { moneyAtLeast, parseStaffMoney } from "@/lib/money"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
@@ -54,11 +54,6 @@ type InvoicePaymentCommand = {
   settlements: SettlementInput[]
   allocations: { document_id: string; amount: string }[]
   idempotency_key: string
-}
-
-/** Enter in a text box never saves the payment. */
-function stopEnter(event: KeyboardEvent<HTMLInputElement>) {
-  if (event.key === "Enter") event.preventDefault()
 }
 
 /**
@@ -276,7 +271,7 @@ export function InvoicePaymentSheet({
                     ? `${fieldId}-amount-error`
                     : undefined
                 }
-                onKeyDown={stopEnter}
+                onKeyDown={keepEnterFromPosting}
                 onChange={(event) => {
                   setAmount(event.target.value)
                   edited()
@@ -325,7 +320,7 @@ export function InvoicePaymentSheet({
                   maxLength={CARD_REFERENCE_LIMIT}
                   placeholder="Never the card number"
                   aria-invalid={showErrors && referenceError ? true : undefined}
-                  onKeyDown={stopEnter}
+                  onKeyDown={keepEnterFromPosting}
                   onChange={(event) => {
                     setReference(event.target.value)
                     edited()

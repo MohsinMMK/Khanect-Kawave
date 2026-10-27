@@ -4,7 +4,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type KeyboardEvent,
 } from "react"
 import { ArrowTurnBackwardIcon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -37,6 +36,7 @@ import {
 } from "@/lib/api"
 import { useOriginReturnDocuments } from "@/lib/document-list"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
 import {
   displayQuantity,
   isQuantityString,
@@ -108,11 +108,6 @@ function accessoryQuantityError(
 function leftToReturnText(remaining: string, unit: string | null | undefined) {
   const quantity = displayQuantity(remaining)
   return `${unit ? `${quantity} ${unit}` : quantity} left to return`
-}
-
-/** Enter in a quantity box never saves the return. */
-function stopEnter(event: KeyboardEvent<HTMLInputElement>) {
-  if (event.key === "Enter") event.preventDefault()
 }
 
 function postedItemName(identity: LineIdentityView, unavailable: string) {
@@ -549,7 +544,7 @@ export function SaleReturnSheet({
                 id={inputId}
                 className="w-24 shrink-0 text-end"
                 value={accQty[line.variant_id] ?? ""}
-                onKeyDown={stopEnter}
+                onKeyDown={keepEnterFromPosting}
                 onChange={(event) =>
                   setAccQty((current) => ({
                     ...current,

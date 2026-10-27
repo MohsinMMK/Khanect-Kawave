@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { Invoice01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
@@ -19,6 +19,7 @@ import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { invoiceRecordLink } from "@/features/invoices/invoice-links"
+import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
 import { qatarToday } from "@/lib/qatar"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import { fetchOpenPeriods, fulfillSalesWork } from "@/lib/api"
@@ -74,11 +75,6 @@ function quantityError(line: SalesWorkLine, raw: string | undefined) {
   if (Number(quantity) > Number(line.remaining_quantity))
     return `Up to ${displayQuantity(line.remaining_quantity)} remains on this order.`
   return null
-}
-
-/** Enter in a quantity box never saves the invoice. */
-function stopEnter(event: KeyboardEvent<HTMLInputElement>) {
-  if (event.key === "Enter") event.preventDefault()
 }
 
 /**
@@ -258,7 +254,7 @@ export function ConvertToInvoiceSheet({
                     value={quantities[line.id] ?? ""}
                     aria-invalid={Boolean(error) || undefined}
                     aria-describedby={`${id}-remaining${error ? ` ${id}-error` : ""}`}
-                    onKeyDown={stopEnter}
+                    onKeyDown={keepEnterFromPosting}
                     onChange={(event) =>
                       setQuantities((current) => ({
                         ...current,

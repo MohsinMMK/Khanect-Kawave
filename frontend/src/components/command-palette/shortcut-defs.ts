@@ -4,7 +4,7 @@ import {
   type SettingsSection,
 } from "@/features/settings/settings-model"
 import { can, type PermissionKey } from "@/lib/permissions"
-import { BOOKS_ROLES, canRole } from "@/lib/roles"
+import { isBooksRole } from "@/lib/roles"
 import type { RetailCapabilities, Role } from "@/lib/types"
 
 /**
@@ -46,10 +46,6 @@ const PALETTE_MONEY_IDS: ReadonlySet<string> = new Set([
   "expense",
   "cash-shift",
 ])
-
-function isBooksRole(role: Role): boolean {
-  return canRole(role, BOOKS_ROLES)
-}
 
 export function shortcutDefs(
   role: Role,

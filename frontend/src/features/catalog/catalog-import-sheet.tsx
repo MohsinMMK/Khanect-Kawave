@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { commitCatalogImport, previewCatalogImport } from "@/lib/api"
+import { newIdempotencyKey } from "@/lib/idempotency"
 import type {
   CatalogImportPreview,
   CatalogImportRow,
@@ -33,11 +34,7 @@ import {
   servicesImportTemplate,
 } from "./catalog-import"
 
-function newIdempotencyKey() {
-  return typeof crypto.randomUUID === "function"
-    ? crypto.randomUUID()
-    : `catalog-import-${Date.now()}`
-}
+const newImportKey = () => newIdempotencyKey("catalog-import")
 
 export function CatalogImportSheet({
   open,
@@ -55,7 +52,7 @@ export function CatalogImportSheet({
   const [serviceFileName, setServiceFileName] = useState("")
   const [services, setServices] = useState<ServiceImportRow[]>([])
   const [preview, setPreview] = useState<CatalogImportPreview | null>(null)
-  const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey)
+  const [idempotencyKey, setIdempotencyKey] = useState(newImportKey)
   const [error, setError] = useState<string | null>(null)
 
   const previewMutation = useMutation({
@@ -93,7 +90,7 @@ export function CatalogImportSheet({
     setServiceFileName("")
     setServices([])
     setPreview(null)
-    setIdempotencyKey(newIdempotencyKey())
+    setIdempotencyKey(newImportKey())
     setError(null)
   }
 
@@ -109,7 +106,7 @@ export function CatalogImportSheet({
       if (revision !== fileRevision.current) return
       setFileName(file.name)
       setRows(parsed)
-      setIdempotencyKey(newIdempotencyKey())
+      setIdempotencyKey(newImportKey())
     } catch (cause) {
       if (revision !== fileRevision.current) return
       setFileName(file.name)
@@ -132,7 +129,7 @@ export function CatalogImportSheet({
       if (revision !== fileRevision.current) return
       setServiceFileName(file.name)
       setServices(parsed)
-      setIdempotencyKey(newIdempotencyKey())
+      setIdempotencyKey(newImportKey())
     } catch (cause) {
       if (revision !== fileRevision.current) return
       setServiceFileName(file.name)
