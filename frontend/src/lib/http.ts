@@ -524,6 +524,15 @@ const CSV_FILE: FileKind = {
   unreadable: "The CSV could not be read. Try again.",
 }
 
+/** A JPEG, PNG or WebP picture, such as a photo a look-up offered. */
+const IMAGE_FILE: FileKind = {
+  method: "GET",
+  contentType: "image/",
+  maxBytes: 8 * 1024 * 1024,
+  wrongType: "The file we received is not a picture. Try again.",
+  unreadable: "The picture could not be read. Try again.",
+}
+
 /** Private binary fetch retains the same authority fence as JSON and CSV. */
 async function apiFile(
   path: string,
@@ -583,6 +592,14 @@ export function apiBlob(
   options: RequestOptions = {}
 ): Promise<Blob> {
   return apiFile(path, options, PDF_FILE)
+}
+
+/** A private picture to keep, such as a photo a look-up offered. */
+export function apiImage(
+  path: string,
+  options: RequestOptions = {}
+): Promise<Blob> {
+  return apiFile(path, options, IMAGE_FILE)
 }
 
 /** A private CSV file to save, such as the Console's Activity log. */

@@ -1070,6 +1070,17 @@ export type LookedUpProduct = {
   specifications: CatalogAttribute[]
 }
 
+/** A field of `LookedUpProduct` that a look-up filled or offered. */
+export type LookedUpField =
+  | "brand"
+  | "name"
+  | "kind"
+  | "category"
+  | "color"
+  | "storage"
+  | "memory"
+  | "specification"
+
 /**
  * Where Scan to fill found a code: the shop's own items (`variant_ids`), an
  * outside source (`product`), or nowhere (every field empty).
@@ -1081,6 +1092,19 @@ export type CatalogCodeLookup = {
   source_name: string | null
   variant_ids: string[]
   product: LookedUpProduct | null
+  /** Every outside source that found the code, in priority order. */
+  sources: { id: string; name: string }[]
+  /** The source of each filled field; `name` is a specification's row. */
+  filled: { field: LookedUpField; name?: string; source: string }[]
+  /** Another source's different value for a filled field. */
+  alternatives: {
+    field: LookedUpField
+    name?: string
+    value: string
+    source: string
+  }[]
+  /** Product photos the sources offered, the main photo first. */
+  photos: { url: string; source: string }[]
 }
 
 export type ProductTrim = {

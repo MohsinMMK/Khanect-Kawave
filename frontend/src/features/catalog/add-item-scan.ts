@@ -1,5 +1,10 @@
 import { fetchDevices, lookupCatalogCode } from "@/lib/api"
-import type { CatalogCodeLookup, DeviceView, Variant } from "@/lib/types"
+import type {
+  CatalogCodeLookup,
+  DeviceView,
+  LookedUpField,
+  Variant,
+} from "@/lib/types"
 
 import { sameText } from "./add-item-model"
 
@@ -88,20 +93,66 @@ function imeiModelCode(imei: string): string {
   return imei.slice(0, 8)
 }
 
-/** An outside source's details for a scanned code. */
+/** A source's value for a field, such as Open Icecat's "Titanium Black". */
+export type SourcedValue = { value: string; sourceName: string }
+
+/** The outside sources' details for a scanned code. */
 export type OutsideMatch = {
+  /** Every source that found it: "Open Icecat and the TAC database". */
   sourceName: string
   product: NonNullable<CatalogCodeLookup["product"]>
+  /** The source of each field the details hold, by `fieldKey`. */
+  filledBy: Record<string, string>
+  /** Other sources' different values for a field, by `fieldKey`. */
+  alternatives: Record<string, SourcedValue[]>
+  /** Product photos the sources offered, the main photo first. */
+  photos: { url: string; sourceName: string }[]
 }
 
-/** The outside source's answer in a look-up, when it has one. */
+/** "color", or "specification:Battery" for one specification's row. */
+export function fieldKey(field: LookedUpField, name?: string): string {
+  return name ? `${field}:${name}` : field
+}
+
+/** "A", "A and B", "A, B and C". */
+export function joinWords(words: readonly string[]): string {
+  return words.length > 1
+    ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`
+    : (words[0] ?? "")
+}
+
+/** The outside sources' answer in a look-up, when they have one. */
 export function outsideMatch(lookup: CatalogCodeLookup): OutsideMatch | null {
-  return lookup.product
-    ? {
-        sourceName: lookup.source_name ?? "an outside source",
-        product: lookup.product,
-      }
-    : null
+  if (!lookup.product) return null
+  const fallback = lookup.source_name ?? "an outside source"
+  const names = new Map(
+    lookup.sources.map((source) => [source.id, source.name])
+  )
+  const nameOf = (id: string) => names.get(id) ?? fallback
+  const filledBy: Record<string, string> = {}
+  for (const entry of lookup.filled)
+    filledBy[fieldKey(entry.field, entry.name)] = nameOf(entry.source)
+  const alternatives: Record<string, SourcedValue[]> = {}
+  for (const entry of lookup.alternatives) {
+    const key = fieldKey(entry.field, entry.name)
+    alternatives[key] = [
+      ...(alternatives[key] ?? []),
+      { value: entry.value, sourceName: nameOf(entry.source) },
+    ]
+  }
+  return {
+    sourceName:
+      lookup.sources.length > 0
+        ? joinWords(lookup.sources.map((source) => source.name))
+        : fallback,
+    product: lookup.product,
+    filledBy,
+    alternatives,
+    photos: lookup.photos.map((photo) => ({
+      url: photo.url,
+      sourceName: nameOf(photo.source),
+    })),
+  }
 }
 
 /**

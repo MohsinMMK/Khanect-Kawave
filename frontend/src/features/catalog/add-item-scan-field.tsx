@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react"
+import { useState, type KeyboardEvent, type ReactNode } from "react"
 import { BarcodeScanIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -21,7 +21,8 @@ import {
  * Scan to fill: a barcode scanner, the camera or typing a code and pressing
  * Enter reads the code and fills what the shop's records or an outside
  * source know about it. The note under the field says what was filled and
- * from where; every field stays editable.
+ * from where, and `result` lists it field by field; every field stays
+ * editable.
  */
 export function AddItemScanField({
   value,
@@ -29,6 +30,7 @@ export function AddItemScanField({
   onScan,
   note,
   pending,
+  result,
   disabled = false,
 }: {
   value: string
@@ -37,6 +39,8 @@ export function AddItemScanField({
   /** What the last scan filled, in plain words. */
   note: string | null
   pending: boolean
+  /** What an outside source filled, field by field, under the note. */
+  result?: ReactNode
   disabled?: boolean
 }) {
   const [cameraOpen, setCameraOpen] = useState(false)
@@ -101,6 +105,7 @@ export function AddItemScanField({
       >
         {note}
       </FieldDescription>
+      {result}
       {cameraOpen ? (
         <IdentifierCameraScanner
           title="Scan to fill"

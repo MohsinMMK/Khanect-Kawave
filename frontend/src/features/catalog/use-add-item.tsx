@@ -35,15 +35,18 @@ import {
   createProduct,
   createService,
   createVariant,
+  createVariantImage,
   fetchBrands,
   fetchCatalogBaseUnits,
   fetchCatalogCategories,
+  fetchLookupPhoto,
   fetchProductTrims,
   fetchProducts,
   fetchVariants,
   lookupCatalogCode,
   replaceItemPricing,
 } from "@/lib/api"
+import { compressProductPhoto } from "@/lib/image-compress"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
@@ -72,19 +75,28 @@ import { NewProductSpecsSection } from "./new-product-specs"
 import { MAX_SPECIFICATIONS, useNewProductSpecs } from "./use-new-product-specs"
 import { productSpecKind, suggestedIdentifier } from "./product-spec-templates"
 import {
+  fieldKey,
   findCatalogItem,
   findImeiMatch,
   isImeiLike,
   isRetailBarcode,
   isValidImei,
+  joinWords,
   listedName,
   outsideMatch,
   priceForField,
   sourceAtStart,
   type ImeiMatch,
   type OutsideMatch,
+  type SourcedValue,
 } from "./add-item-scan"
 import { AddItemScanField } from "./add-item-scan-field"
+import {
+  AddItemScanResult,
+  type ScanFill,
+  type ScanFillRow,
+  type StillToFill,
+} from "./add-item-scan-result"
 import {
   productBrand,
   productLabel,
@@ -268,6 +280,10 @@ export function useAddItem({
   const [arrived, setArrived] = useState<ArrivedLookup | null>(null)
   /** A scanned product's brand the shop doesn't have yet, for New brand. */
   const [suggestedBrand, setSuggestedBrand] = useState("")
+  /** What the last outside answer filled, listed under the scan field. */
+  const [scanFill, setScanFill] = useState<ScanFill | null>(null)
+  /** A source's product photo to save as the new item's first photo. */
+  const [photoChoice, setPhotoChoice] = useState<string | null>(null)
   /** Bumped by every scan and reset, so a slow look-up never fills a newer form. */
   const scanRun = useRef(0)
   /** Cancels the running look-up's requests when the form starts over. */
@@ -310,6 +326,8 @@ export function useAddItem({
     setScanPending(false)
     setArrived(null)
     setSuggestedBrand("")
+    setScanFill(null)
+    setPhotoChoice(null)
   }
 
   // Each new Add item starts fresh.
@@ -613,10 +631,7 @@ export function useAddItem({
 
   /** "product, storage, color and price" */
   function filledWords(filled: readonly string[]): string {
-    const words = filled.join(", ").split(", ")
-    return words.length > 1
-      ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`
-      : (words[0] ?? "")
+    return joinWords(filled.join(", ").split(", "))
   }
 
   function imeiNote(
@@ -692,22 +707,54 @@ export function useAddItem({
   }
 
   /**
-   * Fills the empty fields from an outside source's details: the type,
-   * product (an existing one with the same brand and name, or else a new
-   * product's name, brand and category), memory, storage, color or size and,
-   * for a new product, its specifications. Anything already chosen or typed
-   * stays. A brand the shop doesn't have is only suggested; a scan never
-   * saves. Returns what was filled, in words, and that brand.
+   * Fills the empty fields from outside sources' details: the type, product
+   * (an existing one with the same brand and name, or else a new product's
+   * name, brand and category), memory, storage, color or size and, for a new
+   * product, its specifications. Anything already chosen or typed stays. A
+   * brand the shop doesn't have is only suggested; a scan never saves. Lists
+   * each filled field with its source under the scan field, with the
+   * sources' photos, and returns what was filled, in words, and that brand.
    */
-  function fillFromOutside({ product: found }: OutsideMatch): {
+  function fillFromOutside(
+    match: OutsideMatch,
+    via: ArrivedLookup["via"]
+  ): {
     filled: string[]
     newBrand: string
   } {
+    const { product: found, filledBy } = match
     const filled: string[] = []
+    const rows: ScanFillRow[] = []
+    const filledSpecs: ScanFill["specifications"] = []
     let newBrand = ""
     const fillKind = contextual || kind ? kind : found.kind
     if (fillKind === "service") return { filled, newBrand }
     if (!contextual && kind === null && found.kind) chooseKind(found.kind)
+
+    /** Other sources' values for a field, as the form would hold them. */
+    function others(
+      key: string,
+      held: string,
+      toHeld: (value: string) => string | null
+    ): SourcedValue[] {
+      const choices: SourcedValue[] = []
+      for (const choice of match.alternatives[key] ?? []) {
+        const value = toHeld(choice.value)
+        if (!value || sameText(value, held)) continue
+        if (choices.some((entry) => sameText(entry.value, value))) continue
+        choices.push({ value, sourceName: choice.sourceName })
+      }
+      return choices
+    }
+    const asText = (value: string) => value.trim() || null
+    const asCapacity = (value: string) => {
+      const parsed = parseStorage(value)
+      return parsed ? storageText(parsed) : null
+    }
+    const asMemory = (value: string) => {
+      const parsed = parseStorage(value)
+      return parsed?.unit === "GB" ? storageText(parsed) : null
+    }
 
     const foundName = found.name ?? ""
     const foundBrand = found.brand ?? ""
@@ -729,8 +776,26 @@ export function useAddItem({
       if (known) {
         chooseProduct(known.id)
         filled.push("product")
+        rows.push({
+          field: "product",
+          label: "Product",
+          value: productLabel(known),
+          held: known.id,
+          before: "",
+          sourceName: filledBy[fieldKey("name")] ?? null,
+          alternatives: [],
+        })
         creating = false
       } else {
+        rows.push({
+          field: "name",
+          label: "Product name",
+          value: foundName,
+          held: foundName,
+          before: newProductName,
+          sourceName: filledBy[fieldKey("name")] ?? null,
+          alternatives: others(fieldKey("name"), foundName, asText),
+        })
         setProductId("")
         setNewProductName(foundName)
         filled.push("product name")
@@ -742,6 +807,15 @@ export function useAddItem({
         setBrandId(shopBrand.id)
         setBrandName(shopBrand.name)
         filled.unshift("brand")
+        rows.unshift({
+          field: "brand",
+          label: "Brand",
+          value: shopBrand.name,
+          held: shopBrand.id,
+          before: null,
+          sourceName: filledBy[fieldKey("brand")] ?? null,
+          alternatives: [],
+        })
       } else {
         newBrand = foundBrand
         setSuggestedBrand(foundBrand)
@@ -752,31 +826,75 @@ export function useAddItem({
     if (category) {
       setCategoryId(category.id)
       filled.push("category")
+      rows.push({
+        field: "category",
+        label: "Category",
+        value: category.name,
+        held: category.id,
+        before: "",
+        sourceName: filledBy[fieldKey("category")] ?? null,
+        alternatives: [],
+      })
     }
 
-    const foundMemory = found.memory ? parseStorage(found.memory) : null
-    const foundStorage = found.storage ? parseStorage(found.storage) : null
-    if (fillKind === "device" && !memory && foundMemory?.unit === "GB") {
-      setMemory(storageText(foundMemory))
+    const foundMemory = found.memory ? asMemory(found.memory) : null
+    const foundStorage = found.storage ? asCapacity(found.storage) : null
+    if (fillKind === "device" && !memory && foundMemory) {
+      setMemory(foundMemory)
       filled.push("memory")
+      rows.push({
+        field: "memory",
+        label: "RAM",
+        value: foundMemory,
+        held: foundMemory,
+        before: "",
+        sourceName: filledBy[fieldKey("memory")] ?? null,
+        alternatives: others(fieldKey("memory"), foundMemory, asMemory),
+      })
     }
     if (fillKind === "device" && !storage && foundStorage) {
-      setStorage(storageText(foundStorage))
+      setStorage(foundStorage)
       filled.push("storage")
+      rows.push({
+        field: "storage",
+        label: "Storage",
+        value: foundStorage,
+        held: foundStorage,
+        before: "",
+        sourceName: filledBy[fieldKey("storage")] ?? null,
+        alternatives: others(fieldKey("storage"), foundStorage, asCapacity),
+      })
     }
     if (fillKind === "accessory" && !size.trim() && found.storage) {
       setSize(found.storage)
       filled.push("size")
+      rows.push({
+        field: "size",
+        label: "Size",
+        value: found.storage,
+        held: found.storage,
+        before: "",
+        sourceName: filledBy[fieldKey("storage")] ?? null,
+        alternatives: others(fieldKey("storage"), found.storage, asText),
+      })
     }
     if (!color.trim() && found.color) {
       setColor(found.color)
       filled.push("color")
+      rows.push({
+        field: "color",
+        label: "Color",
+        value: found.color,
+        held: found.color,
+        before: "",
+        sourceName: filledBy[fieldKey("color")] ?? null,
+        alternatives: others(fieldKey("color"), found.color, asText),
+      })
     }
 
     if (creating) {
       const { values, extras } = specs.fields
       let room = MAX_SPECIFICATIONS - specs.attributes.length
-      let added = 0
       for (const { name, value } of found.specifications) {
         if (room <= 0) break
         const taken =
@@ -785,12 +903,112 @@ export function useAddItem({
         if (taken) continue
         specs.fields.setValue(name, value)
         room -= 1
-        added += 1
+        filledSpecs.push({
+          name,
+          value,
+          sourceName: filledBy[fieldKey("specification", name)] ?? null,
+        })
       }
+      const added = filledSpecs.length
       if (added > 0)
         filled.push(added === 1 ? "1 specification" : `${added} specifications`)
     }
+
+    if (rows.length > 0 || filledSpecs.length > 0 || match.photos.length > 0) {
+      setScanFill({
+        via,
+        rows,
+        specifications: filledSpecs,
+        photos: match.photos,
+      })
+      setPhotoChoice(match.photos[0]?.url ?? null)
+    }
     return { filled, newBrand }
+  }
+
+  /**
+   * Undo for Scan to fill: every field the scan filled goes back to what it
+   * held before, unless staff have changed it since; the type stays.
+   */
+  function undoScanFill() {
+    if (!scanFill) return
+    for (const row of scanFill.rows) {
+      const restore = (current: string) =>
+        current === row.held ? (row.before ?? "") : current
+      switch (row.field) {
+        case "brand":
+          setBrandId((current) => (current === row.held ? null : current))
+          setBrandName((current) => (current === row.value ? "" : current))
+          break
+        case "product":
+          setProductId(restore)
+          break
+        case "name":
+          setNewProductName((current) =>
+            current === row.held ? row.before : current
+          )
+          break
+        case "category":
+          setCategoryId(restore)
+          break
+        case "memory":
+          setMemory(restore)
+          break
+        case "storage":
+          setStorage(restore)
+          break
+        case "size":
+          setSize(restore)
+          break
+        case "color":
+          setColor(restore)
+          break
+      }
+    }
+    for (const spec of scanFill.specifications)
+      specs.fields.clearFilled(spec.name, spec.value)
+    setSuggestedBrand("")
+    setScanFill(null)
+    setPhotoChoice(null)
+    setScanNote(
+      scanFill.via === "barcode"
+        ? "Removed what the scan filled. The barcode on the box stays."
+        : "Removed what the scan filled."
+    )
+  }
+
+  /** Switches a filled field to another source's value for it. */
+  function switchScanValue(row: ScanFillRow, choice: SourcedValue) {
+    const value = choice.value
+    if (row.field === "name") setNewProductName(value)
+    else if (row.field === "memory") setMemory(value)
+    else if (row.field === "storage") setStorage(value)
+    else if (row.field === "size") setSize(value)
+    else if (row.field === "color") setColor(value)
+    else return
+    setScanFill((current) =>
+      current
+        ? {
+            ...current,
+            rows: current.rows.map((entry) =>
+              entry.field === row.field
+                ? {
+                    ...entry,
+                    value,
+                    held: value,
+                    sourceName: choice.sourceName,
+                    alternatives: [
+                      ...(entry.sourceName
+                        ? [{ value: entry.value, sourceName: entry.sourceName }]
+                        : []),
+                      ...entry.alternatives.filter((other) => other !== choice),
+                    ],
+                  }
+                : entry
+            ),
+          }
+        : current
+    )
   }
 
   /** What an outside answer filled, and from where. */
@@ -848,6 +1066,8 @@ export function useAddItem({
     const stale = (abort: AbortController) =>
       abort.signal.aborted || scanRun.current !== run || formKey.current !== key
     setError(null)
+    setScanFill(null)
+    setPhotoChoice(null)
 
     const item = findCatalogItem(value, allVariants)
     if (item) {
@@ -930,9 +1150,38 @@ export function useAddItem({
   if (arrived) {
     setArrived(null)
     setScanNote(
-      outsideNote(arrived.match, fillFromOutside(arrived.match), arrived.via)
+      outsideNote(
+        arrived.match,
+        fillFromOutside(arrived.match, arrived.via),
+        arrived.via
+      )
     )
   }
+
+  // The fields a scan's details leave empty, while its result shows.
+  const stillToFill: StillToFill[] =
+    scanFill && kind !== null && !isService
+      ? [
+          ...(creatingProduct && !brandId
+            ? [{ label: "Brand", fieldId: "new-product-brand" }]
+            : []),
+          ...(!product && !creatingProduct
+            ? [{ label: "Product", fieldId: "new-item-product" }]
+            : []),
+          ...(creatingProduct && !selectedProductName
+            ? [{ label: "Product name", fieldId: "new-product-name" }]
+            : []),
+          ...(kind === "device" && !storage
+            ? [{ label: "Storage", fieldId: "new-item-storage" }]
+            : []),
+          ...(kind === "device" && !color.trim()
+            ? [{ label: "Color", fieldId: "new-item-color" }]
+            : []),
+          ...(!price.trim()
+            ? [{ label: "Selling price", fieldId: "new-item-price" }]
+            : []),
+        ]
+      : []
 
   const scanField = (
     <AddItemScanField
@@ -942,6 +1191,21 @@ export function useAddItem({
       note={scanNote}
       pending={scanPending}
       disabled={pending}
+      result={
+        scanFill ? (
+          <AddItemScanResult
+            // A new answer's photos start with none left out.
+            key={scanFill.photos.map((photo) => photo.url).join(" ")}
+            fill={scanFill}
+            missing={stillToFill}
+            photo={photoChoice}
+            disabled={pending}
+            onPhotoChange={setPhotoChoice}
+            onSwitch={switchScanValue}
+            onUndo={undoScanFill}
+          />
+        ) : null
+      }
     />
   )
 
@@ -952,6 +1216,29 @@ export function useAddItem({
       queryClient.invalidateQueries({ queryKey: keys.catalogUnitProfiles }),
       queryClient.invalidateQueries({ queryKey: keys.sellVariants }),
     ])
+  }
+
+  /**
+   * Saves a source's product photo as a new item's first photo. The item is
+   * saved either way; false means staff add the photo themselves.
+   */
+  async function saveScanPhoto(variantId: string, url: string) {
+    try {
+      const photo = await compressProductPhoto(await fetchLookupPhoto(url))
+      await businessAction(() =>
+        createVariantImage(variantId, {
+          ...photo,
+          position: 0,
+          is_primary: true,
+        })
+      )
+      void queryClient.invalidateQueries({
+        queryKey: keys.variantImages(variantId),
+      })
+      return true
+    } catch {
+      return false
+    }
   }
 
   async function saveItem() {
@@ -1010,6 +1297,9 @@ export function useAddItem({
           priceSaved = false
         }
       }
+      const photoSaved = photoChoice
+        ? await saveScanPhoto(variant.id, photoChoice)
+        : true
       setCreatedProduct(null)
       // Pickers, the profile and the label dialog see the item before the
       // refetch lands.
@@ -1022,17 +1312,28 @@ export function useAddItem({
           : current
       )
       void invalidateCatalog()
+      const unsaved = [
+        ...(priceSaved ? [] : ["price"]),
+        ...(photoSaved ? [] : ["photo"]),
+      ]
+      const missed = `its ${joinWords(unsaved)} ${unsaved.length > 1 ? "weren’t" : "wasn’t"} saved`
       if (purpose === "purchase") {
         toast.success(
-          priceSaved
+          unsaved.length === 0
             ? `${resolvedName} saved to the catalog and chosen for this purchase.`
-            : `${resolvedName} saved and chosen, but its price wasn’t saved. Set it in Catalog.`
+            : `${resolvedName} saved and chosen, but ${missed}. ${unsaved.length > 1 ? "Add them" : priceSaved ? "Add it" : "Set it"} in Catalog.`
         )
-      } else if (priceSaved) {
+      } else if (unsaved.length === 0) {
         toast.success("Item saved.")
       } else {
         toast.warning(
-          "Item saved, but its price wasn’t saved. Set it in Manage pricing."
+          `Item saved, but ${missed}. ${
+            unsaved.length > 1
+              ? "Add them from the item."
+              : priceSaved
+                ? "Add it from the item."
+                : "Set it in Manage pricing."
+          }`
         )
       }
       onSaved?.({ variant: savedVariant, product: productForItem, priceSaved })

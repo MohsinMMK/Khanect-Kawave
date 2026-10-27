@@ -1,9 +1,7 @@
 /**
- * Shrinks a chosen photo into a small square profile picture in the browser,
- * so large camera photos upload quickly and the server keeps one tiny image.
- * The centre square is kept, scaled to at most 512 px and encoded as WebP
- * (JPEG where the browser cannot write WebP), lowering quality and then size
- * until it fits.
+ * Shrinks pictures in the browser before they upload, so large camera photos
+ * upload quickly and the server keeps small images: a square profile picture
+ * (`compressAvatar`) or an item's product photo (`compressProductPhoto`).
  */
 
 /** Largest photo accepted before shrinking; phones can take 20 MB+ shots. */
@@ -85,6 +83,54 @@ export async function compressAvatar(file: File): Promise<EncodedImage> {
       }
     }
     throw new Error("This picture stays too large. Choose a simpler one.")
+  } finally {
+    bitmap.close()
+  }
+}
+
+/** The server keeps item photos of at most 1 MB. */
+const PRODUCT_PHOTO_MAX_BYTES = 1024 * 1024
+const PRODUCT_PHOTO_SIDE = 1600
+
+/**
+ * An item's product photo: the whole picture, scaled to at most 1600 px on
+ * its longer side and encoded as WebP, lowering quality and then size until
+ * it is at most 1 MB.
+ */
+export async function compressProductPhoto(image: Blob): Promise<EncodedImage> {
+  if (!["image/png", "image/webp", "image/jpeg"].includes(image.type)) {
+    throw new Error("Choose a PNG, WebP, or JPEG image.")
+  }
+  if (image.size > 20 * 1024 * 1024) {
+    throw new Error("Choose a source image under 20 MB.")
+  }
+  const bitmap = await createImageBitmap(image)
+  try {
+    let scale = Math.min(
+      1,
+      PRODUCT_PHOTO_SIDE / Math.max(bitmap.width, bitmap.height)
+    )
+    for (let attempt = 0; attempt < 7; attempt++) {
+      const canvas = document.createElement("canvas")
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+      const context = canvas.getContext("2d")
+      if (!context)
+        throw new Error("Image processing unavailable in this browser.")
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      const blob = await encode(
+        canvas,
+        "image/webp",
+        Math.max(0.45, 0.85 - attempt * 0.07)
+      )
+      if (blob.size <= PRODUCT_PHOTO_MAX_BYTES) {
+        return { bytes_base64: await readBase64(blob), mime: blob.type }
+      }
+      scale *= 0.75
+    }
+    throw new Error(
+      "Image remains over 1 MB after compression. Choose a smaller image."
+    )
   } finally {
     bitmap.close()
   }

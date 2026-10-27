@@ -15,61 +15,9 @@ import {
   updateVariantImage,
   variantImageUrl,
 } from "@/lib/api"
+import { compressProductPhoto } from "@/lib/image-compress"
 import { keys } from "@/lib/query-keys"
 import type { VariantImage } from "@/lib/types"
-
-async function prepareImage(
-  file: File
-): Promise<{ bytes_base64: string; mime: string }> {
-  if (!["image/png", "image/webp", "image/jpeg"].includes(file.type)) {
-    throw new Error("Choose a PNG, WebP, or JPEG image.")
-  }
-  if (file.size > 20 * 1024 * 1024) {
-    throw new Error("Choose a source image under 20 MB.")
-  }
-  const bitmap = await createImageBitmap(file)
-  try {
-    let scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
-    for (let attempt = 0; attempt < 7; attempt++) {
-      const canvas = document.createElement("canvas")
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-      const context = canvas.getContext("2d")
-      if (!context)
-        throw new Error("Image processing unavailable in this browser.")
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (value) =>
-            value
-              ? resolve(value)
-              : reject(new Error("Image could not be compressed.")),
-          "image/webp",
-          Math.max(0.45, 0.85 - attempt * 0.07)
-        )
-      })
-      if (blob.size <= 1024 * 1024) {
-        const bytes_base64 = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onload = () => {
-            if (typeof reader.result === "string")
-              resolve(reader.result.split(",")[1] ?? "")
-            else reject(new Error("Image could not be read."))
-          }
-          reader.onerror = () => reject(new Error("Image could not be read."))
-          reader.readAsDataURL(blob)
-        })
-        return { bytes_base64, mime: blob.type }
-      }
-      scale *= 0.75
-    }
-    throw new Error(
-      "Image remains over 1 MB after compression. Choose a smaller image."
-    )
-  } finally {
-    bitmap.close()
-  }
-}
 
 export function VariantImageGallery({
   variantId,
@@ -268,7 +216,7 @@ export function VariantImageGallery({
               event.target.value = ""
               if (file)
                 void mutate(async () => {
-                  const data = await prepareImage(file)
+                  const data = await compressProductPhoto(file)
                   await businessAction(() =>
                     createVariantImage(variantId, {
                       ...data,

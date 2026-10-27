@@ -1,4 +1,10 @@
-import { apiBlob, apiRequest, apiText, ApiRequestError } from "@/lib/http"
+import {
+  apiBlob,
+  apiImage,
+  apiRequest,
+  apiText,
+  ApiRequestError,
+} from "@/lib/http"
 import { stepUpBody, type StepUpProof } from "@/lib/google-sign-in"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import type {
@@ -1345,6 +1351,15 @@ export function lookupCatalogCode(
     body,
     signal,
   })
+}
+
+/** A photo a look-up offered, through the server so it can be kept. */
+export function lookupPhotoUrl(url: string) {
+  return `/api/catalog/lookup/photo?url=${encodeURIComponent(url)}`
+}
+
+export function fetchLookupPhoto(url: string, signal?: AbortSignal) {
+  return apiImage(lookupPhotoUrl(url), { signal })
 }
 
 export function createVariant(

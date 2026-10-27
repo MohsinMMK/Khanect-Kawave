@@ -67,6 +67,11 @@ export function useNewProductSpecs() {
         notes,
         setValue: (name: string, value: string) =>
           setValues((current) => ({ ...current, [name]: value })),
+        /** Clears a row only while it still holds what a scan filled. */
+        clearFilled: (name: string, filled: string) =>
+          setValues((current) =>
+            current[name] === filled ? { ...current, [name]: "" } : current
+          ),
         addExtra: () => {
           setExtras((current) => [
             ...current,

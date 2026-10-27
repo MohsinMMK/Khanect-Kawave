@@ -29,6 +29,15 @@ const toasts = vi.hoisted(() => ({
 }))
 vi.mock("sonner", () => ({ toast: toasts }))
 
+// jsdom can't draw pictures, so a scan's photo compresses to fixed bytes.
+const compress = vi.hoisted(() => ({
+  compressProductPhoto: vi.fn(async () => ({
+    bytes_base64: "cGhvdG8=",
+    mime: "image/webp",
+  })),
+}))
+vi.mock("@/lib/image-compress", () => compress)
+
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
     user: { id: "u1", username: "staff", role: authState.role },
@@ -74,6 +83,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   authState.role = "accountant"
   for (const toast of Object.values(toasts)) toast.mockClear()
+  compress.compressProductPhoto.mockClear()
   try {
     window.localStorage.clear()
   } catch {
@@ -256,6 +266,68 @@ const emptyVariantStock: VariantStock = {
   locations: [],
 }
 
+/** A look-up answer; the merge details default to none. */
+type LookupReply = Omit<
+  CatalogCodeLookup,
+  "sources" | "filled" | "alternatives" | "photos"
+> &
+  Partial<CatalogCodeLookup>
+
+const noMergeDetails = {
+  sources: [],
+  filled: [],
+  alternatives: [],
+  photos: [],
+} satisfies Partial<CatalogCodeLookup>
+
+/** An answer merged from Open Icecat and the TAC database, with a photo. */
+const mergedGalaxyLookup: LookupReply = {
+  source: "icecat",
+  source_name: "Open Icecat",
+  variant_ids: [],
+  product: {
+    brand: "Samsung",
+    name: "Galaxy S25",
+    title: "Samsung Galaxy S25",
+    kind: "device",
+    category: "Mobile Phones",
+    color: "Navy",
+    storage: "128 GB",
+    memory: "12 GB",
+    specifications: [
+      { name: "Display", value: "6.2 in" },
+      { name: "Bluetooth", value: "5.4" },
+    ],
+  },
+  sources: [
+    { id: "icecat", name: "Open Icecat" },
+    { id: "tac_file", name: "the TAC database" },
+  ],
+  filled: [
+    { field: "brand", source: "tac_file" },
+    { field: "name", source: "icecat" },
+    { field: "category", source: "icecat" },
+    { field: "memory", source: "icecat" },
+    { field: "storage", source: "icecat" },
+    { field: "color", source: "icecat" },
+    { field: "specification", name: "Display", source: "icecat" },
+    { field: "specification", name: "Bluetooth", source: "tac_file" },
+  ],
+  alternatives: [
+    { field: "color", value: "Icy Blue", source: "tac_file" },
+    { field: "color", value: "navy", source: "tac_file" },
+  ],
+  photos: [{ url: "https://images.icecat.biz/img/s25.jpg", source: "icecat" }],
+}
+
+/** The scan result's rows as "Label: value · Source". */
+function scanResultRows(panel: HTMLElement) {
+  return [...panel.querySelectorAll("dt")].map(
+    (term) =>
+      `${term.textContent}: ${term.nextElementSibling?.firstElementChild?.textContent ?? ""}`
+  )
+}
+
 function stubCatalog({
   products = catalogProducts,
   variants = catalogVariants,
@@ -278,10 +350,7 @@ function stubCatalog({
    * An outside source's answer to a code look-up, or null for none. Shop
    * matches by model code come from `devices`, as on the server.
    */
-  lookup?: (body: {
-    barcode?: string
-    tac?: string
-  }) => CatalogCodeLookup | null
+  lookup?: (body: { barcode?: string; tac?: string }) => LookupReply | null
   /** Every item's photos. */
   images?: VariantImage[]
   /** Returns a response to fail a write at this path, or null to accept it. */
@@ -321,16 +390,22 @@ function stubCatalog({
             source_name: "shop records",
             variant_ids: [...new Set(sameModel)],
             product: null,
+            ...noMergeDetails,
           })
-        return json(
-          lookup(body) ?? {
+        return json({
+          ...noMergeDetails,
+          ...(lookup(body) ?? {
             source: null,
             source_name: null,
             variant_ids: [],
             product: null,
-          }
-        )
+          }),
+        })
       }
+      if (url.includes("/api/catalog/lookup/photo"))
+        return new Response(new Blob(["photo"], { type: "image/jpeg" }), {
+          headers: { "Content-Type": "image/jpeg" },
+        })
       if (method !== "GET") {
         const path = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0]
         const body =
@@ -443,6 +518,19 @@ function acceptCatalogWrite(
     served.variants.push(variant)
     return json(variant, 201)
   }
+  const imagePath = /^\/api\/variants\/([^/]+)\/images$/.exec(path)
+  if (imagePath)
+    return json(
+      {
+        id: "image-new",
+        variant_id: imagePath[1],
+        mime: body?.mime,
+        position: body?.position ?? 0,
+        is_primary: body?.is_primary ?? false,
+        is_active: true,
+      },
+      201
+    )
   const pricingPath = /^\/api\/pricing\/items\/variant\/([^/]+)$/.exec(path)
   if (pricingPath) {
     served.variants = served.variants.map((variant) =>
@@ -917,6 +1005,164 @@ describe("CatalogWorkspace", () => {
       },
     })
     expect(writes[1].body).toMatchObject({ barcode: "8806095299525" })
+  })
+
+  it("shows what the scan filled and from where, switches a value and saves the photo", async () => {
+    const writes = stubCatalog({
+      brands: managedBrands,
+      lookup: (body) =>
+        body.barcode === "8806095299525" ? mergedGalaxyLookup : null,
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await startAddItem(user, /^Device/)
+    await user.type(
+      screen.getByLabelText("Scan to fill"),
+      "8806095299525{Enter}"
+    )
+    const panel = await screen.findByRole("group", { name: "Scan result" })
+    expect(within(panel).getByText("Filled by the scan")).toBeInTheDocument()
+    expect(scanResultRows(panel)).toEqual([
+      "Brand: Samsung · The TAC database",
+      "Product name: Galaxy S25 · Open Icecat",
+      "Category: Phones · Open Icecat",
+      "RAM: 12 GB · Open Icecat",
+      "Storage: 128 GB · Open Icecat",
+      "Color: Navy · Open Icecat",
+      "Specifications: 2 · Open Icecat and the TAC database",
+    ])
+    // The same color in other words is no real alternative.
+    expect(
+      within(panel).queryByRole("button", { name: /^Use navy/ })
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Use Icy Blue from the TAC database",
+      })
+    )
+    expect(screen.getByLabelText("Color")).toHaveValue("Icy Blue")
+    expect(scanResultRows(panel)).toContain(
+      "Color: Icy Blue · The TAC database"
+    )
+    expect(
+      within(panel).getByRole("button", { name: "Use Navy from Open Icecat" })
+    ).toBeInTheDocument()
+
+    await user.click(
+      within(panel).getByRole("button", { name: "Selling price" })
+    )
+    expect(screen.getByLabelText("Selling price")).toHaveFocus()
+    await user.type(screen.getByLabelText("Selling price"), "3200")
+    expect(within(panel).queryByText(/Still to fill/)).not.toBeInTheDocument()
+
+    const photos = within(panel).getByRole("group", {
+      name: "Photo to save with the item",
+    })
+    expect(
+      within(photos).getByRole("button", { name: "Photo 1 from Open Icecat" })
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(
+      within(panel).getByText("Saved as the item’s photo. From Open Icecat.")
+    ).toBeInTheDocument()
+    expect(writes).toHaveLength(0)
+
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+    await screen.findByRole("dialog", { name: "12 GB + 128 GB · Icy Blue" })
+    expect(writes.map((write) => `${write.method} ${write.path}`)).toEqual([
+      "POST /api/products",
+      "POST /api/products/product-new/variants",
+      "PUT /api/pricing/items/variant/variant-new",
+      "POST /api/variants/variant-new/images",
+    ])
+    expect(writes[3].body).toEqual({
+      bytes_base64: "cGhvdG8=",
+      mime: "image/webp",
+      position: 0,
+      is_primary: true,
+    })
+    // The source's photo is shrunk like a photo staff add.
+    expect(compress.compressProductPhoto).toHaveBeenCalledTimes(1)
+    expect(toasts.success).toHaveBeenCalledWith("Item saved.")
+  })
+
+  it("undoes what the scan filled but keeps what staff changed since", async () => {
+    const writes = stubCatalog({
+      brands: managedBrands,
+      lookup: () => mergedGalaxyLookup,
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await startAddItem(user, /^Device/)
+    await user.type(
+      screen.getByLabelText("Scan to fill"),
+      "8806095299525{Enter}"
+    )
+    const panel = await screen.findByRole("group", { name: "Scan result" })
+    await user.clear(screen.getByLabelText("Color"))
+    await user.type(screen.getByLabelText("Color"), "Black")
+    expect(within(panel).getByText(/Still to fill/)).toHaveTextContent(
+      "Still to fill: Selling price"
+    )
+
+    await user.click(within(panel).getByRole("button", { name: "Undo" }))
+    expect(
+      await screen.findByText(
+        "Removed what the scan filled. The barcode on the box stays."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("group", { name: "Scan result" })
+    ).not.toBeInTheDocument()
+    // Back to choosing a product, as before the scan.
+    expect(screen.getByRole("combobox", { name: "Product" })).toHaveValue("")
+    expect(screen.queryByLabelText("Product name")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("RAM")).toHaveTextContent("Choose RAM")
+    expect(screen.getByLabelText("Color")).toHaveValue("Black")
+    expect(screen.getByLabelText("Barcode on the box")).toHaveValue(
+      "8806095299525"
+    )
+    expect(writes).toHaveLength(0)
+  })
+
+  it("saves no photo once staff unchoose it, and says when a photo didn’t save", async () => {
+    const writes = stubCatalog({
+      brands: managedBrands,
+      lookup: () => mergedGalaxyLookup,
+      failWrite: (path) =>
+        path.endsWith("/images")
+          ? json({ error: { code: "internal", message: "Disk full" } }, 500)
+          : null,
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await startAddItem(user, /^Device/)
+    await user.type(
+      screen.getByLabelText("Scan to fill"),
+      "8806095299525{Enter}"
+    )
+    const panel = await screen.findByRole("group", { name: "Scan result" })
+    const photo = within(panel).getByRole("button", {
+      name: "Photo 1 from Open Icecat",
+    })
+    await user.click(photo)
+    expect(photo).toHaveAttribute("aria-pressed", "false")
+    expect(
+      within(panel).getByText("No photo is saved. Choose one to add it.")
+    ).toBeInTheDocument()
+    await user.click(photo)
+    expect(photo).toHaveAttribute("aria-pressed", "true")
+
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+    await screen.findByRole("dialog", { name: "12 GB + 128 GB · Navy" })
+    expect(writes.at(-1)?.path).toBe("/api/variants/variant-new/images")
+    expect(toasts.warning).toHaveBeenCalledWith(
+      "Item saved, but its photo wasn’t saved. Add it from the item."
+    )
+    expect(toasts.success).not.toHaveBeenCalled()
   })
 
   it("chooses the shop's product for a phone model an outside source knows", async () => {

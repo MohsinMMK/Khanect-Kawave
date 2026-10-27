@@ -19,6 +19,7 @@ import {
   isImeiLike,
   isRetailBarcode,
   isValidImei,
+  joinWords,
   listedName,
   outsideMatch,
   priceForField,
@@ -86,6 +87,10 @@ function lookup(overrides: Partial<CatalogCodeLookup>): CatalogCodeLookup {
     source_name: null,
     variant_ids: [],
     product: null,
+    sources: [],
+    filled: [],
+    alternatives: [],
+    photos: [],
     ...overrides,
   }
 }
@@ -200,6 +205,9 @@ describe("findImeiMatch", () => {
       kind: "outside",
       sourceName: "the TAC database",
       product: galaxy,
+      filledBy: {},
+      alternatives: {},
+      photos: [],
     })
   })
 
@@ -240,6 +248,15 @@ describe("isRetailBarcode", () => {
   })
 })
 
+describe("joinWords", () => {
+  it("joins one, two or more words for a sentence", () => {
+    expect(joinWords([])).toBe("")
+    expect(joinWords(["Open Icecat"])).toBe("Open Icecat")
+    expect(joinWords(["A", "B"])).toBe("A and B")
+    expect(joinWords(["A", "B", "C"])).toBe("A, B and C")
+  })
+})
+
 describe("outsideMatch", () => {
   it("names the source that answered", () => {
     expect(
@@ -250,10 +267,67 @@ describe("outsideMatch", () => {
           product: galaxy,
         })
       )
-    ).toEqual({ sourceName: "UPCitemdb", product: galaxy })
+    ).toEqual({
+      sourceName: "UPCitemdb",
+      product: galaxy,
+      filledBy: {},
+      alternatives: {},
+      photos: [],
+    })
     expect(outsideMatch(lookup({ product: galaxy }))?.sourceName).toBe(
       "an outside source"
     )
+  })
+
+  it("names each field's source, groups other values and keeps photos", () => {
+    const match = outsideMatch(
+      lookup({
+        source: "icecat",
+        source_name: "Open Icecat",
+        product: galaxy,
+        sources: [
+          { id: "icecat", name: "Open Icecat" },
+          { id: "tac_file", name: "the TAC database" },
+        ],
+        filled: [
+          { field: "brand", source: "tac_file" },
+          { field: "color", source: "icecat" },
+          { field: "specification", name: "Screen size", source: "icecat" },
+          { field: "storage", source: "retired" },
+        ],
+        alternatives: [
+          { field: "color", value: "Navy", source: "tac_file" },
+          { field: "color", value: "Icy Blue", source: "upcitemdb" },
+          {
+            field: "specification",
+            name: "Screen size",
+            value: "6.1 in",
+            source: "tac_file",
+          },
+        ],
+        photos: [{ url: "https://images.icecat.biz/a.jpg", source: "icecat" }],
+      })
+    )
+
+    expect(match?.sourceName).toBe("Open Icecat and the TAC database")
+    expect(match?.filledBy).toEqual({
+      brand: "the TAC database",
+      color: "Open Icecat",
+      "specification:Screen size": "Open Icecat",
+      storage: "Open Icecat",
+    })
+    expect(match?.alternatives).toEqual({
+      color: [
+        { value: "Navy", sourceName: "the TAC database" },
+        { value: "Icy Blue", sourceName: "Open Icecat" },
+      ],
+      "specification:Screen size": [
+        { value: "6.1 in", sourceName: "the TAC database" },
+      ],
+    })
+    expect(match?.photos).toEqual([
+      { url: "https://images.icecat.biz/a.jpg", sourceName: "Open Icecat" },
+    ])
   })
 
   it("is empty when no source had details", () => {
