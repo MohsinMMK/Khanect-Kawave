@@ -371,6 +371,8 @@ function CreditRecord({
       <p className="text-sm">{note.reason}</p>
       {note.issued_document_id ? (
         <Button
+          role="link"
+          nativeButton={false}
           variant="link"
           render={
             <Link

@@ -272,7 +272,15 @@ export function CredentialForm({
               : "Email confirmed"
         }
         description="Sign in with your email and password to continue."
-        action={<Button render={<Link to="/login" />}>Sign in</Button>}
+        action={
+          <Button
+            role="link"
+            nativeButton={false}
+            render={<Link to="/login" />}
+          >
+            Sign in
+          </Button>
+        }
       />
     )
   // A failed or spent link drops the "confirm the link" line under its alert.
@@ -295,11 +303,19 @@ export function CredentialForm({
         description={undefined}
         action={
           purpose === "reset" ? (
-            <Button render={<Link to="/forgot-password" />}>
+            <Button
+              role="link"
+              nativeButton={false}
+              render={<Link to="/forgot-password" />}
+            >
               Request a new reset link
             </Button>
           ) : purpose === "setup" ? (
-            <Button render={<Link to="/signup" />}>
+            <Button
+              role="link"
+              nativeButton={false}
+              render={<Link to="/signup" />}
+            >
               Request a new setup email
             </Button>
           ) : undefined

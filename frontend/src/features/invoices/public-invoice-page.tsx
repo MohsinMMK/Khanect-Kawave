@@ -364,7 +364,12 @@ export function PublicInvoicePage({
         </>
       ) : null}
       <footer>
-        <Button variant="link" render={<Link to="/login" />}>
+        <Button
+          role="link"
+          nativeButton={false}
+          variant="link"
+          render={<Link to="/login" />}
+        >
           Staff sign in
         </Button>
       </footer>
