@@ -1,7 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 
+import type { IconSvgElement } from "@hugeicons/react"
+
 import { ErrorAlert } from "@/components/query-state"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
+import { RecordFieldSection, RecordSections } from "@/components/record-profile"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -170,10 +174,15 @@ export function ConsoleActionDialog({
   )
 }
 
-function ActionSteps({
+/**
+ * The steps every Console action shares, whichever frame shows them: the
+ * reason, the fresh code when the server asks for one, and the retry that
+ * reuses the same key. `controls` are the action's own fields, then the
+ * reason and code rows; `reset` forgets everything (and the key) once a
+ * closed frame has finished closing.
+ */
+function useConsoleAction({
   words,
-  title,
-  description,
   run,
   fields,
   check,
@@ -181,8 +190,6 @@ function ActionSteps({
   onClose,
 }: {
   words: ConsoleActionWords
-  title: string
-  description: string
   run: (action: ConsoleTableAction) => Promise<void>
   fields?: (locked: boolean) => ReactNode
   check?: () => boolean
@@ -204,6 +211,16 @@ function ActionSteps({
   const [failure, setFailure] = useState<unknown>(null)
   const lock = useRef(false)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
+
+  function reset() {
+    attempt.current = null
+    setReason("")
+    setReasonError(null)
+    setAskCode(false)
+    setCode("")
+    setCodeError(null)
+    setFailure(null)
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -264,81 +281,198 @@ function ActionSteps({
     }
   }
 
+  const controls = (
+    <>
+      {fields?.(pending || askCode)}
+      <Field data-invalid={reasonError ? true : undefined}>
+        <FieldLabel htmlFor={`${id}-reason`}>{t(words.reason)}</FieldLabel>
+        <Textarea
+          ref={reasonRef}
+          id={`${id}-reason`}
+          value={reason}
+          rows={3}
+          autoFocus={!fields}
+          readOnly={pending || askCode}
+          aria-invalid={reasonError ? true : undefined}
+          aria-describedby={reasonError ? `${id}-reason-error` : undefined}
+          onChange={(event) => {
+            setReason(event.target.value)
+            setReasonError(null)
+          }}
+        />
+        <FieldError id={`${id}-reason-error`}>{reasonError}</FieldError>
+      </Field>
+      {askCode ? (
+        <>
+          <p className="text-sm text-muted-foreground">
+            {t("console.stepUp.help")}
+          </p>
+          <CodeField
+            id={`${id}-code`}
+            value={code}
+            onChange={(value) => {
+              setCode(value)
+              setCodeError(null)
+            }}
+            problem={codeError}
+            allowRecovery
+            disabled={pending}
+          />
+        </>
+      ) : null}
+    </>
+  )
+  const alert = failure ? (
+    <ErrorAlert error={failure} title={t(words.failed)} />
+  ) : null
+  const submitButton = (
+    <Button
+      type="submit"
+      variant={words.destructive ? "destructive" : "default"}
+      disabled={pending}
+      aria-busy={pending || undefined}
+    >
+      {pending ? (
+        <>
+          <Spinner data-icon="inline-start" aria-hidden="true" />
+          {t(words.pending)}
+        </>
+      ) : (
+        t(words.submit)
+      )}
+    </Button>
+  )
+  return {
+    controls,
+    alert,
+    submitButton,
+    submit,
+    pending,
+    reason,
+    reset,
+  }
+}
+
+function ActionSteps({
+  words,
+  title,
+  description,
+  run,
+  fields,
+  check,
+  payload,
+  onClose,
+}: {
+  words: ConsoleActionWords
+  title: string
+  description: string
+  run: (action: ConsoleTableAction) => Promise<void>
+  fields?: (locked: boolean) => ReactNode
+  check?: () => boolean
+  payload?: unknown
+  onClose: () => void
+}) {
+  const t = useT()
+  const action = useConsoleAction({
+    words,
+    run,
+    fields,
+    check,
+    payload,
+    onClose,
+  })
   return (
     <form
       noValidate
-      onSubmit={(event) => void submit(event)}
+      onSubmit={(event) => void action.submit(event)}
       className="flex flex-col gap-4"
     >
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
-      <FieldGroup density="form">
-        {fields?.(pending || askCode)}
-        <Field data-invalid={reasonError ? true : undefined}>
-          <FieldLabel htmlFor={`${id}-reason`}>{t(words.reason)}</FieldLabel>
-          <Textarea
-            ref={reasonRef}
-            id={`${id}-reason`}
-            value={reason}
-            rows={3}
-            autoFocus={!fields}
-            readOnly={pending || askCode}
-            aria-invalid={reasonError ? true : undefined}
-            aria-describedby={reasonError ? `${id}-reason-error` : undefined}
-            onChange={(event) => {
-              setReason(event.target.value)
-              setReasonError(null)
-            }}
-          />
-          <FieldError id={`${id}-reason-error`}>{reasonError}</FieldError>
-        </Field>
-        {askCode ? (
-          <>
-            <p className="text-sm text-muted-foreground">
-              {t("console.stepUp.help")}
-            </p>
-            <CodeField
-              id={`${id}-code`}
-              value={code}
-              onChange={(value) => {
-                setCode(value)
-                setCodeError(null)
-              }}
-              problem={codeError}
-              allowRecovery
-              disabled={pending}
-            />
-          </>
-        ) : null}
-      </FieldGroup>
-      {failure ? <ErrorAlert error={failure} title={t(words.failed)} /> : null}
+      <FieldGroup density="form">{action.controls}</FieldGroup>
+      {action.alert}
       <DialogFooter>
         <Button
           type="button"
           variant="outline"
-          disabled={pending}
+          disabled={action.pending}
           onClick={onClose}
         >
           {t("console.cancel")}
         </Button>
-        <Button
-          type="submit"
-          variant={words.destructive ? "destructive" : "default"}
-          disabled={pending}
-          aria-busy={pending || undefined}
-        >
-          {pending ? (
-            <>
-              <Spinner data-icon="inline-start" aria-hidden="true" />
-              {t(words.pending)}
-            </>
-          ) : (
-            t(words.submit)
-          )}
-        </Button>
+        {action.submitButton}
       </DialogFooter>
     </form>
+  )
+}
+
+/**
+ * A Console task that creates or changes something, in the shop app's add
+ * sheet (`RecordAddSheet`): the action's own fields, the reason and, when
+ * asked, a fresh code, with the one action in the footer band. Same steps
+ * and key rules as `ConsoleActionDialog`, which stays for confirmations
+ * that ask only why. `dirty` adds to the typed reason: closing with either
+ * asks before discarding.
+ */
+export function ConsoleActionSheet({
+  icon,
+  words,
+  title,
+  description,
+  open,
+  onOpenChange,
+  run,
+  fields,
+  check,
+  payload,
+  dirty = false,
+}: {
+  icon: IconSvgElement
+  words: ConsoleActionWords
+  title: string
+  description: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  run: (action: ConsoleTableAction) => Promise<void>
+  fields?: (locked: boolean) => ReactNode
+  check?: () => boolean
+  payload?: unknown
+  dirty?: boolean
+}) {
+  const t = useT()
+  const action = useConsoleAction({
+    words,
+    run,
+    fields,
+    check,
+    payload,
+    onClose: () => onOpenChange(false),
+  })
+  return (
+    <RecordAddSheet
+      icon={icon}
+      open={open}
+      onOpenChange={onOpenChange}
+      title={title}
+      description={description}
+      dirty={dirty || action.reason.trim() !== ""}
+      pending={action.pending}
+      onDiscard={action.reset}
+      onCloseComplete={action.reset}
+      form={{
+        noValidate: true,
+        onSubmit: (event) => void action.submit(event),
+      }}
+      footer={<RecordAddFooter>{action.submitButton}</RecordAddFooter>}
+    >
+      <RecordSections>
+        <RecordFieldSection title={t("console.action.details")}>
+          {action.controls}
+        </RecordFieldSection>
+        {action.alert}
+      </RecordSections>
+    </RecordAddSheet>
   )
 }

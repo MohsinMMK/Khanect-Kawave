@@ -19,7 +19,7 @@ import {
   type CorrectionField,
 } from "./invoice-correction-model"
 import { deriveInvoicePaymentState, invoiceReceivable } from "./invoice-terms"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 
 /*
  * The state and reads an invoice shares between its sheet over the register
@@ -219,7 +219,7 @@ export function usePanelPayment(
     originalOnAccount: document.original_on_account,
     balances: balances.data,
     dueOn,
-    today: qatarToday(),
+    today: shopToday(),
   })
   const receivable = balances.data ? invoiceReceivable(balances.data) : null
   return {

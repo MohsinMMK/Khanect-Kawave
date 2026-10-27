@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { formatQar } from "@/lib/money"
+import { formatMoney } from "@/lib/money"
 import type { Product, Variant } from "@/lib/types"
 
 import {
@@ -211,7 +211,7 @@ function ProductLabel({
         </p>
         {includePrice && identity.price ? (
           <p className="catalog-product-label-price" data-label-fit>
-            <bdi dir="ltr">{formatQar(identity.price)}</bdi>
+            <bdi dir="ltr">{formatMoney(identity.price)}</bdi>
           </p>
         ) : null}
         {showsItemCode ? (

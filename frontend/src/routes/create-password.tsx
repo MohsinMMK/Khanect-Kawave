@@ -1,7 +1,7 @@
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
+import { createFileRoute, redirect } from "@tanstack/react-router"
 
-import { AuthLayout } from "@/components/auth-layout"
-import { Button } from "@/components/ui/button"
+import { AccountPage } from "@/components/account-page"
+import { SignOutButton } from "@/components/sign-out-button"
 import { CreatePasswordForm } from "@/features/auth/create-password-form"
 import { needsFirstPassword } from "@/features/auth/first-password"
 import { useAuth } from "@/lib/auth"
@@ -30,27 +30,9 @@ export const Route = createFileRoute("/create-password")({
 
 function CreatePasswordPage() {
   const auth = useAuth()
-  const navigate = useNavigate()
   return (
-    <AuthLayout
-      title="Create a password"
-      description="You signed up with Google. Add a password so you can also sign in with your email."
-      navigation={
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() =>
-            void auth
-              .logout()
-              .catch(() => undefined)
-              .then(() => navigate({ to: "/login" }))
-          }
-        >
-          Sign out
-        </Button>
-      }
-    >
+    <AccountPage title="Add a password" headerAction={<SignOutButton />}>
       <CreatePasswordForm email={auth.user?.identity?.email ?? ""} />
-    </AuthLayout>
+    </AccountPage>
   )
 }

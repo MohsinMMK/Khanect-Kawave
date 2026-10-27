@@ -103,16 +103,19 @@ describe("InvoiceDraftsList", () => {
     expect(within(table).getByText("PO-77")).toBeInTheDocument()
     expect(within(table).getByText("QAR 1,015.00")).toBeInTheDocument()
     expect(within(table).getByText("Sara")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Load more drafts" }))
+    await user.click(screen.getByRole("button", { name: "Next page" }))
     expect(
       await screen.findByRole("link", { name: "Walk-in customer" })
     ).toHaveAttribute("href", "/invoices/drafts/draft-2")
     expect(screen.getByText("Incomplete")).toBeInTheDocument()
-    expect(urls[0]).toContain("/api/invoice-drafts/page?limit=50")
+    // Without a measurable page the pager falls back to 25 rows.
+    expect(urls[0]).toContain("/api/invoice-drafts/page?limit=25")
     expect(urls[1]).toContain("cursor=next-1")
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "Previous page" }))
     expect(
-      screen.queryByRole("button", { name: "Load more drafts" })
-    ).toBeNull()
+      await screen.findByRole("link", { name: "Maya Stores" })
+    ).toBeInTheDocument()
   })
 
   it("searches drafts on the server", async () => {
@@ -151,7 +154,7 @@ describe("InvoiceDraftsList", () => {
     const user = userEvent.setup()
     renderList()
     await screen.findByRole("link", { name: "Maya Stores" })
-    expect(screen.getByText("Total: 1 draft")).toBeInTheDocument()
+    expect(screen.getByText("1–1")).toBeInTheDocument()
     await user.click(screen.getByText("PO-77"))
     expect(await screen.findByText("Draft editor")).toBeInTheDocument()
   })

@@ -303,7 +303,7 @@ export function DocumentDetail({
         </section>
       </div>
       <div className="min-w-0">
-        <Table className="min-w-2xl" density="compact-mobile" scrollHint>
+        <Table grid className="min-w-2xl" density="compact-mobile" scrollHint>
           <TableCaption className="sr-only">Items</TableCaption>
           <TableHeader>
             <TableRow>
@@ -413,7 +413,7 @@ export function DocumentDetail({
           </p>
         </header>
         <div className="overflow-x-auto">
-          <Table>
+          <Table grid>
             <TableCaption className="sr-only">Recorded payments</TableCaption>
             <TableHeader>
               <TableRow>
@@ -485,7 +485,7 @@ export function DocumentDetail({
                 <p className="text-sm text-muted-foreground">
                   Staff only. How this record changed the books.
                 </p>
-                <Table scrollHint>
+                <Table grid scrollHint>
                   <TableCaption className="sr-only">
                     Accounting entries
                   </TableCaption>

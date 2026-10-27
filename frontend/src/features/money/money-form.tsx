@@ -25,7 +25,7 @@ import {
 } from "@/lib/api"
 import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { formatQar, moneyAtLeast, parseStaffMoney } from "@/lib/money"
+import { formatMoney, moneyAtLeast, parseStaffMoney } from "@/lib/money"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { sessionRuntime } from "@/lib/session-runtime"
@@ -256,7 +256,7 @@ export function MoneyForm({
   const allocationSummary =
     allowAllocations && allocDoc && allocAmt.trim()
       ? summaryDocNumber
-        ? `${formatQar(parseStaffMoney(allocAmt) ?? allocAmt.trim())} to ${summaryDocNumber}`
+        ? `${formatMoney(parseStaffMoney(allocAmt) ?? allocAmt.trim())} to ${summaryDocNumber}`
         : openDocs.isError
           ? "Not checked — unpaid invoices and purchases could not be loaded"
           : openDocs.isPending
@@ -266,8 +266,8 @@ export function MoneyForm({
   const paymentShown = tenderTotal && tenderTotal !== "0.00"
   const footerSummary = paymentShown
     ? allocationSummary
-      ? `${formatQar(tenderTotal)} · ${allocationSummary}`
-      : formatQar(tenderTotal)
+      ? `${formatMoney(tenderTotal)} · ${allocationSummary}`
+      : formatMoney(tenderTotal)
     : null
 
   const chooseParty = (next: string) => {

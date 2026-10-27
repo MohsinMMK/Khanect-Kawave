@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { exportColumnsFromTable } from "@/lib/export-table"
 import {
   Add01Icon,
   Delete02Icon,
@@ -47,15 +49,19 @@ import { newIdempotencyKey } from "@/lib/idempotency"
 import { locationLabel } from "@/lib/location-label"
 import { addQuantity, isQuantityString } from "@/lib/money"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
-import { readSort, useRegisterColumns } from "@/lib/register-state"
-import { registerFooter } from "@/components/records-table-notices"
+import {
+  pageOfRows,
+  readSort,
+  useRegisterColumns,
+  useTablePagingState,
+} from "@/lib/register-state"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 import {
   ADJUSTMENT_LAYOUT_STORAGE_KEY,
@@ -91,6 +97,7 @@ import {
   useVariantTitle,
   variantOptionLabel,
 } from "@/features/purchases/use-variant-title"
+import { TablePager } from "@/components/table-pager"
 
 const REASONS = [
   { value: "count_correction", label: "Counted stock was wrong" },
@@ -292,7 +299,7 @@ export function AdjustmentsWorkspace({
   })
   // Corrections save at today's Qatar date: preselect the one open period
   // that contains it, and keep it changeable.
-  const [today] = useState(qatarToday)
+  const [today] = useState(shopToday)
   const correctionDate = useTransactionDate(periodId, {})
 
   const buildPayload = () =>
@@ -381,6 +388,20 @@ export function AdjustmentsWorkspace({
   })
 
   useRetainedPostingGuard(() => posting.current || uncertain)
+
+  const pagingState = useTablePagingState({
+    storageKey: "kawave.adjustments",
+    resetKey: `${view}|${searchText}|${search.reason ?? ""}|${search.location ?? ""}`,
+  })
+
+  // Declared before the owner check; the rows and columns it reads exist
+  // by the time a download is chosen.
+  const download = useRegisterDownload({
+    name: "Stock corrections",
+    columns: () => exportColumnsFromTable(columns),
+    rows: () => rows,
+    disabled: (list.data ?? []).length === 0,
+  })
 
   if (!isOwner) {
     return (
@@ -478,6 +499,8 @@ export function AdjustmentsWorkspace({
           ? row.line_count
           : Number(row.value_total)
   )
+  const paging = pageOfRows(rows, pagingState)
+  const { area: pagingArea } = paging
   const columnsById = adjustmentColumns({
     reasonName,
     locationName,
@@ -641,6 +664,7 @@ export function AdjustmentsWorkspace({
           chips={chips}
           moreLabel="More stock correction actions"
           moreActions={[
+            download,
             {
               label: "Start stock count",
               render: <Link to="/stocktakes" search={{ create: true }} />,
@@ -657,6 +681,7 @@ export function AdjustmentsWorkspace({
           }}
         />
         <section
+          ref={pagingArea}
           aria-label="Stock corrections"
           className="flex min-w-0 flex-col gap-4 pt-4"
         >
@@ -694,8 +719,7 @@ export function AdjustmentsWorkspace({
             ) : (
               <RecordsTable
                 density="register"
-                dividers={false}
-                rows={rows}
+                rows={paging.rows}
                 columns={columns}
                 caption="Saved stock corrections"
                 onRowClick={(row) => openAdjustment(row.id)}
@@ -705,10 +729,7 @@ export function AdjustmentsWorkspace({
                 columnMenu={registerColumns.menu}
                 columnFit
                 pinFirstColumn
-                footer={registerFooter(rows.length, {
-                  one: "stock correction",
-                  many: "stock corrections",
-                })}
+                pager={<TablePager {...paging.pager} />}
               />
             )}
           </QueryGate>
@@ -869,6 +890,7 @@ export function AdjustmentsWorkspace({
                 </p>
               ) : null}
               <RecordsTable
+                fit={false}
                 rows={lineRows}
                 caption="Items to correct"
                 emptyTitle="No items yet"

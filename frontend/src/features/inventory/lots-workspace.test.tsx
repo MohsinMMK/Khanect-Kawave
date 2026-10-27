@@ -202,7 +202,8 @@ describe("Batches & expiry register", () => {
     expect(first?.pathname).toBe("/api/inventory/lots")
     expect(first?.searchParams.get("sort")).toBe("expiry_asc")
     expect(first?.searchParams.get("offset")).toBe("0")
-    expect(first?.searchParams.get("limit")).toBe("50")
+    // Without a measurable page the pager falls back to 25 rows.
+    expect(first?.searchParams.get("limit")).toBe("25")
     // All leaves out used-up batches; no status is fixed.
     expect(first?.searchParams.has("status")).toBe(false)
     expect(first?.searchParams.get("in_stock")).toBe("true")

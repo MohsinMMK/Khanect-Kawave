@@ -89,7 +89,7 @@ export function ProfileGoogleGroup({ user }: { user: AuthUser }) {
           </div>
         ) : (
           <div>
-            <GoogleButton size="default" onClick={() => setConnectOpen(true)}>
+            <GoogleButton onClick={() => setConnectOpen(true)}>
               {t("settings.profile.googleConnect")}
             </GoogleButton>
           </div>
@@ -216,7 +216,7 @@ function ConnectGoogleDialog({
                 {t("settings.profile.googleWaiting")}
               </Button>
             ) : (
-              <GoogleButton type="submit" size="default">
+              <GoogleButton type="submit">
                 {t("settings.profile.googleConnectSubmit")}
               </GoogleButton>
             )}

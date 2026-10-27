@@ -1,0 +1,63 @@
+/*
+ * The hidden table behind a PDF download (`export-print.ts`). It never shows
+ * on screen; when the person prints, only this table prints.
+ */
+.export-print-root {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+
+  body > :not(.export-print-root) {
+    display: none !important;
+  }
+
+  .export-print-root {
+    display: block;
+    color: #000;
+    background: #fff;
+    font-size: 10pt;
+  }
+
+  .export-print-root h1 {
+    margin: 0;
+    font-size: 16pt;
+  }
+
+  .export-print-root p {
+    margin: 2pt 0 0;
+    font-size: 9pt;
+  }
+
+  .export-print-root table {
+    width: 100%;
+    margin-top: 10pt;
+    border-collapse: collapse;
+  }
+
+  .export-print-root th,
+  .export-print-root td {
+    padding: 3pt 5pt;
+    border-bottom: 0.5pt solid #bbb;
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  .export-print-root th {
+    font-weight: 700;
+    border-bottom: 1pt solid #000;
+  }
+
+  .export-print-root thead {
+    display: table-header-group;
+  }
+
+  .export-print-root tr {
+    break-inside: avoid;
+  }
+}

@@ -4,6 +4,8 @@
  */
 import { useEffect, useRef } from "react"
 
+import { parseDateOnly } from "@/lib/date-only"
+
 /**
  * A non-blank string, otherwise undefined. A typed or pasted address such as
  * `?q=356789012345678` arrives as a number, so a finite number reads back as
@@ -23,6 +25,33 @@ export function optionalSearchChoice<T extends string>(
     (allowed as readonly string[]).includes(value)
     ? (value as T)
     : undefined
+}
+
+/** A real calendar day as `YYYY-MM-DD`, otherwise undefined. */
+export function optionalSearchDate(value: unknown): string | undefined {
+  return typeof value === "string" && parseDateOnly(value) ? value : undefined
+}
+
+/** The highest page number the address may carry (a typed `?page=1e21` is dropped). */
+export const MAX_SEARCH_PAGE = 1_000_000
+
+/**
+ * A register page number from 2 up to `MAX_SEARCH_PAGE`, otherwise
+ * undefined (page 1 is the default and stays out of the URL).
+ */
+export function optionalSearchPage(value: unknown): number | undefined {
+  const page = typeof value === "string" ? Number(value) : value
+  return typeof page === "number" &&
+    Number.isSafeInteger(page) &&
+    page > 1 &&
+    page <= MAX_SEARCH_PAGE
+    ? page
+    : undefined
+}
+
+/** The search patch that opens a register page; page 1 stays out of the URL. */
+export function pageSearchPatch(page: number): { page: number | undefined } {
+  return { page: page > 1 ? page : undefined }
 }
 
 /**

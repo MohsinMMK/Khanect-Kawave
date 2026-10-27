@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Analytics01Icon, Calendar03Icon } from "@hugeicons/core-free-icons"
@@ -13,8 +13,8 @@ import {
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
-import { RegisterPagination } from "@/components/register-pagination"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
+import { TablePager } from "@/components/table-pager"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -35,7 +35,8 @@ import {
   type OperationalReportFilters,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { downloadCsv } from "@/lib/csv-download"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { exportColumnsFromTable } from "@/lib/export-table"
 import { locationLabel } from "@/lib/location-label"
 import { sumMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
@@ -45,7 +46,12 @@ import {
   useStoredHiddenColumns,
 } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
-import type { OperationalReport, OperationalReportKind } from "@/lib/types"
+import { useCursorPages, useTablePageSize } from "@/lib/register-state"
+import type {
+  OperationalReport,
+  OperationalReportKind,
+  OperationalReportRow,
+} from "@/lib/types"
 import { RegisterEmpty } from "@/components/register-empty"
 
 import { reportTableColumns } from "./report-columns"
@@ -116,10 +122,6 @@ export function OperationalReportsWorkspace({
   const location = search.location ?? ""
   // Only the books see suppliers' side; others get the server's default.
   const entryKind = books && search.balance === "payable" ? "payable" : null
-  const [cursor, setCursor] = useState("")
-  const [cursorHistory, setCursorHistory] = useState<string[]>([])
-  const [exporting, setExporting] = useState(false)
-  const [exportError, setExportError] = useState<unknown>(null)
 
   const { hidden, toggle: toggleColumn } = useStoredHiddenColumns(
     REPORT_COLUMNS_STORAGE_KEY,
@@ -173,51 +175,35 @@ export function OperationalReportsWorkspace({
     }),
     [dates, location, kind, books, entryKind]
   )
-  // Any change of scope, from here or from Back, starts at the first page
-  // and drops an export failure that belonged to the old scope.
-  const scopeKey = `${kind}:${JSON.stringify(scope)}`
-  const [pagedScope, setPagedScope] = useState(scopeKey)
-  if (pagedScope !== scopeKey) {
-    setPagedScope(scopeKey)
-    setCursor("")
-    setCursorHistory([])
-    setExportError(null)
-  }
-  const filters = useMemo<OperationalReportFilters>(
-    () => ({ ...scope, ...(cursor ? { cursor } : {}), limit: 50 }),
-    [scope, cursor]
-  )
-  const report = useQuery({
+  // Any change of scope, from here or from Back, starts at the first page.
+  const size = useTablePageSize("kawave.operational-reports.page-size")
+  const { area } = size
+  const {
+    query: report,
+    pager,
+    settling,
+  } = useCursorPages<OperationalReportRow, OperationalReport>({
     queryKey: keys.operationalReport(
       kind,
       Object.fromEntries(
-        Object.entries(filters).map(([key, value]) => [key, String(value)])
+        Object.entries(scope).map(([key, value]) => [key, String(value)])
       )
     ),
-    queryFn: () => fetchOperationalReport(kind, filters),
-    // Keep the last page of the same report on screen while the next
-    // scope loads, so the table does not flash; another report's rows
-    // never stand in under the wrong columns.
-    placeholderData: (previous: OperationalReport | undefined) =>
-      previous?.kind === kind ? previous : undefined,
+    size,
+    label: "Report pages",
+    fetchPage: (cursor, limit) =>
+      fetchOperationalReport(kind, {
+        ...scope,
+        ...(cursor ? { cursor } : {}),
+        limit,
+      }),
+    // Another report's rows never stand in under the wrong columns.
+    keepRows: (previous) => previous.kind === kind,
   })
   const locations = useQuery({
     queryKey: keys.inventoryLocations,
     queryFn: fetchInventoryLocations,
   })
-
-  async function exportReport() {
-    setExporting(true)
-    setExportError(null)
-    try {
-      const csv = await fetchOperationalReportCsv(kind, scope)
-      downloadCsv(`${kind.replaceAll("_", "-")}.csv`, csv)
-    } catch (error) {
-      setExportError(error)
-    } finally {
-      setExporting(false)
-    }
-  }
 
   const specs = useMemo(() => reportColumnSpecs(kind, books), [kind, books])
   const firstId = specs[0].id
@@ -232,6 +218,21 @@ export function OperationalReportsWorkspace({
     () => reportTableColumns(shownSpecs, firstId),
     [shownSpecs, firstId]
   )
+  // CSV is the server's own export (full scope, 5,000 rows at most); Excel
+  // and PDF are built from the same scope's rows.
+  const download = useRegisterDownload({
+    name: reportView(kind).label,
+    columns: exportColumnsFromTable(columns),
+    load: async (limit) => {
+      const full = await fetchOperationalReport(kind, { ...scope, limit })
+      return { rows: full.rows, truncated: full.next_cursor !== null }
+    },
+    serverCsv: async () => ({
+      text: await fetchOperationalReportCsv(kind, scope),
+      truncated: false,
+    }),
+    disabled: report.isPending,
+  })
   const columnMenu: RecordsTableColumnMenu = {
     // Reports keep the server's order; no column offers sorting.
     onSort: () => undefined,
@@ -304,34 +305,25 @@ export function OperationalReportsWorkspace({
   // The rows on screen are the whole result only on a single page; a
   // paged result shows its page count instead of a misleading sum.
   const whole = Boolean(
-    data &&
-    !data.next_cursor &&
-    cursorHistory.length === 0 &&
-    !report.isPlaceholderData
+    data && !data.next_cursor && pager.page === 1 && !settling
   )
   const totalField = view.total
-  const footer = data?.rows.length ? (
-    whole ? (
+  // The pager counts the rows; the footer keeps only the money total of a
+  // result that fits one page.
+  const footer =
+    data?.rows.length && whole && totalField ? (
       <>
-        Total: {data.rows.length} {view.unit}
-        {totalField ? (
-          <>
-            {" · "}
-            <MoneyText
-              value={sumMoney(
-                data.rows.map((row) => {
-                  const value = row[totalField]
-                  return typeof value === "string" ? value : "0"
-                })
-              )}
-            />
-          </>
-        ) : null}
+        Total:{" "}
+        <MoneyText
+          value={sumMoney(
+            data.rows.map((row) => {
+              const value = row[totalField]
+              return typeof value === "string" ? value : "0"
+            })
+          )}
+        />
       </>
-    ) : (
-      `${data.rows.length} ${view.unit} on this page`
-    )
-  ) : undefined
+    ) : undefined
 
   const rowLink =
     kind === "sales" ||
@@ -451,22 +443,14 @@ export function OperationalReportsWorkspace({
             </>
           }
           moreLabel="More report actions"
-          moreActions={[
-            {
-              label: exporting ? "Exporting…" : "Export CSV",
-              onSelect: () => void exportReport(),
-              disabled: exporting || report.isPending,
-            },
-          ]}
+          moreActions={[download]}
         />
         <section
+          ref={area}
           aria-label={view.label}
           aria-busy={report.isFetching}
           className="flex min-w-0 flex-col gap-4 pt-4"
         >
-          {exportError ? (
-            <ErrorAlert error={exportError} title="Could not export report" />
-          ) : null}
           {report.isPending ? (
             <LoadingBlock label="Loading report" />
           ) : report.error ? (
@@ -500,7 +484,6 @@ export function OperationalReportsWorkspace({
               ) : (
                 <RecordsTable
                   density="register"
-                  dividers={false}
                   columnFit
                   pinFirstColumn
                   scrollHint
@@ -518,24 +501,9 @@ export function OperationalReportsWorkspace({
                         }
                   }
                   footer={footer}
+                  pager={<TablePager {...pager} />}
                 />
               )}
-              <RegisterPagination
-                label="Report pages"
-                canPrevious={cursorHistory.length > 0}
-                canNext={Boolean(data.next_cursor)}
-                pending={report.isFetching}
-                onPrevious={() => {
-                  const history = [...cursorHistory]
-                  setCursor(history.pop() ?? "")
-                  setCursorHistory(history)
-                }}
-                onNext={() => {
-                  if (!data.next_cursor) return
-                  setCursorHistory((history) => [...history, cursor])
-                  setCursor(data.next_cursor)
-                }}
-              />
             </>
           ) : null}
         </section>

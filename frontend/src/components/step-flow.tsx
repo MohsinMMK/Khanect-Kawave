@@ -16,6 +16,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 import { cn } from "@/lib/utils"
 import { SectionTitle } from "@/components/workspace-heading"
+import { AccountStep } from "@/components/account-page"
 
 type Step = {
   title: string
@@ -28,24 +29,6 @@ type Step = {
   onSkip?: () => void
 }
 const StepContext = createContext(0)
-
-/**
- * The `setup` form's spacing, after Meteroid's onboarding (owner direction,
- * 22 Oct 2026): roomier steps with labels close over their fields. Fields,
- * choice cards and buttons keep the preset's own shapes and type. From `lg`
- * the form fills its column: Back keeps one row at the top (held empty on the
- * first step) and Continue stays at the bottom, both fixed; the step's
- * content is centred between them and scrolls on its own, with faded edges,
- * when it is taller than the room (`step-flow-scroll`, which the router
- * starts at its top on each new step).
- */
-const SETUP_FORM = cn(
-  "gap-8 lg:min-h-0 lg:flex-1",
-  "[&_[data-slot=field-group]]:gap-5",
-  "[&_[data-slot=field][data-orientation=vertical]]:gap-2",
-  // On the card (lg and up) Continue sits on the card, not on a page band.
-  "lg:[&_[data-slot=task-action-bar]]:bg-transparent lg:[&_[data-slot=task-action-bar]]:py-0"
-)
 
 /** Draft values belong to the caller so going back never clears completed work. */
 export function StepFlow({
@@ -76,9 +59,10 @@ export function StepFlow({
   finalAction?: ReactNode
   fill?: boolean
   /**
-   * `setup` is the guided first-run form (onboarding): Back sits above the
-   * title, the step's description shows under it, Continue spans the column
-   * and the page draws progress with `StepDots` instead of the header.
+   * `setup` is the guided first-run form (onboarding), drawn by
+   * `AccountStep`: Back sits above the title, the step's description shows
+   * under it, Continue spans the column and the page draws progress with
+   * `StepDots` instead of the header.
    */
   variant?: "default" | "setup"
   /** Called with the zero-based optional step before advancing. */
@@ -157,8 +141,8 @@ export function StepFlow({
     activeStep > 0 ? (
       <Button
         type="button"
-        variant={setup ? "secondary" : "ghost"}
-        size={setup ? "sm" : "icon"}
+        variant="ghost"
+        size="icon"
         aria-label="Back"
         disabled={pending}
         onClick={() => requestStep(activeStep - 1)}
@@ -186,19 +170,36 @@ export function StepFlow({
       <StepContext.Provider value={activeStep}>{children}</StepContext.Provider>
     </fieldset>
   )
-  const title = (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
-      <SectionTitle
-        ref={heading}
-        id={titleId}
-        tabIndex={-1}
-        className={cn("outline-none", setup && "text-xl")}
+  const lastStep = activeStep >= steps.length - 1
+
+  if (setup)
+    return (
+      <AccountStep
+        title={current.title}
+        titleAction={current.titleAction}
+        headingRef={heading}
+        description={current.description}
+        onBack={activeStep > 0 ? () => requestStep(activeStep - 1) : undefined}
+        backDisabled={pending}
+        action={lastStep ? finalAction : continueButton}
+        secondary={
+          skip ? (
+            <Button
+              type="button"
+              variant="link"
+              size="text-link"
+              disabled={pending}
+              onClick={skip}
+            >
+              Skip for now
+            </Button>
+          ) : undefined
+        }
       >
-        {current.title}
-      </SectionTitle>
-      {current.titleAction}
-    </div>
-  )
+        {fields}
+        {hint}
+      </AccountStep>
+    )
 
   return (
     <section
@@ -206,73 +207,50 @@ export function StepFlow({
       className={cn(
         "flex w-full min-w-0 flex-col gap-5",
         !compact && "max-w-4xl",
-        fill && "min-h-full flex-1",
-        setup && SETUP_FORM
+        fill && "min-h-full flex-1"
       )}
     >
-      {setup ? (
-        <>
-          <div className="flex h-8 shrink-0 items-center max-lg:empty:hidden">
-            {backButton}
-          </div>
-          <div
-            data-slot="step-flow-scroll"
-            className="flex min-w-0 flex-col lg:no-scrollbar lg:min-h-0 lg:flex-1 lg:scroll-fade-y lg:overflow-y-auto lg:overscroll-contain"
+      <header className="flex items-center gap-3">
+        {backButton}
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <SectionTitle
+            ref={heading}
+            id={titleId}
+            tabIndex={-1}
+            className="outline-none"
           >
-            <div className="flex min-w-0 flex-col gap-8 lg:my-auto lg:py-2">
-              <header className="flex min-w-0 flex-col gap-2">
-                {title}
-                <p className="text-sm text-muted-foreground">
-                  {current.description}
-                </p>
-              </header>
-              {fields}
-              {hint}
-            </div>
-          </div>
-        </>
-      ) : (
-        <header className="flex items-center gap-3">
-          {backButton}
-          {title}
-          <div
-            role="progressbar"
-            aria-label="Task progress"
-            aria-valuemin={0}
-            aria-valuemax={steps.length}
-            aria-valuenow={activeStep + 1}
-            aria-valuetext={`Step ${activeStep + 1} of ${steps.length}`}
-            className="flex shrink-0 flex-col items-center gap-1.5 rounded-full border px-3 py-2"
-          >
-            <span
-              aria-hidden="true"
-              className="text-xs font-medium tabular-nums"
-            >
-              {activeStep + 1} / {steps.length}
-            </span>
-            <span aria-hidden="true" className="flex gap-1">
-              {steps.map((step, index) => (
-                <span
-                  key={step.title}
-                  className={cn(
-                    "h-1 w-4 rounded-full transition-colors duration-(--duration-moderate) motion-reduce:transition-none",
-                    index <= activeStep
-                      ? "bg-primary"
-                      : "bg-muted-foreground/25"
-                  )}
-                />
-              ))}
-            </span>
-          </div>
-        </header>
-      )}
-      {setup ? null : (
-        <>
-          {fields}
-          {hint}
-        </>
-      )}
-      {closeAction || activeStep < steps.length - 1 || finalAction ? (
+            {current.title}
+          </SectionTitle>
+          {current.titleAction}
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Task progress"
+          aria-valuemin={0}
+          aria-valuemax={steps.length}
+          aria-valuenow={activeStep + 1}
+          aria-valuetext={`Step ${activeStep + 1} of ${steps.length}`}
+          className="flex shrink-0 flex-col items-center gap-1.5 rounded-full border px-3 py-2"
+        >
+          <span aria-hidden="true" className="text-xs font-medium tabular-nums">
+            {activeStep + 1} / {steps.length}
+          </span>
+          <span aria-hidden="true" className="flex gap-1">
+            {steps.map((step, index) => (
+              <span
+                key={step.title}
+                className={cn(
+                  "h-1 w-4 rounded-full transition-colors duration-(--duration-moderate) motion-reduce:transition-none",
+                  index <= activeStep ? "bg-primary" : "bg-muted-foreground/25"
+                )}
+              />
+            ))}
+          </span>
+        </div>
+      </header>
+      {fields}
+      {hint}
+      {closeAction || !lastStep || finalAction ? (
         // Inside a FormSheet the bar stays contained through its context.
         <TaskActionBar layout={closeAction ? "paired" : "single"}>
           {closeAction ? (
@@ -285,22 +263,8 @@ export function StepFlow({
               Close
             </Button>
           ) : null}
-          {activeStep < steps.length - 1 ? (
-            skip && setup ? (
-              <div className="flex flex-col items-stretch gap-3">
-                {continueButton}
-                <Button
-                  type="button"
-                  variant="link"
-                  size="text-link"
-                  disabled={pending}
-                  onClick={skip}
-                  className="self-center"
-                >
-                  Skip for now
-                </Button>
-              </div>
-            ) : skip ? (
+          {!lastStep ? (
+            skip ? (
               <div className="flex flex-wrap items-center justify-end gap-3">
                 <Button
                   type="button"

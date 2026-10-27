@@ -41,7 +41,7 @@ import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import type { InventoryTransfer } from "@/lib/types"
 import { displayQuantity } from "@/lib/money"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { TransferStatus } from "./transfer-register"
 
 /*
@@ -241,17 +241,17 @@ export function TransferDetails({
       <RecordRow label="Note">
         {transfer.note.trim() ? transfer.note : <NotAdded />}
       </RecordRow>
-      <RecordRow label="Created">{formatQatar(transfer.created_at)}</RecordRow>
+      <RecordRow label="Created">{formatShop(transfer.created_at)}</RecordRow>
       <RecordRow label="Sent">
         {transfer.dispatched_at ? (
-          formatQatar(transfer.dispatched_at)
+          formatShop(transfer.dispatched_at)
         ) : (
           <NotAdded>Not sent yet</NotAdded>
         )}
       </RecordRow>
       {transfer.completed_at ? (
         <RecordRow label="Finished">
-          {formatQatar(transfer.completed_at)}
+          {formatShop(transfer.completed_at)}
         </RecordRow>
       ) : null}
     </RecordSection>
@@ -322,6 +322,7 @@ export function TransferItems({
     <section aria-label="Items" className="flex min-w-0 flex-col gap-4">
       <div className="min-w-0 overflow-x-auto">
         <RecordsTable
+          fit={false}
           rows={transfer.lines}
           caption="Transfer lines"
           emptyTitle="No lines"

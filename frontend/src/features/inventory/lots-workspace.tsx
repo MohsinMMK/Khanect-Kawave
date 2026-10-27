@@ -1,3 +1,4 @@
+import { pageSearchPatch } from "@/lib/route-search"
 import { useCallback, useMemo, useState } from "react"
 import { Tag01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
@@ -12,15 +13,21 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
-import { RegisterList } from "@/features/money/register-parts"
+import { RegisterList } from "@/components/register-list"
 import { fetchInventoryLocations, fetchLotRegister } from "@/lib/api"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { collectRegisterRows, exportColumnsFromTable } from "@/lib/export-table"
 import { useAuth } from "@/lib/auth"
 import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
 import type { LotRegisterRow } from "@/lib/types"
-import { readSort, useRegisterColumns } from "@/lib/register-state"
+import {
+  readSort,
+  useRegisterColumns,
+  useTablePageSize,
+} from "@/lib/register-state"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 import { useInventorySearch } from "./inventory-register"
 import { LotAssignSheet, LotSettingsSheet } from "./lot-item-sheets"
@@ -39,7 +46,7 @@ import {
   OPTIONAL_LOT_COLUMNS,
   lotStatus,
   lotViewFilter,
-  useLotRegisterPages,
+  useLotRegisterPage,
   type LotSearch,
   type LotSortKey,
   type LotView,
@@ -125,15 +132,39 @@ export function LotsWorkspace({
   }, [openRow, columnState.shownIds])
 
   const statusFilter = view === "all" ? search.status : undefined
-  const register = useLotRegisterPages(
+  const size = useTablePageSize("kawave.lots.page-size")
+  const register = useLotRegisterPage(
     {
       ...lotViewFilter(view, statusFilter),
       location_id: search.location,
       search: settledSearch || undefined,
       sort: `${sort.key}_${sort.direction}`,
     },
-    canView
+    canView,
+    {
+      page: search.page ?? 1,
+      onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
+      size,
+    }
   )
+  const download = useRegisterDownload({
+    name: "Batches",
+    columns: useMemo(() => exportColumnsFromTable(columns), [columns]),
+    load: (limit) =>
+      collectRegisterRows(
+        (offset, pageSize) =>
+          fetchLotRegister({
+            ...lotViewFilter(view, statusFilter),
+            location_id: search.location,
+            search: settledSearch || undefined,
+            sort: `${sort.key}_${sort.direction}`,
+            offset,
+            limit: pageSize,
+          }),
+        limit
+      ),
+    disabled: !canView,
+  })
   const locations = useQuery({
     queryKey: keys.inventoryLocations,
     queryFn: fetchInventoryLocations,
@@ -329,6 +360,7 @@ export function LotsWorkspace({
           chips={chips}
           moreLabel="More batch actions"
           moreActions={[
+            download,
             {
               label: "Batch settings",
               onSelect: () => setTaskSheet({ kind: "settings" }),
@@ -364,7 +396,6 @@ export function LotsWorkspace({
             onOpen={openRow}
             sort={sort}
             columnMenu={columnState.menu}
-            noun={["batch", "batches"]}
             recovery="Batches could not be loaded. Check the connection and try again."
           />
         </section>

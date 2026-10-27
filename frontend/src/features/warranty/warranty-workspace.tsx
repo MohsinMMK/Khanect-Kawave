@@ -6,16 +6,11 @@ import {
   SmartPhone01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useQuery,
-} from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
 import { AppSelect } from "@/components/app-select"
 import { IconTile } from "@/components/icon-tile"
-import { LoadMoreRecords } from "@/components/load-more-records"
 import { QueryGate } from "@/components/query-state"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
@@ -24,10 +19,7 @@ import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import {
-  announceHiddenColumn,
-  registerFooter,
-} from "@/components/records-table-notices"
+import { announceHiddenColumn } from "@/components/records-table-notices"
 import { StatusDot, TextCell } from "@/components/register-cells"
 import {
   RegisterDisplayMenu,
@@ -35,6 +27,12 @@ import {
 } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { SettlingNote, SettlingRows } from "@/components/settling-rows"
+import { TablePager } from "@/components/table-pager"
+import {
+  useCursorPages,
+  useTablePageSize,
+  useTablePaging,
+} from "@/lib/register-state"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
@@ -56,12 +54,9 @@ import {
 } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
 import { staffLabel } from "@/lib/staff-labels"
-import type {
-  WarrantyClaimPage,
-  WarrantyPolicy,
-  WarrantySnapshotPage,
-  WarrantySnapshotPageRecord,
-} from "@/lib/types"
+import type { WarrantyPolicy, WarrantySnapshotPageRecord } from "@/lib/types"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { collectPages, exportColumnsFromTable } from "@/lib/export-table"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 
 import { WarrantyClaimSheet } from "./warranty-claim-sheet"
@@ -115,7 +110,7 @@ import {
   type ClaimRecord,
   type WarrantyTab,
 } from "./warranty-shared-model"
-import { formatQatarDay } from "@/lib/qatar"
+import { formatShopDay } from "@/lib/qatar"
 import { RegisterEmpty } from "@/components/register-empty"
 import { useWarrantySnapshotLookup } from "./warranty-snapshot-lookup"
 import { WarrantySnapshotSheet } from "./warranty-snapshot-sheet"
@@ -211,14 +206,14 @@ function claimColumns(
       hideOnMobile: true,
       hideable: true,
       sortKey: "recorded",
-      cell: (row) => formatQatarDay(row.claim.created_at),
+      cell: (row) => formatShopDay(row.claim.created_at),
     },
     updated: {
       id: "updated",
       header: "Last changed",
       hideOnMobile: true,
       hideable: true,
-      cell: (row) => formatQatarDay(row.claim.updated_at),
+      cell: (row) => formatShopDay(row.claim.updated_at),
     },
   }
 }
@@ -344,6 +339,20 @@ function policyColumns(): Record<
   }
 }
 
+/** The device warranties in the order the table shows them. */
+function orderDevices(
+  deviceRows: DeviceRow[],
+  deviceSort: { key: string; direction: "asc" | "desc" }
+): DeviceRow[] {
+  if (deviceSort.key === "ends") {
+    const rows = [...deviceRows].sort(compareEnds)
+    return deviceSort.direction === "asc" ? rows : rows.reverse()
+  }
+  return deviceSort.direction === "desc"
+    ? deviceRows
+    : [...deviceRows].reverse()
+}
+
 function compareEnds(left: DeviceRow, right: DeviceRow): number {
   const a = left.snapshot.ends_on
   const b = right.snapshot.ends_on
@@ -460,69 +469,77 @@ export function WarrantyWorkspace({
     queryFn: fetchWarrantyPolicies,
   })
   const claimFilter = `${settledSearch}|${status}`
-  const claims = useInfiniteQuery({
+  const claimSize = useTablePageSize("kawave.warranty-claims.page-size")
+  const { area: claimSizeArea } = claimSize
+  const {
+    query: claims,
+    error: claimsError,
+    rows: claimRows,
+    settling: claimsPlaceholder,
+    pager: claimPager,
+  } = useCursorPages<ClaimRow>({
     queryKey: keys.claimPages(claimFilter),
-    initialPageParam: null as string | null,
-    getNextPageParam: (lastPage: WarrantyClaimPage) =>
-      lastPage.next_cursor ?? undefined,
-    queryFn: ({ pageParam }) =>
-      fetchWarrantyClaimPage({
-        search: settledSearch || undefined,
-        status: status === "all" ? undefined : status,
-        cursor: pageParam,
-      }),
+    size: claimSize,
     enabled: activeTab === "claims",
-    // A new search keeps the last rows on screen (inert) until it answers.
-    placeholderData: keepPreviousData,
+    label: "Claim note pages",
+    fetchPage: (cursor, limit, signal) =>
+      fetchWarrantyClaimPage(
+        {
+          search: settledSearch || undefined,
+          status: status === "all" ? undefined : status,
+          cursor,
+          limit,
+        },
+        signal
+      ).then((page) => ({
+        ...page,
+        rows: page.items.map((record) => ({ ...record, id: record.claim.id })),
+      })),
   })
-  const claimRows = useMemo<ClaimRow[]>(
-    () =>
-      claims.data?.pages
-        .flatMap((page: WarrantyClaimPage) => page.items)
-        .map((record) => ({ ...record, id: record.claim.id })) ?? [],
-    [claims.data]
-  )
-  const warrantyPages = useInfiniteQuery({
+  const deviceSize = useTablePageSize("kawave.device-warranties.page-size")
+  const { area: deviceSizeArea } = deviceSize
+  const {
+    query: warrantyPages,
+    error: warrantyPagesError,
+    rows: deviceRows,
+    settling: devicesPlaceholder,
+    pager: devicePager,
+  } = useCursorPages<DeviceRow>({
     queryKey: keys.warrantyPages({
       scope: "devices",
       search: settledSearch,
       status,
     }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (lastPage: WarrantySnapshotPage) =>
-      lastPage.next_cursor ?? undefined,
-    queryFn: ({ pageParam }) =>
-      fetchWarrantySnapshotPage({
-        search: settledSearch || undefined,
-        status: status === "all" ? undefined : status,
-        cursor: pageParam,
-      }),
+    size: deviceSize,
     enabled: activeTab === "devices",
-    placeholderData: keepPreviousData,
+    label: "Device warranty pages",
+    fetchPage: (cursor, limit, signal) =>
+      fetchWarrantySnapshotPage(
+        {
+          search: settledSearch || undefined,
+          status: status === "all" ? undefined : status,
+          cursor,
+          limit,
+        },
+        signal
+      ).then((page) => ({
+        ...page,
+        rows: page.items.map((record) => ({
+          ...record,
+          id: record.snapshot.id,
+        })),
+      })),
   })
-  const deviceRows = useMemo<DeviceRow[]>(
-    () =>
-      warrantyPages.data?.pages
-        .flatMap((page: WarrantySnapshotPage) => page.items)
-        .map((record) => ({ ...record, id: record.snapshot.id })) ?? [],
-    [warrantyPages.data]
-  )
-
   // The server finds matching claims and lists them newest first; Oldest
   // first turns the loaded rows.
   const visibleClaims = useMemo(
     () => (claimDirection === "asc" ? [...claimRows].reverse() : claimRows),
     [claimRows, claimDirection]
   )
-  const sortedDevices = useMemo(() => {
-    if (deviceSort.key === "ends") {
-      const rows = [...deviceRows].sort(compareEnds)
-      return deviceSort.direction === "asc" ? rows : rows.reverse()
-    }
-    return deviceSort.direction === "desc"
-      ? deviceRows
-      : [...deviceRows].reverse()
-  }, [deviceRows, deviceSort])
+  const sortedDevices = useMemo(
+    () => orderDevices(deviceRows, deviceSort),
+    [deviceRows, deviceSort]
+  )
   const visiblePolicies = useMemo(() => {
     const query = searchText.trim().toLocaleLowerCase()
     const rows = (policies.data ?? []).filter(
@@ -549,6 +566,13 @@ export function WarrantyWorkspace({
             (right.duration_days ?? Number.POSITIVE_INFINITY) || 0)
     )
   }, [policies.data, searchText, status, policySort])
+
+  const policyPaging = useTablePaging({
+    rows: visiblePolicies,
+    storageKey: "kawave.warranty-terms",
+    resetKey: `${searchText}|${status}`,
+  })
+  const { area: policyPagingArea } = policyPaging
 
   const snapshotRecord =
     deviceRows.find((row) => row.id === warrantyId) ??
@@ -612,6 +636,72 @@ export function WarrantyWorkspace({
     (id) => deviceColumns(openSnapshot)[id]
   )
   const policyTableColumns = policyShownIds.map((id) => policyColumns()[id])
+
+  // Download takes the open tab: claim notes and device warranties page
+  // through the server with the screen's filters, terms are already loaded.
+  const claimDownload = useRegisterDownload({
+    name: "Claim notes",
+    columns: exportColumnsFromTable(claimTableColumns),
+    load: async (limit) => {
+      const collected = await collectPages<ClaimRow, string>({
+        limit,
+        fetchPage: async (cursor, pageSize) => {
+          const page = await fetchWarrantyClaimPage({
+            search: settledSearch || undefined,
+            status: status === "all" ? undefined : status,
+            cursor: cursor ?? undefined,
+            limit: pageSize,
+          })
+          return {
+            rows: page.items.map((record) => ({
+              ...record,
+              id: record.claim.id,
+            })),
+            next: page.next_cursor,
+          }
+        },
+      })
+      return claimDirection === "asc"
+        ? { ...collected, rows: collected.rows.reverse() }
+        : collected
+    },
+  })
+  const deviceDownload = useRegisterDownload({
+    name: "Device warranties",
+    columns: exportColumnsFromTable(deviceTableColumns),
+    load: async (limit) => {
+      const collected = await collectPages<DeviceRow, string>({
+        limit,
+        fetchPage: async (cursor, pageSize) => {
+          const page = await fetchWarrantySnapshotPage({
+            search: settledSearch || undefined,
+            status: status === "all" ? undefined : status,
+            cursor: cursor ?? undefined,
+            limit: pageSize,
+          })
+          return {
+            rows: page.items.map((record) => ({
+              ...record,
+              id: record.snapshot.id,
+            })),
+            next: page.next_cursor,
+          }
+        },
+      })
+      return { ...collected, rows: orderDevices(collected.rows, deviceSort) }
+    },
+  })
+  const policyDownload = useRegisterDownload({
+    name: "Warranty terms",
+    columns: exportColumnsFromTable(policyTableColumns),
+    rows: visiblePolicies,
+  })
+  const download =
+    activeTab === "claims"
+      ? claimDownload
+      : activeTab === "devices"
+        ? deviceDownload
+        : policyDownload
 
   const claimColumnMenu: RecordsTableColumnMenu = {
     onSort: (_key, next) => setClaimDirection(next ?? "desc"),
@@ -755,14 +845,10 @@ export function WarrantyWorkspace({
   // Typed text not yet sent, or rows still from the last search: the rows
   // stay on screen, busy and inert, so they are not read as matches.
   const typing = searchText.trim() !== settledSearch
-  const claimsSettling = typing || claims.isPlaceholderData
+  const claimsSettling = typing || claimsPlaceholder
   const claimsFiltered = settledSearch !== "" || status !== "all"
-  const claimsHaveMore =
-    Boolean(claims.hasNextPage) && !claims.isPlaceholderData
-  const devicesSettling = typing || warrantyPages.isPlaceholderData
+  const devicesSettling = typing || devicesPlaceholder
   const devicesFiltered = settledSearch !== "" || status !== "all"
-  const devicesHaveMore =
-    Boolean(warrantyPages.hasNextPage) && !warrantyPages.isPlaceholderData
   const policyList = policies.data ?? []
 
   function closeClaim() {
@@ -869,16 +955,17 @@ export function WarrantyWorkspace({
           }}
           chips={chips}
           moreLabel="More warranty actions"
-          moreActions={
-            books
+          moreActions={[
+            download,
+            ...(books
               ? [
                   {
                     label: "New warranty terms",
                     onSelect: () => setPolicyOpen(true),
                   },
                 ]
-              : []
-          }
+              : []),
+          ]}
           primaryAction={{
             label: "Record claim note",
             shortLabel: "New",
@@ -891,12 +978,13 @@ export function WarrantyWorkspace({
         />
         {activeTab === "claims" ? (
           <section
+            ref={claimSizeArea}
             aria-label="Claim notes"
             className="flex min-w-0 flex-col gap-4 pt-4"
           >
             <QueryGate
               isPending={claims.isPending}
-              error={claims.isFetchNextPageError ? null : claims.error}
+              error={claimsError}
               onRetry={() => void claims.refetch()}
               isRetrying={claims.isFetching}
               errorTitle="Could not load claim notes"
@@ -909,7 +997,6 @@ export function WarrantyWorkspace({
                 <SettlingRows settling={claimsSettling}>
                   <RecordsTable
                     density="register"
-                    dividers={false}
                     rows={visibleClaims}
                     columns={claimTableColumns}
                     caption="Claim notes"
@@ -919,15 +1006,7 @@ export function WarrantyWorkspace({
                     columnMenu={claimColumnMenu}
                     columnFit
                     pinFirstColumn
-                    footer={
-                      claimsSettling
-                        ? undefined
-                        : registerFooter(
-                            visibleClaims.length,
-                            { one: "claim note", many: "claim notes" },
-                            claimsHaveMore
-                          )
-                    }
+                    pager={<TablePager {...claimPager} />}
                   />
                 </SettlingRows>
               ) : claimsSettling ? null : (
@@ -947,31 +1026,18 @@ export function WarrantyWorkspace({
                   }
                 />
               )}
-              <LoadMoreRecords
-                hasMore={claimsHaveMore}
-                pending={claims.isFetchingNextPage}
-                onLoad={() => void claims.fetchNextPage()}
-                label="Load more claims"
-                pendingLabel="Loading claims…"
-              />
-              {claims.isFetchNextPageError ? (
-                <p role="alert" className="text-sm text-destructive">
-                  More claims could not be loaded.
-                </p>
-              ) : null}
             </QueryGate>
           </section>
         ) : null}
         {activeTab === "devices" ? (
           <section
+            ref={deviceSizeArea}
             aria-label="Device warranties"
             className="flex min-w-0 flex-col gap-4 pt-4"
           >
             <QueryGate
               isPending={warrantyPages.isPending}
-              error={
-                warrantyPages.isFetchNextPageError ? null : warrantyPages.error
-              }
+              error={warrantyPagesError}
               onRetry={() => void warrantyPages.refetch()}
               isRetrying={warrantyPages.isFetching}
               errorTitle="Could not load device warranties"
@@ -984,7 +1050,6 @@ export function WarrantyWorkspace({
                 <SettlingRows settling={devicesSettling}>
                   <RecordsTable
                     density="register"
-                    dividers={false}
                     rows={sortedDevices}
                     columns={deviceTableColumns}
                     caption="Device warranties"
@@ -994,18 +1059,7 @@ export function WarrantyWorkspace({
                     columnMenu={deviceColumnMenu}
                     columnFit
                     pinFirstColumn
-                    footer={
-                      devicesSettling
-                        ? undefined
-                        : registerFooter(
-                            sortedDevices.length,
-                            {
-                              one: "device warranty",
-                              many: "device warranties",
-                            },
-                            devicesHaveMore
-                          )
-                    }
+                    pager={<TablePager {...devicePager} />}
                   />
                 </SettlingRows>
               ) : devicesSettling ? null : (
@@ -1025,23 +1079,12 @@ export function WarrantyWorkspace({
                   }
                 />
               )}
-              <LoadMoreRecords
-                hasMore={devicesHaveMore}
-                pending={warrantyPages.isFetchingNextPage}
-                onLoad={() => void warrantyPages.fetchNextPage()}
-                label="Load more warranties"
-                pendingLabel="Loading warranties…"
-              />
-              {warrantyPages.isFetchNextPageError ? (
-                <p role="alert" className="text-sm text-destructive">
-                  More warranties could not be loaded.
-                </p>
-              ) : null}
             </QueryGate>
           </section>
         ) : null}
         {activeTab === "policies" ? (
           <section
+            ref={policyPagingArea}
             aria-label="Warranty terms"
             className="flex min-w-0 flex-col gap-4 pt-4"
           >
@@ -1057,18 +1100,14 @@ export function WarrantyWorkspace({
                 // Rows do not open: terms have no edit API, only add.
                 <RecordsTable
                   density="register"
-                  dividers={false}
-                  rows={visiblePolicies}
+                  rows={policyPaging.rows}
                   columns={policyTableColumns}
                   caption="Warranty terms"
                   sort={policySort}
                   columnMenu={policyColumnMenu}
                   columnFit
                   pinFirstColumn
-                  footer={registerFooter(visiblePolicies.length, {
-                    one: "warranty term",
-                    many: "warranty terms",
-                  })}
+                  pager={<TablePager {...policyPaging.pager} />}
                 />
               ) : (
                 <RegisterEmpty

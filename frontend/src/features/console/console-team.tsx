@@ -47,12 +47,16 @@ import {
   operatorRoleLabel,
   useConsoleWords,
 } from "./console-format"
+import { useConsoleDownload } from "./use-console-download"
 import { useConsoleEnded } from "./console-session"
 import {
   ConsoleActionDialog,
+  ConsoleActionSheet,
   type ConsoleActionWords,
-} from "./shop-action-dialog"
+} from "./console-action"
 import { useNow } from "./use-now"
+import { TablePager } from "@/components/table-pager"
+import { useTablePaging } from "@/lib/register-state"
 
 /** Matches `parse_name` in `auth/console/operators.rs`. */
 const NAME_MAX_CHARS = 120
@@ -108,11 +112,17 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
     ...member,
     id: member.operator_id,
   }))
+  const paging = useTablePaging({
+    rows,
+    storageKey: "kawave.console.team",
+  })
+  const { area: pagingArea } = paging
   const columns: RecordsTableColumn<MemberRow>[] = [
     {
       id: "name",
       header: t("console.team.person"),
       width: "identity",
+      exportValue: (member) => `${member.display_name} (${member.email})`,
       cell: (member) => (
         <span className="flex min-w-0 flex-col">
           <span className="flex min-w-0 items-center gap-2">
@@ -164,6 +174,8 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
     },
   ]
 
+  const download = useConsoleDownload({ name: "Console team", columns, rows })
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
@@ -171,6 +183,7 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
         titleIcon={UserGroupIcon}
         moreLabel={t("console.team.more")}
         moreActions={[
+          download,
           {
             label: t("console.team.refresh"),
             onSelect: () => void team.refetch(),
@@ -197,60 +210,56 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
           isRetrying={team.isFetching}
         />
       ) : (
-        <RecordsTable
-          density="register"
-          dividers={false}
-          rows={rows}
-          columns={columns}
-          caption={t("console.team.caption")}
-          pinFirstColumn
-          rowActions={
-            canChange
-              ? (member) =>
-                  member.operator_id === operator.operator_id ? null : (
-                    <SheetMoreMenu
-                      label={t("console.team.menu", {
-                        name: member.display_name,
-                      })}
-                    >
-                      <DropdownMenuGroup>
-                        <DropdownMenuItem
-                          onClick={() => setChosen({ kind: "role", member })}
-                        >
-                          {t("console.team.role.action")}
-                        </DropdownMenuItem>
-                      </DropdownMenuGroup>
-                      <DropdownMenuGroup>
-                        {member.status === "disabled" ? (
+        <div ref={pagingArea} className="flex flex-col">
+          <RecordsTable
+            density="register"
+            rows={paging.rows}
+            columns={columns}
+            caption={t("console.team.caption")}
+            pinFirstColumn
+            rowActions={
+              canChange
+                ? (member) =>
+                    member.operator_id === operator.operator_id ? null : (
+                      <SheetMoreMenu
+                        label={t("console.team.menu", {
+                          name: member.display_name,
+                        })}
+                      >
+                        <DropdownMenuGroup>
                           <DropdownMenuItem
-                            onClick={() =>
-                              setChosen({ kind: "enable", member })
-                            }
+                            onClick={() => setChosen({ kind: "role", member })}
                           >
-                            {t("console.team.enable.action")}
+                            {t("console.team.role.action")}
                           </DropdownMenuItem>
-                        ) : (
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onClick={() =>
-                              setChosen({ kind: "disable", member })
-                            }
-                          >
-                            {t("console.team.disable.action")}
-                          </DropdownMenuItem>
-                        )}
-                      </DropdownMenuGroup>
-                    </SheetMoreMenu>
-                  )
-              : undefined
-          }
-          footer={t(
-            rows.length === 1
-              ? "console.team.countOne"
-              : "console.team.countMany",
-            { count: rows.length }
-          )}
-        />
+                        </DropdownMenuGroup>
+                        <DropdownMenuGroup>
+                          {member.status === "disabled" ? (
+                            <DropdownMenuItem
+                              onClick={() =>
+                                setChosen({ kind: "enable", member })
+                              }
+                            >
+                              {t("console.team.enable.action")}
+                            </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onClick={() =>
+                                setChosen({ kind: "disable", member })
+                              }
+                            >
+                              {t("console.team.disable.action")}
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuGroup>
+                      </SheetMoreMenu>
+                    )
+                : undefined
+            }
+            pager={<TablePager {...paging.pager} />}
+          />
+        </div>
       )}
       <InviteDialog
         open={chosen?.kind === "invite"}
@@ -407,7 +416,8 @@ function InviteDialog({
   }
 
   return (
-    <ConsoleActionDialog
+    <ConsoleActionSheet
+      icon={UserGroupIcon}
       words={words}
       title={t(words.title)}
       description={t(words.description)}

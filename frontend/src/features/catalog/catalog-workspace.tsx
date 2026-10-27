@@ -19,6 +19,10 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { RegisterEmpty } from "@/components/register-empty"
+import { TablePager } from "@/components/table-pager"
+import { useTablePaging } from "@/lib/register-state"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { exportColumnsFromTable, type ExportColumn } from "@/lib/export-table"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import {
   fetchCatalogCategories,
@@ -166,19 +170,6 @@ const ENABLED_STATUS_OPTIONS = [
   { value: "active", label: "Active" },
   { value: "archived", label: "Inactive" },
 ]
-
-const COUNT_WORDS: Record<CatalogTab, [string, string]> = {
-  products: ["product", "products"],
-  brands: ["brand", "brands"],
-  categories: ["category", "categories"],
-  variants: ["item", "items"],
-  services: ["service", "services"],
-}
-
-function totalLabel(tab: CatalogTab, count: number) {
-  const [one, many] = COUNT_WORDS[tab]
-  return `Total: ${count} ${count === 1 ? one : many}`
-}
 
 function pick<C extends string, T>(
   ids: readonly C[],
@@ -507,6 +498,40 @@ export function CatalogWorkspace({
     [activeTab, query, serviceLayout.sort, services.data, statusFilter]
   )
 
+  // Numbered pages under each register; a new search or filter returns to
+  // the first page.
+  const pagingReset = `${query}|${statusFilter}|${categoryFilter}|${brandFilter.join(",")}`
+  const productPaging = useTablePaging({
+    rows: productRows,
+    storageKey: "kawave.catalog.products",
+    resetKey: pagingReset,
+  })
+  const { area: productPagingArea } = productPaging
+  const brandPaging = useTablePaging({
+    rows: brandRows,
+    storageKey: "kawave.catalog.brands",
+    resetKey: pagingReset,
+  })
+  const { area: brandPagingArea } = brandPaging
+  const categoryPaging = useTablePaging({
+    rows: categoryRows,
+    storageKey: "kawave.catalog.categories",
+    resetKey: pagingReset,
+  })
+  const { area: categoryPagingArea } = categoryPaging
+  const itemPaging = useTablePaging({
+    rows: itemRows,
+    storageKey: "kawave.catalog.items",
+    resetKey: pagingReset,
+  })
+  const { area: itemPagingArea } = itemPaging
+  const servicePaging = useTablePaging({
+    rows: serviceRows,
+    storageKey: "kawave.catalog.services",
+    resetKey: pagingReset,
+  })
+  const { area: servicePagingArea } = servicePaging
+
   function openProduct(productId: string) {
     setAddingItem(false)
     setAddedItemId(undefined)
@@ -548,6 +573,46 @@ export function CatalogWorkspace({
   const itemCols = itemColumns((row) => openItem(row.id))
   const serviceCols = serviceColumns((row) => openService(row.id))
 
+  // Download takes the open tab's rows in the columns it shows.
+  const downloadSheet = (() => {
+    const sheet = <T extends { id: string }>(
+      name: string,
+      columns: RecordsTableColumn<T>[],
+      rows: readonly T[]
+    ) => ({
+      name,
+      columns: exportColumnsFromTable(
+        columns
+      ) as unknown as ExportColumn<unknown>[],
+      rows: rows as readonly unknown[],
+    })
+    switch (activeTab) {
+      case "brands":
+        return sheet("Brands", pick(brandLayout.shownIds, brandCols), brandRows)
+      case "categories":
+        return sheet(
+          "Categories",
+          pick(categoryLayout.shownIds, categoryCols),
+          categoryRows
+        )
+      case "variants":
+        return sheet("Items", pick(itemLayout.shownIds, itemCols), itemRows)
+      case "services":
+        return sheet(
+          "Services",
+          pick(serviceLayout.shownIds, serviceCols),
+          serviceRows
+        )
+      default:
+        return sheet(
+          "Products",
+          pick(productLayout.shownIds, productCols),
+          productRows
+        )
+    }
+  })()
+  const download = useRegisterDownload(downloadSheet)
+
   function showCategoryProducts(categoryId: string) {
     changeFilters({ view: undefined, category: categoryId })
   }
@@ -587,6 +652,7 @@ export function CatalogWorkspace({
   }
 
   const moreActions = [
+    download,
     {
       label: "Print labels",
       onSelect: () => openLabels({}),
@@ -924,6 +990,7 @@ export function CatalogWorkspace({
         />
         <TabsContent value="products" motion="fade">
           <section
+            ref={productPagingArea}
             aria-label="Products"
             className="flex min-w-0 flex-col gap-4 pt-4"
           >
@@ -953,17 +1020,16 @@ export function CatalogWorkspace({
               ) : (
                 <RecordsTable
                   density="register"
-                  dividers={false}
                   columnFit
                   pinFirstColumn
                   caption="Products"
-                  rows={productRows}
+                  rows={productPaging.rows}
                   columns={pick(productLayout.shownIds, productCols)}
                   sort={productLayout.sort}
                   columnMenu={productLayout.columnMenu}
                   selectedRowId={records.product}
                   onRowClick={(row) => openProduct(row.id)}
-                  footer={totalLabel("products", productRows.length)}
+                  pager={<TablePager {...productPaging.pager} />}
                 />
               )}
             </QueryGate>
@@ -972,6 +1038,7 @@ export function CatalogWorkspace({
         </TabsContent>
         <TabsContent value="brands" motion="fade">
           <section
+            ref={brandPagingArea}
             aria-label="Brands"
             className="flex min-w-0 flex-col gap-4 pt-4"
           >
@@ -997,17 +1064,16 @@ export function CatalogWorkspace({
               ) : (
                 <RecordsTable
                   density="register"
-                  dividers={false}
                   columnFit
                   pinFirstColumn
                   caption="Brands"
-                  rows={brandRows}
+                  rows={brandPaging.rows}
                   columns={pick(brandLayout.shownIds, brandCols)}
                   sort={brandLayout.sort}
                   columnMenu={brandLayout.columnMenu}
                   selectedRowId={brandSheetId}
                   onRowClick={(row) => openBrand(row.id)}
-                  footer={totalLabel("brands", brandRows.length)}
+                  pager={<TablePager {...brandPaging.pager} />}
                 />
               )}
             </QueryGate>
@@ -1015,6 +1081,7 @@ export function CatalogWorkspace({
         </TabsContent>
         <TabsContent value="categories" motion="fade">
           <section
+            ref={categoryPagingArea}
             aria-label="Categories"
             className="flex min-w-0 flex-col gap-4 pt-4"
           >
@@ -1043,11 +1110,10 @@ export function CatalogWorkspace({
               ) : (
                 <RecordsTable
                   density="register"
-                  dividers={false}
                   columnFit
                   pinFirstColumn
                   caption="Categories"
-                  rows={categoryRows}
+                  rows={categoryPaging.rows}
                   selectedRowId={addedCategoryId}
                   columns={[
                     ...pick(categoryLayout.shownIds, categoryCols),
@@ -1078,7 +1144,7 @@ export function CatalogWorkspace({
                   sort={categoryLayout.sort}
                   columnMenu={categoryLayout.columnMenu}
                   onRowClick={(row) => showCategoryProducts(row.id)}
-                  footer={totalLabel("categories", categoryRows.length)}
+                  pager={<TablePager {...categoryPaging.pager} />}
                 />
               )}
             </QueryGate>
@@ -1086,6 +1152,7 @@ export function CatalogWorkspace({
         </TabsContent>
         <TabsContent value="variants" motion="fade">
           <section
+            ref={itemPagingArea}
             aria-label="Items"
             className="flex min-w-0 flex-col gap-4 pt-4"
           >
@@ -1110,17 +1177,16 @@ export function CatalogWorkspace({
               ) : (
                 <RecordsTable
                   density="register"
-                  dividers={false}
                   columnFit
                   pinFirstColumn
                   caption="Items"
-                  rows={itemRows}
+                  rows={itemPaging.rows}
                   columns={pick(itemLayout.shownIds, itemCols)}
                   sort={itemLayout.sort}
                   columnMenu={itemLayout.columnMenu}
                   selectedRowId={itemSheetId}
                   onRowClick={(row) => openItem(row.id)}
-                  footer={totalLabel("variants", itemRows.length)}
+                  pager={<TablePager {...itemPaging.pager} />}
                 />
               )}
             </QueryGate>
@@ -1128,6 +1194,7 @@ export function CatalogWorkspace({
         </TabsContent>
         <TabsContent value="services" motion="fade">
           <section
+            ref={servicePagingArea}
             aria-label="Services"
             className="flex min-w-0 flex-col gap-4 pt-4"
           >
@@ -1149,17 +1216,16 @@ export function CatalogWorkspace({
               ) : (
                 <RecordsTable
                   density="register"
-                  dividers={false}
                   columnFit
                   pinFirstColumn
                   caption="Services"
-                  rows={serviceRows}
+                  rows={servicePaging.rows}
                   selectedRowId={records.service}
                   onRowClick={(row) => openService(row.id)}
                   columns={pick(serviceLayout.shownIds, serviceCols)}
                   sort={serviceLayout.sort}
                   columnMenu={serviceLayout.columnMenu}
-                  footer={totalLabel("services", serviceRows.length)}
+                  pager={<TablePager {...servicePaging.pager} />}
                 />
               )}
             </QueryGate>

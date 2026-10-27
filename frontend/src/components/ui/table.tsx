@@ -3,12 +3,34 @@
 import * as React from "react"
 import { cn } from "cn"
 
+/**
+ * What makes a box the scroller of a table: the phone edge fade, or the
+ * pinned column's fades and scroll timeline. `Table` puts them on its own
+ * container, and `DataTableFrame` puts them on the frame that scrolls a
+ * table in both directions.
+ */
+export function tableScrollerClasses({
+  scrollHint = false,
+  pinStart = false,
+}: {
+  scrollHint?: boolean
+  pinStart?: boolean
+}): string {
+  return cn(
+    scrollHint && !pinStart && "max-md:scroll-fade-x",
+    pinStart &&
+      "scroll-fade-x [--scroll-fade-s-size:0px] [scroll-timeline:--table-scroll_inline]"
+  )
+}
+
 function Table({
   className,
   density = "default",
   scrollHint = false,
   columnFit = false,
   pinStart = false,
+  grid = false,
+  inFrame = false,
   ...props
 }: React.ComponentProps<"table"> & {
   density?: "default" | "compact" | "compact-mobile" | "register"
@@ -25,15 +47,27 @@ function Table({
    * (the near edge does not, so the pinned column stays crisp).
    */
   pinStart?: boolean
+  /**
+   * Grid lines: a line under every row and between every column, the outer
+   * line on the table's own container (or its `DataTableFrame`). Tables in
+   * sheets use it as is; registers get it through `RecordsTable`.
+   */
+  grid?: boolean
+  /**
+   * The table sits in a `DataTableFrame`, which scrolls it in both
+   * directions: the container does not scroll, so the column headings stay
+   * in view above the rows (see `tableScrollerClasses` for the fades).
+   */
+  inFrame?: boolean
 }) {
   return (
     <div
       data-slot="table-container"
       className={cn(
-        "relative w-full overflow-x-auto",
-        scrollHint && !pinStart && "max-md:scroll-fade-x",
-        pinStart &&
-          "scroll-fade-x [--scroll-fade-s-size:0px] [scroll-timeline:--table-scroll_inline]"
+        "relative w-full",
+        !inFrame && "overflow-x-auto",
+        grid && !inFrame && "rounded-xl border",
+        !inFrame && tableScrollerClasses({ scrollHint, pinStart })
       )}
     >
       <table
@@ -51,6 +85,16 @@ function Table({
           density === "register" &&
             "max-md:[&_td]:px-2 md:[&_td]:h-11 md:[&_td]:py-0 max-md:[&_th]:px-2 md:[&_th]:h-11 md:[&_th]:text-xs md:[&_th]:text-muted-foreground",
           columnFit && "[&_th]:w-px [&_th:last-child]:w-auto",
+          // Separate borders, so the lines stay on sticky cells: each cell
+          // draws its own rule under it and beside it; the last column and
+          // the last row leave the outer line to the container.
+          grid &&
+            "border-separate border-spacing-0 [&_tbody_tr:last-child>td]:border-b-0 [&_td]:border-b [&_td:not(:last-child)]:border-e [&_tfoot_td]:border-t [&_tfoot_td]:border-b-0 [&_th]:border-b [&_th:not(:last-child)]:border-e",
+          // Headings stay in view above the rows; a pinned heading stays
+          // above both.
+          grid &&
+            inFrame &&
+            "[&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-[2] [&_thead_th]:bg-background [&_thead_th[data-pinned]]:z-[3]",
           className
         )}
         {...props}
@@ -64,7 +108,7 @@ function TableHeader({
   variant = "default",
   ...props
 }: React.ComponentProps<"thead"> & {
-  variant?: "default" | "grouped" | "muted" | "borderless"
+  variant?: "default" | "grouped" | "muted"
 }) {
   return (
     <thead
@@ -76,8 +120,6 @@ function TableHeader({
         "[&_tr]:border-b [&_tr]:hover:bg-transparent [&_tr]:hover:*:not-data-pinned:bg-transparent",
         variant === "grouped" && "hidden lg:table-header-group [&_tr]:border-0",
         variant === "muted" && "bg-muted/30",
-        // No rule under the column headings (registers drawn without lines).
-        variant === "borderless" && "[&_tr]:border-0",
         className
       )}
       {...props}
@@ -134,7 +176,6 @@ function TableRow({
     | "tree-item"
     | "total"
     | "line-item"
-    | "borderless"
 }) {
   return (
     <tr
@@ -149,12 +190,6 @@ function TableRow({
         variant === "group-detail" && "border-0 bg-muted/20",
         variant === "tree-item" && "border-0 hover:bg-transparent",
         variant === "total" && "font-heading font-medium hover:bg-transparent",
-        // Register rows without dividers; hover and selection still mark the
-        // row. The cells carry the fill so its ends take the preset's rounded
-        // shape (a row's own background cannot be rounded). A pinned first
-        // cell rounds its own fill layer instead (see `pinnedRowFill`).
-        variant === "borderless" &&
-          "border-0 *:transition-colors *:first:not-data-pinned:rounded-s-2xl *:last:rounded-e-2xl hover:bg-transparent hover:*:bg-muted/50 has-aria-expanded:bg-transparent has-aria-expanded:*:bg-muted/50 data-[state=selected]:bg-transparent data-[state=selected]:*:bg-muted",
         // Document line items stay a table row in wide @container parents.
         // Below 42rem each row is two grid lines (item and remove, then
         // quantity, unit, price and amount); below 24rem it becomes three.
@@ -169,14 +204,14 @@ function TableRow({
 
 /**
  * A cell of the column a `pinStart` table keeps in view: a square of page
- * colour, so the columns scrolling under it stay hidden even behind its
- * rounded corners, with the row's hover and selection fill on a rounded
- * layer above (`--pinned-fill`, mixed over the page colour), and the
- * scrolled columns fading just past its edge (`pinned-edge`).
+ * colour, so the columns scrolling under it stay hidden, with the row's
+ * hover and selection fill on a layer above (`--pinned-fill`, mixed over the
+ * page colour), and the scrolled columns fading just past its edge
+ * (`pinned-edge`).
  */
 const pinnedCell = "pinned-edge sticky start-0 z-[1]"
 const pinnedRowFill =
-  "[tr:hover>&]:[--pinned-fill:color-mix(in_oklch,var(--muted)_50%,var(--background))] [tr:has([aria-expanded=true])>&]:[--pinned-fill:color-mix(in_oklch,var(--muted)_50%,var(--background))] [tr[data-state=selected]>&]:[--pinned-fill:var(--muted)] [tr:is(:hover,[data-state=selected],:has([aria-expanded=true]))>&]:bg-background before:rounded-s-2xl before:transition-colors"
+  "[tr:hover>&]:[--pinned-fill:color-mix(in_oklch,var(--muted)_50%,var(--background))] [tr:has([aria-expanded=true])>&]:[--pinned-fill:color-mix(in_oklch,var(--muted)_50%,var(--background))] [tr[data-state=selected]>&]:[--pinned-fill:var(--muted)] [tr:is(:hover,[data-state=selected],:has([aria-expanded=true]))>&]:bg-background before:transition-colors"
 
 type RecordColumnProps = {
   columnWidth?: "identity" | "compact" | "money"

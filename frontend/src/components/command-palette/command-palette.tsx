@@ -10,20 +10,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 
 import { Button } from "@/components/ui/button"
-import {
-  Command,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { CommandGroup, CommandItem } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
 import { catalogIdentity } from "@/features/devices/device-identity"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
@@ -46,6 +33,7 @@ import type {
   SalesWorkSummary,
 } from "@/lib/types"
 import { requestGettingStarted } from "@/components/getting-started-bus"
+import { PaletteDialog } from "./palette-dialog"
 import { blockRetainedPosting } from "./retained-posting-guard"
 import {
   inEditableField,
@@ -595,253 +583,231 @@ export function CommandPalette({
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent
-        variant="command"
-        showCloseButton={false}
-        finalFocus={lastFocused}
-      >
-        <DialogHeader className="sr-only">
-          <DialogTitle>Search & actions</DialogTitle>
-          <DialogDescription>
-            Start a task or find an invoice, quote, customer, product or device.
-          </DialogDescription>
-        </DialogHeader>
-        <Command label="Search & actions" shouldFilter={false} loop>
-          <CommandInput
-            // Automatic direction keeps English placeholders readable in RTL.
-            dir="auto"
-            value={query}
-            onValueChange={setQuery}
-            placeholder={
-              phone ? "Search…" : "Search actions, invoices, quotes, customers…"
-            }
-          />
-          <CommandList>
-            {matchingShortcuts.length > 0 ? (
-              <CommandGroup heading="Shortcuts">
-                {matchingShortcuts.map((item) => (
-                  <CommandItem
-                    key={item.id}
-                    value={item.id}
-                    onSelect={() => runShortcut(item)}
-                  >
-                    {item.label}
-                    {item.hint && !phone ? <Hint>{item.hint}</Hint> : null}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            ) : null}
-            {matchingSettings.length > 0 ? (
-              <CommandGroup heading="Settings">
-                {matchingSettings.map((item) => (
-                  <CommandItem
-                    key={item.id}
-                    value={item.id}
-                    onSelect={() => runSetting(item)}
-                  >
-                    {item.label}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            ) : null}
-            {searching ? (
-              <CommandGroup heading="Invoices">
-                {!invoiceView || invoiceView.status === "pending"
-                  ? statusRow("invoices-loading", "Searching invoices…")
-                  : invoiceView.status === "error"
-                    ? statusRow(
-                        "invoices-error",
-                        "Invoice search is unavailable."
-                      )
-                    : invoiceView.rows.length === 0
-                      ? statusRow("invoices-empty", "No matching invoices.")
-                      : invoiceView.rows.map((row) => (
-                          <CommandItem
-                            key={row.id}
-                            value={`invoice-${row.id}`}
-                            onSelect={() =>
-                              closeThenRun(
-                                () =>
-                                  void navigate({
-                                    to: "/documents/$documentId",
-                                    params: { documentId: row.id },
-                                  })
-                              )
-                            }
-                          >
-                            {row.doc_number}
-                            {row.party_name ? ` · ${row.party_name}` : ""}
-                          </CommandItem>
-                        ))}
-              </CommandGroup>
-            ) : null}
-            {searching ? (
-              <CommandGroup heading="Quotes">
-                {!quoteView || quoteView.status === "pending"
-                  ? statusRow("quotes-loading", "Searching quotes…")
-                  : quoteView.status === "error"
-                    ? statusRow("quotes-error", "Quote search is unavailable.")
-                    : quoteView.rows.length === 0
-                      ? statusRow("quotes-empty", "No matching quotes.")
-                      : quoteView.rows.map((item) => (
-                          <CommandItem
-                            key={item.id}
-                            value={`quote-${item.id}`}
-                            onSelect={() =>
-                              closeThenRun(
-                                () =>
-                                  void navigate({
-                                    to: "/quotes/$workId",
-                                    params: { workId: item.id },
-                                  })
-                              )
-                            }
-                          >
-                            {item.work_number}
-                            {item.party_name ? ` · ${item.party_name}` : ""}
-                          </CommandItem>
-                        ))}
-              </CommandGroup>
-            ) : null}
-            {searching ? (
-              <CommandGroup heading="Customers & suppliers">
-                {partiesQuery.isPending
-                  ? statusRow("parties-loading", "Searching customers…")
-                  : partiesQuery.isError
-                    ? statusRow(
-                        "parties-error",
-                        "Customers are unavailable. Use Retry search below."
-                      )
-                    : matchingParties.length === 0
-                      ? statusRow("parties-empty", "No matching customers.")
-                      : matchingParties.map((party) => (
-                          <CommandItem
-                            key={party.id}
-                            value={`party-${party.id}`}
-                            onSelect={() =>
-                              closeThenRun(
-                                () =>
-                                  void navigate(
-                                    party.is_supplier && !party.is_customer
-                                      ? {
-                                          to: "/suppliers",
-                                          search: { supplier: party.id },
-                                        }
-                                      : {
-                                          to: "/customers",
-                                          search: { customer: party.id },
-                                        }
-                                  )
-                              )
-                            }
-                          >
-                            {party.display_name}
-                          </CommandItem>
-                        ))}
-              </CommandGroup>
-            ) : null}
-            {searching ? (
-              <CommandGroup heading="Products">
-                {productsQuery.isPending || variantsQuery.isPending
-                  ? statusRow("products-loading", "Searching products…")
-                  : productsQuery.isError || variantsQuery.isError
-                    ? statusRow(
-                        "products-error",
-                        "Products are unavailable. Use Retry search below."
-                      )
-                    : combinedProducts.length === 0
-                      ? statusRow("products-empty", "No matching products.")
-                      : combinedProducts.map((row) =>
-                          "brand" in row ? (
-                            <CommandItem
-                              key={row.id}
-                              value={`product-${row.id}`}
-                              onSelect={() =>
-                                closeThenRun(
-                                  () => void navigate({ to: "/catalog" })
-                                )
-                              }
-                            >
-                              {row.name}
-                              {row.brand ? ` · ${row.brand}` : ""}
-                            </CommandItem>
-                          ) : (
-                            <CommandItem
-                              key={row.id}
-                              value={`variant-${row.id}`}
-                              onSelect={() =>
-                                closeThenRun(
-                                  () => void navigate({ to: "/catalog" })
-                                )
-                              }
-                            >
-                              {row.name} · {row.sku}
-                            </CommandItem>
-                          )
-                        )}
-              </CommandGroup>
-            ) : null}
-            {showDevices ? (
-              <CommandGroup heading="Devices">
-                {!deviceView || deviceView.status === "pending"
-                  ? statusRow("devices-loading", "Searching devices…")
-                  : deviceView.status === "error"
-                    ? statusRow(
-                        "devices-error",
-                        "Device search is unavailable."
-                      )
-                    : deviceView.rows.length === 0
-                      ? statusRow("devices-empty", "No matching devices.")
-                      : deviceView.rows.map((device) => (
-                          <CommandItem
-                            key={device.id}
-                            value={`device-${device.id}`}
-                            onSelect={() =>
-                              closeThenRun(
-                                () =>
-                                  void navigate({
-                                    to: "/devices",
-                                    search: { device: device.id },
-                                  })
-                              )
-                            }
-                          >
-                            {deviceResultLabel(device)}
-                          </CommandItem>
-                        ))}
-              </CommandGroup>
-            ) : null}
-            {searching &&
-            (remoteFailed ||
-              partiesQuery.isError ||
-              productsQuery.isError ||
-              variantsQuery.isError) ? (
-              <div className="flex justify-center p-1.5">
-                <Button type="button" variant="link" onClick={retrySearch}>
-                  Retry search
-                </Button>
-              </div>
-            ) : null}
-            {nothingFound
-              ? statusRow("no-results", `No results for “${trimmedQuery}”.`)
-              : null}
-          </CommandList>
-          {!phone ? (
-            <div className="flex items-center justify-center gap-3 border-t border-border px-3 py-2 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <Hint>↑↓</Hint> to move
-              </span>
-              <span className="flex items-center gap-1">
-                <Hint>↵</Hint> to open
-              </span>
-              <span className="flex items-center gap-1">
-                <Hint>esc</Hint> to close
-              </span>
-            </div>
-          ) : null}
-        </Command>
-      </DialogContent>
-    </Dialog>
+    <PaletteDialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      title="Search & actions"
+      note="Start a task or find an invoice, quote, customer, product or device."
+      placeholder={
+        phone ? "Search…" : "Search actions, invoices, quotes, customers…"
+      }
+      query={query}
+      onQueryChange={setQuery}
+      finalFocus={lastFocused}
+      footer={
+        !phone ? (
+          <div className="flex items-center justify-center gap-3 border-t border-border px-3 py-2 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1">
+              <Hint>↑↓</Hint> to move
+            </span>
+            <span className="flex items-center gap-1">
+              <Hint>↵</Hint> to open
+            </span>
+            <span className="flex items-center gap-1">
+              <Hint>esc</Hint> to close
+            </span>
+          </div>
+        ) : null
+      }
+    >
+      {matchingShortcuts.length > 0 ? (
+        <CommandGroup heading="Shortcuts">
+          {matchingShortcuts.map((item) => (
+            <CommandItem
+              key={item.id}
+              value={item.id}
+              onSelect={() => runShortcut(item)}
+            >
+              {item.label}
+              {item.hint && !phone ? <Hint>{item.hint}</Hint> : null}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      ) : null}
+      {matchingSettings.length > 0 ? (
+        <CommandGroup heading="Settings">
+          {matchingSettings.map((item) => (
+            <CommandItem
+              key={item.id}
+              value={item.id}
+              onSelect={() => runSetting(item)}
+            >
+              {item.label}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      ) : null}
+      {searching ? (
+        <CommandGroup heading="Invoices">
+          {!invoiceView || invoiceView.status === "pending"
+            ? statusRow("invoices-loading", "Searching invoices…")
+            : invoiceView.status === "error"
+              ? statusRow("invoices-error", "Invoice search is unavailable.")
+              : invoiceView.rows.length === 0
+                ? statusRow("invoices-empty", "No matching invoices.")
+                : invoiceView.rows.map((row) => (
+                    <CommandItem
+                      key={row.id}
+                      value={`invoice-${row.id}`}
+                      onSelect={() =>
+                        closeThenRun(
+                          () =>
+                            void navigate({
+                              to: "/documents/$documentId",
+                              params: { documentId: row.id },
+                            })
+                        )
+                      }
+                    >
+                      {row.doc_number}
+                      {row.party_name ? ` · ${row.party_name}` : ""}
+                    </CommandItem>
+                  ))}
+        </CommandGroup>
+      ) : null}
+      {searching ? (
+        <CommandGroup heading="Quotes">
+          {!quoteView || quoteView.status === "pending"
+            ? statusRow("quotes-loading", "Searching quotes…")
+            : quoteView.status === "error"
+              ? statusRow("quotes-error", "Quote search is unavailable.")
+              : quoteView.rows.length === 0
+                ? statusRow("quotes-empty", "No matching quotes.")
+                : quoteView.rows.map((item) => (
+                    <CommandItem
+                      key={item.id}
+                      value={`quote-${item.id}`}
+                      onSelect={() =>
+                        closeThenRun(
+                          () =>
+                            void navigate({
+                              to: "/quotes/$workId",
+                              params: { workId: item.id },
+                            })
+                        )
+                      }
+                    >
+                      {item.work_number}
+                      {item.party_name ? ` · ${item.party_name}` : ""}
+                    </CommandItem>
+                  ))}
+        </CommandGroup>
+      ) : null}
+      {searching ? (
+        <CommandGroup heading="Customers & suppliers">
+          {partiesQuery.isPending
+            ? statusRow("parties-loading", "Searching customers…")
+            : partiesQuery.isError
+              ? statusRow(
+                  "parties-error",
+                  "Customers are unavailable. Use Retry search below."
+                )
+              : matchingParties.length === 0
+                ? statusRow("parties-empty", "No matching customers.")
+                : matchingParties.map((party) => (
+                    <CommandItem
+                      key={party.id}
+                      value={`party-${party.id}`}
+                      onSelect={() =>
+                        closeThenRun(
+                          () =>
+                            void navigate(
+                              party.is_supplier && !party.is_customer
+                                ? {
+                                    to: "/suppliers",
+                                    search: { supplier: party.id },
+                                  }
+                                : {
+                                    to: "/customers",
+                                    search: { customer: party.id },
+                                  }
+                            )
+                        )
+                      }
+                    >
+                      {party.display_name}
+                    </CommandItem>
+                  ))}
+        </CommandGroup>
+      ) : null}
+      {searching ? (
+        <CommandGroup heading="Products">
+          {productsQuery.isPending || variantsQuery.isPending
+            ? statusRow("products-loading", "Searching products…")
+            : productsQuery.isError || variantsQuery.isError
+              ? statusRow(
+                  "products-error",
+                  "Products are unavailable. Use Retry search below."
+                )
+              : combinedProducts.length === 0
+                ? statusRow("products-empty", "No matching products.")
+                : combinedProducts.map((row) =>
+                    "brand" in row ? (
+                      <CommandItem
+                        key={row.id}
+                        value={`product-${row.id}`}
+                        onSelect={() =>
+                          closeThenRun(() => void navigate({ to: "/catalog" }))
+                        }
+                      >
+                        {row.name}
+                        {row.brand ? ` · ${row.brand}` : ""}
+                      </CommandItem>
+                    ) : (
+                      <CommandItem
+                        key={row.id}
+                        value={`variant-${row.id}`}
+                        onSelect={() =>
+                          closeThenRun(() => void navigate({ to: "/catalog" }))
+                        }
+                      >
+                        {row.name} · {row.sku}
+                      </CommandItem>
+                    )
+                  )}
+        </CommandGroup>
+      ) : null}
+      {showDevices ? (
+        <CommandGroup heading="Devices">
+          {!deviceView || deviceView.status === "pending"
+            ? statusRow("devices-loading", "Searching devices…")
+            : deviceView.status === "error"
+              ? statusRow("devices-error", "Device search is unavailable.")
+              : deviceView.rows.length === 0
+                ? statusRow("devices-empty", "No matching devices.")
+                : deviceView.rows.map((device) => (
+                    <CommandItem
+                      key={device.id}
+                      value={`device-${device.id}`}
+                      onSelect={() =>
+                        closeThenRun(
+                          () =>
+                            void navigate({
+                              to: "/devices",
+                              search: { device: device.id },
+                            })
+                        )
+                      }
+                    >
+                      {deviceResultLabel(device)}
+                    </CommandItem>
+                  ))}
+        </CommandGroup>
+      ) : null}
+      {searching &&
+      (remoteFailed ||
+        partiesQuery.isError ||
+        productsQuery.isError ||
+        variantsQuery.isError) ? (
+        <div className="flex justify-center p-1.5">
+          <Button type="button" variant="link" onClick={retrySearch}>
+            Retry search
+          </Button>
+        </div>
+      ) : null}
+      {nothingFound
+        ? statusRow("no-results", `No results for “${trimmedQuery}”.`)
+        : null}
+    </PaletteDialog>
   )
 }

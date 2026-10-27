@@ -35,7 +35,7 @@ import {
   movementLocation,
   movementQuantity,
 } from "./stock-movement-display"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { movementItemName, movementSource } from "./stock-movement-model"
 
 export const STOCK_MOVEMENT_LAYOUT_STORAGE_KEY =
@@ -173,7 +173,7 @@ function MovementDetails({
       </RecordRow>
       <RecordRow label="Date (Qatar time)">
         <span className="tabular-nums" dir="ltr">
-          {formatQatar(view.occurred_at)}
+          {formatShop(view.occurred_at)}
         </span>
       </RecordRow>
       <RecordRow label="Item">{movementItemName(view)}</RecordRow>

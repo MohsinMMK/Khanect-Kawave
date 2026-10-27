@@ -1,4 +1,4 @@
-import { formatQatar, qatarDay } from "./qatar"
+import { formatShop, shopDay } from "./qatar"
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 
@@ -19,7 +19,7 @@ const MONTHS = [
 
 /** Shop-local receipt timestamp shared by the purchase reader and full bill. */
 export function formatQatarPostedOn(value: string | null): string {
-  return formatQatar(value, "Date unavailable")
+  return formatShop(value, "Date unavailable")
 }
 
 /**
@@ -31,7 +31,7 @@ export function formatPostedOn(postedAt: string | null | undefined): string {
   if (!value) {
     return "—"
   }
-  const day = DATE_ONLY.test(value) ? value : qatarDay(value)
+  const day = DATE_ONLY.test(value) ? value : shopDay(value)
   const match = day ? DATE_ONLY.exec(day) : null
   if (!match) {
     return "—"

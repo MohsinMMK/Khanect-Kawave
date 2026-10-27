@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch"
 import type { AppearancePreferences } from "@/lib/appearance"
 import { useAppearance } from "@/lib/appearance-context"
 import { LANGUAGE_OPTIONS, useT } from "@/lib/i18n/i18n"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 
 /** A fixed moment for the examples: 14 Oct 2026, 2:05 pm in Qatar. */
 const EXAMPLE_INSTANT = "2026-10-14T11:05:00Z"
@@ -118,7 +118,7 @@ export function ProfilePreferences() {
         inline
         label={t("settings.preferences.clock")}
         description={t("settings.preferences.clockHelp", {
-          example: formatQatar(EXAMPLE_INSTANT),
+          example: formatShop(EXAMPLE_INSTANT),
         })}
       >
         {(control) => (

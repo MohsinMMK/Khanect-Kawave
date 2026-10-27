@@ -994,10 +994,16 @@ describe("PurchasesWorkspace", () => {
     expect(
       screen.queryByRole("button", { name: "Show PO-001" })
     ).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: "Load more" }))
+    // The pager falls back to 25 rows a page; Next steps to the older ones.
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }))
+    expect(
+      await screen.findByRole("button", { name: "Show PO-030" })
+    ).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }))
     expect(
       await screen.findByRole("button", { name: "Show PO-001" })
     ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
   })
 
   it("shows a failed first page of purchases with Try again", async () => {

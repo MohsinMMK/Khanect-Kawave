@@ -6,7 +6,10 @@ import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Tabs } from "@/components/ui/tabs"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import {
+  WorkspaceToolbar,
+  type WorkspaceToolbarMoreAction,
+} from "@/components/workspace-toolbar"
 import { useAuth } from "@/lib/auth"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
@@ -62,6 +65,10 @@ export function AccountingWorkspace({
   // While something saves, its view stays on screen even if a link (the
   // account menu's Open books) asks for another; the request waits.
   const [busyView, setBusyView] = useState<AccountingView | null>(null)
+  // The open view's Download row; the view hands it up (see `onDownloadAction`).
+  const [download, setDownload] = useState<WorkspaceToolbarMoreAction | null>(
+    null
+  )
   const view = busyView ?? requestedView
   const viewRef = useRef(view)
   useLayoutEffect(() => {
@@ -213,13 +220,18 @@ export function AccountingWorkspace({
               />
             }
             search={registerSearch}
+            moreLabel="More accounting actions"
+            moreActions={download ? [download] : []}
             primaryAction={primaryAction}
           />
 
           <section className="flex min-w-0 flex-col gap-4 pt-4">
-            {view === "reports" ? <ReportsPanel /> : null}
+            {view === "reports" ? (
+              <ReportsPanel onDownloadAction={setDownload} />
+            ) : null}
             {view === "accounts" ? (
               <AccountsRegister
+                onDownloadAction={setDownload}
                 search={searchText}
                 selectedId={search.account}
                 onOpen={openAccount}
@@ -228,6 +240,7 @@ export function AccountingWorkspace({
             ) : null}
             {view === "periods" ? (
               <PeriodsRegister
+                onDownloadAction={setDownload}
                 search={searchText}
                 selectedId={search.period}
                 onOpen={openPeriod}

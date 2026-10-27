@@ -46,7 +46,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { StocktakeStatus } from "./stocktake-register"
 import { stocktakeName } from "./stocktake-register-model"
 import { isStocktakeApproved, sessionLocation } from "./stocktake-state"
@@ -58,8 +58,8 @@ import { isStocktakeApproved, sessionLocation } from "./stocktake-state"
  */
 
 /** Stock count times in Qatar time, like the rest of the shop screens. */
-function formatQatarTime(value: string) {
-  return `${formatQatar(value)} (Qatar time)`
+function formatShopTime(value: string) {
+  return `${formatShop(value)} (Qatar time)`
 }
 
 function isZeroDecimal(value: string) {
@@ -280,10 +280,10 @@ function StocktakeDetails({ session }: { session: StocktakeSession }) {
             <StocktakeStatus session={session} />
           </RecordRow>
           <RecordRow label="Count started">
-            <bdi dir="ltr">{formatQatarTime(session.snapshot_at)}</bdi>
+            <bdi dir="ltr">{formatShopTime(session.snapshot_at)}</bdi>
           </RecordRow>
           <RecordRow label="Updated">
-            <bdi dir="ltr">{formatQatarTime(session.updated_at)}</bdi>
+            <bdi dir="ltr">{formatShopTime(session.updated_at)}</bdi>
           </RecordRow>
           <RecordRow label="Counted">
             <span className="flex min-w-0 flex-col gap-2">

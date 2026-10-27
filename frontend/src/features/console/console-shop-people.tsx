@@ -52,10 +52,7 @@ import {
   type ConsoleWords,
 } from "./console-format"
 import { useRefreshShops } from "./console-shop-hooks"
-import {
-  ConsoleActionDialog,
-  type ConsoleActionWords,
-} from "./shop-action-dialog"
+import { ConsoleActionDialog, type ConsoleActionWords } from "./console-action"
 import { useNow } from "./use-now"
 
 /** What the Console can do for one person, or one pending invitation. */

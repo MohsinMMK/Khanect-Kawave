@@ -57,15 +57,13 @@ export function AccountHelp({
 export function AccountPasswordInput({
   visible,
   onVisibilityChange,
-  fieldSize = "default",
   ...props
 }: Omit<ComponentProps<typeof InputGroupInput>, "type"> & {
   visible: boolean
   onVisibilityChange: (visible: boolean) => void
-  fieldSize?: "default" | "lg"
 }) {
   return (
-    <InputGroup fieldSize={fieldSize}>
+    <InputGroup>
       <InputGroupInput {...props} type={visible ? "text" : "password"} />
       <InputGroupAddon align="inline-end">
         <InputGroupButton

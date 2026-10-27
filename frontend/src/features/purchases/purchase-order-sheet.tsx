@@ -62,7 +62,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { fetchPurchaseOrder } from "@/lib/api"
 import { displayQuantity } from "@/lib/money"
 import { formatPostedOn } from "@/lib/posted-on"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { keys } from "@/lib/query-keys"
 import type { PurchaseOrder, PurchaseOrderSummary } from "@/lib/types"
 
@@ -570,8 +570,8 @@ function OrderLines({ order }: { order: PurchaseOrder }) {
     symbol ? ` ${symbol}` : ""
   return (
     <RecordsTable
+      fit={false}
       density="register"
-      dividers={false}
       rows={order.lines}
       caption="Order lines"
       emptyTitle="No lines"
@@ -679,7 +679,7 @@ function OrderHistory({ order }: { order: PurchaseOrder }) {
         >
           <StatusDot tone="primary">{event.label}</StatusDot>
           <span className="text-xs text-muted-foreground">
-            {formatQatar(event.at)} · {event.description}
+            {formatShop(event.at)} · {event.description}
           </span>
           {"documentId" in event && event.documentId ? (
             <Link

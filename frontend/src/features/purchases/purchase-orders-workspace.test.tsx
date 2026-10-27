@@ -24,7 +24,7 @@ import type {
   PurchaseOrderSummary,
   ReorderSuggestion,
 } from "@/lib/types"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 import {
   validatePurchaseOrdersSearch,
@@ -731,7 +731,7 @@ describe("PurchaseOrdersWorkspace", () => {
       tracking_mode: "quantity" as const,
       required_identifier_kind: null,
     }
-    const today = qatarToday()
+    const today = shopToday()
     const receiptBodies = mockReceiptOrder(receiptOrder, [
       septemberPeriod,
       { id: "period-today", name: "Today", starts_on: today, ends_on: today },
@@ -925,7 +925,7 @@ describe("PurchaseOrdersWorkspace", () => {
     )
   })
 
-  it("pages orders from the server with its total and loads more", async () => {
+  it("pages orders from the server with its total and numbered pages", async () => {
     const orders = Array.from({ length: 60 }, (_, index) => ({
       ...orderSummary(order("confirmed", 2)),
       id: `order-${index + 1}`,
@@ -949,29 +949,28 @@ describe("PurchaseOrdersWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
 
+    // Without a measurable page the pager falls back to 25 rows.
     expect(
-      await screen.findByRole("button", { name: "Show ORD-000050" })
+      await screen.findByRole("button", { name: "Show ORD-000025" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Show ORD-000051" })
+      screen.queryByRole("button", { name: "Show ORD-000026" })
     ).not.toBeInTheDocument()
-    // The footer counts every order on the server, not only the loaded page.
-    expect(screen.getByText("Total: 60 orders")).toBeInTheDocument()
+    // The pager counts every order on the server, not only the page shown.
+    expect(screen.getByText("1–25 of 60")).toBeInTheDocument()
     expect(Object.fromEntries(pageUrls[0])).toEqual({
       sort: "updated_desc",
       offset: "0",
-      limit: "50",
+      limit: "25",
     })
 
-    await user.click(screen.getByRole("button", { name: "Load more" }))
+    await user.click(screen.getByRole("button", { name: "Page 3" }))
     expect(
       await screen.findByRole("button", { name: "Show ORD-000060" })
     ).toBeInTheDocument()
     expect(pageUrls.at(-1)?.get("offset")).toBe("50")
-    expect(
-      screen.queryByRole("button", { name: "Load more" })
-    ).not.toBeInTheDocument()
-    expect(screen.getByText("Total: 60 orders")).toBeInTheDocument()
+    expect(screen.getByText("51–60 of 60")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
   })
 
   it("sends the view, supplier, search and sort to the server", async () => {
@@ -1014,7 +1013,7 @@ describe("PurchaseOrdersWorkspace", () => {
       search: "old",
       sort: "total_asc",
       offset: "0",
-      limit: "50",
+      limit: "25",
     })
 
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
@@ -1025,12 +1024,12 @@ describe("PurchaseOrdersWorkspace", () => {
       status: "draft",
       sort: "total_asc",
       offset: "0",
-      limit: "50",
+      limit: "25",
     })
-    expect(screen.getByText("Total: 1 order")).toBeInTheDocument()
+    expect(screen.getByText("1–1 of 1")).toBeInTheDocument()
   })
 
-  it("keeps loaded orders when the next page fails and retries it", async () => {
+  it("keeps the rows and the pager of the last good page when the next page fails, and retries in the pager", async () => {
     const orders = Array.from({ length: 51 }, (_, index) => ({
       ...orderSummary(order("draft", 1)),
       id: `order-${index + 1}`,
@@ -1042,7 +1041,7 @@ describe("PurchaseOrdersWorkspace", () => {
       vi.fn(async (input: string, init?: RequestInit) => {
         const method = init?.method ?? "GET"
         if (isOrderPage(input, method)) {
-          if (input.includes("offset=50")) {
+          if (input.includes("offset=25")) {
             nextPageCalls += 1
             if (nextPageCalls === 1)
               return json(
@@ -1061,22 +1060,26 @@ describe("PurchaseOrdersWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
 
-    await user.click(await screen.findByRole("button", { name: "Load more" }))
     expect(
-      await screen.findByText(
-        "More orders could not be loaded. Use Retry loading more to retry."
-      )
+      await screen.findByRole("button", { name: "Show ORD-000025" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Next page" }))
+    expect(
+      await screen.findByText("This page could not be loaded.")
+    ).toBeInTheDocument()
+    // The last good page and the pager stay; no alert replaces the register.
+    expect(screen.queryByText("Could not load purchase orders")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Show ORD-000025" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Show ORD-000050" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Load more" })
-    ).not.toBeInTheDocument()
+      screen.getByRole("navigation", { name: "Purchase order pages" })
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Page 3" })).toBeEnabled()
 
-    await user.click(screen.getByRole("button", { name: "Retry loading more" }))
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(
-      await screen.findByRole("button", { name: "Show ORD-000051" })
+      await screen.findByRole("button", { name: "Show ORD-000050" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })

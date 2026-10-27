@@ -4,8 +4,8 @@ import { useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { ArrowRight01Icon, Store01Icon } from "@hugeicons/core-free-icons"
 
+import { AccountStep } from "@/components/account-page"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
-import { Button } from "@/components/ui/button"
 import {
   Item,
   ItemActions,
@@ -24,6 +24,9 @@ import {
   type MyBusiness,
 } from "@/lib/profile-api"
 
+const TITLE = "Choose a shop"
+const DESCRIPTION = "You belong to more than one shop."
+
 /**
  * After sign-in, a person with more than one shop picks the one to open
  * (`/choose-shop`). The session is already signed in to one of them;
@@ -33,11 +36,19 @@ import {
  * session workspace that remounts the page. With one shop, or a list that
  * cannot be read, the session's own shop opens.
  */
-export function ShopChooser() {
+export function ShopChooser({
+  onOpeningChange,
+}: {
+  /** True while a shop is opening, for the page's header to hold still. */
+  onOpeningChange?: (opening: boolean) => void
+} = {}) {
   const auth = useAuth()
   const navigate = useNavigate()
   const [opening, setOpening] = useState<string | null>(null)
   const lock = useRef(false)
+  useEffect(() => {
+    onOpeningChange?.(opening !== null)
+  }, [opening, onOpeningChange])
   const list = useQuery({
     queryKey: profileQueryKeys.businesses(),
     queryFn: ({ signal }) => fetchMyBusinesses(signal),
@@ -55,7 +66,11 @@ export function ShopChooser() {
       void navigate({ ...shopHome(auth.user), replace: true })
   }, [nothingToChoose, auth.user, navigate])
   if (!list.isSuccess || nothingToChoose)
-    return <LoadingBlock label="Opening your shop" />
+    return (
+      <AccountStep title={TITLE} description={DESCRIPTION}>
+        <LoadingBlock label="Opening your shop" />
+      </AccountStep>
+    )
 
   async function open(shop: MyBusiness) {
     if (lock.current || !auth.user) return
@@ -75,13 +90,8 @@ export function ShopChooser() {
     }
   }
 
-  async function signInAsSomeoneElse() {
-    await auth.logout().catch(() => undefined)
-    await navigate({ to: "/login" })
-  }
-
   return (
-    <div className="flex flex-col gap-6">
+    <AccountStep title={TITLE} description={DESCRIPTION}>
       <ItemGroup>
         {shops.map((shop) => {
           const name = shop.display_name || "Unnamed shop"
@@ -130,14 +140,6 @@ export function ShopChooser() {
           recovery="Access was checked again. Try again or choose another shop."
         />
       ) : null}
-      <Button
-        type="button"
-        variant="ghost"
-        disabled={opening !== null}
-        onClick={() => void signInAsSomeoneElse()}
-      >
-        Use a different account
-      </Button>
-    </div>
+    </AccountStep>
   )
 }

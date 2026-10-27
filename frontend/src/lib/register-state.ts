@@ -1,7 +1,8 @@
-import { useMemo } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   keepPreviousData,
   useInfiniteQuery,
+  useQuery,
   type QueryKey,
 } from "@tanstack/react-query"
 
@@ -11,18 +12,24 @@ import type {
   RegisterColumnOption,
   SortDirection,
 } from "@/components/register-display-menu"
+import type { TablePagerProps } from "@/components/table-pager"
+import { useFitPageSize } from "@/hooks/use-fit-page-size"
 import {
   useStoredColumnOrder,
   useStoredHiddenColumns,
+  useStoredPageSize,
+  type PageSizeChoice,
 } from "@/lib/register-preferences"
 
 /**
  * Paging, column and sort state shared by the registers on the Customers
- * standard: server pages with Load more, stored column choices with the
- * "hidden" undo toast, and sort values kept in the URL.
+ * standard: numbered pages under a fitted table (server offset pages,
+ * cursor pages, or a full list cut on the client), Load more for boards,
+ * stored column choices with the "hidden" undo toast, and sort values kept
+ * in the URL.
  */
 
-/** Rows per server page. */
+/** Rows per server page for boards and card views (Load more). */
 export const REGISTER_PAGE_SIZE = 50
 
 /**
@@ -79,6 +86,382 @@ export function useRegisterPages<R extends { id: string }>({
     total: pages.data?.pages[0]?.total ?? rows.length,
     // Load more belongs to the query on screen, not the one being replaced.
     hasMore: Boolean(pages.hasNextPage) && !pages.isPlaceholderData,
+  }
+}
+
+/**
+ * A register's rows per page. `area` goes on the box that holds the table
+ * (see `useFitPageSize`); `pageSize` is the viewer's stored count, or the
+ * rows that fit the page while their choice is Fit; `ready` is false until
+ * Fit has measured, so a query waits for it.
+ */
+export function useTablePageSize(storageKey: string) {
+  const fit = useFitPageSize()
+  const { choice, choose } = useStoredPageSize(storageKey)
+  return {
+    area: fit.attach,
+    choice,
+    choose,
+    pageSize: choice === "fit" ? fit.fitRows : choice,
+    ready: choice !== "fit" || fit.ready,
+  }
+}
+export type TablePageSize = ReturnType<typeof useTablePageSize>
+
+/**
+ * The page and size of a full list loaded on the client, for a screen that
+ * calls its hooks before it has its rows (`pageOfRows` cuts them later).
+ * `resetKey` changes with the list's filters and returns to page 1.
+ */
+export function useTablePagingState({
+  storageKey,
+  resetKey = "",
+}: {
+  /** For example "kawave.catalog.products"; ".page-size" is added. */
+  storageKey: string
+  resetKey?: string
+}) {
+  const size = useTablePageSize(`${storageKey}.page-size`)
+  const [page, setPage] = useState(1)
+  const [seenKey, setSeenKey] = useState(resetKey)
+  if (seenKey !== resetKey) {
+    setSeenKey(resetKey)
+    setPage(1)
+  }
+  return { size, page, setPage }
+}
+
+/**
+ * Cuts `rows` into the page `state` shows; a page past the end (rows
+ * removed) shows the last one.
+ */
+export function pageOfRows<R>(
+  rows: readonly R[],
+  { size, page, setPage }: ReturnType<typeof useTablePagingState>
+): { area: TablePageSize["area"]; rows: R[]; pager: TablePagerProps } {
+  const pages = Math.max(1, Math.ceil(rows.length / size.pageSize))
+  const current = Math.min(page, pages)
+  const shown = rows.slice(
+    (current - 1) * size.pageSize,
+    current * size.pageSize
+  )
+  return {
+    area: size.area,
+    rows: shown,
+    pager: {
+      page: current,
+      pageSize: size.pageSize,
+      sizeChoice: size.choice,
+      rowCount: shown.length,
+      total: rows.length,
+      onPageChange: setPage,
+      onSizeChange: (choice: PageSizeChoice) => {
+        size.choose(choice)
+        setPage(1)
+      },
+    },
+  }
+}
+
+/**
+ * Page buttons for a full list loaded on the client (catalog, accounting,
+ * Console): cuts `rows` into pages of the viewer's size. `resetKey` changes
+ * with the list's filters and returns to page 1; a page past the end (rows
+ * removed) shows the last one.
+ */
+export function useTablePaging<R>({
+  rows,
+  storageKey,
+  resetKey = "",
+}: {
+  rows: readonly R[]
+  storageKey: string
+  resetKey?: string
+}) {
+  return pageOfRows(rows, useTablePagingState({ storageKey, resetKey }))
+}
+
+/**
+ * The rows on screen for a paged query, and the number of rows before them.
+ * A page that is loading keeps the last page's rows (`placeholderData`) and
+ * a page that failed falls back to the last good page of the same `scope`,
+ * so the register and its pager stay put; either way `offset` is where the
+ * rows shown start, so the pager names the rows you see. A failure with no
+ * rows to fall back to leaves `data` empty.
+ */
+function useShownPage<D extends { rows: readonly unknown[] }>({
+  data,
+  settling,
+  failed,
+  scope,
+  offset,
+}: {
+  data: D | undefined
+  settling: boolean
+  failed: boolean
+  scope: string
+  /** Rows before the page this render asked for. */
+  offset: number
+}): { data: D | undefined; offset: number; kept: boolean } {
+  const [loaded, setLoaded] = useState<{
+    data: D
+    scope: string
+    offset: number
+  }>()
+  let latest = loaded
+  if (
+    data &&
+    !settling &&
+    (loaded?.data !== data ||
+      loaded.scope !== scope ||
+      loaded.offset !== offset)
+  ) {
+    latest = { data, scope, offset }
+    setLoaded(latest)
+  }
+  if (data)
+    return {
+      data,
+      offset: settling ? (latest?.offset ?? offset) : offset,
+      kept: false,
+    }
+  if (failed && latest?.scope === scope && latest.data.rows.length > 0)
+    return { data: latest.data, offset: latest.offset, kept: true }
+  return { data: undefined, offset, kept: false }
+}
+
+/**
+ * One offset page of a register at a time (`offset=(page-1)*size`, `limit=size`),
+ * for routes that return `{rows, has_more, total?}`. The previous page's
+ * rows stay on screen (`settling`) until the next page arrives. A page that
+ * fails keeps the last good page and its pager, with Try again in the pager
+ * (`error` is only set when there are no rows to keep). A new sort, filter
+ * or search (a new `queryKey`) goes straight to page 1 (the page in the URL
+ * follows); a page past the end moves back. With no `total`, the pager shows
+ * Next only while `has_more` says so. The key sits under the register's own
+ * key, so the refreshes that reach it today still do. `onPageChange` may
+ * change identity on every render.
+ */
+export function useRegisterPage<R extends { id: string }>({
+  queryKey,
+  fetchPage,
+  page: urlPage,
+  onPageChange,
+  size,
+  enabled = true,
+  label,
+}: {
+  queryKey: QueryKey
+  fetchPage: (
+    offset: number,
+    limit: number,
+    signal: AbortSignal
+  ) => Promise<RegisterPage<R>>
+  /** The page from 1, kept in the URL by the register. */
+  page: number
+  onPageChange: (page: number) => void
+  size: TablePageSize
+  enabled?: boolean
+  label?: string
+}) {
+  const scope = JSON.stringify(queryKey)
+  const latestOnPageChange = useRef(onPageChange)
+  useEffect(() => {
+    latestOnPageChange.current = onPageChange
+  })
+  const changePage = useCallback(
+    (next: number) => latestOnPageChange.current(next),
+    []
+  )
+  // A new scope starts at page 1 in this render, not after a fetch of the
+  // old page number; the URL follows in the effect below.
+  const [reset, setReset] = useState<{ scope: string; from: number | null }>({
+    scope,
+    from: null,
+  })
+  let resetFrom = reset.from
+  if (reset.scope !== scope) {
+    resetFrom = urlPage > 1 ? urlPage : null
+    setReset({ scope, from: resetFrom })
+  } else if (resetFrom !== null && urlPage !== resetFrom) {
+    // The URL has followed.
+    resetFrom = null
+    setReset({ scope, from: null })
+  }
+  const page = resetFrom !== null ? 1 : urlPage
+  useEffect(() => {
+    if (resetFrom !== null) changePage(1)
+  }, [resetFrom, changePage])
+
+  const query = useQuery({
+    queryKey: [...queryKey, "page", page, size.pageSize],
+    placeholderData: keepPreviousData,
+    enabled: enabled && size.ready,
+    queryFn: ({ signal }) =>
+      fetchPage((page - 1) * size.pageSize, size.pageSize, signal),
+  })
+  const settling = query.isPlaceholderData
+  const shown = useShownPage({
+    data: query.data,
+    settling,
+    failed: query.isError,
+    scope,
+    offset: (page - 1) * size.pageSize,
+  })
+  const rows = useMemo(() => uniqueRows(shown.data?.rows ?? []), [shown.data])
+  const total = shown.data?.total
+  const data = query.data
+  useEffect(() => {
+    if (!data || settling || data.rows.length > 0 || page <= 1) return
+    // Past the end: the last page that exists, or one back when the total is unknown.
+    const last =
+      data.total === undefined
+        ? page - 1
+        : Math.max(1, Math.ceil(data.total / size.pageSize))
+    changePage(Math.max(1, Math.min(page - 1, last)))
+  }, [data, settling, page, size.pageSize, changePage])
+  const pager: TablePagerProps = {
+    page,
+    pageSize: size.pageSize,
+    sizeChoice: size.choice,
+    rowCount: rows.length,
+    offset: shown.offset,
+    total,
+    hasNext: shown.data?.has_more,
+    onPageChange: changePage,
+    onSizeChange: (choice) => {
+      size.choose(choice)
+      if (urlPage !== 1) changePage(1)
+    },
+    pending: settling || (shown.kept && query.isFetching),
+    failure: shown.kept ? { onRetry: () => void query.refetch() } : undefined,
+    label,
+  }
+  return {
+    query,
+    rows,
+    total,
+    settling,
+    pager,
+    area: size.area,
+    /** The error to show instead of the register: none while there are rows to keep. */
+    error: shown.data ? null : query.error,
+  }
+}
+
+/** One page of a cursor route; `next_cursor` opens the page after it. */
+export type CursorPage<R> = {
+  rows: R[]
+  next_cursor?: string | null
+  has_more?: boolean
+}
+
+/**
+ * A cursor route cannot jump to page N, so the pages visited are a stack of
+ * cursors: Next pushes the page's `next_cursor`, Previous pops. The pager
+ * shows Previous and Next only (`cursorOnly`) with no total. A new filter
+ * (`queryKey`) or a new size starts again at the first page, forgetting the
+ * pages visited before. A page that fails keeps the last good page and its
+ * pager, with Try again in the pager (`error` is only set when there are no
+ * rows to keep).
+ */
+export function useCursorPages<
+  R extends { id: string },
+  P extends CursorPage<R> = CursorPage<R>,
+>({
+  queryKey,
+  fetchPage,
+  size,
+  enabled = true,
+  label,
+  keepRows,
+  retry,
+}: {
+  queryKey: QueryKey
+  fetchPage: (
+    cursor: string | null,
+    limit: number,
+    signal: AbortSignal
+  ) => Promise<P>
+  size: TablePageSize
+  enabled?: boolean
+  label?: string
+  /**
+   * Whether the rows on screen may stand in while another query loads;
+   * left out, they always do. A report returns false for another report's
+   * rows, which would sit under the wrong columns.
+   */
+  keepRows?: (previous: P) => boolean
+  /** Passed to the query: Console pages turn retries off to see an ended session at once. */
+  retry?: boolean
+}) {
+  const scope = `${JSON.stringify(queryKey)}:${size.pageSize}`
+  const [state, setState] = useState<{
+    scope: string
+    cursors: (string | null)[]
+  }>({ scope, cursors: [null] })
+  // A new filter or size starts again at the first page and drops the old stack.
+  let current = state
+  if (state.scope !== scope) {
+    current = { scope, cursors: [null] }
+    setState(current)
+  }
+  const cursors = current.cursors
+  const cursor = cursors[cursors.length - 1] ?? null
+  const query = useQuery<P, Error, P>({
+    queryKey: [...queryKey, "cursor", cursor, size.pageSize],
+    // Left out unless asked for, so the client's own default applies.
+    ...(retry === undefined ? {} : { retry }),
+    placeholderData: (previous) =>
+      previous && (!keepRows || keepRows(previous)) ? previous : undefined,
+    enabled: enabled && size.ready,
+    queryFn: ({ signal }) => fetchPage(cursor, size.pageSize, signal),
+  })
+  const page = cursors.length
+  const settling = query.isPlaceholderData
+  const shown = useShownPage({
+    data: query.data,
+    settling,
+    failed: query.isError,
+    scope,
+    offset: (page - 1) * size.pageSize,
+  })
+  const rows = useMemo(
+    () => uniqueRows<R>(shown.data?.rows ?? []),
+    [shown.data]
+  )
+  const pager: TablePagerProps = {
+    page,
+    pageSize: size.pageSize,
+    sizeChoice: size.choice,
+    rowCount: rows.length,
+    offset: shown.offset,
+    // After a failed page there is no cursor for the one beyond it.
+    hasNext:
+      !shown.kept &&
+      Boolean(shown.data?.next_cursor && shown.data.has_more !== false),
+    cursorOnly: true,
+    onPageChange: (next) => {
+      if (next < page) setState({ scope, cursors: cursors.slice(0, next) })
+      else if (next > page && query.data?.next_cursor)
+        setState({ scope, cursors: [...cursors, query.data.next_cursor] })
+    },
+    onSizeChange: (choice) => {
+      size.choose(choice)
+      setState({ scope, cursors: [null] })
+    },
+    pending: settling || (shown.kept && query.isFetching),
+    failure: shown.kept ? { onRetry: () => void query.refetch() } : undefined,
+    label,
+  }
+  return {
+    query,
+    rows,
+    settling,
+    pager,
+    area: size.area,
+    /** The error to show instead of the register: none while there are rows to keep. */
+    error: shown.data ? null : query.error,
   }
 }
 

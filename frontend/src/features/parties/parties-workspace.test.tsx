@@ -396,7 +396,7 @@ describe("Customers and Suppliers registers", () => {
     expect(
       screen.queryByRole("columnheader", { name: "Actions" })
     ).not.toBeInTheDocument()
-    expect(screen.getByText("Total: 2 accounts")).toBeInTheDocument()
+    expect(screen.getByText("1–2 of 2")).toBeInTheDocument()
 
     // A column hides from its heading menu and comes back from Display.
     await user.click(
@@ -463,7 +463,7 @@ describe("Customers and Suppliers registers", () => {
     expect(
       await screen.findByRole("heading", { name: "Suppliers", level: 1 })
     ).toBeInTheDocument()
-    expect(await screen.findByText("Total: 2 suppliers")).toBeInTheDocument()
+    expect(await screen.findByText("1–2 of 2")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Show Al Noor Mobile Trading" })
     ).toBeInTheDocument()
@@ -1345,11 +1345,11 @@ describe("Customer and supplier lookup", () => {
     const user = userEvent.setup()
     const suppliers = renderPartiesList("suppliers")
 
-    expect(await screen.findByText("Total: 2 suppliers")).toBeInTheDocument()
+    expect(await screen.findByText("1–2 of 2")).toBeInTheDocument()
     const supplierSearch = screen.getByLabelText("Search suppliers")
     // The server gets the typed words trimmed, once typing settles.
     await user.type(supplierSearch, "  MARIAM   purchasing  ")
-    expect(await screen.findByText("Total: 1 supplier")).toBeInTheDocument()
+    expect(await screen.findByText("1–1 of 1")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Show Someone Else" })
     ).toBeInTheDocument()
@@ -1362,7 +1362,7 @@ describe("Customer and supplier lookup", () => {
     await user.type(supplierSearch, "no-such-party-zz")
     expect(await screen.findByText("No matching suppliers")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
-    expect(await screen.findByText("Total: 2 suppliers")).toBeInTheDocument()
+    expect(await screen.findByText("1–2 of 2")).toBeInTheDocument()
     expect(supplierSearch).toHaveValue("")
     suppliers.unmount()
 

@@ -1,3 +1,4 @@
+import { pageSearchPatch } from "@/lib/route-search"
 import {
   useCallback,
   useEffect,
@@ -16,18 +17,12 @@ import {
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
-import { LoadMoreRecords } from "@/components/load-more-records"
-import { QueryGate } from "@/components/query-state"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import {
-  RecordsTable,
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import {
-  announceHiddenColumn,
-  registerFooter,
-} from "@/components/records-table-notices"
+import { announceHiddenColumn } from "@/components/records-table-notices"
 import { ContactListCell, TextCell } from "@/components/register-cells"
 import {
   RegisterDisplayMenu,
@@ -38,6 +33,7 @@ import {
   RegisterViewTabs,
   type RegisterViewDefinition,
 } from "@/components/register-view-tabs"
+import { RegisterList } from "@/components/register-list"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -63,9 +59,12 @@ import { PartyAvatar } from "./party-avatar"
 import { mapLinkLabel } from "./party-contact-links"
 import { PartyImportSheet } from "./party-import-sheet"
 import {
+  collectSupplierRows,
   type SupplierRegisterQuery,
-  useSupplierRegisterPages,
+  useSupplierRegisterPage,
 } from "./supplier-register-query"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { contactList, exportColumnsFromTable } from "@/lib/export-table"
 import {
   entityTypeLabel,
   SUPPLIER_LAYOUT_STORAGE_KEY,
@@ -79,7 +78,7 @@ import {
   DEFAULT_SUPPLIER_SORT,
   type SuppliersSearch,
 } from "./supplier-search"
-import { splitSort } from "@/lib/register-state"
+import { splitSort, useTablePageSize } from "@/lib/register-state"
 
 /* ------------------------------------------------------------------------ */
 /* Views, sort and columns                                                   */
@@ -163,6 +162,7 @@ const DEFAULT_HIDDEN_SUPPLIER_COLUMNS: readonly OptionalSupplierColumn[] = []
 const TABS_STORAGE_KEY = "kawave.suppliers.tabs"
 const COLUMNS_STORAGE_KEY = "kawave.suppliers.hidden-columns"
 const COLUMN_ORDER_STORAGE_KEY = "kawave.suppliers.column-order"
+const PAGE_SIZE_STORAGE_KEY = "kawave.suppliers.page-size"
 
 /** The supplier's Type, worded as on the supplier sheet. */
 function typeLabel(party: Party): string {
@@ -340,6 +340,15 @@ export function SuppliersPage({
       ),
     [books]
   )
+  const exportColumns = useMemo(
+    () => exportColumnsFromTable(columns),
+    [columns]
+  )
+  const download = useRegisterDownload({
+    name: archived ? "Archived suppliers" : "Suppliers",
+    columns: exportColumns,
+    load: (limit) => collectSupplierRows(query, limit),
+  })
   const columnMenu: RecordsTableColumnMenu = {
     onSort: (key, next) =>
       setSort(
@@ -426,16 +435,17 @@ export function SuppliersPage({
           }}
           chips={chips}
           moreLabel="More supplier actions"
-          moreActions={
-            canImport
+          moreActions={[
+            download,
+            ...(canImport
               ? [
                   {
                     label: "Import CSV or Excel",
                     onSelect: () => setImportOpen(true),
                   },
                 ]
-              : []
-          }
+              : []),
+          ]}
           primaryAction={
             canAdd
               ? { label: "Add supplier", shortLabel: "Add", onClick: openAdd }
@@ -449,6 +459,8 @@ export function SuppliersPage({
         >
           <SupplierList
             query={query}
+            page={search.page ?? 1}
+            onPageChange={(page) => onSearchChange(pageSearchPatch(page))}
             columns={columns}
             empty={
               <SuppliersEmpty
@@ -501,6 +513,8 @@ export function SuppliersPage({
 
 function SupplierList({
   query,
+  page,
+  onPageChange,
   columns,
   empty,
   selectedId,
@@ -508,51 +522,28 @@ function SupplierList({
   columnMenu,
 }: {
   query: SupplierRegisterQuery
+  page: number
+  onPageChange: (page: number) => void
   columns: RecordsTableColumn<Party>[]
   empty: ReactNode
   selectedId: string | undefined
   onOpen: (row: Party) => void
   columnMenu: RecordsTableColumnMenu
 }) {
-  const { pages, rows, total, hasMore } = useSupplierRegisterPages(query)
+  const size = useTablePageSize(PAGE_SIZE_STORAGE_KEY)
+  const register = useSupplierRegisterPage(query, { page, onPageChange, size })
   return (
-    <QueryGate
-      isPending={pages.isPending}
-      error={pages.isFetchNextPageError ? null : pages.error}
-      onRetry={() => void pages.refetch()}
+    <RegisterList
+      register={register}
+      columns={columns}
+      caption={query.archived ? "Archived suppliers" : "Suppliers"}
+      empty={empty}
+      selectedId={selectedId}
+      onOpen={onOpen}
+      sort={splitSort(query.sort)}
+      columnMenu={columnMenu}
       recovery="Suppliers could not be loaded. Check the connection and try again."
-    >
-      {rows.length === 0 ? (
-        empty
-      ) : (
-        <RecordsTable
-          density="register"
-          dividers={false}
-          rows={rows}
-          columns={columns}
-          caption={query.archived ? "Archived suppliers" : "Suppliers"}
-          onRowClick={onOpen}
-          selectedRowId={selectedId}
-          sort={splitSort(query.sort)}
-          columnMenu={columnMenu}
-          columnFit
-          pinFirstColumn
-          footer={registerFooter(total, { one: "supplier", many: "suppliers" })}
-        />
-      )}
-      <LoadMoreRecords
-        hasMore={hasMore}
-        pending={pages.isFetchingNextPage}
-        onLoad={() => void pages.fetchNextPage()}
-        label="Load more suppliers"
-        pendingLabel="Loading suppliers…"
-      />
-      {pages.isFetchNextPageError ? (
-        <p role="alert" className="text-sm text-destructive">
-          More suppliers could not be loaded. Use Load more suppliers to retry.
-        </p>
-      ) : null}
-    </QueryGate>
+    />
   )
 }
 
@@ -632,6 +623,8 @@ function supplierColumns(
       id: "phone",
       header: "Mobile",
       hideable: true,
+      exportValue: (row) =>
+        contactList(row.phone, row.extra_phones, formatPhone),
       cell: (row) => (
         <ContactListCell
           main={row.phone}
@@ -645,6 +638,7 @@ function supplierColumns(
       header: "Email",
       hideable: true,
       hideOnMobile: true,
+      exportValue: (row) => contactList(row.email, row.extra_emails),
       cell: (row) => (
         <ContactListCell main={row.email} extras={row.extra_emails} />
       ),
@@ -675,6 +669,8 @@ function supplierColumns(
       header: "Contact mobile",
       hideable: true,
       hideOnMobile: true,
+      exportValue: (row) =>
+        contactList(row.contact_phone, row.contact_extra_phones, formatPhone),
       cell: (row) => (
         <ContactListCell
           main={row.contact_phone}
@@ -688,6 +684,8 @@ function supplierColumns(
       header: "Contact email",
       hideable: true,
       hideOnMobile: true,
+      exportValue: (row) =>
+        contactList(row.contact_email, row.contact_extra_emails),
       cell: (row) => (
         <ContactListCell
           main={row.contact_email}

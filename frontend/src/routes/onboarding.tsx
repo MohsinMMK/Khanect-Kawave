@@ -1,16 +1,11 @@
 import { useEffect, useState } from "react"
 import { useAuth } from "@/lib/auth"
-import {
-  createFileRoute,
-  Link,
-  redirect,
-  useNavigate,
-} from "@tanstack/react-router"
+import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 
-import { AuthLayout } from "@/components/auth-layout"
-import { SetupShellPreview } from "@/components/setup-shell-preview"
+import { AccountPage, AccountStep } from "@/components/account-page"
+import { ShellPreview } from "@/components/shell-preview"
+import { SignOutButton } from "@/components/sign-out-button"
 import { StepDots } from "@/components/step-flow"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
@@ -58,15 +53,7 @@ export const Route = createFileRoute("/onboarding")({
 })
 
 function OnboardingPage() {
-  const { user, logout } = useAuth()
-  const navigate = useNavigate()
-  const [signingOut, setSigningOut] = useState(false)
-  // Setup is the only page until it is done, so it keeps a way out.
-  async function signOut() {
-    setSigningOut(true)
-    await logout().catch(() => undefined)
-    await navigate({ to: "/login" })
-  }
+  const { user } = useAuth()
   const [progress, setProgress] = useState<SetupProgress | null>(null)
   // Leaving this page ends the Done handoff. A later visit uses the normal gate.
   useEffect(() => {
@@ -77,22 +64,13 @@ function OnboardingPage() {
   // Keep this tab's wizard mounted after the session flips to complete,
   // until Done has rendered. Only the business and user that just finished match.
   if (showsSetupWizard(user) || onboardingJustCompleted(user)) {
+    // Setup is the only page until it is done, so it keeps a way out.
     return (
-      <AuthLayout
-        variant="setup"
+      <AccountPage
         title="Set up your shop"
-        navigation={
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={signingOut}
-            onClick={() => void signOut()}
-          >
-            Sign out
-          </Button>
-        }
+        headerAction={<SignOutButton />}
         aside={
-          <SetupShellPreview
+          <ShellPreview
             shopName={progress?.shopName ?? ""}
             personName={progress?.personName ?? ""}
           />
@@ -107,34 +85,21 @@ function OnboardingPage() {
           ) : null
         }
       >
-        <div className="flex flex-col gap-6 lg:min-h-0 lg:flex-1">
-          <OnboardingWizard onProgress={setProgress} />
-        </div>
-      </AuthLayout>
+        <OnboardingWizard onProgress={setProgress} />
+      </AccountPage>
     )
   }
   return (
-    <AuthLayout
-      title="Make Kawave yours"
-      description="Save your shop details and document defaults."
-      navigation={
-        <Button
-          variant="outline"
-          role="link"
-          nativeButton={false}
-          render={<Link to="/" />}
-        >
-          Open workspace
-        </Button>
-      }
-    >
-      <Alert>
-        <AlertTitle>Existing installation</AlertTitle>
-        <AlertDescription>
-          This account uses the existing shop setup. Open Settings to manage its
-          saved shop details.
-        </AlertDescription>
-      </Alert>
-    </AuthLayout>
+    <AccountPage title="Make Kawave yours">
+      <AccountStep
+        title="Existing installation"
+        description="This account uses the existing shop setup. Open Settings to manage its saved shop details."
+        action={
+          <Button role="link" nativeButton={false} render={<Link to="/" />}>
+            Open workspace
+          </Button>
+        }
+      />
+    </AccountPage>
   )
 }

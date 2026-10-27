@@ -177,7 +177,7 @@ export function PartyImportSheet({
           </ul>
         ) : null}
         {rows.length ? (
-          <Table>
+          <Table grid>
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>

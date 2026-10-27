@@ -197,8 +197,8 @@ export function HeldCartsList({
       ) : null}
       {!pages.isPending && !loadFailed ? (
         <RecordsTable
+          fit={false}
           density="register"
-          dividers={false}
           rows={items}
           columns={columns}
           caption="Held sales"

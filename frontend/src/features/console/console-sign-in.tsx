@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from "react"
 
 import { AccountPasswordInput } from "@/components/account-fields"
 import { toFieldErrors } from "@/components/form-utils"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { AccountAlert, AccountStep } from "@/components/account-page"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -110,29 +110,36 @@ export function ConsoleSignInForm() {
     }
   }
 
-  return (
-    <form
-      noValidate
-      className="mx-auto flex w-full max-w-md flex-col gap-4"
-      onSubmit={(event) => void submit(event)}
-    >
-      {failure ? (
-        <Alert variant="destructive">
-          <AlertTitle>{t("console.signIn.notSignedIn")}</AlertTitle>
-          <AlertDescription>{failure}</AlertDescription>
-        </Alert>
-      ) : null}
-      {codeStep ? (
+  const alert = failure ? (
+    <AccountAlert title={t("console.signIn.notSignedIn")}>
+      {failure}
+    </AccountAlert>
+  ) : null
+  const action = (
+    <Button type="submit" disabled={pending}>
+      {pending
+        ? t("console.signIn.checking")
+        : t(codeStep ? "console.signIn.verify" : "console.signIn.submit")}
+    </Button>
+  )
+
+  if (codeStep)
+    return (
+      <AccountStep
+        title={t("console.signIn.verify")}
+        description={t("console.signIn.codeHelp")}
+        onBack={leaveCodeStep}
+        backLabel={t("console.shop.back")}
+        onSubmit={(event) => void submit(event)}
+        action={action}
+      >
         <FieldGroup density="form-compact">
+          {alert}
           <Field data-invalid={problems.code ? true : undefined}>
             <FieldLabel htmlFor="console-code">
               {t("settings.twoFactor.codeOrRecovery")}
             </FieldLabel>
-            <p id="console-code-hint" className="text-sm text-muted-foreground">
-              {t("console.signIn.codeHelp")}
-            </p>
             <Input
-              fieldSize="lg"
               id="console-code"
               name="code"
               dir="ltr"
@@ -142,9 +149,7 @@ export function ConsoleSignInForm() {
               value={code}
               aria-invalid={problems.code ? true : undefined}
               aria-describedby={
-                problems.code
-                  ? "console-code-hint console-code-error"
-                  : "console-code-hint"
+                problems.code ? "console-code-error" : undefined
               }
               onChange={(event) => {
                 setCode(event.target.value)
@@ -156,79 +161,71 @@ export function ConsoleSignInForm() {
               errors={toFieldErrors(problems.code ? [problems.code] : [])}
             />
           </Field>
-          <Button type="submit" size="account-submit" disabled={pending}>
-            {pending
-              ? t("console.signIn.checking")
-              : t("console.signIn.verify")}
-          </Button>
-          <Button type="button" variant="ghost" onClick={leaveCodeStep}>
-            {t("console.signIn.back")}
-          </Button>
         </FieldGroup>
-      ) : (
-        <FieldGroup density="form-compact">
-          <Field data-invalid={problems.email ? true : undefined}>
-            <FieldLabel htmlFor="console-email">
-              {t("console.signIn.email")}
-            </FieldLabel>
-            <Input
-              fieldSize="lg"
-              id="console-email"
-              name="email"
-              type="email"
-              dir="ltr"
-              autoComplete="username"
-              autoFocus
-              value={email}
-              aria-invalid={problems.email ? true : undefined}
-              aria-describedby={
-                problems.email ? "console-email-error" : undefined
-              }
-              onChange={(event) => {
-                setEmail(event.target.value)
-                setProblems((current) => ({ ...current, email: undefined }))
-              }}
-            />
-            <FieldError
-              id="console-email-error"
-              errors={toFieldErrors(problems.email ? [problems.email] : [])}
-            />
-          </Field>
-          <Field data-invalid={problems.password ? true : undefined}>
-            <FieldLabel htmlFor="console-password">
-              {t("console.signIn.password")}
-            </FieldLabel>
-            <AccountPasswordInput
-              fieldSize="lg"
-              id="console-password"
-              name="password"
-              visible={visible}
-              onVisibilityChange={setVisible}
-              autoComplete="current-password"
-              value={password}
-              aria-invalid={problems.password ? true : undefined}
-              aria-describedby={
-                problems.password ? "console-password-error" : undefined
-              }
-              onChange={(event) => {
-                setPassword(event.target.value)
-                setProblems((current) => ({ ...current, password: undefined }))
-              }}
-            />
-            <FieldError
-              id="console-password-error"
-              errors={toFieldErrors(
-                problems.password ? [problems.password] : []
-              )}
-            />
-          </Field>
-          <Button type="submit" size="account-submit" disabled={pending}>
-            {pending
-              ? t("console.signIn.checking")
-              : t("console.signIn.submit")}
-          </Button>
-        </FieldGroup>
-      )}
-    </form>
+      </AccountStep>
+    )
+
+  return (
+    <AccountStep
+      title={t("console.signIn.title")}
+      description={t("console.signIn.description")}
+      onSubmit={(event) => void submit(event)}
+      action={action}
+    >
+      <FieldGroup density="form-compact">
+        {alert}
+        <Field data-invalid={problems.email ? true : undefined}>
+          <FieldLabel htmlFor="console-email">
+            {t("console.signIn.email")}
+          </FieldLabel>
+          <Input
+            id="console-email"
+            name="email"
+            type="email"
+            dir="ltr"
+            autoComplete="username"
+            autoFocus
+            value={email}
+            aria-invalid={problems.email ? true : undefined}
+            aria-describedby={
+              problems.email ? "console-email-error" : undefined
+            }
+            onChange={(event) => {
+              setEmail(event.target.value)
+              setProblems((current) => ({ ...current, email: undefined }))
+            }}
+          />
+          <FieldError
+            id="console-email-error"
+            errors={toFieldErrors(problems.email ? [problems.email] : [])}
+          />
+        </Field>
+        <Field data-invalid={problems.password ? true : undefined}>
+          <FieldLabel htmlFor="console-password">
+            {t("console.signIn.password")}
+          </FieldLabel>
+          <AccountPasswordInput
+            id="console-password"
+            name="password"
+            visible={visible}
+            onVisibilityChange={setVisible}
+            autoComplete="current-password"
+            value={password}
+            aria-invalid={problems.password ? true : undefined}
+            aria-describedby={
+              problems.password ? "console-password-error" : undefined
+            }
+            onChange={(event) => {
+              setPassword(event.target.value)
+              setProblems((current) => ({ ...current, password: undefined }))
+            }}
+          />
+          <FieldError
+            id="console-password-error"
+            errors={toFieldErrors(problems.password ? [problems.password] : [])}
+          />
+        </Field>
+      </FieldGroup>
+    </AccountStep>
   )
 }

@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react"
 import { toast } from "sonner"
 
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { RecordRow, RecordSection } from "@/components/record-profile"
 import {
   Combobox,
   ComboboxChip,
@@ -48,12 +49,8 @@ import {
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
-import { ConsoleFacts } from "./console-facts"
 import { useConsoleEnded } from "./console-session"
-import {
-  ConsoleActionDialog,
-  type ConsoleActionWords,
-} from "./shop-action-dialog"
+import { ConsoleActionSheet, type ConsoleActionWords } from "./console-action"
 
 /** Matches `parse_domain` in `auth/console/settings.rs`. */
 const DOMAIN =
@@ -131,36 +128,33 @@ export function ConsoleSignup({ operator }: { operator: ConsoleOperator }) {
         />
       ) : (
         <>
-          <ConsoleFacts
-            title={t("console.signup.signup")}
-            rows={signupFacts(signup.data, words)}
-          />
-          <ConsoleFacts
-            title={t("console.signup.maintenance")}
-            rows={[
-              {
-                label: t("console.signup.window"),
-                value:
-                  signup.data.settings.maintenance_starts_at &&
-                  signup.data.settings.maintenance_ends_at
-                    ? t("console.signup.windowRange", {
-                        start: when(signup.data.settings.maintenance_starts_at),
-                        end: when(signup.data.settings.maintenance_ends_at),
-                      })
-                    : t("console.signup.windowNone"),
-                hint: signup.data.in_maintenance
+          <SignupFacts view={signup.data} words={words} />
+          <RecordSection title={t("console.signup.maintenance")}>
+            <RecordRow
+              label={t("console.signup.window")}
+              hint={
+                signup.data.in_maintenance
                   ? t("console.signup.windowNow")
-                  : null,
-              },
-              {
-                label: t("console.signup.changed"),
-                value: signup.data.settings.updated_at
-                  ? when(signup.data.settings.updated_at)
-                  : t("console.signup.changedNever"),
-                hint: signup.data.settings.updated_by_name,
-              },
-            ]}
-          />
+                  : null
+              }
+            >
+              {signup.data.settings.maintenance_starts_at &&
+              signup.data.settings.maintenance_ends_at
+                ? t("console.signup.windowRange", {
+                    start: when(signup.data.settings.maintenance_starts_at),
+                    end: when(signup.data.settings.maintenance_ends_at),
+                  })
+                : t("console.signup.windowNone")}
+            </RecordRow>
+            <RecordRow
+              label={t("console.signup.changed")}
+              hint={signup.data.settings.updated_by_name}
+            >
+              {signup.data.settings.updated_at
+                ? when(signup.data.settings.updated_at)
+                : t("console.signup.changedNever")}
+            </RecordRow>
+          </RecordSection>
         </>
       )}
       {signup.data ? (
@@ -175,62 +169,75 @@ export function ConsoleSignup({ operator }: { operator: ConsoleOperator }) {
   )
 }
 
-function signupFacts(view: ConsoleSignupView, { t, language }: ConsoleWords) {
+function SignupFacts({
+  view,
+  words: { t, language },
+}: {
+  view: ConsoleSignupView
+  words: ConsoleWords
+}) {
   const { settings, server } = view
   const countries = settings.allowed_countries
-  return [
-    {
-      label: t("console.signup.email"),
-      value: t(
-        view.signup_open ? "console.signup.open" : "console.signup.closed"
-      ),
-      hint: server.registration_enabled ? null : t("console.signup.serverOff"),
-    },
-    {
-      label: t("console.signup.google"),
-      value: t(
-        view.google_signup_open
-          ? "console.signup.open"
-          : "console.signup.closed"
-      ),
-      hint: server.google_configured ? null : t("console.signup.googleNotSet"),
-    },
-    {
-      label: t("console.signup.approval"),
-      value: t(
-        settings.approval_required
-          ? "console.signup.approvalOn"
-          : "console.signup.approvalOff"
-      ),
-    },
-    {
-      label: t("console.signup.countries"),
-      value:
-        countries === null
+  return (
+    <RecordSection title={t("console.signup.signup")}>
+      <RecordRow
+        label={t("console.signup.email")}
+        hint={
+          server.registration_enabled ? null : t("console.signup.serverOff")
+        }
+      >
+        {t(view.signup_open ? "console.signup.open" : "console.signup.closed")}
+      </RecordRow>
+      <RecordRow
+        label={t("console.signup.google")}
+        hint={
+          server.google_configured ? null : t("console.signup.googleNotSet")
+        }
+      >
+        {t(
+          view.google_signup_open
+            ? "console.signup.open"
+            : "console.signup.closed"
+        )}
+      </RecordRow>
+      <RecordRow label={t("console.signup.approval")}>
+        {t(
+          settings.approval_required
+            ? "console.signup.approvalOn"
+            : "console.signup.approvalOff"
+        )}
+      </RecordRow>
+      <RecordRow
+        label={t("console.signup.countries")}
+        hint={
+          countries === null
+            ? null
+            : countries
+                .map((code) => countryByCode(code)?.name ?? code)
+                .join(", ")
+        }
+      >
+        {countries === null
           ? t("console.signup.countriesAll")
-          : t("console.signup.countriesSome", { count: countries.length }),
-      hint:
-        countries === null
-          ? null
-          : countries
-              .map((code) => countryByCode(code)?.name ?? code)
-              .join(", "),
-    },
-    {
-      label: t("console.signup.blocked"),
-      value:
-        settings.blocked_email_domains.length === 0
+          : t("console.signup.countriesSome", { count: countries.length })}
+      </RecordRow>
+      <RecordRow
+        label={t("console.signup.blocked")}
+        hint={
+          settings.blocked_email_domains.length === 0
+            ? null
+            : settings.blocked_email_domains.join(", ")
+        }
+      >
+        {settings.blocked_email_domains.length === 0
           ? t("console.signup.blockedNone")
           : formatConsoleNumber(
               settings.blocked_email_domains.length,
               language
-            ),
-      hint:
-        settings.blocked_email_domains.length === 0
-          ? null
-          : settings.blocked_email_domains.join(", "),
-    },
-  ]
+            )}
+      </RecordRow>
+    </RecordSection>
+  )
 }
 
 type SignupForm = {
@@ -372,7 +379,8 @@ function SignupDialog({
   }
 
   return (
-    <ConsoleActionDialog
+    <ConsoleActionSheet
+      icon={Login03Icon}
       words={CHANGE_WORDS}
       title={t(CHANGE_WORDS.title)}
       description={t(CHANGE_WORDS.description)}

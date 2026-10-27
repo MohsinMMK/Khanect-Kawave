@@ -1,8 +1,11 @@
 import { cn } from "cn"
 
+import { KawaveMark } from "@/components/kawave-mark"
+import { useT } from "@/lib/i18n/i18n"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
+  DashboardSquare01Icon,
   Home01Icon,
   Money01Icon,
   Package01Icon,
@@ -43,14 +46,103 @@ function Placeholder({ className }: { className: string }) {
 }
 
 /**
- * Setup's picture of the app (after Meteroid's onboarding): a quiet drawing
- * of the staff shell on Home, with grey bars for content, that shows the
- * shop name and the owner's name as they are typed, where the real shell's
- * shop switcher and account menu put them (sidebar-shop-menu.tsx). It keeps the
+ * The account-entry card's picture of the app (after Meteroid's onboarding):
+ * a quiet drawing of the staff shell on Home (`shop`) or of the Console
+ * (`console`), with grey bars for content. The shop picture shows the shop
+ * name and the owner's name as they are typed, where the real shell's shop
+ * switcher and account menu put them (sidebar-shop-menu.tsx). It keeps the
  * same space above and below it in its panel, runs off the end edge, and is
  * hidden from assistive tech behind one label.
  */
-export function SetupShellPreview({
+export function ShellPreview({
+  kind = "shop",
+  shopName = "",
+  personName = "",
+}: {
+  kind?: "shop" | "console"
+  shopName?: string
+  personName?: string
+}) {
+  return kind === "console" ? (
+    <ConsolePicture />
+  ) : (
+    <ShopPicture shopName={shopName} personName={personName} />
+  )
+}
+
+const PICTURE =
+  "pointer-events-none absolute inset-y-16 start-12 flex w-[52rem] max-w-none overflow-hidden rounded-s-2xl border-y border-s border-border bg-background text-start text-foreground select-none"
+
+/** The Console is one panel of groups, so its picture has no rail. */
+function ConsolePicture() {
+  const t = useT()
+  return (
+    <figure aria-label={t("console.preview.label")} className={PICTURE}>
+      <div aria-hidden="true" className="contents">
+        <div className="flex w-60 shrink-0 flex-col gap-1 border-e border-sidebar-border bg-sidebar p-2 text-sm text-sidebar-foreground [&_svg]:size-4">
+          <div className="flex h-12 items-center gap-2 px-2">
+            <KawaveMark className="h-5 shrink-0" />
+            <span className="truncate font-heading text-base font-medium">
+              {t("console.title")}
+            </span>
+          </div>
+          <span className="mt-2 px-2 text-xs text-sidebar-foreground/65">
+            {t("console.nav.run")}
+          </span>
+          <span className="flex h-8 items-center gap-2 rounded-lg bg-sidebar-accent px-2 font-medium">
+            <HugeiconsIcon icon={DashboardSquare01Icon} />
+            {t("console.nav.overview")}
+          </span>
+          {["w-16", "w-28", "w-20"].map((width, index) => (
+            <span key={index} className="flex h-8 items-center gap-2 px-2">
+              <HugeiconsIcon icon={Package01Icon} />
+              <Placeholder className={width} />
+            </span>
+          ))}
+          <span className="mt-4 px-2 text-xs text-sidebar-foreground/65">
+            {t("console.nav.watch")}
+          </span>
+          {["w-28", "w-16"].map((width, index) => (
+            <span key={index} className="flex h-8 items-center gap-2 px-2">
+              <HugeiconsIcon icon={Package01Icon} />
+              <Placeholder className={width} />
+            </span>
+          ))}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-4 p-6">
+          <div className="flex items-center justify-between gap-4">
+            <span className="flex items-center gap-2 font-heading text-lg font-medium [&_svg]:size-5">
+              <HugeiconsIcon icon={DashboardSquare01Icon} />
+              {t("console.nav.overview")}
+            </span>
+            <span className="h-9 w-24 rounded-full bg-primary" />
+          </div>
+          <span className="grid grid-cols-3 gap-3">
+            {[0, 1, 2].map((card) => (
+              <span
+                key={card}
+                className="flex h-24 flex-col justify-end gap-2 rounded-2xl border border-border p-4"
+              >
+                <Placeholder className="w-16" />
+                <Placeholder className="h-4 w-12" />
+              </span>
+            ))}
+          </span>
+          <span className="flex flex-col gap-3 rounded-2xl border border-border p-4">
+            {[0, 1, 2, 3].map((row) => (
+              <span key={row} className="flex items-center gap-3">
+                <Placeholder className="w-40" />
+                <Placeholder className="w-16" />
+              </span>
+            ))}
+          </span>
+        </div>
+      </div>
+    </figure>
+  )
+}
+
+function ShopPicture({
   shopName,
   personName,
 }: {
@@ -63,7 +155,7 @@ export function SetupShellPreview({
   return (
     <figure
       aria-label="Example of Kawave with your shop's name"
-      className="pointer-events-none absolute inset-y-16 start-12 flex w-[52rem] max-w-none overflow-hidden rounded-s-2xl border-y border-s border-border bg-background text-start text-foreground select-none"
+      className={PICTURE}
     >
       <div aria-hidden="true" className="contents">
         <div className="flex w-12 shrink-0 flex-col items-center gap-1 border-e border-sidebar-border bg-sidebar py-3 text-sidebar-foreground [&_svg]:size-4">

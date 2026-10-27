@@ -1,9 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useState,
-  type FormEvent,
-} from "react"
+import { useEffect, useId, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { MoneyReceive01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
@@ -34,7 +29,7 @@ import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import type { PayableInvoice } from "./invoice-payment"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 
 type PaymentMethod = "cash" | "card_terminal" | "bank_transfer"
 
@@ -114,7 +109,7 @@ export function InvoicePaymentSheet({
     isDefault: periodIsDefault,
   } = useDefaultPeriod({
     periods: periods.data,
-    effectiveDate: transactionDate.state.effectiveDate ?? qatarToday(),
+    effectiveDate: transactionDate.state.effectiveDate ?? shopToday(),
     value: periodId,
     onChange: setPeriodId,
     locked: command.frozen || !open,

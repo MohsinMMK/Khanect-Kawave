@@ -3,7 +3,11 @@
  * types, all stages, last change first, no open panel, quotation) stay out
  * of the URL.
  */
-import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
+import {
+  optionalSearchChoice,
+  optionalSearchPage,
+  optionalSearchText,
+} from "@/lib/route-search"
 import type {
   SalesWorkKind,
   SalesWorkSort,
@@ -42,6 +46,8 @@ export type QuotesSearch = {
   type?: SalesWorkKind
   stage?: QuoteStage
   sort?: SalesWorkSort
+  /** The List page from 2; page 1 stays out of the URL. */
+  page?: number
   /** Shows this quote, sales order or held sale in the side panel. */
   quote?: string
 }
@@ -72,6 +78,7 @@ export function validateQuotesSearch(
         ? undefined
         : optionalSearchChoice(search.stage, QUOTE_STAGE_VALUES),
     sort: parseSort(search.sort),
+    page: optionalSearchPage(search.page),
     quote: optionalSearchText(search.quote),
   }
 }

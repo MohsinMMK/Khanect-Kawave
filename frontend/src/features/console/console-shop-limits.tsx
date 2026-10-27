@@ -1,3 +1,4 @@
+import { Layers01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useId, useState } from "react"
 import { toast } from "sonner"
@@ -39,8 +40,9 @@ import { useConsoleEnded, useConsoleOperator } from "./console-session"
 import { useRefreshShops } from "./console-shop-hooks"
 import {
   ConsoleActionDialog,
+  ConsoleActionSheet,
   type ConsoleActionWords,
-} from "./shop-action-dialog"
+} from "./console-action"
 
 const EXTRA_MAX = 100_000
 
@@ -282,7 +284,8 @@ function ChangePlanDialog({
   }
 
   return (
-    <ConsoleActionDialog
+    <ConsoleActionSheet
+      icon={Layers01Icon}
       words={CHANGE_PLAN_WORDS}
       title={t(CHANGE_PLAN_WORDS.title, { name: shopName })}
       description={t(CHANGE_PLAN_WORDS.description)}
@@ -432,57 +435,58 @@ function AllowanceDialog({
     await refresh()
   }
 
+  const shared = {
+    words: dialog,
+    title: t(dialog.title, values),
+    description: t(dialog.description),
+    open: chosen !== null,
+    onOpenChange: (value: boolean) => {
+      if (!value) onClose()
+    },
+    run,
+  }
+  // Taking the extra away only asks why; giving it has fields.
+  if (removing) return <ConsoleActionDialog {...shared} />
   return (
-    <ConsoleActionDialog
-      words={dialog}
-      title={t(dialog.title, values)}
-      description={t(dialog.description)}
-      open={chosen !== null}
-      onOpenChange={(value) => {
-        if (!value) onClose()
-      }}
-      run={run}
+    <ConsoleActionSheet
+      icon={Layers01Icon}
+      {...shared}
       check={check}
-      payload={removing ? null : { extra, ends }}
-      fields={
-        removing
-          ? undefined
-          : (locked) => (
-              <>
-                <Field data-invalid={extraError ? true : undefined}>
-                  <FieldLabel htmlFor={`${id}-extra`}>
-                    {t("console.limits.allowance.extra")}
-                  </FieldLabel>
-                  <Input
-                    id={`${id}-extra`}
-                    autoFocus
-                    inputMode="numeric"
-                    autoComplete="off"
-                    value={extra}
-                    readOnly={locked}
-                    aria-invalid={extraError ? true : undefined}
-                    aria-describedby={
-                      extraError ? `${id}-extra-error` : undefined
-                    }
-                    onChange={(event) => {
-                      setExtra(event.target.value)
-                      setExtraError(null)
-                    }}
-                  />
-                  <FieldError id={`${id}-extra-error`}>{extraError}</FieldError>
-                </Field>
-                <DatePickerField
-                  id={`${id}-ends`}
-                  label={t("console.limits.allowance.ends")}
-                  placeholder={t("console.limits.allowance.noEnd")}
-                  value={ends}
-                  minDate={nextDay(today)}
-                  disabled={locked}
-                  onChange={setEnds}
-                />
-              </>
-            )
-      }
+      payload={{ extra, ends }}
+      dirty={extra !== "" || ends !== ""}
+      fields={(locked) => (
+        <>
+          <Field data-invalid={extraError ? true : undefined}>
+            <FieldLabel htmlFor={`${id}-extra`}>
+              {t("console.limits.allowance.extra")}
+            </FieldLabel>
+            <Input
+              id={`${id}-extra`}
+              autoFocus
+              inputMode="numeric"
+              autoComplete="off"
+              value={extra}
+              readOnly={locked}
+              aria-invalid={extraError ? true : undefined}
+              aria-describedby={extraError ? `${id}-extra-error` : undefined}
+              onChange={(event) => {
+                setExtra(event.target.value)
+                setExtraError(null)
+              }}
+            />
+            <FieldError id={`${id}-extra-error`}>{extraError}</FieldError>
+          </Field>
+          <DatePickerField
+            id={`${id}-ends`}
+            label={t("console.limits.allowance.ends")}
+            placeholder={t("console.limits.allowance.noEnd")}
+            value={ends}
+            minDate={nextDay(today)}
+            disabled={locked}
+            onChange={setEnds}
+          />
+        </>
+      )}
     />
   )
 }

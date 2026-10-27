@@ -1,3 +1,4 @@
+import { pageSearchPatch } from "@/lib/route-search"
 import { useCallback, useMemo, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
@@ -28,10 +29,10 @@ import {
 } from "@/lib/api-registers"
 import { keys } from "@/lib/query-keys"
 import {
-  REGISTER_PAGE_SIZE,
   readSort,
   useRegisterColumns,
-  useRegisterPages,
+  useRegisterPage,
+  useTablePageSize,
 } from "@/lib/register-state"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
@@ -65,14 +66,17 @@ import {
   recordStatusLabel,
 } from "./register-state"
 import { RegisterEmpty } from "@/components/register-empty"
-import { DateRangeFields, RegisterList } from "./register-parts"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { collectRegisterRows, exportColumnsFromTable } from "@/lib/export-table"
+import { RegisterList } from "@/components/register-list"
+import { DateRangeFields } from "./register-parts"
 import { EXPENSE_LAYOUT_STORAGE_KEY, ExpenseSheet } from "./expense-sheet"
 import { PAYMENT_LAYOUT_STORAGE_KEY, PaymentSheet } from "./payment-sheet"
 
 /**
  * The Payments and Expenses registers on the Cash & payments page, on the
  * Customers standard: the shared header with the page's view tabs, server
- * search, filters and sort, the List with Load more, and a record sheet per
+ * search, filters and sort, the List with numbered pages, and a record sheet per
  * row. Taking a payment or recording an expense stays the existing Money
  * task, opened through `task` in the URL.
  */
@@ -204,13 +208,43 @@ export function PaymentsRegister({
     search: settledSearch,
     sort: sortValue,
   }
-  const register = useRegisterPages<PaymentRegisterRow>({
+  const exportColumns = useMemo(
+    () => exportColumnsFromTable(columns),
+    [columns]
+  )
+  const download = useRegisterDownload({
+    name: "Payments",
+    columns: exportColumns,
+    load: (limit) =>
+      collectRegisterRows(
+        (offset, pageSize) =>
+          fetchPaymentRegister({
+            direction: query.direction,
+            kind: query.kind ? [query.kind] : undefined,
+            method: query.method ? [query.method] : undefined,
+            status: query.status,
+            date_from: query.from,
+            date_to: query.to,
+            search: query.search || undefined,
+            sort: query.sort,
+            offset,
+            limit: pageSize,
+          }),
+        limit
+      ),
+  })
+  const size = useTablePageSize("kawave.payments.page-size")
+  const register = useRegisterPage<PaymentRegisterRow>({
+    page: search.page ?? 1,
+    onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
+    size,
+    label: "Payments pages",
     queryKey: businessQueryKey([
       "documents",
       "payment-register",
       JSON.stringify(query),
     ]),
-    fetchPage: (offset, signal) =>
+    fetchPage: (offset, limit, signal) =>
       fetchPaymentRegister(
         {
           direction: query.direction,
@@ -222,7 +256,7 @@ export function PaymentsRegister({
           search: query.search || undefined,
           sort: query.sort,
           offset,
-          limit: REGISTER_PAGE_SIZE,
+          limit,
         },
         signal
       ),
@@ -395,7 +429,7 @@ export function PaymentsRegister({
           }}
           chips={chips}
           moreLabel="More money actions"
-          moreActions={moreActions}
+          moreActions={[download, ...moreActions]}
           primaryAction={primaryAction}
         />
         <section
@@ -427,7 +461,6 @@ export function PaymentsRegister({
             onOpen={openRow}
             sort={sort}
             columnMenu={columnState.menu}
-            noun={["payment", "payments"]}
             recovery="Payments could not be loaded. Check the connection and try again."
           />
         </section>
@@ -518,13 +551,42 @@ export function ExpensesRegister({
     search: settledSearch,
     sort: sortValue,
   }
-  const register = useRegisterPages<ExpenseRegisterRow>({
+  const exportColumns = useMemo(
+    () => exportColumnsFromTable(columns),
+    [columns]
+  )
+  const download = useRegisterDownload({
+    name: "Expenses",
+    columns: exportColumns,
+    load: (limit) =>
+      collectRegisterRows(
+        (offset, pageSize) =>
+          fetchExpenseRegister({
+            category_id: query.category,
+            method: query.method ? [query.method] : undefined,
+            status: query.status,
+            date_from: query.from,
+            date_to: query.to,
+            search: query.search || undefined,
+            sort: query.sort,
+            offset,
+            limit: pageSize,
+          }),
+        limit
+      ),
+  })
+  const size = useTablePageSize("kawave.expenses.page-size")
+  const register = useRegisterPage<ExpenseRegisterRow>({
+    page: search.page ?? 1,
+    onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
+    size,
+    label: "Expenses pages",
     queryKey: businessQueryKey([
       "documents",
       "expense-register",
       JSON.stringify(query),
     ]),
-    fetchPage: (offset, signal) =>
+    fetchPage: (offset, limit, signal) =>
       fetchExpenseRegister(
         {
           category_id: query.category,
@@ -535,7 +597,7 @@ export function ExpensesRegister({
           search: query.search || undefined,
           sort: query.sort,
           offset,
-          limit: REGISTER_PAGE_SIZE,
+          limit,
         },
         signal
       ),
@@ -707,7 +769,7 @@ export function ExpensesRegister({
           }}
           chips={chips}
           moreLabel="More money actions"
-          moreActions={moreActions}
+          moreActions={[download, ...moreActions]}
           primaryAction={primaryAction}
         />
         <section
@@ -739,7 +801,6 @@ export function ExpensesRegister({
             onOpen={openRow}
             sort={sort}
             columnMenu={columnState.menu}
-            noun={["expense", "expenses"]}
             recovery="Expenses could not be loaded. Check the connection and try again."
           />
         </section>

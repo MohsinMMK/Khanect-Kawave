@@ -2235,12 +2235,15 @@ export function fetchDeviceWarranty(id: string, signal?: AbortSignal) {
   )
 }
 
-export function fetchWarrantySnapshotPage(params: {
-  search?: string
-  status?: string
-  cursor?: string | null
-  limit?: number
-}) {
+export function fetchWarrantySnapshotPage(
+  params: {
+    search?: string
+    status?: string
+    cursor?: string | null
+    limit?: number
+  },
+  signal?: AbortSignal
+) {
   const search = new URLSearchParams()
   if (params.search) search.set("search", params.search)
   if (params.status) search.set("status", params.status)
@@ -2249,7 +2252,8 @@ export function fetchWarrantySnapshotPage(params: {
   const query = search.toString()
   return apiRequest<WarrantySnapshotPage>(
     "GET",
-    `/api/device-warranties/page${query ? `?${query}` : ""}`
+    `/api/device-warranties/page${query ? `?${query}` : ""}`,
+    { signal }
   )
 }
 
@@ -2265,12 +2269,15 @@ export function createWarrantyPolicy(body: {
   return apiRequest<WarrantyPolicy>("POST", "/api/warranty-policies", { body })
 }
 
-export function fetchWarrantyClaimPage(params: {
-  search?: string
-  status?: string
-  cursor?: string | null
-  limit?: number
-}) {
+export function fetchWarrantyClaimPage(
+  params: {
+    search?: string
+    status?: string
+    cursor?: string | null
+    limit?: number
+  },
+  signal?: AbortSignal
+) {
   const search = new URLSearchParams()
   if (params.search) search.set("search", params.search)
   if (params.status) search.set("status", params.status)
@@ -2279,7 +2286,8 @@ export function fetchWarrantyClaimPage(params: {
   const query = search.toString()
   return apiRequest<WarrantyClaimPage>(
     "GET",
-    `/api/warranty-claims/page${query ? `?${query}` : ""}`
+    `/api/warranty-claims/page${query ? `?${query}` : ""}`,
+    { signal }
   )
 }
 

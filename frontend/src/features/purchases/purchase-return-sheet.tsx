@@ -63,7 +63,7 @@ import {
   remainingPurchaseAccessories,
   remainingPurchaseDevices,
 } from "@/lib/purchase-return"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { selectedPurchaseReturnTotal } from "@/lib/return-preview"
 import {
@@ -78,12 +78,7 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
-
-/** How much of a line can still go back, e.g. “2 pcs left to return”. */
-function leftToReturnText(remaining: string, unit: string | null | undefined) {
-  const quantity = displayQuantity(remaining)
-  return `${unit ? `${quantity} ${unit}` : quantity} left to return`
-}
+import { leftToReturnText } from "@/lib/line-identity"
 
 /**
  * A return to a supplier as one record sheet: the date, period and
@@ -120,7 +115,7 @@ export function SupplierReturnSheet({
     queryFn: fetchOpenPeriods,
   })
   // A supplier return posts at today's Qatar date; the date row says so.
-  const [today] = useState(qatarToday)
+  const [today] = useState(shopToday)
   const transactionDate = useTransactionDate(periodId, {})
   const attemptedCommand = useRef<{
     idempotency_key: string
@@ -436,7 +431,7 @@ export function SupplierReturnSheet({
             {showLines &&
             (remaining.length > 0 || remainingDevices.length > 0) ? (
               <div className="@container min-w-0">
-                <Table>
+                <Table grid>
                   <caption className="sr-only">Items left to return</caption>
                   <TableHeader className="@max-2xl:sr-only">
                     <TableRow>

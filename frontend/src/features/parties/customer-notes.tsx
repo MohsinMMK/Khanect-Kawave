@@ -57,7 +57,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { SectionTitle } from "@/components/workspace-heading"
-import { formatBusinessDate, qatarToday } from "@/lib/qatar"
+import { formatBusinessDate, shopToday } from "@/lib/qatar"
 import {
   createPartyNote,
   editPartyNote,
@@ -113,7 +113,7 @@ export function PartyNotes({ party }: { party: Party }) {
   // An archived customer or supplier keeps its notes read-only.
   const canWrite = can(user, "party_write") && party.is_active
   const notes = usePartyNotes(party.id)
-  const today = qatarToday()
+  const today = shopToday()
   const rows = notes.data?.rows ?? []
   const open = openFollowUps(rows)
   const openIds = new Set(open.map((note) => note.id))

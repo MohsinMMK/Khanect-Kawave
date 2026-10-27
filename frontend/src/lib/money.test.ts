@@ -5,7 +5,6 @@ import {
   addQuantity,
   allocateRemainingReceiptValue,
   formatMoney,
-  formatQar,
   isMoneyString,
   isWholeQuantity,
   moneyAtLeast,
@@ -33,7 +32,7 @@ describe("money strings", () => {
     expect(addMoney("999.99", "0.01")).toBe("1000.00")
 
     expect(subMoney("3300.00", "100.00")).toBe("3200.00")
-    expect(formatQar("3200.00")).toBe("QAR 3,200.00")
+    expect(formatMoney("3200.00")).toBe("QAR 3,200.00")
   })
 
   it("rounds half away from zero on qty preview", () => {
@@ -115,7 +114,7 @@ describe("money at the shop currency's minor units", () => {
     expect(percentOfMoney("10.005", "10")).toBe("1.001")
     expect(allocateRemainingReceiptValue("10.000", "4", "12")).toBe("3.333")
     expect(formatMoney("1250.500")).toBe("KWD 1,250.500")
-    expect(formatQar("-3.000")).toBe("-KWD 3.000")
+    expect(formatMoney("-3.000")).toBe("-KWD 3.000")
   })
 
   it("has no decimals for a Japanese shop", () => {

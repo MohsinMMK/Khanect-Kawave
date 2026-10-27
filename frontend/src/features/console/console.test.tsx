@@ -295,7 +295,7 @@ describe("ConsoleHome", () => {
     expect(within(table).getByText("Sara Ali")).toBeInTheDocument()
     expect(within(table).getByText("Not opened yet")).toBeInTheDocument()
     expect(within(table).getAllByText("10 Oct 2026")).toHaveLength(3)
-    expect(screen.getByText("Total: 3 shops")).toBeInTheDocument()
+    expect(screen.getByText("1–3 of 3")).toBeInTheDocument()
     // Shops switches between its own views with the shared register tabs.
     const views = screen.getByRole("tablist", { name: "Shop views" })
     expect(
@@ -311,7 +311,7 @@ describe("ConsoleHome", () => {
     await user.type(screen.getByLabelText("Search shops"), "omar")
     await waitFor(() => expect(screen.queryByText("Corner Mobiles")).toBeNull())
     expect(screen.getByText("Old Town Phones")).toBeInTheDocument()
-    expect(screen.getByText("Total: 1 shop")).toBeInTheDocument()
+    expect(screen.getByText("1–1 of 1")).toBeInTheDocument()
     expect(router.state.location.search).toMatchObject({ q: "omar" })
   })
 

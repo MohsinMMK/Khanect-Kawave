@@ -1,7 +1,7 @@
 /**
  * Per-viewer register preferences kept in this browser only: which view
  * tabs a register shows, which optional List columns are hidden and the
- * order of the columns. They are conveniences; when storage is unavailable
+ * order of the columns, and the rows per page. They are conveniences; when storage is unavailable
  * the defaults apply.
  */
 import { useCallback, useState } from "react"
@@ -167,4 +167,54 @@ export function useStoredColumnOrder<C extends string>(
     [storageKey]
   )
   return { order, move }
+}
+
+/** A register's rows per page: a fixed count, or the rows that fit the page. */
+export type PageSizeChoice = number | "fit"
+
+/** The fixed page sizes a viewer can pick, beside Fit. */
+export const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const
+
+function readPageSize(storageKey: string): PageSizeChoice {
+  try {
+    const raw = window.localStorage.getItem(storageKey)
+    if (raw === null) return "fit"
+    const parsed: unknown = JSON.parse(raw)
+    return typeof parsed === "number" &&
+      (PAGE_SIZE_OPTIONS as readonly number[]).includes(parsed)
+      ? parsed
+      : "fit"
+  } catch {
+    return "fit"
+  }
+}
+
+/**
+ * The viewer's rows per page for one register, kept in this browser only
+ * under `storageKey` (for example "kawave.customers.page-size"). Fit, the
+ * default, fills the page; an unknown stored value reads as Fit.
+ */
+export function useStoredPageSize(storageKey: string) {
+  const [stored, setStored] = useState<{
+    key: string
+    choice: PageSizeChoice
+  }>(() => ({ key: storageKey, choice: readPageSize(storageKey) }))
+  // A register that serves another key (a tab) reads that key's choice.
+  const current =
+    stored.key === storageKey
+      ? stored
+      : { key: storageKey, choice: readPageSize(storageKey) }
+  if (current !== stored) setStored(current)
+  const choose = useCallback(
+    (next: PageSizeChoice) => {
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(next))
+      } catch {
+        // Storage can be unavailable (private window); the choice still applies.
+      }
+      setStored({ key: storageKey, choice: next })
+    },
+    [storageKey]
+  )
+  return { choice: current.choice, choose }
 }

@@ -5,7 +5,7 @@ import { IconTile } from "@/components/icon-tile"
 import type { RecordsTableColumn } from "@/components/records-table"
 import { StatusDot, TextCell } from "@/components/register-cells"
 import { Button } from "@/components/ui/button"
-import { formatBusinessDate, formatQatar } from "@/lib/qatar"
+import { formatBusinessDate, formatShop } from "@/lib/qatar"
 import { displayQuantity } from "@/lib/money"
 import type { LotRegisterRow } from "@/lib/types"
 import {
@@ -107,7 +107,7 @@ export function lotColumns(
       sortKey: "created",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQatar(row.created_at),
+      cell: (row) => formatShop(row.created_at),
     },
   }
 }

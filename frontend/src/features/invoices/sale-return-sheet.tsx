@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react"
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { ArrowTurnBackwardIcon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
@@ -37,6 +31,7 @@ import {
 import { useOriginReturnDocuments } from "@/lib/document-list"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
+import { leftToReturnText } from "@/lib/line-identity"
 import {
   displayQuantity,
   isQuantityString,
@@ -71,7 +66,7 @@ import type { LineIdentityView } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 
 type SaleReturnCommand = {
   idempotency_key: string
@@ -102,12 +97,6 @@ function accessoryQuantityError(
     return `${name}: Only ${displayQuantity(line.remaining)} can be returned`
   }
   return null
-}
-
-/** How much of a line can still come back, e.g. “2 pcs left to return”. */
-function leftToReturnText(remaining: string, unit: string | null | undefined) {
-  const quantity = displayQuantity(remaining)
-  return `${unit ? `${quantity} ${unit}` : quantity} left to return`
 }
 
 function postedItemName(identity: LineIdentityView, unavailable: string) {
@@ -170,7 +159,7 @@ export function SaleReturnSheet({
   )
   // Returns save at today's Qatar date; the server sets it.
   const transactionDate = useTransactionDate(periodId, {})
-  const [today] = useState(qatarToday)
+  const [today] = useState(shopToday)
 
   // A newly requested invoice (or reopening) starts a fresh selection; the
   // selection is kept only while the same return stays open.

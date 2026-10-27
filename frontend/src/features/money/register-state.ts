@@ -4,7 +4,7 @@ import type {
   RegisterRecordStatus,
   RegisterSettlement,
 } from "@/lib/api-registers"
-import { formatQar } from "@/lib/money"
+import { formatMoney } from "@/lib/money"
 
 import { PAYMENT_METHODS, RECORD_STATUSES } from "./money-search"
 
@@ -81,7 +81,7 @@ export function methodsText(methods: readonly RegisterPaymentMethod[]) {
 export function settlementText(settlement: RegisterSettlement) {
   const reference = settlement.terminal_reference?.trim()
   return [
-    `${paymentMethodLabel(settlement.method)} ${formatQar(settlement.amount)}`,
+    `${paymentMethodLabel(settlement.method)} ${formatMoney(settlement.amount)}`,
     reference ? `Ref ${reference}` : null,
   ]
     .filter(Boolean)

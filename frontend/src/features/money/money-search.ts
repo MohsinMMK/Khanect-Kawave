@@ -1,4 +1,9 @@
-import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
+import {
+  optionalSearchChoice,
+  optionalSearchDate,
+  optionalSearchPage,
+  optionalSearchText,
+} from "@/lib/route-search"
 import type {
   PaymentKind,
   RegisterPaymentMethod,
@@ -65,6 +70,8 @@ export type MoneySearch = {
   to?: string
   /** `<key>_<asc|desc>`; each register checks its own keys. */
   sort?: string
+  /** The register page from 2; page 1 stays out of the URL. */
+  page?: number
   /** Opens that payment's sheet. */
   payment?: string
   /** Opens that expense's sheet. */
@@ -82,12 +89,6 @@ export const PAYMENT_METHODS: readonly RegisterPaymentMethod[] = [
   "bank_transfer",
 ]
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
-
-function optionalDate(value: unknown): string | undefined {
-  return typeof value === "string" && DATE_ONLY.test(value) ? value : undefined
-}
-
 export function validateMoneySearch(
   search: Record<string, unknown>
 ): MoneySearch {
@@ -100,9 +101,10 @@ export function validateMoneySearch(
     method: optionalSearchChoice(search.method, PAYMENT_METHODS),
     kind: optionalSearchChoice(search.kind, PAYMENT_KINDS),
     category: optionalSearchText(search.category),
-    from: optionalDate(search.from),
-    to: optionalDate(search.to),
+    from: optionalSearchDate(search.from),
+    to: optionalSearchDate(search.to),
     sort: optionalSearchText(search.sort),
+    page: optionalSearchPage(search.page),
     payment: optionalSearchText(search.payment),
     expense: optionalSearchText(search.expense),
   }

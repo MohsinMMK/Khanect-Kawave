@@ -56,7 +56,7 @@ import {
   ShopStatus,
   ShopTile,
 } from "./console-shop-profile"
-import type { ShopActionKind } from "./shop-action-dialog"
+import type { ShopActionKind } from "./console-action"
 
 type ShopAction = "approve" | "email" | "call"
 const DEFAULT_SHOP_ACTIONS: readonly ShopAction[] = ["approve", "email", "call"]

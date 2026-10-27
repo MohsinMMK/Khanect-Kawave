@@ -78,7 +78,7 @@ import {
   partyName,
 } from "./purchase-bill-search"
 import { statusTone } from "@/lib/status-tones"
-import { formatQatarDay } from "@/lib/qatar"
+import { formatShopDay } from "@/lib/qatar"
 
 type BillSection = "details" | "items" | "serials" | "returns" | "activity"
 
@@ -687,8 +687,8 @@ function BillLines({ bill }: { bill: DocumentView }) {
   }))
   return (
     <RecordsTable
+      fit={false}
       density="register"
-      dividers={false}
       rows={rows}
       caption="Purchase items"
       emptyTitle="No items"
@@ -859,7 +859,7 @@ function BillReturns({
             returns.map((returned) => (
               <RecordRow
                 key={returned.id}
-                label={formatQatarDay(returned.posted_at)}
+                label={formatShopDay(returned.posted_at)}
               >
                 <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
                   {returned.id === bill.id ? (

@@ -1,4 +1,4 @@
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 
 /** The period presets the Reports header offers, in menu order. */
 export const REPORT_PERIODS = [
@@ -26,7 +26,7 @@ function shiftDays(day: string, days: number): string {
 /** The inclusive Qatar dates a preset covers; All dates leaves both open. */
 export function presetDates(
   preset: ReportPeriodPreset,
-  today = qatarToday()
+  today = shopToday()
 ): ReportDates {
   switch (preset) {
     case "all":

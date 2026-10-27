@@ -1,13 +1,19 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
+import { AccountStep } from "@/components/account-page"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -38,7 +44,7 @@ function codeDigits(raw: string) {
  * approves it from their email, which this page notices on its own, or
  * hands the shop owner the 6-digit code to type here.
  */
-export function AccessCodeForm() {
+export function AccessCodeForm({ children }: { children?: ReactNode } = {}) {
   const auth = useAuth()
   const navigate = useNavigate()
   const [code, setCode] = useState("")
@@ -128,8 +134,19 @@ export function AccessCodeForm() {
     }
   }
 
+  const shop = auth.user?.current_business?.display_name
   return (
-    <form noValidate onSubmit={(event) => void submit(event)}>
+    <AccountStep
+      title="Your shop is waiting for approval"
+      description={`${shop ? `${shop} is set up. ` : "Your shop is set up. "}Enter the code Khanect gave you, or wait here: this page opens on its own once your shop is approved.`}
+      onSubmit={(event) => void submit(event)}
+      action={
+        <Button type="submit" disabled={pending}>
+          {pending ? <Spinner data-icon="inline-start" /> : null}
+          Open my shop
+        </Button>
+      }
+    >
       <FieldGroup density="form-compact">
         <Field data-invalid={Boolean(shownProblem) || undefined}>
           <FieldLabel htmlFor="shop-access-code">Access code</FieldLabel>
@@ -145,7 +162,7 @@ export function AccessCodeForm() {
             disabled={pending}
             aria-invalid={Boolean(shownProblem)}
             aria-describedby={
-              shownProblem ? "shop-access-code-error" : "shop-access-code-hint"
+              shownProblem ? "shop-access-code-error" : undefined
             }
             onChange={(event) => {
               setCode(event.target.value)
@@ -154,19 +171,11 @@ export function AccessCodeForm() {
           />
           {shownProblem ? (
             <FieldError id="shop-access-code-error">{shownProblem}</FieldError>
-          ) : (
-            <FieldDescription id="shop-access-code-hint">
-              Ask Khanect for your shop’s code. If they approve your shop
-              instead, this page opens on its own.
-            </FieldDescription>
-          )}
+          ) : null}
         </Field>
         {failure ? <ErrorAlert error={failure} /> : null}
-        <Button type="submit" size="account-submit" disabled={pending}>
-          {pending ? <Spinner data-icon="inline-start" /> : null}
-          Open my shop
-        </Button>
       </FieldGroup>
-    </form>
+      {children}
+    </AccountStep>
   )
 }

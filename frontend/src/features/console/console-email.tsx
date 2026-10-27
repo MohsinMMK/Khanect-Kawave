@@ -6,6 +6,7 @@ import { toast } from "sonner"
 
 import { errorMessage } from "@/components/form-utils"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { RecordRow, RecordSection } from "@/components/record-profile"
 import {
   RecordsTable,
   type RecordsTableColumn,
@@ -30,7 +31,6 @@ import {
   readableValue,
   useConsoleWords,
 } from "./console-format"
-import { ConsoleFacts } from "./console-facts"
 import { useConsoleEnded } from "./console-session"
 import { MAIL_MODE_KEYS } from "./console-system-words"
 
@@ -241,35 +241,34 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
         />
       ) : (
         <>
-          <ConsoleFacts
-            title={t("console.email.today")}
-            rows={[
-              {
-                label: t("console.email.mail"),
-                value: t(MAIL_MODE_KEYS[email.data.mail]),
-                hint: mailOff ? t("console.email.offHint") : null,
-              },
-              {
-                label: t("console.email.quota"),
-                value: t("console.email.ofLimit", {
-                  used: formatConsoleNumber(email.data.quota.used, language),
-                  limit: formatConsoleNumber(email.data.quota.limit, language),
-                }),
-              },
-              {
-                label: t("console.email.staff"),
-                value: t("console.email.ofLimit", {
-                  used: formatConsoleNumber(email.data.staff.used, language),
-                  limit: formatConsoleNumber(email.data.staff.limit, language),
-                }),
-                hint: t("console.email.shopShare", {
-                  count: email.data.shop_share,
-                }),
-              },
-              {
-                label: t("console.email.pending"),
-                value: formatConsoleNumber(email.data.pending, language),
-                hint: email.data.oldest_pending_at
+          <RecordSection title={t("console.email.today")}>
+            <RecordRow
+              label={t("console.email.mail")}
+              hint={mailOff ? t("console.email.offHint") : null}
+            >
+              {t(MAIL_MODE_KEYS[email.data.mail])}
+            </RecordRow>
+            <RecordRow label={t("console.email.quota")}>
+              {t("console.email.ofLimit", {
+                used: formatConsoleNumber(email.data.quota.used, language),
+                limit: formatConsoleNumber(email.data.quota.limit, language),
+              })}
+            </RecordRow>
+            <RecordRow
+              label={t("console.email.staff")}
+              hint={t("console.email.shopShare", {
+                count: email.data.shop_share,
+              })}
+            >
+              {t("console.email.ofLimit", {
+                used: formatConsoleNumber(email.data.staff.used, language),
+                limit: formatConsoleNumber(email.data.staff.limit, language),
+              })}
+            </RecordRow>
+            <RecordRow
+              label={t("console.email.pending")}
+              hint={
+                email.data.oldest_pending_at
                   ? t("console.email.oldest", {
                       date: formatConsoleDateTime(
                         email.data.oldest_pending_at,
@@ -277,10 +276,12 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
                         operator.time_zone
                       ),
                     })
-                  : null,
-              },
-            ]}
-          />
+                  : null
+              }
+            >
+              {formatConsoleNumber(email.data.pending, language)}
+            </RecordRow>
+          </RecordSection>
           <section
             aria-labelledby={failedId}
             className="flex min-w-0 flex-col gap-3"
@@ -294,8 +295,8 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
               </p>
             ) : (
               <RecordsTable
+                fit={false}
                 density="register"
-                dividers={false}
                 rows={email.data.failed}
                 columns={failedColumns}
                 caption={t("console.email.notSent.caption")}
@@ -316,8 +317,8 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
               </p>
             ) : (
               <RecordsTable
+                fit={false}
                 density="register"
-                dividers={false}
                 rows={email.data.by_purpose.map((row) => ({
                   ...row,
                   id: row.purpose,
@@ -341,8 +342,8 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
               </p>
             ) : (
               <RecordsTable
+                fit={false}
                 density="register"
-                dividers={false}
                 rows={email.data.staff_shops.map((row) => ({
                   ...row,
                   id: row.business_id,

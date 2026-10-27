@@ -1,6 +1,8 @@
+import { useState } from "react"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 
-import { AuthLayout } from "@/components/auth-layout"
+import { AccountPage } from "@/components/account-page"
+import { SignOutButton } from "@/components/sign-out-button"
 import { needsFirstPassword } from "@/features/auth/first-password"
 import { ShopChooser } from "@/features/auth/shop-chooser"
 import { readCurrentSession } from "@/lib/session-api"
@@ -26,12 +28,13 @@ export const Route = createFileRoute("/choose-shop")({
 })
 
 function ChooseShopPage() {
+  const [opening, setOpening] = useState(false)
   return (
-    <AuthLayout
-      title="Choose a shop"
-      description="You belong to more than one shop."
+    <AccountPage
+      title="Open a shop"
+      headerAction={<SignOutButton disabled={opening} />}
     >
-      <ShopChooser />
-    </AuthLayout>
+      <ShopChooser onOpeningChange={setOpening} />
+    </AccountPage>
   )
 }

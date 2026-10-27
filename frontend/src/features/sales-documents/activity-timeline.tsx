@@ -35,7 +35,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import type { ActivityEvent } from "@/lib/types"
 
 /** Events shown before "Show earlier activity". */
@@ -116,7 +116,7 @@ function ActivityItem({ event }: { event: ActivityEvent }) {
           </span>
         ) : null}
         <span className="text-xs text-muted-foreground">
-          <time dateTime={event.at}>{formatQatar(event.at)}</time>
+          <time dateTime={event.at}>{formatShop(event.at)}</time>
           {event.actor_name ? (
             <>
               {" · "}

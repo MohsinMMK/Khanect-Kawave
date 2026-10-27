@@ -1,4 +1,9 @@
-import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
+import {
+  optionalSearchChoice,
+  optionalSearchDate,
+  optionalSearchPage,
+  optionalSearchText,
+} from "@/lib/route-search"
 import type { RegisterRecordStatus } from "@/lib/api-registers"
 
 /**
@@ -22,14 +27,10 @@ export type TradeInsSearch = {
   to?: string
   /** `<key>_<asc|desc>`. */
   sort?: string
+  /** The register page from 2; page 1 stays out of the URL. */
+  page?: number
   /** Opens that trade-in's sheet. */
   trade?: string
-}
-
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
-
-function optionalDate(value: unknown): string | undefined {
-  return typeof value === "string" && DATE_ONLY.test(value) ? value : undefined
 }
 
 function optionalFlag(value: unknown): true | undefined {
@@ -45,9 +46,10 @@ export function validateTradeInsSearch(
     view: optionalSearchChoice(search.view, ["cancelled"]),
     q: optionalSearchText(search.q),
     status: optionalSearchChoice(search.status, ["posted", "cancelled"]),
-    from: optionalDate(search.from),
-    to: optionalDate(search.to),
+    from: optionalSearchDate(search.from),
+    to: optionalSearchDate(search.to),
     sort: optionalSearchText(search.sort),
+    page: optionalSearchPage(search.page),
     trade: optionalSearchText(search.trade),
   }
 }

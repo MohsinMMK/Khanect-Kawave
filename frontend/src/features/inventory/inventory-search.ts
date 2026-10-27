@@ -35,6 +35,8 @@ export type LotSearch = {
   status?: LotRegisterStatus
   location?: string
   sort?: RegisterSort<LotSortKey>
+  /** The page from 2; page 1 stays out of the URL. */
+  page?: number
   /** Opens that batch's sheet. */
   batch?: string
 }

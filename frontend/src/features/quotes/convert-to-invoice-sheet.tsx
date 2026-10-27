@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { invoiceRecordLink } from "@/features/invoices/invoice-links"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import { fetchOpenPeriods, fulfillSalesWork } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
@@ -112,7 +112,7 @@ export function ConvertToInvoiceSheet({
   })
   // The order converts at today's Qatar date; the server sets it.
   const transactionDate = useTransactionDate(periodId, {})
-  const [today] = useState(qatarToday)
+  const [today] = useState(shopToday)
 
   const fulfill = useMutation({
     mutationFn: () =>

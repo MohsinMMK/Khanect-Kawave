@@ -1,3 +1,4 @@
+import { pageSearchPatch } from "@/lib/route-search"
 import { useCallback, useMemo, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -9,22 +10,17 @@ import {
 
 import { AppSelect } from "@/components/app-select"
 import { IconTile } from "@/components/icon-tile"
-import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
-import { QueryGate } from "@/components/query-state"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import {
-  RecordsTable,
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import {
-  announceHiddenColumn,
-  registerFooter,
-} from "@/components/records-table-notices"
+import { announceHiddenColumn } from "@/components/records-table-notices"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { TextCell } from "@/components/register-cells"
+import { RegisterList } from "@/components/register-list"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
@@ -55,7 +51,7 @@ import type {
 } from "@/lib/types"
 import { salesSummaryQueryKey } from "./invoice-followup-keys"
 import { registerBusinessDay, registerCustomerName } from "./invoice-register"
-import { formatBusinessDate, qatarToday } from "@/lib/qatar"
+import { formatBusinessDate, shopToday } from "@/lib/qatar"
 import { PaymentStatusFilter } from "./invoice-register-controls"
 import {
   InvoiceBoardView,
@@ -65,8 +61,14 @@ import {
   PaymentSplit,
   type RegisterViewProps,
 } from "./invoice-register-views"
-import { useInvoicePages, type RegisterQuery } from "./invoice-register-query"
-import { REGISTER_PAGE_SIZE } from "@/lib/register-state"
+import {
+  collectInvoiceRows,
+  useInvoicePage,
+  type RegisterQuery,
+} from "./invoice-register-query"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { exportColumnsFromTable, numberCell } from "@/lib/export-table"
+import { useTablePageSize } from "@/lib/register-state"
 import { newInvoiceLink } from "./invoice-links"
 import {
   DEFAULT_INVOICE_SORT,
@@ -168,7 +170,7 @@ export function InvoicesPage({
   const paymentApplies = invoices && view !== "overview"
   const payment = paymentApplies ? invoicePaymentFilters(search) : []
   const dateApplied = search.date === "today"
-  const today = dateApplied ? qatarToday() : undefined
+  const today = dateApplied ? shopToday() : undefined
   const range = useMemo(() => ({ date_from: today, date_to: today }), [today])
   const [filtersOpen, setFiltersOpen] = useState(false)
   // The summary feeds the Board, Grouped and Overview counts and the
@@ -228,7 +230,10 @@ export function InvoicesPage({
   )
 
   function openView(next: InvoiceView) {
-    onSearchChange({ view: next === "list" ? undefined : next })
+    onSearchChange({
+      view: next === "list" ? undefined : next,
+      page: undefined,
+    })
   }
 
   function clearFilters() {
@@ -271,6 +276,15 @@ export function InvoicesPage({
     const byId = registerColumns(invoices, openRow)
     return shownIds.map((id) => byId[id])
   }, [invoices, openRow, shownIds])
+  const exportColumns = useMemo(
+    () => exportColumnsFromTable(columns),
+    [columns]
+  )
+  const download = useRegisterDownload({
+    name: view === "returns" ? "Returns" : "Invoices",
+    columns: exportColumns,
+    load: (limit) => collectInvoiceRows({ ...query, payment }, limit),
+  })
   const columnMenu: RecordsTableColumnMenu = {
     onSort: (key, next) =>
       setSort(
@@ -295,6 +309,8 @@ export function InvoicesPage({
     onOpen: openRow,
     onSortChange: setSort,
     columnMenu,
+    page: search.page ?? 1,
+    onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
   }
 
   const chips = [
@@ -429,6 +445,7 @@ export function InvoicesPage({
               shortcut: "Alt+N",
               onSelect: () => openSale(),
             },
+            ...(drafts ? [] : [download]),
             ...(settingsGroup?.actions.flatMap((action) =>
               action.link ? [{ label: action.label, render: action.link }] : []
             ) ?? []),
@@ -519,7 +536,16 @@ function RegisterViewContent({
   switch (view) {
     case "list":
     case "returns":
-      return <RegisterList {...viewProps} columns={columns} empty={empty} />
+      // One instance per view: Invoices and Returns keep no rows, page size or
+      // query in common.
+      return (
+        <InvoiceRegisterList
+          key={view}
+          {...viewProps}
+          columns={columns}
+          empty={empty}
+        />
+      )
     case "grouped":
       return <InvoiceGroupedView {...viewProps} columns={columns} />
     case "board":
@@ -538,7 +564,7 @@ function RegisterViewContent({
   }
 }
 
-function RegisterList({
+function InvoiceRegisterList({
   columns,
   empty,
   ...props
@@ -547,53 +573,25 @@ function RegisterList({
   empty: ReactNode
 }) {
   const invoices = props.query.scope === "sale"
-  const { pages, rows, hasMore } = useInvoicePages({
-    ...props.query,
-    payment: props.payment,
-    limit: REGISTER_PAGE_SIZE,
-  })
-  const noun = invoices ? "invoices" : "returns"
-  const one = invoices ? "invoice" : "return"
+  const size = useTablePageSize(
+    invoices ? "kawave.invoices.page-size" : "kawave.invoices.returns.page-size"
+  )
+  const register = useInvoicePage(
+    { ...props.query, payment: props.payment },
+    { page: props.page, onPageChange: props.onPageChange, size }
+  )
   return (
-    <QueryGate
-      isPending={pages.isPending}
-      error={pages.isFetchNextPageError ? null : pages.error}
-      onRetry={() => void pages.refetch()}
+    <RegisterList
+      register={register}
+      columns={columns}
+      caption={invoices ? "Invoices" : "Returns"}
+      empty={empty}
+      selectedId={props.selectedId}
+      onOpen={props.onOpen}
+      sort={invoiceTableSort(props.query.sort)}
+      columnMenu={props.columnMenu}
       recovery={`${invoices ? "Invoices" : "Returns"} could not be loaded. Check the connection and try again.`}
-    >
-      {rows.length === 0 ? (
-        empty
-      ) : (
-        <RecordsTable
-          density="register"
-          dividers={false}
-          rows={rows}
-          columns={columns}
-          caption={invoices ? "Invoices" : "Returns"}
-          onRowClick={props.onOpen}
-          selectedRowId={props.selectedId}
-          sort={invoiceTableSort(props.query.sort)}
-          columnMenu={props.columnMenu}
-          columnFit
-          pinFirstColumn
-          // The register pages have no server count, so the footer counts
-          // the loaded rows while more pages wait.
-          footer={registerFooter(rows.length, { one, many: noun }, hasMore)}
-        />
-      )}
-      <LoadMoreRecords
-        hasMore={hasMore}
-        pending={pages.isFetchingNextPage}
-        onLoad={() => void pages.fetchNextPage()}
-        label={`Load more ${noun}`}
-        pendingLabel={`Loading ${noun}…`}
-      />
-      {pages.isFetchNextPageError ? (
-        <p role="alert" className="text-sm text-destructive">
-          More {noun} could not be loaded. Use Load more {noun} to retry.
-        </p>
-      ) : null}
-    </QueryGate>
+    />
   )
 }
 
@@ -823,6 +821,10 @@ function registerColumns(
         ) : (
           <MoneyText value={row.outstanding_amount} />
         ),
+      exportValue: (row) =>
+        row.outstanding_amount === null || reversed(row)
+          ? ""
+          : numberCell(row.outstanding_amount),
     },
     total: {
       id: "total",
@@ -831,6 +833,7 @@ function registerColumns(
       sortKey: invoices ? "total" : undefined,
       numeric: true,
       cell: (row) => <MoneyText value={row.total} />,
+      exportValue: (row) => numberCell(row.total),
     },
   }
 }

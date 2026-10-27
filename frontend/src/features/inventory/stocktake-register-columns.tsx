@@ -5,7 +5,7 @@ import { IconTile } from "@/components/icon-tile"
 import type { RecordsTableColumn } from "@/components/records-table"
 import { Button } from "@/components/ui/button"
 import type { StocktakeSummary } from "@/lib/types"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { StocktakeStatus } from "./stocktake-register"
 import { stocktakeName, type StocktakeColumn } from "./stocktake-register-model"
 import { sessionLocation } from "./stocktake-state"
@@ -75,7 +75,7 @@ export function stocktakeColumns({
       sortKey: "started",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQatar(row.snapshot_at),
+      cell: (row) => formatShop(row.snapshot_at),
     },
     updated: {
       id: "updated",
@@ -83,7 +83,7 @@ export function stocktakeColumns({
       sortKey: "updated",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQatar(row.updated_at),
+      cell: (row) => formatShop(row.updated_at),
     },
   }
 }

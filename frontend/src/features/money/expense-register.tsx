@@ -3,6 +3,7 @@ import { ReceiptDollarIcon } from "@hugeicons/core-free-icons"
 
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
+import { numberCell } from "@/lib/export-table"
 import type { RecordsTableColumn } from "@/components/records-table"
 import { TextCell } from "@/components/register-cells"
 import type {
@@ -156,6 +157,7 @@ export function expenseColumns(
       width: "money",
       hideable: true,
       cell: (row) => <MoneyText value={row.amount} />,
+      exportValue: (row) => numberCell(row.amount),
     },
     method: {
       id: "method",

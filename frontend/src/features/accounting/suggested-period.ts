@@ -1,4 +1,4 @@
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 import type { Period } from "@/lib/types"
 
 type PeriodDraft = { name: string; start: string; end: string }
@@ -21,7 +21,7 @@ export function suggestedPeriod(
   now: Date = new Date()
 ): PeriodDraft {
   if (!periods) return { name: "", start: "", end: "" }
-  const today = qatarToday(now)
+  const today = shopToday(now)
   const firstYear = Number(today.slice(0, 4))
   const coversToday = periods.some(
     (period) => period.starts_on <= today && today <= period.ends_on

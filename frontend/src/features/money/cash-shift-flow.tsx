@@ -18,7 +18,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { formatQar } from "@/lib/money"
+import { formatMoney } from "@/lib/money"
 import type { DailyReconciliation } from "@/lib/types"
 
 import {
@@ -174,7 +174,7 @@ export function CloseTillBody({
               {TILL_NOTE_VALUES.map((value) => (
                 <Field key={value}>
                   <FieldLabel htmlFor={`till-note-${value}`}>
-                    {formatQar(value)}
+                    {formatMoney(value)}
                   </FieldLabel>
                   <Input
                     id={`till-note-${value}`}

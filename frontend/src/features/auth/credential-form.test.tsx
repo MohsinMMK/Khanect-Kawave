@@ -172,9 +172,6 @@ describe("email credential redemption", () => {
     expect(fetch).toHaveBeenCalledOnce()
     await user.type(password, "Existing-password-2026!")
     expect(password).toHaveAttribute("aria-invalid", "false")
-    expect(password).toHaveAccessibleDescription(
-      "Your invitation sets the shop and role."
-    )
     await user.click(screen.getByRole("button", { name: "Accept invitation" }))
     await screen.findByRole("heading", { name: "Invitation accepted" })
     expect(fetch.mock.calls).toEqual(
@@ -256,8 +253,8 @@ describe("email credential redemption", () => {
     )
     await user.click(screen.getByRole("button", { name: "Accept invitation" }))
     // The error shows beside the form; the link is kept for another try.
-    await waitFor(() =>
-      expect(screen.getAllByRole("alert").length).toBeGreaterThan(1)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The link may already be used."
     )
     expect(screen.queryByText("Link unavailable")).not.toBeInTheDocument()
     expect(captureFragmentToken("invite")).not.toBeNull()
@@ -372,7 +369,7 @@ describe("email credential redemption", () => {
     setup("invite")
     await screen.findByText("Link unavailable")
     expect(
-      screen.getByText("Ask your shop owner for a new invitation")
+      screen.getByText(/Ask your shop owner for a new invitation/)
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("link", { name: "Request a new reset link" })
@@ -493,8 +490,15 @@ describe("email confirmation after signup", () => {
     const onSignedIn = vi.fn(async () => undefined)
     setup("setup", { onSignedIn })
     const user = userEvent.setup()
-    expect(await screen.findByText("Confirm your email")).toBeInTheDocument()
+    await screen.findByRole("button", { name: "Confirm email" })
+    expect(
+      screen.getByRole("heading", { name: "Confirm your email" })
+    ).toBeInTheDocument()
     expect(screen.queryByLabelText("New password")).not.toBeInTheDocument()
+    // The recovery path for a forgotten password is stated at the field.
+    expect(screen.getByLabelText("Password")).toHaveAccessibleDescription(
+      "Forgot it? Sign up again with the same email for a new link."
+    )
     await user.click(screen.getByRole("button", { name: "Confirm email" }))
     expect(
       screen.getByText("Enter the password you chose.")

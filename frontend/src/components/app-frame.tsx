@@ -1,0 +1,85 @@
+import {
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from "react"
+
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
+import { useAppearance } from "@/lib/appearance-context"
+import { cn } from "@/lib/utils"
+
+/**
+ * The frame the shop app and the Console share: the sidebar provider (open
+ * or folded to icons, starting as Settings › Appearance says and following
+ * a change to it), the sidebar itself, and the page beside it with its
+ * padding, so a workspace header lines up the same in both apps. The frame
+ * brings the page's `<main id="main">`; `after` holds what sits beside the
+ * page (the phone dock, the search).
+ */
+export function AppFrame({
+  sidebar,
+  width,
+  insetVariant,
+  insetOverflow = "hidden",
+  mainRef,
+  mainClassName,
+  after,
+  children,
+}: {
+  sidebar: ReactNode
+  /** The open sidebar's width, e.g. `19rem`. */
+  width: string
+  insetVariant?: ComponentProps<typeof SidebarInset>["variant"]
+  /** `clip` keeps a sticky page header working inside the page. */
+  insetOverflow?: "hidden" | "clip"
+  mainRef?: Ref<HTMLElement>
+  mainClassName?: string
+  after?: ReactNode
+  children: ReactNode
+}) {
+  const { preferences } = useAppearance()
+  const [sidebarState, setSidebarState] = useState({
+    preference: preferences.sidebar,
+    open: preferences.sidebar === "expanded",
+  })
+  if (sidebarState.preference !== preferences.sidebar) {
+    setSidebarState({
+      preference: preferences.sidebar,
+      open: preferences.sidebar === "expanded",
+    })
+  }
+  return (
+    <SidebarProvider
+      style={{ "--sidebar-width": width } as CSSProperties}
+      open={sidebarState.open}
+      onOpenChange={(open) =>
+        setSidebarState((current) => ({ ...current, open }))
+      }
+    >
+      {sidebar}
+      <SidebarInset
+        variant={insetVariant}
+        className={
+          insetOverflow === "clip"
+            ? "min-w-0 overflow-x-clip"
+            : "min-w-0 overflow-x-hidden"
+        }
+      >
+        <main
+          ref={mainRef}
+          id="main"
+          tabIndex={-1}
+          className={cn(
+            "page-frame min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10",
+            mainClassName
+          )}
+        >
+          {children}
+        </main>
+      </SidebarInset>
+      {after}
+    </SidebarProvider>
+  )
+}

@@ -762,7 +762,7 @@ function DocumentEntries({ document }: { document: DocumentView }) {
       <p className="text-sm text-muted-foreground">
         Staff only. How this record changed the books.
       </p>
-      <Table scrollHint>
+      <Table grid scrollHint>
         <TableCaption className="sr-only">Accounting entries</TableCaption>
         <TableHeader>
           <TableRow>

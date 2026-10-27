@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { AuthLayout } from "@/components/auth-layout"
+import { AccountPage } from "@/components/account-page"
 import { CredentialForm } from "@/features/auth/credential-form"
 import { googleSearch } from "@/lib/google-sign-in"
 export const Route = createFileRoute("/invite")({
@@ -9,11 +9,8 @@ export const Route = createFileRoute("/invite")({
 function Entry() {
   const { google } = Route.useSearch()
   return (
-    <AuthLayout
-      title="Join your shop team"
-      description="Confirm the email link, then sign in to continue."
-    >
+    <AccountPage title="Accept an invitation">
       <CredentialForm purpose="invite" googleResult={google} />
-    </AuthLayout>
+    </AccountPage>
   )
 }

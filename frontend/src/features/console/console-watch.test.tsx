@@ -34,7 +34,13 @@ import { ConsoleSupport } from "./console-support"
 import { ConsoleSystem } from "./console-system"
 
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    loading: vi.fn(),
+    dismiss: vi.fn(),
+  },
 }))
 
 function json(data: unknown, status = 200) {
@@ -196,6 +202,11 @@ function overview(days: number): Overview {
   }
 }
 
+/** The value beside a fact's label in a record section. */
+function factValue(label: string) {
+  return screen.getByText(label).closest("dt")!.nextElementSibling
+}
+
 describe("Console Overview", () => {
   it("lists what needs someone with links, the counts and the trend as a table", async () => {
     const user = userEvent.setup()
@@ -221,8 +232,8 @@ describe("Console Overview", () => {
     expect(screen.queryByText(/keys? ends? soon/)).not.toBeInTheDocument()
     expect(screen.queryByText(/couldn’t be created/)).not.toBeInTheDocument()
 
-    expect(screen.getByText("Approved").nextSibling).toHaveTextContent("12")
-    expect(screen.getByText("Signed in now").nextSibling).toHaveTextContent("3")
+    expect(factValue("Approved")).toHaveTextContent("12")
+    expect(factValue("Signed in now")).toHaveTextContent("3")
 
     const activeTable = screen.getByRole("table", {
       name: "Active shops per day",
@@ -285,7 +296,7 @@ describe("Console Activity log", () => {
             },
           ],
         }),
-      "GET /api/console/activity?shop=biz-1": () =>
+      "GET /api/console/activity?shop=biz-1&limit=25": () =>
         json({
           entries: [
             entry({}),
@@ -303,7 +314,7 @@ describe("Console Activity log", () => {
           ],
           next_cursor: "c-2",
         }),
-      "GET /api/console/activity?shop=biz-1&cursor=c-2": () =>
+      "GET /api/console/activity?shop=biz-1&cursor=c-2&limit=25": () =>
         json({
           entries: [entry({ audit_id: "a-3", action: "shop.future_thing" })],
           next_cursor: null,
@@ -326,15 +337,11 @@ describe("Console Activity log", () => {
       within(table).getByText("Sara Ali · Corner Café")
     ).toBeInTheDocument()
     expect(within(table).getByText("Kawave")).toBeInTheDocument()
-    expect(screen.getByText("2 entries shown")).toBeInTheDocument()
+    expect(screen.getByText("1–2")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Show more" }))
-    expect(
-      await within(table).findByText("Shop future thing")
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Show more" })
-    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Next page" }))
+    expect(await screen.findByText("Shop future thing")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
 
     await user.click(
       screen.getByRole("button", { name: "Clear Shop filter: Corner Café" })
@@ -361,7 +368,7 @@ describe("Console Activity log", () => {
     let exports = 0
     mockApi({
       "GET /api/console/operators": () => json({ operators: [] }),
-      "GET /api/console/activity?shop=biz-1": () =>
+      "GET /api/console/activity?shop=biz-1&limit=25": () =>
         json({ entries: [entry({})], next_cursor: null }),
       "GET /api/console/activity/export?shop=biz-1": () => {
         exports += 1
@@ -389,15 +396,16 @@ describe("Console Activity log", () => {
       await user.click(
         screen.getByRole("button", { name: "Activity log actions" })
       )
-      await user.click(
-        await screen.findByRole("menuitem", { name: "Download CSV" })
-      )
+      // Download opens CSV, Excel and PDF beside it.
+      const menu = await screen.findByRole("menuitem", { name: "Download" })
+      menu.focus()
+      await user.keyboard("{ArrowRight}")
+      await user.click(await screen.findByRole("menuitem", { name: "CSV" }))
     }
     await download()
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        "We couldn’t download the activity log",
-        { description: expect.any(String) }
+        "The download could not be prepared. Try again."
       )
     )
     // The page stays put rather than leaving for the file.
@@ -407,7 +415,7 @@ describe("Console Activity log", () => {
 
     await download()
     await waitFor(() => expect(saved).toHaveLength(1))
-    expect(saved[0].name).toBe("console-activity.csv")
+    expect(saved[0].name).toMatch(/^console-activity-\d{4}-\d{2}-\d{2}\.csv$/)
     expect(await saved[0].blob.text()).toContain("2026-10-17,Shop approved")
     click.mockRestore()
   })
@@ -705,8 +713,6 @@ describe("Console System", () => {
     expect(screen.getByText("52 MB")).toBeInTheDocument()
     expect(screen.getByText("Release key")).toBeInTheDocument()
     expect(screen.getByText("37 days left")).toBeInTheDocument()
-    expect(
-      screen.getByText("New shops can register").nextSibling
-    ).toHaveTextContent("Off")
+    expect(factValue("New shops can register")).toHaveTextContent("Off")
   })
 })

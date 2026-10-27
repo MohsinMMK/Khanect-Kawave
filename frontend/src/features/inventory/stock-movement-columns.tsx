@@ -15,7 +15,7 @@ import {
   movementLocation,
   movementQuantity,
 } from "./stock-movement-display"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import {
   movementItemName,
   movementSource,
@@ -47,7 +47,7 @@ export function movementColumns({
               variant="link"
               size="text-link"
               className="max-w-full min-w-0 shrink whitespace-nowrap"
-              aria-label={`Show stock history for ${itemName} on ${formatQatar(row.occurred_at)}`}
+              aria-label={`Show stock history for ${itemName} on ${formatShop(row.occurred_at)}`}
               title={itemName}
               onClick={() => onOpen(row)}
             >
@@ -64,7 +64,7 @@ export function movementColumns({
       hideOnMobile: true,
       cell: (row) => (
         <span className="tabular-nums" dir="ltr">
-          {formatQatar(row.occurred_at)}
+          {formatShop(row.occurred_at)}
         </span>
       ),
     },

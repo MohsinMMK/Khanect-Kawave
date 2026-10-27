@@ -15,6 +15,7 @@ import {
 import {
   WorkspaceToolbar,
   type WorkspaceToolbarChip,
+  type WorkspaceToolbarMoreAction,
 } from "@/components/workspace-toolbar"
 import { useRegisterTabs } from "@/lib/register-preferences"
 
@@ -33,7 +34,7 @@ type CatalogMultiFilter = {
   options: { value: string; label: string }[]
 }
 
-type CatalogMoreAction = { label: string; onSelect: () => void }
+type CatalogMoreAction = WorkspaceToolbarMoreAction
 
 const DEFAULT_CATALOG_TABS: readonly CatalogTab[] = [
   "products",

@@ -168,6 +168,22 @@ describe("Console sign-in", () => {
     })
   })
 
+  it("goes back from the code step to email and password with the Back icon", async () => {
+    const user = userEvent.setup()
+    mockApi({
+      "POST /api/console/auth/sign-in": () =>
+        refusal("two_factor_required", 401),
+    })
+    renderAt("/console/sign-in", <ConsoleSignInForm />)
+    await user.type(await screen.findByLabelText("Email"), "a@example.test")
+    await user.type(screen.getByLabelText("Password"), "pw")
+    await user.click(screen.getByRole("button", { name: "Sign in" }))
+    await screen.findByLabelText("6-digit code or recovery code")
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(screen.getByLabelText("Email")).toHaveValue("a@example.test")
+    expect(screen.getByLabelText("Password")).toHaveValue("")
+  })
+
   it("reads a wrong email or password the same, and starts again when the password stops working", async () => {
     const user = userEvent.setup()
     let step = 0
@@ -218,7 +234,8 @@ describe("Console setup link", () => {
       "POST /api/console/auth/setup/finish": () =>
         json({ recovery_codes: ["aaaa-bbbb", "cccc-dddd"] }),
     })
-    renderAt("/console/setup", <ConsoleSetupFlow />)
+    const progress = vi.fn()
+    renderAt("/console/setup", <ConsoleSetupFlow onProgress={progress} />)
 
     expect(
       await screen.findByText("Product Owner · owner@example.test")
@@ -254,7 +271,8 @@ describe("Console setup link", () => {
       { token: "setup-token" },
       { token: "setup-token", password: chosen },
       { token: "setup-token", code: "123456" },
-    ])
+    ]) // The page draws one dot per stage: password, authenticator, recovery codes.
+    expect(progress.mock.calls.map(([stage]) => stage)).toEqual([null, 0, 1, 2])
   })
 
   it("asks for the existing password after an authenticator reset", async () => {

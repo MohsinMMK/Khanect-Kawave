@@ -1,3 +1,4 @@
+import { pageSearchPatch } from "@/lib/route-search"
 import {
   useCallback,
   useContext,
@@ -13,19 +14,13 @@ import { UserGroupIcon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
-import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
-import { QueryGate } from "@/components/query-state"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import {
-  RecordsTable,
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import {
-  announceHiddenColumn,
-  registerFooter,
-} from "@/components/records-table-notices"
+import { announceHiddenColumn } from "@/components/records-table-notices"
 import {
   ContactListCell,
   StatusDot,
@@ -35,6 +30,7 @@ import type { StatusTone } from "@/lib/status-tones"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterEmpty } from "@/components/register-empty"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
+import { RegisterList } from "@/components/register-list"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -65,10 +61,17 @@ import { CustomerBoard } from "./customer-board"
 import { CustomerGroupsSheet } from "./customer-groups-sheet"
 import { CustomerBalanceFilter } from "./customer-register-controls"
 import {
-  useCustomerRegisterPages,
+  collectCustomerRows,
+  useCustomerRegisterPage,
   type CustomerRegisterQuery,
 } from "./customer-register-query"
-import { REGISTER_PAGE_SIZE, splitSort } from "@/lib/register-state"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import {
+  contactList,
+  exportColumnsFromTable,
+  numberCell,
+} from "@/lib/export-table"
+import { splitSort, useTablePageSize } from "@/lib/register-state"
 import {
   CUSTOMER_TYPES,
   DEFAULT_CUSTOMER_SORT,
@@ -83,6 +86,7 @@ import {
   CUSTOMER_COLUMN_IDS,
   CUSTOMER_COLUMN_ORDER_STORAGE_KEY,
   CUSTOMER_COLUMNS_STORAGE_KEY,
+  CUSTOMER_PAGE_SIZE_STORAGE_KEY,
   CUSTOMER_SORT_OPTIONS,
   CUSTOMER_TABS_STORAGE_KEY,
   CUSTOMER_VIEWS,
@@ -322,6 +326,11 @@ export function CustomersPage({
     const byId = customerColumns(openRow)
     return shownIds.map((id) => byId[id])
   }, [openRow, shownIds])
+  const download = useRegisterDownload({
+    name: view === "archived" ? "Archived customers" : "Customers",
+    columns: useMemo(() => exportColumnsFromTable(columns), [columns]),
+    load: (limit) => collectCustomerRows({ ...query, balance }, limit),
+  })
   const columnMenu: RecordsTableColumnMenu = {
     onSort: (key, next) =>
       setSort(
@@ -441,6 +450,7 @@ export function CustomersPage({
           moreLabel="More customer actions"
           onMorePrefetch={newSale?.warmSale}
           moreActions={[
+            download,
             ...(newSale
               ? [{ label: "New sale", onSelect: () => newSale.openSale() }]
               : []),
@@ -483,7 +493,9 @@ export function CustomersPage({
             />
           ) : (
             <CustomerList
-              query={{ ...query, balance, limit: REGISTER_PAGE_SIZE }}
+              query={{ ...query, balance }}
+              page={search.page ?? 1}
+              onPageChange={(page) => onSearchChange(pageSearchPatch(page))}
               columns={columns}
               empty={empty}
               selectedId={search.customer}
@@ -536,58 +548,37 @@ export function CustomersPage({
 
 function CustomerList({
   query,
+  page,
+  onPageChange,
   columns,
   empty,
   selectedId,
   onOpen,
   columnMenu,
 }: {
-  query: CustomerRegisterQuery
+  query: Omit<CustomerRegisterQuery, "limit">
+  page: number
+  onPageChange: (page: number) => void
   columns: RecordsTableColumn<CustomerRegisterRow>[]
   empty: ReactNode
   selectedId: string | undefined
   onOpen: (row: CustomerRegisterRow) => void
   columnMenu: RecordsTableColumnMenu
 }) {
-  const { pages, rows, total, hasMore } = useCustomerRegisterPages(query)
+  const size = useTablePageSize(CUSTOMER_PAGE_SIZE_STORAGE_KEY)
+  const register = useCustomerRegisterPage(query, { page, onPageChange, size })
   return (
-    <QueryGate
-      isPending={pages.isPending}
-      error={pages.isFetchNextPageError ? null : pages.error}
-      onRetry={() => void pages.refetch()}
+    <RegisterList
+      register={register}
+      columns={columns}
+      caption={query.archived ? "Archived customers" : "Customers"}
+      empty={empty}
+      selectedId={selectedId}
+      onOpen={onOpen}
+      sort={splitSort(query.sort)}
+      columnMenu={columnMenu}
       recovery="Customers could not be loaded. Check the connection and try again."
-    >
-      {rows.length === 0 ? (
-        empty
-      ) : (
-        <RecordsTable
-          density="register"
-          dividers={false}
-          rows={rows}
-          columns={columns}
-          caption={query.archived ? "Archived customers" : "Customers"}
-          onRowClick={onOpen}
-          selectedRowId={selectedId}
-          sort={splitSort(query.sort)}
-          columnMenu={columnMenu}
-          columnFit
-          pinFirstColumn
-          footer={registerFooter(total, { one: "account", many: "accounts" })}
-        />
-      )}
-      <LoadMoreRecords
-        hasMore={hasMore}
-        pending={pages.isFetchingNextPage}
-        onLoad={() => void pages.fetchNextPage()}
-        label="Load more customers"
-        pendingLabel="Loading customers…"
-      />
-      {pages.isFetchNextPageError ? (
-        <p role="alert" className="text-sm text-destructive">
-          More customers could not be loaded. Use Load more customers to retry.
-        </p>
-      ) : null}
-    </QueryGate>
+    />
   )
 }
 
@@ -673,6 +664,8 @@ function customerColumns(
       header: "Mobile",
       hideable: true,
       hideOnMobile: true,
+      exportValue: (row) =>
+        contactList(row.phone, row.extra_phones, formatPhone),
       cell: (row) => (
         <ContactListCell
           main={row.phone}
@@ -686,6 +679,7 @@ function customerColumns(
       header: "Email",
       hideable: true,
       hideOnMobile: true,
+      exportValue: (row) => contactList(row.email, row.extra_emails),
       cell: (row) => (
         <ContactListCell main={row.email} extras={row.extra_emails} />
       ),
@@ -716,6 +710,8 @@ function customerColumns(
       header: "Contact mobile",
       hideable: true,
       hideOnMobile: true,
+      exportValue: (row) =>
+        contactList(row.contact_phone, row.contact_extra_phones, formatPhone),
       cell: (row) => (
         <ContactListCell
           main={row.contact_phone}
@@ -729,6 +725,8 @@ function customerColumns(
       header: "Contact email",
       hideable: true,
       hideOnMobile: true,
+      exportValue: (row) =>
+        contactList(row.contact_email, row.contact_extra_emails),
       cell: (row) => (
         <ContactListCell
           main={row.contact_email}
@@ -787,6 +785,7 @@ function customerColumns(
       sortKey: "owed",
       hideable: true,
       numeric: true,
+      exportValue: (row) => numberCell(row.owed),
       cell: (row) => <MoneyText value={row.owed} />,
     },
     overdue: {
@@ -795,6 +794,7 @@ function customerColumns(
       hideable: true,
       numeric: true,
       hideOnMobile: true,
+      exportValue: (row) => numberCell(row.overdue_amount),
       cell: (row) => <MoneyText value={row.overdue_amount} />,
     },
     activity: {

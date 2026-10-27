@@ -54,7 +54,7 @@ import {
   type TeamCommand,
 } from "@/lib/business-access"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { StepUpProof } from "@/lib/google-sign-in"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
@@ -759,7 +759,7 @@ function InvitationRow({
         </span>
       }
       description={t("settings.team.list.invited", {
-        date: formatQatar(invitation.expires_at),
+        date: formatShop(invitation.expires_at),
       })}
       actions={
         <>

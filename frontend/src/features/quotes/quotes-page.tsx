@@ -1,3 +1,4 @@
+import { pageSearchPatch } from "@/lib/route-search"
 import { useCallback, useMemo, useState } from "react"
 import type { ReactNode } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -6,20 +7,15 @@ import { InboxIcon, FileDollarIcon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { IconTile } from "@/components/icon-tile"
-import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
-import { QueryGate } from "@/components/query-state"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import {
-  RecordsTable,
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import {
-  announceHiddenColumn,
-  registerFooter,
-} from "@/components/records-table-notices"
+import { announceHiddenColumn } from "@/components/records-table-notices"
 import { TextCell } from "@/components/register-cells"
+import { RegisterList } from "@/components/register-list"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
@@ -48,8 +44,14 @@ import type {
   SalesWorkSummary,
 } from "@/lib/types"
 import { kindLabel } from "./quote-lines"
-import { useQuotePages, useQuoteTotals } from "./quote-register-query"
-import { REGISTER_PAGE_SIZE } from "@/lib/register-state"
+import {
+  collectQuoteRows,
+  useQuotePage,
+  useQuoteTotals,
+} from "./quote-register-query"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { exportColumnsFromTable, numberCell } from "@/lib/export-table"
+import { useTablePageSize } from "@/lib/register-state"
 import {
   QuoteBoardView,
   QuoteCardsView,
@@ -86,7 +88,7 @@ import {
   salesWorkPartyName,
   type QuoteStage,
 } from "./quotes-filters"
-import { formatQatarDay } from "@/lib/qatar"
+import { formatShopDay } from "@/lib/qatar"
 
 /**
  * `/quotes`: quotations, sales orders and older held sales in views the
@@ -169,8 +171,8 @@ export function QuotesPage({
     // than keeping a filter the viewer cannot see.
     onSearchChange(
       next === "overview"
-        ? { view: next, stage: undefined }
-        : { view: next === "list" ? undefined : next }
+        ? { view: next, stage: undefined, page: undefined }
+        : { view: next === "list" ? undefined : next, page: undefined }
     )
   }
 
@@ -198,6 +200,24 @@ export function QuotesPage({
     const byId = quoteColumns(openRow)
     return shownIds.map((id) => byId[id])
   }, [openRow, shownIds])
+  const exportColumns = useMemo(
+    () => exportColumnsFromTable(columns),
+    [columns]
+  )
+  const download = useRegisterDownload({
+    name: "Quotes",
+    columns: exportColumns,
+    load: (limit) =>
+      collectQuoteRows(
+        {
+          settledSearch,
+          kind,
+          sort,
+          stage: stage ? quoteStageDefinition(stage).server : undefined,
+        },
+        limit
+      ),
+  })
   const columnMenu: RecordsTableColumnMenu = {
     onSort: (key, next) =>
       setSort(next ? `${key as SalesWorkSortKey}_${next}` : DEFAULT_QUOTE_SORT),
@@ -219,6 +239,8 @@ export function QuotesPage({
     selectedId: search.quote,
     onOpen: openRow,
     onSortChange: setSort,
+    page: search.page ?? 1,
+    onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
   }
 
   const stageLabel = STAGE_OPTIONS.find((option) => option.value === stage)
@@ -338,6 +360,7 @@ export function QuotesPage({
               shortcut: "Alt+N",
               onSelect: () => openSale(),
             },
+            download,
             ...(settingsGroup?.actions.flatMap((action) =>
               action.link ? [{ label: action.label, render: action.link }] : []
             ) ?? []),
@@ -448,60 +471,33 @@ function QuoteList({
   selectedId,
   onOpen,
   columnMenu,
+  page,
+  onPageChange,
 }: QuoteViewProps & {
   columns: RecordsTableColumn<SalesWorkSummary>[]
   columnMenu: RecordsTableColumnMenu
   empty: ReactNode
 }) {
-  const { pages, rows, hasMore } = useQuotePages({
-    ...query,
-    stage: stage ? quoteStageDefinition(stage).server : undefined,
-    limit: REGISTER_PAGE_SIZE,
-  })
+  const size = useTablePageSize("kawave.quotes.page-size")
+  const register = useQuotePage(
+    {
+      ...query,
+      stage: stage ? quoteStageDefinition(stage).server : undefined,
+    },
+    { page, onPageChange, size }
+  )
   return (
-    <QueryGate
-      isPending={pages.isPending}
-      error={pages.isFetchNextPageError ? null : pages.error}
-      onRetry={() => void pages.refetch()}
+    <RegisterList
+      register={register}
+      columns={columns}
+      caption="Quotes"
+      empty={empty}
+      selectedId={selectedId}
+      onOpen={onOpen}
+      sort={quoteTableSort(query.sort)}
+      columnMenu={columnMenu}
       recovery="Quotes could not be loaded. Check the connection and try again."
-    >
-      {rows.length === 0 ? (
-        empty
-      ) : (
-        <RecordsTable
-          density="register"
-          dividers={false}
-          rows={rows}
-          columns={columns}
-          caption="Quotes"
-          onRowClick={onOpen}
-          selectedRowId={selectedId}
-          sort={quoteTableSort(query.sort)}
-          columnMenu={columnMenu}
-          columnFit
-          pinFirstColumn
-          // The register pages have no server count, so the footer counts
-          // the loaded rows while more pages wait.
-          footer={registerFooter(
-            rows.length,
-            { one: "quote", many: "quotes" },
-            hasMore
-          )}
-        />
-      )}
-      <LoadMoreRecords
-        hasMore={hasMore}
-        pending={pages.isFetchingNextPage}
-        onLoad={() => void pages.fetchNextPage()}
-        label="Load more quotes"
-        pendingLabel="Loading quotes…"
-      />
-      {pages.isFetchNextPageError ? (
-        <p role="alert" className="text-sm text-destructive">
-          More quotes could not be loaded. Use Load more quotes to retry.
-        </p>
-      ) : null}
-    </QueryGate>
+    />
   )
 }
 
@@ -583,7 +579,7 @@ function quoteColumns(
       header: "Created",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQatarDay(row.created_at),
+      cell: (row) => formatShopDay(row.created_at),
     },
     expires: {
       id: "expires",
@@ -591,7 +587,7 @@ function quoteColumns(
       sortKey: "expires",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQatarDay(row.expires_at),
+      cell: (row) => formatShopDay(row.expires_at),
     },
     updated: {
       id: "updated",
@@ -599,7 +595,7 @@ function quoteColumns(
       sortKey: "date",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQatarDay(row.updated_at),
+      cell: (row) => formatShopDay(row.updated_at),
     },
     total: {
       id: "total",
@@ -607,6 +603,7 @@ function quoteColumns(
       sortKey: "total",
       numeric: true,
       cell: (row) => <MoneyText value={row.total} />,
+      exportValue: (row) => numberCell(row.total),
     },
   }
 }

@@ -51,7 +51,7 @@ export function StatementTable({
           </EmptyHeader>
         </Empty>
       ) : (
-        <Table>
+        <Table grid>
           <TableHeader>
             <TableRow>
               <TableHead>Account</TableHead>

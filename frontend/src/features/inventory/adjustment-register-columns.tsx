@@ -4,6 +4,7 @@ import { File01Icon, Settings02Icon } from "@hugeicons/core-free-icons"
 
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
+import { numberCell } from "@/lib/export-table"
 import { NotAdded } from "@/components/record-profile"
 import type { RecordsTableColumn } from "@/components/records-table"
 import { TextCell } from "@/components/register-cells"
@@ -89,6 +90,7 @@ export function adjustmentColumns({
       sortKey: "value",
       hideable: true,
       cell: (row) => <MoneyText value={row.value_total} />,
+      exportValue: (row) => numberCell(row.value_total),
     },
     note: {
       id: "note",

@@ -45,7 +45,7 @@ import {
   parseStaffMoney,
 } from "@/lib/money"
 import { can } from "@/lib/permissions"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import {
   buildSettlements,
@@ -141,7 +141,7 @@ export function useTradeInAdd({
 
   // A trade-in posts at today's Qatar date: preselect the one open period
   // that holds it, and keep it changeable.
-  const [today] = useState(qatarToday)
+  const [today] = useState(shopToday)
   const periodDefault = useDefaultPeriod({
     periods: periods.data,
     effectiveDate: today,

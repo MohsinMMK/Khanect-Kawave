@@ -1,3 +1,4 @@
+import { numberCell, type ExportColumn } from "@/lib/export-table"
 import { sumMoney } from "@/lib/money"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DocumentListRow, Party } from "@/lib/types"
@@ -27,60 +28,48 @@ function historicalIdentifiers(document: DocumentListRow) {
   })
 }
 
-// Same rule as the backend exports (`domain/csv.rs`): a leading tab or CR, or
-// `= + - @` after leading whitespace, gets a leading apostrophe.
-function spreadsheetSafe(value: string, preserveDigits = false) {
-  const trimmed = value.trimStart()
-  if (
-    /^[\t\r]/.test(value) ||
-    /^[=+\-@]/.test(trimmed) ||
-    (preserveDigits && /^\d{11,}$/.test(trimmed))
-  ) {
-    return `'${value}`
-  }
-  return value
-}
-
-function csvCell(value: string, preserveDigits = false) {
-  return `"${spreadsheetSafe(value, preserveDigits).replaceAll('"', '""')}"`
-}
-
-export function buildPurchaseBillsCsv(
-  documents: DocumentListRow[],
+/**
+ * The purchases download: one row per saved purchase or return, with the
+ * IMEI or serial numbers recorded at posting. CSV, Excel and PDF share it.
+ */
+export function purchaseExportColumns(
   parties: Party[],
   formatDate: (value: string | null) => string
-) {
-  const header = [
-    "Purchase number",
-    "Type",
-    "Supplier or seller",
-    "Date (Qatar time)",
-    "Items",
-    "Total",
-    "IMEI or serial numbers",
-  ].map((value) => csvCell(value))
-  const rows = documents.map((document) => {
-    const itemCount =
-      document.item_count ??
-      document.lines?.filter((line) => line.line_kind !== "account").length ??
-      0
-    const identifiers = historicalIdentifiers(document)
-      .map((value) => spreadsheetSafe(value, true))
-      .join(" | ")
-    const total =
-      document.total ??
-      (document.lines
-        ? sumMoney(document.lines.map((line) => line.line_amount))
-        : "0.00")
-    return [
-      csvCell(document.doc_number),
-      csvCell(purchaseTypeLabel(document.doc_type)),
-      csvCell(partyName(document, parties)),
-      csvCell(formatDate(document.posted_at)),
-      csvCell(String(itemCount)),
-      csvCell(total),
-      csvCell(identifiers),
-    ].join(",")
-  })
-  return [header.join(","), ...rows].join("\r\n")
+): ExportColumn<DocumentListRow>[] {
+  return [
+    { header: "Purchase number", value: (document) => document.doc_number },
+    {
+      header: "Type",
+      value: (document) => purchaseTypeLabel(document.doc_type),
+    },
+    {
+      header: "Supplier or seller",
+      value: (document) => partyName(document, parties),
+    },
+    {
+      header: "Date (Qatar time)",
+      value: (document) => formatDate(document.posted_at),
+    },
+    {
+      header: "Items",
+      value: (document) =>
+        document.item_count ??
+        document.lines?.filter((line) => line.line_kind !== "account").length ??
+        0,
+    },
+    {
+      header: "Total",
+      value: (document) =>
+        numberCell(
+          document.total ??
+            (document.lines
+              ? sumMoney(document.lines.map((line) => line.line_amount))
+              : "0.00")
+        ),
+    },
+    {
+      header: "IMEI or serial numbers",
+      value: (document) => historicalIdentifiers(document).join(" | "),
+    },
+  ]
 }

@@ -1,3 +1,4 @@
+import { pageSearchPatch } from "@/lib/route-search"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -52,6 +53,7 @@ import {
   updatePurchaseOrder,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { collectRegisterRows } from "@/lib/export-table"
 import { PartyCreateSheet } from "@/features/parties/party-create-sheet"
 import { AddItemSheet } from "@/features/catalog/add-item-flow"
 import { ReceivedLabels } from "@/features/catalog/received-labels"
@@ -64,7 +66,7 @@ import {
   quantityPositive,
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
-import { REGISTER_PAGE_SIZE, useRegisterPages } from "@/lib/register-state"
+import { useRegisterPage, useTablePageSize } from "@/lib/register-state"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import type {
@@ -199,27 +201,30 @@ export function PurchaseOrdersWorkspace({
   // Field problems show once Save draft or Confirm order was pressed.
   const [orderSubmitted, setOrderSubmitted] = useState(false)
 
-  // The server filters, searches, sorts and counts the register; Load more
-  // fetches the next 50 orders.
+  // The server filters, searches, sorts and counts the register, one numbered
+  // page at a time.
   const orderFilter = {
     status: search.status,
     supplier_id: search.supplier,
     search: search.q?.trim() || undefined,
     sort: search.sort ?? DEFAULT_ORDER_SORT,
   }
+  const orderSize = useTablePageSize("kawave.purchase-orders.page-size")
   const {
-    pages: orders,
+    query: orders,
+    error: ordersError,
     rows: orderRows,
-    total: orderTotal,
-  } = useRegisterPages({
+    settling: ordersSettling,
+    pager: orderPager,
+  } = useRegisterPage({
     queryKey: keys.purchaseOrderPages(JSON.stringify(orderFilter)),
     enabled: canWrite,
-    keepRows: false,
-    fetchPage: (offset, signal) =>
-      fetchPurchaseOrderPage(
-        { ...orderFilter, offset, limit: REGISTER_PAGE_SIZE },
-        signal
-      ),
+    page: search.page ?? 1,
+    onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
+    size: orderSize,
+    label: "Purchase order pages",
+    fetchPage: (offset, limit, signal) =>
+      fetchPurchaseOrderPage({ ...orderFilter, offset, limit }, signal),
   })
   const parties = useQuery({
     queryKey: keys.parties,
@@ -557,7 +562,6 @@ export function PurchaseOrdersWorkspace({
         {mode === "list" ? (
           <PurchaseOrderRegister
             orders={orderRows}
-            total={orderTotal}
             parties={parties.data ?? []}
             search={search}
             onSearchChange={onSearchChange}
@@ -565,13 +569,23 @@ export function PurchaseOrdersWorkspace({
             onNew={canRecord ? beginNew : undefined}
             onPlanning={() => setMode("planning")}
             pending={orders.isPending}
-            error={orders.isFetchNextPageError ? null : orders.error}
+            error={ordersError}
             onRetry={() => void orders.refetch()}
             retrying={orders.isFetching}
-            hasMore={Boolean(orders.hasNextPage)}
-            onLoadMore={() => void orders.fetchNextPage()}
-            loadingMore={orders.isFetchingNextPage}
-            loadMoreError={orders.isFetchNextPageError}
+            settling={ordersSettling}
+            pager={orderPager}
+            tableArea={orderSize.area}
+            loadAll={(limit) =>
+              collectRegisterRows(
+                (offset, pageSize) =>
+                  fetchPurchaseOrderPage({
+                    ...orderFilter,
+                    offset,
+                    limit: pageSize,
+                  }),
+                limit
+              )
+            }
           />
         ) : (
           <>
@@ -1094,6 +1108,7 @@ function ReorderPlanning({
           <>
             <RecordPanel scroll="horizontal" className="hidden md:block">
               <RecordsTable
+                fit={false}
                 rows={suggestions.map((item) => ({
                   ...item,
                   id: item.variant_id,

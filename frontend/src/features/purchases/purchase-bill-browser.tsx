@@ -5,11 +5,9 @@ import {
   ShoppingBag01Icon,
 } from "@hugeicons/core-free-icons"
 import { Link } from "@tanstack/react-router"
-import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { IconTile } from "@/components/icon-tile"
-import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { announceHiddenColumn } from "@/components/records-table-notices"
@@ -30,9 +28,13 @@ import {
 } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { SettlingRows } from "@/components/settling-rows"
+import { TablePager, type TablePagerProps } from "@/components/table-pager"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import type { CollectedRows } from "@/lib/export-table"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import {
   useRegisterTabs,
@@ -43,7 +45,7 @@ import { staffLabel } from "@/lib/staff-labels"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 import type { DocumentListRow, Party } from "@/lib/types"
 
-import { buildPurchaseBillsCsv } from "./purchase-bill-csv"
+import { purchaseExportColumns } from "./purchase-bill-csv"
 import {
   type PurchaseView,
   PURCHASE_TYPES,
@@ -58,7 +60,7 @@ import {
   documentTotal,
 } from "./purchase-bill-search"
 import { statusTone } from "@/lib/status-tones"
-import { formatQatarDay, qatarToday } from "@/lib/qatar"
+import { formatShopDay } from "@/lib/qatar"
 
 function itemCount(document: DocumentListRow) {
   return (
@@ -158,10 +160,10 @@ export function PurchaseBillRegister({
   error,
   onRetry,
   retrying,
-  hasMore,
-  onLoadMore,
-  loadingMore,
-  loadMoreError,
+  settling,
+  pager,
+  tableArea,
+  loadAll,
 }: {
   bills: DocumentListRow[]
   parties: Party[]
@@ -173,10 +175,13 @@ export function PurchaseBillRegister({
   error: unknown
   onRetry: () => void
   retrying: boolean
-  hasMore: boolean
-  onLoadMore: () => void
-  loadingMore: boolean
-  loadMoreError: boolean
+  /** The previous page's rows are still shown while the next arrives. */
+  settling: boolean
+  pager: TablePagerProps
+  /** Goes on the box holding the table; it measures the rows that fit. */
+  tableArea: (element: HTMLElement | null) => void
+  /** Collects every purchase the filters match (up to `limit`) for a download. */
+  loadAll?: (limit: number) => Promise<CollectedRows<DocumentListRow>>
 }) {
   const view = purchaseView(search)
   const tabs = useRegisterTabs(
@@ -233,30 +238,32 @@ export function PurchaseBillRegister({
     onSearchChange({ q: undefined, type: undefined, date: undefined })
   }
 
-  function exportCsv() {
-    const blob = new Blob(
-      [buildPurchaseBillsCsv(rows, parties, formatQatarPostedOn)],
-      { type: "text/csv;charset=utf-8" }
-    )
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement("a")
-    anchor.href = url
-    // oxlint-disable-next-line react/purity -- Runs on click to stamp the export file name, not during render.
-    anchor.download = `${view}-${qatarToday()}.csv`
-    anchor.click()
-    URL.revokeObjectURL(url)
-    // The CSV covers only rows already loaded in this browser. Say so when
-    // the server reports more, so staff do not mistake it for the full list.
-    if (hasMore) {
-      toast.message(
-        `Downloaded ${rows.length} loaded ${rows.length === 1 ? "purchase" : "purchases"}`,
-        {
-          description:
-            "There are more purchases. Load more before downloading to include them.",
+  const exportColumns = useMemo(
+    () => purchaseExportColumns(parties, formatQatarPostedOn),
+    [parties]
+  )
+  const download = useRegisterDownload({
+    name: view === "returns" ? "Purchase returns" : "Purchases",
+    columns: exportColumns,
+    rows,
+    // Paged by the server: the download collects every matching page.
+    load: loadAll
+      ? async (limit) => {
+          const collected = await loadAll(limit)
+          return {
+            ...collected,
+            rows: collected.rows.filter(
+              (bill) =>
+                (view === "returns"
+                  ? bill.doc_type === "purchase_return"
+                  : isPurchaseBill(bill.doc_type)) &&
+                (!search.type || bill.doc_type === search.type)
+            ),
+          }
         }
-      )
-    }
-  }
+      : undefined,
+    disabled: rows.length === 0,
+  })
 
   const direction = search.sort === "oldest" ? "asc" : "desc"
   function setSort(next: "asc" | "desc") {
@@ -286,8 +293,6 @@ export function PurchaseBillRegister({
     },
   }
 
-  const noun = view === "returns" ? "return" : "purchase"
-  const footer = `${hasMore ? "Shown" : "Total"}: ${rows.length.toLocaleString("en")} ${rows.length === 1 ? noun : `${noun}s`}`
   const typeLabel = search.type
     ? TYPE_OPTIONS.find((option) => option.value === search.type)?.label
     : undefined
@@ -406,11 +411,7 @@ export function PurchaseBillRegister({
         ]}
         moreLabel="More purchase actions"
         moreActions={[
-          {
-            label: "Download CSV",
-            disabled: rows.length === 0,
-            onSelect: exportCsv,
-          },
+          download,
           {
             label: "Purchase orders",
             render: <Link to="/purchase-orders" />,
@@ -423,6 +424,7 @@ export function PurchaseBillRegister({
         }
       />
       <section
+        ref={tableArea}
         aria-label={view === "returns" ? "Returns" : "Purchases"}
         className="no-print flex min-w-0 flex-col gap-4 pt-4"
       >
@@ -440,39 +442,22 @@ export function PurchaseBillRegister({
               onClearFilters={clearFilters}
             />
           ) : (
-            <RecordsTable
-              density="register"
-              dividers={false}
-              rows={rows}
-              columns={columns}
-              caption={view === "returns" ? "Returns" : "Purchases"}
-              onRowClick={openRow}
-              selectedRowId={search.bill}
-              sort={{ key: "date", direction }}
-              columnMenu={columnMenu}
-              columnFit
-              pinFirstColumn
-              footer={footer}
-            />
+            <SettlingRows settling={settling}>
+              <RecordsTable
+                density="register"
+                rows={rows}
+                columns={columns}
+                caption={view === "returns" ? "Returns" : "Purchases"}
+                onRowClick={openRow}
+                selectedRowId={search.bill}
+                sort={{ key: "date", direction }}
+                columnMenu={columnMenu}
+                columnFit
+                pinFirstColumn
+                pager={<TablePager {...pager} />}
+              />
+            </SettlingRows>
           )}
-          <LoadMoreRecords
-            hasMore={hasMore && !loadMoreError}
-            pending={loadingMore}
-            onLoad={onLoadMore}
-          />
-          {loadMoreError ? (
-            <>
-              <div className="flex justify-center">
-                <Button type="button" variant="outline" onClick={onLoadMore}>
-                  Retry loading more
-                </Button>
-              </div>
-              <p role="alert" className="text-sm text-destructive">
-                More {noun}s could not be loaded. Use Retry loading more to
-                retry.
-              </p>
-            </>
-          ) : null}
         </QueryGate>
       </section>
     </Tabs>
@@ -578,7 +563,7 @@ function billColumns(
       sortKey: "date",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQatarDay(row.posted_at),
+      cell: (row) => formatShopDay(row.posted_at),
     },
     status: {
       id: "status",

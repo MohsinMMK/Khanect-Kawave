@@ -49,6 +49,7 @@ export const DEFAULT_CUSTOMER_TABS: readonly CustomerView[] = [
 ]
 
 export const CUSTOMER_TABS_STORAGE_KEY = "kawave.customers.tabs"
+export const CUSTOMER_PAGE_SIZE_STORAGE_KEY = "kawave.customers.page-size"
 export const CUSTOMER_COLUMNS_STORAGE_KEY = "kawave.customers.hidden-columns"
 
 const SORT_LABELS: Record<CustomerSortKey, string> = {

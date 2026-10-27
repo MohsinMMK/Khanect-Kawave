@@ -29,7 +29,7 @@ import {
   reserveOrderLines,
 } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { formatQatar, qatarWallToUtc } from "@/lib/qatar"
+import { formatShop, shopWallToUtc } from "@/lib/qatar"
 import type { OrderReservation, SalesWorkItem } from "@/lib/types"
 
 const RESERVATION_STATUS: Record<
@@ -97,7 +97,7 @@ function holdColumns(
         <span>
           {hold.location_code ?? "Location not shown"}
           {hold.expires_at
-            ? ` · expires ${formatQatar(hold.expires_at)} (Qatar time)`
+            ? ` · expires ${formatShop(hold.expires_at)} (Qatar time)`
             : " · no expiry"}
         </span>
       ),
@@ -138,8 +138,8 @@ function HoldsTable({
 }) {
   return (
     <RecordsTable
+      fit={false}
       density="register"
-      dividers={false}
       rows={holds}
       columns={holdColumns(holds, lines, actions)}
       caption={caption}
@@ -216,7 +216,7 @@ export function SalesReservationsPanel({
         idempotency_key: reserveKey.key,
         // datetime-local wall time is entered as Asia/Qatar, never the
         // browser timezone.
-        expires_at: expiresAt ? qatarWallToUtc(expiresAt) : null,
+        expires_at: expiresAt ? shopWallToUtc(expiresAt) : null,
         lines,
       })
     },
@@ -244,7 +244,7 @@ export function SalesReservationsPanel({
     mutationFn: (id: string) =>
       extendOrderReservation(id, {
         reason,
-        expires_at: expiresAt ? qatarWallToUtc(expiresAt) : null,
+        expires_at: expiresAt ? shopWallToUtc(expiresAt) : null,
       }),
     onSuccess: async () => {
       setReason("")

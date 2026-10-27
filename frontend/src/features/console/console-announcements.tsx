@@ -66,12 +66,16 @@ import {
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
+import { useConsoleDownload } from "./use-console-download"
 import { useConsoleEnded } from "./console-session"
 import {
   ConsoleActionDialog,
+  ConsoleActionSheet,
   type ConsoleActionWords,
-} from "./shop-action-dialog"
+} from "./console-action"
 import { useNow } from "./use-now"
+import { TablePager } from "@/components/table-pager"
+import { useTablePaging } from "@/lib/register-state"
 
 const DAY_MS = 86_400_000
 /** Matches `START_LIMIT_DAYS` in `auth/console/announcements.rs`. */
@@ -168,6 +172,11 @@ export function ConsoleAnnouncements({
   const rows: NoticeRow[] = (notices.data?.announcements ?? []).map(
     (notice) => ({ ...notice, id: notice.announcement_id })
   )
+  const paging = useTablePaging({
+    rows,
+    storageKey: "kawave.console.announcements",
+  })
+  const { area: pagingArea } = paging
   const columns: RecordsTableColumn<NoticeRow>[] = [
     {
       id: "title",
@@ -231,6 +240,12 @@ export function ConsoleAnnouncements({
     },
   ]
 
+  const download = useConsoleDownload({
+    name: "Console announcements",
+    columns,
+    rows,
+  })
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
@@ -238,6 +253,7 @@ export function ConsoleAnnouncements({
         titleIcon={Megaphone01Icon}
         moreLabel={t("console.notices.more")}
         moreActions={[
+          download,
           {
             label: t("console.notices.refresh"),
             onSelect: () => void notices.refetch(),
@@ -264,44 +280,36 @@ export function ConsoleAnnouncements({
           isRetrying={notices.isFetching}
         />
       ) : (
-        <RecordsTable
-          density="register"
-          dividers={false}
-          rows={rows}
-          columns={columns}
-          caption={t("console.notices.caption")}
-          emptyTitle={t("console.notices.empty")}
-          emptyKind={canChange ? "nothing-yet" : "read-only"}
-          pinFirstColumn
-          rowActions={
-            canChange
-              ? (notice) =>
-                  noticeStatus(notice, now) === "ended" ? null : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-label={t("console.notices.end.label", {
-                        title: notice.title_en,
-                      })}
-                      onClick={() => setEnding(notice)}
-                    >
-                      {t("console.notices.end.action")}
-                    </Button>
-                  )
-              : undefined
-          }
-          footer={
-            rows.length === 0
-              ? undefined
-              : t(
-                  rows.length === 1
-                    ? "console.notices.countOne"
-                    : "console.notices.countMany",
-                  { count: rows.length }
-                )
-          }
-        />
+        <div ref={pagingArea} className="flex flex-col">
+          <RecordsTable
+            density="register"
+            rows={paging.rows}
+            columns={columns}
+            caption={t("console.notices.caption")}
+            emptyTitle={t("console.notices.empty")}
+            emptyKind={canChange ? "nothing-yet" : "read-only"}
+            pinFirstColumn
+            rowActions={
+              canChange
+                ? (notice) =>
+                    noticeStatus(notice, now) === "ended" ? null : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={t("console.notices.end.label", {
+                          title: notice.title_en,
+                        })}
+                        onClick={() => setEnding(notice)}
+                      >
+                        {t("console.notices.end.action")}
+                      </Button>
+                    )
+                : undefined
+            }
+            pager={<TablePager {...paging.pager} />}
+          />
+        </div>
       )}
       <CreateDialog
         open={creating}
@@ -551,7 +559,8 @@ function CreateDialog({
   }
 
   return (
-    <ConsoleActionDialog
+    <ConsoleActionSheet
+      icon={Megaphone01Icon}
       words={CREATE_WORDS}
       title={t(CREATE_WORDS.title)}
       description={t(CREATE_WORDS.description)}

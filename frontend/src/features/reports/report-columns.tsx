@@ -1,4 +1,5 @@
 import { MoneyText } from "@/components/money-text"
+import { numberCell } from "@/lib/export-table"
 import type { RecordsTableColumn } from "@/components/records-table"
 import { StatusDot } from "@/components/register-cells"
 import type { StatusTone } from "@/lib/status-tones"
@@ -65,6 +66,10 @@ const moneyCell = (
   width: "money",
   hideOnMobile,
   cell: (row) => money(row[field]),
+  exportValue: (row) => {
+    const value = row[field]
+    return typeof value === "string" ? numberCell(value) : "Unavailable"
+  },
 })
 
 /** How each report column draws its cell, by the ids in `report-model`. */

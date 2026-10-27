@@ -1,4 +1,4 @@
-import { utcToQatarWall } from "@/lib/qatar"
+import { utcToShopWall } from "@/lib/qatar"
 
 const DAY_MS = 86_400_000
 
@@ -16,8 +16,8 @@ export function defaultQuoteValidUntil(
   now: number = Date.now()
 ): string {
   if (!validityDays)
-    return utcToQatarWall(new Date(now + FALLBACK_VALIDITY_DAYS * DAY_MS))
-  const qatarDate = utcToQatarWall(new Date(now + validityDays * DAY_MS)).slice(
+    return utcToShopWall(new Date(now + FALLBACK_VALIDITY_DAYS * DAY_MS))
+  const qatarDate = utcToShopWall(new Date(now + validityDays * DAY_MS)).slice(
     0,
     10
   )

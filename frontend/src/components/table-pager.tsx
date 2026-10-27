@@ -1,0 +1,256 @@
+import { useId } from "react"
+
+import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+
+import { AppSelect } from "@/components/app-select"
+import { Button } from "@/components/ui/button"
+import {
+  Pagination,
+  PaginationButton,
+  PaginationContent,
+  PaginationFirst,
+  PaginationItem,
+  PaginationLast,
+} from "@/components/ui/pagination"
+import { useResetTableScroll } from "@/hooks/use-reset-table-scroll"
+import { useT } from "@/lib/i18n/i18n"
+import { pageWindow } from "@/lib/page-window"
+import {
+  PAGE_SIZE_OPTIONS,
+  type PageSizeChoice,
+} from "@/lib/register-preferences"
+
+export type TablePagerProps = {
+  /** The page shown, from 1. */
+  page: number
+  /** Rows a full page holds now (the chosen size, or the rows that fit). */
+  pageSize: number
+  /** The viewer's choice, shown in the size select. */
+  sizeChoice: PageSizeChoice
+  /** Rows on screen. */
+  rowCount: number
+  /**
+   * Rows before the first one on screen; left out, the rows are the
+   * current page's. A register sets it while it shows the last page's rows
+   * (a page is loading or failed), so the range names the rows you see.
+   */
+  offset?: number
+  /** All rows; left out when the route does not say, so no "of N" shows. */
+  total?: number
+  /** Another page follows; used when `total` is unknown. */
+  hasNext?: boolean
+  /** Cursor routes cannot jump: only Previous and Next, no page numbers. */
+  cursorOnly?: boolean
+  onPageChange: (page: number) => void
+  onSizeChange: (choice: PageSizeChoice) => void
+  /** A page is loading: the controls wait (and keep keyboard focus). */
+  pending?: boolean
+  /** The page asked for could not be loaded; the rows on screen are the last good page. */
+  failure?: { onRetry: () => void }
+  /** Names the pager for screen readers (default "Pages"). */
+  label?: string
+}
+
+/**
+ * The bar under a register's table: the rows shown ("1–25 of 340"), First,
+ * Previous, page numbers, Next and Last, and the rows per page including
+ * Fit. A route without a total shows no "of N", no numbers and no Last; a
+ * cursor route shows Previous and Next only. Below the tablet breakpoint the
+ * numbers give way to "Page X of Y". While a page loads the controls turn
+ * `aria-disabled` instead of `disabled`, so the one you pressed keeps focus;
+ * a failed page puts "Try again" where the range was, and the controls stay.
+ * A new first row scrolls the table frame back to the top.
+ */
+export function TablePager({
+  page,
+  pageSize,
+  sizeChoice,
+  rowCount,
+  offset,
+  total,
+  hasNext,
+  cursorOnly = false,
+  onPageChange,
+  onSizeChange,
+  pending = false,
+  failure,
+  label,
+}: TablePagerProps) {
+  const t = useT()
+  const sizeId = useId()
+  const pages =
+    total === undefined ? undefined : Math.max(1, Math.ceil(total / pageSize))
+  const canPrevious = page > 1
+  const canNext = pages === undefined ? Boolean(hasNext) : page < pages
+  const first = rowCount === 0 ? 0 : (offset ?? (page - 1) * pageSize) + 1
+  // Never past the total (rows of an older page beside a smaller total).
+  const from = total === undefined ? first : Math.min(first, total)
+  const last = from === 0 ? 0 : first + rowCount - 1
+  const to = total === undefined ? last : Math.min(last, total)
+  const count = format(from, to, total, t)
+  const jumps = !cursorOnly
+  useResetTableScroll(first)
+  /** A control the page cannot use now; while loading it stays focusable. */
+  const control = (unavailable: boolean, go: () => void) => ({
+    disabled: unavailable,
+    "aria-disabled": pending || undefined,
+    className: pending ? "pointer-events-none opacity-50" : undefined,
+    onClick: () => {
+      if (!pending) go()
+    },
+  })
+  return (
+    <div
+      data-slot="table-pager"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2"
+    >
+      {failure ? (
+        <div className="flex items-center gap-2 text-sm text-destructive">
+          <p role="alert">{t("table.loadFailed")}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={failure.onRetry}
+          >
+            {t("table.tryAgain")}
+          </Button>
+        </div>
+      ) : (
+        <p
+          role="status"
+          aria-live="polite"
+          className="text-sm text-muted-foreground tabular-nums"
+        >
+          {count}
+        </p>
+      )}
+      <Pagination
+        aria-label={label ?? t("table.pagination")}
+        aria-busy={pending}
+        className="mx-0 w-auto"
+      >
+        <PaginationContent>
+          {jumps ? (
+            <PaginationItem className="max-md:hidden">
+              <PaginationFirst
+                label={t("table.firstPage")}
+                {...control(!canPrevious, () => onPageChange(1))}
+              />
+            </PaginationItem>
+          ) : null}
+          <PaginationItem>
+            <PaginationButton
+              aria-label={t("table.previousPage")}
+              {...control(!canPrevious, () => onPageChange(page - 1))}
+            >
+              <HugeiconsIcon
+                icon={ArrowLeft01Icon}
+                strokeWidth={2}
+                className="rtl:rotate-180"
+                aria-hidden="true"
+              />
+            </PaginationButton>
+          </PaginationItem>
+          {jumps && pages !== undefined
+            ? pageWindow(page, pages).map((n, index) =>
+                n === null ? (
+                  <PaginationItem
+                    key={`gap-${index}`}
+                    className="max-md:hidden"
+                    aria-hidden="true"
+                  >
+                    <span className="flex size-8 items-center justify-center text-muted-foreground">
+                      …
+                    </span>
+                  </PaginationItem>
+                ) : (
+                  <PaginationItem key={n} className="max-md:hidden">
+                    <PaginationButton
+                      isActive={n === page}
+                      aria-label={t("table.goToPage", { page: n })}
+                      {...control(false, () => onPageChange(n))}
+                    >
+                      {n}
+                    </PaginationButton>
+                  </PaginationItem>
+                )
+              )
+            : null}
+          <PaginationItem className="md:hidden">
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {pages === undefined
+                ? t("table.goToPage", { page })
+                : t("table.pageOf", { page, pages })}
+            </span>
+          </PaginationItem>
+          <PaginationItem>
+            <PaginationButton
+              aria-label={t("table.nextPage")}
+              {...control(!canNext, () => onPageChange(page + 1))}
+            >
+              <HugeiconsIcon
+                icon={ArrowRight01Icon}
+                strokeWidth={2}
+                className="rtl:rotate-180"
+                aria-hidden="true"
+              />
+            </PaginationButton>
+          </PaginationItem>
+          {jumps && pages !== undefined ? (
+            <PaginationItem className="max-md:hidden">
+              <PaginationLast
+                label={t("table.lastPage")}
+                {...control(!canNext, () => onPageChange(pages))}
+              />
+            </PaginationItem>
+          ) : null}
+        </PaginationContent>
+      </Pagination>
+      <div className="flex items-center gap-2">
+        <label
+          htmlFor={sizeId}
+          className="text-sm text-muted-foreground max-md:sr-only"
+        >
+          {t("table.rowsPerPage")}
+        </label>
+        <div className="w-24">
+          <AppSelect
+            id={sizeId}
+            value={String(sizeChoice)}
+            placeholder={t("table.rowsPerPage")}
+            options={[
+              { value: "fit", label: t("table.fit") },
+              ...PAGE_SIZE_OPTIONS.map((size) => ({
+                value: String(size),
+                label: String(size),
+              })),
+            ]}
+            onChange={(value) =>
+              onSizeChange(value === "fit" ? "fit" : Number(value))
+            }
+          />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function format(
+  from: number,
+  to: number,
+  total: number | undefined,
+  t: ReturnType<typeof useT>
+): string {
+  if (from === 0) return t("table.noRows")
+  const digits = (n: number) => n.toLocaleString("en")
+  return total === undefined
+    ? t("table.rangeOpen", { from: digits(from), to: digits(to) })
+    : t("table.range", {
+        from: digits(from),
+        to: digits(to),
+        total: digits(total),
+      })
+}

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react"
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -7,7 +7,6 @@ import { Package01Icon, SmartPhone01Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { IconTile } from "@/components/icon-tile"
-import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { QueryGate } from "@/components/query-state"
@@ -16,10 +15,11 @@ import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import { registerFooter } from "@/components/records-table-notices"
 import { StatusDot, TextCell } from "@/components/register-cells"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
+import { SettlingRows } from "@/components/settling-rows"
+import { TablePager } from "@/components/table-pager"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
@@ -42,7 +42,14 @@ import {
   staffLabel,
   deviceStatusLabel,
 } from "@/lib/staff-labels"
-import type { DevicePage, DeviceView } from "@/lib/types"
+import { useCursorPages, useTablePageSize } from "@/lib/register-state"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import {
+  collectPages,
+  exportColumnsFromTable,
+  numberCell,
+} from "@/lib/export-table"
+import type { DeviceView } from "@/lib/types"
 
 import {
   DEFAULT_DEVICE_TABS,
@@ -126,6 +133,9 @@ function deviceColumns({
     identifiers: {
       id: "identifiers",
       header: "IMEI or serial",
+      // Every number on the device, not only the first the table shows.
+      exportValue: (row) =>
+        row.identifiers.map((identifier) => identifier.value).join(" | "),
       cell: (row) =>
         row.identifiers.length > 0 ? (
           <span dir="ltr" className="block whitespace-nowrap tabular-nums">
@@ -192,6 +202,7 @@ function deviceColumns({
       width: "money",
       hideOnMobile: true,
       hideable: true,
+      exportValue: (row) => numberCell(row.current_cost),
       cell: (row) =>
         row.current_cost !== null ? (
           <MoneyText value={row.current_cost} />
@@ -255,30 +266,37 @@ export function DevicesListPage({
   )
   const normalizedIdentifier = urlQuery.trim()
   const filter = `${identifierKind}|${normalizedIdentifier}|${status}|${item ?? ""}`
-  const devices = useInfiniteQuery({
+  const size = useTablePageSize("kawave.devices.page-size")
+  const { area } = size
+  const {
+    query: devices,
+    error: devicesError,
+    rows: visibleDevices,
+    settling,
+    pager,
+  } = useCursorPages<DeviceView>({
     queryKey: keys.devicePages(filter),
-    initialPageParam: null as string | null,
-    getNextPageParam: (lastPage: DevicePage) =>
-      lastPage.next_cursor ?? undefined,
-    queryFn: ({ pageParam }) =>
-      fetchDevicePage({
-        imei:
-          identifierKind === "imei"
-            ? normalizedIdentifier || undefined
-            : undefined,
-        serial:
-          identifierKind === "serial"
-            ? normalizedIdentifier || undefined
-            : undefined,
-        status: status || undefined,
-        variant_id: item,
-        cursor: pageParam,
-      }),
+    size,
+    label: "Device pages",
+    fetchPage: (cursor, limit, signal) =>
+      fetchDevicePage(
+        {
+          imei:
+            identifierKind === "imei"
+              ? normalizedIdentifier || undefined
+              : undefined,
+          serial:
+            identifierKind === "serial"
+              ? normalizedIdentifier || undefined
+              : undefined,
+          status: status || undefined,
+          variant_id: item,
+          cursor,
+          limit,
+        },
+        signal
+      ).then((page) => ({ ...page, rows: page.items })),
   })
-  const visibleDevices = useMemo(
-    () => devices.data?.pages.flatMap((page: DevicePage) => page.items) ?? [],
-    [devices.data]
-  )
   const sheetRow = search.device
     ? visibleDevices.find((device) => device.id === search.device)
     : undefined
@@ -327,6 +345,31 @@ export function DevicesListPage({
     const byId = deviceColumns({ onOpen: openRow })
     return shownIds.map((id) => byId[id])
   }, [openRow, shownIds])
+  const download = useRegisterDownload({
+    name: "Devices",
+    columns: useMemo(() => exportColumnsFromTable(columns), [columns]),
+    load: (limit) =>
+      collectPages<DeviceView, string>({
+        limit,
+        fetchPage: async (cursor, pageSize) => {
+          const page = await fetchDevicePage({
+            imei:
+              identifierKind === "imei"
+                ? normalizedIdentifier || undefined
+                : undefined,
+            serial:
+              identifierKind === "serial"
+                ? normalizedIdentifier || undefined
+                : undefined,
+            status: status || undefined,
+            variant_id: item,
+            cursor,
+            limit: pageSize,
+          })
+          return { rows: page.items, next: page.next_cursor }
+        },
+      }),
+  })
   // The device list has no sort on the server, so columns only move and
   // hide; Display brings a hidden column back.
   const columnMenu: RecordsTableColumnMenu = {
@@ -347,7 +390,6 @@ export function DevicesListPage({
       })
     },
   }
-  const total = visibleDevices.length
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -449,6 +491,7 @@ export function DevicesListPage({
               : null
           }
           moreActions={[
+            download,
             {
               label:
                 identifierKind === "imei"
@@ -471,12 +514,13 @@ export function DevicesListPage({
           ]}
         />
         <section
+          ref={area}
           aria-label="Devices"
           className="flex min-w-0 flex-col gap-4 pt-4"
         >
           <QueryGate
             isPending={devices.isPending}
-            error={devices.isFetchNextPageError ? null : devices.error}
+            error={devicesError}
             onRetry={() => void devices.refetch()}
             isRetrying={devices.isFetching}
             errorTitle="Could not load devices"
@@ -497,37 +541,21 @@ export function DevicesListPage({
                 onClearFilters={clearFilters}
               />
             ) : (
-              <RecordsTable
-                density="register"
-                dividers={false}
-                rows={visibleDevices}
-                columns={columns}
-                caption="Devices"
-                onRowClick={openRow}
-                selectedRowId={search.device}
-                columnMenu={columnMenu}
-                columnFit
-                pinFirstColumn
-                footer={registerFooter(
-                  total,
-                  { one: "device", many: "devices" },
-                  Boolean(devices.hasNextPage)
-                )}
-              />
+              <SettlingRows settling={settling}>
+                <RecordsTable
+                  density="register"
+                  rows={visibleDevices}
+                  columns={columns}
+                  caption="Devices"
+                  onRowClick={openRow}
+                  selectedRowId={search.device}
+                  columnMenu={columnMenu}
+                  columnFit
+                  pinFirstColumn
+                  pager={<TablePager {...pager} />}
+                />
+              </SettlingRows>
             )}
-            <LoadMoreRecords
-              hasMore={Boolean(devices.hasNextPage)}
-              pending={devices.isFetchingNextPage}
-              onLoad={() => void devices.fetchNextPage()}
-              label="Load more devices"
-              pendingLabel="Loading devices…"
-            />
-            {devices.isFetchNextPageError ? (
-              <p role="alert" className="text-sm text-destructive">
-                More devices could not be loaded. Use Load more devices to
-                retry.
-              </p>
-            ) : null}
           </QueryGate>
         </section>
       </Tabs>

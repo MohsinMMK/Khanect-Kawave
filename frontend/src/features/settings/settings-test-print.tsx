@@ -2,7 +2,7 @@ import { useState } from "react"
 import { createPortal } from "react-dom"
 
 import { useT } from "@/lib/i18n/i18n"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 
 import { paperLabel, type PrintPaper } from "./settings-test-print-model"
 import "./settings-test-print.css"
@@ -44,7 +44,7 @@ export function TestPrintPage({ paper }: { paper: PrintPaper }) {
             paper: paperLabel(paper, t),
           })}
         </p>
-        <p>{formatQatar(printedAt)}</p>
+        <p>{formatShop(printedAt)}</p>
         <div className="device-test-print-edges" dir="ltr">
           <span>|◀</span>
           <span>▶|</span>

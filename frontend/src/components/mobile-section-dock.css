@@ -157,7 +157,7 @@
   .page-frame:has(
     [data-slot="task-action-bar"][data-mobile-presentation="dock"].sticky
   ),
-  [data-slot="auth-layout-body"]:has(
+  [data-slot="account-page-body"]:has(
     [data-slot="task-action-bar"][data-mobile-presentation="dock"].sticky
   ) {
     /* Let the final fields and hints scroll clear of both action and dock. */

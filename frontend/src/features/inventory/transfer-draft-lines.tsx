@@ -58,7 +58,7 @@ export function TransferDraftLinesTable({
     }))
   return (
     <div data-slot="transfer-lines" className="@container min-w-0">
-      <Table>
+      <Table grid>
         <caption className="sr-only">Transfer lines</caption>
         <TableHeader className="@max-2xl:sr-only">
           <TableRow>

@@ -132,7 +132,7 @@ import {
 } from "./invoice-panel-model"
 import type { PayableInvoice } from "./invoice-payment"
 import { InvoicePaymentSheet } from "./invoice-payment-sheet"
-import { formatBusinessDate, qatarToday } from "@/lib/qatar"
+import { formatBusinessDate, shopToday } from "@/lib/qatar"
 import { copySupportReference } from "./invoice-support-reference"
 import { deriveInvoicePaymentState } from "./invoice-terms"
 import { SendReminderDialog } from "./send-reminder-dialog"
@@ -623,7 +623,7 @@ function useSaleFacts(view: DocumentView) {
           originalOnAccount: invoiceRecordedAccount(view),
           balances: balances.data,
           dueOn: view.render_document?.terms.due_on,
-          today: qatarToday(),
+          today: shopToday(),
         })
   // Mirrors the server's cancel guard: payment taken with the sale is
   // cancelled with it, but a later payment or credit must be undone first.

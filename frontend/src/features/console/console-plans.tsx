@@ -46,12 +46,12 @@ import {
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
+import { useConsoleDownload } from "./use-console-download"
 import { useConsoleEnded } from "./console-session"
 import { useRefreshPlans } from "./console-shop-hooks"
-import {
-  ConsoleActionDialog,
-  type ConsoleActionWords,
-} from "./shop-action-dialog"
+import { ConsoleActionSheet, type ConsoleActionWords } from "./console-action"
+import { TablePager } from "@/components/table-pager"
+import { useTablePaging } from "@/lib/register-state"
 
 const PLAN_NAME_MAX_CHARS = 60
 const LIMIT_MAX = 100_000
@@ -107,6 +107,11 @@ export function ConsolePlans({ operator }: { operator: ConsoleOperator }) {
     ...plan,
     id: plan.plan_id,
   }))
+  const paging = useTablePaging({
+    rows,
+    storageKey: "kawave.console.plans",
+  })
+  const { area: pagingArea } = paging
   const columns: RecordsTableColumn<PlanRow>[] = [
     {
       id: "name",
@@ -136,6 +141,8 @@ export function ConsolePlans({ operator }: { operator: ConsoleOperator }) {
     },
   ]
 
+  const download = useConsoleDownload({ name: "Console plans", columns, rows })
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
@@ -143,6 +150,7 @@ export function ConsolePlans({ operator }: { operator: ConsoleOperator }) {
         titleIcon={Layers01Icon}
         moreLabel={t("console.plans.more")}
         moreActions={[
+          download,
           {
             label: t("console.plans.refresh"),
             onSelect: () => void plans.refetch(),
@@ -169,23 +177,21 @@ export function ConsolePlans({ operator }: { operator: ConsoleOperator }) {
           isRetrying={plans.isFetching}
         />
       ) : (
-        <RecordsTable
-          density="register"
-          dividers={false}
-          rows={rows}
-          columns={columns}
-          caption={t("console.plans.caption")}
-          onRowClick={
-            canChange ? (plan) => setEditing({ kind: "edit", plan }) : undefined
-          }
-          pinFirstColumn
-          footer={t(
-            rows.length === 1
-              ? "console.plans.countOne"
-              : "console.plans.countMany",
-            { count: rows.length }
-          )}
-        />
+        <div ref={pagingArea} className="flex flex-col">
+          <RecordsTable
+            density="register"
+            rows={paging.rows}
+            columns={columns}
+            caption={t("console.plans.caption")}
+            onRowClick={
+              canChange
+                ? (plan) => setEditing({ kind: "edit", plan })
+                : undefined
+            }
+            pinFirstColumn
+            pager={<TablePager {...paging.pager} />}
+          />
+        </div>
       )}
       <PlanDialog editing={editing} onClose={() => setEditing(null)} />
     </div>
@@ -334,7 +340,8 @@ function PlanDialog({
   }
 
   return (
-    <ConsoleActionDialog
+    <ConsoleActionSheet
+      icon={Layers01Icon}
       words={words}
       title={t(words.title, { name: plan?.name ?? "" })}
       description={t(words.description)}

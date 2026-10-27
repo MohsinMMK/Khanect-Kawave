@@ -1,3 +1,4 @@
+import { pageSearchPatch } from "@/lib/route-search"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -27,7 +28,10 @@ import {
   recordStatusLabel,
 } from "@/features/money/register-state"
 import { RegisterEmpty } from "@/components/register-empty"
-import { DateRangeFields, RegisterList } from "@/features/money/register-parts"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { collectRegisterRows, exportColumnsFromTable } from "@/lib/export-table"
+import { RegisterList } from "@/components/register-list"
+import { DateRangeFields } from "@/features/money/register-parts"
 import {
   fetchTradeInRegister,
   type TradeInRegisterRow,
@@ -41,10 +45,10 @@ import { useRegisterTabs } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
 import type { TradeInView as SavedTradeIn } from "@/lib/types"
 import {
-  REGISTER_PAGE_SIZE,
   readSort,
   useRegisterColumns,
-  useRegisterPages,
+  useRegisterPage,
+  useTablePageSize,
 } from "@/lib/register-state"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
@@ -202,14 +206,19 @@ export function TradeInsPage({
     search: settledSearch,
     sort: sortValue,
   }
-  const register = useRegisterPages<TradeInRegisterRow>({
+  const size = useTablePageSize("kawave.trade-ins.page-size")
+  const register = useRegisterPage<TradeInRegisterRow>({
+    page: search.page ?? 1,
+    onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
+    size,
+    label: "Trade-in pages",
     queryKey: businessQueryKey([
       "documents",
       "trade-in-register",
       JSON.stringify(query),
     ]),
     enabled: books,
-    fetchPage: (offset, signal) =>
+    fetchPage: (offset, limit, signal) =>
       fetchTradeInRegister(
         {
           status: query.status,
@@ -218,10 +227,34 @@ export function TradeInsPage({
           search: query.search || undefined,
           sort: query.sort,
           offset,
-          limit: REGISTER_PAGE_SIZE,
+          limit,
         },
         signal
       ),
+  })
+
+  const exportColumns = useMemo(
+    () => exportColumnsFromTable(columns),
+    [columns]
+  )
+  const download = useRegisterDownload({
+    name: "Trade-ins",
+    columns: exportColumns,
+    load: (limit) =>
+      collectRegisterRows(
+        (offset, pageSize) =>
+          fetchTradeInRegister({
+            status: query.status,
+            date_from: query.from,
+            date_to: query.to,
+            search: query.search || undefined,
+            sort: query.sort,
+            offset,
+            limit: pageSize,
+          }),
+        limit
+      ),
+    disabled: !books,
   })
 
   if (!books) {
@@ -359,6 +392,7 @@ export function TradeInsPage({
           chips={chips}
           moreLabel="More trade-in actions"
           moreActions={[
+            download,
             ...(canAddCustomer
               ? [
                   {
@@ -421,7 +455,6 @@ export function TradeInsPage({
             onOpen={openRow}
             sort={sort}
             columnMenu={columnState.menu}
-            noun={["trade-in", "trade-ins"]}
             recovery="Trade-ins could not be loaded. Check the connection and try again."
           />
         </section>

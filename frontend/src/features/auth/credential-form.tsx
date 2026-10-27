@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+} from "react"
 import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { AccountPasswordInput } from "@/components/account-fields"
 import { GoogleButton, SignInDivider } from "@/components/google-sign-in"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
-import { SectionTitle } from "@/components/workspace-heading"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { AccountAlert, AccountStep } from "@/components/account-page"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -256,137 +261,143 @@ export function CredentialForm({
   }
   if (completed)
     return (
-      <div className="flex flex-col gap-4">
-        <SectionTitle ref={heading} tabIndex={-1} className="outline-none">
-          {purpose === "invite"
+      <CredentialStep
+        purpose={purpose}
+        headingRef={heading}
+        title={
+          purpose === "invite"
             ? "Invitation accepted"
             : purpose === "reset"
               ? "Password updated"
-              : "Email confirmed"}
-        </SectionTitle>
-        <p className="text-sm text-muted-foreground">
-          Sign in with your email and password to continue.
-        </p>
-        <Button render={<Link to="/login" />}>Sign in</Button>
-      </div>
+              : "Email confirmed"
+        }
+        description="Sign in with your email and password to continue."
+        action={<Button render={<Link to="/login" />}>Sign in</Button>}
+      />
     )
   if (unavailable && googleResult)
     return (
-      <Alert>
-        <AlertTitle>{googleResultMessage(googleResult).title}</AlertTitle>
-        <AlertDescription>
+      <CredentialStep purpose={purpose}>
+        <AccountAlert
+          title={googleResultMessage(googleResult).title}
+          variant="default"
+        >
           {googleResultMessage(googleResult).message} To try again, open the
           invitation link from your email.
-        </AlertDescription>
-      </Alert>
+        </AccountAlert>
+      </CredentialStep>
     )
   if (unavailable)
     return (
-      <Alert>
-        <AlertTitle>Link unavailable</AlertTitle>
-        <AlertDescription layout="inline-action">
-          <span>This link is invalid, expired or already used.</span>
-          {purpose === "reset" ? (
-            <Button variant="outline" render={<Link to="/forgot-password" />}>
+      <CredentialStep
+        purpose={purpose}
+        action={
+          purpose === "reset" ? (
+            <Button render={<Link to="/forgot-password" />}>
               Request a new reset link
             </Button>
           ) : purpose === "setup" ? (
-            <Button variant="outline" render={<Link to="/signup" />}>
+            <Button render={<Link to="/signup" />}>
               Request a new setup email
             </Button>
-          ) : (
-            <span>Ask your shop owner for a new invitation</span>
-          )}
-        </AlertDescription>
-      </Alert>
+          ) : undefined
+        }
+      >
+        <AccountAlert title="Link unavailable" variant="default">
+          This link is invalid, expired or already used.
+          {purpose === "invite"
+            ? " Ask your shop owner for a new invitation."
+            : ""}
+        </AccountAlert>
+      </CredentialStep>
     )
-  if (checking) return <LoadingBlock label="Checking email link" />
+  if (checking)
+    return (
+      <CredentialStep purpose={purpose}>
+        <LoadingBlock label="Checking email link" />
+      </CredentialStep>
+    )
   if (!inspection)
     return (
-      <ErrorAlert
-        error={error ?? new Error("Could not check this link.")}
-        onRetry={() => {
-          setError(null)
-          setChecking(true)
-          setAttempt((value) => value + 1)
-        }}
-      />
+      <CredentialStep purpose={purpose}>
+        <ErrorAlert
+          error={error ?? new Error("Could not check this link.")}
+          onRetry={() => {
+            setError(null)
+            setChecking(true)
+            setAttempt((value) => value + 1)
+          }}
+        />
+      </CredentialStep>
     )
   const existing = purpose === "invite" && hasExistingAccount(inspection)
   const chosen = confirmsChosenPassword(purpose, inspection)
   const googleOnly = purpose === "invite" && isGoogleOnly(inspection)
   const googleAccept = googleOffered ? (
-    <GoogleButton
-      size="lg"
-      disabled={pending}
-      onClick={() => void acceptWithGoogle()}
-    >
+    <GoogleButton disabled={pending} onClick={() => void acceptWithGoogle()}>
       Accept with Google
     </GoogleButton>
   ) : null
+  const who = `${inspection.email_masked}${
+    purpose === "invite" ? ` · ${inspection.role ?? "Assigned access"}` : ""
+  }.`
+  const googleAlert = googleError ? (
+    <AccountAlert title={googleError.title}>{googleError.message}</AccountAlert>
+  ) : null
   if (googleOnly)
     return (
-      <FieldGroup density="form-compact">
-        <Alert>
-          <AlertTitle>
-            {inspection.business_name ?? "Confirm account access"}
-          </AlertTitle>
-          <AlertDescription>
-            {inspection.email_masked} · {inspection.role ?? "Assigned access"}.
-            This account signs in with Google. Use the same Google account to
-            join this shop.
-          </AlertDescription>
-        </Alert>
-        {googleError ? (
-          <Alert variant="destructive">
-            <AlertTitle>{googleError.title}</AlertTitle>
-            <AlertDescription>{googleError.message}</AlertDescription>
-          </Alert>
-        ) : null}
-        {googleAccept ?? (
-          <Alert>
-            <AlertTitle>Google sign-in unavailable</AlertTitle>
-            <AlertDescription>
-              Try again later, or ask your shop owner for help.
-            </AlertDescription>
-          </Alert>
+      <CredentialStep
+        purpose={purpose}
+        title={inspection.business_name ?? "Confirm account access"}
+        description={`${who} This account signs in with Google. Use the same Google account to join this shop.`}
+        action={googleAccept ?? undefined}
+      >
+        {googleAlert}
+        {googleAccept ? null : (
+          <AccountAlert title="Google sign-in unavailable" variant="default">
+            Try again later, or ask your shop owner for help.
+          </AccountAlert>
         )}
-      </FieldGroup>
+      </CredentialStep>
     )
   return (
-    <form noValidate onSubmit={(event) => void submit(event)}>
+    <CredentialStep
+      purpose={purpose}
+      title={
+        chosen
+          ? "Confirm your email"
+          : (inspection.business_name ?? "Confirm account access")
+      }
+      description={`${who} ${
+        existing
+          ? "Confirm the existing account password to join this shop."
+          : chosen
+            ? "Enter the password you chose when you signed up."
+            : "Choose your password to continue."
+      }`}
+      onSubmit={(event) => void submit(event)}
+      action={
+        <Button type="submit" disabled={pending}>
+          {pending
+            ? "Confirming…"
+            : purpose === "invite"
+              ? "Accept invitation"
+              : purpose === "reset"
+                ? "Update password"
+                : chosen
+                  ? "Confirm email"
+                  : "Confirm shop setup"}
+        </Button>
+      }
+    >
       <FieldGroup density="form-compact">
-        <Alert>
-          <AlertTitle>
-            {chosen
-              ? "Confirm your email"
-              : (inspection.business_name ?? "Confirm account access")}
-          </AlertTitle>
-          <AlertDescription>
-            {inspection.email_masked}
-            {purpose === "invite"
-              ? ` · ${inspection.role ?? "Assigned access"}`
-              : ""}
-            .{" "}
-            {existing
-              ? "Confirm the existing account password to join this shop."
-              : chosen
-                ? "Enter the password you chose when you signed up."
-                : "Choose your password to continue."}
-          </AlertDescription>
-        </Alert>
         {error ? (
           <ErrorAlert
             error={error}
             recovery="The link may already be used. Open it again to check before asking for a new one."
           />
         ) : null}
-        {googleError ? (
-          <Alert variant="destructive">
-            <AlertTitle>{googleError.title}</AlertTitle>
-            <AlertDescription>{googleError.message}</AlertDescription>
-          </Alert>
-        ) : null}
+        {googleAlert}
         {purpose === "invite" && !existing ? (
           <Field data-invalid={Boolean(nameValidation) || undefined}>
             <FieldLabel htmlFor="credential-name">Full name</FieldLabel>
@@ -439,7 +450,9 @@ export function CredentialForm({
             aria-describedby={
               passwordValidation
                 ? "credential-password-error"
-                : "credential-password-hint"
+                : existing
+                  ? undefined
+                  : "credential-password-hint"
             }
             onChange={(event) => {
               setPassword(event.target.value)
@@ -450,26 +463,14 @@ export function CredentialForm({
             <FieldError id="credential-password-error">
               {passwordValidation}
             </FieldError>
-          ) : null}
-          <FieldDescription id="credential-password-hint">
-            {existing
-              ? "Your invitation sets the shop and role."
-              : chosen
+          ) : existing ? null : (
+            <FieldDescription id="credential-password-hint">
+              {chosen
                 ? "Forgot it? Sign up again with the same email for a new link."
                 : "Use 15–256 characters without control characters."}
-          </FieldDescription>
+            </FieldDescription>
+          )}
         </Field>
-        <Button type="submit" size="lg" disabled={pending}>
-          {pending
-            ? "Confirming…"
-            : purpose === "invite"
-              ? "Accept invitation"
-              : purpose === "reset"
-                ? "Update password"
-                : chosen
-                  ? "Confirm email"
-                  : "Confirm shop setup"}
-        </Button>
         {googleAccept ? (
           <>
             <SignInDivider />
@@ -477,6 +478,41 @@ export function CredentialForm({
           </>
         ) : null}
       </FieldGroup>
-    </form>
+    </CredentialStep>
+  )
+}
+
+/** What each link's page says before and after the link is read. */
+const STEP_COPY: Record<
+  CredentialPurpose,
+  { title: string; description: string }
+> = {
+  invite: {
+    title: "Join your shop team",
+    description: "Confirm the email link, then sign in to continue.",
+  },
+  reset: {
+    title: "Reset your password",
+    description: "Confirm the email link, then sign in to continue.",
+  },
+  setup: {
+    title: "Confirm your email",
+    description:
+      "Open the link from your email to finish creating your account.",
+  },
+}
+
+function CredentialStep({
+  purpose,
+  ...props
+}: { purpose: CredentialPurpose } & Partial<
+  ComponentProps<typeof AccountStep>
+>) {
+  return (
+    <AccountStep
+      title={STEP_COPY[purpose].title}
+      description={STEP_COPY[purpose].description}
+      {...props}
+    />
   )
 }

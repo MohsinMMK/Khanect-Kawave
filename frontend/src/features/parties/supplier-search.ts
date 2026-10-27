@@ -1,4 +1,8 @@
-import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
+import {
+  optionalSearchChoice,
+  optionalSearchPage,
+  optionalSearchText,
+} from "@/lib/route-search"
 
 /* ------------------------------------------------------------------------ */
 /* URL search contract                                                       */
@@ -32,6 +36,8 @@ export type SuppliersSearch = {
   q?: string
   type?: SupplierType
   sort?: SupplierSort
+  /** The List page from 2; page 1 stays out of the URL. */
+  page?: number
   /** Shows this supplier in the side sheet. */
   supplier?: string
   create?: boolean
@@ -46,6 +52,7 @@ export function validateSuppliersSearch(
     q: optionalSearchText(search.q),
     type: optionalSearchChoice(search.type, SUPPLIER_TYPES),
     sort: sort === DEFAULT_SUPPLIER_SORT ? undefined : sort,
+    page: optionalSearchPage(search.page),
     supplier: optionalSearchText(search.supplier),
     create:
       search.create === true || search.create === "true" ? true : undefined,

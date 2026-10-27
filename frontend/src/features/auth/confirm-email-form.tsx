@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 
 import { ErrorAlert } from "@/components/query-state"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { AccountAlert, AccountStep } from "@/components/account-page"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import {
@@ -42,36 +42,30 @@ export function ConfirmEmailForm() {
     }
   }, [token])
 
-  if (step === "checking")
+  if (step === "done")
     return (
-      <div role="status" className="flex justify-center py-6">
-        <Spinner aria-label="Confirming your email" />
-      </div>
-    )
-  if (step === "invalid")
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>This link has expired or was already used</AlertTitle>
-        <AlertDescription>
-          Ask the person who changed your email to send a new link.
-        </AlertDescription>
-      </Alert>
-    )
-  if (step !== "done")
-    return (
-      <ErrorAlert error={step.failed} title="We couldn’t confirm your email" />
+      <AccountStep
+        title="Your email is changed"
+        description="Sign in with the new address from now on."
+        action={<Button render={<Link to="/login" />}>Sign in</Button>}
+      />
     )
   return (
-    <div className="flex flex-col gap-4">
-      <Alert>
-        <AlertTitle>Your email is changed</AlertTitle>
-        <AlertDescription>
-          Sign in with the new address from now on.
-        </AlertDescription>
-      </Alert>
-      <Button size="account-submit" render={<Link to="/login" />}>
-        Sign in
-      </Button>
-    </div>
+    <AccountStep title="Confirm your email">
+      {step === "checking" ? (
+        <div role="status" className="flex justify-center py-6">
+          <Spinner aria-label="Confirming your email" />
+        </div>
+      ) : step === "invalid" ? (
+        <AccountAlert title="This link has expired or was already used">
+          Ask the person who changed your email to send a new link.
+        </AccountAlert>
+      ) : (
+        <ErrorAlert
+          error={step.failed}
+          title="We couldn’t confirm your email"
+        />
+      )}
+    </AccountStep>
   )
 }

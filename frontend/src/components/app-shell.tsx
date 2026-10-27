@@ -22,7 +22,6 @@ import {
   useState,
   type ComponentProps,
   type ComponentType,
-  type CSSProperties,
   type MouseEvent,
   type ReactNode,
 } from "react"
@@ -83,12 +82,10 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
-  SidebarInset,
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarProvider,
   SidebarRail,
   SidebarTrigger,
   useSidebar,
@@ -111,9 +108,12 @@ import {
   type Translate,
 } from "@/lib/i18n/i18n"
 import { useNavMemory, type NavMemoryEntry } from "@/components/nav-memory"
+import { AppFrame } from "@/components/app-frame"
 import { RecordPeekProvider } from "@/components/record-peek"
 import { recordPeekTarget, useRecordPeek } from "@/components/record-peek-model"
 import { ShopNoticesBar } from "@/components/shop-notices"
+import { SidebarTitle } from "@/components/sidebar-title"
+import { useSignOut } from "@/hooks/use-sign-out"
 import { useAuth } from "@/lib/auth"
 import { useAppearance } from "@/lib/appearance-context"
 import type { AppearanceLanguage } from "@/lib/appearance"
@@ -986,12 +986,9 @@ function AppSidebar({
                 />
               </div>
               <div className="flex h-11 min-w-0 items-center gap-2 ps-3">
-                <p
-                  id="sidebar-panel-title"
-                  className="min-w-0 flex-1 truncate font-heading text-base font-medium"
-                >
+                <SidebarTitle id="sidebar-panel-title" className="flex-1">
                   {t(shownPanel.label)}
-                </p>
+                </SidebarTitle>
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -1703,12 +1700,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { direction } = useDirectionSetting()
   const { resolvedTheme, setTheme } = useTheme()
   const { preferences, setPreferences } = useAppearance()
-  const {
-    user,
-    logout,
-    isLoading: sessionLoading,
-    isError: sessionError,
-  } = useAuth()
+  const { user, isLoading: sessionLoading, isError: sessionError } = useAuth()
   // A shop waiting for approval, or a person who still has to create their
   // first password, has no settings to read yet.
   const settings = useQuery({
@@ -1717,7 +1709,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     enabled:
       Boolean(user) && !waitingForAccess(user) && !needsFirstPassword(user),
   })
-  const navigate = useNavigate()
+  const { signOut } = useSignOut()
   const pathname = useRouterState({
     // The destination URL can change before its loader replaces the Outlet.
     // Keep workspace providers with the route that is still being rendered.
@@ -1754,10 +1746,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     pathname === "/devices" ||
     pathname === "/warranties" ||
     hasPermissionGatedPageHeader
-  const [sidebarState, setSidebarState] = useState({
-    preference: preferences.sidebar,
-    open: preferences.sidebar === "expanded",
-  })
   const rtl = direction === "rtl"
   const dark = resolvedTheme === "dark"
   const capabilities = settings.data?.capabilities
@@ -1776,13 +1764,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     dockVisible("finance", financeItems, pathname)
   const pageRef = useRef<HTMLElement>(null)
   usePageArrival(pageRef, pathname)
-
-  if (sidebarState.preference !== preferences.sidebar) {
-    setSidebarState({
-      preference: preferences.sidebar,
-      open: preferences.sidebar === "expanded",
-    })
-  }
 
   const chrome = {
     dark,
@@ -1815,80 +1796,73 @@ export function AppShell({ children }: { children: ReactNode }) {
           </main>
         </div>
       ) : user ? (
-        <SidebarProvider
-          style={{ "--sidebar-width": "19rem" } as CSSProperties}
-          open={sidebarState.open}
-          onOpenChange={(open) =>
-            setSidebarState((current) => ({ ...current, open }))
-          }
-        >
-          <SaleWorkspaceProvider>
-            <RecordPeekProvider>
-              <SkipLink />
-              <AppSidebar
-                role={user.role}
-                rtl={rtl}
-                userId={user.id}
-                username={user.identity?.display_name?.trim() || user.username}
-                email={user.identity?.email}
-                shopName={settings.data?.shop_name}
-                shopLogo={settings.data ? savedLogoSrc(settings.data) : null}
-                capabilities={settings.data?.capabilities}
-                onSignOut={async () => {
-                  await logout()
-                  await navigate({ to: "/login" })
-                }}
-              />
-              <SidebarInset
-                variant={hasMobileDock ? "mobile-dock" : "default"}
-                className={`min-w-0 ${hasMobilePageHeader ? "overflow-x-clip" : "overflow-x-hidden"}`}
-              >
-                <main
-                  ref={pageRef}
-                  id="main"
-                  tabIndex={-1}
-                  className={`page-frame min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 xl:px-10 ${hasMobileDock ? "max-md:pb-32" : ""}`}
-                >
-                  <SidebarTrigger
-                    printHidden
-                    className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
+        <SaleWorkspaceProvider>
+          <RecordPeekProvider>
+            <SkipLink />
+            <AppFrame
+              width="19rem"
+              sidebar={
+                <AppSidebar
+                  role={user.role}
+                  rtl={rtl}
+                  userId={user.id}
+                  username={
+                    user.identity?.display_name?.trim() || user.username
+                  }
+                  email={user.identity?.email}
+                  shopName={settings.data?.shop_name}
+                  shopLogo={settings.data ? savedLogoSrc(settings.data) : null}
+                  capabilities={settings.data?.capabilities}
+                  onSignOut={signOut}
+                />
+              }
+              insetVariant={hasMobileDock ? "mobile-dock" : "default"}
+              insetOverflow={hasMobilePageHeader ? "clip" : "hidden"}
+              mainRef={pageRef}
+              mainClassName={hasMobileDock ? "max-md:pb-32" : undefined}
+              after={
+                <>
+                  <MobileSectionDock
+                    section="sales"
+                    items={salesItems}
+                    pathname={pathname}
+                    role={user.role}
+                    rtl={rtl}
                   />
-                  <ShopNoticesBar />
-                  {children}
-                </main>
-              </SidebarInset>
-              <MobileSectionDock
-                section="sales"
-                items={salesItems}
-                pathname={pathname}
-                role={user.role}
-                rtl={rtl}
+                  <MobileSectionDock
+                    section="purchasing"
+                    items={purchasingItems}
+                    pathname={pathname}
+                    role={user.role}
+                    rtl={rtl}
+                  />
+                  <MobileSectionDock
+                    section="finance"
+                    items={financeItems}
+                    pathname={pathname}
+                    role={user.role}
+                    rtl={rtl}
+                  />
+                  <MobileSectionDock
+                    section="inventory"
+                    items={inventoryItems}
+                    pathname={pathname}
+                    role={user.role}
+                    rtl={rtl}
+                  />
+                  <CommandPaletteMount />
+                </>
+              }
+            >
+              <SidebarTrigger
+                printHidden
+                className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
               />
-              <MobileSectionDock
-                section="purchasing"
-                items={purchasingItems}
-                pathname={pathname}
-                role={user.role}
-                rtl={rtl}
-              />
-              <MobileSectionDock
-                section="finance"
-                items={financeItems}
-                pathname={pathname}
-                role={user.role}
-                rtl={rtl}
-              />
-              <MobileSectionDock
-                section="inventory"
-                items={inventoryItems}
-                pathname={pathname}
-                role={user.role}
-                rtl={rtl}
-              />
-              <CommandPaletteMount />
-            </RecordPeekProvider>
-          </SaleWorkspaceProvider>
-        </SidebarProvider>
+              <ShopNoticesBar />
+              {children}
+            </AppFrame>
+          </RecordPeekProvider>
+        </SaleWorkspaceProvider>
       ) : (
         <div className="flex min-h-svh flex-col bg-background text-foreground">
           <SkipLink />

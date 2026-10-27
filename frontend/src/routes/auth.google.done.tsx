@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 
-import { AuthLayout } from "@/components/auth-layout"
+import { AccountPage, AccountStep } from "@/components/account-page"
 import {
   googleResultMessage,
   parseGoogleResult,
@@ -45,15 +45,15 @@ function GoogleDone() {
   }, [result, google, tag])
   const failure = result ? null : googleResultMessage(google ?? "expired")
   return (
-    <AuthLayout
-      title={failure ? failure.title : "Google check finished"}
-      description={
-        failure
-          ? `${failure.message} You can close this window.`
-          : "You can close this window and go back to Kawave."
-      }
-    >
-      {null}
-    </AuthLayout>
+    <AccountPage title="Google check">
+      <AccountStep
+        title={failure ? failure.title : "Google check finished"}
+        description={
+          failure
+            ? `${failure.message} You can close this window.`
+            : "You can close this window and go back to Kawave."
+        }
+      />
+    </AccountPage>
   )
 }

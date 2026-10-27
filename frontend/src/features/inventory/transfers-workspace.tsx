@@ -2,6 +2,8 @@ import { useRetainedPostingGuard } from "@/components/command-palette/retained-p
 import { businessQueryKey } from "@/lib/session-runtime"
 import { useEffect, useRef, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { exportColumnsFromTable } from "@/lib/export-table"
 import { DeliveryReturn01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -53,8 +55,12 @@ import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import type { InventoryTransfer } from "@/lib/types"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { locationLabel } from "@/lib/location-label"
-import { readSort, useRegisterColumns } from "@/lib/register-state"
-import { registerFooter } from "@/components/records-table-notices"
+import {
+  pageOfRows,
+  readSort,
+  useRegisterColumns,
+  useTablePagingState,
+} from "@/lib/register-state"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
@@ -89,6 +95,7 @@ import {
   type TransferSortKey,
   type TransferView,
 } from "./transfer-register-model"
+import { TablePager } from "@/components/table-pager"
 
 const SECOND_LOCATION_REASON_ID = "transfer-second-location"
 const SECOND_LOCATION_REASON = "Add a second location to move stock."
@@ -459,6 +466,18 @@ export function TransfersWorkspace({
     movement.isPending ||
     movementUncertain
 
+  const pagingState = useTablePagingState({
+    storageKey: "kawave.transfers",
+    resetKey: `${view}|${searchText}|${search.location ?? ""}`,
+  })
+  // Declared before the permission check; the rows and columns it reads
+  // exist by the time a download is chosen.
+  const download = useRegisterDownload({
+    name: "Transfers",
+    columns: () => exportColumnsFromTable(columns),
+    rows: () => rows,
+    disabled: (list.data ?? []).length === 0,
+  })
   if (!canUse) {
     return (
       <div className="flex min-w-0 flex-col gap-6">
@@ -522,6 +541,8 @@ export function TransfersWorkspace({
         ? row.dispatched_at
         : transferRoute(row, locationName)
   )
+  const paging = pageOfRows(rows, pagingState)
+  const { area: pagingArea } = paging
   const columnsById = transferColumns({
     locationName,
     onOpen: (row) => openTransfer(row.id),
@@ -724,6 +745,7 @@ export function TransfersWorkspace({
           chips={chips}
           moreLabel="More transfer actions"
           moreActions={[
+            download,
             {
               label: "Manage locations",
               render: <Link to="/settings" search={{ section: "locations" }} />,
@@ -746,6 +768,7 @@ export function TransfersWorkspace({
           }
         />
         <section
+          ref={pagingArea}
           aria-label="Transfers"
           // 16px clear of the view row's rule, as the Customers register.
           className="flex min-w-0 flex-col gap-4 pt-4"
@@ -820,8 +843,7 @@ export function TransfersWorkspace({
             ) : (
               <RecordsTable
                 density="register"
-                dividers={false}
-                rows={rows}
+                rows={paging.rows}
                 columns={columns}
                 caption="Transfers"
                 onRowClick={(row) => openTransfer(row.id)}
@@ -830,10 +852,7 @@ export function TransfersWorkspace({
                 columnMenu={registerColumns.menu}
                 columnFit
                 pinFirstColumn
-                footer={registerFooter(rows.length, {
-                  one: "transfer",
-                  many: "transfers",
-                })}
+                pager={<TablePager {...paging.pager} />}
               />
             )}
           </QueryGate>

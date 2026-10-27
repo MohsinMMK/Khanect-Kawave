@@ -289,8 +289,8 @@ export function CatalogBrandSheet({
 
   const productsTable = brand ? (
     <RecordsTable
+      fit={false}
       density="register"
-      dividers
       caption={`${brand.name} products`}
       rows={owned}
       emptyTitle="No products yet"

@@ -55,7 +55,7 @@ import {
 import type { PurchaseOrder, PurchaseOrderLine } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 
 import type { ReceivedCount } from "./purchase-order-draft"
@@ -144,7 +144,7 @@ export function PurchaseOrderReceiptSheet({
   const transactionDate = useTransactionDate(periodId, {})
   // Without a workflow the date hook has no date, so the default period
   // follows the Qatar date the server posts at.
-  const [today] = useState(qatarToday)
+  const [today] = useState(shopToday)
 
   const quantityErrors: Record<string, string | null> = {}
   const activeDevices: Record<string, ReceiptDeviceDraft[]> = {}
@@ -467,7 +467,7 @@ export function PurchaseOrderReceiptSheet({
         <RecordFieldSection title="Items">
           <div className="flex min-w-0 flex-col gap-3">
             <div className="@container min-w-0">
-              <Table>
+              <Table grid>
                 <caption className="sr-only">Order lines to receive</caption>
                 <TableHeader className="@max-2xl:sr-only">
                   <TableRow>

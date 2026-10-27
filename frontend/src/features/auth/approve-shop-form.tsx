@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
-import { SectionTitle } from "@/components/workspace-heading"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { AccountAlert, AccountStep } from "@/components/account-page"
 import { Button } from "@/components/ui/button"
 import { FieldGroup } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
@@ -90,55 +89,60 @@ export function ApproveShopForm() {
     }
   }
 
+  const title = "Approve a new shop"
+  const description = "Check the shop and its owner, then approve it."
   if (approved)
     return (
-      <div className="flex flex-col gap-4">
-        <SectionTitle ref={heading} tabIndex={-1} className="outline-none">
-          Shop approved
-        </SectionTitle>
-        <p className="text-sm text-muted-foreground">
-          {approved.shop_name} can use Kawave now. Their waiting page opens on
-          its own within a few seconds.
-        </p>
-      </div>
+      <AccountStep
+        title="Shop approved"
+        headingRef={heading}
+        description={`${approved.shop_name} can use Kawave now. Their waiting page opens on its own within a few seconds.`}
+      />
     )
   if (unavailable)
     return (
-      <Alert>
-        <AlertTitle>Link unavailable</AlertTitle>
-        <AlertDescription>
+      <AccountStep title={title} description={description}>
+        <AccountAlert title="Link unavailable" variant="default">
           This link is invalid, or the shop is already approved.
-        </AlertDescription>
-      </Alert>
+        </AccountAlert>
+      </AccountStep>
     )
-  if (checking) return <LoadingBlock label="Checking email link" />
+  if (checking)
+    return (
+      <AccountStep title={title} description={description}>
+        <LoadingBlock label="Checking email link" />
+      </AccountStep>
+    )
   if (!shop)
     return (
-      <ErrorAlert
-        error={error ?? new Error("Could not check this link.")}
-        onRetry={() => {
-          setError(null)
-          setChecking(true)
-          setAttempt((value) => value + 1)
-        }}
-      />
+      <AccountStep title={title} description={description}>
+        <ErrorAlert
+          error={error ?? new Error("Could not check this link.")}
+          onRetry={() => {
+            setError(null)
+            setChecking(true)
+            setAttempt((value) => value + 1)
+          }}
+        />
+      </AccountStep>
     )
   return (
-    <FieldGroup density="form-compact">
-      <Alert>
-        <AlertTitle>{shop.shop_name}</AlertTitle>
-        <AlertDescription>Owner: {shop.owner_email}</AlertDescription>
-      </Alert>
-      {error ? <ErrorAlert error={error} /> : null}
-      <Button
-        type="button"
-        size="account-submit"
-        disabled={pending}
-        onClick={() => void approve()}
-      >
-        {pending ? <Spinner data-icon="inline-start" /> : null}
-        Approve shop
-      </Button>
-    </FieldGroup>
+    <AccountStep
+      title={title}
+      description={description}
+      action={
+        <Button type="button" disabled={pending} onClick={() => void approve()}>
+          {pending ? <Spinner data-icon="inline-start" /> : null}
+          Approve shop
+        </Button>
+      }
+    >
+      <FieldGroup density="form-compact">
+        <AccountAlert title={shop.shop_name} variant="default">
+          Owner: {shop.owner_email}
+        </AccountAlert>
+        {error ? <ErrorAlert error={error} /> : null}
+      </FieldGroup>
+    </AccountStep>
   )
 }

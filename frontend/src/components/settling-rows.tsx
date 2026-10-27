@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 
 import { Spinner } from "@/components/ui/spinner"
-import { cn } from "@/lib/utils"
+import { SettlingContext } from "@/hooks/use-settling"
 
 /** Says a search is on its way while the last rows stay on screen. */
 export function SettlingNote({ children }: { children: ReactNode }) {
@@ -16,7 +16,12 @@ export function SettlingNote({ children }: { children: ReactNode }) {
   )
 }
 
-/** The last rows, busy and inert while a new search settles. */
+/**
+ * Marks the last rows busy while a new search settles. The table inside
+ * (`DataTableFrame`) dims and locks only its scroll area and leaves its
+ * pager live, because `inert` cannot be undone further down and a pressed
+ * pager control would lose keyboard focus.
+ */
 export function SettlingRows({
   settling,
   children,
@@ -25,12 +30,10 @@ export function SettlingRows({
   children: ReactNode
 }) {
   return (
-    <div
-      aria-busy={settling || undefined}
-      inert={settling}
-      className={cn("min-w-0", settling && "opacity-60")}
-    >
-      {children}
-    </div>
+    <SettlingContext value={settling}>
+      <div aria-busy={settling || undefined} className="min-w-0">
+        {children}
+      </div>
+    </SettlingContext>
   )
 }

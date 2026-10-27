@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { SellWorkspace } from "@/features/sell/sell-workspace"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { keys } from "@/lib/query-keys"
 import type { CashSessionView } from "@/lib/types"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
@@ -157,7 +157,7 @@ describe("cashier cash attribution to the shop till", () => {
     const user = userEvent.setup()
     expect(
       await screen.findByText(
-        `Open since ${formatQatar(ownerTill.opened_at)}. The owner or an accountant manages it.`
+        `Open since ${formatShop(ownerTill.opened_at)}. The owner or an accountant manages it.`
       )
     ).toBeVisible()
     expect(
@@ -245,7 +245,7 @@ describe("cashier cash attribution to the shop till", () => {
       screen.getByRole("button", { name: "Continue to payment" })
     )
     expect(screen.getByRole("combobox", { name: "Till" })).toHaveTextContent(
-      `Till opened ${formatQatar(ownerTill.opened_at)}`
+      `Till opened ${formatShop(ownerTill.opened_at)}`
     )
     await waitFor(() =>
       expect(

@@ -7,7 +7,7 @@ import { toast } from "sonner"
 import { AccountPasswordInput } from "@/components/account-fields"
 import { GoogleButton } from "@/components/google-sign-in"
 import { ErrorAlert } from "@/components/query-state"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { AccountAlert, AccountStep } from "@/components/account-page"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -128,8 +128,64 @@ export function CreatePasswordForm({ email }: { email: string }) {
   }
 
   return (
-    <form noValidate onSubmit={submit}>
+    <AccountStep
+      title="Create a password"
+      description="You signed up with Google. Add a password so you can also sign in with your email."
+      onSubmit={submit}
+      action={
+        waitingForGoogle ? (
+          <Button type="submit" disabled aria-busy>
+            <Spinner data-icon="inline-start" aria-hidden="true" />
+            Waiting for Google…
+          </Button>
+        ) : needsGoogle ? (
+          <GoogleButton
+            type="submit"
+            disabled={pending}
+            aria-busy={pending || undefined}
+          >
+            {pending ? "Creating…" : "Confirm with Google and create"}
+          </GoogleButton>
+        ) : (
+          <Button
+            type="submit"
+            disabled={pending}
+            aria-busy={pending || undefined}
+          >
+            {pending ? (
+              <>
+                <Spinner data-icon="inline-start" aria-hidden="true" />
+                Creating…
+              </>
+            ) : (
+              "Create password"
+            )}
+          </Button>
+        )
+      }
+      secondary={
+        waitingForGoogle ? (
+          <Button
+            type="button"
+            variant="link"
+            size="text-link"
+            onClick={() => googleWait.current?.abort()}
+          >
+            Cancel
+          </Button>
+        ) : undefined
+      }
+    >
       <FieldGroup density="form-compact">
+        {needsGoogle ? (
+          <AccountAlert title="Confirm with Google" variant="default">
+            Your Google sign-in was a while ago. Confirm it is you with Google
+            to create your password.
+          </AccountAlert>
+        ) : null}
+        {failure ? (
+          <ErrorAlert error={failure} title="Password not created" />
+        ) : null}
         <Field>
           <FieldLabel htmlFor="create-password-email">Email</FieldLabel>
           <InputGroup>
@@ -139,16 +195,11 @@ export function CreatePasswordForm({ email }: { email: string }) {
               autoComplete="username"
               value={email}
               readOnly
-              aria-describedby="create-password-email-help"
             />
             <InputGroupAddon align="inline-end">
               <HugeiconsIcon icon={SquareLock02Icon} aria-hidden="true" />
             </InputGroupAddon>
           </InputGroup>
-          <FieldDescription id="create-password-email-help">
-            From your Google account. Sign in with this email and the password
-            below, or with Google.
-          </FieldDescription>
         </Field>
         <Field data-invalid={Boolean(shownPassword) || undefined}>
           <FieldLabel htmlFor="create-password-new">Password</FieldLabel>
@@ -204,60 +255,7 @@ export function CreatePasswordForm({ email }: { email: string }) {
             </FieldError>
           ) : null}
         </Field>
-        {needsGoogle ? (
-          <Alert>
-            <AlertTitle>Confirm with Google</AlertTitle>
-            <AlertDescription>
-              Your Google sign-in was a while ago. Confirm it is you with Google
-              to create your password.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {failure ? (
-          <ErrorAlert error={failure} title="Password not created" />
-        ) : null}
-        {waitingForGoogle ? (
-          <>
-            <Button type="submit" size="lg" disabled aria-busy>
-              <Spinner data-icon="inline-start" aria-hidden="true" />
-              Waiting for Google…
-            </Button>
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              onClick={() => googleWait.current?.abort()}
-            >
-              Cancel
-            </Button>
-          </>
-        ) : needsGoogle ? (
-          <GoogleButton
-            size="lg"
-            type="submit"
-            disabled={pending}
-            aria-busy={pending || undefined}
-          >
-            {pending ? "Creating…" : "Confirm with Google and create"}
-          </GoogleButton>
-        ) : (
-          <Button
-            type="submit"
-            size="lg"
-            disabled={pending}
-            aria-busy={pending || undefined}
-          >
-            {pending ? (
-              <>
-                <Spinner data-icon="inline-start" aria-hidden="true" />
-                Creating…
-              </>
-            ) : (
-              "Create password"
-            )}
-          </Button>
-        )}
       </FieldGroup>
-    </form>
+    </AccountStep>
   )
 }

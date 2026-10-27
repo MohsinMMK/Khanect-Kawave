@@ -1,5 +1,5 @@
 import type { QuoteRevision } from "@/lib/quote-approval"
-import { qatarToday, qatarWallToUtc } from "@/lib/qatar"
+import { shopToday, shopWallToUtc } from "@/lib/qatar"
 import type { DocumentIdentity, RenderDocument } from "@/lib/render-document"
 import type {
   DocumentView,
@@ -309,7 +309,7 @@ function sampleRenderDocument(
           }
         : null,
     ...(presentation ? { issuer_presentation: presentation } : {}),
-    transaction_date: qatarToday(new Date(now)),
+    transaction_date: shopToday(new Date(now)),
     transaction_date_source: "server_today",
     references: { originating_document_id: null, linked_document_id: null },
   }
@@ -368,7 +368,7 @@ export function sampleQuote(
     revision_number: 1,
     version: 1,
     snapshot_hash: "",
-    expires_at: qatarWallToUtc(
+    expires_at: shopWallToUtc(
       defaultQuoteValidUntil(source.quoteValidityDays, now)
     ),
     issued_at: snapshot.issued_at ?? new Date(now).toISOString(),

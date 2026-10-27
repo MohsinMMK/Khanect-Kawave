@@ -297,12 +297,14 @@ describe("StockMovementsWorkspace", () => {
     const router = renderRoutedWorkspace()
 
     expect(await screen.findByText("SALE-0001")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Next page" }))
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Previous page" })
+      ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Previous" }))
+    await user.click(screen.getByRole("button", { name: "Previous page" }))
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Next page" })).toBeEnabled()
     )
@@ -311,7 +313,9 @@ describe("StockMovementsWorkspace", () => {
     // mounted; the new view still starts from its first entry.
     await user.click(screen.getByRole("button", { name: "Next page" }))
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Previous page" })
+      ).toBeEnabled()
     )
     await router.navigate({
       to: "/stock-movements",
@@ -638,7 +642,7 @@ describe("StockMovementsWorkspace", () => {
     await user.type(searchBox, "pur-0002")
     expect(await screen.findByText("PUR-0002")).toBeInTheDocument()
     expect(screen.queryByText("SALE-0001")).not.toBeInTheDocument()
-    expect(screen.getByText("1 entry on this page")).toBeInTheDocument()
+    expect(screen.getByText("1–1")).toBeInTheDocument()
     await waitFor(() =>
       expect(router.state.location.search).toEqual({
         view: "sale",

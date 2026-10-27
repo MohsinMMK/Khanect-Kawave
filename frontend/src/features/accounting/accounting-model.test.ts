@@ -61,6 +61,7 @@ afterEach(() => {
 
 describe("download", () => {
   it("sets UTF-8 CSV type with single BOM and preserves filename/click/revoke", async () => {
+    vi.useFakeTimers()
     stubDownload()
     download("trial-balance.csv", "a,b\n1,2\n")
     expect(blobs).toHaveLength(1)
@@ -72,7 +73,11 @@ describe("download", () => {
     expect(clicked).toHaveLength(1)
     expect(clicked[0].download).toBe("trial-balance.csv")
     expect(clicked[0].href).toBe("blob:csv")
+    // Released a moment later, so Safari and Firefox keep the download.
+    expect(revoked).toEqual([])
+    vi.advanceTimersByTime(1000)
     expect(revoked).toEqual(["blob:csv"])
+    vi.useRealTimers()
   })
 
   it("does not duplicate BOM when text already starts with FEFF", async () => {

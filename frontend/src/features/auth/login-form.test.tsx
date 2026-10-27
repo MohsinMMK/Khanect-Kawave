@@ -301,6 +301,13 @@ describe("LoginForm", () => {
     ).toBeInTheDocument()
     expect(screen.getByLabelText("Authenticator code")).toBeInTheDocument()
     expect(screen.queryByText("Sign-in paused")).not.toBeInTheDocument()
+
+    // Back is the icon in the card's top row and returns to email and password.
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(screen.getByLabelText("Email or username")).toHaveValue(
+      "owner@example.com"
+    )
+    expect(screen.queryByLabelText("Authenticator code")).toBeNull()
   })
 })
 

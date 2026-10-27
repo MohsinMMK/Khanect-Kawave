@@ -24,7 +24,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"
-import { formatBusinessDate, formatQatar } from "@/lib/qatar"
+import { formatBusinessDate, formatShop } from "@/lib/qatar"
 import { addQuantity, displayQuantity } from "@/lib/money"
 import type { LotRegisterRow } from "@/lib/types"
 import { lotItemName, lotPlaceName, lotStatus } from "./lot-register-model"
@@ -106,7 +106,7 @@ export function LotSheet({
         <RecordRow label="Quantity">
           <bdi dir="ltr">{displayQuantity(total)}</bdi>
         </RecordRow>
-        <RecordRow label="Received">{formatQatar(view.created_at)}</RecordRow>
+        <RecordRow label="Received">{formatShop(view.created_at)}</RecordRow>
       </RecordSection>
     ) : null
   const stock = view ? (

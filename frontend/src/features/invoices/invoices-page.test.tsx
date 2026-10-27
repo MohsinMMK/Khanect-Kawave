@@ -727,23 +727,29 @@ describe("InvoicesPage", () => {
     const { pageRequests } = stubRegister({ sales: many })
     const user = userEvent.setup()
     const first = renderInvoices("/invoices?payment=overdue")
+    // Without a measurable page the pager falls back to 25 rows.
+    expect(
+      await screen.findByRole("button", { name: "Show SI-025" })
+    ).toBeVisible()
+    expect(screen.getAllByRole("button", { name: /^Show SI-/ })).toHaveLength(
+      25
+    )
+    expect(screen.getByText("1–25")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Next page" }))
     expect(
       await screen.findByRole("button", { name: "Show SI-050" })
     ).toBeVisible()
-    expect(screen.getAllByRole("button", { name: /^Show SI-/ })).toHaveLength(
-      50
-    )
-    await user.click(screen.getByRole("button", { name: "Load more invoices" }))
+    await user.click(screen.getByRole("button", { name: "Next page" }))
     expect(
       await screen.findByRole("button", { name: "Show SI-055" })
     ).toBeVisible()
-    expect(
-      screen.queryByRole("button", { name: "Load more invoices" })
-    ).not.toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: /^Show SI-/ })).toHaveLength(5)
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
     expect(
       pageRequests.map((request) => [request.offset, request.payment_state])
     ).toEqual([
       [0, "overdue"],
+      [25, "overdue"],
       [50, "overdue"],
     ])
     first.unmount()
@@ -1084,6 +1090,31 @@ describe("InvoicesPage", () => {
       scope: "sale_return",
       payment_state: null,
     })
+  })
+
+  it("shows no invoice rows under the Returns tab while its own rows load", async () => {
+    let hold: Promise<void> | undefined
+    stubRegister({ holdPage: () => hold })
+    const user = userEvent.setup()
+    const { router } = renderInvoices("/invoices")
+    expect(
+      await screen.findByRole("button", { name: "Show SI-4" })
+    ).toBeInTheDocument()
+
+    let release!: () => void
+    hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await user.click(screen.getByRole("tab", { name: "Returns" }))
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ view: "returns" })
+    )
+    // Invoices are not kept, dimmed, under the Returns tab.
+    expect(screen.queryByRole("button", { name: /^Show SI-/ })).toBeNull()
+    release()
+    expect(
+      await screen.findByRole("button", { name: "Show SR-1" })
+    ).toBeInTheDocument()
   })
 
   it("starts a return from the panel's More menu or a returnFor link and keeps the register behind it", async () => {

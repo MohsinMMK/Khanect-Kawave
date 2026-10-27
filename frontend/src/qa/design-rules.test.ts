@@ -78,21 +78,6 @@ const RULES: readonly { name: string; test: (utility: string) => boolean }[] = [
 const EXCEPTIONS: readonly { file: string; utility: string; reason: string }[] =
   [
     {
-      file: "features/console/console-page-frame.tsx",
-      utility: "py-8",
-      reason: "The Console page frame copies the shop shell's (app-shell.tsx).",
-    },
-    {
-      file: "features/console/console-page-frame.tsx",
-      utility: "px-10",
-      reason: "The Console page frame copies the shop shell's (app-shell.tsx).",
-    },
-    {
-      file: "features/console/console-page-frame.tsx",
-      utility: "font-heading",
-      reason: "The Console sidebar brand copies the shop sidebar's brand line.",
-    },
-    {
       file: "features/console/console-overview.tsx",
       utility: "rounded-t-sm",
       reason: "Chart bars round their data end only, as chart marks do.",

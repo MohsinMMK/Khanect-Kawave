@@ -35,7 +35,7 @@ import { Button } from "@/components/ui/button"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { InvoiceSidePanel } from "@/features/invoices/invoice-side-panel"
-import { formatBusinessDate, qatarToday } from "@/lib/qatar"
+import { formatBusinessDate, shopToday } from "@/lib/qatar"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 import { QuoteSidePanel } from "@/features/quotes/quote-side-panel"
 import { newQuoteLink } from "@/features/quotes/quote-links"
@@ -177,7 +177,7 @@ export function CustomerSections({
   })
   const figures = summary.data?.rows[0]
   const notes = usePartyNotes(party.id)
-  const today = qatarToday()
+  const today = shopToday()
   const due = openFollowUps(notes.data?.rows ?? []).filter((note) => {
     const state = followUpState(note, today)
     return state === "overdue" || state === "today"

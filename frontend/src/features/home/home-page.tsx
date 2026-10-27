@@ -50,8 +50,8 @@ import { useT } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
-import { formatQar } from "@/lib/money"
-import { formatQatar, qatarToday } from "@/lib/qatar"
+import { formatMoney } from "@/lib/money"
+import { formatShop, shopToday } from "@/lib/qatar"
 import { readinessTarget } from "@/features/settings/settings-model"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 
@@ -201,7 +201,7 @@ export function HomePage() {
   // oxlint-disable-next-line react/purity -- Today in Qatar; a re-render that moves to a new day should use it.
   const today = new Date()
   // Books matter on Home only when no open period covers today in Qatar.
-  const todayDate = qatarToday(today)
+  const todayDate = shopToday(today)
   const todayPeriod = periods.data?.find(
     (period) => period.starts_on <= todayDate && todayDate <= period.ends_on
   )
@@ -380,7 +380,7 @@ export function HomePage() {
                   ? t("home.overview.checking")
                   : summaryUnavailable
                     ? t("home.unavailable")
-                    : formatQar(homeSummary.data.sales_total)}
+                    : formatMoney(homeSummary.data.sales_total)}
               </AmountFigure>
             </p>
             <p className="mt-3 hidden text-sm text-muted-foreground md:block">
@@ -663,7 +663,7 @@ export function HomePage() {
                 {openTill ? (
                   <span className="text-foreground/70">
                     {t("home.details.tillOpened", {
-                      date: formatQatar(openTill.opened_at),
+                      date: formatShop(openTill.opened_at),
                     })}
                   </span>
                 ) : null}

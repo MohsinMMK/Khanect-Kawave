@@ -1,5 +1,5 @@
 import { PackageReceive01Icon } from "@hugeicons/core-free-icons"
-import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { useMemo, useRef, useState } from "react"
 
 import { AppSelect } from "@/components/app-select"
@@ -11,10 +11,9 @@ import {
 } from "@/components/query-state"
 import { RecordsTable } from "@/components/records-table"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
-import { RegisterPagination } from "@/components/register-pagination"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { SettlingNote, SettlingRows } from "@/components/settling-rows"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { TablePager } from "@/components/table-pager"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -23,7 +22,6 @@ import {
   WorkspaceToolbar,
   type WorkspaceToolbarChip,
 } from "@/components/workspace-toolbar"
-import { downloadCsv } from "@/lib/csv-download"
 import { RegisterEmpty } from "@/components/register-empty"
 import {
   fetchDevices,
@@ -38,11 +36,22 @@ import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type {
   InventoryLocation,
+  StockMovement,
   StockMovementFilters,
   Variant,
 } from "@/lib/types"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import {
+  collectPages,
+  EXPORT_PAGE_SIZE,
+  exportColumnsFromTable,
+} from "@/lib/export-table"
 import { useRegisterTabs } from "@/lib/register-preferences"
-import { useRegisterColumns } from "@/lib/register-state"
+import {
+  useCursorPages,
+  useRegisterColumns,
+  useTablePageSize,
+} from "@/lib/register-state"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 
 import { useInventorySearch } from "./inventory-register"
@@ -65,6 +74,40 @@ import {
 } from "./stock-movement-model"
 
 const emptyFilters: StockMovementFilters = {}
+
+/**
+ * The server CSV for every matching entry, one 100-entry page at a time (the
+ * server's page limit), joined under one header. Each page's cursor comes
+ * from the JSON page of the same filters.
+ */
+async function stockHistoryCsv(filters: StockMovementFilters, limit: number) {
+  let text = ""
+  let count = 0
+  let cursor: string | undefined
+  for (;;) {
+    const pageSize = Math.min(EXPORT_PAGE_SIZE, limit - count)
+    const page = await fetchStockMovements({
+      ...filters,
+      cursor,
+      limit: pageSize,
+    })
+    const csv = await fetchStockMovementsCsv({
+      ...filters,
+      cursor,
+      limit: pageSize,
+    })
+    if (text === "") text = csv
+    else {
+      if (!text.endsWith("\n")) text += "\r\n"
+      text += csv.slice(csv.indexOf("\n") + 1)
+    }
+    count += page.rows.length
+    if (!page.next_cursor || page.rows.length === 0)
+      return { text, truncated: false }
+    if (count >= limit) return { text, truncated: true }
+    cursor = page.next_cursor
+  }
+}
 
 type FilterFieldsProps = {
   idPrefix: string
@@ -220,18 +263,12 @@ export function StockMovementsWorkspace({
   )
   const [draft, setDraft] = useState<StockMovementFilters>(emptyFilters)
   const [applied, setApplied] = useState<StockMovementFilters>(emptyFilters)
-  // Each page's cursor, so Previous page can step back; empty is the first
-  // page.
-  const [cursors, setCursors] = useState<string[]>([])
-  const cursor = cursors.at(-1)
   const [selectedMovementId, setSelectedMovementId] = useState<string | null>(
     null
   )
   const movementLayout = useSheetLayout(STOCK_MOVEMENT_LAYOUT_STORAGE_KEY, {
     onPhones: true,
   })
-  const [exportError, setExportError] = useState<string | null>(null)
-  const [exporting, setExporting] = useState(false)
   const registerColumns = useRegisterColumns<
     MovementColumn,
     OptionalMovementColumn
@@ -263,7 +300,6 @@ export function StockMovementsWorkspace({
   const [pagedFor, setPagedFor] = useState(pagedQuery)
   if (pagedFor !== pagedQuery) {
     setPagedFor(pagedQuery)
-    setCursors([])
     setSelectedMovementId(null)
   }
 
@@ -304,15 +340,52 @@ export function StockMovementsWorkspace({
     ...applied,
     event_kind: eventKind,
     search: settledSearch || undefined,
-    cursor,
-    limit: 50,
   }
-  const movements = useQuery({
+  // Cursor pages: the current rows stay while a new search, view or page
+  // loads, and a new view, search or filter starts at the first page.
+  const size = useTablePageSize("kawave.stock-movements.page-size")
+  const { area } = size
+  const {
+    query: movements,
+    error: movementsError,
+    rows,
+    pager,
+  } = useCursorPages<StockMovement>({
     queryKey: keys.stockMovements(requestFilters),
-    queryFn: () => fetchStockMovements(requestFilters),
+    size,
     enabled: user?.role !== "cashier",
-    // The current rows stay while a new search, view or page loads.
-    placeholderData: keepPreviousData,
+    label: "Stock history pages",
+    fetchPage: (cursor, limit) =>
+      fetchStockMovements({
+        ...requestFilters,
+        cursor: cursor ?? undefined,
+        limit,
+      }),
+  })
+  // A download pages through every matching entry (100 at a time, up to the
+  // bound), not just the page on screen. CSV keeps the server's own columns.
+  const downloadFilters: StockMovementFilters = {
+    ...applied,
+    event_kind: eventKind,
+    search: settledSearch || undefined,
+  }
+  const download = useRegisterDownload({
+    name: "Stock history",
+    columns: exportColumnsFromTable(columns),
+    load: (limit) =>
+      collectPages<StockMovement, string>({
+        limit,
+        fetchPage: async (pageCursor, pageSize) => {
+          const page = await fetchStockMovements({
+            ...downloadFilters,
+            cursor: pageCursor ?? undefined,
+            limit: pageSize,
+          })
+          return { rows: page.rows, next: page.next_cursor }
+        },
+      }),
+    serverCsv: (limit) => stockHistoryCsv(downloadFilters, limit),
+    disabled: user?.role === "cashier",
   })
 
   if (user?.role === "cashier") {
@@ -327,7 +400,6 @@ export function StockMovementsWorkspace({
     )
   }
 
-  const rows = movements.data?.rows ?? []
   const selectedMovement = selectedMovementId
     ? rows.find((row) => row.id === selectedMovementId)
     : undefined
@@ -420,7 +492,6 @@ export function StockMovementsWorkspace({
     }
     // Clear filters while the lookup ran wins over the lookup.
     if (deviceLookupSequence.current !== sequence || deviceId === null) return
-    setCursors([])
     setApplied({ ...draft, device_id: deviceId })
     setSelectedMovementId(null)
     setFiltersOpen(false)
@@ -435,7 +506,6 @@ export function StockMovementsWorkspace({
     setApplied(emptyFilters)
     setSearchText("")
     onSearchChange({ q: undefined })
-    setCursors([])
     setSelectedMovementId(null)
     setFiltersOpen(false)
   }
@@ -447,7 +517,6 @@ export function StockMovementsWorkspace({
       setDeviceQuery("")
       setDeviceError(null)
     }
-    setCursors([])
     setSelectedMovementId(null)
   }
 
@@ -508,30 +577,6 @@ export function StockMovementsWorkspace({
         }
       : null,
   ].filter((chip) => chip !== null)
-
-  const exportCsv = async () => {
-    setExportError(null)
-    setExporting(true)
-    try {
-      downloadCsv(
-        "stock-history.csv",
-        await fetchStockMovementsCsv({
-          ...applied,
-          event_kind: eventKind,
-          search: settledSearch || undefined,
-          limit: 100,
-        })
-      )
-    } catch (error) {
-      setExportError(
-        error instanceof Error
-          ? error.message
-          : "Could not export stock history."
-      )
-    } finally {
-      setExporting(false)
-    }
-  }
 
   const movementSheet = (
     <StockMovementSheet
@@ -610,31 +655,18 @@ export function StockMovementsWorkspace({
             />
           }
           moreLabel="More stock history actions"
-          moreActions={[
-            {
-              label: exporting
-                ? "Exporting first 100 rows"
-                : "Export first 100 rows as CSV",
-              onSelect: () => void exportCsv(),
-              disabled: exporting,
-            },
-          ]}
+          moreActions={[download]}
         />
 
         <section
+          ref={area}
           aria-label="Stock history"
           // 16px clear of the view row's rule, as the Customers register.
           className="flex min-w-0 flex-col gap-4 pt-4"
         >
-          {exportError ? (
-            <Alert variant="destructive">
-              <AlertTitle>Export failed</AlertTitle>
-              <AlertDescription>{exportError}</AlertDescription>
-            </Alert>
-          ) : null}
           <QueryGate
             isPending={movements.isPending}
-            error={movements.error}
+            error={movementsError}
             onRetry={() => void movements.refetch()}
             isRetrying={movements.isFetching}
             errorTitle="Could not load stock history"
@@ -670,7 +702,6 @@ export function StockMovementsWorkspace({
               <SettlingRows settling={settling}>
                 <RecordsTable
                   density="register"
-                  dividers={false}
                   rows={rows}
                   columns={columns}
                   caption="Stock history"
@@ -679,35 +710,18 @@ export function StockMovementsWorkspace({
                   columnFit
                   pinFirstColumn
                   columnMenu={registerColumns.menu}
-                  footer={
-                    settling
-                      ? undefined
-                      : `${rows.length.toLocaleString("en")} ${rows.length === 1 ? "entry" : "entries"} on this page`
+                  pager={
+                    <TablePager
+                      {...pager}
+                      onPageChange={(page) => {
+                        setSelectedMovementId(null)
+                        pager.onPageChange(page)
+                      }}
+                    />
                   }
                 />
               </SettlingRows>
             )}
-            {rows.length > 0 ? (
-              <div className="flex items-center justify-end gap-3">
-                <RegisterPagination
-                  label="Stock history pages"
-                  canPrevious={cursors.length > 0 && !settling}
-                  canNext={Boolean(movements.data?.next_cursor) && !settling}
-                  pending={movements.isFetching}
-                  nextLabel="Next page"
-                  onPrevious={() => {
-                    setSelectedMovementId(null)
-                    setCursors((current) => current.slice(0, -1))
-                  }}
-                  onNext={() => {
-                    const next = movements.data?.next_cursor
-                    if (!next) return
-                    setSelectedMovementId(null)
-                    setCursors((current) => [...current, next])
-                  }}
-                />
-              </div>
-            ) : null}
           </QueryGate>
         </section>
       </Tabs>

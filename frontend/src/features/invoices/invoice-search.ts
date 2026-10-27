@@ -4,7 +4,11 @@
  * payment state, newest first, no open panel, no customer) stay out of the
  * URL.
  */
-import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
+import {
+  optionalSearchChoice,
+  optionalSearchPage,
+  optionalSearchText,
+} from "@/lib/route-search"
 import type { RegisterSort, RegisterSortKey } from "@/lib/types"
 
 /**
@@ -53,6 +57,8 @@ export type InvoicesSearch = {
   /** Comma list of payment states in `INVOICE_PAYMENT_FILTERS` order. */
   payment?: string
   sort?: RegisterSort
+  /** The List page from 2; page 1 stays out of the URL. */
+  page?: number
   /** Shows this invoice or return in the side panel. */
   invoice?: string
   /** Opens the guided return for this original invoice. */
@@ -91,6 +97,7 @@ export function validateInvoicesSearch(
     date: search.date === "today" ? "today" : undefined,
     payment: parsePayment(search.payment),
     sort: parseSort(search.sort),
+    page: optionalSearchPage(search.page),
     invoice: optionalSearchText(search.invoice),
     returnFor: optionalSearchText(search.returnFor),
   }

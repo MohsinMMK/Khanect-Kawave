@@ -105,7 +105,7 @@ import {
   primaryDeviceLabel,
   type ClaimRecord,
 } from "./warranty-shared-model"
-import { formatQatarDay, formatShop } from "@/lib/qatar"
+import { formatShopDay, formatShop } from "@/lib/qatar"
 
 type ClaimSection = "details" | "history"
 type ClaimAction = "status" | "sale" | "device"
@@ -662,8 +662,8 @@ function ClaimDetails({
 }) {
   const businessAction = useBusinessAction()
   const queryClient = useQueryClient()
-  const recorded = formatQatarDay(claim.created_at, null)
-  const changed = formatQatarDay(claim.updated_at, null)
+  const recorded = formatShopDay(claim.created_at, null)
+  const changed = formatShopDay(claim.updated_at, null)
   async function saveNote(notes: string) {
     await businessAction(() =>
       patchWarrantyClaim(claim.id, {

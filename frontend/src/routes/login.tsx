@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 
-import { AuthLayout } from "@/components/auth-layout"
+import { AccountPage } from "@/components/account-page"
 import { Button } from "@/components/ui/button"
 import { LoginForm } from "@/features/auth/login-form"
 import { googleSearch } from "@/lib/google-sign-in"
@@ -29,10 +29,9 @@ export const Route = createFileRoute("/login")({
 function LoginPage() {
   const { google } = Route.useSearch()
   return (
-    <AuthLayout
-      variant="sign-in"
+    <AccountPage
       title="Sign in to Kawave"
-      navigation={
+      headerAction={
         <Button
           role="link"
           nativeButton={false}
@@ -44,6 +43,6 @@ function LoginPage() {
       }
     >
       <LoginForm googleResult={google} />
-    </AuthLayout>
+    </AccountPage>
   )
 }

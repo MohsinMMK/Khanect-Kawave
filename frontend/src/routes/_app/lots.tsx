@@ -9,6 +9,7 @@ import {
 import { LotsWorkspace } from "@/features/inventory/lots-workspace"
 import {
   optionalSearchChoice,
+  optionalSearchPage,
   optionalSearchText,
   useBatchedSearchPatch,
 } from "@/lib/route-search"
@@ -31,6 +32,7 @@ export const Route = createFileRoute("/_app/lots")({
     status: optionalSearchChoice(search.status, LOT_STATUSES),
     location: optionalSearchText(search.location),
     sort: optionalSearchChoice(search.sort, sortValues(LOT_SORT_KEYS)),
+    page: optionalSearchPage(search.page),
     batch: optionalSearchText(search.batch),
   }),
   component: LotsRoute,

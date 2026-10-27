@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vite-plus/test"
 
 import type { DocumentListRow, DocumentView, Party } from "@/lib/types"
-import { buildPurchaseBillsCsv } from "./purchase-bill-csv"
+import { buildCsv } from "@/lib/export-table"
+import { purchaseExportColumns } from "./purchase-bill-csv"
 
-describe("buildPurchaseBillsCsv", () => {
+describe("purchaseExportColumns", () => {
   it("exports filtered posted facts while neutralizing formulas, tabs and carriage returns and preserving long identifiers", () => {
     const documents = [
       {
@@ -68,17 +69,15 @@ describe("buildPurchaseBillsCsv", () => {
       },
     ] satisfies Party[]
 
-    const csv = buildPurchaseBillsCsv(
-      documents,
-      parties,
-      () => "12 Sept 2026, 11:42"
+    const csv = buildCsv(
+      purchaseExportColumns(parties, () => "12 Sept 2026, 11:42"),
+      documents as unknown as DocumentListRow[]
     )
 
     expect(csv).toContain('"\'=SUM(1,2)"')
-    expect(csv).toContain("'111111111111111")
-    expect(csv).toContain("'222222222222222")
-    expect(csv).toContain("'=unsafe")
-    expect(csv).toContain('"\'-900.00"')
+    expect(csv).toContain("111111111111111 | 222222222222222 | =unsafe")
+    // Totals are numbers, so a negative total is not mistaken for a formula.
+    expect(csv).toContain('"-900"')
 
     // Values that start with a tab or carriage return are neutralized too.
     const controlDocuments = [
@@ -92,10 +91,9 @@ describe("buildPurchaseBillsCsv", () => {
         total: "10.00",
       },
     ] as unknown as DocumentListRow[]
-    const controlCsv = buildPurchaseBillsCsv(
-      controlDocuments,
-      [],
-      () => "12 Sept 2026"
+    const controlCsv = buildCsv(
+      purchaseExportColumns([], () => "12 Sept 2026"),
+      controlDocuments
     )
 
     expect(controlCsv).toContain('"\'\t=cmd"')

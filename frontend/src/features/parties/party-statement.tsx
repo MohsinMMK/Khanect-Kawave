@@ -5,6 +5,11 @@ import { ArrowRight01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { MoneyText } from "@/components/money-text"
+import { SheetMoreMenu } from "@/components/record-sheet-parts"
+import { DropdownMenuGroup } from "@/components/ui/dropdown-menu"
+import { MoreActionItems } from "@/components/workspace-toolbar"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { numberCell, type ExportColumn } from "@/lib/export-table"
 import { QueryGate } from "@/components/query-state"
 import { SearchField } from "@/components/search-field"
 import { SectionTitle } from "@/components/workspace-heading"
@@ -71,6 +76,15 @@ function matchesStatementRow(
   return tokens.every((token) => fields.some((field) => field.includes(token)))
 }
 
+const STATEMENT_EXPORT_COLUMNS: ExportColumn<PartyStatementLine>[] = [
+  { header: "Document", value: (row) => row.doc_number },
+  { header: "Date", value: (row) => formatPostedOn(row.posted_at) },
+  { header: "Type", value: (row) => staffLabel(row.doc_type) },
+  { header: "Kind", value: (row) => statementKindLabel(row.entry_kind) },
+  { header: "Amount", value: (row) => numberCell(row.amount) },
+  { header: "Still owed", value: (row) => numberCell(row.open_amount) },
+]
+
 function PartyStatementSection({
   kind,
   title,
@@ -101,12 +115,27 @@ function PartyStatementSection({
     visibleRows.length === rows.length
       ? `${rows.length} ${rows.length === 1 ? "line" : "lines"}`
       : `${visibleRows.length} of ${rows.length} ${rows.length === 1 ? "line" : "lines"}`
+  // The lines the search leaves, downloaded as shown.
+  const download = useRegisterDownload({
+    name: title,
+    columns: STATEMENT_EXPORT_COLUMNS,
+    rows: visibleRows,
+  })
   return (
     <section className="flex min-w-0 flex-col gap-3">
-      <div>
-        <SectionTitle level={headingLevel}>{title}</SectionTitle>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <SectionTitle level={headingLevel}>{title}</SectionTitle>
+          {rows.length ? (
+            <p className="mt-1 text-sm text-foreground/65">{description}</p>
+          ) : null}
+        </div>
         {rows.length ? (
-          <p className="mt-1 text-sm text-foreground/65">{description}</p>
+          <SheetMoreMenu label={`More ${kind} account actions`}>
+            <DropdownMenuGroup>
+              <MoreActionItems actions={[download]} />
+            </DropdownMenuGroup>
+          </SheetMoreMenu>
         ) : null}
       </div>
       {rows.length ? (
@@ -129,7 +158,7 @@ function PartyStatementSection({
           {visibleRows.length ? (
             <>
               <RecordPanel className="hidden md:block">
-                <Table className="w-full">
+                <Table grid className="w-full">
                   <TableHeader variant="muted">
                     <TableRow>
                       <TableHead>Document</TableHead>

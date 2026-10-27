@@ -11,14 +11,12 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { exportColumnsFromTable, type CollectedRows } from "@/lib/export-table"
 import { IconTile } from "@/components/icon-tile"
-import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
-import {
-  announceHiddenColumn,
-  registerFooter,
-} from "@/components/records-table-notices"
+import { announceHiddenColumn } from "@/components/records-table-notices"
 import {
   RecordsTable,
   type RecordsTableColumn,
@@ -36,6 +34,8 @@ import {
 } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { SettlingRows } from "@/components/settling-rows"
+import { TablePager, type TablePagerProps } from "@/components/table-pager"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
@@ -185,12 +185,10 @@ const COLUMN_ORDER_STORAGE_KEY = "kawave.purchase-orders.column-order"
  * page header with one view per status, search, a supplier filter, sort and
  * columns, then one table row per order. A row opens the order's record
  * sheet (`order=<id>`). The server filters, searches, sorts and counts;
- * the table shows the pages loaded so far, Load more fetches the next, and
- * the footer gives the server's total.
+ * the table shows one numbered page at a time under the pager.
  */
 export function PurchaseOrderRegister({
   orders,
-  total,
   parties,
   search,
   onSearchChange,
@@ -201,15 +199,15 @@ export function PurchaseOrderRegister({
   error,
   onRetry,
   retrying,
-  hasMore,
-  onLoadMore,
-  loadingMore,
-  loadMoreError,
+  settling,
+  pager,
+  tableArea,
+  loadAll,
 }: {
-  /** The pages loaded so far. */
+  /** Collects every order the filters match (up to `limit`) for a download. */
+  loadAll: (limit: number) => Promise<CollectedRows<PurchaseOrderSummary>>
+  /** The rows of the page shown. */
   orders: PurchaseOrderSummary[]
-  /** Every order matching the view, search and supplier, from the server. */
-  total: number
   /** Suppliers for the Supplier filter, inactive ones included. */
   parties: Party[]
   search: PurchaseOrdersSearch
@@ -223,10 +221,11 @@ export function PurchaseOrderRegister({
   error: unknown
   onRetry: () => void
   retrying: boolean
-  hasMore: boolean
-  onLoadMore: () => void
-  loadingMore: boolean
-  loadMoreError: boolean
+  /** The previous page's rows are still shown while the next arrives. */
+  settling: boolean
+  pager: TablePagerProps
+  /** Goes on the box holding the table; it measures the rows that fit. */
+  tableArea: (element: HTMLElement | null) => void
 }) {
   const view: OrderRegisterView = search.status ?? "all"
   const tabs = useRegisterTabs(
@@ -304,6 +303,16 @@ export function PurchaseOrderRegister({
     const byId = orderColumns(openRow)
     return shownIds.map((id) => byId[id])
   }, [openRow, shownIds])
+  const exportColumns = useMemo(
+    () => exportColumnsFromTable(columns),
+    [columns]
+  )
+  const download = useRegisterDownload({
+    name: "Purchase orders",
+    columns: exportColumns,
+    load: loadAll,
+    disabled: rows.length === 0,
+  })
   const columnMenu: RecordsTableColumnMenu = {
     onSort: (key, next) =>
       setSort(
@@ -332,7 +341,6 @@ export function PurchaseOrderRegister({
     ) : (
       <RecordsTable
         density="register"
-        dividers={false}
         rows={rows}
         columns={columns}
         caption="Purchase orders"
@@ -342,7 +350,7 @@ export function PurchaseOrderRegister({
         columnMenu={columnMenu}
         columnFit
         pinFirstColumn
-        footer={registerFooter(total, { one: "order", many: "orders" })}
+        pager={<TablePager {...pager} />}
       />
     )
 
@@ -423,7 +431,10 @@ export function PurchaseOrderRegister({
             : []
         }
         moreLabel="More purchase order actions"
-        moreActions={[{ label: "Reorder planning", onSelect: onPlanning }]}
+        moreActions={[
+          download,
+          { label: "Reorder planning", onSelect: onPlanning },
+        ]}
         primaryAction={
           onNew
             ? { label: "New purchase order", shortLabel: "New", onClick: onNew }
@@ -431,6 +442,7 @@ export function PurchaseOrderRegister({
         }
       />
       <section
+        ref={tableArea}
         aria-label="Purchase orders"
         className="flex min-w-0 flex-col gap-4 pt-4"
       >
@@ -441,25 +453,7 @@ export function PurchaseOrderRegister({
           isRetrying={retrying}
           errorTitle="Could not load purchase orders"
         >
-          {table}
-          <LoadMoreRecords
-            hasMore={hasMore && !loadMoreError}
-            pending={loadingMore}
-            onLoad={onLoadMore}
-          />
-          {loadMoreError ? (
-            <>
-              <div className="flex justify-center">
-                <Button type="button" variant="outline" onClick={onLoadMore}>
-                  Retry loading more
-                </Button>
-              </div>
-              <p role="alert" className="text-sm text-destructive">
-                More orders could not be loaded. Use Retry loading more to
-                retry.
-              </p>
-            </>
-          ) : null}
+          <SettlingRows settling={settling}>{table}</SettlingRows>
         </QueryGate>
       </section>
     </Tabs>

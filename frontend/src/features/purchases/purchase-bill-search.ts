@@ -1,5 +1,9 @@
 import { sumMoney } from "@/lib/money"
-import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
+import {
+  optionalSearchChoice,
+  optionalSearchPage,
+  optionalSearchText,
+} from "@/lib/route-search"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DocumentListRow, Party } from "@/lib/types"
 
@@ -34,6 +38,8 @@ export type PurchasesSearch = {
   type?: PurchaseTypeFilter
   date?: PurchaseDateRange
   sort?: "oldest"
+  /** The page from 2; page 1 stays out of the URL. */
+  page?: number
   /** Shows this purchase or return in the record sheet. */
   bill?: string
   /** Opens the supplier return task for this purchase. */
@@ -55,6 +61,7 @@ export function validatePurchasesSearch(
         : optionalSearchChoice(search.type, PURCHASE_TYPES),
     date: optionalSearchChoice(search.date, PURCHASE_DATE_RANGES),
     sort: search.sort === "oldest" ? "oldest" : undefined,
+    page: optionalSearchPage(search.page),
     bill: optionalSearchText(search.bill),
     returnFor: optionalSearchText(search.returnFor),
   }

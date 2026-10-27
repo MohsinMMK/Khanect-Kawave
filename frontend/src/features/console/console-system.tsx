@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect } from "react"
 
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { RecordRow, RecordSection } from "@/components/record-profile"
 import { Badge } from "@/components/ui/badge"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import type { AppearanceLanguage } from "@/lib/appearance"
@@ -13,7 +14,6 @@ import {
   fetchConsoleSystem,
   type ConsoleOperator,
 } from "./console-api"
-import { ConsoleFacts } from "./console-facts"
 import {
   formatConsoleDate,
   formatConsoleDateTime,
@@ -93,138 +93,116 @@ export function ConsoleSystem({ operator }: { operator: ConsoleOperator }) {
         />
       ) : (
         <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2">
-          <ConsoleFacts
-            title={t("console.system.release")}
-            rows={[
-              {
-                label: t("console.system.release.name"),
-                value:
-                  system.data.release.name ?? t("console.system.release.local"),
-              },
-              {
-                label: t("console.system.release.commit"),
-                value: system.data.release.commit
-                  ? system.data.release.commit.slice(0, 7)
-                  : "—",
-              },
-              {
-                label: t("console.system.data.control"),
-                value: t("console.system.data.of", {
-                  applied: system.data.data.control_applied,
-                  latest: system.data.data.control_latest,
-                }),
-                hint:
-                  system.data.data.control_applied <
-                  system.data.data.control_latest
-                    ? t("console.system.data.behind")
-                    : null,
-              },
-              {
-                label: t("console.system.data.shop"),
-                value: system.data.data.shop_latest,
-              },
-              {
-                label: t("console.system.database"),
-                value: formatBytes(system.data.database_bytes, language),
-              },
-            ]}
-          />
-          <ConsoleFacts
-            title={t("console.system.backup")}
-            rows={[
-              {
-                label: t("console.system.backup.last"),
-                value: (
-                  <Badge variant={BACKUP_TONE[system.data.backup.state]}>
-                    {t(BACKUP_STATE_KEYS[system.data.backup.state])}
-                  </Badge>
-                ),
-                hint: system.data.backup.finished_at
+          <RecordSection title={t("console.system.release")}>
+            <RecordRow label={t("console.system.release.name")}>
+              {system.data.release.name ?? t("console.system.release.local")}
+            </RecordRow>
+            <RecordRow label={t("console.system.release.commit")}>
+              {system.data.release.commit
+                ? system.data.release.commit.slice(0, 7)
+                : "—"}
+            </RecordRow>
+            <RecordRow
+              label={t("console.system.data.control")}
+              hint={
+                system.data.data.control_applied <
+                system.data.data.control_latest
+                  ? t("console.system.data.behind")
+                  : null
+              }
+            >
+              {t("console.system.data.of", {
+                applied: system.data.data.control_applied,
+                latest: system.data.data.control_latest,
+              })}
+            </RecordRow>
+            <RecordRow label={t("console.system.data.shop")}>
+              {system.data.data.shop_latest}
+            </RecordRow>
+            <RecordRow label={t("console.system.database")}>
+              {formatBytes(system.data.database_bytes, language)}
+            </RecordRow>
+          </RecordSection>
+          <RecordSection title={t("console.system.backup")}>
+            <RecordRow
+              label={t("console.system.backup.last")}
+              hint={
+                system.data.backup.finished_at
                   ? dateTime(system.data.backup.finished_at)
-                  : null,
-              },
-              ...(system.data.backup.size_bytes === null
-                ? []
-                : [
-                    {
-                      label: t("console.system.backup.size"),
-                      value: formatBytes(
-                        system.data.backup.size_bytes,
-                        language
-                      ),
-                    },
-                  ]),
-              ...system.data.credentials.map((credential) => ({
-                label: CREDENTIAL_KEYS[credential.key]
-                  ? t(CREDENTIAL_KEYS[credential.key])
-                  : credential.key,
-                value: (
-                  <Badge variant={CREDENTIAL_TONE[credential.level]}>
-                    {t(CREDENTIAL_LEVEL_KEYS[credential.level], {
-                      count: credential.days_left,
-                    })}
-                  </Badge>
-                ),
-                hint: t("console.credential.ends", {
+                  : null
+              }
+            >
+              <Badge variant={BACKUP_TONE[system.data.backup.state]}>
+                {t(BACKUP_STATE_KEYS[system.data.backup.state])}
+              </Badge>
+            </RecordRow>
+            {system.data.backup.size_bytes === null ? null : (
+              <RecordRow label={t("console.system.backup.size")}>
+                {formatBytes(system.data.backup.size_bytes, language)}
+              </RecordRow>
+            )}
+            {system.data.credentials.map((credential) => (
+              <RecordRow
+                key={credential.key}
+                label={
+                  CREDENTIAL_KEYS[credential.key]
+                    ? t(CREDENTIAL_KEYS[credential.key])
+                    : credential.key
+                }
+                hint={t("console.credential.ends", {
                   date: formatConsoleDate(
                     `${credential.expires_on}T12:00:00Z`,
                     language
                   ),
-                }),
-              })),
-            ]}
-          />
-          <ConsoleFacts
-            title={t("console.system.jobs")}
-            rows={[
-              {
-                label: t("console.system.jobs.email"),
-                value: formatConsoleNumber(
-                  system.data.jobs.email_pending,
-                  language
-                ),
-                hint: system.data.jobs.email_oldest_pending_at
+                })}
+              >
+                <Badge variant={CREDENTIAL_TONE[credential.level]}>
+                  {t(CREDENTIAL_LEVEL_KEYS[credential.level], {
+                    count: credential.days_left,
+                  })}
+                </Badge>
+              </RecordRow>
+            ))}
+          </RecordSection>
+          <RecordSection title={t("console.system.jobs")}>
+            <RecordRow
+              label={t("console.system.jobs.email")}
+              hint={
+                system.data.jobs.email_oldest_pending_at
                   ? t("console.email.oldest", {
                       date: dateTime(system.data.jobs.email_oldest_pending_at),
                     })
-                  : null,
-              },
-              {
-                label: t("console.system.jobs.totals"),
-                value: system.data.jobs.totals_last_day
-                  ? formatConsoleDate(
-                      `${system.data.jobs.totals_last_day}T12:00:00Z`,
-                      language
-                    )
-                  : t("console.system.jobs.totals.none"),
-              },
-            ]}
-          />
-          <ConsoleFacts
-            title={t("console.system.services")}
-            rows={[
-              {
-                label: t("console.system.services.mail"),
-                value: t(MAIL_MODE_KEYS[system.data.services.mail]),
-              },
-              {
-                label: t("console.system.services.google"),
-                value: yesNo(system.data.services.google_sign_in),
-              },
-              {
-                label: t("console.system.services.registration"),
-                value: yesNo(system.data.services.registration_open),
-              },
-              {
-                label: t("console.system.services.approver"),
-                value: yesNo(system.data.services.approver_email),
-              },
-              {
-                label: t("console.system.services.renderer"),
-                value: yesNo(system.data.services.document_renderer),
-              },
-            ]}
-          />
+                  : null
+              }
+            >
+              {formatConsoleNumber(system.data.jobs.email_pending, language)}
+            </RecordRow>
+            <RecordRow label={t("console.system.jobs.totals")}>
+              {system.data.jobs.totals_last_day
+                ? formatConsoleDate(
+                    `${system.data.jobs.totals_last_day}T12:00:00Z`,
+                    language
+                  )
+                : t("console.system.jobs.totals.none")}
+            </RecordRow>
+          </RecordSection>
+          <RecordSection title={t("console.system.services")}>
+            <RecordRow label={t("console.system.services.mail")}>
+              {t(MAIL_MODE_KEYS[system.data.services.mail])}
+            </RecordRow>
+            <RecordRow label={t("console.system.services.google")}>
+              {yesNo(system.data.services.google_sign_in)}
+            </RecordRow>
+            <RecordRow label={t("console.system.services.registration")}>
+              {yesNo(system.data.services.registration_open)}
+            </RecordRow>
+            <RecordRow label={t("console.system.services.approver")}>
+              {yesNo(system.data.services.approver_email)}
+            </RecordRow>
+            <RecordRow label={t("console.system.services.renderer")}>
+              {yesNo(system.data.services.document_renderer)}
+            </RecordRow>
+          </RecordSection>
         </div>
       )}
     </div>

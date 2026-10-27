@@ -1,6 +1,6 @@
 import {
   addMoney,
-  formatQar,
+  formatMoney,
   moneyAtLeast,
   moneyPositive,
   parseStaffMoney,
@@ -36,7 +36,7 @@ export function saleTillOptionLabel(
   const label = saleTillLabel(session)
   const twins = openSessions.filter((item) => saleTillLabel(item) === label)
   return twins.length > 1
-    ? `${label} · starting cash ${formatQar(session.opening_cash)}`
+    ? `${label} · starting cash ${formatMoney(session.opening_cash)}`
     : label
 }
 

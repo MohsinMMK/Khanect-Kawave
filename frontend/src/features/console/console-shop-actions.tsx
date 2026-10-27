@@ -20,7 +20,7 @@ import {
 } from "./console-api"
 import { useConsoleWords } from "./console-format"
 import { useRefreshShops } from "./console-shop-hooks"
-import { ShopActionDialog, type ShopActionKind } from "./shop-action-dialog"
+import { ShopActionDialog, type ShopActionKind } from "./console-action"
 
 /**
  * The dialog for the Console action chosen on one shop (`kind`; none while

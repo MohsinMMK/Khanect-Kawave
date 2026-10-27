@@ -4,21 +4,12 @@ import { Store01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 
+import { PaletteDialog } from "@/components/command-palette/palette-dialog"
 import {
-  Command,
   CommandEmpty,
   CommandGroup,
-  CommandInput,
   CommandItem,
-  CommandList,
 } from "@/components/ui/command"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { useT } from "@/lib/i18n/i18n"
 
 import { consoleKeys, fetchConsoleShops, type ConsoleShop } from "./console-api"
@@ -81,72 +72,62 @@ export function ConsoleSearch({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent variant="command" showCloseButton={false}>
-        <DialogHeader className="sr-only">
-          <DialogTitle>{t("console.search.title")}</DialogTitle>
-          <DialogDescription>{t("console.search.note")}</DialogDescription>
-        </DialogHeader>
-        <Command label={t("console.search.title")} shouldFilter={false} loop>
-          <CommandInput
-            dir="auto"
-            value={query}
-            onValueChange={setQuery}
-            placeholder={t("console.search.placeholder")}
-          />
-          <CommandList>
-            {matchingPages.length > 0 ? (
-              <CommandGroup heading={t("console.search.pages")}>
-                {matchingPages.map((page) => (
-                  <CommandItem
-                    key={page.key}
-                    value={`page-${page.key}`}
-                    onSelect={() => choose(page.open)}
-                  >
-                    <HugeiconsIcon
-                      icon={page.icon}
-                      strokeWidth={1.8}
-                      aria-hidden="true"
-                    />
-                    {page.label}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            ) : null}
-            {matchingShops.length > 0 ? (
-              <CommandGroup heading={t("console.nav.shops")}>
-                {matchingShops.map((shop) => (
-                  <CommandItem
-                    key={shop.business_id}
-                    value={`shop-${shop.business_id}`}
-                    onSelect={() => choose(() => openShop(shop))}
-                  >
-                    <HugeiconsIcon
-                      icon={Store01Icon}
-                      strokeWidth={1.8}
-                      aria-hidden="true"
-                    />
-                    <span dir="auto" className="min-w-0 truncate">
-                      {shop.shop_name}
-                    </span>
-                    <span
-                      dir="auto"
-                      className="ms-auto min-w-0 truncate text-xs font-normal text-muted-foreground"
-                    >
-                      {shop.owner_email}
-                    </span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            ) : null}
-            <CommandEmpty>
-              {shops.isPending
-                ? t("console.home.loading")
-                : t("console.search.none")}
-            </CommandEmpty>
-          </CommandList>
-        </Command>
-      </DialogContent>
-    </Dialog>
+    <PaletteDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("console.search.title")}
+      note={t("console.search.note")}
+      placeholder={t("console.search.placeholder")}
+      query={query}
+      onQueryChange={setQuery}
+    >
+      {matchingPages.length > 0 ? (
+        <CommandGroup heading={t("console.search.pages")}>
+          {matchingPages.map((page) => (
+            <CommandItem
+              key={page.key}
+              value={`page-${page.key}`}
+              onSelect={() => choose(page.open)}
+            >
+              <HugeiconsIcon
+                icon={page.icon}
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+              {page.label}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      ) : null}
+      {matchingShops.length > 0 ? (
+        <CommandGroup heading={t("console.nav.shops")}>
+          {matchingShops.map((shop) => (
+            <CommandItem
+              key={shop.business_id}
+              value={`shop-${shop.business_id}`}
+              onSelect={() => choose(() => openShop(shop))}
+            >
+              <HugeiconsIcon
+                icon={Store01Icon}
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+              <span dir="auto" className="min-w-0 truncate">
+                {shop.shop_name}
+              </span>
+              <span
+                dir="auto"
+                className="ms-auto min-w-0 truncate text-xs font-normal text-muted-foreground"
+              >
+                {shop.owner_email}
+              </span>
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      ) : null}
+      <CommandEmpty>
+        {shops.isPending ? t("console.home.loading") : t("console.search.none")}
+      </CommandEmpty>
+    </PaletteDialog>
   )
 }

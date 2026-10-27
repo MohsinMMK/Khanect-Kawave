@@ -10,7 +10,7 @@ import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { RecordFieldSection, RecordSections } from "@/components/record-profile"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 import { fetchOpenPeriods, reverseDocument } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
@@ -48,7 +48,7 @@ export function ReverseDocumentSheet({
   })
   // Cancelling records today; the server sets the date.
   const transactionDate = useTransactionDate(periodId, {})
-  const [today] = useState(qatarToday)
+  const [today] = useState(shopToday)
   const {
     markTouched: markPeriodTouched,
     reset: resetPeriodDefault,

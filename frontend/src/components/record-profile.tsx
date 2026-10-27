@@ -82,6 +82,7 @@ export function RecordRow({
   half = false,
   third = false,
   children,
+  hint,
   actions,
 }: {
   label: string
@@ -91,6 +92,8 @@ export function RecordRow({
   /** Takes a third of a wide section: a short fact beside two others. */
   third?: boolean
   children: ReactNode
+  /** A short line under the value, such as when the oldest one started. */
+  hint?: ReactNode
   actions?: ReactNode
 }) {
   return (
@@ -103,12 +106,26 @@ export function RecordRow({
         <span className="truncate">{label}</span>
       </dt>
       <dd className="flex min-h-9 min-w-0 items-center gap-1">
-        <span
-          dir="auto"
-          className="flex min-w-0 flex-1 [overflow-wrap:anywhere] whitespace-pre-line text-foreground"
-        >
-          {children}
-        </span>
+        {hint ? (
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span
+              dir="auto"
+              className="flex min-w-0 [overflow-wrap:anywhere] whitespace-pre-line text-foreground"
+            >
+              {children}
+            </span>
+            <span dir="auto" className="text-xs text-muted-foreground">
+              {hint}
+            </span>
+          </span>
+        ) : (
+          <span
+            dir="auto"
+            className="flex min-w-0 flex-1 [overflow-wrap:anywhere] whitespace-pre-line text-foreground"
+          >
+            {children}
+          </span>
+        )}
         {actions}
       </dd>
     </div>

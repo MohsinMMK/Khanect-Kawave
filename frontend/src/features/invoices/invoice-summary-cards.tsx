@@ -6,7 +6,7 @@ import { MoneyText } from "@/components/money-text"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { fetchSalesSummary } from "@/lib/api"
-import { formatQar } from "@/lib/money"
+import { formatMoney } from "@/lib/money"
 import type { SalesSummary, SalesSummaryBucket } from "@/lib/types"
 import { salesSummaryQueryKey } from "./invoice-followup-keys"
 import type { InvoicePaymentFilter } from "./invoice-search"
@@ -138,7 +138,7 @@ function SummaryValue({
     <>
       {/* One spoken sentence; the visual parts below are presentational. */}
       <span className="sr-only">
-        {`${formatQar(bucket.amount)} ${caption}, ${countText(bucket.count)}`}
+        {`${formatMoney(bucket.amount)} ${caption}, ${countText(bucket.count)}`}
       </span>
       <span aria-hidden="true" className="text-sm break-words sm:text-base">
         <MoneyText value={bucket.amount} />

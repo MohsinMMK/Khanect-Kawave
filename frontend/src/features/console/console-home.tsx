@@ -96,7 +96,10 @@ import {
   ShopStatus,
   ShopTile,
 } from "./console-shop-profile"
+import { useConsoleDownload } from "./use-console-download"
 import { useNow } from "./use-now"
+import { TablePager } from "@/components/table-pager"
+import { useTablePaging } from "@/lib/register-state"
 
 type ShopRow = ConsoleShop & { id: string }
 
@@ -312,7 +315,17 @@ export function ConsoleHome({
   }
 
   const retry = () => void shops.refetch()
-  const total = rows.length
+  const download = useConsoleDownload({
+    name: "Console shops",
+    columns,
+    rows,
+  })
+  const paging = useTablePaging({
+    rows,
+    storageKey: "kawave.console.shops",
+    resetKey: `${view}|${settledSearch}|${search.activity ?? ""}`,
+  })
+  const { area: pagingArea } = paging
 
   const closeShop = () => onSearchChange({ shop: undefined })
   const shopSheet = (
@@ -400,10 +413,12 @@ export function ConsoleHome({
           }
           moreLabel={t("console.register.more")}
           moreActions={[
+            download,
             { label: t("console.register.refresh"), onSelect: retry },
           ]}
         />
         <section
+          ref={pagingArea}
           aria-label={t(VIEW_LABEL_KEYS[view])}
           className="flex min-w-0 flex-col gap-4 pt-4"
           data-view={view}
@@ -438,8 +453,7 @@ export function ConsoleHome({
               ) : (
                 <RecordsTable
                   density="register"
-                  dividers={false}
-                  rows={rows}
+                  rows={paging.rows}
                   columns={columns}
                   caption={t(VIEW_LABEL_KEYS[view])}
                   onRowClick={openRow}
@@ -448,14 +462,7 @@ export function ConsoleHome({
                   columnMenu={columnMenu}
                   columnFit
                   pinFirstColumn
-                  footer={t("console.register.total", {
-                    shops: t(
-                      total === 1
-                        ? "console.home.shopCountOne"
-                        : "console.home.shopCountMany",
-                      { count: total }
-                    ),
-                  })}
+                  pager={<TablePager {...paging.pager} />}
                 />
               )}
             </>

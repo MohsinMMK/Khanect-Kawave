@@ -13,7 +13,7 @@ import {
   plannedInvoiceTerms,
   plannedTermsText,
 } from "./invoice-terms"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 
 function receivable(original: string, open: string): DocumentBalance {
   return {
@@ -59,8 +59,8 @@ describe("due date and terms", () => {
 
   it("reads today's date in Asia/Qatar", () => {
     // 22:30 UTC is already the next day in Qatar (UTC+3).
-    expect(qatarToday(new Date("2026-10-13T22:30:00Z"))).toBe("2026-10-14")
-    expect(qatarToday(new Date("2026-10-13T20:59:00Z"))).toBe("2026-10-13")
+    expect(shopToday(new Date("2026-10-13T22:30:00Z"))).toBe("2026-10-14")
+    expect(shopToday(new Date("2026-10-13T20:59:00Z"))).toBe("2026-10-13")
     expect(
       invoiceDueText({
         due_on: "2026-11-22",

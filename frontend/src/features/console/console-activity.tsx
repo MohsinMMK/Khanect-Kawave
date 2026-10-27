@@ -1,12 +1,16 @@
 import { Activity01Icon } from "@hugeicons/core-free-icons"
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { useEffect } from "react"
-import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
 import { DatePickerField } from "@/components/date-picker-field"
-import { errorMessage } from "@/components/form-utils"
-import { LoadMoreRecords } from "@/components/load-more-records"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import {
+  collectPages,
+  CONSOLE_EXPORT_ROW_LIMIT,
+  csvRowCount,
+  exportColumnsFromTable,
+} from "@/lib/export-table"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
   RecordsTable,
@@ -26,8 +30,8 @@ import {
   CONSOLE_ACTIVITY_KINDS,
   consoleGone,
   consoleKeys,
-  downloadConsoleActivity,
   fetchConsoleActivity,
+  fetchConsoleActivityCsv,
   fetchConsoleOperators,
   type ConsoleActivityEntry,
   type ConsoleActivityFilter,
@@ -39,6 +43,8 @@ import {
   useConsoleWords,
 } from "./console-format"
 import { useConsoleEnded } from "./console-session"
+import { TablePager } from "@/components/table-pager"
+import { useCursorPages, useTablePageSize } from "@/lib/register-state"
 
 type ActivityRow = ConsoleActivityEntry & { id: string }
 
@@ -60,13 +66,24 @@ export function ConsoleActivity({
   const { t, language } = words
   const ended = useConsoleEnded()
   const timeZone = operator.time_zone
-  const activity = useInfiniteQuery({
+  const size = useTablePageSize("kawave.console.activity.page-size")
+  const { area } = size
+  const {
+    query: activity,
+    rows,
+    pager,
+  } = useCursorPages<ActivityRow>({
     queryKey: consoleKeys.activity(filter),
-    queryFn: ({ pageParam, signal }) =>
-      fetchConsoleActivity(filter, pageParam, signal),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    size,
     retry: false,
+    label: t("console.activity.caption"),
+    fetchPage: (cursor, limit, signal) =>
+      fetchConsoleActivity(filter, cursor ?? undefined, limit, signal).then(
+        (page) => ({
+          ...page,
+          rows: page.entries.map((entry) => ({ ...entry, id: entry.audit_id })),
+        })
+      ),
   })
   const operators = useQuery({
     queryKey: consoleKeys.operators,
@@ -79,21 +96,6 @@ export function ConsoleActivity({
     if (gone) ended()
   }, [ended, gone])
 
-  async function exportActivity() {
-    try {
-      await downloadConsoleActivity(filter)
-    } catch (error) {
-      if (consoleGone(error)) ended()
-      else
-        toast.error(t("console.activity.exportFailed"), {
-          description: errorMessage(error),
-        })
-    }
-  }
-
-  const rows: ActivityRow[] = (activity.data?.pages ?? []).flatMap((page) =>
-    page.entries.map((entry) => ({ ...entry, id: entry.audit_id }))
-  )
   const kindLabel = (kind: (typeof CONSOLE_ACTIVITY_KINDS)[number]) =>
     t(ACTIVITY_KIND_KEYS[kind])
   const operatorName = (id: string) => {
@@ -189,6 +191,43 @@ export function ConsoleActivity({
     },
   ]
 
+  // CSV is the server's own export (10,000 rows at most); Excel and PDF page
+  // through the same filtered rows, 100 at a time.
+  const download = useRegisterDownload({
+    name: "Console activity",
+    shopName: "Khanect Console",
+    columns: exportColumnsFromTable(columns),
+    limit: CONSOLE_EXPORT_ROW_LIMIT,
+    load: (limit) =>
+      collectPages<ActivityRow, string>({
+        limit,
+        fetchPage: async (cursor, pageSize) => {
+          const page = await fetchConsoleActivity(
+            filter,
+            cursor ?? undefined,
+            pageSize
+          )
+          return {
+            rows: page.entries.map((entry) => ({
+              ...entry,
+              id: entry.audit_id,
+            })),
+            next: page.next_cursor,
+          }
+        },
+      }),
+    // The server stops at the same 10,000 rows without saying so.
+    serverCsv: async (limit) => {
+      const text = await fetchConsoleActivityCsv(filter)
+      return { text, truncated: csvRowCount(text) >= limit }
+    },
+    onError: (error) => {
+      if (!consoleGone(error)) return false
+      ended()
+      return true
+    },
+  })
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
@@ -270,10 +309,7 @@ export function ConsoleActivity({
         chips={chips}
         moreLabel={t("console.activity.more")}
         moreActions={[
-          {
-            label: t("console.activity.export"),
-            onSelect: () => void exportActivity(),
-          },
+          download,
           {
             label: t("console.activity.refresh"),
             onSelect: () => void activity.refetch(),
@@ -294,7 +330,7 @@ export function ConsoleActivity({
           {t("console.activity.empty")}
         </p>
       ) : (
-        <div className="flex min-w-0 flex-col gap-4">
+        <div ref={area} className="flex min-w-0 flex-col gap-4">
           {activity.isError ? (
             <ErrorAlert
               error={activity.error}
@@ -305,24 +341,11 @@ export function ConsoleActivity({
           ) : null}
           <RecordsTable
             density="register"
-            dividers={false}
             rows={rows}
             columns={columns}
             caption={t("console.activity.caption")}
             pinFirstColumn
-            footer={t(
-              rows.length === 1
-                ? "console.activity.countOne"
-                : "console.activity.countMany",
-              { count: rows.length }
-            )}
-          />
-          <LoadMoreRecords
-            hasMore={activity.hasNextPage}
-            pending={activity.isFetchingNextPage}
-            onLoad={() => void activity.fetchNextPage()}
-            label={t("console.activity.loadMore")}
-            pendingLabel={t("console.activity.loadingMore")}
+            pager={<TablePager {...pager} />}
           />
         </div>
       )}

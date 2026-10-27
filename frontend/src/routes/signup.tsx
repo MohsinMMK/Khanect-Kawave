@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
 
-import { AuthLayout } from "@/components/auth-layout"
+import { AccountPage } from "@/components/account-page"
 import { Button } from "@/components/ui/button"
 import { SignupForm } from "@/features/auth/signup-form"
 import { googleSearch } from "@/lib/google-sign-in"
@@ -13,16 +13,15 @@ export const Route = createFileRoute("/signup")({
 function SignupPage() {
   const { google } = Route.useSearch()
   return (
-    <AuthLayout
-      title="Create your account"
-      description="Start a shop. You name it and set it up next."
-      navigation={
+    <AccountPage
+      title="Sign up for Kawave"
+      headerAction={
         <Button variant="ghost" render={<Link to="/login" />}>
           Sign in
         </Button>
       }
     >
       <SignupForm googleResult={google} />
-    </AuthLayout>
+    </AccountPage>
   )
 }

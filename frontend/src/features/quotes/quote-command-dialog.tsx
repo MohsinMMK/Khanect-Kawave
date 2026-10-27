@@ -28,7 +28,7 @@ import {
   UNCERTAIN_SEND_MESSAGE,
 } from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
-import { qatarWallToUtc, utcToQatarWall } from "@/lib/qatar"
+import { shopWallToUtc, utcToShopWall } from "@/lib/qatar"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type { SalesWorkItem } from "@/lib/types"
@@ -94,13 +94,13 @@ export function QuoteCommandDialog(props: QuoteCommandProps) {
 
 /** The quote's own validity, prefilled as the approval link's expiry. */
 function initialLinkExpiry(quote: QuoteRevision | undefined): string {
-  return quote ? utcToQatarWall(new Date(quote.expires_at)) : ""
+  return quote ? utcToShopWall(new Date(quote.expires_at)) : ""
 }
 
 /** The entered Qatar wall time as an instant, or null when invalid. */
 function qatarExpiry(wall: string): Date | null {
   try {
-    return new Date(qatarWallToUtc(wall))
+    return new Date(shopWallToUtc(wall))
   } catch {
     return null
   }

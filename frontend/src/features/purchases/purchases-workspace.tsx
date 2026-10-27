@@ -1,4 +1,5 @@
-import { qatarToday } from "@/lib/qatar"
+import { pageSearchPatch } from "@/lib/route-search"
+import { shopToday } from "@/lib/qatar"
 import { useEffect, useRef, useState } from "react"
 import { ShoppingBag01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
@@ -12,10 +13,11 @@ import {
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { fetchDocumentPage, fetchParties } from "@/lib/api"
+import { collectRegisterRows } from "@/lib/export-table"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
-import { REGISTER_PAGE_SIZE, useRegisterPages } from "@/lib/register-state"
+import { useRegisterPage, useTablePageSize } from "@/lib/register-state"
 import { isBooksRole } from "@/lib/roles"
 import { PurchaseBillRegister } from "./purchase-bill-browser"
 import { purchaseView, type PurchasesSearch } from "./purchase-bill-search"
@@ -53,7 +55,7 @@ export function PurchasesWorkspace({
   const readerDateRange = search.date ?? "all"
   const readerSort = search.sort ?? "newest"
   // Today's Qatar date bounds the default date range on each render.
-  const todayInQatar = qatarToday()
+  const todayInQatar = shopToday()
   const daysBack =
     readerDateRange === "last-7" ? 6 : readerDateRange === "last-30" ? 29 : 0
   const firstDate = new Date(`${todayInQatar}T12:00:00Z`)
@@ -67,23 +69,36 @@ export function PurchasesWorkspace({
     readerSort,
     todayInQatar,
   })
-  const { pages: documentPages, rows: readerDocuments } = useRegisterPages({
+  const billSize = useTablePageSize("kawave.purchases.page-size")
+  const {
+    query: documentPages,
+    error: documentsError,
+    rows: readerDocuments,
+    settling: documentsSettling,
+    pager: documentPager,
+  } = useRegisterPage({
     queryKey: keys.documentPages(readerFilter),
     enabled: canWrite,
-    keepRows: false,
-    fetchPage: (offset) =>
-      fetchDocumentPage({
-        scope: readerScope,
-        search: readerSearch,
-        date_from:
-          readerDateRange === "all"
-            ? undefined
-            : firstDate.toISOString().slice(0, 10),
-        date_to: readerDateRange === "all" ? undefined : todayInQatar,
-        oldest_first: readerSort === "oldest",
-        offset,
-        limit: REGISTER_PAGE_SIZE,
-      }),
+    page: search.page ?? 1,
+    onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
+    size: billSize,
+    label: "Purchase pages",
+    fetchPage: (offset, limit, signal) =>
+      fetchDocumentPage(
+        {
+          scope: readerScope,
+          search: readerSearch,
+          date_from:
+            readerDateRange === "all"
+              ? undefined
+              : firstDate.toISOString().slice(0, 10),
+          date_to: readerDateRange === "all" ? undefined : todayInQatar,
+          oldest_first: readerSort === "oldest",
+          offset,
+          limit,
+        },
+        signal
+      ),
   })
   const [returnOriginId, setReturnOriginId] = useState("")
   const [openedForms, setOpenedForms] = useState({
@@ -171,19 +186,33 @@ export function PurchasesWorkspace({
             : undefined
         }
         pending={documentPages.isPending || parties.isPending}
-        error={
-          (documentPages.isFetchNextPageError ? null : documentPages.error) ??
-          parties.error
-        }
+        error={documentsError ?? parties.error}
         onRetry={() => {
           void documentPages.refetch()
           void parties.refetch()
         }}
         retrying={documentPages.isFetching || parties.isFetching}
-        hasMore={Boolean(documentPages.hasNextPage)}
-        onLoadMore={() => void documentPages.fetchNextPage()}
-        loadingMore={documentPages.isFetchingNextPage}
-        loadMoreError={documentPages.isFetchNextPageError}
+        settling={documentsSettling}
+        pager={documentPager}
+        tableArea={billSize.area}
+        loadAll={(limit) =>
+          collectRegisterRows(
+            (offset, pageSize) =>
+              fetchDocumentPage({
+                scope: readerScope,
+                search: readerSearch,
+                date_from:
+                  readerDateRange === "all"
+                    ? undefined
+                    : firstDate.toISOString().slice(0, 10),
+                date_to: readerDateRange === "all" ? undefined : todayInQatar,
+                oldest_first: readerSort === "oldest",
+                offset,
+                limit: pageSize,
+              }),
+            limit
+          )
+        }
       />
       <PurchaseBillSheet
         billId={search.bill}

@@ -10,7 +10,7 @@ import { Item } from "@/components/ui/item"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Skeleton } from "@/components/ui/skeleton"
 import { SectionTitle } from "@/components/workspace-heading"
-import { formatQar } from "@/lib/money"
+import { formatMoney } from "@/lib/money"
 import type {
   SalesWorkBucket,
   SalesWorkSort,
@@ -30,7 +30,7 @@ import {
   salesWorkPartyName,
   type QuoteStage,
 } from "./quotes-filters"
-import { formatQatarDay } from "@/lib/qatar"
+import { formatShopDay } from "@/lib/qatar"
 
 export type QuoteViewProps = {
   query: Omit<QuoteRegisterQuery, "stage" | "limit">
@@ -41,13 +41,16 @@ export type QuoteViewProps = {
   onOpen: (row: SalesWorkSummary) => void
   /** A table heading chose this order (List view). */
   onSortChange?: (sort: SalesWorkSort) => void
+  /** The List page, from 1 (kept in the URL). */
+  page: number
+  onPageChange: (page: number) => void
 }
 
 /** Validity or last change, the date a card shows under its amount. */
 function cardDate(row: SalesWorkSummary, expired: boolean): string {
   if (row.status === "issued" && row.expires_at)
-    return `${expired ? "Expired" : "Valid until"} ${formatQatarDay(row.expires_at)}`
-  return formatQatarDay(row.updated_at)
+    return `${expired ? "Expired" : "Valid until"} ${formatShopDay(row.expires_at)}`
+  return formatShopDay(row.updated_at)
 }
 
 /** One quote as a card: board columns and the Cards view. */
@@ -437,7 +440,7 @@ function SummaryValue({
   return (
     <>
       <span className="sr-only">
-        {`${formatQar(bucket.total)}, ${countText(bucket.count)}`}
+        {`${formatMoney(bucket.total)}, ${countText(bucket.count)}`}
       </span>
       <span aria-hidden="true" className="text-sm break-words sm:text-base">
         <MoneyText value={bucket.total} />

@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router"
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent, type Ref } from "react"
 
 import { AccountPasswordInput } from "@/components/account-fields"
 import { ErrorAlert } from "@/components/query-state"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { AccountAlert, AccountStep } from "@/components/account-page"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -61,12 +61,37 @@ function useLinkToken(purpose: "console-setup" | "console-email") {
  * it, after a reset), adds the authenticator app, then keeps the recovery
  * codes. Nobody else ever sees the password.
  */
-export function ConsoleSetupFlow() {
+export function ConsoleSetupFlow({
+  onProgress,
+}: {
+  /** The zero-based stage once the link is read, else null (for `StepDots`). */
+  onProgress?: (stage: number | null) => void
+} = {}) {
   const t = useT()
   const token = useLinkToken("console-setup")
   const [step, setStep] = useState<SetupStep>(() =>
     token ? { kind: "checking" } : { kind: "invalid" }
   )
+  const stage =
+    step.kind === "password"
+      ? 0
+      : step.kind === "authenticator"
+        ? 1
+        : step.kind === "codes"
+          ? 2
+          : null
+
+  useEffect(() => {
+    onProgress?.(stage)
+  }, [stage, onProgress])
+
+  // A new step starts at its title (the password step focuses its field).
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (stage !== 1 && stage !== 2) return
+    const frame = requestAnimationFrame(() => heading.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [stage])
 
   useEffect(() => {
     if (!token) return
@@ -96,19 +121,26 @@ export function ConsoleSetupFlow() {
 
   if (step.kind === "checking")
     return (
-      <div role="status" className="flex justify-center py-6">
-        <Spinner aria-label={t("console.setup.checking")} />
-      </div>
+      <AccountStep title={t("console.setup.title")}>
+        <div role="status" className="flex justify-center py-6">
+          <Spinner aria-label={t("console.setup.checking")} />
+        </div>
+      </AccountStep>
     )
   if (step.kind === "invalid")
     return (
-      <Alert variant="destructive">
-        <AlertTitle>{t("console.setup.invalid")}</AlertTitle>
-        <AlertDescription>{t("console.setup.invalidNote")}</AlertDescription>
-      </Alert>
+      <AccountStep title={t("console.setup.title")}>
+        <AccountAlert title={t("console.setup.invalid")}>
+          {t("console.setup.invalidNote")}
+        </AccountAlert>
+      </AccountStep>
     )
   if (step.kind === "failed")
-    return <ErrorAlert error={step.error} title={t("console.setup.failed")} />
+    return (
+      <AccountStep title={t("console.setup.title")}>
+        <ErrorAlert error={step.error} title={t("console.setup.failed")} />
+      </AccountStep>
+    )
   if (!token) return null
   if (step.kind === "password")
     return (
@@ -124,6 +156,7 @@ export function ConsoleSetupFlow() {
       <AuthenticatorStep
         token={token}
         authenticator={step.key}
+        headingRef={heading}
         onLinkEnded={linkEnded}
         onDone={(codes) => {
           clearFragmentToken("console-setup")
@@ -132,15 +165,18 @@ export function ConsoleSetupFlow() {
       />
     )
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted-foreground">
-        {t("settings.twoFactor.saveCodesHelp")}
-      </p>
+    <AccountStep
+      title={t("console.setup.codesTitle")}
+      headingRef={heading}
+      description={t("settings.twoFactor.saveCodesHelp")}
+      action={
+        <Button render={<Link to="/console/sign-in" />}>
+          {t("console.setup.toSignIn")}
+        </Button>
+      }
+    >
       <RecoveryCodeList codes={step.codes} />
-      <Button size="account-submit" render={<Link to="/console/sign-in" />}>
-        {t("console.setup.toSignIn")}
-      </Button>
-    </div>
+    </AccountStep>
   )
 }
 
@@ -219,18 +255,27 @@ function PasswordStep({
   }
 
   return (
-    <form
-      noValidate
-      className="flex flex-col gap-4"
+    <AccountStep
+      title={t("console.setup.passwordTitle")}
+      description={t("console.setup.forAccount", {
+        name: view.display_name,
+        email: view.email,
+      })}
       onSubmit={(event) => void submit(event)}
+      action={
+        <Button
+          type="submit"
+          disabled={pending}
+          aria-busy={pending || undefined}
+        >
+          {pending ? t("console.signIn.checking") : t("console.setup.next")}
+        </Button>
+      }
     >
-      <p className="text-sm text-muted-foreground">
-        {t("console.setup.forAccount", {
-          name: view.display_name,
-          email: view.email,
-        })}
-      </p>
       <FieldGroup density="form-compact">
+        {failure ? (
+          <ErrorAlert error={failure} title={t("console.setup.failed")} />
+        ) : null}
         <Field data-invalid={problems.password ? true : undefined}>
           <FieldLabel htmlFor="console-setup-password">
             {existing
@@ -238,7 +283,6 @@ function PasswordStep({
               : t("settings.profile.passwordDialog.new")}
           </FieldLabel>
           <AccountPasswordInput
-            fieldSize="lg"
             id="console-setup-password"
             autoComplete={existing ? "current-password" : "new-password"}
             autoFocus
@@ -247,13 +291,16 @@ function PasswordStep({
             onVisibilityChange={setVisible}
             disabled={pending}
             aria-invalid={problems.password ? true : undefined}
+            aria-describedby={
+              existing ? undefined : "console-setup-password-hint"
+            }
             onChange={(event) => {
               setPassword(event.target.value)
               setProblems({})
             }}
           />
           {existing ? null : (
-            <FieldDescription>
+            <FieldDescription id="console-setup-password-hint">
               {t("settings.profile.passwordDialog.newHelp", limits)}
             </FieldDescription>
           )}
@@ -265,7 +312,6 @@ function PasswordStep({
               {t("settings.profile.passwordDialog.confirm")}
             </FieldLabel>
             <AccountPasswordInput
-              fieldSize="lg"
               id="console-setup-confirm"
               autoComplete="new-password"
               value={confirm}
@@ -281,30 +327,21 @@ function PasswordStep({
             <FieldError>{problems.confirm}</FieldError>
           </Field>
         )}
-        {failure ? (
-          <ErrorAlert error={failure} title={t("console.setup.failed")} />
-        ) : null}
-        <Button
-          type="submit"
-          size="account-submit"
-          disabled={pending}
-          aria-busy={pending || undefined}
-        >
-          {pending ? t("console.signIn.checking") : t("console.setup.next")}
-        </Button>
       </FieldGroup>
-    </form>
+    </AccountStep>
   )
 }
 
 function AuthenticatorStep({
   token,
   authenticator,
+  headingRef,
   onLinkEnded,
   onDone,
 }: {
   token: string
   authenticator: ConsoleNewAuthenticator
+  headingRef: Ref<HTMLHeadingElement>
   onLinkEnded: () => void
   onDone: (codes: string[]) => void
 }) {
@@ -336,14 +373,21 @@ function AuthenticatorStep({
   }
 
   return (
-    <form
-      noValidate
-      className="flex flex-col gap-4"
+    <AccountStep
+      title={t("console.setup.authenticatorTitle")}
+      headingRef={headingRef}
+      description={t("settings.twoFactor.setupHelp")}
       onSubmit={(event) => void submit(event)}
+      action={
+        <Button
+          type="submit"
+          disabled={pending}
+          aria-busy={pending || undefined}
+        >
+          {pending ? t("console.signIn.checking") : t("console.setup.finish")}
+        </Button>
+      }
     >
-      <p className="text-sm text-muted-foreground">
-        {t("settings.twoFactor.setupHelp")}
-      </p>
       <AuthenticatorKey
         otpauthUri={authenticator.otpauth_uri}
         secret={authenticator.secret}
@@ -359,15 +403,7 @@ function AuthenticatorStep({
         allowRecovery={false}
         disabled={pending}
       />
-      <Button
-        type="submit"
-        size="account-submit"
-        disabled={pending}
-        aria-busy={pending || undefined}
-      >
-        {pending ? t("console.signIn.checking") : t("console.setup.finish")}
-      </Button>
-    </form>
+    </AccountStep>
   )
 }
 
@@ -400,39 +436,34 @@ export function ConsoleConfirmEmail() {
     }
   }, [token])
 
-  if (step === "checking")
+  if (step === "done")
     return (
-      <div role="status" className="flex justify-center py-6">
-        <Spinner aria-label={t("console.confirmEmail.checking")} />
-      </div>
-    )
-  if (step === "invalid")
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>{t("console.confirmEmail.invalid")}</AlertTitle>
-        <AlertDescription>
-          {t("console.confirmEmail.invalidNote")}
-        </AlertDescription>
-      </Alert>
-    )
-  if (step !== "done")
-    return (
-      <ErrorAlert
-        error={step.failed}
-        title={t("console.confirmEmail.failed")}
+      <AccountStep
+        title={t("console.confirmEmail.done")}
+        description={t("console.confirmEmail.doneNote")}
+        action={
+          <Button render={<Link to="/console" />}>
+            {t("console.confirmEmail.open")}
+          </Button>
+        }
       />
     )
   return (
-    <div className="flex flex-col gap-4">
-      <Alert>
-        <AlertTitle>{t("console.confirmEmail.done")}</AlertTitle>
-        <AlertDescription>
-          {t("console.confirmEmail.doneNote")}
-        </AlertDescription>
-      </Alert>
-      <Button size="account-submit" render={<Link to="/console" />}>
-        {t("console.confirmEmail.open")}
-      </Button>
-    </div>
+    <AccountStep title={t("console.confirmEmail.title")}>
+      {step === "checking" ? (
+        <div role="status" className="flex justify-center py-6">
+          <Spinner aria-label={t("console.confirmEmail.checking")} />
+        </div>
+      ) : step === "invalid" ? (
+        <AccountAlert title={t("console.confirmEmail.invalid")}>
+          {t("console.confirmEmail.invalidNote")}
+        </AccountAlert>
+      ) : (
+        <ErrorAlert
+          error={step.failed}
+          title={t("console.confirmEmail.failed")}
+        />
+      )}
+    </AccountStep>
   )
 }

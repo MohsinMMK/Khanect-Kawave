@@ -74,8 +74,6 @@ const buttonVariants = cva(
         "fit-label":
           "h-8 gap-1.5 px-3 in-data-[labels=icons]:size-8 in-data-[labels=icons]:px-0 max-md:h-11 max-md:in-data-[labels=icons]:size-11",
         lg: "h-10 gap-1.5 px-4 has-data-[icon=inline-end]:pe-3 has-data-[icon=inline-start]:ps-3 max-md:h-11",
-        // Full-width submit of a short account form; matches Input `lg`.
-        "account-submit": "h-11 gap-1.5 px-5 text-base",
         "header-action": "h-10 min-w-11 gap-2 px-2.5 max-md:h-11 md:px-3",
         "text-link": "h-auto gap-1 px-0",
         // A link inside a sentence (an error line's Retry): the sentence's

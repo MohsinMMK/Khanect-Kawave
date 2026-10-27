@@ -200,6 +200,9 @@ export type RegisterViewProps = {
   onSortChange?: (sort: RegisterSort) => void
   /** Heading menus (sort, move, hide) for the List, Grouped and Returns tables. */
   columnMenu?: RecordsTableColumnMenu
+  /** The List and Returns page, from 1 (kept in the URL). */
+  page: number
+  onPageChange: (page: number) => void
 }
 
 type BoardDrag = { row: DocumentSummary; from: InvoicePaymentFilter }
@@ -556,8 +559,8 @@ function GroupedSection({
           >
             {rows.length ? (
               <RecordsTable
+                fit={false}
                 density="register"
-                dividers={false}
                 rows={rows}
                 columns={columns}
                 caption={`${group.label} invoices`}

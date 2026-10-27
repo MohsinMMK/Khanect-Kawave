@@ -1,31 +1,13 @@
-import {
-  useEffect,
-  useState,
-  type CSSProperties,
-  type ReactElement,
-  type ReactNode,
-} from "react"
+import { useEffect, useState, type ReactElement, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import {
-  Activity01Icon,
-  CustomerSupportIcon,
-  DashboardSquare01Icon,
-  Layers01Icon,
-  LockPasswordIcon,
-  Login03Icon,
-  Mail01Icon,
-  Megaphone01Icon,
-  SearchIcon,
-  ServerStack01Icon,
-  UserGroupIcon,
-  UserIcon,
-  UserLock01Icon,
-} from "@hugeicons/core-free-icons"
+import { SearchIcon } from "@hugeicons/core-free-icons"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 
+import { AppFrame } from "@/components/app-frame"
 import { KawaveMark } from "@/components/kawave-mark"
 import { AccountMenu } from "@/components/sidebar-account-menu"
+import { SidebarTitle } from "@/components/sidebar-title"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -36,18 +18,15 @@ import {
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
-  SidebarInset,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarProvider,
   SidebarRail,
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { usesCommandKey } from "@/features/sales-documents/use-editor-shortcuts"
-import { useAppearance } from "@/lib/appearance-context"
 import { useDirectionSetting } from "@/lib/direction-context"
 import { useT } from "@/lib/i18n/i18n"
 
@@ -63,13 +42,16 @@ import {
   type ConsoleOperator,
 } from "./console-api"
 import {
-  CONSOLE_SECTION_ICONS,
-  CONSOLE_SECTION_LABEL_KEYS,
+  CONSOLE_NAV,
+  CONSOLE_NAV_GROUPS,
+  type ConsoleNavItem,
+  type ConsoleNavKey,
+} from "./console-nav"
+import {
   CONSOLE_SECTIONS,
   consoleSection,
   consoleViewSearch,
   validateConsoleSearch,
-  type ConsoleSection,
 } from "./console-register"
 import { ConsoleSearch, type ConsolePage } from "./console-search"
 import {
@@ -80,7 +62,7 @@ import {
 
 /**
  * The Console is the product owner's own app, outside the shop workspace,
- * in the shop shell's frame: the shared sidebar (open or folded to icons
+ * in the shop shell's `AppFrame`: the shared sidebar (open or folded to icons
  * with the button at its top or ⌘B, starting as Settings › Appearance
  * says, a sheet on phones), its pages grouped under headings, and the
  * operator's account at the foot (Profile, Security, Theme, Sign out).
@@ -93,77 +75,29 @@ import {
  */
 export function ConsolePageFrame({ children }: { children: ReactNode }) {
   const { direction } = useDirectionSetting()
-  const { preferences } = useAppearance()
   const operator = useConsoleOperator()
   useOperatorAppearance(operator)
-  const [sidebarState, setSidebarState] = useState({
-    preference: preferences.sidebar,
-    open: preferences.sidebar === "expanded",
-  })
-  if (sidebarState.preference !== preferences.sidebar) {
-    setSidebarState({
-      preference: preferences.sidebar,
-      open: preferences.sidebar === "expanded",
-    })
-  }
   const rtl = direction === "rtl"
   return (
     <TooltipProvider>
-      <SidebarProvider
-        style={{ "--sidebar-width": "17rem" } as CSSProperties}
-        open={sidebarState.open}
-        onOpenChange={(open) =>
-          setSidebarState((current) => ({ ...current, open }))
-        }
+      <AppFrame
+        width="17rem"
+        sidebar={<ConsoleSidebar rtl={rtl} operator={operator} />}
+        mainClassName="flex flex-col gap-6 outline-none"
       >
-        <ConsoleSidebar rtl={rtl} operator={operator} />
-        <SidebarInset className="min-w-0 overflow-x-hidden">
-          <main
-            id="main"
-            tabIndex={-1}
-            className="page-frame flex min-w-0 flex-1 flex-col gap-6 px-4 py-6 outline-none sm:px-6 sm:py-8 xl:px-10"
-          >
-            {children}
-          </main>
-        </SidebarInset>
-      </SidebarProvider>
+        {children}
+      </AppFrame>
     </TooltipProvider>
   )
 }
 
-type ConsolePlace =
-  | ConsoleSection
-  | "overview"
-  | "support"
-  | "plans"
-  | "signup"
-  | "announcements"
-  | "team"
-  | "activity"
-  | "signIns"
-  | "email"
-  | "system"
-  | "profile"
-  | "security"
-  | null
+/** The page a Console address belongs to; a shop's own page sits under Shops. */
+type ConsolePlace = ConsoleNavKey | null
 
-const PLACE_PATHS: Record<
-  string,
-  Exclude<ConsolePlace, ConsoleSection | null>
-> = {
-  "/console/overview": "overview",
-  "/console/support": "support",
-  "/console/plans": "plans",
-  "/console/signup": "signup",
-  "/console/announcements": "announcements",
-  "/console/team": "team",
-  "/console/activity": "activity",
-  "/console/sign-ins": "signIns",
-  "/console/email": "email",
-  "/console/system": "system",
-  "/console/profile": "profile",
-  "/console/security": "security",
-}
+/** The nav page whose address is `path` (Approvals and Shops share `/console`). */
+const PLACE_BY_PATH = new Map<string, ConsoleNavKey>(
+  CONSOLE_NAV.filter((item) => !item.section).map((item) => [item.to, item.key])
+)
 
 function useConsolePlace(): { place: ConsolePlace; exact: boolean } {
   const location = useRouterState({ select: (state) => state.location })
@@ -174,10 +108,22 @@ function useConsolePlace(): { place: ConsolePlace; exact: boolean } {
       "all"
     return { place: consoleSection(view), exact: true }
   }
-  const page = PLACE_PATHS[path]
+  const page = PLACE_BY_PATH.get(path)
   if (page) return { place: page, exact: true }
   // A shop's own page (`/console/$id`) sits under Shops.
   return { place: "shops", exact: false }
+}
+
+/** The link to a nav page; Approvals and Shops open on their first view. */
+function navLink(item: ConsoleNavItem): ReactElement<{ onClick?: () => void }> {
+  return item.section ? (
+    <Link
+      to="/console"
+      search={consoleViewSearch(CONSOLE_SECTIONS[item.section][0])}
+    />
+  ) : (
+    <Link to={item.to} />
+  )
 }
 
 function ConsoleSidebar({
@@ -212,91 +158,20 @@ function ConsoleSidebar({
     return () => window.removeEventListener("keydown", onKeyDown, true)
   }, [])
 
-  const sections = Object.keys(CONSOLE_SECTIONS) as ConsoleSection[]
-  const searchPages: ConsolePage[] = [
-    {
-      key: "overview",
-      label: t("console.nav.overview"),
-      icon: DashboardSquare01Icon,
-      open: () => void navigate({ to: "/console/overview" }),
-    },
-    ...sections.map((section) => ({
-      key: section,
-      label: t(CONSOLE_SECTION_LABEL_KEYS[section]),
-      icon: CONSOLE_SECTION_ICONS[section],
-      open: () =>
-        void navigate({
-          to: "/console",
-          search: consoleViewSearch(CONSOLE_SECTIONS[section][0]),
-        }),
-    })),
-    {
-      key: "support",
-      label: t("console.nav.support"),
-      icon: CustomerSupportIcon,
-      open: () => void navigate({ to: "/console/support" }),
-    },
-    {
-      key: "plans",
-      label: t("console.nav.plans"),
-      icon: Layers01Icon,
-      open: () => void navigate({ to: "/console/plans" }),
-    },
-    {
-      key: "signup",
-      label: t("console.nav.signup"),
-      icon: Login03Icon,
-      open: () => void navigate({ to: "/console/signup" }),
-    },
-    {
-      key: "announcements",
-      label: t("console.nav.announcements"),
-      icon: Megaphone01Icon,
-      open: () => void navigate({ to: "/console/announcements" }),
-    },
-    {
-      key: "team",
-      label: t("console.nav.team"),
-      icon: UserGroupIcon,
-      open: () => void navigate({ to: "/console/team" }),
-    },
-    {
-      key: "activity",
-      label: t("console.nav.activity"),
-      icon: Activity01Icon,
-      open: () => void navigate({ to: "/console/activity" }),
-    },
-    {
-      key: "signIns",
-      label: t("console.nav.signIns"),
-      icon: UserLock01Icon,
-      open: () => void navigate({ to: "/console/sign-ins" }),
-    },
-    {
-      key: "email",
-      label: t("console.nav.email"),
-      icon: Mail01Icon,
-      open: () => void navigate({ to: "/console/email" }),
-    },
-    {
-      key: "system",
-      label: t("console.nav.system"),
-      icon: ServerStack01Icon,
-      open: () => void navigate({ to: "/console/system" }),
-    },
-    {
-      key: "profile",
-      label: t("console.profile.title"),
-      icon: UserIcon,
-      open: () => void navigate({ to: "/console/profile" }),
-    },
-    {
-      key: "security",
-      label: t("console.security.title"),
-      icon: LockPasswordIcon,
-      open: () => void navigate({ to: "/console/security" }),
-    },
-  ]
+  const searchPages: ConsolePage[] = CONSOLE_NAV.map((item) => ({
+    key: item.key,
+    label: t(item.label),
+    icon: item.icon,
+    open: () =>
+      void navigate(
+        item.section
+          ? {
+              to: "/console",
+              search: consoleViewSearch(CONSOLE_SECTIONS[item.section][0]),
+            }
+          : { to: item.to }
+      ),
+  }))
 
   function openSearch() {
     closeMobile()
@@ -320,33 +195,25 @@ function ConsoleSidebar({
     await navigate({ to: "/console/sign-in", replace: true })
   }
 
-  function navRow({
-    key,
-    label,
-    icon,
-    link,
-    active,
-    count = 0,
-  }: {
-    key: string
-    label: string
-    icon: ConsolePage["icon"]
-    link: ReactElement
-    active: boolean
-    count?: number
-  }) {
+  function navRow(item: ConsoleNavItem) {
+    const label = t(item.label)
+    const count = item.key === "approvals" ? waiting : 0
     return (
-      <SidebarMenuItem key={key}>
+      <SidebarMenuItem key={item.key}>
         <SidebarMenuButton
-          render={link}
-          isActive={active}
+          render={navLink(item)}
+          isActive={place === item.key}
           // A shop page sits under Shops without being that page.
-          aria-current={active && exact ? "page" : undefined}
+          aria-current={place === item.key && exact ? "page" : undefined}
           tooltip={{ children: label, side: rtl ? "left" : "right" }}
           onClick={closeMobile}
         >
           <span className="relative flex">
-            <HugeiconsIcon icon={icon} strokeWidth={1.8} aria-hidden="true" />
+            <HugeiconsIcon
+              icon={item.icon}
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
             {count > 0 && folded ? (
               <Badge
                 variant="dot"
@@ -392,9 +259,7 @@ function ConsoleSidebar({
               onClick={closeMobile}
             >
               <KawaveMark className="h-5 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 truncate font-heading text-base font-medium">
-                {t("console.title")}
-              </span>
+              <SidebarTitle>{t("console.title")}</SidebarTitle>
             </Link>
             <Button
               variant="ghost"
@@ -409,128 +274,18 @@ function ConsoleSidebar({
         </SidebarHeader>
         <SidebarContent>
           <nav aria-label={t("console.nav.label")}>
-            <SidebarGroup size="compact">
-              <SidebarGroupLabel>{t("console.nav.run")}</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {navRow({
-                    key: "overview",
-                    label: t("console.nav.overview"),
-                    icon: DashboardSquare01Icon,
-                    link: <Link to="/console/overview" />,
-                    active: place === "overview",
-                  })}
-                  {sections.map((section) =>
-                    navRow({
-                      key: section,
-                      label: t(CONSOLE_SECTION_LABEL_KEYS[section]),
-                      icon: CONSOLE_SECTION_ICONS[section],
-                      link: (
-                        <Link
-                          to="/console"
-                          search={consoleViewSearch(
-                            CONSOLE_SECTIONS[section][0]
-                          )}
-                        />
-                      ),
-                      active: place === section,
-                      count: section === "approvals" ? waiting : 0,
-                    })
-                  )}
-                  {navRow({
-                    key: "support",
-                    label: t("console.nav.support"),
-                    icon: CustomerSupportIcon,
-                    link: <Link to="/console/support" />,
-                    active: place === "support",
-                  })}
-                  {navRow({
-                    key: "plans",
-                    label: t("console.nav.plans"),
-                    icon: Layers01Icon,
-                    link: <Link to="/console/plans" />,
-                    active: place === "plans",
-                  })}
-                  {navRow({
-                    key: "signup",
-                    label: t("console.nav.signup"),
-                    icon: Login03Icon,
-                    link: <Link to="/console/signup" />,
-                    active: place === "signup",
-                  })}
-                  {navRow({
-                    key: "announcements",
-                    label: t("console.nav.announcements"),
-                    icon: Megaphone01Icon,
-                    link: <Link to="/console/announcements" />,
-                    active: place === "announcements",
-                  })}
-                  {navRow({
-                    key: "team",
-                    label: t("console.nav.team"),
-                    icon: UserGroupIcon,
-                    link: <Link to="/console/team" />,
-                    active: place === "team",
-                  })}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-            <SidebarGroup size="compact">
-              <SidebarGroupLabel>{t("console.nav.watch")}</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {navRow({
-                    key: "activity",
-                    label: t("console.nav.activity"),
-                    icon: Activity01Icon,
-                    link: <Link to="/console/activity" />,
-                    active: place === "activity",
-                  })}
-                  {navRow({
-                    key: "signIns",
-                    label: t("console.nav.signIns"),
-                    icon: UserLock01Icon,
-                    link: <Link to="/console/sign-ins" />,
-                    active: place === "signIns",
-                  })}
-                  {navRow({
-                    key: "email",
-                    label: t("console.nav.email"),
-                    icon: Mail01Icon,
-                    link: <Link to="/console/email" />,
-                    active: place === "email",
-                  })}
-                  {navRow({
-                    key: "system",
-                    label: t("console.nav.system"),
-                    icon: ServerStack01Icon,
-                    link: <Link to="/console/system" />,
-                    active: place === "system",
-                  })}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-            <SidebarGroup size="compact">
-              <SidebarGroupLabel>{t("console.nav.you")}</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {navRow({
-                    key: "profile",
-                    label: t("console.profile.title"),
-                    icon: UserIcon,
-                    link: <Link to="/console/profile" />,
-                    active: place === "profile",
-                  })}
-                  {navRow({
-                    key: "security",
-                    label: t("console.security.title"),
-                    icon: LockPasswordIcon,
-                    link: <Link to="/console/security" />,
-                    active: place === "security",
-                  })}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
+            {CONSOLE_NAV_GROUPS.map((group) => (
+              <SidebarGroup key={group.id} size="compact">
+                <SidebarGroupLabel>{t(group.label)}</SidebarGroupLabel>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {CONSOLE_NAV.filter((item) => item.group === group.id).map(
+                      navRow
+                    )}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            ))}
           </nav>
         </SidebarContent>
         <SidebarFooter>
@@ -539,18 +294,13 @@ function ConsoleSidebar({
               name={operator.display_name?.trim() || operator.email}
               detail={operator.email}
               avatarSrc={consolePhotoUrl(operator.photo_version)}
-              links={[
-                {
-                  label: t("console.profile.title"),
-                  icon: UserIcon,
-                  render: <Link to="/console/profile" />,
-                },
-                {
-                  label: t("console.security.title"),
-                  icon: LockPasswordIcon,
-                  render: <Link to="/console/security" />,
-                },
-              ]}
+              links={CONSOLE_NAV.filter((item) => item.group === "you").map(
+                (item) => ({
+                  label: t(item.label),
+                  icon: item.icon,
+                  render: navLink(item),
+                })
+              )}
               onNavigate={closeMobile}
               onSignOut={signOut}
               onTheme={(theme) => void saveTheme(theme)}

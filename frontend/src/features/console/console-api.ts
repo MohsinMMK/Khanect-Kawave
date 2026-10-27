@@ -3,7 +3,6 @@ import { useEffect } from "react"
 
 import { ApiRequestError, apiCsv, apiRequest } from "@/lib/http"
 import { confirmOnce } from "@/lib/account-lifecycle"
-import { downloadCsv } from "@/lib/csv-download"
 
 /**
  * The Console: its own operator accounts, sessions and cookies, apart from
@@ -704,11 +703,16 @@ export type ConsoleActivityFilter = {
   to?: string
 }
 
-function activityQuery(filter: ConsoleActivityFilter, cursor?: string) {
+function activityQuery(
+  filter: ConsoleActivityFilter,
+  cursor?: string,
+  limit?: number
+) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(filter))
     if (value) params.set(key, value)
   if (cursor) params.set("cursor", cursor)
+  if (limit) params.set("limit", String(limit))
   const query = params.toString()
   return query ? `?${query}` : ""
 }
@@ -717,27 +721,26 @@ function activityQuery(filter: ConsoleActivityFilter, cursor?: string) {
 export const fetchConsoleActivity = (
   filter: ConsoleActivityFilter,
   cursor: string | undefined,
+  limit?: number,
   signal?: AbortSignal
 ) =>
   apiRequest<{ entries: ConsoleActivityEntry[]; next_cursor: string | null }>(
     "GET",
-    `/api/console/activity${activityQuery(filter, cursor)}`,
+    `/api/console/activity${activityQuery(filter, cursor, limit)}`,
     { signal }
   )
 
-/** The same rows as a CSV download, at most 10,000. */
 /**
- * Fetches the filtered Activity log as CSV and saves it, with the byte order
- * mark spreadsheet apps need for Arabic. A failure, such as an ended
- * session, rejects instead of leaving the page.
+ * The filtered Activity log as CSV text, at most 10,000 rows, with the
+ * server's own columns. A failure, such as an ended session, rejects.
  */
-export async function downloadConsoleActivity(
+export async function fetchConsoleActivityCsv(
   filter: ConsoleActivityFilter
-): Promise<void> {
+): Promise<string> {
   const blob = await apiCsv(
     `/api/console/activity/export${activityQuery(filter)}`
   )
-  downloadCsv("console-activity.csv", await blob.text())
+  return blob.text()
 }
 
 export type ConsoleOperatorOption = {

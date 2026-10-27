@@ -39,6 +39,9 @@ import { RegisterEmpty } from "@/components/register-empty"
 import { createAccount, fetchAccounts } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { Account } from "@/lib/types"
+import type { WorkspaceToolbarMoreAction } from "@/components/workspace-toolbar"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import type { ExportColumn } from "@/lib/export-table"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import {
@@ -47,6 +50,8 @@ import {
   reportGroupsForNature,
   reportGroupLabel,
 } from "./account-report-groups"
+import { TablePager } from "@/components/table-pager"
+import { useTablePaging } from "@/lib/register-state"
 
 const NATURES = ["asset", "liability", "equity", "revenue", "expense"] as const
 
@@ -68,12 +73,23 @@ function accountMatches(account: Account, search: string) {
  * The chart of accounts as a register: code, name, purpose and whether the
  * system keeps it. A row opens the account's sheet.
  */
+const ACCOUNT_EXPORT_COLUMNS: ExportColumn<Account>[] = [
+  { header: "Name", value: (row) => row.name },
+  { header: "Code", value: (row) => row.code },
+  { header: "Nature", value: (row) => natureLabel(row.nature) },
+  { header: "Purpose", value: (row) => row.account_purpose },
+  { header: "Control", value: (row) => (row.is_control ? "Yes" : "No") },
+]
+
 export function AccountsRegister({
   search,
   selectedId,
   onOpen,
   onClearSearch,
+  onDownloadAction,
 }: {
+  /** Hands the Download row to the page's More menu. */
+  onDownloadAction?: (action: WorkspaceToolbarMoreAction | null) => void
   search: string
   selectedId: string | undefined
   onOpen: (id: string) => void
@@ -84,68 +100,84 @@ export function AccountsRegister({
     accountMatches(account, search)
   )
   const filtered = search.trim() !== ""
+  const download = useRegisterDownload({
+    name: "Chart of accounts",
+    columns: ACCOUNT_EXPORT_COLUMNS,
+    rows,
+  })
+  useEffect(() => {
+    onDownloadAction?.(download)
+    return () => onDownloadAction?.(null)
+  }, [download, onDownloadAction])
+  const paging = useTablePaging({
+    rows,
+    storageKey: "kawave.accounting.accounts",
+    resetKey: search,
+  })
+  const { area: pagingArea } = paging
   return (
-    <QueryGate
-      isPending={accounts.isPending}
-      error={accounts.error}
-      onRetry={() => void accounts.refetch()}
-      isRetrying={accounts.isFetching}
-      errorTitle="Could not load accounts"
-    >
-      {rows.length === 0 ? (
-        <RegisterEmpty
-          icon={BookOpen01Icon}
-          title={filtered ? "No matching accounts" : "No accounts"}
-          description={filtered ? "Try a different search." : undefined}
-          filtered={filtered}
-          onClearFilters={onClearSearch}
-        />
-      ) : (
-        <RecordsTable
-          density="register"
-          dividers={false}
-          columnFit
-          pinFirstColumn
-          rows={rows}
-          caption="Accounts"
-          onRowClick={(row) => onOpen(row.id)}
-          selectedRowId={selectedId}
-          footer={`Total: ${rows.length.toLocaleString("en")} ${rows.length === 1 ? "account" : "accounts"}`}
-          columns={[
-            {
-              id: "name",
-              header: "Name",
-              width: "identity",
-              cell: (row) => row.name,
-            },
-            {
-              id: "code",
-              header: "Code",
-              width: "compact",
-              cell: (row) => <bdi dir="ltr">{row.code}</bdi>,
-            },
-            {
-              id: "nature",
-              header: "Nature",
-              hideOnMobile: true,
-              cell: (row) => natureLabel(row.nature),
-            },
-            {
-              id: "purpose",
-              header: "Purpose",
-              hideOnMobile: true,
-              cell: (row) => row.account_purpose,
-            },
-            {
-              id: "control",
-              header: "Control",
-              hideOnMobile: true,
-              cell: (row) => (row.is_control ? "Yes" : "No"),
-            },
-          ]}
-        />
-      )}
-    </QueryGate>
+    <div ref={pagingArea} className="flex flex-col">
+      <QueryGate
+        isPending={accounts.isPending}
+        error={accounts.error}
+        onRetry={() => void accounts.refetch()}
+        isRetrying={accounts.isFetching}
+        errorTitle="Could not load accounts"
+      >
+        {rows.length === 0 ? (
+          <RegisterEmpty
+            icon={BookOpen01Icon}
+            title={filtered ? "No matching accounts" : "No accounts"}
+            description={filtered ? "Try a different search." : undefined}
+            filtered={filtered}
+            onClearFilters={onClearSearch}
+          />
+        ) : (
+          <RecordsTable
+            density="register"
+            columnFit
+            pinFirstColumn
+            rows={paging.rows}
+            caption="Accounts"
+            onRowClick={(row) => onOpen(row.id)}
+            selectedRowId={selectedId}
+            pager={<TablePager {...paging.pager} />}
+            columns={[
+              {
+                id: "name",
+                header: "Name",
+                width: "identity",
+                cell: (row) => row.name,
+              },
+              {
+                id: "code",
+                header: "Code",
+                width: "compact",
+                cell: (row) => <bdi dir="ltr">{row.code}</bdi>,
+              },
+              {
+                id: "nature",
+                header: "Nature",
+                hideOnMobile: true,
+                cell: (row) => natureLabel(row.nature),
+              },
+              {
+                id: "purpose",
+                header: "Purpose",
+                hideOnMobile: true,
+                cell: (row) => row.account_purpose,
+              },
+              {
+                id: "control",
+                header: "Control",
+                hideOnMobile: true,
+                cell: (row) => (row.is_control ? "Yes" : "No"),
+              },
+            ]}
+          />
+        )}
+      </QueryGate>
+    </div>
   )
 }
 

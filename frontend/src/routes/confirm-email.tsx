@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { AuthLayout } from "@/components/auth-layout"
+import { AccountPage } from "@/components/account-page"
 import { ConfirmEmailForm } from "@/features/auth/confirm-email-form"
 export const Route = createFileRoute("/confirm-email")({ component: Entry })
 function Entry() {
   return (
-    <AuthLayout variant="sign-in" title="Confirm your email">
+    <AccountPage title="Confirm your new email">
       <ConfirmEmailForm />
-    </AuthLayout>
+    </AccountPage>
   )
 }

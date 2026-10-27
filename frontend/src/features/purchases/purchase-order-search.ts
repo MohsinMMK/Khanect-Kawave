@@ -1,4 +1,8 @@
-import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
+import {
+  optionalSearchChoice,
+  optionalSearchPage,
+  optionalSearchText,
+} from "@/lib/route-search"
 import type { PurchaseOrderSummary } from "@/lib/types"
 
 /* ------------------------------------------------------------------------ */
@@ -44,6 +48,8 @@ export type PurchaseOrdersSearch = {
   /** Only this supplier's orders. */
   supplier?: string
   sort?: OrderSort
+  /** The page from 2; page 1 stays out of the URL. */
+  page?: number
   /** Shows this purchase order in the record sheet. */
   order?: string
 }
@@ -59,6 +65,7 @@ export function validatePurchaseOrdersSearch(
     status: optionalSearchChoice(search.status, ORDER_STATUS_FILTERS),
     supplier: optionalSearchText(search.supplier),
     sort: sort === DEFAULT_ORDER_SORT ? undefined : sort,
+    page: optionalSearchPage(search.page),
     order: optionalSearchText(search.order),
   }
 }

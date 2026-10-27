@@ -1,9 +1,9 @@
 import type { ComponentProps } from "react"
 import { cn } from "cn"
-import { formatQar } from "@/lib/money"
+import { formatMoney } from "@/lib/money"
 
 export function MoneyText({ value }: { value: string }) {
-  return <span className="font-medium tabular-nums">{formatQar(value)}</span>
+  return <span className="font-medium tabular-nums">{formatMoney(value)}</span>
 }
 
 /**

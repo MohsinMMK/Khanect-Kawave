@@ -11,6 +11,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { Link } from "@tanstack/react-router"
 
+import { DataTableFrame } from "@/components/data-table-frame"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -56,6 +57,11 @@ export type RecordsTableColumn<T> = {
   sortKey?: string
   /** The heading menu offers Hide column (see `columnMenu`). */
   hideable?: boolean
+  /**
+   * The cell's value in a downloaded file (CSV, Excel, PDF), as plain text or
+   * a number. Left out, the text found inside `cell` is used.
+   */
+  exportValue?: (row: T) => string | number
 }
 
 /** The table's current order; the sorted heading shows its direction. */
@@ -103,7 +109,8 @@ export function RecordsTable<T extends { id: string }>({
   selectedRowId,
   density,
   scrollHint,
-  dividers = true,
+  fit = true,
+  pager,
   sort,
   onSortChange,
   columnMenu,
@@ -144,8 +151,15 @@ export function RecordsTable<T extends { id: string }>({
   density?: "default" | "compact" | "compact-mobile" | "register"
   /** Fade the clipped edge on phones when columns scroll sideways. */
   scrollHint?: boolean
-  /** Lines under the header and between rows; off draws the table without lines. */
-  dividers?: boolean
+  /**
+   * The table fills the height the page leaves and scrolls inside its own
+   * frame, with the column headings in view (see `DataTableFrame`). A
+   * register page keeps this on; a table inside a sheet turns it off and
+   * keeps only the grid lines.
+   */
+  fit?: boolean
+  /** The `TablePager` under a fitted table; ignored without `fit`. */
+  pager?: ReactNode
   sort?: RecordsTableSort
   /** A sortable heading was chosen; the caller decides the direction. */
   onSortChange?: (key: string) => void
@@ -178,18 +192,21 @@ export function RecordsTable<T extends { id: string }>({
       </Empty>
     )
 
-  return (
+  // Pinning needs the first column to lead; with a row link column in
+  // front nothing pins, so keep the phone edge fade instead.
+  const pinStart = pinFirstColumn === true && !rowLink
+  const table = (
     <Table
+      grid
+      inFrame={fit}
       density={density}
       scrollHint={scrollHint}
       columnFit={columnFit}
-      // Pinning needs the first column to lead; with a row link column in
-      // front nothing pins, so keep the phone edge fade instead.
-      pinStart={pinFirstColumn === true && !rowLink}
+      pinStart={pinStart}
       className="min-w-full"
     >
       {caption ? <caption className="sr-only">{caption}</caption> : null}
-      <TableHeader variant={dividers ? "default" : "borderless"}>
+      <TableHeader>
         <TableRow>
           {rowLink ? (
             <TableHead>{rowLinkColumn?.header ?? t("table.open")}</TableHead>
@@ -254,7 +271,6 @@ export function RecordsTable<T extends { id: string }>({
           return (
             <TableRow
               key={row.id}
-              variant={dividers ? "default" : "borderless"}
               data-state={selectedRowId === row.id ? "selected" : undefined}
               className={onRowClick ? "cursor-pointer" : undefined}
               onClick={
@@ -311,7 +327,7 @@ export function RecordsTable<T extends { id: string }>({
       </TableBody>
       {footer ? (
         <TableFooter variant="register">
-          <TableRow variant="borderless">
+          <TableRow>
             <TableCell
               variant="records"
               wrap={pinFirstColumn}
@@ -330,6 +346,17 @@ export function RecordsTable<T extends { id: string }>({
         </TableFooter>
       ) : null}
     </Table>
+  )
+  if (!fit) return table
+  return (
+    <DataTableFrame
+      label={caption}
+      pinStart={pinStart}
+      scrollHint={scrollHint}
+      pager={pager}
+    >
+      {table}
+    </DataTableFrame>
   )
 }
 

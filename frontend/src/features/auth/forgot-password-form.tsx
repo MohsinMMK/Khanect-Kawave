@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { AccountAlert, AccountStep } from "@/components/account-page"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { fetchLifecycleStatus, forgotPassword } from "@/lib/account-lifecycle"
 export function ForgotPasswordForm() {
@@ -55,50 +55,67 @@ export function ForgotPasswordForm() {
     }
     await requestReset()
   }
-  if (status.isPending) return <LoadingBlock label="Checking email recovery" />
+  const title = "Forgot your password?"
+  const description = "Request a reset link for your verified account email."
+  if (status.isPending)
+    return (
+      <AccountStep title={title} description={description}>
+        <LoadingBlock label="Checking email recovery" />
+      </AccountStep>
+    )
   if (status.isError)
     return (
-      <ErrorAlert error={status.error} onRetry={() => void status.refetch()} />
+      <AccountStep title={title} description={description}>
+        <ErrorAlert
+          error={status.error}
+          onRetry={() => void status.refetch()}
+        />
+      </AccountStep>
     )
   if (!status.data.email_configured)
     return (
-      <Alert>
-        <AlertTitle>Email recovery unavailable</AlertTitle>
-        <AlertDescription>
+      <AccountStep title={title} description={description}>
+        <AccountAlert title="Email recovery unavailable" variant="default">
           Contact the shop owner for account access.
-        </AlertDescription>
-      </Alert>
+        </AccountAlert>
+      </AccountStep>
     )
   if (accepted)
     return (
-      <div className="flex flex-col gap-4">
-        <Alert>
-          <AlertTitle>Check your email</AlertTitle>
-          <AlertDescription>
-            If this address belongs to an eligible verified account,
-            password-reset instructions will arrive. This request does not sign
-            you in.
-          </AlertDescription>
-        </Alert>
+      <AccountStep
+        title="Check your email"
+        description="If this address belongs to an eligible verified account, password-reset instructions will arrive. This request does not sign you in."
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={() => void requestReset()}
+          >
+            {pending ? "Requesting…" : "Send the reset email again"}
+          </Button>
+        }
+      >
         {error ? <ErrorAlert error={error} /> : null}
         {resent ? (
-          <p role="status">
+          <p role="status" className="text-sm">
             If this address is eligible, password-reset instructions will
             arrive. This request does not sign you in.
           </p>
         ) : null}
-        <Button
-          type="button"
-          variant="outline"
-          disabled={pending}
-          onClick={() => void requestReset()}
-        >
-          {pending ? "Requesting…" : "Send the reset email again"}
-        </Button>
-      </div>
+      </AccountStep>
     )
   return (
-    <form noValidate onSubmit={(event) => void submit(event)}>
+    <AccountStep
+      title={title}
+      description={description}
+      onSubmit={(event) => void submit(event)}
+      action={
+        <Button type="submit" disabled={pending}>
+          {pending ? "Requesting…" : "Request reset email"}
+        </Button>
+      }
+    >
       <FieldGroup density="form-compact">
         {error ? <ErrorAlert error={error} /> : null}
         <Field data-invalid={invalid || undefined}>
@@ -124,10 +141,7 @@ export function ForgotPasswordForm() {
             <FieldError>Enter a valid email address.</FieldError>
           ) : null}
         </Field>
-        <Button type="submit" disabled={pending}>
-          {pending ? "Requesting…" : "Request reset email"}
-        </Button>
       </FieldGroup>
-    </form>
+    </AccountStep>
   )
 }

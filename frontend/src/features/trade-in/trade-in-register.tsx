@@ -3,6 +3,7 @@ import { CardExchange01Icon } from "@hugeicons/core-free-icons"
 
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
+import { numberCell } from "@/lib/export-table"
 import type { RecordsTableColumn } from "@/components/records-table"
 import { TextCell } from "@/components/register-cells"
 import type {
@@ -167,6 +168,7 @@ export function tradeInColumns(
       width: "money",
       hideable: true,
       cell: (row) => <MoneyText value={row.value} />,
+      exportValue: (row) => numberCell(row.value),
     },
     bought: {
       id: "bought",

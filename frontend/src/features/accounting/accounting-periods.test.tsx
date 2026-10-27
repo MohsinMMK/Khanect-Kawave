@@ -327,7 +327,7 @@ describe("PeriodsRegister", () => {
     expect(
       within(table).getByRole("row", { name: /December/ })
     ).toHaveTextContent("Closed")
-    expect(screen.getByText("Total: 2 periods")).toBeInTheDocument()
+    expect(screen.getByText("1–2 of 2")).toBeInTheDocument()
 
     await user.click(within(january).getByRole("cell", { name: "January" }))
     const sheet = await screen.findByRole("dialog", { name: "January" })
@@ -340,7 +340,7 @@ describe("PeriodsRegister", () => {
     expect(
       screen.queryByRole("cell", { name: "January" })
     ).not.toBeInTheDocument()
-    expect(screen.getByText("Total: 1 period")).toBeInTheDocument()
+    expect(screen.getByText("1–1 of 1")).toBeInTheDocument()
     filtered.unmount()
 
     setupApi({ periods: basePeriods() })

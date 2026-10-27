@@ -21,7 +21,7 @@ import {
   clearInvoiceToken,
   loadPublicInvoiceOnce,
 } from "@/lib/public-invoice-link"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import type { DocumentIdentity } from "@/lib/render-document"
 import type { PublicInvoice } from "@/lib/types"
 import { formatDueDate } from "./invoice-terms"
@@ -333,7 +333,7 @@ export function PublicInvoicePage({
             />
           ) : null}
           <p className="text-sm text-muted-foreground">
-            Link valid until {formatQatar(invoice.link_expires_at)}
+            Link valid until {formatShop(invoice.link_expires_at)}
           </p>
           <PaperPreview label="Invoice">
             <CustomerInvoice

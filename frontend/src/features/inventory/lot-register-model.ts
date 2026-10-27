@@ -17,9 +17,9 @@ import type {
   LotRegisterStatus,
 } from "@/lib/types"
 import {
-  REGISTER_PAGE_SIZE,
   type RegisterSort,
-  useRegisterPages,
+  type TablePageSize,
+  useRegisterPage,
 } from "@/lib/register-state"
 
 import { LOT_STATUSES, type LotSortKey, type LotView } from "./inventory-search"
@@ -194,15 +194,22 @@ export function lotViewFilter(
   return status ? { status } : { in_stock: true }
 }
 
-/** The register's pages; under the `lots` key, so lot changes refresh it. */
-export function useLotRegisterPages(
+/** One numbered page of the register; under the `lots` key, so lot changes refresh it. */
+export function useLotRegisterPage(
   query: Omit<LotRegisterFilters, "offset" | "limit">,
-  enabled: boolean
+  enabled: boolean,
+  paging: {
+    page: number
+    onPageChange: (page: number) => void
+    size: TablePageSize
+  }
 ) {
-  return useRegisterPages({
+  return useRegisterPage({
     queryKey: keys.lotRegister(JSON.stringify(query)),
     enabled,
-    fetchPage: (offset, signal) =>
-      fetchLotRegister({ ...query, offset, limit: REGISTER_PAGE_SIZE }, signal),
+    fetchPage: (offset, limit, signal) =>
+      fetchLotRegister({ ...query, offset, limit }, signal),
+    label: "Batch pages",
+    ...paging,
   })
 }

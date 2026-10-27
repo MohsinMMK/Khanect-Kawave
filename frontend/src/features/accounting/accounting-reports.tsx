@@ -1,8 +1,5 @@
 import { RecordPanel } from "@/components/ui/record-panel"
-import { useIsMobile } from "@/hooks/use-mobile"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Download01Icon } from "@hugeicons/core-free-icons"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
@@ -18,7 +15,6 @@ import { Badge } from "@/components/ui/badge"
 import { StatusDot } from "@/components/register-cells"
 import { staffLabel } from "@/lib/staff-labels"
 import { Button } from "@/components/ui/button"
-import { Spinner } from "@/components/ui/spinner"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -38,9 +34,12 @@ import {
   fetchTrialBalance,
   fetchTrialBalanceCsv,
 } from "@/lib/api"
-import { downloadCsv } from "@/lib/csv-download"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import type { WorkspaceToolbarMoreAction } from "@/components/workspace-toolbar"
+import type { ExportCell, ExportColumn } from "@/lib/export-table"
 import { keys } from "@/lib/query-keys"
-import { moneyEqual } from "@/lib/money"
+import { formatMoney, moneyEqual } from "@/lib/money"
+import { shopMoneyScale } from "@/lib/shop-location"
 import {
   REPORTS,
   isBalanceSheet,
@@ -52,11 +51,158 @@ import {
   type ReportKind,
 } from "./accounting-model"
 import { InvalidReport, StatementTable } from "./accounting-ui"
+import { accountingReportSheet } from "./accounting-report-export"
+import { TablePager } from "@/components/table-pager"
+import { useTablePaging } from "@/lib/register-state"
+
+type PartyBalanceRow = {
+  id: string
+  display_name: string
+  entry_kind: string
+  open_amount: string
+}
+
+/** Open receivables or payables as a fitted register with numbered pages. */
+function PartyBalancesTable({
+  rows,
+  searched,
+  report,
+  resetKey,
+}: {
+  rows: PartyBalanceRow[]
+  searched: boolean
+  report: "receivables" | "payables"
+  resetKey: string
+}) {
+  const paging = useTablePaging({
+    rows,
+    storageKey: "kawave.accounting.party-balances",
+    resetKey,
+  })
+  const { area: pagingArea } = paging
+  return (
+    <div ref={pagingArea} className="flex flex-col">
+      <RecordsTable
+        density="register"
+        columnFit
+        rows={paging.rows}
+        pager={<TablePager {...paging.pager} />}
+        emptyTitle={
+          searched ? "No matching customers or suppliers" : "Nothing open"
+        }
+        emptyDescription={
+          searched
+            ? "Try a different name."
+            : `No open ${report === "receivables" ? "receivables" : "payables"}.`
+        }
+        columns={[
+          {
+            id: "name",
+            header: "Customer or supplier",
+            cell: (row) => row.display_name,
+          },
+          {
+            id: "kind",
+            header: "Entry",
+            hideOnMobile: true,
+            cell: (row) => row.entry_kind,
+          },
+          {
+            id: "open",
+            header: "Open",
+            numeric: true,
+            cell: (row) => <MoneyText value={row.open_amount} />,
+          },
+        ]}
+      />
+    </div>
+  )
+}
+
+type LedgerRow = {
+  id: string
+  posted_at: string
+  debit: string
+  credit: string
+  memo: string
+}
+
+/** One account's general ledger entries as a fitted register with numbered pages. */
+function LedgerTable({
+  rows,
+  resetKey,
+}: {
+  rows: LedgerRow[]
+  resetKey: string
+}) {
+  const paging = useTablePaging({
+    rows,
+    storageKey: "kawave.accounting.ledger",
+    resetKey,
+  })
+  const { area: pagingArea } = paging
+  return (
+    <div ref={pagingArea} className="flex flex-col">
+      <RecordsTable
+        density="register"
+        columnFit
+        rows={paging.rows}
+        pager={<TablePager {...paging.pager} />}
+        emptyTitle="No entries"
+        emptyDescription="No entries match this account and date range."
+        columns={[
+          { id: "at", header: "Date", cell: (row) => row.posted_at },
+          {
+            id: "debit",
+            header: "Debit",
+            numeric: true,
+            cell: (row) => <MoneyText value={row.debit} />,
+          },
+          {
+            id: "credit",
+            header: "Credit",
+            numeric: true,
+            cell: (row) => <MoneyText value={row.credit} />,
+          },
+          { id: "memo", header: "Memo", cell: (row) => row.memo || "—" },
+        ]}
+      />
+    </div>
+  )
+}
+
+/** The server's CSV for a report; the general ledger has none. */
+function fetchReportCsv(
+  report: Exclude<ReportKind, "general_ledger">,
+  scope: { asOf?: string; from?: string; to?: string }
+) {
+  switch (report) {
+    case "trial_balance":
+      return fetchTrialBalanceCsv(scope.asOf)
+    case "profit_loss":
+      return fetchProfitAndLossCsv(scope.from, scope.to)
+    case "balance_sheet":
+      return fetchBalanceSheetCsv(scope.asOf)
+    case "stock":
+      return fetchStockValuationCsv()
+    case "receivables":
+      return fetchArCsv()
+    case "payables":
+      return fetchApCsv()
+  }
+}
 
 export function ReportsPanel({
   initialReport = "trial_balance",
-}: { initialReport?: ReportKind } = {}) {
-  const isMobile = useIsMobile()
+  onDownloadAction,
+}: {
+  initialReport?: ReportKind
+  /**
+   * Hands the Download row to the page's More menu (the page owns the
+   * toolbar); `null` when the panel goes away.
+   */
+  onDownloadAction?: (action: WorkspaceToolbarMoreAction | null) => void
+} = {}) {
   const [report, setReport] = useState<ReportKind>(initialReport)
   const [draftAsOf, setDraftAsOf] = useState("")
   const [draftFrom, setDraftFrom] = useState("")
@@ -67,8 +213,6 @@ export function ReportsPanel({
   const [appliedTo, setAppliedTo] = useState("")
   const [appliedAccountId, setAppliedAccountId] = useState("")
   const [partySearch, setPartySearch] = useState("")
-  const [exporting, setExporting] = useState(false)
-  const [exportError, setExportError] = useState<string | null>(null)
 
   const selectedReport =
     REPORTS.find((option) => option.value === report) ?? REPORTS[0]
@@ -122,6 +266,48 @@ export function ReportsPanel({
     enabled: queryEnabled,
   })
 
+  // CSV is the server's own export where it has one; Excel and PDF are built
+  // from the rows the report shows.
+  const sheet = accountingReportSheet(report, reportQuery.data, partySearch)
+  const sheetColumns: ExportColumn<ExportCell[]>[] = (sheet?.headers ?? []).map(
+    (header, index) => ({
+      header,
+      value: (row) => row[index] ?? "",
+      // Every number in an accounting report is an amount.
+      text: (row) => {
+        const cell = row[index] ?? ""
+        return typeof cell === "number"
+          ? formatMoney(cell.toFixed(shopMoneyScale()))
+          : cell
+      },
+    })
+  )
+  // The server's CSV has no party search, so a searched list is built here.
+  const searched =
+    (report === "receivables" || report === "payables") &&
+    partySearch.trim() !== ""
+  const download = useRegisterDownload({
+    name: selectedReport.label,
+    columns: sheetColumns,
+    rows: sheet?.rows ?? [],
+    serverCsv:
+      report === "general_ledger" || searched
+        ? undefined
+        : async () => ({
+            text: await fetchReportCsv(report, {
+              asOf: appliedAsOf || undefined,
+              from: appliedFrom || undefined,
+              to: appliedTo || undefined,
+            }),
+            truncated: false,
+          }),
+    disabled: !sheet,
+  })
+  useEffect(() => {
+    onDownloadAction?.(download)
+    return () => onDownloadAction?.(null)
+  }, [download, onDownloadAction])
+
   function applyScope() {
     if (dateRangeInvalid) return
     setAppliedAsOf(draftAsOf)
@@ -134,53 +320,6 @@ export function ReportsPanel({
     setDraftAccountId(accountId)
     setAppliedAccountId(accountId)
     setReport("general_ledger")
-  }
-
-  async function exportSelectedReport() {
-    setExportError(null)
-    setExporting(true)
-    try {
-      switch (report) {
-        case "trial_balance":
-          downloadCsv(
-            "trial-balance.csv",
-            await fetchTrialBalanceCsv(appliedAsOf || undefined)
-          )
-          break
-        case "profit_loss":
-          downloadCsv(
-            "profit-and-loss.csv",
-            await fetchProfitAndLossCsv(
-              appliedFrom || undefined,
-              appliedTo || undefined
-            )
-          )
-          break
-        case "balance_sheet":
-          downloadCsv(
-            "balance-sheet.csv",
-            await fetchBalanceSheetCsv(appliedAsOf || undefined)
-          )
-          break
-        case "stock":
-          downloadCsv("stock-valuation.csv", await fetchStockValuationCsv())
-          break
-        case "receivables":
-          downloadCsv("receivables.csv", await fetchArCsv())
-          break
-        case "payables":
-          downloadCsv("payables.csv", await fetchApCsv())
-          break
-        case "general_ledger":
-          return
-      }
-    } catch (error) {
-      setExportError(
-        error instanceof Error ? error.message : "Could not export this report."
-      )
-    } finally {
-      setExporting(false)
-    }
   }
 
   function renderReport() {
@@ -198,7 +337,7 @@ export function ReportsPanel({
             rows={data.accounts}
             onOpenLedger={openGeneralLedger}
           />
-          <Table>
+          <Table grid>
             <TableFooter>
               <TableRow>
                 <TableCell>
@@ -369,8 +508,8 @@ export function ReportsPanel({
               Devices
             </SectionTitle>
             <RecordsTable
+              fit={false}
               density="register"
-              dividers={false}
               columnFit
               rows={data.devices.map((row) => ({ ...row, id: row.device_id }))}
               emptyTitle="No valued devices"
@@ -403,8 +542,8 @@ export function ReportsPanel({
               Accessories
             </SectionTitle>
             <RecordsTable
+              fit={false}
               density="register"
-              dividers={false}
               columnFit
               rows={data.accessories.map((row) => ({
                 ...row,
@@ -467,38 +606,11 @@ export function ReportsPanel({
               onChange={(event) => setPartySearch(event.target.value)}
             />
           </Field>
-          <RecordsTable
-            density="register"
-            dividers={false}
-            columnFit
+          <PartyBalancesTable
             rows={rows}
-            emptyTitle={
-              search ? "No matching customers or suppliers" : "Nothing open"
-            }
-            emptyDescription={
-              search
-                ? "Try a different name."
-                : `No open ${report === "receivables" ? "receivables" : "payables"}.`
-            }
-            columns={[
-              {
-                id: "name",
-                header: "Customer or supplier",
-                cell: (row) => row.display_name,
-              },
-              {
-                id: "kind",
-                header: "Entry",
-                hideOnMobile: true,
-                cell: (row) => row.entry_kind,
-              },
-              {
-                id: "open",
-                header: "Open",
-                numeric: true,
-                cell: (row) => <MoneyText value={row.open_amount} />,
-              },
-            ]}
+            searched={Boolean(search)}
+            report={report}
+            resetKey={`${report}|${search}`}
           />
         </>
       )
@@ -517,58 +629,15 @@ export function ReportsPanel({
     }
     if (!isLedgerLines(data)) return <InvalidReport onRetry={retry} />
     return (
-      <RecordsTable
-        density="register"
-        dividers={false}
-        columnFit
+      <LedgerTable
         rows={data.map((row, index) => ({
           ...row,
           id: `${row.journal_id}-${index}`,
         }))}
-        emptyTitle="No entries"
-        emptyDescription="No entries match this account and date range."
-        columns={[
-          { id: "at", header: "Date", cell: (row) => row.posted_at },
-          {
-            id: "debit",
-            header: "Debit",
-            numeric: true,
-            cell: (row) => <MoneyText value={row.debit} />,
-          },
-          {
-            id: "credit",
-            header: "Credit",
-            numeric: true,
-            cell: (row) => <MoneyText value={row.credit} />,
-          },
-          { id: "memo", header: "Memo", cell: (row) => row.memo || "—" },
-        ]}
+        resetKey={appliedAccountId}
       />
     )
   }
-
-  const exportAction =
-    report !== "general_ledger" ? (
-      <Button
-        type="button"
-        variant="outline"
-        size={isMobile ? "icon" : "default"}
-        aria-label={exporting ? "Exporting CSV" : "Export CSV"}
-        onClick={() => void exportSelectedReport()}
-        disabled={exporting}
-      >
-        {exporting ? (
-          <Spinner data-icon="inline-start" />
-        ) : (
-          <HugeiconsIcon
-            icon={Download01Icon}
-            data-icon="inline-start"
-            aria-hidden="true"
-          />
-        )}
-        {!isMobile ? (exporting ? "Exporting…" : "Export CSV") : null}
-      </Button>
-    ) : null
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -588,7 +657,6 @@ export function ReportsPanel({
             onChange={(value) => {
               setReport(value as ReportKind)
               setPartySearch("")
-              setExportError(null)
             }}
             placeholder="Choose report"
             options={REPORTS.map(({ value, label }) => ({ value, label }))}
@@ -647,7 +715,6 @@ export function ReportsPanel({
             Apply
           </Button>
         ) : null}
-        {!isMobile ? <div className="ms-auto">{exportAction}</div> : null}
       </div>
       {dateRangeInvalid ? (
         <p role="alert" className="text-sm text-destructive">
@@ -673,14 +740,8 @@ export function ReportsPanel({
                   : "As of today"}
             </p>
           </div>
-          {isMobile ? exportAction : null}
         </header>
         <div className="flex min-w-0 flex-col gap-4">
-          {exportError ? (
-            <p role="alert" className="text-sm text-destructive">
-              {exportError}
-            </p>
-          ) : null}
           {queryEnabled ? (
             <QueryGate
               isPending={reportQuery.isPending}

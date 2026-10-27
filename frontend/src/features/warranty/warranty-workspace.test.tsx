@@ -380,8 +380,11 @@ function installFetch(options?: {
         const search = params.get("search") ?? ""
         const status = params.get("status")
         const cursor = params.get("cursor")
-        const limit = Number(
-          params.get("limit") ?? options?.snapshotPageSize ?? 50
+        // The pager's limit, held down to the server cap a test sets.
+        const requested = Number(params.get("limit") ?? 50)
+        const limit = Math.min(
+          requested,
+          options?.snapshotPageSize ?? requested
         )
         if (remainingPageFailures > 0 && cursor && !holdArmed) {
           remainingPageFailures -= 1
@@ -680,7 +683,7 @@ describe("WarrantyWorkspace", () => {
     expect(
       screen.getByRole("button", { name: /111111111111111.*Open/ })
     ).toBeInTheDocument()
-    expect(screen.getByText("Total: 1 claim note")).toBeInTheDocument()
+    expect(screen.getByText("1–1")).toBeInTheDocument()
     expect(
       requested.some(
         (url) =>
@@ -1036,7 +1039,7 @@ describe("WarrantyWorkspace", () => {
     expect(
       screen.queryByText("Saved expired snapshot coverage.")
     ).not.toBeInTheDocument()
-    expect(screen.getByText("Total: 2 device warranties")).toBeInTheDocument()
+    expect(screen.getByText("1–2")).toBeInTheDocument()
     const filteredCalls = snapshotPageCalls.filter((url) =>
       url.includes(`search=${encodeURIComponent("111111111111111")}`)
     )
@@ -1044,7 +1047,7 @@ describe("WarrantyWorkspace", () => {
     expect(filteredCalls.every((url) => !url.includes("cursor="))).toBe(true)
   })
 
-  it("locks slow pages, retries a failed page without losing rows, and resets paging on search", async () => {
+  it("locks slow pages, retries a failed page, and resets paging on search", async () => {
     const { releaseCursorPages, snapshotPageCalls } = installFetch({
       snapshotPageSize: 2,
       failSnapshotPages: 1,
@@ -1059,12 +1062,15 @@ describe("WarrantyWorkspace", () => {
       await screen.findByText("Saved snapshot: screen and battery cover.")
     ).toBeInTheDocument()
 
-    await user.click(
-      screen.getByRole("button", { name: "Load more warranties" })
+    await user.click(screen.getByRole("button", { name: "Next page" }))
+    // The pager waits while the slow page loads; the last rows stay on screen.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      )
     )
-    expect(
-      await screen.findByRole("button", { name: /Loading warranties/ })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveFocus()
     expect(
       screen.getByText("Saved snapshot: screen and battery cover.")
     ).toBeInTheDocument()
@@ -1073,21 +1079,20 @@ describe("WarrantyWorkspace", () => {
       await screen.findByText("Saved expired snapshot coverage.")
     ).toBeInTheDocument()
     expect(
-      screen.getByText("4 loaded device warranties · more to load")
-    ).toBeInTheDocument()
+      screen.queryByText("Saved snapshot: screen and battery cover.")
+    ).not.toBeInTheDocument()
 
-    await user.click(
-      screen.getByRole("button", { name: "Load more warranties" })
-    )
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "More warranties could not be loaded."
-    )
+    await user.click(screen.getByRole("button", { name: "Next page" }))
+    // The failed page keeps the last good rows and the pager, with the retry in it.
+    expect(
+      await screen.findByText("This page could not be loaded.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Could not load device warranties")).toBeNull()
     expect(
       screen.getByText("Saved expired snapshot coverage.")
     ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Load more warranties" })
-    )
+    expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled()
+    await user.click(screen.getByRole("button", { name: "Try again" }))
     expect(
       await screen.findByText("Deep archive active snapshot.")
     ).toBeInTheDocument()

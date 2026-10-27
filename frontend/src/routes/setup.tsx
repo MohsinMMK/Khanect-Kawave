@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import { AuthLayout } from "@/components/auth-layout"
+import { AccountPage } from "@/components/account-page"
 import { CredentialForm } from "@/features/auth/credential-form"
 import { useAuth } from "@/lib/auth"
 export const Route = createFileRoute("/setup")({ component: Entry })
@@ -7,10 +7,7 @@ function Entry() {
   const { refreshSession } = useAuth()
   const navigate = useNavigate()
   return (
-    <AuthLayout
-      title="Confirm your email"
-      description="Open the link from your email to finish creating your account."
-    >
+    <AccountPage title="Finish creating your account">
       <CredentialForm
         purpose="setup"
         onSignedIn={async () => {
@@ -19,6 +16,6 @@ function Entry() {
           await navigate({ to: "/onboarding", replace: true })
         }}
       />
-    </AuthLayout>
+    </AccountPage>
   )
 }

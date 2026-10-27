@@ -119,7 +119,7 @@ import {
 import {
   moneyAtLeast,
   addMoney,
-  formatQar,
+  formatMoney,
   moneyEqual,
   moneyPositive,
   parseStaffMoney,
@@ -1949,7 +1949,7 @@ export function SellWorkspace({
         <p role="status" aria-atomic="true" className="flex flex-col gap-1">
           <span className="text-sm font-medium">Change due </span>
           <bdi dir="ltr">
-            <AmountFigure>{formatQar(changeDue)}</AmountFigure>
+            <AmountFigure>{formatMoney(changeDue)}</AmountFigure>
           </bdi>
         </p>
       ) : null}

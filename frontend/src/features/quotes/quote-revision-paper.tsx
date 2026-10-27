@@ -9,7 +9,7 @@ import {
   type PaperItemRow,
 } from "@/features/sales-documents/paper-parts"
 import { frozenPaperPresentation } from "@/features/sales-documents/document-branding"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import type { QuoteRevision } from "@/lib/quote-approval"
 
 /**
@@ -54,7 +54,7 @@ export function QuoteRevisionPaper({ quote }: { quote: QuoteRevision }) {
       >
         <PaperMetaFact
           label="Valid until (Qatar time)"
-          value={formatQatar(quote.expires_at)}
+          value={formatShop(quote.expires_at)}
           note={`Version ${quote.revision_number} · ${snapshot.tax_label}`}
         />
       </PaperMeta>

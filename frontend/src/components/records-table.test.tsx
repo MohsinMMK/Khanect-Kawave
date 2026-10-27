@@ -237,10 +237,67 @@ describe("RecordsTable", () => {
       scrollHint: true,
     })
     await screen.findByRole("link", { name: "Open" })
-    const scroller = container.querySelector("[data-slot='table-container']")
+    // A fitted table scrolls in its frame, which carries the fade.
+    const scroller = container.querySelector("[data-slot='table-fit']")
     expect(scroller).toHaveClass("max-md:scroll-fade-x")
     expect(scroller).not.toHaveClass("scroll-fade-x")
     expect(container.querySelector("[data-pinned]")).toBeNull()
+  })
+
+  it("draws grid lines and fits the page in a labelled scroll frame with the pager under it", () => {
+    const { container } = render(
+      <RecordsTable
+        rows={[{ id: "a", name: "First" }]}
+        caption="Accounts"
+        columns={[{ id: "name", header: "Name", cell: (row) => row.name }]}
+        pager={<p>Pager here</p>}
+      />
+    )
+    const frame = screen.getByRole("region", { name: "Accounts" })
+    expect(frame).toHaveAttribute("data-slot", "table-fit")
+    expect(frame).toHaveAttribute("tabindex", "0")
+    expect(frame).toHaveClass("overflow-auto", "rounded-xl", "border")
+    // The table sits in the frame, which scrolls it; its own container does not.
+    const table = screen.getByRole("table")
+    expect(frame).toContainElement(table)
+    expect(table).toHaveClass("border-separate", "border-spacing-0")
+    expect(table).toHaveClass(
+      "[&_td]:border-b",
+      "[&_td:not(:last-child)]:border-e"
+    )
+    expect(table).toHaveClass("[&_thead_th]:sticky", "[&_thead_th]:top-0")
+    expect(
+      container.querySelector("[data-slot='table-container']")
+    ).not.toHaveClass("overflow-x-auto")
+    // The pager follows the frame inside the same fit group.
+    expect(frame.nextElementSibling).toHaveTextContent("Pager here")
+    // Rows hover with the grid style, not a rounded cell fill.
+    expect(screen.getByText("First").closest("tr")).not.toHaveAttribute(
+      "data-variant",
+      "borderless"
+    )
+    expect(screen.getByText("First").closest("td")?.className).not.toContain(
+      "rounded"
+    )
+  })
+
+  it("keeps the grid but not the frame or pager when fit is off (tables in sheets)", () => {
+    const { container } = render(
+      <RecordsTable
+        fit={false}
+        rows={[{ id: "a", name: "First" }]}
+        caption="Lines"
+        columns={[{ id: "name", header: "Name", cell: (row) => row.name }]}
+        pager={<p>Pager here</p>}
+      />
+    )
+    expect(container.querySelector("[data-slot='table-fit']")).toBeNull()
+    expect(screen.queryByText("Pager here")).toBeNull()
+    const scroller = container.querySelector("[data-slot='table-container']")
+    expect(scroller).toHaveClass("overflow-x-auto", "rounded-xl", "border")
+    expect(screen.getByRole("table")).toHaveClass("border-separate")
+    // Without a frame the headings do not stick.
+    expect(screen.getByRole("table")).not.toHaveClass("[&_thead_th]:sticky")
   })
 
   it("keeps long identity cells recoverable and money cells aligned", () => {

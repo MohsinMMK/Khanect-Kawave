@@ -425,6 +425,36 @@ describe("WorkspaceToolbar", () => {
     expect(onMorePrefetch).toHaveBeenCalled()
   })
 
+  it("opens a submenu beside a More row and runs the chosen format", async () => {
+    const user = userEvent.setup()
+    const onCsv = vi.fn()
+    const onExcel = vi.fn()
+    render(
+      <WorkspaceToolbar
+        title="Items"
+        moreActions={[
+          {
+            label: "Download",
+            icon: Invoice01Icon,
+            submenu: [
+              { label: "CSV", onSelect: onCsv },
+              { label: "Excel", onSelect: onExcel },
+            ],
+          },
+          { label: "Print labels", onSelect: onMore },
+        ]}
+      />
+    )
+    await user.click(screen.getByRole("button", { name: "More" }))
+    const trigger = await screen.findByRole("menuitem", { name: "Download" })
+    expect(screen.queryByRole("menuitem", { name: "CSV" })).toBeNull()
+    trigger.focus()
+    await user.keyboard("{ArrowRight}")
+    await user.click(await screen.findByRole("menuitem", { name: "Excel" }))
+    expect(onExcel).toHaveBeenCalledOnce()
+    expect(onCsv).not.toHaveBeenCalled()
+  })
+
   it("keeps a page without views in the register's title band, with More beside the title and the actions at the end", async () => {
     const user = userEvent.setup()
     const primaryRef = { current: null as HTMLButtonElement | null }

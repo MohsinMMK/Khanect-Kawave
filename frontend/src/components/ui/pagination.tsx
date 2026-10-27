@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowLeft01Icon,
+  ArrowLeftDoubleIcon,
   ArrowRight01Icon,
+  ArrowRightDoubleIcon,
   MoreHorizontalCircle01Icon,
 } from "@hugeicons/core-free-icons"
 
@@ -64,6 +66,72 @@ function PaginationLink({
         />
       }
     />
+  )
+}
+
+/**
+ * A page control that acts in place (a real button), for a table pager:
+ * the current page is `aria-current="page"`. `PaginationLink` is for pages
+ * that have an address.
+ */
+function PaginationButton({
+  className,
+  isActive,
+  size = "icon-sm",
+  ...props
+}: { isActive?: boolean } & Omit<
+  React.ComponentProps<typeof Button>,
+  "variant"
+>) {
+  return (
+    <Button
+      type="button"
+      variant={isActive ? "outline" : "ghost"}
+      size={size}
+      aria-current={isActive ? "page" : undefined}
+      data-slot="pagination-button"
+      data-active={isActive}
+      className={cn("tabular-nums", className)}
+      {...props}
+    />
+  )
+}
+
+/** Jumps to the first page; the arrows turn over in right-to-left text. */
+function PaginationFirst({
+  label,
+  ...props
+}: Omit<React.ComponentProps<typeof PaginationButton>, "children"> & {
+  label: string
+}) {
+  return (
+    <PaginationButton aria-label={label} {...props}>
+      <HugeiconsIcon
+        icon={ArrowLeftDoubleIcon}
+        strokeWidth={2}
+        className="rtl:rotate-180"
+        aria-hidden="true"
+      />
+    </PaginationButton>
+  )
+}
+
+/** Jumps to the last page. */
+function PaginationLast({
+  label,
+  ...props
+}: Omit<React.ComponentProps<typeof PaginationButton>, "children"> & {
+  label: string
+}) {
+  return (
+    <PaginationButton aria-label={label} {...props}>
+      <HugeiconsIcon
+        icon={ArrowRightDoubleIcon}
+        strokeWidth={2}
+        className="rtl:rotate-180"
+        aria-hidden="true"
+      />
+    </PaginationButton>
   )
 }
 
@@ -135,9 +203,12 @@ function PaginationEllipsis({
 
 export {
   Pagination,
+  PaginationButton,
   PaginationContent,
   PaginationEllipsis,
+  PaginationFirst,
   PaginationItem,
+  PaginationLast,
   PaginationLink,
   PaginationNext,
   PaginationPrevious,

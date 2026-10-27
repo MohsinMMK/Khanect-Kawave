@@ -396,8 +396,8 @@ function ProductSections({
 
   const itemsTable = (
     <RecordsTable<Variant>
+      fit={false}
       density="register"
-      dividers
       caption={`${product.name} items`}
       rows={items}
       emptyTitle="No items yet"

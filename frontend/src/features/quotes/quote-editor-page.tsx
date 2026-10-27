@@ -53,7 +53,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { qatarToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/qatar"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { DocumentTotals } from "@/features/sales-documents/document-totals"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
@@ -929,7 +929,7 @@ export function QuoteEditorPage({
               label="Valid until"
               value={offer.validUntil}
               clearable={false}
-              minDate={qatarToday()}
+              minDate={shopToday()}
               placeholder="Choose a date"
               onChange={(validUntil) => editOffer({ validUntil })}
             />

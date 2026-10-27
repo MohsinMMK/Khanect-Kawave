@@ -26,7 +26,7 @@ const router = createRouter({
   scrollRestoration: true,
   // A setup step scrolls inside its form (`StepFlow` `setup`), so a new step
   // starts that scroll at its top like a new page.
-  scrollToTopSelectors: ['[data-slot="step-flow-scroll"]'],
+  scrollToTopSelectors: ['[data-slot="account-step-scroll"]'],
   context: {
     queryClient,
     authUser: null,

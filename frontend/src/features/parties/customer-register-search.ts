@@ -3,7 +3,11 @@
  * (List view, every balance and type, every group, A to Z, no open sheet)
  * stay out of the URL.
  */
-import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
+import {
+  optionalSearchChoice,
+  optionalSearchPage,
+  optionalSearchText,
+} from "@/lib/route-search"
 import type {
   CustomerBalance,
   CustomerSort,
@@ -53,6 +57,8 @@ export type CustomersSearch = {
   /** Customer group id. */
   group?: string
   sort?: CustomerSort
+  /** The List page from 2; page 1 stays out of the URL. */
+  page?: number
   /** Shows this customer in the side sheet. */
   customer?: string
   /** Opens the add form; the page drops it once open. */
@@ -88,6 +94,7 @@ export function validateCustomersSearch(
     type: optionalSearchChoice(search.type, CUSTOMER_TYPES),
     group: optionalSearchText(search.group),
     sort: parseSort(search.sort),
+    page: optionalSearchPage(search.page),
     customer: optionalSearchText(search.customer),
     create:
       search.create === true || search.create === "true" ? true : undefined,

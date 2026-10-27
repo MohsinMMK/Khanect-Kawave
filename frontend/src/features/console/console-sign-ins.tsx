@@ -30,7 +30,7 @@ import {
   useConsoleWords,
 } from "./console-format"
 import { useConsoleEnded } from "./console-session"
-import { ConsoleActionDialog } from "./shop-action-dialog"
+import { ConsoleActionDialog } from "./console-action"
 import { SHOP_ACTION_WORDS, type ConsoleActionWords } from "./shop-action-words"
 
 const UNLOCK_WORDS: ConsoleActionWords = {
@@ -248,8 +248,8 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
               </p>
             ) : (
               <RecordsTable
+                fit={false}
                 density="register"
-                dividers={false}
                 rows={watch.data.locked.map((person) => ({
                   ...person,
                   id: person.identity_id,
@@ -273,8 +273,8 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
               </p>
             ) : (
               <RecordsTable
+                fit={false}
                 density="register"
-                dividers={false}
                 rows={watch.data.signed_in.map((shop) => ({
                   ...shop,
                   id: shop.business_id,

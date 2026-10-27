@@ -28,7 +28,10 @@ import {
   type ConsoleSupportTopic,
 } from "./console-api"
 import { formatConsoleDateTime, useConsoleWords } from "./console-format"
+import { useConsoleDownload } from "./use-console-download"
 import { useConsoleEnded } from "./console-session"
+import { TablePager } from "@/components/table-pager"
+import { useTablePaging } from "@/lib/register-state"
 
 type SupportRow = ConsoleSupportRequest & { id: string }
 
@@ -93,11 +96,23 @@ export function ConsoleSupport({ operator }: { operator: ConsoleOperator }) {
     }
   }
 
+  const rows: SupportRow[] = (support.data ?? []).map((row) => ({
+    ...row,
+    id: row.request_id,
+  }))
+  const paging = useTablePaging({
+    rows,
+    storageKey: "kawave.console.support",
+    resetKey: show,
+  })
+  const { area: pagingArea } = paging
   const columns: RecordsTableColumn<SupportRow>[] = [
     {
       id: "from",
       header: t("console.support.from"),
       width: "identity",
+      exportValue: (row) =>
+        `${row.sender_name.trim() || row.sender_email} (${row.shop_name})`,
       cell: (row) => (
         <span className="flex min-w-0 flex-col">
           <span className="truncate">
@@ -117,6 +132,7 @@ export function ConsoleSupport({ operator }: { operator: ConsoleOperator }) {
       id: "message",
       header: t("console.support.message"),
       wrap: true,
+      exportValue: (row) => `${t(TOPIC_KEYS[row.topic])}: ${row.message}`,
       cell: (row) => (
         <span className="flex min-w-0 flex-col gap-1">
           <span className="text-xs text-muted-foreground">
@@ -142,6 +158,12 @@ export function ConsoleSupport({ operator }: { operator: ConsoleOperator }) {
       id: "done",
       header: t("console.support.status"),
       kind: "actions",
+      exportValue: (row) =>
+        row.done_at
+          ? row.done_by_name
+            ? t("console.support.doneBy", { name: row.done_by_name })
+            : t("console.support.doneShort")
+          : t("console.support.show.open"),
       cell: (row) =>
         row.done_at ? (
           <span className="text-sm whitespace-nowrap text-muted-foreground">
@@ -170,6 +192,12 @@ export function ConsoleSupport({ operator }: { operator: ConsoleOperator }) {
     },
   ]
 
+  const download = useConsoleDownload({
+    name: "Console support requests",
+    columns,
+    rows,
+  })
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
@@ -177,6 +205,7 @@ export function ConsoleSupport({ operator }: { operator: ConsoleOperator }) {
         titleIcon={CustomerSupportIcon}
         moreLabel={t("console.support.more")}
         moreActions={[
+          download,
           {
             label: t("console.support.refresh"),
             onSelect: () => void support.refetch(),
@@ -210,20 +239,22 @@ export function ConsoleSupport({ operator }: { operator: ConsoleOperator }) {
           isRetrying={support.isFetching}
         />
       ) : (
-        <RecordsTable
-          density="register"
-          dividers={false}
-          rows={support.data.map((row) => ({ ...row, id: row.request_id }))}
-          columns={columns}
-          caption={t("console.support.caption")}
-          emptyTitle={t(
-            show === "open"
-              ? "console.support.noneOpen"
-              : "console.support.none"
-          )}
-          emptyKind="nothing-yet"
-          pinFirstColumn
-        />
+        <div ref={pagingArea} className="flex flex-col">
+          <RecordsTable
+            density="register"
+            rows={paging.rows}
+            pager={<TablePager {...paging.pager} />}
+            columns={columns}
+            caption={t("console.support.caption")}
+            emptyTitle={t(
+              show === "open"
+                ? "console.support.noneOpen"
+                : "console.support.none"
+            )}
+            emptyKind="nothing-yet"
+            pinFirstColumn
+          />
+        </div>
       )}
     </div>
   )

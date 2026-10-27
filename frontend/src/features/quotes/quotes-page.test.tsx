@@ -267,14 +267,17 @@ describe("QuotesPage", () => {
         screen.queryByRole("button", { name: "Show QT-000001" })
       ).toBeNull()
     )
-    await user.click(screen.getByRole("button", { name: "Load more quotes" }))
+    // The pager falls back to 25 rows a page; Next steps to the older ones.
+    await user.click(screen.getByRole("button", { name: "Next page" }))
+    expect(
+      await screen.findByRole("button", { name: "Show QT-000026" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Next page" }))
     expect(
       await screen.findByRole("button", { name: "Show QT-000001" })
     ).toBeInTheDocument()
-    expect(pageRequests.at(-1)).toMatchObject({ offset: 50, limit: 50 })
-    expect(
-      screen.queryByRole("button", { name: "Load more quotes" })
-    ).toBeNull()
+    expect(pageRequests.at(-1)).toMatchObject({ offset: 50, limit: 25 })
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
   })
 
   it("holds search, type, stage and view in the URL and restores them from a shared one", async () => {

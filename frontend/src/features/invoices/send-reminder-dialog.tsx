@@ -32,7 +32,7 @@ import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { UNCERTAIN_SEND_MESSAGE } from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { DocumentView } from "@/lib/types"
 import { useRetainedCommand } from "@/lib/use-retained-command"
@@ -285,7 +285,7 @@ export function SendReminderDialog({
           {latest ? (
             <p className="text-xs text-muted-foreground">
               Last reminder: <bdi>{latest.recipient_email}</bdi> ·{" "}
-              {formatQatar(latest.created_at)} ·{" "}
+              {formatShop(latest.created_at)} ·{" "}
               {deliveryStatusText(latest.delivery_status)}
             </p>
           ) : null}

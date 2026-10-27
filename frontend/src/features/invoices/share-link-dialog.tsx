@@ -51,7 +51,7 @@ import {
 } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { keys } from "@/lib/query-keys"
 import type {
   DocumentView,
@@ -219,7 +219,7 @@ export function ShareLinkDialog({
                 <AlertTitle>Copy or share this link now</AlertTitle>
                 <AlertDescription>
                   It can&apos;t be shown again. If it is lost, revoke it and
-                  create a new link. Expires {formatQatar(created.expires_at)}{" "}
+                  create a new link. Expires {formatShop(created.expires_at)}{" "}
                   (Qatar time).
                 </AlertDescription>
               </Alert>
@@ -363,12 +363,12 @@ export function ShareLinkDialog({
                         <LinkStateBadge state={link.state} />
                         <span className="text-muted-foreground">
                           {link.state === "revoked" && link.revoked_at
-                            ? `Revoked ${formatQatar(link.revoked_at)}${link.revoked_by_name ? ` by ${link.revoked_by_name}` : ""}`
-                            : `${link.state === "expired" ? "Expired" : "Expires"} ${formatQatar(link.expires_at)}`}
+                            ? `Revoked ${formatShop(link.revoked_at)}${link.revoked_by_name ? ` by ${link.revoked_by_name}` : ""}`
+                            : `${link.state === "expired" ? "Expired" : "Expires"} ${formatShop(link.expires_at)}`}
                         </span>
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        Created {formatQatar(link.created_at)}
+                        Created {formatShop(link.created_at)}
                         {link.created_by_name
                           ? ` by ${link.created_by_name}`
                           : ""}{" "}
@@ -381,7 +381,7 @@ export function ShareLinkDialog({
                         variant="outline"
                         size="sm"
                         disabled={busy}
-                        aria-label={`Revoke link created ${formatQatar(link.created_at)}`}
+                        aria-label={`Revoke link created ${formatShop(link.created_at)}`}
                         onClick={() => setRevoking(link)}
                       >
                         Revoke

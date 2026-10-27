@@ -455,7 +455,7 @@ export function RolesSheet({
           ))}
         </SettingsList>
         <SettingsPanel>
-          <Table>
+          <Table grid>
             <caption className="sr-only">
               {t("settings.team.roles.title")}
             </caption>

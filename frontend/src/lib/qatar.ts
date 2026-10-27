@@ -100,10 +100,6 @@ export function shopToday(now: Date = new Date()): string {
   return utcToShopWall(now).slice(0, 10)
 }
 
-export const qatarWallToUtc = (wall: string): string => shopWallToUtc(wall)
-export const utcToQatarWall = (instant: Date): string => utcToShopWall(instant)
-export const qatarToday = shopToday
-
 /**
  * How dates and times read on this device (Settings › Profile ›
  * Preferences). Display only: stored dates, shop time and every business
@@ -208,11 +204,6 @@ export function formatShopDay<F extends string | null = string>(
   if (!isInstant(instant)) return fallback
   return formatDayIn(new Date(instant), shopTimeZone())
 }
-
-export const formatQatarTime = formatShopTime
-export const qatarDay = shopDay
-export const formatQatar = formatShop
-export const formatQatarDay = formatShopDay
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 

@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import { exportColumnsFromTable } from "@/lib/export-table"
 import { Task01Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
@@ -64,7 +66,7 @@ import { isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { locationLabel } from "@/lib/location-label"
 import { can } from "@/lib/permissions"
-import { formatQatar, qatarToday } from "@/lib/qatar"
+import { formatShop, shopToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import { businessQueryKey } from "@/lib/session-runtime"
@@ -76,8 +78,11 @@ import type {
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
-import { readSort, useRegisterColumns } from "@/lib/register-state"
-import { registerFooter } from "@/components/records-table-notices"
+import {
+  readSort,
+  useRegisterColumns,
+  useTablePaging,
+} from "@/lib/register-state"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 import {
   EMPTY_EXTRA_STOCK_COST,
@@ -122,6 +127,7 @@ import {
   isStocktakeApproved,
   sessionLocation,
 } from "./stocktake-state"
+import { TablePager } from "@/components/table-pager"
 
 const REASON_OPTIONS = [
   { value: "count_correction", label: "Counted stock was wrong" },
@@ -341,7 +347,7 @@ export function StocktakesWorkspace({
   const [approvePeriod, setApprovePeriod] = useState("")
   // Applying posts at today's Qatar date, so the single open period
   // containing today is chosen for the owner (still changeable).
-  const [today] = useState(qatarToday)
+  const [today] = useState(shopToday)
   // A count applies at today's date: no workflow, so the date row reads
   // Today and stays fixed while the period follows it.
   const applyDate = useTransactionDate(approvePeriod, {})
@@ -789,10 +795,21 @@ export function StocktakesWorkspace({
         ? row.snapshot_at
         : stocktakeName(row)
   )
+  const paging = useTablePaging({
+    rows,
+    storageKey: "kawave.stocktakes",
+    resetKey: `${view}|${searchText}|${locationFilter}|${statusFilter}`,
+  })
+  const { area: pagingArea } = paging
   const columnsById = stocktakeColumns({
     onOpen: (row: StocktakeSummary) => openCount(row.id),
   })
   const columns = registerColumns.shownIds.map((id) => columnsById[id])
+  const download = useRegisterDownload({
+    name: "Stock counts",
+    columns: exportColumnsFromTable(columns),
+    rows,
+  })
   const locationOptions = (locations.data ?? [])
     .filter((location) => location.id !== "loc_transit")
     .map((location) => ({
@@ -975,6 +992,7 @@ export function StocktakesWorkspace({
             chips={chips}
             moreLabel="More stock count actions"
             moreActions={[
+              download,
               {
                 label: "Stock history",
                 render: <Link to="/stock-movements" />,
@@ -1092,6 +1110,7 @@ export function StocktakesWorkspace({
           </RecordAddSheet>
 
           <section
+            ref={pagingArea}
             aria-label="Stock counts"
             className="flex min-w-0 flex-col gap-4 pt-4"
           >
@@ -1135,8 +1154,7 @@ export function StocktakesWorkspace({
               ) : (
                 <RecordsTable
                   density="register"
-                  dividers={false}
-                  rows={rows}
+                  rows={paging.rows}
                   columns={columns}
                   caption="Stock counts"
                   emptyTitle="No stock counts yet"
@@ -1149,10 +1167,7 @@ export function StocktakesWorkspace({
                   columnMenu={registerColumns.menu}
                   columnFit
                   pinFirstColumn
-                  footer={registerFooter(rows.length, {
-                    one: "stock count",
-                    many: "stock counts",
-                  })}
+                  pager={<TablePager {...paging.pager} />}
                 />
               )}
             </QueryGate>
@@ -1300,7 +1315,7 @@ export function StocktakesWorkspace({
                       {sessionLocation(session)}
                     </RecordRow>
                     <RecordRow label="Count started">
-                      {formatQatar(session.snapshot_at)}
+                      {formatShop(session.snapshot_at)}
                     </RecordRow>
                     <RecordRow label="Counted">
                       {summary
@@ -1316,6 +1331,7 @@ export function StocktakesWorkspace({
                       Count lines
                     </SectionTitle>
                     <RecordsTable
+                      fit={false}
                       rows={session.lines}
                       caption="Expected and counted quantities"
                       emptyTitle="Nothing to count here"

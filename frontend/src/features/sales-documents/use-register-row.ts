@@ -30,10 +30,14 @@ export function useRegisterRow<Page, Row extends { id: string }>(
     let found: Row | undefined
     let foundAt = -1
     for (const query of cache.findAll({ queryKey: prefix })) {
-      const data = query.state.data as InfiniteData<Page> | undefined
-      if (!data || !Array.isArray(data.pages)) continue
+      // Load more views cache infinite pages; the List caches one page.
+      const data = query.state.data as InfiniteData<Page> | Page | undefined
+      if (!data || typeof data !== "object") continue
+      const pages = Array.isArray((data as InfiniteData<Page>).pages)
+        ? (data as InfiniteData<Page>).pages
+        : [data as Page]
       if (query.state.dataUpdatedAt <= foundAt) continue
-      for (const page of data.pages) {
+      for (const page of pages) {
         // Another register's page shape under the same prefix holds no rows.
         const rows: readonly Row[] | undefined = page ? rowsOf(page) : undefined
         if (!rows) continue

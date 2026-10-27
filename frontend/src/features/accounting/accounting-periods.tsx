@@ -56,9 +56,14 @@ import {
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 import type { Period } from "@/lib/types"
+import type { WorkspaceToolbarMoreAction } from "@/components/workspace-toolbar"
+import { useRegisterDownload } from "@/hooks/use-register-download"
+import type { ExportColumn } from "@/lib/export-table"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import { suggestedPeriod } from "./suggested-period"
+import { TablePager } from "@/components/table-pager"
+import { useTablePaging } from "@/lib/register-state"
 
 const PERIOD_EXPLANATION =
   "An accounting period is the dates your books are open for. Sales, purchases and payments can only be saved on dates inside open books. Close a period once its records are checked, so nothing in it changes. You can reopen it later."
@@ -95,12 +100,22 @@ function PeriodTile({ size }: { size: "sm" | "hero" }) {
  * The accounting periods as a register: name, dates and whether the books
  * are open. A row opens the period's sheet, where its books close or reopen.
  */
+const PERIOD_EXPORT_COLUMNS: ExportColumn<Period>[] = [
+  { header: "Name", value: (row) => row.name },
+  { header: "Starts", value: (row) => row.starts_on },
+  { header: "Ends", value: (row) => row.ends_on },
+  { header: "Status", value: (row) => staffLabel(row.status) },
+]
+
 export function PeriodsRegister({
   search,
   selectedId,
   onOpen,
   onClearSearch,
+  onDownloadAction,
 }: {
+  /** Hands the Download row to the page's More menu. */
+  onDownloadAction?: (action: WorkspaceToolbarMoreAction | null) => void
   search: string
   selectedId: string | undefined
   onOpen: (id: string) => void
@@ -112,60 +127,76 @@ export function PeriodsRegister({
     (period) => !wanted || period.name.toLocaleLowerCase().includes(wanted)
   )
   const filtered = wanted !== ""
+  const download = useRegisterDownload({
+    name: "Accounting periods",
+    columns: PERIOD_EXPORT_COLUMNS,
+    rows,
+  })
+  useEffect(() => {
+    onDownloadAction?.(download)
+    return () => onDownloadAction?.(null)
+  }, [download, onDownloadAction])
+  const paging = useTablePaging({
+    rows,
+    storageKey: "kawave.accounting.periods",
+    resetKey: search,
+  })
+  const { area: pagingArea } = paging
   return (
-    <QueryGate
-      isPending={periods.isPending}
-      error={periods.error}
-      onRetry={() => void periods.refetch()}
-      isRetrying={periods.isFetching}
-      errorTitle="Could not load periods"
-    >
-      {rows.length === 0 ? (
-        <RegisterEmpty
-          icon={Calendar03Icon}
-          title={filtered ? "No matching periods" : "No books open yet"}
-          description={
-            filtered
-              ? "Try a different search."
-              : "Open the books before saving sales."
-          }
-          filtered={filtered}
-          onClearFilters={onClearSearch}
-        />
-      ) : (
-        <RecordsTable
-          density="register"
-          dividers={false}
-          columnFit
-          pinFirstColumn
-          rows={rows}
-          caption="Periods"
-          onRowClick={(row) => onOpen(row.id)}
-          selectedRowId={selectedId}
-          footer={`Total: ${rows.length.toLocaleString("en")} ${rows.length === 1 ? "period" : "periods"}`}
-          columns={[
-            {
-              id: "name",
-              header: "Name",
-              width: "identity",
-              cell: (row) => row.name,
-            },
-            {
-              id: "range",
-              header: "Dates",
-              hideOnMobile: true,
-              cell: (row) => periodRange(row),
-            },
-            {
-              id: "status",
-              header: "Status",
-              kind: "status",
-              cell: (row) => <PeriodStatus status={row.status} />,
-            },
-          ]}
-        />
-      )}
-    </QueryGate>
+    <div ref={pagingArea} className="flex flex-col">
+      <QueryGate
+        isPending={periods.isPending}
+        error={periods.error}
+        onRetry={() => void periods.refetch()}
+        isRetrying={periods.isFetching}
+        errorTitle="Could not load periods"
+      >
+        {rows.length === 0 ? (
+          <RegisterEmpty
+            icon={Calendar03Icon}
+            title={filtered ? "No matching periods" : "No books open yet"}
+            description={
+              filtered
+                ? "Try a different search."
+                : "Open the books before saving sales."
+            }
+            filtered={filtered}
+            onClearFilters={onClearSearch}
+          />
+        ) : (
+          <RecordsTable
+            density="register"
+            columnFit
+            pinFirstColumn
+            rows={paging.rows}
+            caption="Periods"
+            onRowClick={(row) => onOpen(row.id)}
+            selectedRowId={selectedId}
+            pager={<TablePager {...paging.pager} />}
+            columns={[
+              {
+                id: "name",
+                header: "Name",
+                width: "identity",
+                cell: (row) => row.name,
+              },
+              {
+                id: "range",
+                header: "Dates",
+                hideOnMobile: true,
+                cell: (row) => periodRange(row),
+              },
+              {
+                id: "status",
+                header: "Status",
+                kind: "status",
+                cell: (row) => <PeriodStatus status={row.status} />,
+              },
+            ]}
+          />
+        )}
+      </QueryGate>
+    </div>
   )
 }
 

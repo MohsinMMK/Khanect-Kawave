@@ -76,3 +76,12 @@ export function lineQuantityLabel(line: DocumentLineView): string {
   }
   return stock
 }
+
+/** How much of a line can still go back, e.g. “2 pcs left to return”. */
+export function leftToReturnText(
+  remaining: string,
+  unit: string | null | undefined
+): string {
+  const quantity = displayQuantity(remaining)
+  return `${unit ? `${quantity} ${unit}` : quantity} left to return`
+}

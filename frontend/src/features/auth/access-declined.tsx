@@ -1,8 +1,8 @@
-import { useRef, useState } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { ErrorAlert } from "@/components/query-state"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { AccountAlert, AccountStep } from "@/components/account-page"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { LEGAL_CONTACT_EMAIL } from "@/features/legal/legal-content"
@@ -20,9 +20,11 @@ import { askAccessAgain } from "./shop-access"
 export function AccessDeclinedNotice({
   declined,
   isOwner,
+  children,
 }: {
   declined: ShopAccessDeclined
   isOwner: boolean
+  children?: ReactNode
 }) {
   const auth = useAuth()
   const [pending, setPending] = useState(false)
@@ -47,14 +49,30 @@ export function AccessDeclinedNotice({
     }
   }
 
+  const shop = auth.user?.current_business?.display_name
   return (
-    <div className="flex flex-col gap-4">
-      <Alert>
-        <AlertTitle>Reason</AlertTitle>
-        <AlertDescription className="break-words whitespace-pre-wrap">
+    <AccountStep
+      title="Khanect didn’t approve your shop"
+      description={`${shop ?? "Your shop"} can’t open yet. Here is why.`}
+      action={
+        declined.can_ask_again && isOwner ? (
+          <Button
+            type="button"
+            disabled={pending}
+            aria-busy={pending || undefined}
+            onClick={() => void askAgain()}
+          >
+            {pending ? <Spinner data-icon="inline-start" /> : null}
+            Ask again
+          </Button>
+        ) : undefined
+      }
+    >
+      <AccountAlert title="Reason" variant="default">
+        <span className="break-words whitespace-pre-wrap">
           {declined.reason}
-        </AlertDescription>
-      </Alert>
+        </span>
+      </AccountAlert>
       {!declined.can_ask_again ? (
         <p className="text-sm text-muted-foreground">
           This decline is final. If you think it is wrong, write to{" "}
@@ -75,22 +93,13 @@ export function AccessDeclinedNotice({
             once.
           </p>
           {failure ? <ErrorAlert error={failure} /> : null}
-          <Button
-            type="button"
-            size="account-submit"
-            disabled={pending}
-            aria-busy={pending || undefined}
-            onClick={() => void askAgain()}
-          >
-            {pending ? <Spinner data-icon="inline-start" /> : null}
-            Ask again
-          </Button>
         </>
       ) : (
         <p className="text-sm text-muted-foreground">
           The shop’s owner can ask Khanect to look again.
         </p>
       )}
-    </div>
+      {children}
+    </AccountStep>
   )
 }

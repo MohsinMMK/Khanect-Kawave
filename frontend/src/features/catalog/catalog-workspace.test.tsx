@@ -624,7 +624,7 @@ describe("CatalogWorkspace", () => {
     renderCatalog()
 
     const table = await screen.findByRole("table", { name: "Products" })
-    expect(within(table).getByText("Total: 3 products")).toBeInTheDocument()
+    expect(screen.getByText("1–3 of 3")).toBeInTheDocument()
     const iphone = within(table).getByRole("button", { name: "Show iPhone 15" })
     expect(iphone.closest("tr")?.querySelector("img")).toHaveAttribute(
       "src",
@@ -640,9 +640,10 @@ describe("CatalogWorkspace", () => {
     // Without route filters the view tabs fall back to local state.
     await openView(user, "Items")
     const itemsRegister = await screen.findByRole("table", { name: "Items" })
-    expect(
-      within(itemsRegister).getByText("Total: 2 items")
-    ).toBeInTheDocument()
+    // The heading row and the two items, inside the fitted table frame.
+    expect(within(itemsRegister).getAllByRole("row")).toHaveLength(3)
+    expect(itemsRegister.closest('[data-slot="table-fit"]')).not.toBeNull()
+    expect(screen.getByText("1–2 of 2")).toBeInTheDocument()
     await openView(user, "Products")
     await user.click(
       await screen.findByRole("button", { name: "Show iPhone 15" })

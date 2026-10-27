@@ -1,4 +1,4 @@
-import { qatarWallToUtc } from "@/lib/qatar"
+import { shopWallToUtc } from "@/lib/qatar"
 import { shopTimeZone } from "@/lib/shop-location"
 import type { ShopSettings } from "@/lib/types"
 import { defaultQuoteValidUntil } from "./quote-issue-defaults"
@@ -33,7 +33,7 @@ export function defaultQuoteOffer(
 export function offerExpiry(validUntil: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(validUntil)) return null
   try {
-    return new Date(qatarWallToUtc(`${validUntil}T23:59`))
+    return new Date(shopWallToUtc(`${validUntil}T23:59`))
   } catch {
     return null
   }

@@ -1,6 +1,11 @@
 import { fetchCustomerRegister } from "@/lib/api"
+import { collectRegisterRows } from "@/lib/export-table"
 import { keys } from "@/lib/query-keys"
-import { useRegisterPages } from "@/lib/register-state"
+import {
+  useRegisterPage,
+  useRegisterPages,
+  type TablePageSize,
+} from "@/lib/register-state"
 import type {
   CustomerBalance,
   CustomerSort,
@@ -45,4 +50,61 @@ export function useCustomerRegisterPages(query: CustomerRegisterQuery) {
         signal
       ),
   })
+}
+
+/**
+ * One numbered page of the Customers List for one query (the page and size
+ * come from the register; `query.limit` is for the Board's Load more).
+ */
+export function useCustomerRegisterPage(
+  query: Omit<CustomerRegisterQuery, "limit">,
+  paging: {
+    page: number
+    onPageChange: (page: number) => void
+    size: TablePageSize
+  }
+) {
+  return useRegisterPage({
+    queryKey: keys.customerRegister(JSON.stringify(query)),
+    fetchPage: (offset, limit, signal) =>
+      fetchCustomerRegister(
+        {
+          status: query.archived ? "archived" : "active",
+          search: query.settledSearch || undefined,
+          balance: query.balance,
+          entity_type: query.type,
+          customer_group_id: query.group,
+          sort: query.sort,
+          offset,
+          limit,
+        },
+        signal
+      ),
+    label: query.archived ? "Archived customers pages" : "Customers pages",
+    ...paging,
+  })
+}
+
+/**
+ * Every customer the register's filters match, in 100-row pages up to
+ * `limit`, for a download.
+ */
+export function collectCustomerRows(
+  query: Omit<CustomerRegisterQuery, "limit">,
+  limit: number
+) {
+  return collectRegisterRows(
+    (offset, pageSize) =>
+      fetchCustomerRegister({
+        status: query.archived ? "archived" : "active",
+        search: query.settledSearch || undefined,
+        balance: query.balance,
+        entity_type: query.type,
+        customer_group_id: query.group,
+        sort: query.sort,
+        offset,
+        limit: pageSize,
+      }),
+    limit
+  )
 }

@@ -54,7 +54,7 @@ export function PurchaseOrderLinesTable({
   }))
   return (
     <div data-slot="purchase-order-lines" className="@container min-w-0">
-      <Table>
+      <Table grid>
         <caption className="sr-only">Order lines</caption>
         <TableHeader className="@max-2xl:sr-only">
           <TableRow>

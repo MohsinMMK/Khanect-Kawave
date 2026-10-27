@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { AccountPasswordInput } from "@/components/account-fields"
 import { GoogleButton, SignInDivider } from "@/components/google-sign-in"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { AccountAlert, AccountStep } from "@/components/account-page"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -26,7 +26,16 @@ import {
 } from "@/lib/google-sign-in"
 import { ApiRequestError } from "@/lib/http"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
-import { SectionTitle } from "@/components/workspace-heading"
+
+const SIGNUP_TITLE = "Create your account"
+const SIGNUP_DESCRIPTION = "Start a shop. You name it and set it up next."
+
+/** People joining a team never sign up; the invitation email opens their page. */
+const TEAM_NOTE = (
+  <p className="text-sm text-muted-foreground">
+    Joining a team? Open the invitation email from the shop owner.
+  </p>
+)
 
 export function SignupForm({
   googleResult,
@@ -36,16 +45,20 @@ export function SignupForm({
     queryFn: ({ signal }) => fetchLifecycleStatus(signal),
     retry: false,
   })
+  if (
+    status.isSuccess &&
+    (status.data.signup_open || status.data.google_signup_open)
+  )
+    return (
+      <RegistrationForm
+        email={status.data.signup_open}
+        google={status.data.google_signup_open === true}
+        googleResult={googleResult}
+      />
+    )
   return (
-    <div className="flex flex-col gap-6">
-      {googleResult ? (
-        <Alert variant="destructive">
-          <AlertTitle>{googleResultMessage(googleResult).title}</AlertTitle>
-          <AlertDescription>
-            {googleResultMessage(googleResult).message}
-          </AlertDescription>
-        </Alert>
-      ) : null}
+    <AccountStep title={SIGNUP_TITLE} description={SIGNUP_DESCRIPTION}>
+      {googleResult ? <GoogleResultAlert code={googleResult} /> : null}
       {status.isPending ? (
         <LoadingBlock label="Checking registration" />
       ) : status.isError ? (
@@ -53,25 +66,20 @@ export function SignupForm({
           error={status.error}
           onRetry={() => void status.refetch()}
         />
-      ) : status.data.signup_open || status.data.google_signup_open ? (
-        <RegistrationForm
-          email={status.data.signup_open}
-          google={status.data.google_signup_open === true}
-        />
       ) : (
-        <Alert>
-          <AlertTitle>Registration unavailable</AlertTitle>
-          <AlertDescription>
-            Shop registration is currently closed or email delivery is
-            unavailable. Existing staff can still sign in.
-          </AlertDescription>
-        </Alert>
+        <AccountAlert title="Registration unavailable" variant="default">
+          Shop registration is currently closed or email delivery is
+          unavailable. Existing staff can still sign in.
+        </AccountAlert>
       )}
-      <p className="text-sm text-muted-foreground">
-        Joining a team? Open the invitation email from the shop owner.
-      </p>
-    </div>
+      {TEAM_NOTE}
+    </AccountStep>
   )
+}
+
+function GoogleResultAlert({ code }: { code: GoogleResultCode }) {
+  const result = googleResultMessage(code)
+  return <AccountAlert title={result.title}>{result.message}</AccountAlert>
 }
 
 type Draft = { email: string; password: string; confirm: string }
@@ -84,9 +92,11 @@ type Draft = { email: string; password: string; confirm: string }
 function RegistrationForm({
   email,
   google,
+  googleResult,
 }: {
   email: boolean
   google: boolean
+  googleResult?: GoogleResultCode
 }) {
   const [draft, setDraft] = useState<Draft>({
     email: "",
@@ -108,7 +118,7 @@ function RegistrationForm({
     message: string
   } | null>(null)
   const lock = useRef(false)
-  const form = useRef<HTMLFormElement>(null)
+  const form = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   async function signUpWithGoogle() {
     if (lock.current) return
@@ -166,81 +176,89 @@ function RegistrationForm({
   }
   if (accepted)
     return (
-      <div className="flex flex-col gap-4">
-        <SectionTitle ref={heading} tabIndex={-1} className="outline-none">
-          Check your email
-        </SectionTitle>
-        <p className="text-sm text-muted-foreground">
-          If this address can sign up, a confirmation link is on its way to{" "}
-          {draft.email.trim()}. Open it and enter the password you chose to set
-          up your shop.
-        </p>
+      <AccountStep
+        title="Check your email"
+        headingRef={heading}
+        description={`If this address can sign up, a confirmation link is on its way to ${draft.email.trim()}. Open it and enter the password you chose to set up your shop.`}
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={async () => {
+              if (lock.current) return
+              lock.current = true
+              setRunning("resend")
+              setError(null)
+              try {
+                const response = await resendSetup(draft.email.trim())
+                if (!response.accepted)
+                  throw new Error("The email could not be sent again.")
+                setResent(true)
+              } catch (failure) {
+                setError(failure)
+              } finally {
+                lock.current = false
+                setRunning(null)
+              }
+            }}
+          >
+            {running === "resend" ? "Sending…" : "Send the link again"}
+          </Button>
+        }
+      >
         {error ? <ErrorAlert error={error} /> : null}
         {resent ? (
           <p role="status" className="text-sm">
             A new link is on its way. The previous link no longer works.
           </p>
         ) : null}
-        <Button
-          variant="outline"
-          disabled={pending}
-          onClick={async () => {
-            if (lock.current) return
-            lock.current = true
-            setRunning("resend")
-            setError(null)
-            try {
-              const response = await resendSetup(draft.email.trim())
-              if (!response.accepted)
-                throw new Error("The email could not be sent again.")
-              setResent(true)
-            } catch (failure) {
-              setError(failure)
-            } finally {
-              lock.current = false
-              setRunning(null)
-            }
-          }}
-        >
-          {running === "resend" ? "Sending…" : "Send the link again"}
-        </Button>
-      </div>
+      </AccountStep>
     )
   const googleButton = google ? (
-    <GoogleButton
-      size="lg"
-      disabled={pending}
-      onClick={() => void signUpWithGoogle()}
-    >
+    <GoogleButton disabled={pending} onClick={() => void signUpWithGoogle()}>
       {running === "google" ? "Opening Google…" : "Continue with Google"}
     </GoogleButton>
   ) : null
+  const alerts = (
+    <>
+      {googleResult ? <GoogleResultAlert code={googleResult} /> : null}
+      {googleError ? (
+        <AccountAlert title={googleError.title}>
+          {googleError.message}
+        </AccountAlert>
+      ) : null}
+    </>
+  )
   if (!email)
     return (
-      <FieldGroup density="form-compact">
-        {googleError ? (
-          <Alert variant="destructive">
-            <AlertTitle>{googleError.title}</AlertTitle>
-            <AlertDescription>{googleError.message}</AlertDescription>
-          </Alert>
-        ) : null}
-        {googleButton}
-      </FieldGroup>
+      <AccountStep
+        title={SIGNUP_TITLE}
+        description={SIGNUP_DESCRIPTION}
+        action={googleButton}
+      >
+        {alerts}
+        {TEAM_NOTE}
+      </AccountStep>
     )
   const update = (key: keyof Draft, value: string) => {
     setDraft({ ...draft, [key]: value })
     setErrors({ ...errors, [key]: undefined })
   }
   return (
-    <form ref={form} noValidate onSubmit={(event) => void submit(event)}>
-      {error ? <ErrorAlert error={error} /> : null}
-      <FieldGroup density="form-compact">
-        {googleError ? (
-          <Alert variant="destructive">
-            <AlertTitle>{googleError.title}</AlertTitle>
-            <AlertDescription>{googleError.message}</AlertDescription>
-          </Alert>
-        ) : null}
+    <AccountStep
+      title={SIGNUP_TITLE}
+      description={SIGNUP_DESCRIPTION}
+      onSubmit={(event) => void submit(event)}
+      action={
+        <Button type="submit" disabled={pending}>
+          {running === "email" ? "Creating account…" : "Create account"}
+        </Button>
+      }
+    >
+      <FieldGroup density="form-compact" ref={form}>
+        {error ? <ErrorAlert error={error} /> : null}
+        {alerts}
         <Field data-invalid={Boolean(errors.email) || undefined}>
           <FieldLabel htmlFor="signup-email">Email address</FieldLabel>
           <Input
@@ -310,9 +328,6 @@ function RegistrationForm({
             <FieldError id="signup-confirm-error">{errors.confirm}</FieldError>
           ) : null}
         </Field>
-        <Button type="submit" size="lg" disabled={pending}>
-          {running === "email" ? "Creating account…" : "Create account"}
-        </Button>
         {googleButton ? (
           <>
             <SignInDivider />
@@ -320,6 +335,7 @@ function RegistrationForm({
           </>
         ) : null}
       </FieldGroup>
-    </form>
+      {TEAM_NOTE}
+    </AccountStep>
   )
 }

@@ -14,6 +14,7 @@ import {
 } from "react"
 
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { RecordRow, RecordSection } from "@/components/record-profile"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { SectionTitle } from "@/components/workspace-heading"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -42,7 +43,6 @@ import {
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
-import { ConsoleFacts } from "./console-facts"
 import { consoleViewSearch } from "./console-register"
 import { useConsoleEnded } from "./console-session"
 import { useNow } from "./use-now"
@@ -323,69 +323,48 @@ function Counts({
   const { shops, people, signups } = overview
   return (
     <div className="grid min-w-0 grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
-      <ConsoleFacts
-        title={t("console.overview.shops")}
-        rows={[
-          {
-            label: t("console.overview.shops.waiting"),
-            value: formatConsoleNumber(shops.waiting, language),
-          },
-          {
-            label: t("console.overview.shops.setup"),
-            value: formatConsoleNumber(shops.setup, language),
-          },
-          {
-            label: t("console.overview.shops.approved"),
-            value: formatConsoleNumber(shops.approved, language),
-          },
-          {
-            label: t("console.overview.shops.declined"),
-            value: formatConsoleNumber(shops.declined, language),
-          },
-          {
-            label: t("console.overview.shops.suspended"),
-            value: formatConsoleNumber(shops.suspended, language),
-          },
-          {
-            label: t("console.overview.shops.failed"),
-            value: formatConsoleNumber(shops.failed, language),
-          },
-        ]}
-      />
-      <ConsoleFacts
-        title={t("console.overview.people")}
-        rows={[
-          {
-            label: t("console.overview.people.now"),
-            value: formatConsoleNumber(people.signed_in_now, language),
-          },
-          {
-            label: t("console.overview.people.day"),
-            value: formatConsoleNumber(people.active_day, language),
-          },
-          {
-            label: t("console.overview.people.week"),
-            value: formatConsoleNumber(people.active_week, language),
-          },
-          {
-            label: t("console.overview.people.month"),
-            value: formatConsoleNumber(people.active_month, language),
-          },
-        ]}
-      />
-      <ConsoleFacts
-        title={t("console.overview.signups")}
-        rows={[
-          {
-            label: t("console.overview.signups.thisWeek"),
-            value: formatConsoleNumber(signups.this_week, language),
-          },
-          {
-            label: t("console.overview.signups.lastWeek"),
-            value: formatConsoleNumber(signups.last_week, language),
-          },
-        ]}
-      />
+      <RecordSection title={t("console.overview.shops")}>
+        <RecordRow label={t("console.overview.shops.waiting")}>
+          {formatConsoleNumber(shops.waiting, language)}
+        </RecordRow>
+        <RecordRow label={t("console.overview.shops.setup")}>
+          {formatConsoleNumber(shops.setup, language)}
+        </RecordRow>
+        <RecordRow label={t("console.overview.shops.approved")}>
+          {formatConsoleNumber(shops.approved, language)}
+        </RecordRow>
+        <RecordRow label={t("console.overview.shops.declined")}>
+          {formatConsoleNumber(shops.declined, language)}
+        </RecordRow>
+        <RecordRow label={t("console.overview.shops.suspended")}>
+          {formatConsoleNumber(shops.suspended, language)}
+        </RecordRow>
+        <RecordRow label={t("console.overview.shops.failed")}>
+          {formatConsoleNumber(shops.failed, language)}
+        </RecordRow>
+      </RecordSection>
+      <RecordSection title={t("console.overview.people")}>
+        <RecordRow label={t("console.overview.people.now")}>
+          {formatConsoleNumber(people.signed_in_now, language)}
+        </RecordRow>
+        <RecordRow label={t("console.overview.people.day")}>
+          {formatConsoleNumber(people.active_day, language)}
+        </RecordRow>
+        <RecordRow label={t("console.overview.people.week")}>
+          {formatConsoleNumber(people.active_week, language)}
+        </RecordRow>
+        <RecordRow label={t("console.overview.people.month")}>
+          {formatConsoleNumber(people.active_month, language)}
+        </RecordRow>
+      </RecordSection>
+      <RecordSection title={t("console.overview.signups")}>
+        <RecordRow label={t("console.overview.signups.thisWeek")}>
+          {formatConsoleNumber(signups.this_week, language)}
+        </RecordRow>
+        <RecordRow label={t("console.overview.signups.lastWeek")}>
+          {formatConsoleNumber(signups.last_week, language)}
+        </RecordRow>
+      </RecordSection>
     </div>
   )
 }

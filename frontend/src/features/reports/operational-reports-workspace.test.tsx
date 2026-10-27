@@ -183,7 +183,11 @@ type User = ReturnType<typeof userEvent.setup>
 
 async function exportCsv(user: User) {
   await user.click(screen.getByRole("button", { name: "More report actions" }))
-  await user.click(await screen.findByRole("menuitem", { name: "Export CSV" }))
+  // Download opens CSV, Excel and PDF beside it.
+  const download = await screen.findByRole("menuitem", { name: "Download" })
+  download.focus()
+  await user.keyboard("{ArrowRight}")
+  await user.click(await screen.findByRole("menuitem", { name: "CSV" }))
 }
 
 /** Location, the balance side and exact dates live in Filters. */
@@ -248,16 +252,19 @@ describe("OperationalReportsWorkspace", () => {
     ).not.toBeInTheDocument()
     expect(screen.getByText("QAR 100.00")).toBeInTheDocument()
     // A paged result counts its page instead of summing a partial total.
-    expect(screen.getByText("1 sale lines on this page")).toBeInTheDocument()
+    expect(screen.getByText("1–1")).toBeInTheDocument()
+    expect(screen.queryByText(/^Total:/)).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Next" }))
+    await user.click(screen.getByRole("button", { name: "Next page" }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining("cursor=cursor-two"),
         expect.anything()
       )
     )
-    await user.click(await screen.findByRole("button", { name: "Previous" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Previous page" })
+    )
     await exportCsv(user)
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -278,11 +285,11 @@ describe("OperationalReportsWorkspace", () => {
     )
     renderWorkspace()
 
-    expect(await screen.findByText(/Total: 1 sale lines/)).toBeInTheDocument()
+    // One page: the money total sits under the table and the pager has
+    // nowhere to go.
+    expect(await screen.findByText(/^Total:/)).toBeInTheDocument()
     expect(screen.getAllByText("QAR 180.00")).toHaveLength(2)
-    expect(
-      screen.queryByRole("navigation", { name: "Report pages" })
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
     expect(
       screen.queryByRole("button", { name: "Margin column options" })
     ).not.toBeInTheDocument()
@@ -361,7 +368,7 @@ describe("OperationalReportsWorkspace", () => {
     const user = userEvent.setup()
 
     expect(await screen.findByText("Old scope item")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Next" }))
+    await user.click(screen.getByRole("button", { name: "Next page" }))
     expect(
       await screen.findByText("Old scope item page two")
     ).toBeInTheDocument()
@@ -473,7 +480,7 @@ describe("OperationalReportsWorkspace", () => {
       balance: "payable",
     })
 
-    await user.click(screen.getByRole("button", { name: "Next" }))
+    await user.click(screen.getByRole("button", { name: "Next page" }))
     expect(await screen.findByText("Supplier page two")).toBeInTheDocument()
     expect(requests(false).at(-1)).toContain("cursor=dues-page-two")
 

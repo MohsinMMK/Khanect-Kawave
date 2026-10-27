@@ -6,7 +6,7 @@ import type { RecordsTableColumn } from "@/components/records-table"
 import { TextCell } from "@/components/register-cells"
 import { Button } from "@/components/ui/button"
 import type { TransferSummary } from "@/lib/types"
-import { formatQatar } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { TransferStatus } from "./transfer-register"
 import { transferRoute, type TransferColumn } from "./transfer-register-model"
 
@@ -70,7 +70,7 @@ export function transferColumns({
       sortKey: "created",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatQatar(row.created_at),
+      cell: (row) => formatShop(row.created_at),
     },
     sent: {
       id: "sent",
@@ -80,7 +80,7 @@ export function transferColumns({
       hideOnMobile: true,
       cell: (row) => (
         <TextCell
-          value={row.dispatched_at ? formatQatar(row.dispatched_at) : ""}
+          value={row.dispatched_at ? formatShop(row.dispatched_at) : ""}
         />
       ),
     },

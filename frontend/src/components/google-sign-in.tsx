@@ -42,11 +42,10 @@ export function GoogleMark() {
 /** Outline button with the Google mark, e.g. “Continue with Google”. */
 export function GoogleButton({
   children,
-  size = "account-submit",
   ...props
-}: Omit<ComponentProps<typeof Button>, "variant">) {
+}: Omit<ComponentProps<typeof Button>, "variant" | "size">) {
   return (
-    <Button type="button" variant="outline" size={size} {...props}>
+    <Button type="button" variant="outline" {...props}>
       <GoogleMark />
       {children}
     </Button>

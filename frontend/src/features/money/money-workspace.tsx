@@ -91,13 +91,13 @@ import {
 import { useAuth } from "@/lib/auth"
 import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { addMoney, formatQar, parseStaffMoney, subMoney } from "@/lib/money"
+import { addMoney, formatMoney, parseStaffMoney, subMoney } from "@/lib/money"
 import { can } from "@/lib/permissions"
 import {
   GENERIC_FAILURE_MESSAGE,
   UNCERTAIN_OUTCOME_MESSAGE,
 } from "@/lib/plain-messages"
-import { formatQatar, formatBusinessDate } from "@/lib/qatar"
+import { formatShop, formatBusinessDate } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import { staffLabel } from "@/lib/staff-labels"
@@ -1115,6 +1115,7 @@ export function MoneyWorkspace({
           isRetrying={sessions.isFetching}
         >
           <RecordsTable
+            fit={false}
             rows={visibleCashSessions}
             emptyTitle="No tills yet"
             emptyDescription="Open the till to start taking cash."
@@ -1201,9 +1202,9 @@ export function MoneyWorkspace({
               </NativeSelectOption>
             ) : null}
             {openSessions.map((session, index) => {
-              const when = formatQatar(session.opened_at)
+              const when = formatShop(session.opened_at)
               const shared = openSessions.filter(
-                (item) => formatQatar(item.opened_at) === when
+                (item) => formatShop(item.opened_at) === when
               ).length
               return (
                 <NativeSelectOption key={session.id} value={session.id}>
@@ -1260,7 +1261,7 @@ export function MoneyWorkspace({
       <Alert role="status" layout="stacked">
         <AlertTitle>Till is open</AlertTitle>
         <AlertDescription>
-          Open since {formatQatar(sharedOpenSession.opened_at)}. The owner or an
+          Open since {formatShop(sharedOpenSession.opened_at)}. The owner or an
           accountant manages it.
         </AlertDescription>
         <Button
@@ -1382,7 +1383,7 @@ export function MoneyWorkspace({
         footer = (
           <RecordAddFooter
             summary={
-              validOpening ? `Starting cash ${formatQar(validOpening)}` : null
+              validOpening ? `Starting cash ${formatMoney(validOpening)}` : null
             }
           >
             <Button type="submit" disabled={openMut.isPending || !validOpening}>
@@ -1477,7 +1478,7 @@ export function MoneyWorkspace({
             summary={
               lifecycleLocked || !moveHint
                 ? validMoveAmount
-                  ? `${moveKind === "out" ? "Cash out" : "Cash in"} ${formatQar(validMoveAmount)}`
+                  ? `${moveKind === "out" ? "Cash out" : "Cash in"} ${formatMoney(validMoveAmount)}`
                   : null
                 : moveHint
             }
@@ -1492,7 +1493,7 @@ export function MoneyWorkspace({
           const kind = differenceKind(countedDifference)
           return kind.tone === "none"
             ? "No difference"
-            : `${kind.tone === "short" ? "Short" : "Over"} ${formatQar(kind.amount)}`
+            : `${kind.tone === "short" ? "Short" : "Over"} ${formatMoney(kind.amount)}`
         })()
         task = (
           <CloseTillBody
@@ -1607,6 +1608,7 @@ export function MoneyWorkspace({
           isRetrying={dues.isFetching}
         >
           <RecordsTable
+            fit={false}
             rows={(dues.data ?? []).map((row) => ({
               ...row,
               id: row.document_id,
@@ -2023,7 +2025,7 @@ export function MoneyWorkspace({
       <RecordAddFooter
         summary={
           expenseAmountValid
-            ? `Paid ${formatQar(expenseTender ?? "0.00")} of ${formatQar(expenseMoney!)}`
+            ? `Paid ${formatMoney(expenseTender ?? "0.00")} of ${formatMoney(expenseMoney!)}`
             : null
         }
       >
@@ -2127,7 +2129,7 @@ export function MoneyWorkspace({
         summary={
           cardAmountsValid
             ? cardBalanced
-              ? `${formatQar(cardBankAmount!)} to the bank`
+              ? `${formatMoney(cardBankAmount!)} to the bank`
               : "Bank plus fees must equal the card total."
             : null
         }
@@ -2312,6 +2314,7 @@ function TillReconciliation({
             Records in this till
           </SectionTitle>
           <RecordsTable
+            fit={false}
             rows={reconciliation.sources.map((row, index) => ({
               ...row,
               id: `${row.document_id}-${row.method}-${row.direction}-${index}`,
@@ -2357,6 +2360,7 @@ function TillReconciliation({
             Card payments, whole shop
           </SectionTitle>
           <RecordsTable
+            fit={false}
             rows={reconciliation.card_sources.map((row, index) => ({
               ...row,
               id: `${row.document_id}-${row.direction}-${index}`,

@@ -29,6 +29,9 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { FieldGroup } from "@/components/ui/field"
@@ -121,6 +124,19 @@ export type WorkspaceToolbarMoreAction = {
   shortcut?: string
   disabled?: boolean
   variant?: "default" | "destructive"
+  /** Icon before the label, e.g. the arrow of Download. */
+  icon?: IconSvgElement
+  /**
+   * Choices that open beside the row on hover or focus (Download: CSV, Excel,
+   * PDF). A row with a submenu has no `onSelect` of its own.
+   */
+  submenu?: readonly WorkspaceToolbarMoreSubAction[]
+}
+
+export type WorkspaceToolbarMoreSubAction = {
+  label: string
+  onSelect: () => void
+  disabled?: boolean
 }
 
 export type WorkspaceToolbarPrimaryAction = {
@@ -207,6 +223,63 @@ export type WorkspaceToolbarProps = Omit<
   onMorePrefetch?: () => void
   /** The page's one direct primary action. */
   primaryAction?: WorkspaceToolbarPrimaryAction | null
+}
+
+/**
+ * The rows of a More menu: links, buttons, and rows that open a submenu
+ * (Download: CSV, Excel, PDF) on hover or focus. Also used by menus outside
+ * the toolbar, such as a record sheet's.
+ */
+export function MoreActionItems({
+  actions,
+}: {
+  actions: readonly WorkspaceToolbarMoreAction[]
+}) {
+  return (
+    <>
+      {actions.map((action) =>
+        action.submenu ? (
+          <DropdownMenuSub key={action.label}>
+            <DropdownMenuSubTrigger disabled={action.disabled}>
+              {action.icon ? (
+                <HugeiconsIcon icon={action.icon} aria-hidden="true" />
+              ) : null}
+              {action.label}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuGroup>
+                {action.submenu.map((choice) => (
+                  <DropdownMenuItem
+                    key={choice.label}
+                    disabled={choice.disabled}
+                    onClick={choice.onSelect}
+                  >
+                    {choice.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        ) : (
+          <DropdownMenuItem
+            key={action.label}
+            render={action.render}
+            disabled={action.disabled}
+            variant={action.variant}
+            onClick={action.onSelect}
+          >
+            {action.icon ? (
+              <HugeiconsIcon icon={action.icon} aria-hidden="true" />
+            ) : null}
+            {action.label}
+            {action.shortcut ? (
+              <Kbd className="ms-auto">{action.shortcut}</Kbd>
+            ) : null}
+          </DropdownMenuItem>
+        )
+      )}
+    </>
+  )
 }
 
 /**
@@ -476,20 +549,7 @@ export function WorkspaceToolbar({
         </Tooltip>
         <DropdownMenuContent align={moreBesideTitle ? "start" : "end"}>
           <DropdownMenuGroup>
-            {moreActions.map((action) => (
-              <DropdownMenuItem
-                key={action.label}
-                render={action.render}
-                disabled={action.disabled}
-                variant={action.variant}
-                onClick={action.onSelect}
-              >
-                {action.label}
-                {action.shortcut ? (
-                  <Kbd className="ms-auto">{action.shortcut}</Kbd>
-                ) : null}
-              </DropdownMenuItem>
-            ))}
+            <MoreActionItems actions={moreActions} />
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
