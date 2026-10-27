@@ -2,7 +2,9 @@
 //! records miss, a retail barcode or a phone's TAC (the first 8 IMEI
 //! digits; the full IMEI never leaves the server) is asked of every
 //! outside source that knows that kind of code, together, and their
-//! answers are merged field by field (`merge`). A quota error, refusal,
+//! answers are merged field by field (`merge`). A phone found by its TAC
+//! with a model number is then asked of Open Icecat by brand and model
+//! number for its specifications and photos. A quota error, refusal,
 //! timeout or failure rests that source without holding up the others, so
 //! staff only ever see an answer or nothing. Each source's answer is kept
 //! (`product_lookup_answers`, or memory without a database), so a repeated
@@ -24,7 +26,7 @@ use futures_util::future::join_all;
 use sqlx::PgPool;
 
 pub use facts::ProductFacts;
-pub use merge::{Alternative, Filled, LookupAnswer, SourceName};
+pub use merge::{Alternative, Filled, LookupAnswer, Photo, SourceName};
 use providers::{Provider, ProviderFailure};
 
 /// Longest wait for one source.
@@ -43,6 +45,11 @@ const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
 /// The layout of kept facts; raise it when a source's facts gain a field
 /// so older rows are asked again.
 const FACTS_FORMAT: i16 = 1;
+/// Largest product photo fetched for staff to keep; Add item shrinks it
+/// before saving.
+const MAX_PHOTO_BYTES: usize = 8 * 1024 * 1024;
+/// Longest wait for one product photo.
+const PHOTO_TIMEOUT: Duration = Duration::from_secs(8);
 /// Rest after a quota error that does not say when to come back.
 const LIMITED_REST: Duration = Duration::from_secs(15 * 60);
 const SHORTEST_REST: Duration = Duration::from_secs(30);
@@ -293,29 +300,80 @@ impl ProductLookup {
             }
         }
         self.keep(code, fresh).await;
-        merge::merge(
-            self.providers
-                .iter()
-                .zip(answers)
-                .filter_map(|(provider, answer)| {
-                    let source = SourceName {
-                        id: provider.id(),
-                        name: provider.name(),
-                    };
-                    Some((source, answer.flatten()?))
-                })
-                .collect(),
-        )
-    }
-
-    /// The fresh answers kept for this code, by source. Local sources are
-    /// never kept; a store problem is logged and counts as nothing kept.
-    async fn kept(&self, code: &LookupCode) -> HashMap<&'static str, Option<ProductFacts>> {
-        let mut kept = HashMap::new();
-        let remote = self
+        let mut found: Vec<(SourceName, ProductFacts)> = self
             .providers
             .iter()
-            .filter(|provider| provider.answers(code) && !provider.is_local());
+            .zip(answers)
+            .filter_map(|(provider, answer)| Some((source_name(provider), answer.flatten()?)))
+            .collect();
+        if let Some(model) = self.enrich(client, code, &found, &mut kept, started).await {
+            found.push(model);
+        }
+        merge::merge(found)
+    }
+
+    /// Asks the enriching source about the brand and model number the
+    /// code's own sources found, within what is left of the budget. Its
+    /// answer is kept under the code like any other.
+    async fn enrich(
+        &self,
+        client: &reqwest::Client,
+        code: &LookupCode,
+        found: &[(SourceName, ProductFacts)],
+        kept: &mut HashMap<&'static str, Option<ProductFacts>>,
+        started: Instant,
+    ) -> Option<(SourceName, ProductFacts)> {
+        let (index, provider) = self
+            .providers
+            .iter()
+            .enumerate()
+            .find(|(_, provider)| provider.enriches(code))?;
+        let brand = found.iter().find_map(|(_, facts)| facts.brand.as_deref())?;
+        let model = found.iter().find_map(|(_, facts)| facts.model_number())?;
+        if let Some(facts) = kept.remove(provider.id()) {
+            return Some((source_name(provider), facts?));
+        }
+        let wait = self
+            .provider_timeout
+            .min(self.budget.saturating_sub(started.elapsed()));
+        if wait.is_zero() || !self.take_turn(index, provider) {
+            return None;
+        }
+        let outcome = tokio::time::timeout(wait, provider.enrich(client, brand, model))
+            .await
+            .unwrap_or(Err(ProviderFailure::Unavailable));
+        match outcome {
+            Ok(facts) => {
+                self.keep(code, vec![(provider.id(), facts.clone())]).await;
+                Some((source_name(provider), facts?))
+            }
+            Err(failure) => {
+                self.rest(index, provider, failure);
+                None
+            }
+        }
+    }
+
+    /// A product photo a look-up offered, for staff to keep: Open Icecat's
+    /// image host only, no redirects, a JPEG, PNG or WebP picture of at most
+    /// 8 MB. None when look-ups are off or the photo cannot be fetched.
+    pub async fn photo(&self, url: &str) -> Option<LookupPhoto> {
+        let client = self.client.as_ref()?;
+        let url = providers::photo_url(url)?;
+        tokio::time::timeout(PHOTO_TIMEOUT, fetch_photo(client, url))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// The fresh answers kept for this code, by source, enriching sources
+    /// included. Local sources are never kept; a store problem is logged
+    /// and counts as nothing kept.
+    async fn kept(&self, code: &LookupCode) -> HashMap<&'static str, Option<ProductFacts>> {
+        let mut kept = HashMap::new();
+        let remote = self.providers.iter().filter(|provider| {
+            (provider.answers(code) || provider.enriches(code)) && !provider.is_local()
+        });
         if remote.clone().next().is_none() {
             return kept;
         }
@@ -514,4 +572,48 @@ impl ProductLookup {
         let mut state = self.state.lock().expect("lookup lock");
         state.sources[index].resting_until = Some(until);
     }
+}
+
+fn source_name(provider: &Provider) -> SourceName {
+    SourceName {
+        id: provider.id(),
+        name: provider.name(),
+    }
+}
+
+/// A fetched product photo and its sniffed type.
+#[derive(Debug)]
+pub struct LookupPhoto {
+    pub mime: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+/// Reads the photo at `url`, at most `MAX_PHOTO_BYTES`, and keeps it only
+/// when its bytes are a JPEG, PNG or WebP picture.
+async fn fetch_photo(client: &reqwest::Client, url: reqwest::Url) -> Option<LookupPhoto> {
+    let mut response = client.get(url).send().await.ok()?;
+    if response.status() != reqwest::StatusCode::OK
+        || response
+            .content_length()
+            .is_some_and(|length| length > MAX_PHOTO_BYTES as u64)
+    {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if bytes.len() + chunk.len() > MAX_PHOTO_BYTES {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let mime = if bytes.starts_with(b"\xff\xd8\xff") {
+        "image/jpeg"
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        return None;
+    };
+    Some(LookupPhoto { mime, bytes })
 }

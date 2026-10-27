@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use super::facts::{ItemKind, ProductFacts, clean};
+use super::facts::{ItemKind, MODEL_NUMBER, ProductFacts, clean, model_code};
 
 /// Osmocom's full export is about 3 MB.
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -69,13 +69,15 @@ impl TacTable {
         self.models.len()
     }
 
+    /// The phone a TAC names; a model given as a model number ("SM-G935F")
+    /// is also kept as one, so its specifications can be asked for.
     pub(super) fn find(&self, tac: &str) -> Option<ProductFacts> {
         let (brand, model) = self.models.get(tac)?;
-        Some(ProductFacts::from_title(
-            Some(brand),
-            model,
-            Some(ItemKind::Device),
-        ))
+        let mut facts = ProductFacts::from_title(Some(brand), model, Some(ItemKind::Device));
+        if let Some(code) = model_code(model) {
+            facts.add_specification(MODEL_NUMBER, &code);
+        }
+        Some(facts)
     }
 }
 
@@ -162,12 +164,13 @@ mod tests {
 tac,name,name,contributor,comment,gsmarena,gsmarena,aka\n\
 01194800,Apple,iPhone 3GS,,,http://www.gsmarena.com/apple_iphone_3gs-2826.php,,\"iPhone 3GS 16GB,iPhone 3GS 32GB\"\n\
 35332411,Samsung,Galaxy S7 edge,,,,,\n\
+35298307,Samsung,SM-G935F/DS,,,,,\n\
 bad,Samsung,Galaxy,,,,,\n";
 
     #[test]
     fn reads_the_osmocom_export_after_its_licence_line() {
         let table = TacTable::parse(OSMOCOM).unwrap();
-        assert_eq!(table.len(), 2);
+        assert_eq!(table.len(), 3);
         let found = table.find("01194800").unwrap();
         assert_eq!(found.brand.as_deref(), Some("Apple"));
         assert_eq!(found.name.as_deref(), Some("iPhone 3GS"));
@@ -177,6 +180,11 @@ bad,Samsung,Galaxy,,,,,\n";
             Some("Galaxy S7 edge")
         );
         assert!(table.find("99999999").is_none());
+        assert_eq!(table.find("35332411").unwrap().model_number(), None);
+        assert_eq!(
+            table.find("35298307").unwrap().model_number(),
+            Some("SM-G935F")
+        );
     }
 
     #[test]

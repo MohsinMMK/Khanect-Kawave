@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -38,7 +39,7 @@ use crate::domain::catalog_units::{
     validate_conversion as validate_conversion_record,
 };
 use crate::error::AppError;
-use crate::product_lookup::{Alternative, Filled, LookupCode, ProductFacts, SourceName};
+use crate::product_lookup::{Alternative, Filled, LookupCode, Photo, ProductFacts, SourceName};
 
 #[derive(Debug, Deserialize)]
 pub struct VariantQuery {
@@ -357,7 +358,8 @@ pub struct CodeLookupRequest {
 /// Where Scan to fill found a code: shop records (`variant_ids`), outside
 /// sources (`product`, merged), or nowhere (every field empty). `source`
 /// is the source that named the product; `filled` says which source gave
-/// each field and `alternatives` are other sources' different values.
+/// each field, `alternatives` are other sources' different values and
+/// `photos` are product photos staff may keep.
 #[derive(Debug, Serialize)]
 pub struct CodeLookup {
     pub source: Option<&'static str>,
@@ -367,6 +369,7 @@ pub struct CodeLookup {
     pub sources: Vec<SourceName>,
     pub filled: Vec<Filled>,
     pub alternatives: Vec<Alternative>,
+    pub photos: Vec<Photo>,
 }
 
 impl CodeLookup {
@@ -379,6 +382,7 @@ impl CodeLookup {
             sources: Vec::new(),
             filled: Vec::new(),
             alternatives: Vec::new(),
+            photos: Vec::new(),
         }
     }
 
@@ -439,9 +443,41 @@ pub async fn lookup_code(
             sources: answer.sources,
             filled: answer.filled,
             alternatives: answer.alternatives,
+            photos: answer.photos,
         },
         None => CodeLookup::missed(),
     }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LookupPhotoQuery {
+    pub url: String,
+}
+
+/// A photo a Scan to fill answer offered, fetched by the server so Add item
+/// can keep it as the item's first photo. Only Open Icecat's image host is
+/// fetched; the browser never loads the outside link itself.
+pub async fn lookup_photo(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Query(query): Query<LookupPhotoQuery>,
+) -> Result<Response, AppError> {
+    catalog_write(&user)?;
+    let photo = state
+        .product_lookup
+        .photo(&query.url)
+        .await
+        .ok_or_else(|| AppError::not_found("This photo could not be fetched."))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, photo.mime),
+            (header::CACHE_CONTROL, "private, max-age=3600"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        photo.bytes,
+    )
+        .into_response())
 }
 
 pub async fn update_variant(

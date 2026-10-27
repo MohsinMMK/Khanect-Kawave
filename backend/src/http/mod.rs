@@ -557,6 +557,7 @@ pub(crate) fn router_with_document_dependencies(
             get(catalog::get_variant_by_barcode),
         )
         .route("/api/catalog/lookup", post(catalog::lookup_code))
+        .route("/api/catalog/lookup/photo", get(catalog::lookup_photo))
         .route(
             "/api/variants/{id}",
             get(catalog::get_variant).patch(catalog::update_variant),

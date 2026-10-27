@@ -16,7 +16,7 @@ use super::providers::{
     upcitemdb_facts,
 };
 use super::tac_file::TacTable;
-use super::{FACTS_FORMAT, FOUND_FOR, LookupCode, MISSED_FOR, ProductLookup};
+use super::{FACTS_FORMAT, FOUND_FOR, LookupCode, MISSED_FOR, ProductLookup, fetch_photo};
 
 const QUICK: Duration = Duration::from_millis(400);
 
@@ -46,6 +46,11 @@ impl Reply {
 
     fn after(mut self, delay: Duration) -> Self {
         self.delay = delay;
+        self
+    }
+
+    fn body(mut self, body: &str) -> Self {
+        body.clone_into(&mut self.body);
         self
     }
 }
@@ -514,6 +519,178 @@ async fn sends_hicelltek_only_the_tac() {
     assert!(request.ends_with(r#"{"query":"35391012"}"#));
 }
 
+fn hicelltek_galaxy() -> Reply {
+    Reply::json(
+        "200 OK",
+        json!({
+            "found": true,
+            "brand": {"name": "Samsung"},
+            "model": "SM-S928B/DS",
+            "marketing_name": "Galaxy S24 Ultra"
+        }),
+    )
+}
+
+#[tokio::test]
+async fn asks_icecat_about_the_model_number_a_tac_names() {
+    let hicelltek = Source::start(vec![hicelltek_galaxy()]).await;
+    let icecat = Source::start(vec![Reply::json(
+        "200 OK",
+        json!({"msg": "OK", "data": {
+            "GeneralInfo": {
+                "Title": "Samsung Galaxy S24 Ultra SM-S928B 256 GB Titanium Black",
+                "ProductName": "Galaxy S24 Ultra",
+                "Brand": "Samsung",
+                "Category": {"Name": {"Value": "Smartphones"}}
+            },
+            "FeaturesGroups": [{"Features": [
+                icecat_feature("Internal storage capacity", "256 GB"),
+                icecat_feature("Product colour", "Titanium Black"),
+                icecat_feature("Battery capacity", "5000 mAh"),
+            ]}],
+            "Gallery": [{"Pic500x500": "https://images.icecat.biz/img/gallery_mediums/1.jpg", "IsMain": "Y"}]
+        }}),
+    )])
+    .await;
+    let lookup = ProductLookup::for_tests(
+        vec![hicelltek.provider("hicelltek"), icecat.provider("icecat")],
+        QUICK,
+    );
+    let tac = LookupCode::tac("35391012").unwrap();
+    let answer = lookup.lookup(&tac).await.unwrap();
+    let request = icecat.requests().remove(0);
+    assert!(
+        request.contains("&Brand=Samsung&ProductCode=SM-S928B "),
+        "{request}"
+    );
+    assert_eq!(answer.source, "hicelltek");
+    assert_eq!(answer.facts.category.as_deref(), Some("Smartphones"));
+    // A TAC covers every size and color of the model.
+    assert_eq!(answer.facts.storage, None);
+    assert_eq!(answer.facts.color, None);
+    assert_eq!(answer.facts.model_number(), Some("SM-S928B"));
+    assert!(
+        answer
+            .filled
+            .iter()
+            .any(|filled| filled.field == Field::Specification
+                && filled.name.as_deref() == Some("Battery")
+                && filled.source == "icecat")
+    );
+    assert_eq!(
+        answer
+            .photos
+            .first()
+            .map(|photo| (photo.url.as_str(), photo.source)),
+        Some((
+            "https://images.icecat.biz/img/gallery_mediums/1.jpg",
+            "icecat"
+        ))
+    );
+    assert_eq!(
+        answer.sources.last().map(|source| source.id),
+        Some("icecat")
+    );
+
+    lookup.lookup(&tac).await.unwrap();
+    assert_eq!(
+        (hicelltek.calls(), icecat.calls()),
+        (1, 1),
+        "both answers are kept"
+    );
+}
+
+#[tokio::test]
+async fn asks_icecat_nothing_without_a_model_number() {
+    let table = TacTable::parse("tac,brand,model\n35391012,Samsung,Galaxy S24 Ultra\n").unwrap();
+    let icecat = Source::start(vec![Reply::json("200 OK", json!({"msg": "OK"}))]).await;
+    let lookup = ProductLookup::for_tests(
+        vec![
+            Provider::TacFile(Arc::new(table)),
+            icecat.provider("icecat"),
+        ],
+        QUICK,
+    );
+    let answer = lookup
+        .lookup(&LookupCode::tac("35391012").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(answer.facts.name.as_deref(), Some("Galaxy S24 Ultra"));
+    assert_eq!(icecat.calls(), 0);
+}
+
+#[tokio::test]
+async fn fetches_only_pictures_from_the_photo_host() {
+    let webp = "RIFF\u{4}\u{0}\u{0}\u{0}WEBPVP8 ";
+    let pictures = Source::start(vec![
+        Reply::json("200 OK", json!(null)).body(webp),
+        Reply::json("200 OK", json!(null)).body("<html>not a picture</html>"),
+        Reply::json("302 Found", json!(null)).header("Location", "http://127.0.0.1:9/"),
+    ])
+    .await;
+    let url = || reqwest::Url::parse(&pictures.base).unwrap();
+    let client = crate::outbound::bounded_client(false).unwrap();
+    let photo = fetch_photo(&client, url()).await.unwrap();
+    assert_eq!(
+        (photo.mime, photo.bytes.as_slice()),
+        ("image/webp", webp.as_bytes())
+    );
+    assert!(fetch_photo(&client, url()).await.is_none());
+    assert!(
+        fetch_photo(&client, url()).await.is_none(),
+        "redirects are not followed"
+    );
+
+    // Only Open Icecat's image host is ever fetched.
+    let lookup = ProductLookup::for_tests(vec![pictures.provider("icecat")], QUICK);
+    assert!(lookup.photo(&pictures.base).await.is_none());
+    assert_eq!(pictures.calls(), 3);
+}
+
+#[test]
+fn offers_photo_links_only_on_the_photo_host() {
+    let allowed = |raw: &str| providers::photo_url(raw).map(String::from);
+    assert_eq!(
+        allowed("http://images.icecat.biz/img/gallery/1.jpg").as_deref(),
+        Some("https://images.icecat.biz/img/gallery/1.jpg")
+    );
+    assert!(allowed("https://images.icecat.biz:8443/img/1.jpg").is_none());
+    assert!(allowed("https://user@images.icecat.biz/img/1.jpg").is_none());
+    assert!(allowed("https://images.icecat.biz.example.com/img/1.jpg").is_none());
+    assert!(allowed("https://127.0.0.1/img/1.jpg").is_none());
+    assert!(allowed("file:///etc/passwd").is_none());
+}
+
+#[test]
+fn reads_icecat_photos_main_first() {
+    let body = json!({"data": {
+        "GeneralInfo": {"ProductName": "Galaxy S24", "Brand": "Samsung"},
+        "Image": {"Pic500x500": "https://images.icecat.biz/img/norm/medium/0.jpg"},
+        "Gallery": [
+            {"Pic500x500": "http://images.icecat.biz/img/gallery_mediums/2.jpg", "IsMain": "N"},
+            {"Pic": "https://evil.example/1.jpg", "IsMain": "N"},
+            {"Pic500x500": "https://images.icecat.biz/img/gallery_mediums/1.jpg", "IsMain": "Y"},
+            {"Pic": "https://images.icecat.biz/img/gallery/1.jpg", "IsMain": "N"}
+        ]
+    }});
+    assert_eq!(
+        icecat_facts(&body).unwrap().photos,
+        [
+            "https://images.icecat.biz/img/gallery_mediums/1.jpg",
+            "https://images.icecat.biz/img/gallery_mediums/2.jpg",
+            "https://images.icecat.biz/img/gallery/1.jpg",
+        ]
+    );
+    let main_only = json!({"data": {
+        "GeneralInfo": {"ProductName": "Galaxy S24", "Brand": "Samsung"},
+        "Image": {"HighPic": "https://images.icecat.biz/img/norm/high/0.jpg"}
+    }});
+    assert_eq!(
+        icecat_facts(&main_only).unwrap().photos,
+        ["https://images.icecat.biz/img/norm/high/0.jpg"]
+    );
+}
+
 #[tokio::test]
 async fn reads_a_tac_file_without_the_network() {
     let table = TacTable::parse("tac,brand,model\n35391012,Samsung,Galaxy S24 Ultra\n").unwrap();
@@ -883,10 +1060,16 @@ fn reads_hicelltek_models() {
     assert_eq!(facts.name.as_deref(), Some("iPhone 15 Pro Max"));
     assert_eq!(
         facts.specifications,
-        vec![Specification {
-            name: "Network".into(),
-            value: "5G, 4G, 3G, 2G".into()
-        }]
+        vec![
+            Specification {
+                name: "Model number".into(),
+                value: "A3106".into()
+            },
+            Specification {
+                name: "Network".into(),
+                value: "5G, 4G, 3G, 2G".into()
+            }
+        ]
     );
     assert!(hicelltek_facts(&json!({"found": false})).is_none());
 }

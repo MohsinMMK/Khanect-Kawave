@@ -172,11 +172,13 @@ Never print or commit secret values. Boolean flags marked "truthy" accept `1`, `
 
 Add item's Scan to fill (`POST /api/catalog/lookup`, [API](api.md#catalog)) reads shop records first and, on a miss, asks every outside source that knows that kind of code together and merges their answers. Each field comes from the first source in the order below that has it; a later source's different value is returned as an alternative, and specification rows are pooled by name (at most 20). Every source is optional; with none configured Scan to fill reads shop records only. A retail barcode goes only to the barcode sources and a phone's TAC (the first 8 IMEI digits; the full IMEI never leaves the server) only to the TAC sources. Free quotas count per server IP and are shared by every shop on the server.
 
+Identify, then fill: a TAC source names the model, and when it also gives a model number (`SM-S928B`, `A3106`; HiCellTek's `model` or a code-like TAC file model, kept as the `Model number` specification) and Open Icecat is configured, Open Icecat is asked for that brand and model number after the TAC sources answer, within the same 6-second budget. Its specifications, category and photos are merged last; its title, color and sizes are left out because a TAC covers every size and color. Open Icecat often files phones under full retail SKUs (`SM-S928BZKGEUB`), so a plain model number can miss; that miss is kept like any other. Open Icecat answers also offer up to 4 product photos each (the gallery's main photo first); Add item fetches a chosen one through `GET /api/catalog/lookup/photo`, which only fetches `https` links on `images.icecat.biz`, follows no redirects and checks the picture's bytes, and Open Icecat's terms ask for the source to be credited.
+
 | Priority | Id | Looks up | Needs | Free use |
 | --- | --- | --- | --- | --- |
 | 1 | `hicelltek` | TAC | `KHANECT_HICELLTEK_KEY` | Free key, check its terms before turning it on |
 | 2 | `tac_file` | TAC | `KHANECT_TAC_DATABASE_FILE` | Local file, no calls |
-| 3 | `icecat` | Barcode | `KHANECT_ICECAT_USERNAME` | Open Icecat brands only; best specifications |
+| 3 | `icecat` | Barcode, and a TAC's model number | `KHANECT_ICECAT_USERNAME` | Open Icecat brands only; best specifications and photos |
 | 4 | `upcitemdb` | Barcode | nothing (`KHANECT_UPCITEMDB_KEY` optional) | Keyless trial: 100 a day, paced to 5 a minute |
 | 5 | `upcdatabase` | Barcode | `KHANECT_UPCDATABASE_TOKEN` | Free account |
 | 6 | `openproductsfacts` | Barcode | nothing | Paced to 10 a minute |

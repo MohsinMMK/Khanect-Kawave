@@ -2,7 +2,8 @@
 //! the first source, in the set order, that has it; a different value from
 //! a later source is kept as an alternative staff can pick instead.
 //! Specification rows are pooled by name, so one source's battery and
-//! another's display both reach Add item.
+//! another's display both reach Add item; photos are pooled with their
+//! source.
 
 use serde::Serialize;
 
@@ -11,6 +12,8 @@ use super::facts::{MAX_SPECIFICATIONS, ProductFacts, Specification};
 /// At most this many alternatives in one answer, and per field.
 const MAX_ALTERNATIVES: usize = 20;
 const ALTERNATIVES_PER_FIELD: usize = 3;
+/// Photos offered in one answer.
+const MAX_PHOTOS: usize = 6;
 
 /// An Add item field an answer can fill.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -45,6 +48,13 @@ pub struct Alternative {
     pub source: &'static str,
 }
 
+/// A product photo staff can keep as the item's first photo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Photo {
+    pub url: String,
+    pub source: &'static str,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct SourceName {
     pub id: &'static str,
@@ -62,6 +72,8 @@ pub struct LookupAnswer {
     pub sources: Vec<SourceName>,
     pub filled: Vec<Filled>,
     pub alternatives: Vec<Alternative>,
+    /// Photos in the set order of their sources, best first.
+    pub photos: Vec<Photo>,
 }
 
 /// Merges answers given in the set order; none when nothing was found.
@@ -101,6 +113,16 @@ pub(super) fn merge(found: Vec<(SourceName, ProductFacts)>) -> Option<LookupAnsw
         for specification in &facts.specifications {
             merged.specification(source, specification);
         }
+        for url in &facts.photos {
+            if merged.photos.len() < MAX_PHOTOS
+                && !merged.photos.iter().any(|photo| photo.url == *url)
+            {
+                merged.photos.push(Photo {
+                    url: url.clone(),
+                    source,
+                });
+            }
+        }
     }
     let filled_by = |field: Field| {
         merged
@@ -125,6 +147,7 @@ pub(super) fn merge(found: Vec<(SourceName, ProductFacts)>) -> Option<LookupAnsw
         sources,
         filled: merged.filled,
         alternatives: merged.alternatives,
+        photos: merged.photos,
     })
 }
 
@@ -134,6 +157,7 @@ struct Merged {
     title_source: Option<&'static str>,
     filled: Vec<Filled>,
     alternatives: Vec<Alternative>,
+    photos: Vec<Photo>,
 }
 
 impl Merged {
@@ -324,6 +348,38 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn pools_photos_with_their_source() {
+        let shared = "https://images.icecat.biz/img/gallery/1.jpg".to_owned();
+        let first = ProductFacts {
+            name: Some("Galaxy S24".to_owned()),
+            photos: vec![shared.clone()],
+            ..ProductFacts::default()
+        };
+        let second = ProductFacts {
+            photos: vec![
+                shared.clone(),
+                "https://images.icecat.biz/img/gallery/2.jpg".to_owned(),
+            ],
+            ..ProductFacts::default()
+        };
+        let answer = merge(vec![(ICECAT, first), (UPCITEMDB, second)]).unwrap();
+        assert_eq!(
+            answer.photos,
+            [
+                Photo {
+                    url: shared,
+                    source: "icecat"
+                },
+                Photo {
+                    url: "https://images.icecat.biz/img/gallery/2.jpg".to_owned(),
+                    source: "upcitemdb"
+                },
+            ]
+        );
+        assert!(answer.facts.photos.is_empty());
     }
 
     #[test]

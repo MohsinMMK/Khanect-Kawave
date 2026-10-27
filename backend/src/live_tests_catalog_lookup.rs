@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 use crate::bootstrap_owner;
 use crate::test_support::{
-    LIVE_DB, OwnedTestPostgres, SessionCookies, cookies_from, json_body, json_request, send,
+    LIVE_DB, OwnedTestPostgres, SessionCookies, cookies_from, get_authed, json_body, json_request,
+    send,
 };
 
 const OWNER_PASSWORD: &str = "correct-horse-battery";
@@ -51,7 +52,7 @@ async fn look_up(
 fn missed() -> Value {
     json!({
         "source": null, "source_name": null, "variant_ids": [], "product": null,
-        "sources": [], "filled": [], "alternatives": []
+        "sources": [], "filled": [], "alternatives": [], "photos": []
     })
 }
 
@@ -89,7 +90,7 @@ async fn scan_to_fill_finds_shop_items_by_barcode_and_model_code() {
         found,
         json!({
             "source": "shop", "source_name": "shop records", "variant_ids": ["scan-128"],
-            "product": null, "sources": [], "filled": [], "alternatives": []
+            "product": null, "sources": [], "filled": [], "alternatives": [], "photos": []
         })
     );
 
@@ -138,4 +139,15 @@ async fn scan_to_fill_finds_shop_items_by_barcode_and_model_code() {
     let cashier = login(&router, "till", STAFF_PASSWORD).await;
     let (status, _) = look_up(&router, json!({"barcode": "8806095299525"}), &cashier).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Offered photos come through the API from Open Icecat's image host only,
+    // and only for people who can add items.
+    let photo = "/api/catalog/lookup/photo?url=https%3A%2F%2Fimages.icecat.biz%2Fimg%2F1.jpg";
+    let response = get_authed(router.clone(), photo, &cashier).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let elsewhere = "/api/catalog/lookup/photo?url=http%3A%2F%2F127.0.0.1%3A8080%2F";
+    for path in [photo, elsewhere] {
+        let response = get_authed(router.clone(), path, &owner).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
 }

@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 const MAX_TEXT: usize = 200;
 /// A product keeps at most 20 specifications.
 pub(super) const MAX_SPECIFICATIONS: usize = 20;
+/// Photo links kept from one source, best first.
+pub(super) const MAX_PHOTOS: usize = 4;
+/// The specification row that holds the maker's model number, such as
+/// "SM-S928B", which another source can be asked about.
+pub(super) const MODEL_NUMBER: &str = "Model number";
 
 /// Device or accessory, when the source says what the product is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +48,10 @@ pub struct ProductFacts {
     /// RAM such as "12 GB".
     pub memory: Option<String>,
     pub specifications: Vec<Specification>,
+    /// Product photo links (`super::photo_url`), best first. Merged
+    /// answers list them apart, with their source.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub photos: Vec<String>,
 }
 
 impl ProductFacts {
@@ -77,6 +86,14 @@ impl ProductFacts {
     /// True when the answer names the product, not only its brand.
     pub(super) fn names_product(&self) -> bool {
         self.name.is_some() || self.title.is_some()
+    }
+
+    /// The maker's model number, when a source gave one.
+    pub(super) fn model_number(&self) -> Option<&str> {
+        self.specifications
+            .iter()
+            .find(|entry| entry.name == MODEL_NUMBER)
+            .map(|entry| entry.value.as_str())
     }
 
     /// A specification row, cleaned; a blank value or a name already
@@ -115,6 +132,25 @@ pub(super) fn clean(text: &str) -> Option<String> {
     let cut: String = joined.chars().take(MAX_TEXT).collect();
     let trimmed = cut.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// A maker's model number rather than a marketing name: one word of
+/// letters and digits with at least one of each, such as "SM-S928B" or
+/// "A3102". A dual-SIM mark ("SM-S928B/DS") is dropped.
+pub(super) fn model_code(text: &str) -> Option<String> {
+    let text = text.trim();
+    let code = text
+        .strip_suffix("/DS")
+        .or_else(|| text.strip_suffix("/ds"))
+        .unwrap_or(text);
+    let plain = code
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'));
+    let letters = code
+        .chars()
+        .any(|character| character.is_ascii_alphabetic());
+    let digits = code.chars().any(|character| character.is_ascii_digit());
+    (plain && letters && digits && (3..=24).contains(&code.len())).then(|| code.to_uppercase())
 }
 
 /// A brand as a shop names it: the first of a list, without company
@@ -720,6 +756,15 @@ mod tests {
         );
         assert_eq!(network_from_bands(["GSM 1800"]), Some("2G".into()));
         assert_eq!(network_from_bands(Vec::<&str>::new()), None);
+    }
+
+    #[test]
+    fn tells_model_numbers_from_marketing_names() {
+        assert_eq!(model_code("SM-S928B/DS").as_deref(), Some("SM-S928B"));
+        assert_eq!(model_code("a3102").as_deref(), Some("A3102"));
+        assert_eq!(model_code("Galaxy S24 Ultra"), None);
+        assert_eq!(model_code("iPhone"), None);
+        assert_eq!(model_code("12"), None);
     }
 
     #[test]

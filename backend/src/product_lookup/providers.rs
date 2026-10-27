@@ -12,8 +12,8 @@ use serde_json::Value;
 
 use super::LookupCode;
 use super::facts::{
-    ItemKind, ProductFacts, capacity_text, category_name, clean, kind_from_category,
-    network_from_bands,
+    ItemKind, MAX_PHOTOS, MODEL_NUMBER, ProductFacts, capacity_text, category_name, clean,
+    kind_from_category, model_code, network_from_bands,
 };
 use super::tac_file::TacTable;
 use crate::email::SecretString;
@@ -26,6 +26,9 @@ const AGENT: &str = concat!(
 );
 /// Largest answer read from a source; product records are a few KB.
 const MAX_BODY: usize = 512 * 1024;
+/// The only host product photos are offered from and fetched from: Open
+/// Icecat's image server, whose photos shops may show and keep.
+const PHOTO_HOST: &str = "images.icecat.biz";
 
 /// Every source when `KHANECT_PRODUCT_LOOKUPS` is unset. All are asked
 /// together; the order decides whose value fills a field when they differ.
@@ -124,6 +127,12 @@ impl Provider {
         }
     }
 
+    /// True when this source is asked about the model number the code's
+    /// own sources found: Open Icecat, for a phone found by its TAC.
+    pub(super) fn enriches(&self, code: &LookupCode) -> bool {
+        matches!((self, code), (Self::Icecat { .. }, LookupCode::Tac(_)))
+    }
+
     /// Calls allowed a minute, below the free limits every shop on this
     /// server shares: UPCitemdb's trial allows 6, Open Products Facts asks
     /// for at most 15.
@@ -145,6 +154,34 @@ impl Provider {
             Self::UpcDatabase { base, token } => upcdatabase(client, base, token, code).await,
             Self::OpenProductsFacts { base } => open_products_facts(client, base, code).await,
         }
+    }
+
+    /// The model's facts by brand and model number. A TAC covers every
+    /// storage size and color of a model, so only model-wide facts and
+    /// photos are kept.
+    pub(super) async fn enrich(
+        &self,
+        client: &reqwest::Client,
+        brand: &str,
+        model: &str,
+    ) -> Fetched {
+        let Self::Icecat { base, username } = self else {
+            return Ok(None);
+        };
+        let facts = icecat_request(
+            client,
+            base,
+            username,
+            &[("Brand", brand), ("ProductCode", model)],
+        )
+        .await?;
+        Ok(facts.map(|facts| ProductFacts {
+            title: None,
+            color: None,
+            storage: None,
+            memory: None,
+            ..facts
+        }))
     }
 }
 
@@ -482,11 +519,21 @@ pub(super) fn upcdatabase_facts(body: &Value) -> Option<ProductFacts> {
 }
 
 async fn icecat(client: &reqwest::Client, base: &Url, username: &str, code: &str) -> Fetched {
+    icecat_request(client, base, username, &[("GTIN", code)]).await
+}
+
+/// One Open Icecat product, by GTIN or by brand and product code.
+async fn icecat_request(
+    client: &reqwest::Client,
+    base: &Url,
+    username: &str,
+    product: &[(&str, &str)],
+) -> Fetched {
     let mut url = joined(base, "api")?;
     url.query_pairs_mut()
         .append_pair("lang", "EN")
         .append_pair("shopname", username)
-        .append_pair("GTIN", code);
+        .extend_pairs(product);
     let reply = send(client.get(url)).await?;
     if reply.status == StatusCode::TOO_MANY_REQUESTS {
         return Err(ProviderFailure::Limited(retry_after(&reply.headers)));
@@ -616,7 +663,60 @@ pub(super) fn icecat_facts(body: &Value) -> Option<ProductFacts> {
     if sizes.len() == 3 {
         facts.add_specification("Dimensions", &sizes.join(" × "));
     }
+    facts.photos = icecat_photos(body);
     Some(facts)
+}
+
+/// The product's gallery, main photo first, as 500 px pictures where
+/// offered; the single main image when there is no gallery.
+fn icecat_photos(body: &Value) -> Vec<String> {
+    let mut pictures: Vec<&Value> = body
+        .pointer("/data/Gallery")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .collect();
+    let is_main = |picture: &Value| match picture.get("IsMain") {
+        Some(Value::String(flag)) => flag.eq_ignore_ascii_case("y"),
+        Some(Value::Bool(flag)) => *flag,
+        _ => false,
+    };
+    pictures.sort_by_key(|picture| !is_main(picture));
+    if pictures.is_empty() {
+        pictures.extend(body.pointer("/data/Image"));
+    }
+    let mut photos = Vec::new();
+    for picture in pictures {
+        let url = ["/Pic500x500", "/HighPic", "/Pic"]
+            .into_iter()
+            .find_map(|pointer| text(picture, pointer).and_then(photo_url));
+        if let Some(url) = url.map(String::from)
+            && !photos.contains(&url)
+        {
+            photos.push(url);
+        }
+        if photos.len() == MAX_PHOTOS {
+            break;
+        }
+    }
+    photos
+}
+
+/// A product photo link that may be offered and fetched: https on Open
+/// Icecat's image host, no port or sign-in, any `http` link moved to
+/// https.
+pub(super) fn photo_url(raw: &str) -> Option<Url> {
+    let mut url = Url::parse(raw.trim()).ok()?;
+    if url.scheme() == "http" {
+        url.set_scheme("https").ok()?;
+    }
+    (url.scheme() == "https"
+        && url.host_str() == Some(PHOTO_HOST)
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none())
+    .then_some(url)
 }
 
 async fn hicelltek(client: &reqwest::Client, base: &Url, key: &SecretString, tac: &str) -> Fetched {
@@ -642,8 +742,8 @@ async fn hicelltek(client: &reqwest::Client, base: &Url, key: &SecretString, tac
     Ok(hicelltek_facts(&body))
 }
 
-/// HiCellTek's model, when `found`; chipset, system and radio
-/// technologies become specifications.
+/// HiCellTek's model, when `found`; its model number, chipset, system and
+/// radio technologies become specifications.
 pub(super) fn hicelltek_facts(body: &Value) -> Option<ProductFacts> {
     if body.get("found").and_then(Value::as_bool) != Some(true) {
         return None;
@@ -653,6 +753,9 @@ pub(super) fn hicelltek_facts(body: &Value) -> Option<ProductFacts> {
         .or_else(|| text(body, "/model").and_then(clean))?;
     let brand = text(body, "/brand/name").or_else(|| text(body, "/brand"));
     let mut facts = ProductFacts::from_title(brand, &model, Some(ItemKind::Device));
+    if let Some(code) = text(body, "/model").and_then(model_code) {
+        facts.add_specification(MODEL_NUMBER, &code);
+    }
     if let Some(chipset) = text(body, "/chipset") {
         facts.add_specification("Processor", chipset);
     }
