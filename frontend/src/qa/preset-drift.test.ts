@@ -33,6 +33,16 @@ const replacedClasses: Exceptions = {
       "Tailwind has no origin-start utility, so origin-left keeps the scale origin",
     "DrawerContent: data-[swipe-direction=right]:origin-end":
       "Tailwind has no origin-end utility, so origin-right keeps the scale origin",
+    "DrawerContent: data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-6rem)]":
+      "the same height goes through --drawer-size-max-height so the drawer on top of a stack can stop short of the lower drawer's strip",
+    "DrawerContent: data-[swipe-axis=y]:data-nested-drawer-open:h-(--stack-height)":
+      "a lower drawer stays a strip taller than the drawer on top so its header shows (stacked sheets)",
+    "DrawerContent: group-data-nested-drawer-open/drawer-popup:opacity-0":
+      "a lower drawer's header stays readable in its strip (stacked sheets)",
+    "DrawerContent: group-data-nested-drawer-swiping/drawer-popup:opacity-100":
+      "a lower drawer's content no longer fades, so there is nothing to restore while swiping",
+    "DrawerContent: transition-opacity":
+      "a lower drawer's content no longer fades (stacked sheets)",
   },
   "dropdown-menu.tsx": {
     "DropdownMenuContent: **:data-[variant=destructive]:**:text-accent-foreground!":

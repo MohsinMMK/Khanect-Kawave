@@ -9,6 +9,7 @@ import type {
   Role,
   Service,
   Variant,
+  VariantImage,
   VariantStock,
   VariantUnitProfile,
 } from "@/lib/types"
@@ -260,6 +261,7 @@ function stubCatalog({
   brands = [],
   stock = emptyVariantStock,
   devices = [],
+  images = [],
   failWrite = () => null,
 }: {
   products?: typeof catalogProducts
@@ -269,6 +271,8 @@ function stubCatalog({
   stock?: VariantStock
   /** The shop's devices, for scan to fill. */
   devices?: DeviceView[]
+  /** Every item's photos. */
+  images?: VariantImage[]
   /** Returns a response to fail a write at this path, or null to accept it. */
   failWrite?: (path: string, body: unknown) => Response | null
 } = {}) {
@@ -305,7 +309,8 @@ function stubCatalog({
             last_received_at: "2026-09-29T22:09:00Z",
           },
         ])
-      if (url.endsWith("/images")) return json([])
+      if (url.endsWith("/images"))
+        return json(images.filter((image) => url.includes(image.variant_id)))
       if (url.endsWith("/trims")) return json([])
       if (url.endsWith("/stock")) return json(stock)
       if (url.includes("/api/variants")) return json(served.variants)
@@ -444,6 +449,24 @@ describe("CatalogWorkspace", () => {
           : product
       ),
       brands: managedBrands,
+      images: [
+        {
+          id: "image-back",
+          variant_id: "variant-iphone-black",
+          mime: "image/webp",
+          position: 1,
+          is_primary: false,
+          is_active: true,
+        },
+        {
+          id: "image-front",
+          variant_id: "variant-iphone-black",
+          mime: "image/webp",
+          position: 0,
+          is_primary: true,
+          is_active: true,
+        },
+      ],
     })
     const user = userEvent.setup()
     renderCatalog()
@@ -494,6 +517,29 @@ describe("CatalogWorkspace", () => {
     )
     const item = await screen.findByRole("dialog", { name: "128 GB Black" })
     expect(within(item).getByDisplayValue("IP15-128-BLK")).toBeInTheDocument()
+    // Details open on the item's photo, then its brand with the logo and the
+    // product's name; there is no separate Photos tab.
+    const photo = await within(item).findByRole("img", {
+      name: "Apple iPhone 15 — 128 GB Black",
+    })
+    expect(photo).toHaveAttribute(
+      "src",
+      "/api/variants/variant-iphone-black/images/image-front"
+    )
+    const hero = photo.closest("[data-slot=record-photo-hero]") as HTMLElement
+    expect(
+      hero.querySelector("[data-slot=record-photo-hero-brand] img")
+    ).toHaveAttribute("src", "/api/brands/brand-apple/logo")
+    expect(hero).toHaveTextContent("AppleiPhone 15128 GB Black")
+    expect(
+      within(hero).getByRole("button", { name: "Show photo 2" })
+    ).toBeInTheDocument()
+    expect(
+      within(hero).getByRole("button", { name: "Manage photos" })
+    ).toBeInTheDocument()
+    expect(
+      within(item).queryByRole("tab", { name: "Photos" })
+    ).not.toBeInTheDocument()
   })
 
   it("opens a product on its full page with item drawers, and Back returns to the register", async () => {
@@ -908,6 +954,12 @@ describe("CatalogWorkspace", () => {
       await screen.findByRole("button", { name: "Show 128 GB Black" })
     )
     const profile = await screen.findByRole("dialog", { name: "128 GB Black" })
+    // Without a photo Details open on one short line, with no way to add one
+    // for a role that cannot write the catalog.
+    expect(await within(profile).findByText("No photo yet")).toBeInTheDocument()
+    expect(
+      within(profile).queryByRole("button", { name: "Add photo" })
+    ).not.toBeInTheDocument()
     expect(
       within(profile).queryByRole("button", { name: "Manage pricing" })
     ).not.toBeInTheDocument()

@@ -12,6 +12,12 @@ const iconTileSizes = {
   photo: "size-20",
   /** The 64px tile under a full record page's header. */
   hero: "size-16 [&_svg]:size-7",
+  /**
+   * The product photo leading a record's Details (`RecordPhotoHero`): the
+   * column's width and 224px tall on a narrow column, a 192px square beside
+   * the names once its `photo-hero` container is wide.
+   */
+  showcase: "h-56 w-full @md/photo-hero:h-auto @md/photo-hero:aspect-square",
 } as const
 
 /**
