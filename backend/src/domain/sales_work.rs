@@ -1818,7 +1818,7 @@ pub async fn cancel_sales_work(
     load_sales_work(pool, id).await
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub async fn fulfill_sales_work(
     pool: &PgPool,
     actor_id: &str,

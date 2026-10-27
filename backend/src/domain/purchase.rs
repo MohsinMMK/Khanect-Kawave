@@ -45,7 +45,7 @@ pub struct PurchaseRequest {
 }
 
 /// Omitted-date compatibility entry point retained for existing domain tests/callers.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub async fn post_purchase(
     pool: &PgPool,
     actor_id: &str,

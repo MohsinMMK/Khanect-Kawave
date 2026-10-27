@@ -59,7 +59,7 @@ pub struct DevicePage {
 }
 
 /// Legacy positional form kept for existing callers and tests.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub async fn list_devices(
     pool: &PgPool,
     imei: Option<&str>,
@@ -97,7 +97,7 @@ pub async fn list_devices_filtered(
         .items)
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub async fn list_device_page(
     pool: &PgPool,
     imei: Option<&str>,

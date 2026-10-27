@@ -267,14 +267,6 @@ pub fn quantity_string(value: Decimal) -> String {
 pub struct Money(Decimal);
 
 impl Money {
-    pub fn from_decimal(value: Decimal) -> Result<Self, MoneyError> {
-        let scale = money_scale();
-        if value.scale() > scale {
-            return Err(MoneyError::Scale(scale));
-        }
-        Ok(Self(value.round_dp(scale)))
-    }
-
     pub fn parse(value: &str) -> Result<Self, MoneyError> {
         Ok(Self(parse_money(value)?))
     }

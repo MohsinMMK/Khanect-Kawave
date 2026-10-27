@@ -33,7 +33,7 @@ pub struct MoneyRequest {
 }
 
 /// Omitted-date compatibility entry point retained for existing domain tests/callers.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub async fn post_customer_receipt(
     pool: &PgPool,
     actor_id: &str,
@@ -101,7 +101,7 @@ pub async fn post_supplier_payment_dated(
 }
 
 /// Omitted-date compatibility entry point retained for existing domain tests/callers.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub async fn post_customer_deposit(
     pool: &PgPool,
     actor_id: &str,
@@ -143,7 +143,7 @@ pub async fn post_customer_deposit_dated(
 }
 
 /// Omitted-date compatibility entry point retained for existing domain tests/callers.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub async fn post_supplier_advance(
     pool: &PgPool,
     actor_id: &str,

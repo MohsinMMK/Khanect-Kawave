@@ -302,7 +302,7 @@ enum PreparedSaleLine {
     },
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub async fn post_sale(
     pool: &PgPool,
     actor_id: &str,
@@ -312,6 +312,7 @@ pub async fn post_sale(
     post_sale_authorized(pool, actor_id, can_override_price, false, request).await
 }
 
+#[cfg(test)]
 pub async fn post_sale_authorized(
     pool: &PgPool,
     actor_id: &str,
@@ -330,6 +331,7 @@ pub async fn post_sale_authorized(
     .await
 }
 
+#[cfg(test)]
 pub async fn post_sale_authorized_dated(
     pool: &PgPool,
     actor_id: &str,
@@ -395,6 +397,7 @@ pub fn sale_payload_hash_with_links(
 /// the draft row lock with visibility/open/version checks, then date admission
 /// and the full sale revalidation, then the draft consume CAS, all in one
 /// transaction. Any failure rolls back and leaves the draft open.
+#[cfg(test)]
 pub async fn post_sale_authorized_dated_with_draft(
     pool: &PgPool,
     actor_id: &str,
