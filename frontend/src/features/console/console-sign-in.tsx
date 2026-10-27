@@ -123,9 +123,11 @@ export function ConsoleSignInForm() {
     </Button>
   )
 
+  // A key per step mounts the code field anew, so its autoFocus takes focus.
   if (codeStep)
     return (
       <AccountStep
+        key="code"
         title={t("console.signIn.verify")}
         description={t("console.signIn.codeHelp")}
         onBack={leaveCodeStep}
@@ -167,6 +169,7 @@ export function ConsoleSignInForm() {
 
   return (
     <AccountStep
+      key="credentials"
       title={t("console.signIn.title")}
       description={t("console.signIn.description")}
       onSubmit={(event) => void submit(event)}

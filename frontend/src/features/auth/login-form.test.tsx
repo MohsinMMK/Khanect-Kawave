@@ -288,10 +288,10 @@ describe("LoginForm", () => {
     await signIn("owner@example.com", "password")
 
     const user = userEvent.setup()
-    await user.type(
-      await screen.findByLabelText("Authenticator code"),
-      "123456"
-    )
+    // The code step opens with its field focused.
+    const codeField = await screen.findByLabelText("Authenticator code")
+    expect(codeField).toHaveFocus()
+    await user.type(codeField, "123456")
     await user.click(screen.getByRole("button", { name: "Verify and sign in" }))
 
     expect(

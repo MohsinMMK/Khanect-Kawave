@@ -1,7 +1,9 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
+  useState,
   type FormEvent,
   type ReactNode,
   type Ref,
@@ -148,19 +150,25 @@ export function AccountStep({
 }) {
   const titleId = useId()
   const phone = useIsMobile()
-  const scroll = useRef<HTMLDivElement>(null)
+  const scroll = useRef<HTMLDivElement | null>(null)
+  // Also kept as state: switching between form and section remounts the
+  // area, and the alert observer must follow the new one.
+  const [area, setArea] = useState<HTMLDivElement | null>(null)
+  const scrollRef = useCallback((node: HTMLDivElement | null) => {
+    scroll.current = node
+    setArea(node)
+  }, [])
   const shownTitle = useRef<string | null>(null)
   useEffect(() => {
-    const area = scroll.current
-    if (!area) return
+    const node = scroll.current
+    if (!node) return
     // A new step of the same flow reuses this element, so start it at the top.
-    const heading = area.querySelector(`[id="${titleId}"]`)?.textContent ?? ""
+    const heading = node.querySelector(`[id="${titleId}"]`)?.textContent ?? ""
     if (shownTitle.current !== null && shownTitle.current !== heading)
-      area.scrollTop = 0
+      node.scrollTop = 0
     shownTitle.current = heading
   })
   useEffect(() => {
-    const area = scroll.current
     if (!area) return
     // The alert is the first thing in the area; the button that raised it is
     // pinned below, so an alert shown above the fold is scrolled into view.
@@ -178,7 +186,7 @@ export function AccountStep({
     })
     observer.observe(area, { childList: true, subtree: true })
     return () => observer.disconnect()
-  }, [])
+  }, [area])
   const secondaryInFlow = phone && action && secondary
   const content = (
     <>
@@ -202,7 +210,7 @@ export function AccountStep({
         ) : null}
       </div>
       <div
-        ref={scroll}
+        ref={scrollRef}
         data-slot="account-step-scroll"
         className="flex min-w-0 flex-col lg:no-scrollbar lg:min-h-0 lg:flex-1 lg:scroll-fade-y lg:overflow-y-auto lg:overscroll-contain"
       >

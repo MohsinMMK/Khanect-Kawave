@@ -275,9 +275,10 @@ export function CredentialForm({
         action={<Button render={<Link to="/login" />}>Sign in</Button>}
       />
     )
+  // A failed or spent link drops the "confirm the link" line under its alert.
   if (unavailable && googleResult)
     return (
-      <CredentialStep purpose={purpose}>
+      <CredentialStep purpose={purpose} description={undefined}>
         <AccountAlert
           title={googleResultMessage(googleResult).title}
           variant="default"
@@ -291,6 +292,7 @@ export function CredentialForm({
     return (
       <CredentialStep
         purpose={purpose}
+        description={undefined}
         action={
           purpose === "reset" ? (
             <Button render={<Link to="/forgot-password" />}>
@@ -319,7 +321,7 @@ export function CredentialForm({
     )
   if (!inspection)
     return (
-      <CredentialStep purpose={purpose}>
+      <CredentialStep purpose={purpose} description={undefined}>
         <ErrorAlert
           error={error ?? new Error("Could not check this link.")}
           onRetry={() => {

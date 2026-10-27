@@ -1709,7 +1709,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     enabled:
       Boolean(user) && !waitingForAccess(user) && !needsFirstPassword(user),
   })
-  const { signOut } = useSignOut()
+  const { signOut } = useSignOut({ leaveOnFailure: false })
   const pathname = useRouterState({
     // The destination URL can change before its loader replaces the Outlet.
     // Keep workspace providers with the route that is still being rendered.

@@ -224,9 +224,11 @@ export function LoginForm({
     </AccountAlert>
   ) : null
 
+  // A key per step mounts the code field anew, so its autoFocus takes focus.
   if (codeStep)
     return (
       <AccountStep
+        key="code"
         title="Enter your code"
         description="Use the 6-digit code from your authenticator app, or a recovery code."
         onBack={leaveCodeStep}
@@ -267,6 +269,7 @@ export function LoginForm({
 
   return (
     <AccountStep
+      key="credentials"
       title="Sign in"
       description="Welcome back. Use your email or username."
       onSubmit={(event) => {
