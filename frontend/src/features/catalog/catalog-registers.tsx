@@ -149,13 +149,13 @@ export function PriceRange({ summary }: { summary: ProductSummary }) {
   if (summary.lowPrice === null || summary.highPrice === null)
     return <span className="text-foreground/70">Manual at sale</span>
   if (summary.lowPrice === summary.highPrice)
-    return <MoneyText value={summary.lowPrice.toFixed(2)} />
+    return <MoneyText value={String(summary.lowPrice)} />
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
-      <MoneyText value={summary.lowPrice.toFixed(2)} />
+      <MoneyText value={String(summary.lowPrice)} />
       <span aria-hidden="true">–</span>
       <span className="sr-only">to</span>
-      <MoneyText value={summary.highPrice.toFixed(2)} />
+      <MoneyText value={String(summary.highPrice)} />
     </span>
   )
 }

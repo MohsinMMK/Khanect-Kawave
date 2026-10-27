@@ -105,7 +105,7 @@ import {
   primaryDeviceLabel,
   type ClaimRecord,
 } from "./warranty-shared-model"
-import { formatQatarDay } from "@/lib/qatar"
+import { formatQatarDay, formatShop } from "@/lib/qatar"
 
 type ClaimSection = "details" | "history"
 type ClaimAction = "status" | "sale" | "device"
@@ -736,7 +736,7 @@ function ClaimHistory({
                   : staffLabel(event.to_status)}
               </p>
               <p className="text-muted-foreground">
-                {new Date(event.created_at).toLocaleString()}
+                {formatShop(event.created_at)}
               </p>
               {event.notes_snapshot ? (
                 <p className="mt-1 whitespace-pre-wrap">

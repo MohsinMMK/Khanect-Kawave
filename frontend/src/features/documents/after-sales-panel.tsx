@@ -26,6 +26,7 @@ import {
   transitionFulfillment,
 } from "@/lib/api"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { formatShop } from "@/lib/qatar"
 import { keys } from "@/lib/query-keys"
 import { fulfillmentCreateReason } from "@/features/invoices/invoice-actions"
 import type {
@@ -415,7 +416,7 @@ export function AfterSalesPanel({
                       </span>
                       <span className="text-muted-foreground">
                         {" "}
-                        · {new Date(event.created_at).toLocaleString()}
+                        · {formatShop(event.created_at)}
                       </span>
                     </li>
                   ))}

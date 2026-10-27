@@ -27,6 +27,7 @@ import {
   UNCERTAIN_SEND_CHECK_MESSAGE,
   UNCERTAIN_SEND_MESSAGE,
 } from "@/lib/plain-messages"
+import { formatShop } from "@/lib/qatar"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { documentDeliveriesQueryKey } from "./document-query-keys"
 
@@ -123,7 +124,7 @@ function DeliveryRecord({
       </p>
       <p className="text-muted-foreground">
         {delivery.attempts} / {delivery.max_attempts} attempts ·{" "}
-        {new Date(delivery.updated_at).toLocaleString()}
+        {formatShop(delivery.updated_at)}
       </p>
       {delivery.status === "uncertain" ? (
         <p>{UNCERTAIN_SEND_CHECK_MESSAGE}</p>
