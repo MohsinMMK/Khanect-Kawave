@@ -47,6 +47,7 @@ import {
 import { useAuth } from "@/lib/auth"
 import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
+import { labelCodeOf, type LabelCode } from "@/lib/label-codes"
 import {
   addMoney,
   moneyEqual,
@@ -514,6 +515,22 @@ export function NewPurchaseSheet({
     mutation.mutate(command)
   }
 
+  /** A box label fills IMEI 1, IMEI 2 and the serial it carries at once. */
+  function fillFromLabel(codes: LabelCode[]) {
+    const first = labelCodeOf(codes, "imei", 0)
+    const second = labelCodeOf(codes, "imei", 1)
+    const labelSerial = labelCodeOf(codes, "serial")
+    if (!first && !labelSerial) {
+      toast.error(
+        "No IMEI or serial number was read. Scan the IMEI barcode on its own."
+      )
+      return
+    }
+    if (first) setImei1(first)
+    if (second) setImei2(second)
+    if (labelSerial) setSerial(labelSerial)
+  }
+
   function addDevice() {
     setIntakeError(null)
     const variant = serialized.find((item) => item.id === variantId)
@@ -883,6 +900,7 @@ export function NewPurchaseSheet({
                     describedBy={intakeDescribedBy}
                     value={imei1}
                     onChange={setImei1}
+                    onLabel={fillFromLabel}
                   />
                 </RecordFieldRow>
                 <RecordFieldRow label="IMEI 2" htmlFor="po-imei2">

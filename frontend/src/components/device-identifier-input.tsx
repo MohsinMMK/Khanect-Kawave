@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/input-group"
 import { IdentifierCameraScanner } from "@/features/sell/identifier-camera-scanner"
 import { useIsMobile } from "@/hooks/use-mobile"
+import type { LabelCode } from "@/lib/label-codes"
 
 async function copyIdentifier(value: string, label: string): Promise<void> {
   try {
@@ -62,6 +63,11 @@ type DeviceIdentifierInputProps = {
   invalid?: boolean
   describedBy?: string
   disabled?: boolean
+  /**
+   * Reads every code on a box label instead of one, so a dual-SIM phone's
+   * IMEI 1 and IMEI 2 (or a serial) can fill their own fields at once.
+   */
+  onLabel?: (codes: LabelCode[]) => void
 }
 
 export function DeviceIdentifierInput({
@@ -73,6 +79,7 @@ export function DeviceIdentifierInput({
   invalid,
   describedBy,
   disabled = false,
+  onLabel,
 }: DeviceIdentifierInputProps) {
   const isMobile = useIsMobile()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -166,6 +173,14 @@ export function DeviceIdentifierInput({
         <IdentifierCameraScanner
           onOpenChange={setScannerOpen}
           onScan={acceptIdentifier}
+          onLabel={
+            onLabel
+              ? (codes) => {
+                  onLabel(codes)
+                  inputRef.current?.focus()
+                }
+              : undefined
+          }
         />
       ) : null}
     </>

@@ -38,6 +38,30 @@ const compress = vi.hoisted(() => ({
 }))
 vi.mock("@/lib/image-compress", () => compress)
 
+// The camera reads a phone's box label: its barcode and IMEI 1.
+vi.mock("@/features/sell/identifier-camera-scanner", () => ({
+  IdentifierCameraScanner: ({
+    onLabel,
+    onOpenChange,
+  }: {
+    onLabel?: (codes: { kind: string; value: string }[]) => void
+    onOpenChange: (open: boolean) => void
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onLabel?.([
+          { kind: "imei", value: "490154203237518" },
+          { kind: "barcode", value: "8806095299525" },
+        ])
+        onOpenChange(false)
+      }}
+    >
+      Read test box label
+    </button>
+  ),
+}))
+
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
     user: { id: "u1", username: "staff", role: authState.role },
@@ -1208,6 +1232,57 @@ describe("CatalogWorkspace", () => {
       "Apple · iPhone 15"
     )
     expect(screen.getByLabelText("Recorded by")).toHaveValue("imei")
+    expect(writes).toHaveLength(0)
+  })
+
+  it("fills the model from a box label's IMEI when nobody knows its barcode", async () => {
+    const asked: unknown[] = []
+    const writes = stubCatalog({
+      lookup: (body) => {
+        asked.push(body)
+        if (!body.tac) return null
+        return {
+          source: "tac_file",
+          source_name: "the TAC database",
+          variant_ids: [],
+          product: {
+            brand: "Apple",
+            name: "iPhone 15",
+            title: "Apple iPhone 15",
+            kind: "device",
+            category: null,
+            color: null,
+            storage: null,
+            memory: null,
+            specifications: [],
+          },
+        }
+      },
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+
+    await user.click(await screen.findByRole("button", { name: "Add item" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Scan with camera" })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Read test box label" })
+    )
+    expect(
+      await screen.findByText(
+        "No phone of this model is in the shop yet. Filled the product from the TAC database. Check the details before you save. Record the IMEI itself when the phone is received."
+      )
+    ).toBeInTheDocument()
+    // The barcode is asked first; only then the IMEI's model code.
+    expect(asked).toEqual([{ barcode: "8806095299525" }, { tac: "49015420" }])
+    expect(screen.getByLabelText("Scan to fill")).toHaveValue("8806095299525")
+    expect(screen.getByLabelText("Barcode on the box")).toHaveValue(
+      "8806095299525"
+    )
+    expect(screen.getByRole("combobox", { name: "Product" })).toHaveValue(
+      "Apple · iPhone 15"
+    )
     expect(writes).toHaveLength(0)
   })
 

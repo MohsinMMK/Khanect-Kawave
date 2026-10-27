@@ -16,6 +16,22 @@ import {
   readKeyboardWedgeConfig,
   shouldSubmitKeyboardWedge,
 } from "@/lib/keyboard-wedge"
+import { labelCodeOf, type LabelCode } from "@/lib/label-codes"
+
+/**
+ * The code on a box label that says most about the item: the retail barcode,
+ * else IMEI 1 (its first digits name the model), else the first code read.
+ * With both, IMEI 1 comes along for when nobody knows the barcode.
+ */
+function lookupCodes(
+  codes: readonly LabelCode[]
+): { code: string; imei?: string } | null {
+  const barcode = labelCodeOf(codes, "barcode")
+  const imei = labelCodeOf(codes, "imei")
+  if (barcode) return imei ? { code: barcode, imei } : { code: barcode }
+  const code = imei ?? codes[0]?.value
+  return code ? { code } : null
+}
 
 /**
  * Scan to fill: a barcode scanner, the camera or typing a code and pressing
@@ -35,7 +51,8 @@ export function AddItemScanField({
 }: {
   value: string
   onChange: (value: string) => void
-  onScan: (code: string) => void
+  /** `imei` is IMEI 1 from the same box label, for when `code` is unknown. */
+  onScan: (code: string, imei?: string) => void
   /** What the last scan filled, in plain words. */
   note: string | null
   pending: boolean
@@ -109,12 +126,18 @@ export function AddItemScanField({
       {cameraOpen ? (
         <IdentifierCameraScanner
           title="Scan to fill"
-          description="Point the camera at the barcode on the box or the IMEI label."
           onOpenChange={setCameraOpen}
           onScan={(code) => {
             onChange(code.trim())
             onScan(code)
           }}
+          onLabel={(codes) => {
+            const read = lookupCodes(codes)
+            if (!read) return
+            onChange(read.code)
+            onScan(read.code, read.imei)
+          }}
+          swappable={false}
         />
       ) : null}
     </RecordFieldRow>

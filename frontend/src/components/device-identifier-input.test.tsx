@@ -13,19 +13,22 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@/features/sell/identifier-camera-scanner", () => ({
   IdentifierCameraScanner: ({
     onScan,
+    onLabel,
     onOpenChange,
   }: {
     onScan: (value: string) => void
+    onLabel?: (codes: { kind: string; value: string }[]) => void
     onOpenChange: (open: boolean) => void
   }) => (
     <button
       type="button"
       onClick={() => {
-        onScan(" 001234567890123 ")
+        if (onLabel) onLabel([{ kind: "imei", value: "490154203237518" }])
+        else onScan(" 001234567890123 ")
         onOpenChange(false)
       }}
     >
-      Capture test barcode
+      {onLabel ? "Read test box label" : "Capture test barcode"}
     </button>
   ),
 }))
@@ -84,6 +87,36 @@ describe("device identifier entry", () => {
       screen.queryByRole("button", { name: "Capture test barcode" })
     ).not.toBeInTheDocument()
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it("hands a whole box label to the form instead of one code", async () => {
+    const user = userEvent.setup()
+    const onLabel = vi.fn()
+    const onChange = vi.fn()
+    render(
+      <>
+        <label htmlFor="imei">IMEI 1</label>
+        <DeviceIdentifierInput
+          id="imei"
+          label="IMEI 1"
+          kind="imei"
+          value=""
+          onChange={onChange}
+          onLabel={onLabel}
+        />
+      </>
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Scan IMEI 1 with camera" })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Read test box label" })
+    )
+    expect(onLabel).toHaveBeenCalledWith([
+      { kind: "imei", value: "490154203237518" },
+    ])
+    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.getByLabelText("IMEI 1")).toHaveFocus()
   })
 
   it("pastes and copies only the identifier so it can be used in another cell", async () => {

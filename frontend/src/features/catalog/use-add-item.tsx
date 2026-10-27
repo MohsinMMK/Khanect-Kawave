@@ -1055,9 +1055,10 @@ export function useAddItem({
    * else from an outside source that knows the model; an IMEI-shaped code
    * is only looked up as a phone; any other code becomes the barcode on the
    * box, and a retail barcode also fills from an outside source that knows
-   * it. Nothing is saved.
+   * it. A box label's IMEI 1 (`labelImei`) fills the model when nobody
+   * knows its barcode. Nothing is saved.
    */
-  async function scan(raw: string) {
+  async function scan(raw: string, labelImei?: string) {
     const value = raw.trim()
     if (!value || pending || scanPending) return
     scanRun.current += 1
@@ -1078,9 +1079,12 @@ export function useAddItem({
       return
     }
 
-    const digits = value.replace(/\s+/g, "")
-    if (isImeiLike(digits)) {
-      const validImei = isValidImei(digits)
+    const missed =
+      "No item in the catalog uses this code, so it is set as the barcode on the box. Enter the other details."
+
+    /** Fills from the shop's phones of the IMEI's model, or an outside source. */
+    async function fillFromImei(imei: string, afterBarcode: boolean) {
+      const validImei = isValidImei(imei)
       if (!contextual) chooseKind("device")
       setIdentifierChoice("imei")
       const abort = startLookup()
@@ -1088,7 +1092,7 @@ export function useAddItem({
       let failed = false
       try {
         match = await findImeiMatch(
-          digits,
+          imei,
           { sameModel: validImei },
           abort.signal
         )
@@ -1102,16 +1106,23 @@ export function useAddItem({
         setArrived({ match, via: "imei" })
         return
       }
+      // The box's barcode is kept; an IMEI nobody knows adds nothing to say.
+      if (afterBarcode && (failed || !match)) {
+        setScanNote(missed)
+        return
+      }
       setScanNote(
         failed
           ? "This is an IMEI, but the shop’s phones couldn’t be checked. Enter the details. Record the IMEI itself when the phone is received."
           : imeiNote(match, validImei)
       )
-      return
     }
 
-    const missed =
-      "No item in the catalog uses this code, so it is set as the barcode on the box. Enter the other details."
+    const digits = value.replace(/\s+/g, "")
+    if (isImeiLike(digits)) {
+      await fillFromImei(digits, false)
+      return
+    }
     if (!isRetailBarcode(value)) {
       setBarcodeSource("box")
       setBoxBarcode(value)
@@ -1142,6 +1153,7 @@ export function useAddItem({
     setBarcodeSource("box")
     setBoxBarcode(value)
     if (outside) setArrived({ match: outside, via: "barcode" })
+    else if (labelImei) await fillFromImei(labelImei, true)
     else setScanNote(missed)
   }
 
@@ -1187,7 +1199,7 @@ export function useAddItem({
     <AddItemScanField
       value={scanCode}
       onChange={setScanCode}
-      onScan={(code) => void scan(code)}
+      onScan={(code, imei) => void scan(code, imei)}
       note={scanNote}
       pending={scanPending}
       disabled={pending}

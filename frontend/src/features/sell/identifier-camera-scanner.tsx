@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react"
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react"
 import type { IScannerControls } from "@zxing/browser"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -20,12 +20,62 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer"
 import { useIsMobile } from "@/hooks/use-mobile"
+import {
+  addLabelSighting,
+  labelCodeNames,
+  trustedLabelCodes,
+  type LabelCode,
+  type LabelSighting,
+} from "@/lib/label-codes"
 
 type IdentifierCameraScannerProps = {
   onOpenChange: (open: boolean) => void
   onScan: (identifier: string) => void
+  /**
+   * Reads a whole box label instead of one code: the camera keeps reading,
+   * lists every code it has read twice, and hands them over sorted (IMEIs
+   * first) when staff choose Use these codes.
+   */
+  onLabel?: (codes: LabelCode[]) => void
+  /**
+   * Offers Swap IMEI 1 and 2 on a dual-SIM label. Off where only one code
+   * is used, such as a lookup, since both IMEIs name the same model.
+   */
+  swappable?: boolean
   title?: string
   description?: string
+}
+
+/** The browser's own barcode reader, which reads every code in a frame. */
+type NativeBarcodeDetector = {
+  detect: (
+    source: HTMLVideoElement
+  ) => Promise<{ rawValue: string; boundingBox: DOMRectReadOnly }[]>
+}
+
+function nativeBarcodeDetector(): NativeBarcodeDetector | null {
+  const Detector = (
+    window as { BarcodeDetector?: new () => NativeBarcodeDetector }
+  ).BarcodeDetector
+  try {
+    return Detector ? new Detector() : null
+  } catch {
+    return null
+  }
+}
+
+/** How far down the video a code sits, 0 at the top, when it can tell. */
+function heightIn(video: HTMLVideoElement | null, y: number | undefined) {
+  return video?.videoHeight && y !== undefined ? y / video.videoHeight : null
+}
+
+/** The label's codes with IMEI 1 and IMEI 2 traded places. */
+function swapImeis(codes: readonly LabelCode[]): LabelCode[] {
+  const imeis = codes.filter((code) => code.kind === "imei")
+  if (imeis.length < 2) return [...codes]
+  return codes.map((code) =>
+    code === imeis[0] ? imeis[1] : code === imeis[1] ? imeis[0] : code
+  )
 }
 
 /** Why the camera could not start; drives the guidance and Try again. */
@@ -39,6 +89,9 @@ type CameraProblem =
 const DEFAULT_TITLE = "Scan IMEI or serial"
 const DEFAULT_DESCRIPTION =
   "Point the camera at the barcode on the device label. Check the captured identifier before adding the device."
+const LABEL_TITLE = "Scan box label"
+const LABEL_DESCRIPTION =
+  "Point the camera at the label on the box. Every barcode on it is read."
 const WITHOUT_CAMERA =
   "A USB or Bluetooth barcode scanner, or typing the code, works without the camera."
 
@@ -135,14 +188,23 @@ function CameraProblemNotice({ problem }: { problem: CameraProblem }) {
 export function IdentifierCameraScanner({
   onOpenChange,
   onScan,
-  title = DEFAULT_TITLE,
-  description = DEFAULT_DESCRIPTION,
+  onLabel,
+  swappable = true,
+  title,
+  description,
 }: IdentifierCameraScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [cameraReady, setCameraReady] = useState(false)
   const [problem, setProblem] = useState<CameraProblem | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [sightings, setSightings] = useState<LabelSighting[]>([])
+  const [swapped, setSwapped] = useState(false)
   const isMobile = useIsMobile()
+  const labelMode = onLabel !== undefined
+  const read = trustedLabelCodes(sightings)
+  const codes = swapped ? swapImeis(read) : read
+  const names = labelCodeNames(codes)
+  const imeiCount = codes.filter((code) => code.kind === "imei").length
 
   const completeScan = useEffectEvent((identifier: string) => {
     onScan(identifier)
@@ -161,6 +223,29 @@ export function IdentifierCameraScanner({
     let scanComplete = false
     let controls: IScannerControls | null = null
     let permission: PermissionStatus | null = null
+    let detectTimer: number | undefined
+    const detector = labelMode ? nativeBarcodeDetector() : null
+    const seeCode = (text: string, top: number | null) =>
+      setSightings((current) => addLabelSighting(current, text, top))
+
+    /** Reads every code in the frame with the browser's reader, if any. */
+    function detectFrames() {
+      const video = videoRef.current
+      if (cancelled || !detector || !video) return
+      const next = () => {
+        if (!cancelled) detectTimer = window.setTimeout(detectFrames, 200)
+      }
+      if (video.readyState < 2) return next()
+      detector
+        .detect(video)
+        .then((found) => {
+          if (cancelled) return
+          for (const code of found)
+            seeCode(code.rawValue, heightIn(video, code.boundingBox.top))
+        })
+        .catch(() => undefined)
+        .finally(next)
+    }
     const onPermissionChange = () => {
       if (!cancelled && permission?.state !== "denied") retryFromEffect()
     }
@@ -184,7 +269,14 @@ export function IdentifierCameraScanner({
         const { BrowserMultiFormatReader } = await import("@zxing/browser")
         if (cancelled || !videoRef.current) return
 
-        const reader = new BrowserMultiFormatReader()
+        // A label is read code by code as the camera moves over it, so the
+        // reader looks again sooner than for a single code.
+        const reader = new BrowserMultiFormatReader(
+          undefined,
+          labelMode
+            ? { delayBetweenScanAttempts: 150, delayBetweenScanSuccess: 150 }
+            : undefined
+        )
         const startedControls = await reader.decodeFromConstraints(
           { audio: false, video: { facingMode: { ideal: "environment" } } },
           videoRef.current,
@@ -192,6 +284,11 @@ export function IdentifierCameraScanner({
             if (cancelled || scanComplete || !result) return
             const identifier = result.getText().trim()
             if (!identifier) return
+            if (labelMode) {
+              const [point] = result.getResultPoints?.() ?? []
+              seeCode(identifier, heightIn(videoRef.current, point?.getY()))
+              return
+            }
 
             scanComplete = true
             activeControls.stop()
@@ -203,6 +300,7 @@ export function IdentifierCameraScanner({
           startedControls.stop()
         } else {
           setCameraReady(true)
+          detectFrames()
         }
       } catch (error) {
         if (!cancelled && !scanComplete) {
@@ -215,9 +313,15 @@ export function IdentifierCameraScanner({
     return () => {
       cancelled = true
       controls?.stop()
+      window.clearTimeout(detectTimer)
       permission?.removeEventListener?.("change", onPermissionChange)
     }
-  }, [isMobile, attempt])
+  }, [isMobile, attempt, labelMode])
+
+  function handOverCodes() {
+    onLabel?.(codes)
+    onOpenChange(false)
+  }
 
   const preview = !problem ? (
     <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-black">
@@ -229,21 +333,41 @@ export function IdentifierCameraScanner({
         aria-label="Camera preview for barcode scanning"
         className="h-full w-full object-cover"
       />
-      <div
-        className="pointer-events-none absolute inset-[18%_8%] rounded-lg border-2 border-white/80"
-        aria-hidden="true"
-      />
+      {labelMode ? null : (
+        <div
+          className="pointer-events-none absolute inset-[18%_8%] rounded-lg border-2 border-white/80"
+          aria-hidden="true"
+        />
+      )}
     </div>
   ) : null
   const status = problem ? (
     <CameraProblemNotice problem={problem} />
   ) : (
     <p role="status" className="text-sm">
-      {cameraReady
-        ? "Hold the barcode steady inside the frame."
-        : "Starting camera…"}
+      {!cameraReady
+        ? "Starting camera…"
+        : labelMode
+          ? "Move the camera slowly across the label."
+          : "Hold the barcode steady inside the frame."}
     </p>
   )
+  const labelCodes =
+    labelMode && codes.length > 0 ? (
+      <dl
+        aria-label="Codes read"
+        className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"
+      >
+        {codes.map((code, index) => (
+          <Fragment key={code.value}>
+            <dt className="text-muted-foreground">{names[index]}</dt>
+            <dd className="min-w-0 break-all tabular-nums">
+              <bdi dir="ltr">{code.value}</bdi>
+            </dd>
+          </Fragment>
+        ))}
+      </dl>
+    ) : null
   const actions = (
     <>
       <Button
@@ -258,20 +382,42 @@ export function IdentifierCameraScanner({
           Try again
         </Button>
       ) : null}
+      {labelMode && swappable && !problem && imeiCount > 1 ? (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setSwapped((current) => !current)}
+        >
+          Swap IMEI 1 and 2
+        </Button>
+      ) : null}
+      {labelMode && !problem ? (
+        <Button
+          type="button"
+          disabled={codes.length === 0}
+          onClick={handOverCodes}
+        >
+          Use these codes
+        </Button>
+      ) : null}
     </>
   )
+  const heading = title ?? (labelMode ? LABEL_TITLE : DEFAULT_TITLE)
+  const explanation =
+    description ?? (labelMode ? LABEL_DESCRIPTION : DEFAULT_DESCRIPTION)
 
   if (isMobile) {
     return (
       <Drawer open onOpenChange={onOpenChange} showSwipeHandle>
         <DrawerContent size="full">
           <DrawerHeader>
-            <DrawerTitle>{title}</DrawerTitle>
-            <DrawerDescription>{description}</DrawerDescription>
+            <DrawerTitle>{heading}</DrawerTitle>
+            <DrawerDescription>{explanation}</DrawerDescription>
           </DrawerHeader>
           <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4">
             {preview}
             {status}
+            {labelCodes}
           </div>
           <DrawerFooter>{actions}</DrawerFooter>
         </DrawerContent>
@@ -283,11 +429,12 @@ export function IdentifierCameraScanner({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent size="lg">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogTitle>{heading}</DialogTitle>
+          <DialogDescription>{explanation}</DialogDescription>
         </DialogHeader>
         {preview}
         {status}
+        {labelCodes}
         <DialogFooter>{actions}</DialogFooter>
       </DialogContent>
     </Dialog>

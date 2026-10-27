@@ -50,6 +50,31 @@ vi.mock("@/components/ui/sidebar", () => ({
   SidebarTrigger: () => null,
 }))
 
+// The camera reads a dual-SIM phone's box label.
+vi.mock("@/features/sell/identifier-camera-scanner", () => ({
+  IdentifierCameraScanner: ({
+    onLabel,
+    onOpenChange,
+  }: {
+    onLabel?: (codes: { kind: string; value: string }[]) => void
+    onOpenChange: (open: boolean) => void
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onLabel?.([
+          { kind: "imei", value: "490154203237518" },
+          { kind: "imei", value: "356938035643809" },
+          { kind: "barcode", value: "8806095299525" },
+        ])
+        onOpenChange(false)
+      }}
+    >
+      Read test box label
+    </button>
+  ),
+}))
+
 afterEach(() => {
   authMock.user = { id: "owner-1", username: "owner", role: "owner" }
   vi.unstubAllGlobals()
@@ -403,6 +428,34 @@ async function openOrder(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("PurchaseOrdersWorkspace", () => {
+  it("fills a unit's IMEI and IMEI 2 from one box label read", async () => {
+    mockReceiptOrder(order("confirmed", 2))
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openOrder(user)
+    await user.click(
+      await screen.findByRole("button", { name: "Receive items" })
+    )
+    await user.type(screen.getByLabelText("Receive now"), "2")
+    await user.click(
+      screen.getAllByRole("button", { name: "Scan IMEI with camera" })[1]
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Read test box label" })
+    )
+
+    expect(
+      screen
+        .getAllByLabelText("IMEI", { exact: true })
+        .map((input) => (input as HTMLInputElement).value)
+    ).toEqual(["", "490154203237518"])
+    expect(
+      screen
+        .getAllByLabelText("IMEI 2", { exact: true })
+        .map((input) => (input as HTMLInputElement).value)
+    ).toEqual(["", "356938035643809"])
+  })
+
   it("retains device drafts, serial scope and condition through blank and smaller counts, validating and posting only active units", async () => {
     const receiptBodies = mockReceiptOrder(order("confirmed", 2))
     const user = userEvent.setup()

@@ -32,6 +32,7 @@ import {
 } from "./purchase-bill-search"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 import type { AuthUser, DocumentListRow, Variant } from "@/lib/types"
+import type { LabelCode } from "@/lib/label-codes"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { roleCapabilities } from "@/test/permission-fixtures"
@@ -48,6 +49,32 @@ vi.mock("@/lib/auth", () => ({
     login: vi.fn(),
     logout: vi.fn(),
   }),
+}))
+
+// The camera reads a dual-SIM phone's box label.
+vi.mock("@/features/sell/identifier-camera-scanner", () => ({
+  IdentifierCameraScanner: ({
+    onLabel,
+    onOpenChange,
+  }: {
+    onLabel?: (codes: LabelCode[]) => void
+    onOpenChange: (open: boolean) => void
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onLabel?.([
+          { kind: "imei", value: "490154203237518" },
+          { kind: "imei", value: "356938035643809" },
+          { kind: "barcode", value: "8806095299525" },
+          { kind: "serial", value: "R58N12345AB" },
+        ])
+        onOpenChange(false)
+      }}
+    >
+      Read test box label
+    </button>
+  ),
 }))
 
 const originalViewportWidth = window.innerWidth
@@ -644,6 +671,50 @@ describe("PurchasesWorkspace", () => {
     expect(
       screen.queryByRole("alertdialog", { name: "Discard unsaved changes?" })
     ).not.toBeInTheDocument()
+  })
+
+  it("fills IMEI 1, IMEI 2 and the serial from one box label read", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
+        if (input.endsWith("/api/variants"))
+          return json([
+            {
+              id: "phone-1",
+              product_id: "product-1",
+              sku: "PHONE-1",
+              name: "Phone",
+              tracking_mode: "serialized",
+              condition_default: "new",
+              required_identifier_kind: "imei",
+              is_active: true,
+            },
+          ])
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+    await user.click(
+      await screen.findByRole("button", { name: "New purchase" })
+    )
+    await user.click(await screen.findByRole("combobox", { name: "Device" }))
+    await user.click(
+      await screen.findByRole("option", { name: "Phone · PHONE-1" })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Scan IMEI 1 with camera" })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Read test box label" })
+    )
+
+    expect(screen.getByLabelText("IMEI 1")).toHaveValue("490154203237518")
+    expect(screen.getByLabelText("IMEI 2")).toHaveValue("356938035643809")
+    expect(screen.getByLabelText("Serial")).toHaveValue("R58N12345AB")
+    expect(screen.getByLabelText("IMEI 1")).toHaveFocus()
   })
 
   it("posts both IMEIs on one device, retains zeros and rejects repeated draft identifiers", async () => {

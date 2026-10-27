@@ -106,6 +106,113 @@ describe("identifier camera scanner", () => {
     expect(stop).toHaveBeenCalled()
   })
 
+  it("reads a whole box label, lists codes read twice, swaps the IMEIs and hands them over", async () => {
+    enableCamera()
+    const stop = vi.fn()
+    const controls: IScannerControls = { stop }
+    let decode: ScanCallback | undefined
+    scannerMocks.decodeFromConstraints.mockImplementation(
+      async (
+        _constraints: MediaStreamConstraints,
+        _preview: HTMLVideoElement,
+        callback: ScanCallback
+      ) => {
+        decode = callback
+        return controls
+      }
+    )
+    const onOpenChange = vi.fn()
+    const onLabel = vi.fn()
+    const read = (text: string) =>
+      act(() => decode?.({ getText: () => text }, undefined, controls))
+    const user = userEvent.setup()
+
+    render(
+      <IdentifierCameraScanner
+        onOpenChange={onOpenChange}
+        onScan={vi.fn()}
+        onLabel={onLabel}
+      />
+    )
+    expect(
+      screen.getByRole("heading", { name: "Scan box label" })
+    ).toBeInTheDocument()
+    await waitFor(() => expect(decode).toBeDefined())
+    expect(
+      screen.getByRole("button", { name: "Use these codes" })
+    ).toBeDisabled()
+
+    read("490154203237518")
+    read("8806095299525")
+    read("490154203237518")
+    // One read can be a misread: the barcode waits for a second frame.
+    expect(screen.queryByText("8806095299525")).not.toBeInTheDocument()
+    read("356938035643809")
+    read("356938035643809")
+    read("8806095299525")
+
+    const list = screen.getByLabelText("Codes read")
+    expect(
+      [...list.querySelectorAll("dt")].map(
+        (term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`
+      )
+    ).toEqual([
+      "IMEI 1: 490154203237518",
+      "IMEI 2: 356938035643809",
+      "Barcode: 8806095299525",
+    ])
+    expect(stop).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole("button", { name: "Swap IMEI 1 and 2" }))
+    await user.click(screen.getByRole("button", { name: "Use these codes" }))
+
+    expect(onLabel).toHaveBeenCalledWith([
+      { kind: "imei", value: "356938035643809" },
+      { kind: "imei", value: "490154203237518" },
+      { kind: "barcode", value: "8806095299525" },
+    ])
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("offers no IMEI swap where only one code from the label is used", async () => {
+    enableCamera()
+    const controls: IScannerControls = { stop: vi.fn() }
+    let decode: ScanCallback | undefined
+    scannerMocks.decodeFromConstraints.mockImplementation(
+      async (
+        _constraints: MediaStreamConstraints,
+        _preview: HTMLVideoElement,
+        callback: ScanCallback
+      ) => {
+        decode = callback
+        return controls
+      }
+    )
+    const read = (text: string) =>
+      act(() => decode?.({ getText: () => text }, undefined, controls))
+
+    render(
+      <IdentifierCameraScanner
+        onOpenChange={vi.fn()}
+        onScan={vi.fn()}
+        onLabel={vi.fn()}
+        swappable={false}
+      />
+    )
+    await waitFor(() => expect(decode).toBeDefined())
+    for (const code of ["490154203237518", "356938035643809"]) {
+      read(code)
+      read(code)
+    }
+
+    expect(screen.getByLabelText("Codes read")).toHaveTextContent(
+      "356938035643809"
+    )
+    expect(
+      screen.queryByRole("button", { name: "Swap IMEI 1 and 2" })
+    ).not.toBeInTheDocument()
+  })
+
   it("explains when camera scanning is unavailable without offering Try again", async () => {
     Reflect.deleteProperty(navigator, "mediaDevices")
     render(<IdentifierCameraScanner onOpenChange={vi.fn()} onScan={vi.fn()} />)

@@ -32,6 +32,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { fetchOpenPeriods, receivePurchaseOrder } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
+import { labelCodeOf, type LabelCode } from "@/lib/label-codes"
 import {
   addMoney,
   allocateRemainingReceiptValue,
@@ -289,6 +290,39 @@ export function PurchaseOrderReceiptSheet({
         device.local_id === deviceId ? { ...device, ...patch } : device
       ),
     }))
+  }
+
+  /** A box label fills the IMEI and IMEI 2, or the serial, at once. */
+  const fillDeviceFromLabel = (
+    lineId: string,
+    deviceId: string,
+    kind: "imei" | "serial",
+    codes: LabelCode[]
+  ) => {
+    if (kind === "serial") {
+      const serial = labelCodeOf(codes, "serial")
+      if (!serial) {
+        toast.error(
+          "No serial number was read. Scan the serial barcode on its own."
+        )
+        return
+      }
+      updateDevice(lineId, deviceId, { identifier: serial })
+      return
+    }
+    const first = labelCodeOf(codes, "imei", 0)
+    if (!first) {
+      toast.error("No IMEI was read. Scan the IMEI barcode on its own.")
+      return
+    }
+    const second = labelCodeOf(codes, "imei", 1)
+    updateDevice(
+      lineId,
+      deviceId,
+      second
+        ? { identifier: first, second_imei: second }
+        : { identifier: first }
+    )
   }
 
   const mutation = useMutation({
@@ -663,6 +697,14 @@ export function PurchaseOrderReceiptSheet({
                                   updateDevice(line.id, device.local_id, {
                                     identifier,
                                   })
+                                }
+                                onLabel={(codes) =>
+                                  fillDeviceFromLabel(
+                                    line.id,
+                                    device.local_id,
+                                    kind === "serial" ? "serial" : "imei",
+                                    codes
+                                  )
                                 }
                               />
                               {identifierMissing ? (

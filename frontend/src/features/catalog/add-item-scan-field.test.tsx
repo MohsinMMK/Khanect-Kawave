@@ -1,0 +1,90 @@
+import { useState } from "react"
+import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vite-plus/test"
+
+import type { LabelCode } from "@/lib/label-codes"
+import { AddItemScanField } from "./add-item-scan-field"
+
+const label = vi.hoisted(() => ({ codes: [] as LabelCode[] }))
+
+vi.mock("@/features/sell/identifier-camera-scanner", () => ({
+  IdentifierCameraScanner: ({
+    onLabel,
+    onOpenChange,
+    swappable,
+  }: {
+    onLabel?: (codes: LabelCode[]) => void
+    onOpenChange: (open: boolean) => void
+    swappable?: boolean
+  }) => (
+    <button
+      type="button"
+      data-swappable={String(swappable)}
+      onClick={() => {
+        onLabel?.(label.codes)
+        onOpenChange(false)
+      }}
+    >
+      Read test box label
+    </button>
+  ),
+}))
+
+function ScanField({ onScan }: { onScan: (code: string) => void }) {
+  const [value, setValue] = useState("")
+  return (
+    <AddItemScanField
+      value={value}
+      onChange={setValue}
+      onScan={onScan}
+      note={null}
+      pending={false}
+    />
+  )
+}
+
+async function readLabel(codes: LabelCode[]) {
+  label.codes = codes
+  const onScan = vi.fn()
+  const user = userEvent.setup()
+  const { unmount } = render(<ScanField onScan={onScan} />)
+  await user.click(screen.getByRole("button", { name: "Scan with camera" }))
+  const read = screen.getByRole("button", { name: "Read test box label" })
+  // Both IMEIs name the same model, so a lookup offers no swap.
+  expect(read).toHaveAttribute("data-swappable", "false")
+  await user.click(read)
+  const filled = (screen.getByLabelText("Scan to fill") as HTMLInputElement)
+    .value
+  unmount()
+  return { onScan, filled }
+}
+
+describe("add item scan field", () => {
+  it("looks up a box label by its retail barcode, else IMEI 1, else the first code", async () => {
+    const imei = { kind: "imei", value: "490154203237518" } as const
+    const barcode = { kind: "barcode", value: "8806095299525" } as const
+    const part = { kind: "part", value: "SM-S931B/DS" } as const
+
+    // IMEI 1 comes along for when nobody knows the barcode.
+    const byBarcode = await readLabel([imei, barcode, part])
+    expect(byBarcode.filled).toBe("8806095299525")
+    expect(byBarcode.onScan).toHaveBeenCalledWith(
+      "8806095299525",
+      "490154203237518"
+    )
+
+    const barcodeOnly = await readLabel([barcode, part])
+    expect(barcodeOnly.onScan).toHaveBeenCalledWith("8806095299525", undefined)
+
+    const byImei = await readLabel([imei, part])
+    expect(byImei.onScan).toHaveBeenCalledWith("490154203237518", undefined)
+
+    const byFirst = await readLabel([part])
+    expect(byFirst.onScan).toHaveBeenCalledWith("SM-S931B/DS", undefined)
+
+    const nothing = await readLabel([])
+    expect(nothing.onScan).not.toHaveBeenCalled()
+    expect(nothing.filled).toBe("")
+  })
+})

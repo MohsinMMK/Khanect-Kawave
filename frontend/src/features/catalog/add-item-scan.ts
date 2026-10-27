@@ -8,6 +8,8 @@ import type {
 
 import { sameText } from "./add-item-model"
 
+export { isRetailBarcode, isValidImei } from "@/lib/label-codes"
+
 /**
  * Scan to fill for Add item. A scanned or typed code is read against the
  * shop's own records first. On a miss, a retail barcode or a phone's model
@@ -15,22 +17,6 @@ import { sameText } from "./add-item-model"
  * looked up by the server in outside product sources. Nothing is saved by a
  * scan.
  */
-
-/** A 15-digit IMEI whose last digit is its Luhn check digit. */
-export function isValidImei(code: string): boolean {
-  if (!/^\d{15}$/.test(code)) return false
-  let sum = 0
-  for (let index = 0; index < code.length; index += 1) {
-    // Counting from the check digit on the right, every second digit doubles.
-    let digit = Number(code[code.length - 1 - index])
-    if (index % 2 === 1) {
-      digit *= 2
-      if (digit > 9) digit -= 9
-    }
-    sum += digit
-  }
-  return sum % 10 === 0
-}
 
 /**
  * The catalog item a code belongs to: its barcode exactly (leading zeros
@@ -71,21 +57,6 @@ export function priceForField(value: string | null | undefined): string {
  */
 export function isImeiLike(code: string): boolean {
   return /^\d{14,16}$/.test(code)
-}
-
-/**
- * A retail barcode (GTIN-8, UPC-A, EAN-13 or GTIN-14) with a valid check
- * digit, which outside sources may know. A shop's own codes are never sent.
- */
-export function isRetailBarcode(code: string): boolean {
-  if (!/^(?:\d{8}|\d{12,14})$/.test(code)) return false
-  let sum = 0
-  // From the right, after the check digit: weights 3, 1, 3, 1…
-  for (let index = 1; index < code.length; index += 1) {
-    const digit = Number(code[code.length - 1 - index])
-    sum += index % 2 === 1 ? digit * 3 : digit
-  }
-  return (10 - (sum % 10)) % 10 === Number(code[code.length - 1])
 }
 
 /** The first 8 digits of an IMEI name the phone model (its TAC). */
