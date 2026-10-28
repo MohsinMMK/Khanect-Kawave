@@ -2,13 +2,42 @@
 //! delivery, Google sign-in, product look-ups). Bounded time, no proxy,
 //! never follows redirects, https only outside loopback test mocks.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 pub(crate) const OUTBOUND_TIMEOUT: Duration = Duration::from_secs(10);
 const OUTBOUND_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// The Mozilla roots compiled in by `webpki-roots`, never the host store.
+/// `rustls::ClientConfig` does not expose its roots, so tests check this.
+fn bundled_roots() -> rustls::RootCertStore {
+    rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    }
+}
+
+/// TLS for every outbound client: rustls on ring with the bundled Mozilla
+/// roots, so calls never depend on the host's certificate store. reqwest is
+/// built without a crypto provider, so each client must be given this.
+pub(crate) fn tls_config() -> rustls::ClientConfig {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let roots = bundled_roots();
+    let mut config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default TLS versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    // reqwest is built without HTTP/2.
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    config
+}
+
+// The one place outside provider_transport that builds a client; it always
+// passes tls_config() (see clippy.toml).
+#[allow(clippy::disallowed_methods)]
 pub(crate) fn bounded_client(https_only: bool) -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder()
+        .tls_backend_preconfigured(tls_config())
         .connect_timeout(OUTBOUND_CONNECT_TIMEOUT)
         .timeout(OUTBOUND_TIMEOUT)
         // Credentials (mail key, Google client secret) never pass through
@@ -23,7 +52,15 @@ pub(crate) fn bounded_client(https_only: bool) -> reqwest::Result<reqwest::Clien
 mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    use super::bounded_client;
+    use super::{bounded_client, bundled_roots, tls_config};
+
+    #[test]
+    fn tls_config_uses_exactly_the_bundled_webpki_roots() {
+        assert_eq!(bundled_roots().len(), webpki_roots::TLS_SERVER_ROOTS.len());
+        assert!(!bundled_roots().is_empty());
+        let config = tls_config();
+        assert_eq!(config.alpn_protocols, vec![b"http/1.1".to_vec()]);
+    }
 
     /// One loopback request answered with a redirect elsewhere.
     async fn redirecting_server() -> String {

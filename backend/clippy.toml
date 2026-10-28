@@ -1,0 +1,9 @@
+# reqwest is built without a TLS crypto provider (`rustls-no-provider`), so a
+# client that is not given `outbound::tls_config()` panics when it connects.
+# Build clients through `outbound::bounded_client` instead.
+disallowed-methods = [
+  { path = "reqwest::Client::builder", reason = "use outbound::bounded_client, or pass outbound::tls_config() to tls_backend_preconfigured" },
+  { path = "reqwest::Client::new", reason = "use outbound::bounded_client; reqwest has no crypto provider" },
+  { path = "reqwest::ClientBuilder::new", reason = "use outbound::bounded_client, or pass outbound::tls_config() to tls_backend_preconfigured" },
+  { path = "reqwest::get", reason = "use outbound::bounded_client; reqwest has no crypto provider" },
+]

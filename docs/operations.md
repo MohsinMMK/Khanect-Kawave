@@ -120,6 +120,7 @@ CI jobs run on two self-hosted runners on the VPS, `khanect-vps-kawave` (`/home/
 
 The frontend lane (types, lint, the frontend suite, build) takes about 2.5 minutes on the owner's Mac and about 30 on the VPS, so it runs on the Mac whenever it can (see [Mac runners](#mac-runners)). While the Mac is online on the tailnet, integration shards, the audit and the Python checks also take a free Mac runner that can run them, which leaves the two VPS CPUs to the backend compile and release. While it is offline they stay on the VPS, because a sleeping Mac can still look online to GitHub and would hold the job.
 
+- The workflow's actions (`actions/checkout@v7`, `setup-node@v7`, `upload-artifact@v7`, `download-artifact@v8`, `pnpm/action-setup@v6`) run on Node 24, so every runner, VPS and Mac, needs actions/runner 2.327.1 or newer. Runners update themselves; a runner too old to update fails those steps.
 - Both run as system user `kawave-runner`: no sudo, not in the `docker` group, no access to production secrets, releases or data. Services: `actions.runner.MohsinMMK-khanect-kawave.<runner name>.service`. They share the user's pnpm and `cargo-audit` (`~/.cargo/bin`) installs.
 - Integration tests from both runners use the user's one rootless Docker (`systemctl --user` unit `docker.service`, socket `/run/user/<uid>/docker.sock`, started at boot through linger). It cannot see the system Docker containers, and its containers cannot reach host loopback services.
 - Chrome for renderer tests is the `google-chrome-stable` package at `/opt/google/chrome/chrome`.

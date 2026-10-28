@@ -5,8 +5,8 @@
 //! retryable; no auto upgrade. No real API calls in tests; endpoint
 //! override is test-only and loopback-bound.
 //!
-//! TLS: Resend uses a bounded `reqwest` client built once with the
-//! maintained webPKI roots (`rustls-tls-webpki-roots`), redirects
+//! TLS: Resend uses a bounded `reqwest` client built once with rustls on
+//! ring and the bundled webPKI roots (`outbound::tls_config`), redirects
 //! disabled, 10s timeout, and `https_only` so credentials can never go
 //! over plaintext. Validation is never disabled.
 
@@ -573,7 +573,7 @@ mod tests {
     #[test]
     fn resend_client_enforces_https_and_roots() {
         // Production constructor pins the https endpoint; client builds
-        // with webPKI roots (feature rustls-tls-webpki-roots), timeout,
+        // with rustls on ring and bundled webPKI roots (outbound::tls_config), timeout,
         // no redirects, https-only.
         let transport = ResendTransport::new(
             SecretString::new("re_test".to_string()),

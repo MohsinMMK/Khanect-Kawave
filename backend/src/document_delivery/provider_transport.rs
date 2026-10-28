@@ -60,7 +60,11 @@ impl ResendDocumentTransport {
             reqwest::header::HeaderValue::from_str(&format!("Bearer {}", key.expose()))
                 .map_err(|_| DeliveryError::Validation("shared mail credential"))?;
         authorization.set_sensitive(true);
+        // Built here rather than by outbound::bounded_client because of its
+        // own timeouts; it still takes tls_config() (see clippy.toml).
+        #[allow(clippy::disallowed_methods)]
         let client = reqwest::Client::builder()
+            .tls_backend_preconfigured(crate::outbound::tls_config())
             .https_only(true)
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -317,6 +321,8 @@ mod live_tests {
             cookie_secure: true,
         }
     }
+    // Shorter timeouts than production; still takes tls_config().
+    #[allow(clippy::disallowed_methods)]
     fn local_transport(
         pool: &PgPool,
         address: SocketAddr,
@@ -336,6 +342,7 @@ mod live_tests {
         )
         .unwrap();
         transport.client = reqwest::Client::builder()
+            .tls_backend_preconfigured(crate::outbound::tls_config())
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_millis(250))

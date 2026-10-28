@@ -35,7 +35,7 @@ jobs:
       any_runs_on: ${{ steps.runner.outputs.any_runs_on }}
       docker_runs_on: ${{ steps.runner.outputs.docker_runs_on }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Select checks from complete Git history
@@ -59,14 +59,14 @@ jobs:
     runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Use this runner's own Rust install
         # Runners on one machine never share ~/.cargo: a toolchain step could replace the cargo
         # another job is running ("Text file busy").
         run: python3 scripts/ci-runner.py rust-home
       # No Swatinem/rust-cache on the persistent VPS runners: its cleanup deletes rustup from
       # CARGO_HOME/bin, and the crate registry already stays on the runner between jobs.
-      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: dtolnay/rust-toolchain@1.99.1
         with:
           components: rustfmt, clippy
       - name: Use this runner's Rust build cache
@@ -90,17 +90,17 @@ jobs:
     runs-on: ${{ fromJSON(needs.plan.outputs.frontend_runs_on) }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
-          version: 12.6.0
+          version: 12.15.0
       # No GitHub cache for the pnpm store: it already stays on each persistent runner.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: frontend/.node-version
       - name: Frontend formatting, lint, types, tests and build
         run: bash scripts/ci-checks.sh frontend
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: frontend-dist-${{ github.sha }}
           path: frontend/dist/
@@ -118,7 +118,7 @@ jobs:
     runs-on: ${{ fromJSON(needs.plan.outputs.any_runs_on) }}
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Script and CI contract regressions
         run: bash scripts/ci-checks.sh python
 
@@ -127,14 +127,14 @@ jobs:
     runs-on: ${{ fromJSON(needs.plan.outputs.docker_runs_on) }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Use this runner's own Rust install
         run: python3 scripts/ci-runner.py rust-home
-      - uses: dtolnay/rust-toolchain@1.98.1
-      - uses: pnpm/action-setup@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: pnpm/action-setup@v6
         with:
-          version: 12.6.0
-      - uses: actions/setup-node@v4
+          version: 12.15.0
+      - uses: actions/setup-node@v7
         with:
           node-version-file: frontend/.node-version
       - name: Install dependency auditor
@@ -155,7 +155,7 @@ jobs:
       CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
       CI_SHARD: ${{ matrix.shard }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Find the tests the backend job compiled
         id: handoff
         # The backend job hands its compiled tests over on the VPS disk. A shard on another machine
@@ -169,7 +169,7 @@ jobs:
       - name: Use this runner's own Rust install
         if: steps.handoff.outputs.compile == 'true'
         run: python3 scripts/ci-runner.py rust-home
-      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: dtolnay/rust-toolchain@1.99.1
         if: steps.handoff.outputs.compile == 'true'
       - name: Use this runner's Rust build cache
         if: steps.handoff.outputs.compile == 'true'
@@ -190,7 +190,7 @@ jobs:
         run: python3 scripts/ci-shards.py run --artifact-dir "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID" --shard "$CI_SHARD"
       - name: Preserve owned renderer evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: renderer-evidence-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/kawave-pdf-evidence/
@@ -216,7 +216,7 @@ jobs:
         "integration": {"result": "${{ needs.integration.result }}"}}
       CI_EVENT_NAME: ${{ github.event_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Reject failed classifiers, failed checks and unexpected skips
         run: python3 scripts/ci-gate.py
       - name: Clean up this runner
@@ -231,7 +231,7 @@ jobs:
     runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Require release tags to reference accepted main history
@@ -239,8 +239,8 @@ jobs:
         run: git merge-base --is-ancestor HEAD origin/main
       - name: Use this runner's own Rust install
         run: python3 scripts/ci-runner.py rust-home
-      - uses: dtolnay/rust-toolchain@1.98.1
-      - uses: actions/download-artifact@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: actions/download-artifact@v8
         with:
           name: frontend-dist-${{ github.sha }}
           path: frontend/dist/
@@ -250,7 +250,7 @@ jobs:
         run: cargo build --locked --release --manifest-path backend/Cargo.toml --bins
       - name: Package application files only
         run: python3 scripts/package-release.py "${{ runner.temp }}/kawave-linux-${{ github.sha }}.tar.gz"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kawave-linux-${{ github.sha }}
           path: ${{ runner.temp }}/kawave-linux-${{ github.sha }}.tar.gz
