@@ -4,8 +4,8 @@ allowBuilds:
   esbuild: true
   msw: false
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@1.3.0
-  vite-plus: 1.3.0
+  vite: npm:@voidzero-dev/vite-plus-core@1.4.0
+  vite-plus: 1.4.0
 overrides:
   "@google/design.md>zod": ^4.6.6
   vite@*: "catalog:"
