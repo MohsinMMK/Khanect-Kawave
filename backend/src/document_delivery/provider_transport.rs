@@ -61,6 +61,7 @@ impl ResendDocumentTransport {
                 .map_err(|_| DeliveryError::Validation("shared mail credential"))?;
         authorization.set_sensitive(true);
         let client = reqwest::Client::builder()
+            .tls_backend_preconfigured(crate::outbound::tls_config())
             .https_only(true)
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -336,6 +337,7 @@ mod live_tests {
         )
         .unwrap();
         transport.client = reqwest::Client::builder()
+            .tls_backend_preconfigured(crate::outbound::tls_config())
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_millis(250))

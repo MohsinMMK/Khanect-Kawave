@@ -2,13 +2,33 @@
 //! delivery, Google sign-in, product look-ups). Bounded time, no proxy,
 //! never follows redirects, https only outside loopback test mocks.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 pub(crate) const OUTBOUND_TIMEOUT: Duration = Duration::from_secs(10);
 const OUTBOUND_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// TLS for every outbound client: rustls on ring with the bundled Mozilla
+/// roots, so calls never depend on the host's certificate store. reqwest is
+/// built without a crypto provider, so each client must be given this.
+pub(crate) fn tls_config() -> rustls::ClientConfig {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let mut config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default TLS versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    // reqwest is built without HTTP/2.
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    config
+}
+
 pub(crate) fn bounded_client(https_only: bool) -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder()
+        .tls_backend_preconfigured(tls_config())
         .connect_timeout(OUTBOUND_CONNECT_TIMEOUT)
         .timeout(OUTBOUND_TIMEOUT)
         // Credentials (mail key, Google client secret) never pass through
