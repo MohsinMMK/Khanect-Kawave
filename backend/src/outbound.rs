@@ -8,9 +8,6 @@ use std::time::Duration;
 pub(crate) const OUTBOUND_TIMEOUT: Duration = Duration::from_secs(10);
 const OUTBOUND_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// TLS for every outbound client: rustls on ring with the bundled Mozilla
-/// roots, so calls never depend on the host's certificate store. reqwest is
-/// built without a crypto provider, so each client must be given this.
 /// The Mozilla roots compiled in by `webpki-roots`, never the host store.
 /// `rustls::ClientConfig` does not expose its roots, so tests check this.
 fn bundled_roots() -> rustls::RootCertStore {
@@ -19,6 +16,9 @@ fn bundled_roots() -> rustls::RootCertStore {
     }
 }
 
+/// TLS for every outbound client: rustls on ring with the bundled Mozilla
+/// roots, so calls never depend on the host's certificate store. reqwest is
+/// built without a crypto provider, so each client must be given this.
 pub(crate) fn tls_config() -> rustls::ClientConfig {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let roots = bundled_roots();
