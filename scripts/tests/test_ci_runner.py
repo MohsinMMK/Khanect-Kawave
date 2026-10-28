@@ -240,7 +240,7 @@ class WorkflowContractTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/verify.yml").read_text()
         self.assertEqual(workflow.count("python3 scripts/ci-runner.py rust-target"), 3)
         # Every toolchain step runs right after this runner's own CARGO_HOME/RUSTUP_HOME is set.
-        toolchain = "      - uses: dtolnay/rust-toolchain@1.98.1"
+        toolchain = "      - uses: dtolnay/rust-toolchain@1.99.1"
         self.assertEqual(workflow.count(toolchain), 4)
         for part in workflow.split(toolchain)[:-1]:
             steps = [line.strip() for line in part.splitlines() if line.strip() and not line.strip().startswith("#")]
