@@ -12,6 +12,10 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+# Git exports GIT_DIR and friends to hooks (pre-push runs these tests). Left in place, they point the
+# temporary repositories below, and the planner's own git calls, at this repository instead.
+for _key in subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True).split():
+    os.environ.pop(_key, None)
 
 
 def module(name):
@@ -22,6 +26,11 @@ def module(name):
 
 
 planner, gate, shards = module("ci-plan"), module("ci-gate"), module("ci-shards")
+
+
+def scratch_git_env():
+    return dict(os.environ, GIT_AUTHOR_NAME="CI test", GIT_COMMITTER_NAME="CI test",
+                GIT_AUTHOR_EMAIL="ci@example.test", GIT_COMMITTER_EMAIL="ci@example.test")
 
 
 def entry(path, status="M"):
@@ -149,8 +158,7 @@ class GitHistoryTests(unittest.TestCase):
     def test_pr_uses_merge_base_push_is_full_and_local_includes_untracked(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            env = dict(os.environ, GIT_AUTHOR_NAME="CI test", GIT_COMMITTER_NAME="CI test",
-                       GIT_AUTHOR_EMAIL="ci@example.test", GIT_COMMITTER_EMAIL="ci@example.test")
+            env = scratch_git_env()
 
             def git(*args):
                 return subprocess.check_output(["git", *args], cwd=root, env=env, stderr=subprocess.DEVNULL).decode().strip()
@@ -194,8 +202,7 @@ class DocsOnlyPushTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
-        self.env = dict(os.environ, GIT_AUTHOR_NAME="CI test", GIT_COMMITTER_NAME="CI test",
-                        GIT_AUTHOR_EMAIL="ci@example.test", GIT_COMMITTER_EMAIL="ci@example.test")
+        self.env = scratch_git_env()
         self.git("init", "-b", "main")
         self.commits = {}
         for name, path in (("validated", "backend/src/lib.rs"), ("code", "backend/src/lib.rs"),
