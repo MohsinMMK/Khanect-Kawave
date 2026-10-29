@@ -7,8 +7,8 @@ Local setup, runtime, configuration, scripts and the verification/CI contract. P
 | Tool | Version source | Notes |
 | --- | --- | --- |
 | Rust stable + `rustfmt`, `clippy` | `backend/Cargo.toml` (`edition = "2024"`); CI pins `dtolnay/rust-toolchain@1.99.1` | `backend/rustfmt.toml` uses the 2024 style. |
-| Node.js | `frontend/.node-version` (26.12.1) | CI reads the same file. |
-| pnpm | `packageManager` in `frontend/package.json` (`pnpm@12.15.0`) | Install with `pnpm install --frozen-lockfile` from `frontend/`. |
+| Node.js | `frontend/.node-version` (26.13.0) | CI reads the same file through `pnpm/setup`. |
+| pnpm | `packageManager` in `frontend/package.json` (`pnpm@12.16.1`) | Install with `pnpm install --frozen-lockfile` from `frontend/`. CI's `pnpm/setup` reads the same field. |
 | Docker + `postgres:18.6` | `backend/src/test_support.rs`, `backend/docker-compose.yml` | Integration tests and the isolated runtime. |
 | PostgreSQL client tools (`psql`, `pg_dump`) | — | Backup/restore rehearsal only. |
 | `cargo-audit` | `cargo install cargo-audit --locked` | Required by `verify-local.sh full` and the security lane. |
