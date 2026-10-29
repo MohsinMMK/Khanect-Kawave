@@ -85,6 +85,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 
 | ID | Item |
 | --- | --- |
+| DEP-1 | Next dependency pass (recorded 30 Oct 2026): run `pnpm outdated` in `frontend/` (it applies the 24h `minimumReleaseAge`) and `cargo update --dry-run` in `backend/`, and take what they report. Waiting at the 29 Oct pass: `@hugeicons/core-free-icons` 4.4.0 and `read-excel-file` 9.3.14 (quarantine), and `utf8_iter` 1.1.0 (released after the pass). Held on purpose: `crypto-common` 0.1.7 (needs `generic-array` =0.14.7, a downgrade), `matchit` 0.8.6 (axum 0.8.9 pins =0.8.4), rustls 0.24 (pre-release only), and PostgreSQL stays on 18.6. Remove what lands |
 | FU-01 | Period auto-select for the remaining period fields: transfer loss write-off, device write-off, credit notes, journals and opening balances (Sell, returns, purchases, PO receipt, supplier returns, trade-in, invoice review and payment, conversions, adjustments, stock counts, reversals and Money already use `useDefaultPeriod`) |
 | FU-03 | Partial IMEI/serial and server-side product/party search (needs new endpoints) |
 | FU-06 | Warranties › Policies deep link and link back to Settings › Warranty |
