@@ -91,13 +91,15 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      # pnpm (from packageManager) and Node (from .node-version) in one step. The action empties
+      # `dest` first and keeps pnpm, Node and the pnpm store there, so each job gets its own: the VPS
+      # runners share one user and must not clear each other's. ci-checks.sh runs the install.
+      - uses: pnpm/setup@v3
         with:
-          version: 12.15.0
-      # No GitHub cache for the pnpm store: it already stays on each persistent runner.
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: frontend/.node-version
+          working-directory: frontend
+          node-version-file: .node-version
+          dest: ${{ runner.temp }}/setup-pnpm
+          install: false
       - name: Frontend formatting, lint, types, tests and build
         run: bash scripts/ci-checks.sh frontend
       - uses: actions/upload-artifact@v7
@@ -131,12 +133,12 @@ jobs:
       - name: Use this runner's own Rust install
         run: python3 scripts/ci-runner.py rust-home
       - uses: dtolnay/rust-toolchain@1.99.1
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/setup@v3
         with:
-          version: 12.15.0
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: frontend/.node-version
+          working-directory: frontend
+          node-version-file: .node-version
+          dest: ${{ runner.temp }}/setup-pnpm
+          install: false
       - name: Install dependency auditor
         # Persistent runners keep it on their path; compiling it takes longer than this job's limit on the VPS.
         run: command -v cargo-audit >/dev/null || cargo install cargo-audit --locked
