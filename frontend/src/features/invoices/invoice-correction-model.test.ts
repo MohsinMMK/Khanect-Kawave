@@ -96,7 +96,7 @@ describe("correctionAccess", () => {
     })
   })
 
-  it("offers nothing to anyone but the owner", () => {
+  it("offers nothing to anyone but the owner, nor once a later payment reduces the amount owed", () => {
     expect(
       correctionAccess({
         user: { role: "accountant" },
@@ -105,9 +105,6 @@ describe("correctionAccess", () => {
         reversed: false,
       }).any
     ).toBe(false)
-  })
-
-  it("offers nothing once a later payment reduces the amount owed", () => {
     expect(
       correctionAccess({
         user: owner,
@@ -118,7 +115,7 @@ describe("correctionAccess", () => {
     ).toBe(false)
   })
 
-  it("keeps the customer of a sale paid in full or in part when sold", () => {
+  it("keeps the customer of a sale paid in full or in part when sold, with no reason when the sale has no customer to keep", () => {
     const paid = correctionAccess({
       user: owner,
       document: sale({
@@ -144,10 +141,8 @@ describe("correctionAccess", () => {
     }
     expect(paid.date).toBe(true)
     expect(partlyPaid.due).toBe(true)
-  })
 
-  it("gives no reason when the sale has no customer to keep", () => {
-    const access = correctionAccess({
+    const walkIn = correctionAccess({
       user: owner,
       document: sale({
         party_id: null,
@@ -158,7 +153,7 @@ describe("correctionAccess", () => {
       outstanding: "0.00",
       reversed: false,
     })
-    expect(access.customer).toBe(false)
-    expect(access.customerLocked).toBeNull()
+    expect(walkIn.customer).toBe(false)
+    expect(walkIn.customerLocked).toBeNull()
   })
 })

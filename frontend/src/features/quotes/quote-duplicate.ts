@@ -12,21 +12,22 @@ import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 import {
+  DUPLICATE_ONLY_DEVICES,
   omittedDevicesMessage,
-  plainQuantity,
-} from "@/features/invoices/invoice-duplicate"
+} from "@/features/sales-documents/duplicate-lines"
 import { createSalesWork, fetchSalesWorkItem } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
+import { displayQuantity } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
-import { businessQueryKey } from "@/lib/session-runtime"
 import type {
   SalesWorkItem,
   SalesWorkKind,
   SalesWorkLineWrite,
 } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { refreshSalesWorkRegister } from "./refresh-sales-work"
 
-export type QuoteDuplicateBody = {
+type QuoteDuplicateBody = {
   kind: SalesWorkKind
   party_id: string | null
   memo: string
@@ -44,7 +45,7 @@ export function duplicateQuoteBody(
       device_id: null,
       variant_id: line.variant_id ?? null,
       service_id: line.service_id ?? null,
-      quantity: plainQuantity(line.transaction_quantity ?? line.quantity),
+      quantity: displayQuantity(line.transaction_quantity ?? line.quantity),
       unit_price: line.unit_price,
       pack_version_id: line.pack_version_id ?? null,
     }))
@@ -60,10 +61,6 @@ export function duplicateQuoteBody(
   }
 }
 
-/** Shown when every line is a device, so the copy would be empty. */
-export const QUOTE_DUPLICATE_ONLY_DEVICES =
-  "Only device lines — a device is sold once"
-
 /** Shown when the record has no lines at all. */
 export const QUOTE_DUPLICATE_NO_ITEMS = "No items to copy"
 
@@ -74,7 +71,7 @@ export function quoteDuplicateReason(
   if (!work.lines.length) return QUOTE_DUPLICATE_NO_ITEMS
   return work.lines.some((line) => line.kind !== "device" && !line.device_id)
     ? undefined
-    : QUOTE_DUPLICATE_ONLY_DEVICES
+    : DUPLICATE_ONLY_DEVICES
 }
 
 /**
@@ -134,12 +131,7 @@ export function useDuplicateQuote() {
       attempt.current = null
       createKey.rotate()
       queryClient.setQueryData(keys.salesWorkItem(created.id), created)
-      void queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["sales-work", "pages"]),
-      })
-      void queryClient.invalidateQueries({
-        queryKey: businessQueryKey(["sales-work", "summary"]),
-      })
+      void refreshSalesWorkRegister(queryClient)
       const omitted = omittedDevicesMessage(current.omittedDevices)
       toast.success(`New draft ${created.work_number} from ${current.label}`, {
         description: omitted

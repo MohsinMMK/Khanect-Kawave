@@ -11,9 +11,9 @@ function shiftDay(date: string, days: number): string {
 }
 
 /**
- * When no period covers today, the free stretch of this Qatar calendar year
- * around today, so Home's "Open the books for {year}" opens a period that
- * covers today. Otherwise the first whole Qatar calendar year, from this one
+ * When no period covers today, the free stretch of this calendar year (in the
+ * shop's time zone) around today, so Home's "Open the books for {year}" opens
+ * a period that covers today. Otherwise the first whole calendar year, from this one
  * on, that no existing period overlaps. Most shops keep one period per year.
  */
 export function suggestedPeriod(

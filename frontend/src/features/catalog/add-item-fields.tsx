@@ -19,6 +19,7 @@ import {
   InputGroupText,
 } from "@/components/ui/input-group"
 import type { Product, Variant } from "@/lib/types"
+import { shopCurrency } from "@/lib/shop-location"
 
 import {
   NEW_PRODUCT,
@@ -42,7 +43,7 @@ export function PriceRow({
     <RecordFieldRow label="Selling price" htmlFor="new-item-price">
       <InputGroup>
         <InputGroupAddon>
-          <InputGroupText>QAR</InputGroupText>
+          <InputGroupText>{shopCurrency()}</InputGroupText>
         </InputGroupAddon>
         <InputGroupInput
           id="new-item-price"

@@ -70,3 +70,11 @@ tower = { version = "0.5", features = ["util"] }
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Line tables keep file:line backtraces in our own code; dependencies carry no
+# debug info. This keeps test binaries and target/ small and links faster.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

@@ -28,6 +28,8 @@
 }
 
 :root {
+  /* Native scrollbars, form controls and autofill follow the active theme. */
+  color-scheme: light;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -91,6 +93,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -193,6 +196,11 @@
     /* Reserve scrollbar space so opening overlays (select, menu,
        sheet) never shifts page content sideways. */
     scrollbar-gutter: stable;
+    /* Every native scrollbar matches the Scroll Area's: a thin `border`
+       thumb with no track, so the surface under it shows through. The
+       value inherits into dialogs, menus and panes. */
+    scrollbar-color: var(--border) transparent;
+    scrollbar-width: thin;
   }
   html[data-text-size="larger"] {
     font-size: 106.25%;
@@ -358,6 +366,21 @@
   flex: 1 1 0%;
   min-height: 0;
 }
+/* The frame scrolls itself here, and a sticky header sticks inside the
+ * scroller's top padding. The phone header pulls up through that padding
+ * (`-mt-6`, `sm:-mt-8`), so it sticks the same distance above the edge;
+ * otherwise it rests one padding low and covers the view row under it. From
+ * `md` the header is static and ignores this. */
+.page-frame:has(:is([data-slot="table-fit"], [data-table-area]))
+  [data-slot="workspace-header"] {
+  top: -1.5rem;
+}
+@media (min-width: 40rem) {
+  .page-frame:has(:is([data-slot="table-fit"], [data-table-area]))
+    [data-slot="workspace-header"] {
+    top: -2rem;
+  }
+}
 /* On phones the pager rests just above the section dock. */
 @media (max-width: 47.99rem) {
   .mobile-dock-content
@@ -372,35 +395,10 @@ body {
 }
 
 .sell-cart-panel {
-  container-name: sell-cart;
-  container-type: inline-size;
   max-block-size: var(--sell-cart-max-height, 24rem);
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
-}
-@container sell-cart (min-width: 32rem) {
-  .sell-cart-line {
-    grid-template-columns: 3rem minmax(0, 1fr) minmax(10rem, auto) 2.5rem;
-    min-height: 7rem;
-  }
-  .sell-cart-remove {
-    grid-column: 4;
-    grid-row: 1;
-  }
-  .sell-cart-totals {
-    grid-column: 3;
-    grid-row: 1;
-    flex-wrap: nowrap;
-  }
-  .sell-cart-quantity {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-  .sell-cart-quantity > span {
-    margin-inline-start: 0;
-  }
 }
 
 @media print {

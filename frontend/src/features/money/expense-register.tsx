@@ -5,12 +5,11 @@ import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { numberCell } from "@/lib/export-table"
 import type { RecordsTableColumn } from "@/components/records-table"
-import { TextCell } from "@/components/register-cells"
+import { RecordLinkCell, TextCell } from "@/components/register-cells"
 import type {
   RegisterColumnOption,
   RegisterSortOption,
 } from "@/components/register-display-menu"
-import { Button } from "@/components/ui/button"
 import { formatBusinessDate } from "@/lib/qatar"
 import type { ExpenseRegisterRow, ExpenseSortKey } from "@/lib/api-registers"
 import type { RegisterSort } from "@/lib/register-state"
@@ -112,17 +111,11 @@ export function expenseColumns(
           <IconTile size="sm">
             <HugeiconsIcon icon={ReceiptDollarIcon} aria-hidden="true" />
           </IconTile>
-          <Button
-            type="button"
-            variant="link"
-            size="text-link"
-            className="max-w-full min-w-0 shrink whitespace-nowrap"
-            aria-label={`Show expense ${row.doc_number}`}
-            title={row.doc_number}
-            onClick={() => onOpen(row)}
-          >
-            <bdi className="min-w-0 truncate">{row.doc_number}</bdi>
-          </Button>
+          <RecordLinkCell
+            label={row.doc_number}
+            accessibleLabel={`Show expense ${row.doc_number}`}
+            onOpen={() => onOpen(row)}
+          />
         </span>
       ),
     },

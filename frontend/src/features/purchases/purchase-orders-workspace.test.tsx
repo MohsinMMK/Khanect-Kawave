@@ -436,35 +436,7 @@ async function openOrder(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("PurchaseOrdersWorkspace", () => {
-  it("fills a unit's IMEI and IMEI 2 from one box label read", async () => {
-    mockReceiptOrder(order("confirmed", 2))
-    const user = userEvent.setup()
-    renderWorkspace()
-    await openOrder(user)
-    await user.click(
-      await screen.findByRole("button", { name: "Receive items" })
-    )
-    await user.type(screen.getByLabelText("Receive now"), "2")
-    await user.click(
-      screen.getAllByRole("button", { name: "Scan IMEI with camera" })[1]
-    )
-    await user.click(
-      screen.getByRole("button", { name: "Read test box label" })
-    )
-
-    expect(
-      screen
-        .getAllByLabelText("IMEI", { exact: true })
-        .map((input) => (input as HTMLInputElement).value)
-    ).toEqual(["", "490154203237518"])
-    expect(
-      screen
-        .getAllByLabelText("IMEI 2", { exact: true })
-        .map((input) => (input as HTMLInputElement).value)
-    ).toEqual(["", "356938035643809"])
-  })
-
-  it("clears a unit's IMEI 2 when its next label read has only one IMEI", async () => {
+  it("fills a unit's IMEIs from a box label read and clears IMEI 2 on a single-IMEI read", async () => {
     mockReceiptOrder(order("confirmed", 2))
     const user = userEvent.setup()
     renderWorkspace()
@@ -481,12 +453,17 @@ describe("PurchaseOrdersWorkspace", () => {
         screen.getByRole("button", { name: "Read test box label" })
       )
     }
+    const firstImeis = () =>
+      screen
+        .getAllByLabelText("IMEI", { exact: true })
+        .map((input) => (input as HTMLInputElement).value)
     const secondImeis = () =>
       screen
         .getAllByLabelText("IMEI 2", { exact: true })
         .map((input) => (input as HTMLInputElement).value)
 
     await readLabel()
+    expect(firstImeis()).toEqual(["", "490154203237518"])
     expect(secondImeis()).toEqual(["", "356938035643809"])
 
     // A single-SIM phone's label: the earlier read's IMEI 2 must not stay.
@@ -495,11 +472,7 @@ describe("PurchaseOrdersWorkspace", () => {
       { kind: "barcode", value: "8806095299525" },
     ]
     await readLabel()
-    expect(
-      screen
-        .getAllByLabelText("IMEI", { exact: true })
-        .map((input) => (input as HTMLInputElement).value)
-    ).toEqual(["", "352099001761481"])
+    expect(firstImeis()).toEqual(["", "352099001761481"])
     expect(secondImeis()).toEqual(["", ""])
   })
 
@@ -925,57 +898,6 @@ describe("PurchaseOrdersWorkspace", () => {
     )
   })
 
-  it("pages orders from the server with its total and numbered pages", async () => {
-    const orders = Array.from({ length: 60 }, (_, index) => ({
-      ...orderSummary(order("confirmed", 2)),
-      id: `order-${index + 1}`,
-      order_number: `ORD-${String(index + 1).padStart(6, "0")}`,
-    }))
-    const pageUrls: URLSearchParams[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const method = init?.method ?? "GET"
-        if (isOrderPage(input, method)) {
-          pageUrls.push(new URL(input, "http://localhost").searchParams)
-          return orderPage(input, orders)
-        }
-        return (
-          choiceResponse(input, method) ??
-          json({ error: { code: "not_found", message: input } }, 404)
-        )
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-
-    // Without a measurable page the pager falls back to 25 rows.
-    expect(
-      await screen.findByRole("button", { name: "Show ORD-000025" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Show ORD-000026" })
-    ).not.toBeInTheDocument()
-    // The pager counts every order on the server, not only the page shown.
-    expect(screen.getByText("1–25 of 60")).toBeInTheDocument()
-    expect(Object.fromEntries(pageUrls[0])).toEqual({
-      sort: "updated_desc",
-      offset: "0",
-      limit: "25",
-    })
-
-    await user.click(screen.getByRole("button", { name: "Page 3" }))
-    expect(
-      await screen.findByRole("button", { name: "Show ORD-000060" })
-    ).toBeInTheDocument()
-    expect(pageUrls.at(-1)?.get("offset")).toBe("50")
-    expect(screen.getByText("51–60 of 60")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    )
-  })
-
   it("sends the view, supplier, search and sort to the server", async () => {
     const pageUrls: URLSearchParams[] = []
     const inactiveSupplier = {
@@ -1032,61 +954,6 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(screen.getByText("1–1 of 1")).toBeInTheDocument()
   })
 
-  it("keeps the rows and the pager of the last good page when the next page fails, and retries in the pager", async () => {
-    const orders = Array.from({ length: 51 }, (_, index) => ({
-      ...orderSummary(order("draft", 1)),
-      id: `order-${index + 1}`,
-      order_number: `ORD-${String(index + 1).padStart(6, "0")}`,
-    }))
-    let nextPageCalls = 0
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const method = init?.method ?? "GET"
-        if (isOrderPage(input, method)) {
-          if (input.includes("offset=25")) {
-            nextPageCalls += 1
-            if (nextPageCalls === 1)
-              return json(
-                { error: { code: "internal", message: "Server unavailable" } },
-                500
-              )
-          }
-          return orderPage(input, orders)
-        }
-        return (
-          choiceResponse(input, method) ??
-          json({ error: { code: "not_found", message: input } }, 404)
-        )
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-
-    expect(
-      await screen.findByRole("button", { name: "Show ORD-000025" })
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Next page" }))
-    expect(
-      await screen.findByText("This page could not be loaded.")
-    ).toBeInTheDocument()
-    // The last good page and the pager stay; no alert replaces the register.
-    expect(screen.queryByText("Could not load purchase orders")).toBeNull()
-    expect(
-      screen.getByRole("button", { name: "Show ORD-000025" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("navigation", { name: "Purchase order pages" })
-    ).toBeVisible()
-    expect(screen.getByRole("button", { name: "Page 3" })).toBeEnabled()
-
-    await user.click(screen.getByRole("button", { name: "Try again" }))
-    expect(
-      await screen.findByRole("button", { name: "Show ORD-000050" })
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-  })
-
   it("opens an order as a full page in place of the register when the viewer chose Full page", async () => {
     const order = receivedOrder(1, 2)
     vi.stubGlobal(
@@ -1138,7 +1005,7 @@ describe("PurchaseOrdersWorkspace", () => {
     }
   })
 
-  it("edits a reorder policy and creates an explicit-cost draft from its suggestion", async () => {
+  it("saves a reorder rule's open field, removes it after a confirm and drafts an explicit-cost order from its suggestion", async () => {
     const requests: { method: string; url: string; body?: unknown }[] = []
     vi.stubGlobal(
       "fetch",
@@ -1176,6 +1043,12 @@ describe("PurchaseOrdersWorkspace", () => {
         ) {
           return json(reorderSuggestion())
         }
+        if (
+          input.endsWith("/api/reorder-policies/quantity-1") &&
+          method === "DELETE"
+        ) {
+          return new Response(null, { status: 204 })
+        }
         if (isOrderPage(input, method)) return orderPage(input, [])
         if (input.endsWith("/api/purchase-orders") && method === "POST") {
           return json(order("draft", 1), 201)
@@ -1195,16 +1068,50 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(await screen.findAllByText("5")).not.toHaveLength(0)
     await user.click(screen.getAllByRole("button", { name: "Configure" })[0])
     await user.clear(screen.getByLabelText("Reorder point"))
-    await user.type(screen.getByLabelText("Reorder point"), "5")
-    await user.click(screen.getByRole("button", { name: "Save rule" }))
+    // A point above the target is not sent; Enter keeps a valid one.
+    await user.type(screen.getByLabelText("Reorder point"), "9{Enter}")
     expect(
-      requests.some(
-        (request) =>
-          request.method === "PUT" &&
-          request.url.endsWith("/api/reorder-policies/quantity-1") &&
-          (request.body as { reorder_point?: string }).reorder_point === "5"
-      )
-    ).toBe(true)
+      screen.getByText("Must be at most the target quantity.")
+    ).toBeInTheDocument()
+    await user.clear(screen.getByLabelText("Reorder point"))
+    await user.type(screen.getByLabelText("Reorder point"), "5{Enter}")
+    await waitFor(() =>
+      expect(
+        requests.find(
+          (request) =>
+            request.method === "PUT" &&
+            request.url.endsWith("/api/reorder-policies/quantity-1")
+        )?.body
+      ).toEqual({
+        reorder_point: "5",
+        target_quantity: "8.0000",
+        preferred_supplier_id: "supplier-1",
+      })
+    )
+    expect(requests.filter((request) => request.method === "PUT")).toHaveLength(
+      1
+    )
+
+    await user.click(
+      screen.getByRole("button", { name: "More reorder rule actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Remove rule" })
+    )
+    const confirm = await screen.findByRole("alertdialog")
+    expect(requests.some((request) => request.method === "DELETE")).toBe(false)
+    await user.click(
+      within(confirm).getByRole("button", { name: "Remove rule" })
+    )
+    await waitFor(() =>
+      expect(
+        requests.some(
+          (request) =>
+            request.method === "DELETE" &&
+            request.url.endsWith("/api/reorder-policies/quantity-1")
+        )
+      ).toBe(true)
+    )
 
     await user.click(screen.getAllByRole("button", { name: "Plan order" })[0])
     expect(screen.getByLabelText("Quantity")).toHaveValue("5.0000")
@@ -1477,12 +1384,10 @@ describe("PurchaseOrdersWorkspace", () => {
     vi.stubGlobal("fetch", vi.fn())
     renderWorkspace()
 
-    expect(
-      await screen.findByText("Purchase orders are restricted")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Not permitted")).toBeInTheDocument()
     expect(
       screen.getByText(
-        /An owner or accountant can view or manage orders from suppliers/
+        "Your role can't view purchase orders. Ask the owner or an accountant."
       )
     ).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()

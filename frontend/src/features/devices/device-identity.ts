@@ -1,7 +1,7 @@
 import type { DeviceView } from "@/lib/types"
 
 /** A device's catalog name and item code, read from the device row. */
-export type CatalogIdentity = { name: string; context: string }
+type CatalogIdentity = { name: string; context: string }
 
 export function catalogIdentity(
   device: Pick<

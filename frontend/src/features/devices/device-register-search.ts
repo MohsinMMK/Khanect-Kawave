@@ -10,6 +10,7 @@ import {
 
 import { type RegisterViewDefinition } from "@/components/register-view-tabs"
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
+import { deviceStatusLabel } from "@/lib/staff-labels"
 
 /** The device statuses the register filters by, one view each. */
 const DEVICE_STATUSES = [
@@ -54,7 +55,10 @@ export function validateDevicesSearch(
   }
 }
 
-/** The register's views: every device, then one per status. */
+/**
+ * The register's views: every device, then one per status. Status views take
+ * the status's own name, so a tab and a device's status read the same.
+ */
 export const DEVICE_VIEWS: readonly RegisterViewDefinition<DeviceRegisterView>[] =
   [
     {
@@ -65,37 +69,37 @@ export const DEVICE_VIEWS: readonly RegisterViewDefinition<DeviceRegisterView>[]
     },
     {
       value: "available",
-      label: "Available",
+      label: deviceStatusLabel("available"),
       description: "In stock and available for sale",
       icon: CheckmarkCircle02Icon,
     },
     {
       value: "return_hold",
-      label: "Awaiting inspection",
+      label: deviceStatusLabel("return_hold"),
       description: "Returned by a customer and waiting for checks",
       icon: Clock01Icon,
     },
     {
       value: "sold",
-      label: "Sold",
+      label: deviceStatusLabel("sold"),
       description: "Devices that have been sold",
       icon: ShoppingBag01Icon,
     },
     {
       value: "written_off",
-      label: "Written off",
+      label: deviceStatusLabel("written_off"),
       description: "Devices no longer in use",
       icon: Delete02Icon,
     },
     {
       value: "in_transit",
-      label: "In transit",
+      label: deviceStatusLabel("in_transit"),
       description: "On the way between shops",
       icon: TruckDeliveryIcon,
     },
     {
       value: "returned_to_supplier",
-      label: "Returned to supplier",
+      label: deviceStatusLabel("returned_to_supplier"),
       description: "Sent back to the supplier",
       icon: PackageRemoveIcon,
     },

@@ -1,4 +1,11 @@
-import { addQuantity, isQuantityString } from "@/lib/money"
+import {
+  addQuantity,
+  displayQuantity,
+  isQuantityString,
+  quantityPositive,
+} from "@/lib/money"
+
+import { batchesCoverShortage, shortageOf } from "./shortage-quantity"
 
 type AdjustmentShortageLot = {
   lot_id: string
@@ -84,24 +91,21 @@ export function buildAdjustmentPayload(input: AdjustmentRequestInput) {
       (row) => row.lot_id.trim() !== "" || row.quantity.trim() !== ""
     )
     for (const row of shortageRows) {
-      if (!isQuantityString(row.quantity) || Number(row.quantity) <= 0) {
+      if (!quantityPositive(row.quantity)) {
         throw new Error(`Row ${rowNumber} has a batch without a quantity.`)
       }
     }
     if (shortageRows.length > 0) {
-      const shortage = -Number(line.quantity_change.trim())
-      if (!(shortage > 0)) {
+      const shortage = shortageOf(line.quantity_change)
+      if (!shortage) {
         throw new Error(
           `Row ${rowNumber} lists batches on a line that is not a shortage.`
         )
       }
-      const allocated = shortageRows.reduce(
-        (sum, row) => addQuantity(sum, row.quantity.trim()),
-        "0"
-      )
-      if (addQuantity(allocated, line.quantity_change.trim()) !== "0.0000") {
+      const quantities = shortageRows.map((row) => row.quantity.trim())
+      if (!batchesCoverShortage(quantities, shortage)) {
         throw new Error(
-          `Row ${rowNumber} batch quantities (${shortageRows.map((row) => row.quantity.trim()).join(" + ") || "0"}) must sum to the shortage quantity (${String(shortage)}).`
+          `Row ${rowNumber} batch quantities (${quantities.join(" + ")}) must sum to the shortage quantity (${displayQuantity(shortage)}).`
         )
       }
     }

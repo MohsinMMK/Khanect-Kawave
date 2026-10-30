@@ -10,7 +10,7 @@ const snapshot = {
   transaction_date_source: "explicit" as const,
 }
 describe("immutable document transaction-date presentation v1", () => {
-  it("uses the frozen date and actual issue instant separately across Qatar midnight", () => {
+  it("uses the frozen date and actual issue instant separately across Qatar midnight, and labels server_today as server admission rather than staff entry", () => {
     const facts = documentDateFacts({
       render_document: snapshot,
       posted_at: "2030-01-01T00:00:00Z",
@@ -20,8 +20,6 @@ describe("immutable document transaction-date presentation v1", () => {
     expect(facts.recordedAt).toBe(formatQatarPostedOn(recorded))
     expect(facts.recordedAt).toContain("01:30")
     expect(facts.recordedAt).not.toContain("2030")
-  })
-  it("labels server_today as server admission rather than staff entry", () => {
     expect(
       documentDateFacts({
         render_document: {
@@ -33,7 +31,7 @@ describe("immutable document transaction-date presentation v1", () => {
       }).transactionDateNote
     ).toBe("Date (Qatar time) set when saved.")
   })
-  it("does not enrich absent, invalid or legacy frozen dates or substitute a live posted timestamp for sealed null issue time", () => {
+  it("does not enrich absent, invalid or legacy frozen dates, substitute a live posted timestamp for sealed null issue time or manufacture one from an issued calendar date", () => {
     const renderDocuments = [
       { snapshot_version: 1, issued_at: recorded },
       { ...snapshot, transaction_date: null, transaction_date_source: null },
@@ -55,8 +53,9 @@ describe("immutable document transaction-date presentation v1", () => {
         posted_at: recorded,
       }).recordedAt
     ).toBe("Saved time unavailable")
-  })
-  it("shows the known actual posted instant for snapshot-less data but never manufactures one from an issued calendar date", () => {
+
+    // Snapshot-less data shows the known posted instant, but an issued
+    // calendar date never manufactures one.
     const facts = documentDateFacts({ posted_at: recorded })
     expect(facts.transactionDate).toBe("Original date unavailable")
     expect(facts.recordedAt).toBe(formatQatarPostedOn(recorded))

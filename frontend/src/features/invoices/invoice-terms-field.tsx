@@ -12,11 +12,11 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { MAX_PAYMENT_TERMS_DAYS } from "@/lib/payment-terms"
 import {
   addCalendarDays,
   formatDueDate,
   invoiceTermsError,
-  MAX_PAYMENT_TERMS_DAYS,
   plannedInvoiceTerms,
   plannedTermsText,
   type InvoiceTermsChoice,

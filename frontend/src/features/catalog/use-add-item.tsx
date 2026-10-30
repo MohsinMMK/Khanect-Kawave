@@ -113,6 +113,7 @@ import {
   type SavedItem,
 } from "./add-item-model"
 import { PriceRow, ProductSearch } from "./add-item-fields"
+import { shopPriceRule } from "./catalog-utils"
 
 type BarcodeSource = "shop" | "box"
 
@@ -413,7 +414,7 @@ export function useAddItem({
   const canonicalPrice = price.trim() ? parseStaffMoney(price) : null
   const priceError =
     price.trim() && !(canonicalPrice && moneyPositive(canonicalPrice))
-      ? "Enter a price above zero with up to 2 decimals, like 3499 or 12.50."
+      ? `Enter a price above zero, ${shopPriceRule()}.`
       : null
 
   const takenCodes = useMemo(

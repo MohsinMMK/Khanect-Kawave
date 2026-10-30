@@ -5,9 +5,8 @@ import {
   duplicateInvoiceFromDocument,
   duplicateInvoiceFromDraft,
   invoiceHasDuplicableLines,
-  omittedDevicesMessage,
-  plainQuantity,
 } from "./invoice-duplicate"
+import { omittedDevicesMessage } from "@/features/sales-documents/duplicate-lines"
 
 function line(overrides: Partial<DocumentLineView>): DocumentLineView {
   return {
@@ -27,7 +26,7 @@ function line(overrides: Partial<DocumentLineView>): DocumentLineView {
 }
 
 describe("duplicateInvoiceFromDocument", () => {
-  it("copies a pack line in its transaction unit and price and leaves devices out", () => {
+  it("copies a pack line in its transaction unit and price, leaves devices out and gives every copied line a new client line id", () => {
     const copy = duplicateInvoiceFromDocument({
       party_id: null,
       lines: [
@@ -58,15 +57,13 @@ describe("duplicateInvoiceFromDocument", () => {
         pack_version_id: "pack-12",
       }),
     ])
-  })
 
-  it("gives every copied line a new client line id", () => {
-    const copy = duplicateInvoiceFromDocument({
+    const pair = duplicateInvoiceFromDocument({
       party_id: "c",
       lines: [line({}), line({ line_no: 2, variant_id: "variant-2" })],
       render_document: undefined,
     })
-    const ids = copy.content.lines?.map((item) => item.client_line_id)
+    const ids = pair.content.lines?.map((item) => item.client_line_id)
     expect(new Set(ids).size).toBe(2)
   })
 })
@@ -140,13 +137,6 @@ describe("duplicateInvoiceFromDraft", () => {
 })
 
 describe("duplicate helpers", () => {
-  it("writes posted quantities as staff would type them", () => {
-    expect(plainQuantity("1.0000")).toBe("1")
-    expect(plainQuantity("2.5000")).toBe("2.5")
-    expect(plainQuantity("10")).toBe("10")
-    expect(plainQuantity("0.1250")).toBe("0.125")
-  })
-
   it("needs a non-device line and words the device notice", () => {
     expect(
       invoiceHasDuplicableLines([{ line_kind: "device", device_id: "d" }])

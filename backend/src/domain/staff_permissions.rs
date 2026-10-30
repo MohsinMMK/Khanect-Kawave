@@ -406,8 +406,13 @@ pub async fn replace_legacy(
     let Some(stored_hash) = stored_hash else {
         return Err(AppError::unauthenticated());
     };
-    if !crate::auth::credentials::verify_managed_bounded(password, Some(stored_hash.clone()))
-        .await?
+    if !crate::auth::credentials::verify_reentry_bounded(
+        pool,
+        &format!("user:{}", actor.id),
+        password,
+        stored_hash.clone(),
+    )
+    .await?
     {
         return Err(AppError::unauthenticated());
     }

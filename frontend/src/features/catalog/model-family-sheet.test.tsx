@@ -3,6 +3,8 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { setShopLocation } from "@/lib/shop-location"
+
 import { ModelFamilySheet } from "./model-family-sheet"
 
 function json(data: unknown) {
@@ -12,7 +14,10 @@ function json(data: unknown) {
   })
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  setShopLocation(null)
+})
 
 describe("ModelFamilySheet", () => {
   it("checks and saves the chosen items in one step without an invented price, and saves nothing on catalog problems", async () => {
@@ -222,6 +227,62 @@ describe("ModelFamilySheet", () => {
       screen.getAllByLabelText("Item code")[0]
     ).toHaveAccessibleDescription("Enter an item code.")
   })
+
+  it.each([
+    {
+      currency: "KWD",
+      scale: 3,
+      accepted: "12.500",
+      rejected: "12.5000",
+      rule: "Enter a KWD amount with up to 3 decimals.",
+    },
+    {
+      currency: "JPY",
+      scale: 0,
+      accepted: "1299",
+      rejected: "12.50",
+      rule: "Enter a JPY amount with no decimals.",
+    },
+  ])(
+    "checks a price at the $currency shop's decimals",
+    async ({ currency, scale, accepted, rejected, rule }) => {
+      setShopLocation({
+        country_code: currency === "KWD" ? "KW" : "JP",
+        time_zone: currency === "KWD" ? "Asia/Kuwait" : "Asia/Tokyo",
+        base_currency: currency,
+        money_scale: scale,
+      })
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => json([]))
+      )
+      const user = userEvent.setup()
+      render(
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <ModelFamilySheet
+            open
+            onOpenChange={() => {}}
+            canWrite
+            onCommitted={async () => {}}
+          />
+        </QueryClientProvider>
+      )
+
+      const price = await screen.findByLabelText(`Price · ${currency}`)
+      await user.type(price, rejected)
+      await user.click(screen.getByRole("button", { name: "Save items" }))
+      expect(await screen.findByText(rule)).toBeInTheDocument()
+
+      await user.clear(price)
+      await user.type(price, accepted)
+      await user.click(screen.getByRole("button", { name: "Save items" }))
+      await waitFor(() => expect(screen.queryByText(rule)).toBeNull())
+    }
+  )
 
   it("saves a new model's specifications on every item and its notes on the model", async () => {
     const previews: { rows: { attributes: unknown }[] }[] = []

@@ -1,5 +1,6 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
+import { setShopLocation } from "@/lib/shop-location"
 import { SessionWorkspaceBoundary } from "@/lib/session-workspace"
 import type { QueryClient } from "@tanstack/react-query"
 import {
@@ -53,6 +54,7 @@ afterEach(() => {
   vi.mocked(window.print).mockRestore()
   vi.unstubAllGlobals()
   restoreViewport()
+  setShopLocation(null)
   sessionRuntime.adopt(null, true)
   toasts.success.mockReset()
   toasts.warning.mockReset()
@@ -623,6 +625,60 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(reconciliationReads(ledger)).not.toContain(
       "/api/cash-sessions/till-b/reconciliation"
     )
+  })
+
+  it("opens and counts a till at the shop currency's minor units", async () => {
+    setShopLocation({
+      country_code: "JP",
+      time_zone: "Asia/Tokyo",
+      base_currency: "JPY",
+      money_scale: 0,
+    })
+    const ledger = stubTillLifecycle([])
+    const user = userEvent.setup()
+    const first = renderMoney("cash-shift")
+    expect(await screen.findByLabelText("Starting cash")).toHaveValue("0")
+    const open = screen.getByRole("button", { name: "Open till" })
+    expect(open).toBeEnabled()
+    await user.click(open)
+    await waitFor(() => expect(ledger.posts).toHaveLength(1))
+    expect(ledger.posts[0].body).toEqual({ opening_cash: "0" })
+    first.unmount()
+
+    setShopLocation({
+      country_code: "KW",
+      time_zone: "Asia/Kuwait",
+      base_currency: "KWD",
+      money_scale: 3,
+    })
+    stubTillLifecycle([tillA])
+    const kuwait = renderMoney("cash-shift")
+    await waitFor(() =>
+      expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Count notes and coins" })
+    )
+    await user.type(screen.getByLabelText("KWD 0.005"), "3")
+    expect(screen.getByLabelText("Counted cash")).toHaveValue("0.015")
+    kuwait.unmount()
+
+    // A currency without a notes list keeps only the counted total.
+    setShopLocation({
+      country_code: "CH",
+      time_zone: "Europe/Zurich",
+      base_currency: "CHF",
+      money_scale: 2,
+    })
+    stubTillLifecycle([tillA])
+    renderMoney("cash-shift")
+    await waitFor(() =>
+      expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
+    )
+    expect(screen.getByLabelText("Counted cash")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Count notes and coins" })
+    ).not.toBeInTheDocument()
   })
 
   it("clears a rejection on reopen, then permits correction and explicit replacement", async () => {

@@ -31,6 +31,9 @@ export type SampleDocumentSource = {
   logo: ShopSettings["logo"]
   taxApplied: boolean
   taxStatus: string
+  /** The shop's book currency and its minor units (O17). */
+  currency: string
+  moneyScale: number
   businessProfile: ShopSettings["business_profile"]
   paymentDetails: string
   footerText: string
@@ -72,6 +75,8 @@ export function sampleDocumentSource(
     logo: settings.logo ?? null,
     taxApplied: settings.tax_applied,
     taxStatus: settings.tax_status,
+    currency: settings.base_currency,
+    moneyScale: settings.money_scale,
     businessProfile: settings.business_profile,
     paymentDetails: (
       documents?.payment_details_text ??
@@ -114,33 +119,34 @@ export function sampleDocumentSource(
   }
 }
 
-type SampleLine = {
+type SampleLineSeed = {
   name: string
   variant: string | null
   sku: string
   kind: string
   quantity: string
-  unitPrice: string
-  amount: string
+  /** Whole currency units; scaled to the shop's decimals when shown. */
+  unitPrice: number
   unit: string
   imei?: string
 }
 
-/** Realistic Qatar shop lines in QAR; amounts are quantity × unit price. */
-const SAMPLE_LINES: Record<
-  ShopSettings["business_profile"],
-  { lines: SampleLine[]; total: string }
-> = {
-  electronics: {
-    lines: [
+type SampleLine = Omit<SampleLineSeed, "unitPrice"> & {
+  unitPrice: string
+  amount: string
+}
+
+/** Example shop lines; prices follow the shop's currency decimals. */
+const SAMPLE_LINES: Record<ShopSettings["business_profile"], SampleLineSeed[]> =
+  {
+    electronics: [
       {
         name: "Samsung Galaxy A55",
         variant: "128 GB · Navy",
         sku: "SM-A556",
         kind: "device",
         quantity: "1",
-        unitPrice: "1299.00",
-        amount: "1299.00",
+        unitPrice: 1299,
         unit: "pc",
         imei: "356938035643809",
       },
@@ -150,8 +156,7 @@ const SAMPLE_LINES: Record<
         sku: "CHG-25W",
         kind: "accessory",
         quantity: "2",
-        unitPrice: "59.00",
-        amount: "118.00",
+        unitPrice: 59,
         unit: "pc",
       },
       {
@@ -160,23 +165,18 @@ const SAMPLE_LINES: Record<
         sku: "SP-A55",
         kind: "accessory",
         quantity: "1",
-        unitPrice: "35.00",
-        amount: "35.00",
+        unitPrice: 35,
         unit: "pc",
       },
     ],
-    total: "1452.00",
-  },
-  general_retail: {
-    lines: [
+    general_retail: [
       {
         name: "Arabic coffee",
         variant: "Cardamom · 500 g",
         sku: "COF-500",
         kind: "accessory",
         quantity: "4",
-        unitPrice: "38.50",
-        amount: "154.00",
+        unitPrice: 38.5,
         unit: "pack",
       },
       {
@@ -185,8 +185,7 @@ const SAMPLE_LINES: Record<
         sku: "DAT-1KG",
         kind: "accessory",
         quantity: "2",
-        unitPrice: "95.00",
-        amount: "190.00",
+        unitPrice: 95,
         unit: "box",
       },
       {
@@ -195,22 +194,19 @@ const SAMPLE_LINES: Record<
         sku: "TRY-01",
         kind: "accessory",
         quantity: "1",
-        unitPrice: "120.00",
-        amount: "120.00",
+        unitPrice: 120,
         unit: "pc",
       },
     ],
-    total: "464.00",
-  },
-}
+  }
 
 const SAMPLE_CUSTOMER: DocumentIdentity = {
   entity_type: "company",
   legal_name: "Al Noor Trading W.L.L.",
   contact_name: "Fatima Al-Sulaiti",
   name: "Al Noor Trading",
-  address: "Building 12, Street 230\nAl Sadd, Doha",
-  phone: "+974 5512 3456",
+  address: "Building 12, Market Street\nCity Centre",
+  phone: "+1 555 0100",
   email: "accounts@alnoor.example",
 }
 
@@ -218,6 +214,25 @@ const SAMPLE_REFERENCE = "PO-2231"
 
 function optional(value: string): string | null {
   return value ? value : null
+}
+
+/** The sample lines and total at the shop's decimals; amount = quantity × price. */
+function scaledLines(source: SampleDocumentSource): {
+  lines: SampleLine[]
+  total: string
+  zero: string
+} {
+  const scale = source.moneyScale
+  const factor = 10 ** scale
+  const text = (minor: number) => (minor / factor).toFixed(scale)
+  let totalMinor = 0
+  const lines = SAMPLE_LINES[source.businessProfile].map((line) => {
+    const priceMinor = Math.round(line.unitPrice * factor)
+    const amountMinor = priceMinor * Number(line.quantity)
+    totalMinor += amountMinor
+    return { ...line, unitPrice: text(priceMinor), amount: text(amountMinor) }
+  })
+  return { lines, total: text(totalMinor), zero: text(0) }
 }
 
 /** The presentation a new document would freeze from these settings. */
@@ -248,7 +263,7 @@ function sampleRenderDocument(
   kind: "invoice" | "quote",
   now: number
 ): RenderDocument {
-  const { lines, total } = SAMPLE_LINES[source.businessProfile]
+  const { lines, total, zero } = scaledLines(source)
   const issuedAt = new Date(now).toISOString()
   const presentation = issuerPresentation(source, kind)
   return {
@@ -269,7 +284,9 @@ function sampleRenderDocument(
     },
     party_id: "settings-example-customer",
     customer: SAMPLE_CUSTOMER,
-    currency: "QAR",
+    // The server sends the shop's currency here; the shared type still says
+    // "QAR" (cross-area request to widen `RenderDocument.currency`).
+    currency: source.currency as RenderDocument["currency"],
     issued_at: issuedAt,
     tax_status: source.taxStatus,
     tax_applied: source.taxApplied,
@@ -297,8 +314,8 @@ function sampleRenderDocument(
         serial: null,
       },
     })),
-    amounts: { subtotal: total, discount: "0.00", tax: "0.00", total },
-    original_on_account: "0.00",
+    amounts: { subtotal: total, discount: zero, tax: zero, total },
+    original_on_account: zero,
     terms: { payment_terms_days: null, due_on: null, provenance: "recorded" },
     accepted_offer: null,
     presentation:
@@ -330,7 +347,7 @@ export function sampleInvoice(
     party_id: snapshot.party_id,
     originating_document_id: null,
     linked_document_id: null,
-    currency: "QAR",
+    currency: source.currency,
     memo: "",
     offset_amount: null,
     posted_at: snapshot.issued_at,
@@ -348,7 +365,7 @@ export function sampleInvoice(
         cash_session_id: null,
       },
     ],
-    original_on_account: "0.00",
+    original_on_account: snapshot.original_on_account,
     render_document: snapshot,
   }
 }
@@ -359,7 +376,7 @@ export function sampleQuote(
   now: number = Date.now()
 ): QuoteRevision {
   const snapshot = sampleRenderDocument(source, "quote", now)
-  const { lines, total } = SAMPLE_LINES[source.businessProfile]
+  const { lines, total, zero } = scaledLines(source)
   return {
     render_document: snapshot,
     render_document_sha256: "",
@@ -392,7 +409,7 @@ export function sampleQuote(
         email: SAMPLE_CUSTOMER.email,
       },
       quote_number: snapshot.document_number,
-      currency: "QAR",
+      currency: source.currency,
       tax_label: "Not a tax invoice",
       terms: optional(source.quoteTerms),
       payment_terms_days: null,
@@ -407,11 +424,11 @@ export function sampleQuote(
         unit_symbol: line.unit,
         unit_price: line.unitPrice,
         gross: line.amount,
-        discount: "0.00",
+        discount: zero,
         net: line.amount,
       })),
       gross: total,
-      discount: "0.00",
+      discount: zero,
       net: total,
       issuer_presentation: snapshot.issuer_presentation ?? null,
     },

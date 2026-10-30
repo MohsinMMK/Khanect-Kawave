@@ -1109,7 +1109,16 @@ async fn stocktake_inactive_variants_stay_countable() {
         assert_eq!(response.status(), StatusCode::CREATED);
     }
 
-    async fn deactivate(router: axum::Router, variant: &str, sku: &str, owner: &SessionCookies) {
+    // An item with stock cannot be made inactive through the API any more
+    // (BE-4), so this asserts the refusal and then flips the flag directly to
+    // stand in for items deactivated before that rule.
+    async fn deactivate(
+        router: axum::Router,
+        pool: &sqlx::PgPool,
+        variant: &str,
+        sku: &str,
+        owner: &SessionCookies,
+    ) {
         let response = send(
             router,
             json_request(
@@ -1127,7 +1136,14 @@ async fn stocktake_inactive_variants_stay_countable() {
             ),
         )
         .await;
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = json_body(response).await;
+        assert_eq!(body["error"]["details"]["fields"]["is_active"], "has_stock");
+        sqlx::query("UPDATE variants SET is_active = FALSE WHERE id = $1")
+            .bind(variant)
+            .execute(pool)
+            .await
+            .expect("legacy inactive item with stock");
     }
 
     let period = json_body(
@@ -1157,7 +1173,7 @@ async fn stocktake_inactive_variants_stay_countable() {
         &owner,
     )
     .await;
-    deactivate(router.clone(), &before_id, "INACTIVE-BEFORE", &owner).await;
+    deactivate(router.clone(), &pool, &before_id, "INACTIVE-BEFORE", &owner).await;
     let draft = json_body(
         post(
             router.clone(),
@@ -1240,7 +1256,7 @@ async fn stocktake_inactive_variants_stay_countable() {
     .await;
     assert_eq!(counted.status(), StatusCode::OK);
     let version = json_body(counted).await["version"].as_i64().unwrap();
-    deactivate(router.clone(), &after_id, "INACTIVE-AFTER", &owner).await;
+    deactivate(router.clone(), &pool, &after_id, "INACTIVE-AFTER", &owner).await;
     let rebased = send(
         router.clone(),
         json_request(

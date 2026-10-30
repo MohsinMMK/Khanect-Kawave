@@ -31,9 +31,10 @@ import {
   addMoney,
   isMoneyString,
   moneyEqual,
-  parseStaffMoney,
+  moneyPositive,
+  zeroMoney,
 } from "@/lib/money"
-import { validJournalSide } from "./accounting-model"
+import { journalAmount, validJournalSide } from "./accounting-model"
 
 type JournalCommand = Readonly<{
   idempotency_key: string
@@ -166,11 +167,11 @@ export function JournalPanel({
   const [periodId, setPeriodId] = useState("")
   const [memo, setMemo] = useState("")
   const [a1, setA1] = useState("")
-  const [d1, setD1] = useState("0.00")
-  const [c1, setC1] = useState("0.00")
+  const [d1, setD1] = useState(zeroMoney)
+  const [c1, setC1] = useState(zeroMoney)
   const [a2, setA2] = useState("")
-  const [d2, setD2] = useState("0.00")
-  const [c2, setC2] = useState("0.00")
+  const [d2, setD2] = useState(zeroMoney)
+  const [c2, setC2] = useState(zeroMoney)
   const journalKey = useIdempotencyKey("je")
   const [pending, setPending] = useState(false)
   const attemptRef = useRef<JournalAttempt | null>(null)
@@ -214,12 +215,8 @@ export function JournalPanel({
 
   const debitTotal = (() => {
     try {
-      const left = parseStaffMoney(
-        retainedCommand?.lines[0]?.debit ?? (d1.trim() || "0.00")
-      )
-      const right = parseStaffMoney(
-        retainedCommand?.lines[1]?.debit ?? (d2.trim() || "0.00")
-      )
+      const left = retainedCommand?.lines[0]?.debit ?? journalAmount(d1)
+      const right = retainedCommand?.lines[1]?.debit ?? journalAmount(d2)
       if (!left || !right) {
         return null
       }
@@ -230,12 +227,8 @@ export function JournalPanel({
   })()
   const creditTotal = (() => {
     try {
-      const left = parseStaffMoney(
-        retainedCommand?.lines[0]?.credit ?? (c1.trim() || "0.00")
-      )
-      const right = parseStaffMoney(
-        retainedCommand?.lines[1]?.credit ?? (c2.trim() || "0.00")
-      )
+      const left = retainedCommand?.lines[0]?.credit ?? journalAmount(c1)
+      const right = retainedCommand?.lines[1]?.credit ?? journalAmount(c2)
       if (!left || !right) {
         return null
       }
@@ -251,7 +244,7 @@ export function JournalPanel({
     a1 &&
     a2 &&
     balanced &&
-    debitTotal !== "0.00" &&
+    moneyPositive(debitTotal ?? "") &&
     validJournalSide(d1, c1) &&
     validJournalSide(d2, c2)
   )
@@ -266,10 +259,10 @@ export function JournalPanel({
     let attempt = attemptRef.current
     if (!attempt) {
       if (!valid) return
-      const debit1 = parseStaffMoney(d1.trim() || "0.00")
-      const credit1 = parseStaffMoney(c1.trim() || "0.00")
-      const debit2 = parseStaffMoney(d2.trim() || "0.00")
-      const credit2 = parseStaffMoney(c2.trim() || "0.00")
+      const debit1 = journalAmount(d1)
+      const credit1 = journalAmount(c1)
+      const debit2 = journalAmount(d2)
+      const credit2 = journalAmount(c2)
       if (!debit1 || !credit1 || !debit2 || !credit2) return
       const command: JournalCommand = Object.freeze({
         idempotency_key: journalKey.key,

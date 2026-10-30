@@ -114,6 +114,7 @@ export const shellEn = {
   "toolbar.filters": "Filters",
   "toolbar.filtersApplied": "Filters ({count} applied)",
   "toolbar.clearFilters": "Clear filters",
+  "toolbar.filtersDone": "Done",
   "toolbar.appliedFilters": "Applied filters",
   "toolbar.more": "More",
   "download.label": "Download",
@@ -143,6 +144,7 @@ export const shellEn = {
   "toolbar.display.sortBy": "Sort by",
   "toolbar.display.order": "Order",
   "toolbar.display.columns": "Columns",
+  "toolbar.display.columnsShown": "{shown} of {total}",
   "record.layout": "Layout",
   "record.layout.drawer": "Drawer",
   "record.layout.page": "Full page",
@@ -171,8 +173,6 @@ export const shellEn = {
   "table.lastPage": "Last page",
   "table.goToPage": "Page {page}",
   "table.pageOf": "Page {page} of {pages}",
-  "table.previous": "Previous",
-  "table.next": "Next",
   "table.rowsPerPage": "Rows per page",
   "table.fit": "Fit",
   "table.loadFailed": "This page could not be loaded.",
@@ -184,6 +184,20 @@ export const shellEn = {
   "shell.maintenance.soonDetail":
     "From {start} to {end}, changes will be paused. You can still look things up.",
   "shell.notice.hide": "Hide notice: {title}",
+  "shell.state.loading": "Loading",
+  "shell.state.failed": "Request failed",
+  "shell.state.working": "Working",
+  "shell.permission.title": "Not permitted",
+  "shell.permission.role":
+    "Your role can't {action}. Ask the owner or an accountant.",
+  "shell.permission.roleAny":
+    "Your role can't do this. Ask the owner or an accountant.",
+  "shell.permission.ownerOnly": "Only the owner can {action}. Ask the owner.",
+  "shell.permission.ownerOnlyAny": "Only the owner can do this. Ask the owner.",
+  "shell.back": "Back",
+  "shell.quantity.field": "Quantity for {label}",
+  "shell.quantity.decrease": "Decrease quantity for {label}",
+  "shell.quantity.increase": "Increase quantity for {label}",
 } satisfies Record<string, string>
 
 export const shellAr: Record<keyof typeof shellEn, string> = {
@@ -301,6 +315,7 @@ export const shellAr: Record<keyof typeof shellEn, string> = {
   "toolbar.filters": "عوامل التصفية",
   "toolbar.filtersApplied": "عوامل التصفية ({count} مطبّقة)",
   "toolbar.clearFilters": "مسح عوامل التصفية",
+  "toolbar.filtersDone": "تم",
   "toolbar.appliedFilters": "عوامل التصفية المطبّقة",
   "toolbar.more": "المزيد",
   "download.label": "تنزيل",
@@ -329,6 +344,7 @@ export const shellAr: Record<keyof typeof shellEn, string> = {
   "toolbar.display.sortBy": "ترتيب حسب",
   "toolbar.display.order": "الترتيب",
   "toolbar.display.columns": "الأعمدة",
+  "toolbar.display.columnsShown": "{shown} من {total}",
   "record.layout": "التخطيط",
   "record.layout.drawer": "لوحة جانبية",
   "record.layout.page": "صفحة كاملة",
@@ -357,8 +373,6 @@ export const shellAr: Record<keyof typeof shellEn, string> = {
   "table.lastPage": "الصفحة الأخيرة",
   "table.goToPage": "الصفحة {page}",
   "table.pageOf": "الصفحة {page} من {pages}",
-  "table.previous": "السابق",
-  "table.next": "التالي",
   "table.rowsPerPage": "الصفوف في الصفحة",
   "table.fit": "ملاءمة",
   "table.loadFailed": "تعذّر تحميل هذه الصفحة.",
@@ -370,4 +384,19 @@ export const shellAr: Record<keyof typeof shellEn, string> = {
   "shell.maintenance.soonDetail":
     "من {start} إلى {end} ستتوقف التغييرات. يمكنك الاطلاع على البيانات.",
   "shell.notice.hide": "إخفاء الإشعار: {title}",
+  "shell.state.loading": "جارٍ التحميل",
+  "shell.state.failed": "تعذّر تنفيذ الطلب",
+  "shell.state.working": "جارٍ التنفيذ",
+  "shell.permission.title": "غير مسموح",
+  "shell.permission.role":
+    "لا يسمح دورك بما يلي: {action}. اطلب ذلك من المالك أو المحاسب.",
+  "shell.permission.roleAny":
+    "لا يسمح دورك بذلك. اطلب ذلك من المالك أو المحاسب.",
+  "shell.permission.ownerOnly":
+    "المالك وحده يمكنه: {action}. اطلب ذلك من المالك.",
+  "shell.permission.ownerOnlyAny": "المالك وحده يمكنه ذلك. اطلب ذلك من المالك.",
+  "shell.back": "رجوع",
+  "shell.quantity.field": "الكمية: {label}",
+  "shell.quantity.decrease": "إنقاص الكمية: {label}",
+  "shell.quantity.increase": "زيادة الكمية: {label}",
 }

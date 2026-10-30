@@ -23,6 +23,11 @@ pub const TOPICS: &[&str] = &["question", "problem", "account", "idea"];
 const HOURLY_LIMIT: i64 = 5;
 /// The shortest wait between two downloads of one shop's records.
 const EXPORT_COOLDOWN_MINUTES: i32 = 10;
+/// How long the records-download claim may wait, idle, while the ZIP is
+/// built. The claim's control transaction holds the shop's download lock
+/// until `record_export` commits; it lifts the request pools' 60-second
+/// `crate::config::REQUEST_IDLE_IN_TRANSACTION_TIMEOUT` for that wait only.
+pub const EXPORT_CLAIM_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 /// Requests the inbox lists at once.
 const INBOX_LIMIT: i64 = 200;
 /// A person's own recent requests on the Help page.
@@ -258,6 +263,10 @@ pub async fn claim_export(
 ) -> Result<Transaction<'static, Postgres>, AppError> {
     let control = require_pool(&state.control)?;
     let mut tx = control.begin().await?;
+    sqlx::query("SELECT set_config('idle_in_transaction_session_timeout', $1, true)")
+        .bind(EXPORT_CLAIM_IDLE_TIMEOUT.as_millis().to_string())
+        .execute(&mut *tx)
+        .await?;
     let locked: bool = sqlx::query_scalar(
         "SELECT pg_try_advisory_xact_lock(hashtextextended('shop-export:' || $1, 0))",
     )

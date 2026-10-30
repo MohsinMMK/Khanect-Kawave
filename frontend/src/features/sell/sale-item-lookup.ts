@@ -14,10 +14,12 @@ import {
   addQuantity,
   isQuantityString,
   isWholeQuantity,
+  moneyDecimalsRule,
   moneyEqual,
   parseStaffMoney,
   quantityPositive,
 } from "@/lib/money"
+import { shopCurrency } from "@/lib/shop-location"
 import { deviceStatusPhrase } from "@/lib/staff-labels"
 import type { DeviceView, ResolvedPrice, Variant } from "@/lib/types"
 import {
@@ -31,26 +33,25 @@ import {
   type ServiceCartLine,
 } from "./sale-lines"
 
-export type PricedItem = {
+type PricedItem = {
   resolved: ResolvedPrice
   unitPrice: string
   overridden: boolean
 }
 
-export const NO_SAVED_PRICE_MESSAGE =
-  "No saved price. Enter a QAR price with at most 2 decimals"
-export const PRICE_OVERRIDE_DENIED_MESSAGE =
+const noSavedPriceMessage = (): string =>
+  `No saved price. Enter a ${shopCurrency()} price ${moneyDecimalsRule()}`
+const PRICE_OVERRIDE_DENIED_MESSAGE =
   "You do not have permission to change a saved price"
 export const PACK_PRICE_DENIED_MESSAGE =
   "You do not have permission to set a pack price"
-export const LINE_PRICE_FORMAT_MESSAGE =
-  "Enter a QAR price with no more than 2 decimal places"
-export const SERVICE_FEE_FORMAT_MESSAGE =
-  "Enter a QAR fee with no more than 2 decimal places"
-export const QUANTITY_FORMAT_MESSAGE =
+const linePriceFormatMessage = (): string =>
+  `Enter a ${shopCurrency()} price ${moneyDecimalsRule()}`
+const serviceFeeFormatMessage = (): string =>
+  `Enter a ${shopCurrency()} fee ${moneyDecimalsRule()}`
+const QUANTITY_FORMAT_MESSAGE =
   "Enter a positive quantity with up to 4 decimals"
-export const WHOLE_QUANTITY_MESSAGE =
-  "Whole-unit stock needs an integer quantity"
+const WHOLE_QUANTITY_MESSAGE = "Whole-unit stock needs an integer quantity"
 export const EMPTY_BARCODE_MESSAGE = "Scan or enter a barcode first"
 export const EMPTY_IDENTIFIER_MESSAGE = "Scan or type IMEI or serial"
 
@@ -77,7 +78,7 @@ export async function resolveLinePrice({
     ? parseStaffMoney(enteredPrice)
     : resolved.price
   if (!entered) {
-    throw new Error(NO_SAVED_PRICE_MESSAGE)
+    throw new Error(noSavedPriceMessage())
   }
   const overridden = Boolean(resolved.price && entered !== resolved.price)
   if (overridden && !canOverridePrice) {
@@ -86,14 +87,14 @@ export async function resolveLinePrice({
   return { resolved, unitPrice: entered, overridden }
 }
 
-export type LookupRejection =
+type LookupRejection =
   | "not_found"
   | "ambiguous"
   | "unavailable"
   | "duplicate"
   | "serialized"
 
-export type LookupResult<T> =
+type LookupResult<T> =
   | { status: "found"; value: T }
   | { status: "rejected"; reason: LookupRejection; message: string }
 
@@ -146,8 +147,16 @@ export function cartDeviceIds(lines: readonly CartLine[]): string[] {
   )
 }
 
+/** The identifier a picked device fills in: its IMEI, else its serial. */
+export function deviceLookupCode(device: DeviceView): string {
+  const imei = device.identifiers.find(
+    (item) => item.identifier_type === "imei"
+  )
+  return (imei ?? device.identifiers[0])?.value ?? ""
+}
+
 /** Joined identifiers shown on a device line, falling back to the record id. */
-export function deviceIdentifierLabel(device: DeviceView): string {
+function deviceIdentifierLabel(device: DeviceView): string {
   return device.identifiers.map((item) => item.value).join(" / ") || device.id
 }
 
@@ -242,7 +251,7 @@ export async function repriceLinesForCustomer(
   )
 }
 
-export type DraftValidation<T> =
+type DraftValidation<T> =
   | { ok: true; value: T }
   | { ok: false; field: "quantity" | "price"; message: string }
 
@@ -266,7 +275,7 @@ export function validateAccessoryDraft({
   }
   const unitPrice = parseStaffMoney(enteredPrice)
   if (!unitPrice) {
-    return { ok: false, field: "price", message: LINE_PRICE_FORMAT_MESSAGE }
+    return { ok: false, field: "price", message: linePriceFormatMessage() }
   }
   return { ok: true, value: { quantity: trimmed, unitPrice } }
 }
@@ -277,7 +286,7 @@ export function validateServiceDraft(
 ): DraftValidation<{ unitPrice: string }> {
   const unitPrice = parseStaffMoney(enteredPrice)
   if (!unitPrice) {
-    return { ok: false, field: "price", message: SERVICE_FEE_FORMAT_MESSAGE }
+    return { ok: false, field: "price", message: serviceFeeFormatMessage() }
   }
   return { ok: true, value: { unitPrice } }
 }
@@ -396,12 +405,12 @@ export async function prepareServiceLine({
 }
 
 /** Field updates applied to the edited line, or a staff-facing error. */
-export type LineEditResult<T extends CartLine> =
+type LineEditResult<T extends CartLine> =
   | { ok: true; patch: Partial<T> }
   | { ok: false; message: string }
 
 /** Synchronous quantity and price checks for an edited accessory line. */
-export function validateAccessoryEdit(
+function validateAccessoryEdit(
   line: AccessoryCartLine,
   quantity: string,
   unitPrice: string
@@ -418,18 +427,18 @@ export function validateAccessoryEdit(
   }
   const canonicalPrice = parseStaffMoney(unitPrice)
   if (!canonicalPrice) {
-    return { ok: false, field: "price", message: LINE_PRICE_FORMAT_MESSAGE }
+    return { ok: false, field: "price", message: linePriceFormatMessage() }
   }
   return { ok: true, value: { quantity, unitPrice: canonicalPrice } }
 }
 
 /** Synchronous price check for an edited device or service line. */
-export function validateLinePriceEdit(
+function validateLinePriceEdit(
   unitPrice: string
 ): DraftValidation<{ unitPrice: string }> {
   const canonicalPrice = parseStaffMoney(unitPrice)
   if (!canonicalPrice) {
-    return { ok: false, field: "price", message: LINE_PRICE_FORMAT_MESSAGE }
+    return { ok: false, field: "price", message: linePriceFormatMessage() }
   }
   return { ok: true, value: { unitPrice: canonicalPrice } }
 }

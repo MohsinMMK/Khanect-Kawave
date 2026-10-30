@@ -1,6 +1,7 @@
 import type { DocumentBalances } from "@/lib/document-balances"
 import type { PaymentState } from "@/lib/document-status"
 import { moneyAtLeast, moneyEqual, sumMoney } from "@/lib/money"
+import { MAX_PAYMENT_TERMS_DAYS, parseTermsDays } from "@/lib/payment-terms"
 import type { RenderDocument } from "@/lib/render-document"
 
 const SHORT_MONTHS = [
@@ -55,9 +56,6 @@ export function invoiceDueText(
   return "No due date recorded"
 }
 
-/** Largest payment-terms override, in days (server rule, 0081). */
-export const MAX_PAYMENT_TERMS_DAYS = 3650
-
 function utcDate(value: string): Date | null {
   const match = DATE_ONLY.exec(value)
   if (!match) return null
@@ -100,12 +98,9 @@ export type InvoiceTermsChoice = {
   dueOn: string
 }
 
-/** Whole days 0–3650 typed by staff, or null. */
-export function parseTermsDays(text: string): number | null {
-  const trimmed = text.trim()
-  if (!/^\d{1,4}$/.test(trimmed)) return null
-  const days = Number(trimmed)
-  return days <= MAX_PAYMENT_TERMS_DAYS ? days : null
+/** Whole days 0–3650 typed by staff, or null (blank or unusable). */
+export function invoiceTermsDays(text: string): number | null {
+  return parseTermsDays(text) ?? null
 }
 
 /**
@@ -119,7 +114,7 @@ export function invoiceTermsError(
 ): string | null {
   if (choice.mode === "customer") return null
   if (choice.mode === "days")
-    return parseTermsDays(choice.days) === null
+    return invoiceTermsDays(choice.days) === null
       ? "Enter whole days from 0 to 3650."
       : null
   if (!choice.dueOn) return "Choose the due date."
@@ -135,7 +130,7 @@ export function invoiceTermsError(
 }
 
 /** Effective terms the invoice is expected to carry, before posting. */
-export type PlannedInvoiceTerms = {
+type PlannedInvoiceTerms = {
   /** Expected due date, or null while the invoice date is unknown. */
   dueOn: string | null
   /** Terms in days, or null while unknown. */
@@ -163,7 +158,7 @@ export function plannedInvoiceTerms(
     }
   }
   const days =
-    choice.mode === "days" ? parseTermsDays(choice.days) : customerTermsDays
+    choice.mode === "days" ? invoiceTermsDays(choice.days) : customerTermsDays
   return {
     dueOn:
       days !== null && invoiceDate ? addCalendarDays(invoiceDate, days) : null,
@@ -188,7 +183,7 @@ export function plannedTermsText(terms: PlannedInvoiceTerms): string {
 }
 
 /** Receivable facts for this invoice from the live balances endpoint. */
-export type InvoiceReceivable = {
+type InvoiceReceivable = {
   original: string
   outstanding: string
 }

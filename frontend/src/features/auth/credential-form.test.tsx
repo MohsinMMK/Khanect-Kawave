@@ -18,6 +18,7 @@ import {
   type LifecycleStatus,
 } from "@/lib/account-lifecycle"
 import { googleNavigation, type GoogleResultCode } from "@/lib/google-sign-in"
+import { keys } from "@/lib/query-keys"
 import { CredentialForm } from "./credential-form"
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status })
@@ -56,7 +57,7 @@ function setup(
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
   if (lifecycle !== "fetch")
-    queryClient.setQueryData(["public", "lifecycle-status"], lifecycle)
+    queryClient.setQueryData(keys.publicLifecycleStatus, lifecycle)
   const rootRoute = createRootRoute({ component: () => <Outlet /> })
   const router = createRouter({
     routeTree: rootRoute.addChildren([

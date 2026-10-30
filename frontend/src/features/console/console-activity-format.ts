@@ -73,6 +73,7 @@ const ACTION_KEYS: Record<string, MessageKey> = {
   "sign_in.failed": "console.activity.action.sign_in.failed",
   sign_out: "console.activity.action.sign_out",
   step_up: "console.activity.action.step_up",
+  "step_up.failed": "console.activity.action.step_up.failed",
   "settings.update": "console.activity.action.settings.update",
   "announcement.create": "console.activity.action.announcement.create",
   "announcement.end": "console.activity.action.announcement.end",

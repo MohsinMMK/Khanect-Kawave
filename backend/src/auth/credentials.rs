@@ -205,15 +205,14 @@ pub async fn hash_managed_password_async(password: String) -> Result<String, App
 
 /// Bounded async verification (dummy cover when `None`), permit-gated
 /// with the permit retained by the blocking work through cancellation.
-/// Permit saturation fails closed as `false` (generic authentication
-/// miss on pre-auth paths; the hash path above still surfaces 503).
+/// Permit saturation is `503 pool_saturated`, never a miss: sign-in gives
+/// the reserved attempt back (`rate_limit::give_back_if_busy`), so a busy
+/// checker cannot lock a person out (BE-10).
 pub async fn verify_managed_or_dummy_async(
     password: String,
     password_hash: Option<String>,
-) -> bool {
-    verify_managed_bounded(password, password_hash)
-        .await
-        .unwrap_or(false)
+) -> Result<bool, AppError> {
+    verify_managed_bounded(password, password_hash).await
 }
 
 /// Authenticated callers preserve saturation as 503 rather than reporting a
@@ -223,6 +222,32 @@ pub async fn verify_managed_bounded(
     password_hash: Option<String>,
 ) -> Result<bool, AppError> {
     run_bounded_kdf(move || Ok(verify_managed_or_dummy(&password, password_hash.as_deref()))).await
+}
+
+/// Verify a signed-in person's password re-entry under the per-person
+/// failed-attempt throttle (`rate_limit::reentry_key`): the attempt is
+/// reserved first, a right password clears the count, a wrong one keeps it,
+/// and a busy checker (`503`) gives it back. Too many wrong tries answer
+/// `429 rate_limited` before any password work.
+pub async fn verify_reentry_bounded(
+    pool: &sqlx::PgPool,
+    subject: &str,
+    password: String,
+    password_hash: String,
+) -> Result<bool, AppError> {
+    use crate::auth::rate_limit::{
+        clear_login_failures, give_back_if_busy, reentry_key, reserve_login_attempt,
+    };
+    let key = reentry_key(subject);
+    reserve_login_attempt(pool, &key).await?;
+    match verify_managed_bounded(password, Some(password_hash)).await {
+        Ok(true) => {
+            clear_login_failures(pool, &key).await?;
+            Ok(true)
+        }
+        Ok(false) => Ok(false),
+        Err(error) => Err(give_back_if_busy(pool, &[&key], error).await),
+    }
 }
 
 /// Unforgeable prepared proof: expensive work completes before a transaction
@@ -249,7 +274,13 @@ pub async fn prepare_credential_change(
     };
     if hash.is_empty()
         || hash == "!"
-        || !verify_managed_bounded(current_password.into(), Some(hash.clone())).await?
+        || !verify_reentry_bounded(
+            control,
+            &format!("identity:{identity_id}"),
+            current_password.into(),
+            hash.clone(),
+        )
+        .await?
     {
         return Err(AppError::unauthenticated());
     }

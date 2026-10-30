@@ -5,9 +5,16 @@ import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { exportColumnsFromTable } from "@/lib/export-table"
-import { Task01Icon } from "@hugeicons/core-free-icons"
+import {
+  Task01Icon,
+  CheckmarkCircle02Icon,
+  Location01Icon,
+  PackageReceive01Icon,
+  Settings02Icon,
+} from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
 import { IconTile } from "@/components/icon-tile"
@@ -49,7 +56,7 @@ import { Tabs } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
-import { displayQuantity } from "@/features/sales-documents/display-quantity"
+import { displayQuantity } from "@/lib/money"
 import {
   approveStocktake,
   createStocktake,
@@ -128,14 +135,11 @@ import {
   sessionLocation,
 } from "./stocktake-state"
 import { TablePager } from "@/components/table-pager"
+import { quantityPositive } from "@/lib/money"
+import { batchesCoverShortage, shortageOf } from "./shortage-quantity"
+import { stockReasonName, stockReasonPickerOptions } from "./stock-reasons"
 
-const REASON_OPTIONS = [
-  { value: "count_correction", label: "Counted stock was wrong" },
-  { value: "damage", label: "Damage" },
-  { value: "loss", label: "Loss" },
-  { value: "found_stock", label: "Found stock" },
-  { value: "other", label: "Other (note required)" },
-]
+const REASON_OPTIONS = stockReasonPickerOptions()
 
 /** The register's status filter, by the state its dot shows. */
 const STATUS_OPTIONS = [
@@ -143,15 +147,6 @@ const STATUS_OPTIONS = [
   { value: "Out of date", label: "Out of date" },
   { value: "Applied", label: "Applied" },
 ]
-
-function reasonLabel(code: string) {
-  return (
-    REASON_OPTIONS.find((option) => option.value === code)?.label.replace(
-      " (note required)",
-      ""
-    ) ?? "Other"
-  )
-}
 
 function hasDifference(value: string | null) {
   const text = (value ?? "").trim().replace(/^[+-]/, "")
@@ -194,7 +189,7 @@ function extraStockItems(session: StocktakeSession): ExtraStockItem[] {
   for (const line of session.lines) {
     if (items.has(line.variant_id)) continue
     if (line.tracking_mode !== "quantity" || line.device_id !== null) continue
-    if (!(Number((line.variance_quantity ?? "").trim()) > 0)) continue
+    if (!quantityPositive(line.variance_quantity ?? "")) continue
     items.set(line.variant_id, {
       variantId: line.variant_id,
       name: lineItemName(line),
@@ -564,20 +559,22 @@ export function StocktakesWorkspace({
         )
         if (rows.length === 0) continue
         for (const row of rows) {
-          if (!row.quantity.trim()) {
+          if (!quantityPositive(row.quantity)) {
             throw new Error(
               `Enter a quantity for each short batch of ${lineItemName(line)}.`
             )
           }
         }
-        const shortage = -Number(variance)
-        const allocated = rows.reduce(
-          (sum, row) => sum + Number(row.quantity.trim()),
-          0
-        )
-        if (Math.abs(allocated - shortage) > 1e-9) {
+        const shortage = shortageOf(variance)
+        if (
+          !shortage ||
+          !batchesCoverShortage(
+            rows.map((row) => row.quantity),
+            shortage
+          )
+        ) {
           throw new Error(
-            `Short batches of ${lineItemName(line)} must add up to the missing quantity (${String(shortage)}).`
+            `Short batches of ${lineItemName(line)} must add up to the missing quantity (${displayQuantity(shortage ?? variance)}).`
           )
         }
         for (const row of rows) {
@@ -861,6 +858,7 @@ export function StocktakesWorkspace({
     return (
       <div className="flex min-w-0 flex-col gap-6">
         <WorkspaceToolbar
+          titleBand
           title="Stock counts"
           phoneTitle="Counts"
           titleIcon={Task01Icon}
@@ -960,32 +958,24 @@ export function StocktakesWorkspace({
               },
               children: (
                 <>
-                  <Field>
-                    <FieldLabel htmlFor="stocktake-location-filter">
-                      Location
-                    </FieldLabel>
-                    <AppSelect
-                      id="stocktake-location-filter"
-                      placeholder="Any location"
-                      clearLabel="Any location"
-                      value={locationFilter}
-                      onChange={setLocationFilter}
-                      options={locationOptions}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="stocktake-status-filter">
-                      Status
-                    </FieldLabel>
-                    <AppSelect
-                      id="stocktake-status-filter"
-                      placeholder="Any status"
-                      clearLabel="Any status"
-                      value={statusFilter}
-                      onChange={setStatusFilter}
-                      options={STATUS_OPTIONS}
-                    />
-                  </Field>
+                  <FilterChoice
+                    id="stocktake-location-filter"
+                    icon={Location01Icon}
+                    label="Location"
+                    anyLabel="Any location"
+                    value={locationFilter}
+                    onChange={setLocationFilter}
+                    options={locationOptions}
+                  />
+                  <FilterChoice
+                    id="stocktake-status-filter"
+                    icon={CheckmarkCircle02Icon}
+                    label="Status"
+                    anyLabel="Any status"
+                    value={statusFilter}
+                    onChange={setStatusFilter}
+                    options={STATUS_OPTIONS}
+                  />
                 </>
               ),
             }}
@@ -995,12 +985,14 @@ export function StocktakesWorkspace({
               download,
               {
                 label: "Stock history",
+                icon: PackageReceive01Icon,
                 render: <Link to="/stock-movements" />,
               },
               ...(isOwner
                 ? [
                     {
                       label: "New stock correction",
+                      icon: Settings02Icon,
                       render: (
                         <Link to="/adjustments" search={{ create: true }} />
                       ),
@@ -1436,7 +1428,7 @@ export function StocktakesWorkspace({
                       <AlertTitle>
                         Applied
                         {session.approval_reason
-                          ? ` · ${reasonLabel(session.approval_reason)}`
+                          ? ` · ${stockReasonName(session.approval_reason)}`
                           : ""}
                       </AlertTitle>
                     </Alert>

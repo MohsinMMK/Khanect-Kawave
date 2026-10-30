@@ -10,10 +10,8 @@ import {
 } from "@/lib/invoice-drafts"
 import { keys } from "@/lib/query-keys"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import {
-  omittedDevicesMessage,
-  type InvoiceDuplicate,
-} from "./invoice-duplicate"
+import { omittedDevicesMessage } from "@/features/sales-documents/duplicate-lines"
+import type { InvoiceDuplicate } from "./invoice-duplicate"
 import { invoiceDraftLink } from "./invoice-links"
 
 type DuplicateAttempt = {

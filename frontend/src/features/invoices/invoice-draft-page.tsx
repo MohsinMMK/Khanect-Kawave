@@ -89,7 +89,7 @@ export function InvoiceDraftPage({ draftId }: { draftId: string }) {
   const error = draft.error ?? hydrated.error
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <DraftHeader title="Invoice draft" />
+      <DraftHeader />
       {error ? (
         <>
           <ErrorAlert

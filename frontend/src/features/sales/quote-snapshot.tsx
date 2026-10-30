@@ -1,6 +1,7 @@
 import { MoneyText } from "@/components/money-text"
 import { Badge } from "@/components/ui/badge"
 import { SectionTitle } from "@/components/workspace-heading"
+import { formatShop } from "@/lib/qatar"
 import type { QuoteRevision } from "@/lib/quote-approval"
 
 const QUOTE_STATE_LABELS: Record<QuoteRevision["state"], string> = {
@@ -33,8 +34,8 @@ export function QuoteSnapshotView({
         </Badge>
       </div>
       <p className="text-sm text-muted-foreground">
-        Prices fixed when sent · valid until{" "}
-        {new Date(quote.expires_at).toLocaleString()} · {snapshot.tax_label}
+        Prices fixed when sent · valid until {formatShop(quote.expires_at)} ·{" "}
+        {snapshot.tax_label}
       </p>
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         {parties.map(({ label, party }) => {

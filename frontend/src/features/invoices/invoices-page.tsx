@@ -6,9 +6,10 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowTurnBackwardIcon,
   Invoice01Icon,
+  Calendar03Icon,
 } from "@hugeicons/core-free-icons"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { useSheetLayout } from "@/components/record-sheet-model"
@@ -22,7 +23,7 @@ import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { TextCell } from "@/components/register-cells"
 import { RegisterList } from "@/components/register-list"
 import { Button } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
@@ -68,11 +69,10 @@ import {
 } from "./invoice-register-query"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { exportColumnsFromTable, numberCell } from "@/lib/export-table"
-import { useTablePageSize } from "@/lib/register-state"
+import { splitSort, useTablePageSize } from "@/lib/register-state"
 import { newInvoiceLink } from "./invoice-links"
 import {
   DEFAULT_INVOICE_SORT,
-  invoiceTableSort,
   invoicePaymentFilters,
   invoiceSort,
   invoiceView,
@@ -256,10 +256,7 @@ export function InvoicesPage({
   function setSort(next: RegisterSort) {
     onSearchChange({ sort: next === DEFAULT_INVOICE_SORT ? undefined : next })
   }
-  const [sortKey, sortDirection] = query.sort.split("_") as [
-    RegisterSortKey,
-    "asc" | "desc",
-  ]
+  const { key: sortKey, direction: sortDirection } = splitSort(query.sort)
 
   // The List, Grouped and Returns tables show the viewer's columns in the
   // viewer's order; returns have no due date, payment or amount owed.
@@ -408,23 +405,19 @@ export function InvoicesPage({
                     onSearchChange({ date: undefined, payment: undefined }),
                   children: (
                     <FieldGroup>
-                      <Field>
-                        <FieldLabel htmlFor="invoice-date-filter">
-                          Date
-                        </FieldLabel>
-                        <AppSelect
-                          id="invoice-date-filter"
-                          placeholder="All dates"
-                          clearLabel="All dates"
-                          value={dateApplied ? "today" : ""}
-                          onChange={(value) =>
-                            onSearchChange({
-                              date: value === "today" ? "today" : undefined,
-                            })
-                          }
-                          options={DATE_OPTIONS}
-                        />
-                      </Field>
+                      <FilterChoice
+                        id="invoice-date-filter"
+                        icon={Calendar03Icon}
+                        label="Date"
+                        anyLabel="All dates"
+                        value={dateApplied ? "today" : ""}
+                        onChange={(value) =>
+                          onSearchChange({
+                            date: value === "today" ? "today" : undefined,
+                          })
+                        }
+                        options={DATE_OPTIONS}
+                      />
                       {paymentApplies ? (
                         <PaymentStatusFilter
                           value={payment}
@@ -588,7 +581,7 @@ function InvoiceRegisterList({
       empty={empty}
       selectedId={props.selectedId}
       onOpen={props.onOpen}
-      sort={invoiceTableSort(props.query.sort)}
+      sort={splitSort(props.query.sort)}
       columnMenu={props.columnMenu}
       recovery={`${invoices ? "Invoices" : "Returns"} could not be loaded. Check the connection and try again.`}
     />
@@ -729,7 +722,7 @@ function registerColumns(
       sortKey: "number",
       cell: (row) => (
         <span className="flex min-w-0 items-center gap-2">
-          <IconTile size="sm" className="size-6">
+          <IconTile size="xs">
             <HugeiconsIcon
               icon={invoices ? Invoice01Icon : ArrowTurnBackwardIcon}
               aria-hidden="true"

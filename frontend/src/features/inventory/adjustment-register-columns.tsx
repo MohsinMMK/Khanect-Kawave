@@ -7,10 +7,11 @@ import { MoneyText } from "@/components/money-text"
 import { numberCell } from "@/lib/export-table"
 import { NotAdded } from "@/components/record-profile"
 import type { RecordsTableColumn } from "@/components/records-table"
-import { TextCell } from "@/components/register-cells"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { RecordLinkCell, TextCell } from "@/components/register-cells"
+import { buttonVariants } from "@/components/ui/button"
 import type { AdjustmentSummary } from "@/lib/types"
 import type { AdjustmentColumn } from "./adjustment-register-model"
+import { stockReasonName } from "./stock-reasons"
 
 function documentLink(id: string) {
   return id ? (
@@ -30,11 +31,9 @@ function documentLink(id: string) {
 
 /** Every List column by id; the viewer's order and hidden set pick from it. */
 export function adjustmentColumns({
-  reasonName,
   locationName,
   onOpen,
 }: {
-  reasonName: (code: string) => string
   locationName: (id: string) => string
   onOpen: (row: AdjustmentSummary) => void
 }): Record<AdjustmentColumn, RecordsTableColumn<AdjustmentSummary>> {
@@ -44,23 +43,17 @@ export function adjustmentColumns({
       header: "Reason",
       sortKey: "reason",
       cell: (row) => {
-        const name = reasonName(row.reason_code)
+        const name = stockReasonName(row.reason_code)
         return (
           <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
             <IconTile size="sm">
               <HugeiconsIcon icon={Settings02Icon} aria-hidden="true" />
             </IconTile>
-            <Button
-              type="button"
-              variant="link"
-              size="text-link"
-              className="max-w-full min-w-0 shrink whitespace-nowrap"
-              aria-label={`Show ${name} stock correction`}
-              title={name}
-              onClick={() => onOpen(row)}
-            >
-              <bdi className="min-w-0 truncate">{name}</bdi>
-            </Button>
+            <RecordLinkCell
+              label={name}
+              accessibleLabel={`Show ${name} stock correction`}
+              onOpen={() => onOpen(row)}
+            />
           </span>
         )
       },

@@ -15,15 +15,13 @@ describe("onboarding shop name", () => {
     expect(prefilledShopName("Khanect shop", "Khanect shop")).toBe("")
     expect(prefilledShopName("Already named", "Al Noor")).toBe("Already named")
     // The name is 1 to 120 UTF-8 bytes after trim.
-    expect(shopNameError("  ")).toBe("Shop name is required.")
+    expect(shopNameError("  ")).toBe("required")
     expect(shopNameError("a".repeat(120))).toBeUndefined()
-    expect(shopNameError("a".repeat(121))).toBe(
-      "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
-    )
+    expect(shopNameError("a".repeat(121))).toBe("tooLong")
+    expect(shopNameError("م".repeat(60))).toBeUndefined()
+    expect(shopNameError("م".repeat(61))).toBe("tooLong")
     expect(shopNameError("🙂".repeat(30))).toBeUndefined()
-    expect(shopNameError("🙂".repeat(31))).toBe(
-      "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
-    )
+    expect(shopNameError("🙂".repeat(31))).toBe("tooLong")
   })
 
   it("accepts a blank contact email, rejects a malformed one and treats any saved contact as collected", () => {

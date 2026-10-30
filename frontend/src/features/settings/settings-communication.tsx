@@ -156,7 +156,6 @@ export function CommunicationSection() {
             title={t("settings.communication.unavailable")}
             onRetry={() => void settings.refetch()}
             isRetrying={settings.isFetching}
-            retryLabel={t("settings.profile.retry")}
           />
         ) : (
           NOTIFICATION_KEYS.map((key) => (

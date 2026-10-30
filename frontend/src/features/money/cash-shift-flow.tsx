@@ -18,13 +18,13 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { formatMoney } from "@/lib/money"
+import { formatMoney, zeroMoney } from "@/lib/money"
 import type { DailyReconciliation } from "@/lib/types"
 
 import {
   differenceKind,
   noteCountsInvalid,
-  TILL_NOTE_VALUES,
+  tillNoteValues,
   totalsByMethod,
 } from "./cash-shift"
 import type { MoneyCompletion } from "./money-model"
@@ -139,6 +139,7 @@ export function CloseTillBody({
     ? totalsByMethod(reconciliation.sources)
     : []
   const countedError = !countedValid && counted.trim()
+  const noteValues = tillNoteValues()
 
   return (
     <>
@@ -155,51 +156,53 @@ export function CloseTillBody({
             onChange={(event) => onCountedChange(event.target.value)}
             inputMode="decimal"
             autoComplete="off"
-            placeholder="0.00"
+            placeholder={zeroMoney()}
             aria-invalid={Boolean(countedError)}
             aria-describedby={countedError ? "counted-error" : undefined}
           />
           {countedError ? (
             <FieldError id="counted-error">
-              Enter the counted cash in QAR, 0 or more.
+              Enter the counted cash, 0 or more.
             </FieldError>
           ) : null}
         </RecordFieldRow>
-        <Collapsible variant="guide-stage">
-          <CollapsibleTrigger variant="guide-stage">
-            Count notes and coins
-          </CollapsibleTrigger>
-          <CollapsibleContent variant="guide-stage">
-            <FieldGroup density="compact" layout="responsive-two-column">
-              {TILL_NOTE_VALUES.map((value) => (
-                <Field key={value}>
-                  <FieldLabel htmlFor={`till-note-${value}`}>
-                    {formatMoney(value)}
-                  </FieldLabel>
-                  <Input
-                    id={`till-note-${value}`}
-                    value={noteCounts[value] ?? ""}
-                    disabled={locked}
-                    onChange={(event) =>
-                      onNoteCountsChange({
-                        ...noteCounts,
-                        [value]: event.target.value,
-                      })
-                    }
-                    inputMode="numeric"
-                    autoComplete="off"
-                  />
-                </Field>
-              ))}
-            </FieldGroup>
-            <FieldDescription>
-              Fills the counted amount. You can still type the total.
-            </FieldDescription>
-            {noteInvalid ? (
-              <FieldError>Enter a whole number of notes or coins.</FieldError>
-            ) : null}
-          </CollapsibleContent>
-        </Collapsible>
+        {noteValues ? (
+          <Collapsible variant="guide-stage">
+            <CollapsibleTrigger variant="guide-stage">
+              Count notes and coins
+            </CollapsibleTrigger>
+            <CollapsibleContent variant="guide-stage">
+              <FieldGroup density="compact" layout="responsive-two-column">
+                {noteValues.map((value) => (
+                  <Field key={value}>
+                    <FieldLabel htmlFor={`till-note-${value}`}>
+                      {formatMoney(value)}
+                    </FieldLabel>
+                    <Input
+                      id={`till-note-${value}`}
+                      value={noteCounts[value] ?? ""}
+                      disabled={locked}
+                      onChange={(event) =>
+                        onNoteCountsChange({
+                          ...noteCounts,
+                          [value]: event.target.value,
+                        })
+                      }
+                      inputMode="numeric"
+                      autoComplete="off"
+                    />
+                  </Field>
+                ))}
+              </FieldGroup>
+              <FieldDescription>
+                Fills the counted amount. You can still type the total.
+              </FieldDescription>
+              {noteInvalid ? (
+                <FieldError>Enter a whole number of notes or coins.</FieldError>
+              ) : null}
+            </CollapsibleContent>
+          </Collapsible>
+        ) : null}
       </RecordFieldSection>
       <RecordFieldSection title="Difference">
         <div className="flex flex-col gap-4">
@@ -215,7 +218,7 @@ export function CloseTillBody({
           {!reconciliation && showExpectedRetry ? (
             <div>
               <Button type="button" variant="outline" onClick={onRetryExpected}>
-                Retry
+                Retry expected cash
               </Button>
             </div>
           ) : null}

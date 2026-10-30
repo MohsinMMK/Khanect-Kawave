@@ -699,6 +699,7 @@ async fn invoice_followup_reminders_and_public_links() {
                 crate::document_delivery::snapshot_adapter::LedgerSnapshotSource,
             ),
             renderer: Some(renderer.clone()),
+            delivery_enabled: true,
         },
     );
     crate::test_support::wait_until_ready(&router).await;
@@ -1216,6 +1217,78 @@ async fn invoice_followup_reminders_and_public_links() {
     assert_eq!(transport.0.lock().unwrap().len(), 1);
 }
 
+/// BE-19: with document email off, delivery, reminder and quote-send
+/// requests answer 503 `delivery_off` before anything is queued, and the
+/// session view tells screens to hide those actions.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn document_email_off_refuses_before_queueing() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    let actor = fixture(&pool).await;
+    let state = AppState::for_tests(DatabaseState::Configured(pool.clone()));
+    let router = crate::http::router_with_document_dependencies(
+        state.clone(),
+        crate::http::document_delivery::DocumentDeliveryDependencies {
+            snapshot_source: Arc::new(
+                crate::document_delivery::snapshot_adapter::LedgerSnapshotSource,
+            ),
+            renderer: None,
+            delivery_enabled: false,
+        },
+    );
+    crate::test_support::wait_until_ready(&router).await;
+    let unpaid = post_sale(&pool, &actor, true, sale("off-unpaid", "on_account"))
+        .await
+        .unwrap();
+    let owner = login(&router, "owner", "correct-horse-battery").await;
+    let (status, me) = get_json(&router, "/api/auth/me", &owner).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(me["document_delivery_enabled"], false);
+
+    let selection = serde_json::json!({"template": "simple", "template_version": 1, "paper": "a4"});
+    let requests = [
+        (
+            format!("/api/documents/{}/deliveries", unpaid.id),
+            serde_json::json!({"expected_snapshot_version": 1, "selection": selection,
+                "recipient": {"email": "customer@example.com", "display_name": null},
+                "idempotency_key": "off-delivery"}),
+        ),
+        (
+            format!("/api/documents/{}/reminders", unpaid.id),
+            serde_json::json!({"idempotency_key": "off-reminder",
+                "recipient_email": "customer@example.com"}),
+        ),
+        (
+            "/api/sales-work/no-quote/quote-revisions/no-revision/send".to_string(),
+            serde_json::json!({"idempotency_key": "off-quote", "expected_version": 1,
+                "snapshot_hash": "unused", "recipient_email": "customer@example.com",
+                "recipient_name": null, "expires_at": "2200-01-01T00:00:00Z",
+                "selection": selection}),
+        ),
+    ];
+    for (path, body) in requests {
+        let (status, refused) = post_json(&router, &path, body, &owner).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path}: {refused}");
+        assert_eq!(refused["error"]["code"], "delivery_off", "{path}");
+    }
+    let queued: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM document_deliveries),
+                (SELECT COUNT(*) FROM invoice_payment_reminders)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(queued, (0, 0));
+
+    // The test app (and any deployment with delivery on) reports it on.
+    let enabled = crate::app(state);
+    let owner = login(&enabled, "owner", "correct-horse-battery").await;
+    let (_, me) = get_json(&enabled, "/api/auth/me", &owner).await;
+    assert_eq!(me["document_delivery_enabled"], true);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
 async fn quote_activity_tracks_issue_acceptance_and_conversion() {
@@ -1574,6 +1647,7 @@ async fn invoice_public_pdf_renders_frozen_logo_on_cache_miss() {
                 crate::document_delivery::snapshot_adapter::LedgerSnapshotSource,
             ),
             renderer: Some(renderer.clone()),
+            delivery_enabled: true,
         },
     );
     crate::test_support::wait_until_ready(&router).await;

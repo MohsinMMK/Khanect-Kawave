@@ -25,14 +25,15 @@ import {
   TableRow,
 } from "@/components/ui/table"
 
-import { displayQuantity } from "./display-quantity"
+import { displayQuantity } from "@/lib/money"
+import { shopCurrency } from "@/lib/shop-location"
 
-export type LineItemKind = "device" | "variant" | "service"
+type LineItemKind = "device" | "variant" | "service"
 
 export type LineDiscountMode = "amount" | "percent"
 
 /** A line's staff discount as entered (invoice editor, 0081). */
-export type LineItemDiscount = {
+type LineItemDiscount = {
   mode: LineDiscountMode
   /** Exactly as typed; "" means no discount. */
   value: string
@@ -80,7 +81,7 @@ export type LineItemRow = {
   discount?: LineItemDiscount
 }
 
-export type LineItemsTableHandlers = {
+type LineItemsTableHandlers = {
   onQuantityChange?: (key: string, quantity: string) => void
   onPackChange?: (key: string, packVersionId: string) => void
   onUnitPriceChange?: (key: string, unitPrice: string) => void
@@ -94,7 +95,7 @@ export type LineItemsTableHandlers = {
 
 /**
  * The optional line discount inside the item cell: a small “Add discount”
- * text button reveals an amount field with a QAR / % choice and Remove, so
+ * text button reveals an amount field with a currency / % choice and Remove, so
  * the compact two-row grid keeps its shape. Focus moves into the field when
  * it opens and back to Add discount when it is removed.
  */
@@ -149,7 +150,8 @@ function LineDiscountControl({
   return (
     <div data-slot="line-discount" className="flex min-w-0 flex-col gap-1">
       <Label htmlFor={`${id}-value`} variant="line-item-caption">
-        Line discount {discount.mode === "percent" ? "(%)" : "(QAR)"}
+        Line discount{" "}
+        {discount.mode === "percent" ? "(%)" : `(${shopCurrency()})`}
       </Label>
       <div className="flex flex-wrap items-center gap-2">
         <Input
@@ -181,7 +183,7 @@ function LineDiscountControl({
               onChange({ mode, value: discount.value })
           }}
         >
-          <ToggleGroupItem value="amount">QAR</ToggleGroupItem>
+          <ToggleGroupItem value="amount">{shopCurrency()}</ToggleGroupItem>
           <ToggleGroupItem value="percent" aria-label="Percent">
             %
           </ToggleGroupItem>
@@ -250,7 +252,7 @@ function LineItemRowView({
                   disabled={disabled}
                   onClick={() => handlers.onConfirmPrice?.(row.key)}
                 >
-                  Confirm QAR {row.unitPrice}
+                  Confirm {shopCurrency()} {row.unitPrice}
                 </Button>
               ) : null}
             </div>
@@ -320,7 +322,7 @@ function LineItemRowView({
       </TableCell>
       <TableCell variant="line-item-price">
         <Label htmlFor={`${id}-price`} variant="line-item">
-          Unit price (QAR)
+          Unit price ({shopCurrency()})
         </Label>
         {handlers.onUnitPriceChange && row.priceEditable !== false ? (
           <Input

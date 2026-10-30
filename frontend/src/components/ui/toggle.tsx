@@ -13,12 +13,17 @@ const toggleVariants = cva(
         // until chosen, then a soft fill with a hairline.
         "menu-choice":
           "rounded-lg border border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 aria-pressed:border-border aria-pressed:bg-muted aria-pressed:text-foreground",
+        // One of a few short choices shown at once (a filter's Any, Paid,
+        // Unpaid): a soft pill until chosen, then filled with the text colour.
+        "choice-chip":
+          "rounded-full bg-muted font-normal text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground aria-pressed:hover:text-background",
       },
       size: {
         default:
           "h-9 min-w-9 px-3 has-data-[icon=inline-end]:pe-2.5 has-data-[icon=inline-start]:ps-2.5 max-md:h-11 max-md:min-w-11",
-        sm: "h-8 min-w-8 px-3 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2",
+        sm: "h-8 min-w-8 px-3 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 max-md:h-11 max-md:min-w-11",
         "menu-choice": "h-11 min-w-11 px-0 md:h-8 md:min-w-8",
+        "choice-chip": "h-8 px-3.5 max-md:h-11 max-md:px-4",
         lg: "h-10 min-w-10 px-4 has-data-[icon=inline-end]:pe-3 has-data-[icon=inline-start]:ps-3 max-md:h-11 max-md:min-w-11",
       },
     },

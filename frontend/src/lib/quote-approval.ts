@@ -267,17 +267,6 @@ export const listQuoteDeliveries = (
     `${staffRevisionPath(id, revision)}/deliveries`,
     { signal }
   )
-export const fetchQuoteDelivery = (
-  id: string,
-  revision: string,
-  delivery: string,
-  signal?: AbortSignal
-) =>
-  apiRequest<DocumentDelivery>(
-    "GET",
-    `${staffRevisionPath(id, revision)}/deliveries/${encodeURIComponent(delivery)}`,
-    { signal }
-  )
 export const createQuoteArtifact = (
   id: string,
   revision: string,
@@ -287,17 +276,6 @@ export const createQuoteArtifact = (
     "POST",
     `${staffRevisionPath(id, revision)}/artifacts`,
     { body }
-  )
-export const fetchQuoteArtifact = (
-  id: string,
-  revision: string,
-  artifact: string,
-  signal?: AbortSignal
-) =>
-  apiRequest<DocumentArtifact>(
-    "GET",
-    `${staffRevisionPath(id, revision)}/artifacts/${encodeURIComponent(artifact)}`,
-    { signal }
   )
 export const downloadQuoteArtifact = (
   id: string,

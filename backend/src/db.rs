@@ -8,7 +8,8 @@ use crate::error::AppError;
 const DATABASE_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(2);
 pub const DATABASE_PING_TIMEOUT: Duration = Duration::from_secs(2);
 /// Owned postgres:18.6 leaves `max_connections` at 100. Lane A budget:
-/// legacy pool owns 5 of 20 total (see `crate::tenancy::pool_budget_doc`).
+/// legacy pool owns 5 of the 20-connection ceiling, worst case 17 in use
+/// (see `crate::tenancy::pool_budget_doc`).
 const DATABASE_MAX_CONNECTIONS: u32 = 5;
 
 /// Dedicated control-plane schema. All control tables and the control
@@ -74,7 +75,9 @@ pub fn connect_database(database_url: Option<&str>) -> DatabaseState {
             // Postgres, and startup parameters override role defaults).
             // Without this, a hostile or stale search_path could resolve
             // legacy business queries against a managed schema.
-            let options = options.options([("search_path", LEGACY_PUBLIC_SCHEMA)]);
+            let options = options
+                .options([("search_path", LEGACY_PUBLIC_SCHEMA)])
+                .options(crate::config::request_pool_session_limits());
             let pool = PgPoolOptions::new()
                 .max_connections(DATABASE_MAX_CONNECTIONS)
                 .acquire_timeout(DATABASE_ACQUIRE_TIMEOUT)
@@ -93,8 +96,25 @@ pub async fn ping_database(pool: &PgPool) -> Result<(), sqlx::Error> {
     }
 }
 
+/// Legacy business migrations, then the legacy registration. Migrations run
+/// on a temporary two-connection pool built from the legacy pool's options
+/// with the request limits lifted (`statement_timeout` and
+/// `idle_in_transaction_session_timeout` 0, appended so they win), because a
+/// data-rewriting migration may legitimately run longer than a request. The
+/// pool is closed before this returns.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
-    migrate_business(pool).await?;
+    let unbounded = (*pool.connect_options()).clone().options([
+        ("statement_timeout", "0"),
+        ("idle_in_transaction_session_timeout", "0"),
+    ]);
+    let migration_pool = PgPoolOptions::new()
+        .max_connections(2)
+        .min_connections(0)
+        .acquire_timeout(DATABASE_ACQUIRE_TIMEOUT)
+        .connect_lazy_with(unbounded);
+    let migrated = migrate_business(&migration_pool).await;
+    migration_pool.close().await;
+    migrated?;
     crate::tenancy::register_legacy_business(pool)
         .await
         .map_err(|error| sqlx::Error::Protocol(error.message))?;

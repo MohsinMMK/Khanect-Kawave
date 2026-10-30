@@ -4,6 +4,8 @@ import type {
   ShopSettings,
   UserRecord,
 } from "@/lib/types"
+import type { MessageKey } from "@/lib/i18n/i18n"
+import { MAX_WARRANTY_DAYS } from "@/lib/settings-query"
 import { isRecord } from "@/lib/utils"
 
 export type SettingsSection =
@@ -29,7 +31,7 @@ export type SettingsSection =
  * have today even when that list is missing. `warrantiesEnabled` false hides
  * Warranty; leave it unset until the shop settings answer arrives.
  */
-export type SettingsAudience = {
+type SettingsAudience = {
   role: Role
   capabilities?: readonly string[]
   warrantiesEnabled?: boolean
@@ -80,75 +82,25 @@ export function settingsSectionVisible(
   }
 }
 
-/**
- * Plain shop-name limit. Enforcement stays UTF-8 bytes: 120 English letters
- * fit, and Arabic letters reach the limit at about 60.
- */
-export const SHOP_NAME_LIMIT_MESSAGE =
-  "Use a shorter name: up to 120 English letters or about 60 Arabic letters."
-
 export type EditorStage = "edit" | "review" | "success"
 export type RoleFilter = "all" | Role
 export type StatusFilter = "all" | "active" | "inactive"
 
-export const MAX_WARRANTY_DAYS = 2_147_483_647
-
-export function requireSettings(value: ShopSettings): ShopSettings {
-  const candidate: unknown = value
-  if (
-    !isRecord(candidate) ||
-    typeof candidate.shop_name !== "string" ||
-    typeof candidate.warranty_terms_text !== "string" ||
-    !(
-      candidate.warranty_duration_days === null ||
-      (typeof candidate.warranty_duration_days === "number" &&
-        Number.isInteger(candidate.warranty_duration_days) &&
-        candidate.warranty_duration_days >= 0 &&
-        candidate.warranty_duration_days <= MAX_WARRANTY_DAYS)
-    ) ||
-    typeof candidate.tax_configured !== "boolean" ||
-    typeof candidate.tax_applied !== "boolean" ||
-    typeof candidate.tax_status !== "string" ||
-    typeof candidate.compliance_certified !== "boolean" ||
-    typeof candidate.not_legal_guidance !== "boolean" ||
-    typeof candidate.accessory_cost_method !== "string" ||
-    typeof candidate.accessory_cost_policy_status !== "string" ||
-    !["electronics", "general_retail"].includes(
-      String(candidate.business_profile)
-    ) ||
-    !isRetailCapabilities(candidate.capabilities)
-  ) {
-    throw new Error(
-      "Some shop settings did not load. Reload and try again; nothing was changed."
-    )
-  }
-  return value
-}
-
-export function isRetailCapabilities(
-  value: unknown
-): value is RetailCapabilities {
-  return (
-    isRecord(value) &&
-    typeof value.device_identity === "boolean" &&
-    typeof value.trade_ins === "boolean" &&
-    typeof value.warranties === "boolean" &&
-    typeof value.immediate_services === "boolean"
-  )
-}
+/** Why a shop type and feature set cannot be saved together. */
+export type CapabilitiesProblem = "electronicsNeedsIdentity" | "needsIdentity"
 
 export function capabilitiesError(
   profile: ShopSettings["business_profile"],
   capabilities: RetailCapabilities
-): string | undefined {
+): CapabilitiesProblem | undefined {
   if (profile === "electronics" && !capabilities.device_identity) {
-    return "Electronics requires device identity tracking."
+    return "electronicsNeedsIdentity"
   }
   if (
     !capabilities.device_identity &&
     (capabilities.trade_ins || capabilities.warranties)
   ) {
-    return "Trade-ins and warranties require device identity tracking."
+    return "needsIdentity"
   }
   return undefined
 }
@@ -182,16 +134,25 @@ export function errorMessage(error: unknown): string {
 /**
  * UTF-8 byte length, mirroring the server rule that trims the name and
  * rejects it when empty or longer than 120 bytes (`domain/settings.rs`).
- * Character counts do not match: non-ASCII names reach the limit sooner.
+ * Character counts do not match: non-ASCII names reach the limit sooner
+ * (120 English letters, about 60 Arabic letters).
  */
-export function shopNameByteLength(value: string): number {
+function shopNameByteLength(value: string): number {
   return new TextEncoder().encode(value).length
 }
 
-export function shopNameError(value: string): string | undefined {
+export type ShopNameProblem = "required" | "tooLong"
+
+/** Settings and setup say the same thing about the shop name. */
+export const SHOP_NAME_MESSAGES: Record<ShopNameProblem, MessageKey> = {
+  required: "settings.shop.name.required",
+  tooLong: "settings.shop.name.tooLong",
+}
+
+export function shopNameError(value: string): ShopNameProblem | undefined {
   const trimmed = value.trim()
-  if (!trimmed) return "Shop name is required."
-  if (shopNameByteLength(trimmed) > 120) return SHOP_NAME_LIMIT_MESSAGE
+  if (!trimmed) return "required"
+  if (shopNameByteLength(trimmed) > 120) return "tooLong"
   return undefined
 }
 
@@ -212,20 +173,17 @@ export function readinessTarget(href: string): {
   return { to: to || "/", search }
 }
 
-export function warrantyDaysError(value: string): string | undefined {
+export type WarrantyDaysProblem = "whole" | "range"
+
+/** Blank is allowed (no default); otherwise whole days up to the server limit. */
+export function warrantyDaysError(
+  value: string
+): WarrantyDaysProblem | undefined {
   const trimmed = value.trim()
   if (!trimmed) return undefined
-  if (!/^\d+$/.test(trimmed)) {
-    return "Warranty duration must be a whole number of days."
-  }
+  if (!/^\d+$/.test(trimmed)) return "whole"
   const days = Number(trimmed)
-  if (!Number.isSafeInteger(days) || days > MAX_WARRANTY_DAYS) {
-    return (
-      "Warranty duration must be between 0 and " +
-      MAX_WARRANTY_DAYS.toLocaleString() +
-      "."
-    )
-  }
+  if (!Number.isSafeInteger(days) || days > MAX_WARRANTY_DAYS) return "range"
   return undefined
 }
 

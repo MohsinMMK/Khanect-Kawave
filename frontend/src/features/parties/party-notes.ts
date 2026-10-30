@@ -4,7 +4,7 @@ import { fetchPartyNotes } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { PartyNote } from "@/lib/types"
 
-export type FollowUpState = "overdue" | "today" | "upcoming" | "done"
+type FollowUpState = "overdue" | "today" | "upcoming" | "done"
 
 export function followUpState(
   note: Pick<PartyNote, "follow_up_on" | "done_at">,

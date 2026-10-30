@@ -1,6 +1,7 @@
 import { toast } from "sonner"
 
 import { translate, type Translate } from "@/lib/i18n/i18n"
+import { formatCount } from "@/lib/money"
 
 const english: Translate = (key, values) => translate("en", key, values)
 
@@ -29,7 +30,7 @@ export function registerFooter(
   hasMore = false
 ) {
   const words = count === 1 ? noun.one : noun.many
-  const figure = count.toLocaleString("en")
+  const figure = formatCount(count)
   return hasMore
     ? `${figure} loaded ${noun.many} · more to load`
     : `Total: ${figure} ${words}`

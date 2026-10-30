@@ -1,5 +1,5 @@
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { isQuantityString } from "@/lib/money"
+import { isQuantityString, quantityPositive } from "@/lib/money"
 import type { createTransfer } from "@/lib/api"
 
 /** The New transfer sheet's request, exactly as `createTransfer` takes it. */
@@ -51,7 +51,7 @@ type TransferDraftProblems = {
 }
 
 function positiveQuantity(value: string) {
-  return isQuantityString(value) && Number(value.trim()) > 0
+  return isQuantityString(value) && quantityPositive(value.trim())
 }
 
 /** What blocks the save, field by field; empty when the draft can be saved. */

@@ -1,4 +1,6 @@
 import { useNavMemory, useRecordRecent } from "@/components/nav-memory"
+import { HugeiconsIcon } from "@hugeicons/react"
+import { PinIcon } from "@hugeicons/core-free-icons"
 import {
   SheetLayoutMenu,
   SheetLayoutMenuItems,
@@ -68,6 +70,7 @@ export function PartySheetHeaderActions({
               pinned ? navMemory.unpin(navEntry.href) : navMemory.pin(navEntry)
             }
           >
+            <HugeiconsIcon icon={PinIcon} aria-hidden="true" />
             {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
           </DropdownMenuItem>
         </DropdownMenuGroup>

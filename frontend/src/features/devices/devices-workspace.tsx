@@ -3,9 +3,16 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Package01Icon, SmartPhone01Icon } from "@hugeicons/core-free-icons"
+import {
+  Package01Icon,
+  SmartPhone01Icon,
+  BarCode01Icon,
+  Search01Icon,
+  ShoppingBag01Icon,
+  Task01Icon,
+} from "@hugeicons/core-free-icons"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { useSheetLayout } from "@/components/record-sheet-model"
@@ -15,13 +22,15 @@ import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import { StatusDot, TextCell } from "@/components/register-cells"
+import {
+  RecordLinkCell,
+  StatusDot,
+  TextCell,
+} from "@/components/register-cells"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { SettlingRows } from "@/components/settling-rows"
 import { TablePager } from "@/components/table-pager"
-import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { fetchDevicePage } from "@/lib/api"
@@ -108,24 +117,18 @@ function deviceColumns({
             : "No IMEI or serial number"
         return (
           <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-            <IconTile size="sm" className="size-6">
+            <IconTile size="xs">
               <HugeiconsIcon
                 icon={SmartPhone01Icon}
                 aria-hidden="true"
                 className="size-4"
               />
             </IconTile>
-            <Button
-              type="button"
-              variant="link"
-              size="text-link"
-              className="max-w-full min-w-0 shrink whitespace-nowrap"
-              aria-label={`Show ${name}, ${identity}`}
-              title={name}
-              onClick={() => onOpen(row)}
-            >
-              <bdi className="min-w-0 truncate">{name}</bdi>
-            </Button>
+            <RecordLinkCell
+              label={name}
+              accessibleLabel={`Show ${name}, ${identity}`}
+              onOpen={() => onOpen(row)}
+            />
           </span>
         )
       },
@@ -435,23 +438,19 @@ export function DevicesListPage({
             appliedCount: identifierKind === "serial" ? 1 : 0,
             onClear: () => setIdentifierKind("imei"),
             children: (
-              <Field>
-                <FieldLabel htmlFor="device-identifier-kind">
-                  Search by
-                </FieldLabel>
-                <AppSelect
-                  id="device-identifier-kind"
-                  value={identifierKind}
-                  onChange={(value) =>
-                    setIdentifierKind(value === "serial" ? "serial" : "imei")
-                  }
-                  placeholder="Search by"
-                  options={[
-                    { value: "imei", label: "IMEI" },
-                    { value: "serial", label: "Serial" },
-                  ]}
-                />
-              </Field>
+              <FilterChoice
+                id="device-identifier-kind"
+                icon={BarCode01Icon}
+                label="Search by"
+                value={identifierKind}
+                onChange={(value) =>
+                  setIdentifierKind(value === "serial" ? "serial" : "imei")
+                }
+                options={[
+                  { value: "imei", label: "IMEI" },
+                  { value: "serial", label: "Serial" },
+                ]}
+              />
             ),
           }}
           chips={[
@@ -497,6 +496,7 @@ export function DevicesListPage({
                 identifierKind === "imei"
                   ? "Search by serial number"
                   : "Search by IMEI",
+              icon: Search01Icon,
               onSelect: () =>
                 setIdentifierKind(
                   identifierKind === "imei" ? "serial" : "imei"
@@ -504,9 +504,14 @@ export function DevicesListPage({
             },
             ...(canBooks
               ? [
-                  { label: "Purchases", render: <Link to="/purchases" /> },
+                  {
+                    label: "Purchases",
+                    icon: ShoppingBag01Icon,
+                    render: <Link to="/purchases" />,
+                  },
                   {
                     label: "Purchase orders",
+                    icon: Task01Icon,
                     render: <Link to="/purchase-orders" />,
                   },
                 ]

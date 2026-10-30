@@ -10,17 +10,23 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { fetchCashSessions } from "@/lib/api"
-import { moneyPositive, parseStaffMoney } from "@/lib/money"
+import {
+  moneyDecimalsRule,
+  moneyPositive,
+  parseStaffMoney,
+  zeroMoney,
+} from "@/lib/money"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import type { SettlementDraft } from "@/lib/settlement"
+import { shopCurrency } from "@/lib/shop-location"
 
 function amountError(raw: string): string | null {
   if (!raw.trim()) {
     return null
   }
   if (parseStaffMoney(raw) === null) {
-    return "Enter an amount with up to 2 decimals."
+    return `Enter an amount ${moneyDecimalsRule()}.`
   }
   if (!moneyPositive(raw)) {
     return "Enter an amount above zero, or clear the field."
@@ -146,14 +152,14 @@ export function SettlementFields({
   return (
     <div className="grid gap-x-3 gap-y-5 sm:grid-cols-2">
       <Field data-invalid={Boolean(cashError) || undefined}>
-        <FieldLabel htmlFor={cashId}>Cash QAR</FieldLabel>
+        <FieldLabel htmlFor={cashId}>Cash {shopCurrency()}</FieldLabel>
         <Input
           id={cashId}
           inputMode="decimal"
           value={value.cash}
           onChange={set("cash")}
           onBlur={markTouched("cash")}
-          placeholder="0.00"
+          placeholder={zeroMoney()}
           autoComplete="off"
           aria-invalid={Boolean(cashError)}
           aria-describedby={`${cashId}-hint${cashError ? ` ${cashId}-error` : ""}`}
@@ -185,7 +191,7 @@ export function SettlementFields({
             aria-describedby={`${sessionId}-hint`}
             options={openSessions.map((session) => ({
               value: session.id,
-              label: `Open · QAR ${session.opening_cash}${session.opened_at ? ` · ${formatQatarPostedOn(session.opened_at)}` : ""}`,
+              label: `Open · ${shopCurrency()} ${session.opening_cash}${session.opened_at ? ` · ${formatQatarPostedOn(session.opened_at)}` : ""}`,
             }))}
           />
           <FieldDescription id={`${sessionId}-hint`}>
@@ -194,14 +200,14 @@ export function SettlementFields({
         </Field>
       ) : null}
       <Field data-invalid={Boolean(cardError) || undefined}>
-        <FieldLabel htmlFor={cardId}>Card terminal QAR</FieldLabel>
+        <FieldLabel htmlFor={cardId}>Card terminal {shopCurrency()}</FieldLabel>
         <Input
           id={cardId}
           inputMode="decimal"
           value={value.card}
           onChange={set("card")}
           onBlur={markTouched("card")}
-          placeholder="0.00"
+          placeholder={zeroMoney()}
           autoComplete="off"
           aria-invalid={Boolean(cardError)}
           aria-describedby={`${cardId}-hint${cardError ? ` ${cardId}-error` : ""}`}
@@ -229,14 +235,14 @@ export function SettlementFields({
         ) : null}
       </Field>
       <Field data-invalid={Boolean(bankError) || undefined}>
-        <FieldLabel htmlFor={bankId}>Bank transfer QAR</FieldLabel>
+        <FieldLabel htmlFor={bankId}>Bank transfer {shopCurrency()}</FieldLabel>
         <Input
           id={bankId}
           inputMode="decimal"
           value={value.bank}
           onChange={set("bank")}
           onBlur={markTouched("bank")}
-          placeholder="0.00"
+          placeholder={zeroMoney()}
           autoComplete="off"
           aria-invalid={Boolean(bankError)}
           aria-describedby={`${bankId}-hint${bankError ? ` ${bankId}-error` : ""}`}
@@ -250,14 +256,16 @@ export function SettlementFields({
       </Field>
       {allowOnAccount ? (
         <Field data-invalid={Boolean(onAccountError) || undefined}>
-          <FieldLabel htmlFor={onAccountId}>On account QAR</FieldLabel>
+          <FieldLabel htmlFor={onAccountId}>
+            On account {shopCurrency()}
+          </FieldLabel>
           <Input
             id={onAccountId}
             inputMode="decimal"
             value={value.on_account}
             onChange={set("on_account")}
             onBlur={markTouched("on_account")}
-            placeholder="0.00"
+            placeholder={zeroMoney()}
             autoComplete="off"
             aria-invalid={Boolean(onAccountError)}
             aria-describedby={`${onAccountId}-hint${onAccountError ? ` ${onAccountId}-error` : ""}`}

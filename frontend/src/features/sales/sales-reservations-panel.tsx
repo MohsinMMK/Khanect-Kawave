@@ -214,8 +214,8 @@ export function SalesReservationsPanel({
       }
       return reserveOrderLines(work.id, {
         idempotency_key: reserveKey.key,
-        // datetime-local wall time is entered as Asia/Qatar, never the
-        // browser timezone.
+        // datetime-local wall time is entered in the shop's time zone, never
+        // the browser's.
         expires_at: expiresAt ? shopWallToUtc(expiresAt) : null,
         lines,
       })

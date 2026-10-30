@@ -11,7 +11,7 @@ import { useEffect, useSyncExternalStore } from "react"
  * sized to its content puts its header mid-screen; toasts then stay at the
  * top instead of dropping onto the drawer's first fields.
  */
-export const CLEARANCE_MAX_HEADER_TOP = 120
+const CLEARANCE_MAX_HEADER_TOP = 120
 const CONTAINER_SELECTOR =
   '[data-slot="drawer-popup"], [data-slot="sheet-content"]'
 const regions = new Set<HTMLElement>()

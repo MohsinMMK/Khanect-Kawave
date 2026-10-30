@@ -1,16 +1,12 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { SmartPhone01Icon } from "@hugeicons/core-free-icons"
 
 import { CopyableId } from "@/components/copyable-id"
-import { IconTile } from "@/components/icon-tile"
 import { QueryGate } from "@/components/query-state"
 import {
   RecordPage,
   RecordPageDetails,
-  RecordPageIdentity,
   StaleRecordAlert,
 } from "@/components/record-page"
 import { useRecordPageBack } from "@/components/record-page-model"
@@ -21,7 +17,6 @@ import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 
 import { catalogIdentity, hasDeviceActions } from "./device-identity"
-import { deviceStatusLabel } from "@/lib/staff-labels"
 import {
   DEVICE_LAYOUT_STORAGE_KEY,
   DeviceActionChips,
@@ -105,15 +100,13 @@ export function DevicePage({ deviceId }: { deviceId: string }) {
       >
         {shown ? (
           <>
-            <RecordPageIdentity
-              leading={
-                <IconTile size="hero">
-                  <HugeiconsIcon icon={SmartPhone01Icon} aria-hidden="true" />
-                </IconTile>
-              }
-              title={<bdi dir="auto">{identity?.name ?? "Device"}</bdi>}
-              description={deviceStatusLabel(shown.status)}
-            >
+            {/* The photo hero names the device, so no name band repeats it
+                above (owner decision N8); the chips keep their place and the
+                page heading stays for screen readers. */}
+            <h1 className="sr-only">
+              <bdi dir="auto">{identity?.name ?? "Device"}</bdi>
+            </h1>
+            <RecordPageDetails>
               {canBooks && hasDeviceActions(shown) ? (
                 <DeviceActionChips
                   device={shown}
@@ -121,8 +114,6 @@ export function DevicePage({ deviceId }: { deviceId: string }) {
                   rows
                 />
               ) : null}
-            </RecordPageIdentity>
-            <RecordPageDetails>
               <StaleRecordAlert query={device} noun="device" />
               <DeviceDetails
                 device={shown}

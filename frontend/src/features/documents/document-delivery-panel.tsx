@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { ErrorAlert } from "@/components/query-state"
+import { useAuth } from "@/lib/auth"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import {
   PDF_NOT_READY_MESSAGE,
@@ -30,6 +31,7 @@ import {
 import type { DocumentView } from "@/lib/types"
 import type { DocumentPrintPreference } from "@/lib/document-print-preferences"
 import { DeliveryRecords } from "./delivery-history"
+import { documentDeliveryOn } from "./document-delivery-on"
 import { documentDeliveriesQueryKey } from "./document-query-keys"
 import { useDocumentPdfDownload } from "./use-document-pdf-download"
 
@@ -51,6 +53,7 @@ export function DocumentDeliveryPanel({
   onReload: () => Promise<unknown>
 }) {
   const client = useQueryClient()
+  const { user } = useAuth()
   const [selection, setSelection] = useState<ArtifactSelection>({
     template: defaults?.template ?? (document.party_id ? "detailed" : "simple"),
     template_version: 1,
@@ -62,6 +65,8 @@ export function DocumentDeliveryPanel({
   const [name, setName] = useState(
     document.render_document?.customer?.name ?? ""
   )
+  // The server may have email delivery off; then only the PDF stays.
+  const canEmail = canSend && documentDeliveryOn(user)
   const [sendOpen, setSendOpen] = useState(false)
   const [validation, setValidation] = useState<string | null>(null)
   const [sendNotice, setSendNotice] = useState("")
@@ -228,7 +233,7 @@ export function DocumentDeliveryPanel({
                     : "Download PDF"}
               </Button>
             ) : null}
-            {canSend ? (
+            {canEmail ? (
               <Button
                 variant="outline"
                 disabled={!snapshotAvailable || frozen || needsReview}

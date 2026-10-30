@@ -77,6 +77,55 @@ pub(super) async fn begin_on(
     action: &'static str,
     code_again: bool,
 ) -> Result<Begun, AppError> {
+    open(
+        state,
+        pool,
+        session,
+        target_id,
+        idempotency_key,
+        action,
+        code_again,
+        None,
+    )
+    .await
+}
+
+/// `begin` for a change to another operator's account (role, off, on). Both
+/// operators' locks are taken in one stable order (lowest id first) before
+/// the session recheck, so two Super admins changing each other at once
+/// never deadlock: the second waits, then its recheck refuses it clearly
+/// (`404` when its own session was ended, `403` when it lost the role).
+pub(super) async fn begin_operator_change(
+    state: &AppState,
+    session: &ConsoleSession,
+    operator_id: &str,
+    idempotency_key: &str,
+    action: &'static str,
+) -> Result<Begun, AppError> {
+    let control = require_pool(&state.control)?;
+    open(
+        state,
+        control,
+        session,
+        operator_id,
+        idempotency_key,
+        action,
+        true,
+        Some(operator_id),
+    )
+    .await
+}
+
+async fn open(
+    state: &AppState,
+    pool: &PgPool,
+    session: &ConsoleSession,
+    target_id: &str,
+    idempotency_key: &str,
+    action: &'static str,
+    code_again: bool,
+    other_operator: Option<&str>,
+) -> Result<Begun, AppError> {
     session::require_role(&session.operator.role, action)?;
     if code_again && !session.stepped_up() {
         return Err(session::step_up_required());
@@ -84,11 +133,28 @@ pub(super) async fn begin_on(
     let control = require_pool(&state.control)?;
     reserve_console_write(control, &session.operator.operator_id).await?;
     let mut tx = pool.begin().await?;
+    if let Some(other) = other_operator {
+        let mut both = [session.operator.operator_id.as_str(), other];
+        both.sort_unstable();
+        for operator_id in both {
+            session::lock_operator_tx(&mut tx, operator_id).await?;
+        }
+        sqlx::query(
+            "SELECT operator_id FROM kawave_control.console_operators
+             WHERE operator_id = ANY($1) ORDER BY operator_id FOR UPDATE",
+        )
+        .bind(&both[..])
+        .execute(&mut *tx)
+        .await?;
+    }
+    // Advisory transaction locks are re-entrant, so the recheck's own
+    // operator lock below adds nothing when both are already held.
     let role = recheck_tx(&mut tx, session, code_again).await?;
     session::require_role(&role, action)?;
     if let Some(earlier) = replay_tx(
         &mut tx,
         &session.operator.operator_id,
+        session.request_hash.as_deref(),
         idempotency_key,
         action,
         target_id,
@@ -470,9 +536,20 @@ pub async fn reactivate_shop(
     Ok(response)
 }
 
+/// Refused close: only a suspended shop can be closed (`docs/specs/platform.md`,
+/// Close shop), so closing is always the second, deliberate step.
+fn shop_not_suspended() -> AppError {
+    AppError::new(
+        axum::http::StatusCode::CONFLICT,
+        "shop_not_suspended",
+        "Suspend the shop before closing it.",
+    )
+}
+
 /// Close a shop for good: it stays suspended, every session ends, and its
-/// records are kept and never deleted. The operator types the shop's name to
-/// confirm. A closed shop does not open again from the Console.
+/// records are kept and never deleted. Only a suspended shop closes, and the
+/// operator types the shop's name to confirm. A closed shop does not open
+/// again from the Console.
 pub async fn close_shop(
     state: &AppState,
     session: &ConsoleSession,
@@ -495,6 +572,9 @@ pub async fn close_shop(
         Begun::Open(tx) => tx,
     };
     let shop = lock_shop_tx(&mut tx, &business_id).await?;
+    if !shop.suspended && !shop.closed {
+        return Err(shop_not_suspended());
+    }
     if confirm_name.trim() != shop.shop_name.trim() {
         return Err(AppError::validation(
             "Type the shop's name exactly to close it.",
@@ -656,6 +736,7 @@ pub async fn retry_creation(
     if let Some(earlier) = replay_tx(
         &mut tx,
         &session.operator.operator_id,
+        session.request_hash.as_deref(),
         idempotency_key,
         "shop.retry_creation",
         &business_id,

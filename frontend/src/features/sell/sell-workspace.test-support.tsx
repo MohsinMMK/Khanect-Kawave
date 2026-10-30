@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import type userEvent from "@testing-library/user-event"
 import { afterEach, beforeAll, expect, vi } from "vite-plus/test"
 import { AuthProvider, useAuth } from "@/lib/auth"
@@ -136,8 +136,32 @@ export async function openCart(user: User, itemCount: number) {
 // The cart closes and the sale sheet takes focus on the next frame; wait for
 // it so the next interaction does not lose focus to that move.
 export async function continueToPayment(user: User) {
-  await user.click(screen.getByRole("button", { name: "Continue to payment" }))
+  // Continue waits for the cart's last save, as it does for a seller.
+  const next = screen.getByRole("button", { name: "Continue to payment" })
+  await waitFor(() => expect(next).toBeEnabled())
+  await user.click(next)
   await waitFor(() => expect(document.body).not.toHaveFocus())
+}
+
+// Chooses an accessory in Find an accessory's list by its item code, which
+// ends the option's details. A chosen accessory is changed first.
+export async function pickAccessory(user: User, sku: string) {
+  await changeAccessory(user)
+  await user.click(
+    await screen.findByRole("button", { name: "Show accessories" })
+  )
+  const list = await screen.findByRole("listbox", { name: "Accessories" })
+  const option = within(list)
+    .getAllByRole("option")
+    .find((item) => item.textContent?.endsWith(sku))
+  if (!option) throw new Error(`No accessory option for ${sku}`)
+  await user.click(option)
+}
+
+// Puts a chosen accessory back, so the search and list show again.
+export async function changeAccessory(user: User) {
+  const change = screen.queryByRole("button", { name: /^Change accessory,/ })
+  if (change) await user.click(change)
 }
 
 export async function openMoreDetails(user: User) {

@@ -6,9 +6,13 @@
  */
 import {
   optionalSearchChoice,
+  optionalSearchList,
   optionalSearchPage,
   optionalSearchText,
+  searchList,
+  searchListValue,
 } from "@/lib/route-search"
+import { sortValues, splitSort } from "@/lib/register-state"
 import type { RegisterSort, RegisterSortKey } from "@/lib/types"
 
 /**
@@ -24,7 +28,7 @@ const INVOICE_URL_VIEWS = [
   "drafts",
   "returns",
 ] as const
-export type InvoiceUrlView = (typeof INVOICE_URL_VIEWS)[number]
+type InvoiceUrlView = (typeof INVOICE_URL_VIEWS)[number]
 export type InvoiceView = "list" | InvoiceUrlView
 
 /** Views that list returns or drafts; every other view lists invoices. */
@@ -65,23 +69,11 @@ export type InvoicesSearch = {
   returnFor?: string
 }
 
-function parsePayment(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined
-  const chosen = new Set(value.split(",").map((part) => part.trim()))
-  return paymentSearchValue(
-    INVOICE_PAYMENT_FILTERS.filter((state) => chosen.has(state))
-  )
-}
+/** Only an exact `<key>_<asc|desc>`; extra segments are dropped. */
+const INVOICE_SORTS: readonly RegisterSort[] = sortValues(INVOICE_SORT_KEYS)
 
 function parseSort(value: unknown): RegisterSort | undefined {
-  if (typeof value !== "string") return undefined
-  const [key, direction] = value.split("_")
-  if (
-    !INVOICE_SORT_KEYS.includes(key as RegisterSortKey) ||
-    (direction !== "asc" && direction !== "desc")
-  )
-    return undefined
-  const sort = value as RegisterSort
+  const sort = optionalSearchChoice(value, INVOICE_SORTS)
   return sort === DEFAULT_INVOICE_SORT ? undefined : sort
 }
 
@@ -95,7 +87,7 @@ export function validateInvoicesSearch(
       optionalSearchChoice(search.tab, ["drafts", "returns"] as const),
     q: optionalSearchText(search.q),
     date: search.date === "today" ? "today" : undefined,
-    payment: parsePayment(search.payment),
+    payment: optionalSearchList(search.payment, INVOICE_PAYMENT_FILTERS),
     sort: parseSort(search.sort),
     page: optionalSearchPage(search.page),
     invoice: optionalSearchText(search.invoice),
@@ -111,18 +103,14 @@ export function invoiceView(search: InvoicesSearch): InvoiceView {
 export function invoicePaymentFilters(
   search: Pick<InvoicesSearch, "payment">
 ): InvoicePaymentFilter[] {
-  const chosen = new Set(search.payment?.split(",") ?? [])
-  return INVOICE_PAYMENT_FILTERS.filter((state) => chosen.has(state))
+  return searchList(search.payment, INVOICE_PAYMENT_FILTERS)
 }
 
 /** Canonical URL value for chosen payment states; undefined for all. */
 export function paymentSearchValue(
   states: readonly InvoicePaymentFilter[]
 ): string | undefined {
-  const ordered = INVOICE_PAYMENT_FILTERS.filter((state) =>
-    states.includes(state)
-  )
-  return ordered.length ? ordered.join(",") : undefined
+  return searchListValue(states, INVOICE_PAYMENT_FILTERS)
 }
 
 export function invoiceSort(search: Pick<InvoicesSearch, "sort">) {
@@ -138,16 +126,10 @@ export function nextInvoiceSort(
   current: RegisterSort,
   key: RegisterSortKey
 ): RegisterSort {
-  const [currentKey, direction] = current.split("_")
+  const { key: currentKey, direction } = splitSort(current)
   if (currentKey === key)
     return `${key}_${direction === "asc" ? "desc" : "asc"}`
   return `${key}_${key === "date" ? "desc" : "asc"}`
-}
-
-/** The register order as `RecordsTable` reads it. */
-export function invoiceTableSort(sort: RegisterSort) {
-  const [key, direction] = sort.split("_") as [string, "asc" | "desc"]
-  return { key, direction }
 }
 
 export type NewInvoiceSearch = {

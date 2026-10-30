@@ -63,7 +63,7 @@ import {
 /**
  * The Console is the product owner's own app, outside the shop workspace,
  * in the shop shell's `AppFrame`: the shared sidebar (open or folded to icons
- * with the button at its top or ⌘B, starting as Settings › Appearance
+ * with the button at its top or ⌘B, starting as the account's Appearance
  * says, a sheet on phones), its pages grouped under headings, and the
  * operator's account at the foot (Profile, Security, Theme, Sign out).
  * ⌘K / Ctrl K searches its pages and shops. The page beside it has the
@@ -264,7 +264,7 @@ function ConsoleSidebar({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="shrink-0 group-data-[collapsible=icon]:hidden max-md:size-11"
+              className="shrink-0 group-data-[collapsible=icon]:hidden"
               aria-label={t("console.search.open", { shortcut: commandKey })}
               onClick={openSearch}
             >

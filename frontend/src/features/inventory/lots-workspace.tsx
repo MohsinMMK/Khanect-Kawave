@@ -1,15 +1,20 @@
 import { pageSearchPatch } from "@/lib/route-search"
 import { useCallback, useMemo, useState } from "react"
-import { Tag01Icon } from "@hugeicons/core-free-icons"
+import {
+  Tag01Icon,
+  CheckmarkCircle02Icon,
+  Location01Icon,
+  Settings01Icon,
+} from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { PermissionAlert } from "@/components/query-state"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
@@ -18,6 +23,7 @@ import { fetchInventoryLocations, fetchLotRegister } from "@/lib/api"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { collectRegisterRows, exportColumnsFromTable } from "@/lib/export-table"
 import { useAuth } from "@/lib/auth"
+import { can } from "@/lib/permissions"
 import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
 import { useRegisterTabs } from "@/lib/register-preferences"
@@ -74,6 +80,8 @@ export function LotsWorkspace({
 } = {}) {
   const { user } = useAuth()
   const canView = user ? isBooksRole(user.role) : false
+  // Batch settings and assigning old stock change stock records.
+  const canManage = can(user, "stock_manage")
   const [search, onSearchChange] = useInventorySearch(
     routeSearch,
     onRouteSearchChange
@@ -203,7 +211,11 @@ export function LotsWorkspace({
   if (!canView) {
     return (
       <div className="flex min-w-0 flex-col gap-6">
-        <WorkspaceToolbar title="Batches & expiry" titleIcon={Tag01Icon} />
+        <WorkspaceToolbar
+          titleBand
+          title="Batches & expiry"
+          titleIcon={Tag01Icon}
+        />
         <PermissionAlert action="view batches" />
       </div>
     )
@@ -263,10 +275,14 @@ export function LotsWorkspace({
         onRetry: () => void linkedBatch.refetch(),
       }}
       onClose={closeLot}
-      onTask={(kind, variantId) => {
-        closeLot()
-        setTaskSheet({ kind, variantId })
-      }}
+      onTask={
+        canManage
+          ? (kind, variantId) => {
+              closeLot()
+              setTaskSheet({ kind, variantId })
+            }
+          : undefined
+      }
       sheetLayout={lotLayout}
       presentation={pageOpen ? "page" : "drawer"}
       onBack={() => lotPage.back(closeLot)}
@@ -321,39 +337,31 @@ export function LotsWorkspace({
             children: (
               <FieldGroup>
                 {view === "all" ? (
-                  <Field>
-                    <FieldLabel htmlFor="lot-status-filter">Status</FieldLabel>
-                    <AppSelect
-                      id="lot-status-filter"
-                      placeholder="Any status"
-                      clearLabel="Any status"
-                      value={search.status ?? ""}
-                      onChange={(value) =>
-                        onSearchChange({
-                          status: LOT_STATUSES.find(
-                            (status) => status === value
-                          ),
-                        })
-                      }
-                      options={LOT_STATUS_OPTIONS}
-                    />
-                  </Field>
-                ) : null}
-                <Field>
-                  <FieldLabel htmlFor="lot-location-filter">
-                    Location
-                  </FieldLabel>
-                  <AppSelect
-                    id="lot-location-filter"
-                    placeholder="Any location"
-                    clearLabel="Any location"
-                    value={search.location ?? ""}
+                  <FilterChoice
+                    id="lot-status-filter"
+                    icon={CheckmarkCircle02Icon}
+                    label="Status"
+                    anyLabel="Any status"
+                    value={search.status ?? ""}
                     onChange={(value) =>
-                      onSearchChange({ location: value || undefined })
+                      onSearchChange({
+                        status: LOT_STATUSES.find((status) => status === value),
+                      })
                     }
-                    options={locationOptions}
+                    options={LOT_STATUS_OPTIONS}
                   />
-                </Field>
+                ) : null}
+                <FilterChoice
+                  id="lot-location-filter"
+                  icon={Location01Icon}
+                  label="Location"
+                  anyLabel="Any location"
+                  value={search.location ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({ location: value || undefined })
+                  }
+                  options={locationOptions}
+                />
               </FieldGroup>
             ),
           }}
@@ -361,14 +369,20 @@ export function LotsWorkspace({
           moreLabel="More batch actions"
           moreActions={[
             download,
-            {
-              label: "Batch settings",
-              onSelect: () => setTaskSheet({ kind: "settings" }),
-            },
-            {
-              label: "Assign old stock to a batch",
-              onSelect: () => setTaskSheet({ kind: "assign" }),
-            },
+            ...(canManage
+              ? [
+                  {
+                    label: "Batch settings",
+                    icon: Settings01Icon,
+                    onSelect: () => setTaskSheet({ kind: "settings" }),
+                  },
+                  {
+                    label: "Assign old stock to a batch",
+                    icon: Tag01Icon,
+                    onSelect: () => setTaskSheet({ kind: "assign" }),
+                  },
+                ]
+              : []),
           ]}
         />
         <section

@@ -366,9 +366,15 @@ describe("cashier sale review", () => {
     await openMoreDetails(user)
     const discount = screen.getByLabelText("Manual discount")
     expect(discount).toHaveAttribute("inputmode", "decimal")
+    // The row carries the invalid state; its label turns red from it.
+    const row = document
+      .querySelector('label[for="discount"]')
+      ?.closest('[data-slot="record-field-row"]')
+    expect(row).not.toHaveAttribute("data-invalid")
     for (const value of ["0.00abc", "10,5", "1.234", "-1", "151"]) {
       fireEvent.change(discount, { target: { value } })
       expect(discount).toHaveAttribute("aria-invalid", "true")
+      expect(row).toHaveAttribute("data-invalid", "true")
       expect(document.getElementById("sell-discount-error")).toHaveTextContent(
         /Enter a discount/
       )
@@ -385,32 +391,13 @@ describe("cashier sale review", () => {
     }
     fireEvent.change(discount, { target: { value: "0" } })
     expect(discount).toHaveAttribute("aria-invalid", "false")
+    expect(row).not.toHaveAttribute("data-invalid")
     expect(
       screen.queryByText(
         "Fix the manual discount under More details to complete the sale."
       )
     ).toBeNull()
     expect(screen.getByRole("button", { name: "Complete sale" })).toBeEnabled()
-  })
-
-  it("marks the Manual discount row label invalid while the typed discount is invalid", async () => {
-    stubSale()
-    renderSellWorkspace("owner")
-    const user = userEvent.setup()
-    await addServiceAndPay(user)
-    await openMoreDetails(user)
-    // The row carries the invalid state; its label turns red from it.
-    const row = document
-      .querySelector('label[for="discount"]')
-      ?.closest('[data-slot="record-field-row"]')
-    expect(row).not.toHaveAttribute("data-invalid")
-    const discount = screen.getByLabelText("Manual discount")
-    await user.clear(discount)
-    await user.type(discount, "1.234")
-    expect(row).toHaveAttribute("data-invalid", "true")
-    await user.clear(discount)
-    await user.type(discount, "5")
-    expect(row).not.toHaveAttribute("data-invalid")
   })
 
   it("shows individual split payments, till, card reference and change in live, frozen and posted review at 1280px", async () => {

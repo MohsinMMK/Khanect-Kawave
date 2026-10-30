@@ -33,10 +33,8 @@ import { PartySheetHeaderActions } from "./party-sheet-actions"
 import {
   CUSTOMER_LAYOUT_STORAGE_KEY,
   SUPPLIER_LAYOUT_STORAGE_KEY,
+  type PartyRecordKind,
 } from "./party-sheet-model"
-
-/** The two kinds of party record, each with its register and full page. */
-type PartyRecordKind = "customer" | "supplier"
 
 const WORDS: Record<
   PartyRecordKind,

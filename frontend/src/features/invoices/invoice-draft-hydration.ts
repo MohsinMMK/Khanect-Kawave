@@ -32,7 +32,7 @@ export type DraftCatalog = {
   variantTitles?: ReadonlyMap<string, string>
 }
 
-export type HydrationDeps = {
+type HydrationDeps = {
   fetchDevice: (id: string) => Promise<DeviceView>
   resolvePrice: (
     kind: "variant" | "service",

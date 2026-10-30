@@ -4,6 +4,8 @@ import {
   addMoney,
   addQuantity,
   allocateRemainingReceiptValue,
+  displayQuantity,
+  formatCount,
   formatMoney,
   isMoneyString,
   isWholeQuantity,
@@ -33,6 +35,7 @@ describe("money strings", () => {
 
     expect(subMoney("3300.00", "100.00")).toBe("3200.00")
     expect(formatMoney("3200.00")).toBe("QAR 3,200.00")
+    expect(formatCount(1250)).toBe("1,250")
   })
 
   it("rounds half away from zero on qty preview", () => {
@@ -150,5 +153,18 @@ describe("money at the shop currency's minor units", () => {
     })
     expect(shopLocation()).toEqual(DEFAULT_SHOP_LOCATION)
     expect(formatMoney("3200.00")).toBe("QAR 3,200.00")
+  })
+})
+
+describe("displayQuantity", () => {
+  it("displays quantities without numeric rounding", () => {
+    for (const [raw, expected] of [
+      ["1.0000", "1"],
+      ["0.0000", "0"],
+      ["0.1250", "0.125"],
+      ["9999999999999999.1200", "9999999999999999.12"],
+      ["invalid", "invalid"],
+    ])
+      expect(displayQuantity(raw)).toBe(expected)
   })
 })

@@ -10,9 +10,14 @@ import {
   Delete02Icon,
   MinusSignIcon,
   Settings02Icon,
+  Location01Icon,
+  Tag01Icon,
+  Task01Icon,
+  PackageReceive01Icon,
 } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
@@ -30,7 +35,6 @@ import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
-import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
@@ -94,18 +98,17 @@ import {
 } from "./inventory-register"
 import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
 import {
+  STOCK_REASON_FILTER_OPTIONS,
+  stockReasonName,
+  stockReasonPickerOptions,
+} from "./stock-reasons"
+import {
   useVariantTitle,
   variantOptionLabel,
 } from "@/features/purchases/use-variant-title"
 import { TablePager } from "@/components/table-pager"
 
-const REASONS = [
-  { value: "count_correction", label: "Counted stock was wrong" },
-  { value: "damage", label: "Damage" },
-  { value: "loss", label: "Loss" },
-  { value: "found_stock", label: "Found stock" },
-  { value: "other", label: "Other (note required)" },
-]
+const REASON_PICKER_OPTIONS = stockReasonPickerOptions()
 
 type DraftLine = {
   /** Local row key only; never sent. */
@@ -407,6 +410,7 @@ export function AdjustmentsWorkspace({
     return (
       <div className="flex min-w-0 flex-col gap-6">
         <WorkspaceToolbar
+          titleBand
           title="Stock corrections"
           phoneTitle="Corrections"
           titleIcon={Settings02Icon}
@@ -465,16 +469,11 @@ export function AdjustmentsWorkspace({
     ? locationLabel(currentLocation)
     : "This shop"
 
-  const reasonName = (code: string) =>
-    REASONS.find((item) => item.value === code)?.label ?? code
   const locationName = (id: string) => {
     const found = locations.data?.find((item) => item.id === id)
     return found ? locationLabel(found) : "Unknown location"
   }
-  const reasonOptions = REASONS.map((item) => ({
-    value: item.value,
-    label: item.value === "other" ? "Other" : item.label,
-  }))
+  const reasonOptions = STOCK_REASON_FILTER_OPTIONS
   const allRows = list.data ?? []
   const viewRows = allRows.filter((row) => inAdjustmentView(view, row))
   const filteredRows = viewRows.filter(
@@ -482,7 +481,7 @@ export function AdjustmentsWorkspace({
       (!search.reason || row.reason_code === search.reason) &&
       (!search.location || row.location_id === search.location) &&
       matchesSearch(searchText, [
-        reasonName(row.reason_code),
+        stockReasonName(row.reason_code),
         row.note,
         locationName(row.location_id),
       ])
@@ -494,7 +493,7 @@ export function AdjustmentsWorkspace({
     sort.key === "saved"
       ? (savedOrder.get(row.id) ?? 0)
       : sort.key === "reason"
-        ? reasonName(row.reason_code)
+        ? stockReasonName(row.reason_code)
         : sort.key === "lines"
           ? row.line_count
           : Number(row.value_total)
@@ -502,7 +501,6 @@ export function AdjustmentsWorkspace({
   const paging = pageOfRows(rows, pagingState)
   const { area: pagingArea } = paging
   const columnsById = adjustmentColumns({
-    reasonName,
     locationName,
     onOpen: (row) => openAdjustment(row.id),
   })
@@ -520,7 +518,7 @@ export function AdjustmentsWorkspace({
           {
             key: "reason",
             kind: "Reason",
-            label: reasonName(search.reason),
+            label: stockReasonName(search.reason),
             clearLabel: "Clear reason filter",
             onClear: () => onSearchChange({ reason: undefined }),
           },
@@ -569,7 +567,6 @@ export function AdjustmentsWorkspace({
       adjustmentId={search.adjustment}
       row={openedRow}
       list={list}
-      reasonName={reasonName}
       locationName={locationName}
       onClose={closeAdjustment}
       sheetLayout={adjustmentLayout}
@@ -628,36 +625,28 @@ export function AdjustmentsWorkspace({
               onSearchChange({ reason: undefined, location: undefined }),
             children: (
               <>
-                <Field>
-                  <FieldLabel htmlFor="adjustment-reason-filter">
-                    Reason
-                  </FieldLabel>
-                  <AppSelect
-                    id="adjustment-reason-filter"
-                    placeholder="Any reason"
-                    clearLabel="Any reason"
-                    value={search.reason ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({ reason: value || undefined })
-                    }
-                    options={reasonOptions}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="adjustment-location-filter">
-                    Location
-                  </FieldLabel>
-                  <AppSelect
-                    id="adjustment-location-filter"
-                    placeholder="Any location"
-                    clearLabel="Any location"
-                    value={search.location ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({ location: value || undefined })
-                    }
-                    options={locationOptions}
-                  />
-                </Field>
+                <FilterChoice
+                  id="adjustment-reason-filter"
+                  icon={Tag01Icon}
+                  label="Reason"
+                  anyLabel="Any reason"
+                  value={search.reason ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({ reason: value || undefined })
+                  }
+                  options={reasonOptions}
+                />
+                <FilterChoice
+                  id="adjustment-location-filter"
+                  icon={Location01Icon}
+                  label="Location"
+                  anyLabel="Any location"
+                  value={search.location ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({ location: value || undefined })
+                  }
+                  options={locationOptions}
+                />
               </>
             ),
           }}
@@ -667,10 +656,12 @@ export function AdjustmentsWorkspace({
             download,
             {
               label: "Start stock count",
+              icon: Task01Icon,
               render: <Link to="/stocktakes" search={{ create: true }} />,
             },
             {
               label: "Stock history",
+              icon: PackageReceive01Icon,
               render: <Link to="/stock-movements" />,
             },
           ]}
@@ -800,7 +791,7 @@ export function AdjustmentsWorkspace({
                   onChange={setReason}
                   disabled={busy}
                   placeholder="Select reason"
-                  options={REASONS}
+                  options={REASON_PICKER_OPTIONS}
                 />
               </RecordFieldRow>
               <RecordFieldRow label="Location" htmlFor="adjust-location">

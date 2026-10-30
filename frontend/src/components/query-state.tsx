@@ -4,11 +4,19 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiRequestError } from "@/lib/http"
+import { useT } from "@/lib/i18n/i18n"
 import { GENERIC_FAILURE_MESSAGE } from "@/lib/plain-messages"
 
-export function LoadingBlock({ label = "Loading" }: { label?: string }) {
+// Every label below defaults to the interface language; a prop overrides it.
+
+export function LoadingBlock({ label }: { label?: string }) {
+  const t = useT()
   return (
-    <div className="flex flex-col gap-2" aria-busy="true" aria-label={label}>
+    <div
+      className="flex flex-col gap-2"
+      aria-busy="true"
+      aria-label={label ?? t("shell.state.loading")}
+    >
       <Skeleton className="h-10 w-full max-w-xl" />
       <Skeleton className="h-24 w-full" />
     </div>
@@ -17,11 +25,11 @@ export function LoadingBlock({ label = "Loading" }: { label?: string }) {
 
 export function ErrorAlert({
   error,
-  title = "Request failed",
+  title,
   onRetry,
   isRetrying = false,
   recovery,
-  retryLabel = "Try again",
+  retryLabel,
 }: {
   error: unknown
   title?: string
@@ -37,9 +45,10 @@ export function ErrorAlert({
         ? error.message
         : GENERIC_FAILURE_MESSAGE
   const code = error instanceof ApiRequestError ? error.code : undefined
+  const t = useT()
   return (
     <Alert variant="destructive">
-      <AlertTitle>{title}</AlertTitle>
+      <AlertTitle>{title ?? t("shell.state.failed")}</AlertTitle>
       <AlertDescription layout="inline-action">
         <span data-error-code={code}>{recovery ?? message}</span>
         {onRetry ? (
@@ -50,7 +59,9 @@ export function ErrorAlert({
             onClick={onRetry}
             disabled={isRetrying}
           >
-            {isRetrying ? "Working" : retryLabel}
+            {isRetrying
+              ? t("shell.state.working")
+              : (retryLabel ?? t("table.tryAgain"))}
           </Button>
         ) : null}
       </AlertDescription>
@@ -64,23 +75,25 @@ export function ErrorAlert({
  * only the owner may do, where pointing to an accountant would mislead.
  */
 export function PermissionAlert({
-  action = "do this",
+  action,
   ownerOnly = false,
 }: {
   /** What is blocked, for example "make stock corrections". */
   action?: string
   ownerOnly?: boolean
 }) {
+  const t = useT()
+  const message = ownerOnly
+    ? action
+      ? t("shell.permission.ownerOnly", { action })
+      : t("shell.permission.ownerOnlyAny")
+    : action
+      ? t("shell.permission.role", { action })
+      : t("shell.permission.roleAny")
   return (
     <Alert>
-      <AlertTitle>Not permitted</AlertTitle>
-      <AlertDescription>
-        {ownerOnly ? (
-          <>Only the owner can {action}. Ask the owner.</>
-        ) : (
-          <>Your role can&apos;t {action}. Ask the owner or an accountant.</>
-        )}
-      </AlertDescription>
+      <AlertTitle>{t("shell.permission.title")}</AlertTitle>
+      <AlertDescription>{message}</AlertDescription>
     </Alert>
   )
 }

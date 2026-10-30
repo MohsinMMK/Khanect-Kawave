@@ -2,27 +2,31 @@ import { useCallback, useMemo } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   CancelCircleIcon,
+  ChartLineData01Icon,
   CheckmarkCircle02Icon,
   Clock01Icon,
   LeftToRightListBulletIcon,
   PackageReceiveIcon,
   PencilEdit02Icon,
   Task01Icon,
+  Building03Icon,
 } from "@hugeicons/core-free-icons"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { exportColumnsFromTable, type CollectedRows } from "@/lib/export-table"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
-import { QueryGate } from "@/components/query-state"
 import { announceHiddenColumn } from "@/components/records-table-notices"
 import {
-  RecordsTable,
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import { StatusDot, TextCell } from "@/components/register-cells"
+import {
+  RecordLinkCell,
+  StatusDot,
+  TextCell,
+} from "@/components/register-cells"
 import {
   RegisterDisplayMenu,
   type RegisterColumnOption,
@@ -32,14 +36,13 @@ import {
   RegisterViewTabs,
   type RegisterViewDefinition,
 } from "@/components/register-view-tabs"
-import { Button } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { SettlingRows } from "@/components/settling-rows"
-import { TablePager, type TablePagerProps } from "@/components/table-pager"
+import { FieldGroup } from "@/components/ui/field"
+import { RegisterList, type PagedRegister } from "@/components/register-list"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
 import { formatPostedOn } from "@/lib/posted-on"
+import { formatCount } from "@/lib/money"
 import {
   useRegisterTabs,
   useStoredColumnOrder,
@@ -188,26 +191,19 @@ const COLUMN_ORDER_STORAGE_KEY = "kawave.purchase-orders.column-order"
  * the table shows one numbered page at a time under the pager.
  */
 export function PurchaseOrderRegister({
-  orders,
+  register,
   parties,
   search,
   onSearchChange,
   onOpenOrder,
   onNew,
   onPlanning,
-  pending,
-  error,
-  onRetry,
-  retrying,
-  settling,
-  pager,
-  tableArea,
   loadAll,
 }: {
+  /** The page of orders shown, with its loading, error and pager state. */
+  register: PagedRegister<PurchaseOrderSummary>
   /** Collects every order the filters match (up to `limit`) for a download. */
   loadAll: (limit: number) => Promise<CollectedRows<PurchaseOrderSummary>>
-  /** The rows of the page shown. */
-  orders: PurchaseOrderSummary[]
   /** Suppliers for the Supplier filter, inactive ones included. */
   parties: Party[]
   search: PurchaseOrdersSearch
@@ -217,15 +213,6 @@ export function PurchaseOrderRegister({
   /** Absent when the person may not record purchases. */
   onNew?: () => void
   onPlanning: () => void
-  pending: boolean
-  error: unknown
-  onRetry: () => void
-  retrying: boolean
-  /** The previous page's rows are still shown while the next arrives. */
-  settling: boolean
-  pager: TablePagerProps
-  /** Goes on the box holding the table; it measures the rows that fit. */
-  tableArea: (element: HTMLElement | null) => void
 }) {
   const view: OrderRegisterView = search.status ?? "all"
   const tabs = useRegisterTabs(
@@ -251,7 +238,7 @@ export function PurchaseOrderRegister({
   const sort = search.sort ?? DEFAULT_ORDER_SORT
   const { key: sortKey, direction } = splitSort(sort)
   // The server already searches, filters and sorts.
-  const rows = orders
+  const orders = register.rows
   // The status view is a tab, not a filter: Clear filters keeps it.
   const filtered = Boolean(urlQuery.trim() || search.supplier)
   // Every supplier, inactive ones too, plus any supplier named on a loaded
@@ -311,7 +298,7 @@ export function PurchaseOrderRegister({
     name: "Purchase orders",
     columns: exportColumns,
     load: loadAll,
-    disabled: rows.length === 0,
+    disabled: orders.length === 0,
   })
   const columnMenu: RecordsTableColumnMenu = {
     onSort: (key, next) =>
@@ -330,29 +317,6 @@ export function PurchaseOrderRegister({
       announceHiddenColumn(label, () => toggleColumn(column, true))
     },
   }
-
-  const table =
-    rows.length === 0 ? (
-      <OrdersEmpty
-        view={view}
-        filtered={filtered}
-        onClearFilters={clearFilters}
-      />
-    ) : (
-      <RecordsTable
-        density="register"
-        rows={rows}
-        columns={columns}
-        caption="Purchase orders"
-        onRowClick={openRow}
-        selectedRowId={search.order}
-        sort={{ key: sortKey, direction }}
-        columnMenu={columnMenu}
-        columnFit
-        pinFirstColumn
-        pager={<TablePager {...pager} />}
-      />
-    )
 
   return (
     <Tabs
@@ -399,21 +363,17 @@ export function PurchaseOrderRegister({
           onClear: () => onSearchChange({ supplier: undefined }),
           children: (
             <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="purchase-order-supplier">
-                  Supplier
-                </FieldLabel>
-                <AppSelect
-                  id="purchase-order-supplier"
-                  placeholder="All suppliers"
-                  clearLabel="All suppliers"
-                  value={search.supplier ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({ supplier: value || undefined })
-                  }
-                  options={suppliers}
-                />
-              </Field>
+              <FilterChoice
+                id="purchase-order-supplier"
+                icon={Building03Icon}
+                label="Supplier"
+                anyLabel="All suppliers"
+                value={search.supplier ?? ""}
+                onChange={(value) =>
+                  onSearchChange({ supplier: value || undefined })
+                }
+                options={suppliers}
+              />
             </FieldGroup>
           ),
         }}
@@ -433,7 +393,11 @@ export function PurchaseOrderRegister({
         moreLabel="More purchase order actions"
         moreActions={[
           download,
-          { label: "Reorder planning", onSelect: onPlanning },
+          {
+            label: "Reorder planning",
+            icon: ChartLineData01Icon,
+            onSelect: onPlanning,
+          },
         ]}
         primaryAction={
           onNew
@@ -442,19 +406,26 @@ export function PurchaseOrderRegister({
         }
       />
       <section
-        ref={tableArea}
         aria-label="Purchase orders"
         className="flex min-w-0 flex-col gap-4 pt-4"
       >
-        <QueryGate
-          isPending={pending}
-          error={error}
-          onRetry={onRetry}
-          isRetrying={retrying}
-          errorTitle="Could not load purchase orders"
-        >
-          <SettlingRows settling={settling}>{table}</SettlingRows>
-        </QueryGate>
+        <RegisterList
+          register={register}
+          columns={columns}
+          caption="Purchase orders"
+          empty={
+            <OrdersEmpty
+              view={view}
+              filtered={filtered}
+              onClearFilters={clearFilters}
+            />
+          }
+          selectedId={search.order}
+          onOpen={openRow}
+          sort={{ key: sortKey, direction }}
+          columnMenu={columnMenu}
+          recovery="Purchase orders could not be loaded. Check the connection and try again."
+        />
       </section>
     </Tabs>
   )
@@ -529,23 +500,18 @@ function orderColumns(
       sortKey: "number",
       cell: (row) => (
         <span className="flex min-w-0 items-center gap-2">
-          <IconTile size="sm" className="size-6">
+          <IconTile size="xs">
             <HugeiconsIcon
               icon={Task01Icon}
               aria-hidden="true"
               className="size-4"
             />
           </IconTile>
-          <Button
-            type="button"
-            variant="link"
-            size="text-link"
-            className="whitespace-nowrap"
-            aria-label={`Show ${row.order_number}`}
-            onClick={() => onOpen(row)}
-          >
-            <bdi>{row.order_number}</bdi>
-          </Button>
+          <RecordLinkCell
+            label={row.order_number}
+            accessibleLabel={`Show ${row.order_number}`}
+            onOpen={() => onOpen(row)}
+          />
         </span>
       ),
     },
@@ -590,7 +556,7 @@ function orderColumns(
       hideable: true,
       hideOnMobile: true,
       numeric: true,
-      cell: (row) => row.line_count.toLocaleString("en"),
+      cell: (row) => formatCount(row.line_count),
     },
     reference: {
       id: "reference",

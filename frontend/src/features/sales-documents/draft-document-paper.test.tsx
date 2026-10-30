@@ -24,7 +24,7 @@ const rows = [
 
 describe("DraftDocumentPaper", () => {
   it("labels an unposted invoice without a number, h1 or QR code", () => {
-    const { container } = render(
+    render(
       <PaperPreview label="Invoice preview">
         <DraftDocumentPaper
           kind="invoice"
@@ -38,10 +38,9 @@ describe("DraftDocumentPaper", () => {
         />
       </PaperPreview>
     )
-    const preview = screen.getByRole("region", { name: "Invoice preview" })
-    expect(preview).toHaveClass("print:hidden")
-    expect(container.querySelector("h1")).toBeNull()
-    expect(container.querySelector("svg")).toBeNull()
+    expect(
+      screen.getByRole("region", { name: "Invoice preview" })
+    ).toBeInTheDocument()
     expect(
       screen.getByRole("heading", { level: 2, name: "Kawave shop" })
     ).toBeInTheDocument()

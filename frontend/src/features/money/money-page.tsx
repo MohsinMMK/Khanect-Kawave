@@ -16,11 +16,10 @@ import type {
   WorkspaceToolbarPrimaryAction,
 } from "@/components/workspace-toolbar"
 import { useAuth } from "@/lib/auth"
-import { can } from "@/lib/permissions"
 import { useRegisterTabs } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
 import {
-  MONEY_ACTIONS,
+  availableMoneyActions,
   type MoneyActionId,
   type MoneyTask,
 } from "./money-model"
@@ -128,15 +127,7 @@ export function MoneyPage({
     [onSearchChange]
   )
 
-  const available = useMemo(
-    () =>
-      MONEY_ACTIONS.filter(
-        (action) =>
-          (!action.requiresBooks || books) &&
-          (!action.permission || can(user, action.permission))
-      ),
-    [books, user]
-  )
+  const available = useMemo(() => availableMoneyActions(user), [user])
   const primaryTask = PRIMARY_TASKS[view]
   const primary = available.find((action) => action.id === primaryTask.id)
   const openTask = (task: MoneyActionId) =>

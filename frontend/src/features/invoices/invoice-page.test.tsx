@@ -370,9 +370,6 @@ describe("InvoicePage", () => {
     expect(
       screen.getByText(/The amount left to credit and what is still owed/)
     ).toBeVisible()
-    expect(
-      screen.queryByText(/server checks remaining/)
-    ).not.toBeInTheDocument()
     let menu = await openActions(user)
     await user.click(
       within(menu).getByRole("menuitem", { name: "Give a credit note" })
@@ -430,21 +427,14 @@ describe("InvoicePage", () => {
     expect(within(dialog).getByLabelText("Document style")).toBeDisabled()
   })
 
-  it("marks a reversed invoice and blocks return and reversal", async () => {
+  // Which actions a cancelled invoice blocks: invoice-actions.test.ts.
+  it("marks a reversed invoice cancelled with no payment state", async () => {
     stubApi([receivable("0.00")])
-    const user = userEvent.setup()
     show({
       document: sale({ status: "reversed" }),
       fulfillment: { ...startingWorkspace, sale_status: "reversed" },
     })
     expect(await screen.findByText("Cancelled")).toBeInTheDocument()
-    const menu = await openActions(user)
-    expect(
-      within(menu).getByRole("menuitem", { name: /Start return/ })
-    ).toHaveAccessibleDescription("Cancelled invoices cannot be returned")
-    expect(
-      within(menu).getByRole("menuitem", { name: /Cancel invoice/ })
-    ).toHaveAccessibleDescription("This invoice is already cancelled")
     for (const label of ["Paid", "Partly paid", "Unpaid", "Overdue"])
       expect(screen.queryByText(label)).not.toBeInTheDocument()
   })

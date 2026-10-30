@@ -7,7 +7,6 @@ import {
   PERMISSION_KEYS,
   PERMISSIONS,
   can,
-  effectivePermissions,
   isAdjustable,
   isPermissionKey,
   roleDefault,
@@ -29,15 +28,12 @@ describe("permissions", () => {
     )
   })
 
-  it("gives owners and accountants everything and cashiers the counter basics", () => {
+  it("gives owners and accountants everything and cashiers the counter basics, and lets the owner adjust accountants, and cashiers only where listed", () => {
     for (const key of PERMISSION_KEYS) {
       expect(roleDefault("owner", key)).toBe(true)
       expect(roleDefault("accountant", key)).toBe(true)
       expect(roleDefault("cashier", key)).toBe(CASHIER_DEFAULTS.includes(key))
     }
-  })
-
-  it("lets the owner adjust accountants, and cashiers only where listed", () => {
     for (const key of PERMISSION_KEYS) {
       expect(isAdjustable("owner", key)).toBe(false)
       expect(isAdjustable("accountant", key)).toBe(true)
@@ -50,7 +46,7 @@ describe("permissions", () => {
     )
   })
 
-  it("reads the server's effective set when the session lists one", () => {
+  it("reads the server's effective set when the session lists one, else falls back to the role default, always allows owners and never allows a signed-out visitor", () => {
     const cashier = {
       role: "cashier" as const,
       capabilities: ["price_override", "customer_payment_record"],
@@ -59,12 +55,7 @@ describe("permissions", () => {
     expect(can(cashier, "customer_payment_record")).toBe(true)
     // Turned off for this person even though cashiers have it by default.
     expect(can(cashier, "sale_return")).toBe(false)
-    expect(
-      effectivePermissions(cashier).map((definition) => definition.key)
-    ).toEqual(["price_override", "customer_payment_record"])
-  })
 
-  it("falls back to the role default, always allows owners and never allows a signed-out visitor", () => {
     expect(can({ role: "cashier" }, "sale_return")).toBe(true)
     expect(can({ role: "cashier" }, "price_override")).toBe(false)
     expect(can({ role: "accountant" }, "document_reverse")).toBe(true)

@@ -31,10 +31,13 @@ import {
   previewCatalogImport,
   updateProduct,
 } from "@/lib/api"
+import { parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
+import { shopCurrency } from "@/lib/shop-location"
 import type { CatalogImportIssue, CatalogImportRow } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
+import { shopPriceRule } from "./catalog-utils"
 import { CategoryPicker } from "./category-picker"
 import { marketModelsForBrand } from "./market-models"
 import { NewProductSpecsSection } from "./new-product-specs"
@@ -237,11 +240,8 @@ export function ModelFamilySheet({
       problems.sku = "Each item needs its own code."
     if (row.barcode && repeatedBarcodes.has(row.barcode))
       problems.barcode = "Each item needs its own barcode."
-    if (
-      row.base_selling_price &&
-      !/^\d+(?:\.\d{1,2})?$/.test(row.base_selling_price)
-    )
-      problems.price = "Enter a QAR amount, like 1299.00."
+    if (row.base_selling_price && !parseStaffMoney(row.base_selling_price))
+      problems.price = `Enter ${shopPriceRule()}.`
     return problems
   })
   const brandProblem = brandId ? null : "Choose a brand."
@@ -794,7 +794,9 @@ function OptionLine({
           ) : null}
         </Field>
         <Field data-invalid={problems.price ? true : undefined}>
-          <FieldLabel htmlFor={`${id}-price`}>Price · QAR</FieldLabel>
+          <FieldLabel htmlFor={`${id}-price`}>
+            Price · {shopCurrency()}
+          </FieldLabel>
           <Input
             id={`${id}-price`}
             value={option.price}

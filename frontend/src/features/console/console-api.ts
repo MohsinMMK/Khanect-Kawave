@@ -12,14 +12,9 @@ import { confirmOnce } from "@/lib/account-lifecycle"
  */
 
 /** Creation only; suspension is `suspended_at`. */
-export type ConsoleShopStatus = "provisioning" | "ready" | "failed"
-export type ConsoleAccessStatus = "pending" | "approved" | "declined"
-export type ConsoleApprovedVia =
-  | "code"
-  | "link"
-  | "command"
-  | "console"
-  | "automatic"
+type ConsoleShopStatus = "provisioning" | "ready" | "failed"
+type ConsoleAccessStatus = "pending" | "approved" | "declined"
+type ConsoleApprovedVia = "code" | "link" | "command" | "console" | "automatic"
 
 export type ConsoleShop = {
   business_id: string
@@ -65,7 +60,7 @@ export type ConsoleShopSetup = {
 
 export type ConsoleMemberRole = "admin" | "accountant" | "cashier"
 
-export type ConsolePermission = {
+type ConsolePermission = {
   key: string
   allowed: boolean
   default: boolean
@@ -138,7 +133,7 @@ export const CONSOLE_LIMIT_FIELDS = {
   document_emails: "max_document_emails_per_day",
 } as const satisfies Record<ConsoleLimit, string>
 type ConsoleLimitField = (typeof CONSOLE_LIMIT_FIELDS)[ConsoleLimit]
-export type ConsolePlanLimits = Record<ConsoleLimitField, number | null>
+type ConsolePlanLimits = Record<ConsoleLimitField, number | null>
 
 /** Switches a plan can turn on, from the server's fixed list. */
 export const CONSOLE_PLAN_FEATURES = ["document_email"] as const
@@ -211,6 +206,8 @@ export const consoleKeys = {
   notes: (businessId: string) =>
     ["console", "shops", businessId, "notes"] as const,
   plans: ["console", "plans"] as const,
+  /** Every Overview range, for invalidation. */
+  overviewAll: ["console", "overview"] as const,
   overview: (days: ConsoleTrendDays) => ["console", "overview", days] as const,
   activity: (filter: ConsoleActivityFilter) =>
     ["console", "activity", filter] as const,
@@ -221,6 +218,8 @@ export const consoleKeys = {
   settings: ["console", "settings"] as const,
   announcements: ["console", "announcements"] as const,
   team: ["console", "team"] as const,
+  /** Every Support list, for invalidation. */
+  supportAll: ["console", "support"] as const,
   support: (show: ConsoleSupportShow) => ["console", "support", show] as const,
 }
 
@@ -597,6 +596,27 @@ export const runConsoleInvitationAction = (
     { body: { expected_version: invitation.version, ...body } }
   )
 
+/**
+ * The same request key came back with a different body (409): nothing ran,
+ * and the next send must be a new action with a new key.
+ */
+export function keyReused(error: unknown): boolean {
+  return (
+    error instanceof ApiRequestError &&
+    error.status === 409 &&
+    error.code === "idempotency_mismatch"
+  )
+}
+
+/** Close was refused because the shop is not suspended (a stale sheet). */
+export function shopNotSuspended(error: unknown): boolean {
+  return (
+    error instanceof ApiRequestError &&
+    error.status === 409 &&
+    error.code === "shop_not_suspended"
+  )
+}
+
 /** The refusal that asks for a fresh code before the action is tried again. */
 export function needsStepUp(error: unknown): boolean {
   return (
@@ -743,7 +763,7 @@ export async function fetchConsoleActivityCsv(
   return blob.text()
 }
 
-export type ConsoleOperatorOption = {
+type ConsoleOperatorOption = {
   operator_id: string
   display_name: string
   email: string
@@ -774,7 +794,7 @@ export type ConsoleSignedInShop = {
   sessions: number
 }
 
-export type ConsoleSignInWatch = {
+type ConsoleSignInWatch = {
   locked: ConsoleLockedPerson[]
   signed_in: ConsoleSignedInShop[]
   /** Wrong Console sign-ins in the last 24 hours. */
@@ -799,7 +819,7 @@ export const signOutConsoleShop = (
 // Email and System
 
 export type ConsoleMailMode = "resend" | "local" | "off"
-export type ConsoleBudget = { used: number; limit: number }
+type ConsoleBudget = { used: number; limit: number }
 
 /** One kind of email over the last 7 days. */
 export type ConsoleEmailPurpose = {
@@ -932,7 +952,7 @@ export const fetchConsoleSystem = (signal?: AbortSignal) =>
 // ---------------------------------------------------------------------------
 // Sign-up and access, announcements and the team (CON-8)
 
-export type ConsoleSignupSettings = {
+type ConsoleSignupSettings = {
   signup_open: boolean
   google_signup_open: boolean
   approval_required: boolean
@@ -1284,7 +1304,7 @@ export const changeConsoleEmail = (newEmail: string, currentPassword: string) =>
     body: { new_email: newEmail, current_password: currentPassword },
   })
 
-export type ConsoleDeviceSession = {
+type ConsoleDeviceSession = {
   session_id: string
   device_name: string | null
   client_ip: string | null

@@ -49,10 +49,9 @@ import { InvoicePaymentSheet } from "./invoice-payment-sheet"
 import { registerCustomerName } from "./invoice-register"
 import { formatBusinessDate } from "@/lib/qatar"
 import { useInvoicePages, type RegisterQuery } from "./invoice-register-query"
-import { REGISTER_PAGE_SIZE } from "@/lib/register-state"
+import { REGISTER_PAGE_SIZE, splitSort } from "@/lib/register-state"
 import {
   INVOICE_PAYMENT_FILTERS,
-  invoiceTableSort,
   nextInvoiceSort,
   type InvoicePaymentFilter,
 } from "./invoice-search"
@@ -566,7 +565,7 @@ function GroupedSection({
                 caption={`${group.label} invoices`}
                 onRowClick={onOpen}
                 selectedRowId={selectedId}
-                sort={invoiceTableSort(query.sort)}
+                sort={splitSort(query.sort)}
                 onSortChange={
                   onSortChange
                     ? (key) =>

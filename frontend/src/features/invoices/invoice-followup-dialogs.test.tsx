@@ -164,7 +164,6 @@ describe("SendReminderDialog", () => {
     expect(
       within(dialog).getByText(/The amount and due date are fixed/)
     ).toBeVisible()
-    expect(within(dialog).queryByText(/server freezes/)).not.toBeInTheDocument()
     await user.type(
       within(dialog).getByLabelText("Message (optional)"),
       "  Thank you!  "

@@ -40,6 +40,7 @@ import { fetchCustomerQuoteLogo } from "@/lib/api"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { ApiRequestError } from "@/lib/http"
+import { formatShop } from "@/lib/qatar"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { QuoteSnapshotView } from "./quote-snapshot"
 
@@ -368,17 +369,17 @@ export function CustomerQuotePage({
         <Alert>
           <AlertTitle>Quote accepted</AlertTitle>
           <AlertDescription>
-            Quote accepted on {new Date(receipt.accepted_at).toLocaleString()}.
-            Stock and payment are handled separately.
+            Quote accepted on {formatShop(receipt.accepted_at)}. Stock and
+            payment are handled separately.
           </AlertDescription>
         </Alert>
       ) : declineReceipt ? (
         <Alert role="status">
           <AlertTitle>Quote declined</AlertTitle>
           <AlertDescription>
-            You declined this quote on{" "}
-            {new Date(declineReceipt.declined_at).toLocaleString()}. The shop
-            can see your decline. Contact them if you would like a new offer.
+            You declined this quote on {formatShop(declineReceipt.declined_at)}.
+            The shop can see your decline. Contact them if you would like a new
+            offer.
           </AlertDescription>
         </Alert>
       ) : unavailable ? (
@@ -511,7 +512,7 @@ export function CustomerQuotePage({
               <AlertDescription>
                 This quote was declined
                 {quote.declined_at
-                  ? ` on ${new Date(quote.declined_at).toLocaleString()}`
+                  ? ` on ${formatShop(quote.declined_at)}`
                   : ""}
                 . Ask the shop if you would like a new offer.
               </AlertDescription>

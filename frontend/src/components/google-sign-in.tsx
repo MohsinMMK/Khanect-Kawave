@@ -9,7 +9,7 @@ import { FieldSeparator } from "@/components/ui/field"
  * Hugeicons-only (DESIGN.md, Components). Use it only through `GoogleButton`.
  */
 /* oxlint-disable shadcn/no-raw-colors -- Google's branding rules fix these four mark colours. */
-export function GoogleMark() {
+function GoogleMark() {
   return (
     <svg
       data-icon="inline-start"

@@ -39,6 +39,7 @@ import {
   moneyEqual,
   quantityPositive,
 } from "@/lib/money"
+import { shopCurrency } from "@/lib/shop-location"
 import { isDefiniteRejection } from "@/lib/http"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
@@ -705,7 +706,9 @@ export function SaleReturnSheet({
               showCashSession
             />
             {showErrors && selectedCount > 0 && !refundMatches && returnNet ? (
-              <FieldError>Refund must equal QAR {returnNet}.</FieldError>
+              <FieldError>
+                Refund must equal {shopCurrency()} {returnNet}.
+              </FieldError>
             ) : null}
           </RecordFieldSection>
 

@@ -30,7 +30,6 @@ const tabsListVariants = cva(
       variant: {
         default: "bg-muted",
         line: "gap-1 bg-transparent",
-        "status-filter": "w-fit bg-muted p-0 max-xl:h-11 xl:p-1",
         "scroll-filter":
           "scroll-fade-x [scrollbar-width:none] gap-1 bg-muted [&>button]:min-w-max [&>button]:flex-none",
         narrow: "bg-muted max-[360px]:[&>button]:px-1",
@@ -38,9 +37,10 @@ const tabsListVariants = cva(
         toolbar: "relative isolate bg-muted",
         // Register views (Invoices): plain tabs with no container; the active
         // tab keeps a soft highlight that slides between them. No underline:
-        // it would hang below the list and let it scroll up and down.
+        // it would hang below the list and let it scroll up and down. When the
+        // views overflow (phones) they scroll sideways and fade at the edges.
         views:
-          "relative isolate [scrollbar-width:none] gap-0.5 rounded-none p-0",
+          "relative isolate scroll-fade-x [scrollbar-width:none] gap-0.5 rounded-none p-0",
         // Record sections (customer sheet): a full-width 44px bar with no
         // hairline, icon and label per tab, the active tab underlined.
         bar: "w-full [scrollbar-width:none] gap-0 rounded-none bg-transparent p-0 group-data-horizontal/tabs:h-11 max-sm:group-data-horizontal/tabs:h-14",
@@ -86,29 +86,18 @@ function TabsIndicator({ className, ...props }: TabsPrimitive.Indicator.Props) {
   )
 }
 
-function TabsTrigger({
-  className,
-  variant = "default",
-  ...props
-}: TabsPrimitive.Tab.Props & {
-  variant?: "default" | "compact-filter" | "role-filter" | "status-filter"
-}) {
+function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
   return (
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
-      data-variant={variant}
       className={cn(
-        "group/tabs-trigger relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-2 rounded-full border border-transparent! px-3 py-1 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start group-data-vertical/tabs:rounded-2xl group-data-vertical/tabs:px-3 group-data-vertical/tabs:py-1.5 hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 aria-disabled:pointer-events-none aria-disabled:opacity-50 dark:text-muted-foreground dark:hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "group/tabs-trigger relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-2 rounded-full border border-transparent! px-3 py-1 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start group-data-vertical/tabs:rounded-2xl group-data-vertical/tabs:px-3 group-data-vertical/tabs:py-1.5 hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 aria-disabled:pointer-events-none aria-disabled:opacity-50 max-md:min-w-11 dark:text-muted-foreground dark:hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent",
         "data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground",
         "group-data-[variant=toolbar]/tabs-list:data-active:bg-transparent dark:group-data-[variant=toolbar]/tabs-list:data-active:border-transparent dark:group-data-[variant=toolbar]/tabs-list:data-active:bg-transparent",
         "group-data-[variant=views]/tabs-list:h-full group-data-[variant=views]/tabs-list:flex-none group-data-[variant=views]/tabs-list:px-2.5 group-data-[variant=views]/tabs-list:after:hidden group-data-[variant=views]/tabs-list:data-active:bg-transparent dark:group-data-[variant=views]/tabs-list:data-active:border-transparent dark:group-data-[variant=views]/tabs-list:data-active:bg-transparent",
         "group-data-[variant=bar]/tabs-list:h-full group-data-[variant=bar]/tabs-list:min-w-max group-data-[variant=bar]/tabs-list:rounded-none group-data-[variant=bar]/tabs-list:px-3 group-data-[variant=bar]/tabs-list:after:bottom-[-1px] max-sm:group-data-[variant=bar]/tabs-list:min-w-0 max-sm:group-data-[variant=bar]/tabs-list:flex-col max-sm:group-data-[variant=bar]/tabs-list:gap-0.5 max-sm:group-data-[variant=bar]/tabs-list:px-0.5 max-sm:group-data-[variant=bar]/tabs-list:text-xs group-data-[variant=bar]/tabs-list:data-active:bg-transparent group-data-[variant=bar]/tabs-list:data-active:after:opacity-100 dark:group-data-[variant=bar]/tabs-list:data-active:border-transparent dark:group-data-[variant=bar]/tabs-list:data-active:bg-transparent",
         "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-end-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
-        variant === "compact-filter" && "gap-1.5 px-2.5",
-        variant === "role-filter" &&
-          "min-w-0 flex-1 max-[359px]:px-1 max-[359px]:text-xs",
-        variant === "status-filter" && "w-11 flex-none px-0 xl:w-auto xl:px-3",
         className
       )}
       {...props}
@@ -187,6 +176,5 @@ export {
   TabsTrigger,
   TabsTriggerRemove,
   TabsContent,
-  TabsIndicator,
   tabsListVariants,
 }

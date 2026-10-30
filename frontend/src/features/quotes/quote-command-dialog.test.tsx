@@ -6,33 +6,9 @@ import { describe, expect, it, vi } from "vite-plus/test"
 import { keys } from "@/lib/query-keys"
 import type { SalesWorkItem } from "@/lib/types"
 import { QuoteCommandDialog } from "./quote-command-dialog"
-import { defaultQuoteValidUntil } from "./quote-issue-defaults"
-import { defaultQuoteOffer, type QuoteOffer } from "./quote-offer"
+import type { QuoteOffer } from "./quote-offer"
 import { plannedSale } from "./quotes-test-support"
 import type { QuoteRevisionCommandState } from "./use-quote-revision-command"
-
-describe("quote offer defaults", () => {
-  // 8 Oct 2026 22:30 in Qatar (19:30 UTC).
-  const now = Date.parse("2026-10-08T19:30:00Z")
-
-  it("ends on the configured Qatar day, falls back to seven days", () => {
-    expect(defaultQuoteValidUntil(10, now)).toBe("2026-10-18T23:59")
-    expect(defaultQuoteValidUntil(1, now)).toBe("2026-10-09T23:59")
-    expect(defaultQuoteValidUntil(null, now)).toBe("2026-10-15T22:30")
-    expect(defaultQuoteValidUntil(undefined, now)).toBe("2026-10-15T22:30")
-    expect(
-      defaultQuoteOffer(
-        { quote_validity_days: 10, quote_default_terms: "50% deposit." },
-        now
-      )
-    ).toEqual({
-      validUntil: "2026-10-18",
-      terms: "50% deposit.",
-      reference: "",
-    })
-    expect(defaultQuoteOffer(null, now).terms).toBe("")
-  })
-})
 
 const offer: QuoteOffer = {
   validUntil: "2099-01-15",

@@ -1,10 +1,14 @@
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
+import { FilterChoice } from "@/components/filter-fields"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { useEffect, useRef, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { exportColumnsFromTable } from "@/lib/export-table"
-import { DeliveryReturn01Icon } from "@hugeicons/core-free-icons"
+import {
+  DeliveryReturn01Icon,
+  Location01Icon,
+} from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
@@ -22,7 +26,6 @@ import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Tabs } from "@/components/ui/tabs"
 import { useRegisterTabs } from "@/lib/register-preferences"
-import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { PermissionAlert, QueryGate } from "@/components/query-state"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
@@ -33,7 +36,7 @@ import {
 import { RecordsTable } from "@/components/records-table"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { FieldGroup } from "@/components/ui/field"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import {
@@ -481,7 +484,11 @@ export function TransfersWorkspace({
   if (!canUse) {
     return (
       <div className="flex min-w-0 flex-col gap-6">
-        <WorkspaceToolbar title="Transfers" titleIcon={DeliveryReturn01Icon} />
+        <WorkspaceToolbar
+          titleBand
+          title="Transfers"
+          titleIcon={DeliveryReturn01Icon}
+        />
         <PermissionAlert action="view transfers" />
       </div>
     )
@@ -724,21 +731,17 @@ export function TransfersWorkspace({
             onClear: () => onSearchChange({ location: undefined }),
             children: (
               <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="transfer-location-filter">
-                    Location
-                  </FieldLabel>
-                  <AppSelect
-                    id="transfer-location-filter"
-                    placeholder="Any location"
-                    clearLabel="Any location"
-                    value={search.location ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({ location: value || undefined })
-                    }
-                    options={locationOptions}
-                  />
-                </Field>
+                <FilterChoice
+                  id="transfer-location-filter"
+                  icon={Location01Icon}
+                  label="Location"
+                  anyLabel="Any location"
+                  value={search.location ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({ location: value || undefined })
+                  }
+                  options={locationOptions}
+                />
               </FieldGroup>
             ),
           }}
@@ -748,6 +751,7 @@ export function TransfersWorkspace({
             download,
             {
               label: "Manage locations",
+              icon: Location01Icon,
               render: <Link to="/settings" search={{ section: "locations" }} />,
             },
           ]}

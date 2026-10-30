@@ -31,7 +31,9 @@
 //! limiting what Support and Viewer may change, and the Console team;
 //! support requests sent, limited, listed and marked done, an owner's
 //! records download without secrets once per cooldown, offering that
-//! download by email, and closing a shop by its exact name.
+//! download by email, and closing a shop by its exact name only once it is
+//! suspended; a request key sent again with other details refused; ended
+//! sign-ins deleted after the retention, keeping each newest one.
 //! Fictional fixture identities only.
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -1386,6 +1388,16 @@ async fn approving_needs_a_recent_code_a_reason_and_a_request_key() {
     // another shop it is refused. A new key on the same shop is a no-op.
     let reply = post(&router, &path, good.clone(), Some(&cookies)).await;
     assert_eq!(reply.body, serde_json::json!({"approved": true}));
+    // The same key with other details is refused, not replayed.
+    let reply = post(
+        &router,
+        &path,
+        serde_json::json!({"reason": "Different details", "idempotency_key": "approve-0001"}),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    assert_eq!(error_code(&reply), "idempotency_mismatch");
     let reply = post(
         &router,
         &format!("/api/console/shops/{other}/approve"),
@@ -4268,8 +4280,38 @@ async fn support_requests_shop_export_and_closing_a_shop_follow_the_contract() {
     );
     assert_eq!(outbox_count(&pool, "shop_export_offered").await, 1);
 
-    // Closing needs the shop's exact name, ends sessions and emails owners.
+    // Only a suspended shop closes: an active shop is refused, even with
+    // its exact name, and keeps its sessions.
     let close = |name: &str, key: &str| serde_json::json!({"confirm_name": name, "reason": "Owner asked", "idempotency_key": key});
+    let reply = post(
+        &router,
+        &format!("{base}/close"),
+        close("Help Shop", "close-active"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    assert_eq!(error_code(&reply), "shop_not_suspended", "{}", reply.body);
+    assert!(!shop_state(&pool, &shop).await.3);
+    assert_eq!(
+        get(&router, "/api/auth/me", Some(&owner)).await.status,
+        StatusCode::OK
+    );
+    let reply = post(
+        &router,
+        &format!("{base}/suspend"),
+        act("Closing", "suspend-close"),
+        Some(&cookies),
+    )
+    .await;
+    assert_eq!(reply.body["suspended"], true, "{}", reply.body);
+    assert!(reply.body["sessions_ended"].as_u64().unwrap() >= 2);
+    assert_eq!(
+        get(&router, "/api/auth/me", Some(&owner)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Closing needs the shop's exact name and emails owners.
     let reply = post(
         &router,
         &format!("{base}/close"),
@@ -4285,13 +4327,13 @@ async fn support_requests_shop_export_and_closing_a_shop_follow_the_contract() {
         Some(&cookies),
     )
     .await;
-    assert_eq!(reply.body["closed"], true, "{}", reply.body);
-    assert!(reply.body["sessions_ended"].as_u64().unwrap() >= 2);
-    assert!(shop_state(&pool, &shop).await.3);
     assert_eq!(
-        get(&router, "/api/auth/me", Some(&owner)).await.status,
-        StatusCode::UNAUTHORIZED
+        reply.body,
+        serde_json::json!({"closed": true, "sessions_ended": 0}),
+        "{}",
+        reply.body
     );
+    assert!(shop_state(&pool, &shop).await.3);
     assert_eq!(outbox_count(&pool, "shop_closed").await, 1);
     let reply = post(
         &router,
@@ -4327,4 +4369,133 @@ async fn support_requests_shop_export_and_closing_a_shop_follow_the_contract() {
     });
     let reply = post(&router, "/api/auth/login", login, None).await;
     assert_eq!(error_code(&reply), "shop_suspended", "{}", reply.body);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test live_tests_console -- --ignored --test-threads=1"]
+async fn ended_sign_ins_are_deleted_after_the_retention_but_the_newest_stays() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let (state, pool) = console_state(&db).await;
+    let (shop, _admin) = shop_with_admin(&state, "Retention Shop", "r.admin@example.com").await;
+    let (identity, live_session): (String, String) = sqlx::query_as(
+        "SELECT identity_id, session_id FROM kawave_control.sessions WHERE business_id = $1",
+    )
+    .bind(&shop)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    // Shop sessions: two more that ended long ago.
+    for (id, ended_days_ago) in [("old-a", 90), ("old-b", 40)] {
+        sqlx::query(
+            "INSERT INTO kawave_control.sessions
+               (session_id, token_hash, csrf_token, identity_id, business_id, actor_user_id,
+                credential_version, membership_version, created_at, expires_at, last_seen_at)
+             SELECT $1, md5($1), 'csrf', s.identity_id, s.business_id, s.actor_user_id,
+                    s.credential_version, s.membership_version,
+                    now() - make_interval(days => $2 + 1), now() - make_interval(days => $2),
+                    now() - make_interval(days => $2)
+             FROM kawave_control.sessions s WHERE s.session_id = $3",
+        )
+        .bind(id)
+        .bind(ended_days_ago)
+        .bind(&live_session)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    // The fixture's own sign-in ended 60 days ago too. Every row is past the
+    // retention, yet the last-seen one (old-b) stays: it is the person's and
+    // the shop's "last seen" on the Console.
+    sqlx::query(
+        "UPDATE kawave_control.sessions SET revoked_at = now() - interval '60 days',
+                last_seen_at = now() - interval '60 days'
+         WHERE session_id = $1",
+    )
+    .bind(&live_session)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Console sessions: an old ended row per device, plus an older one on
+    // the same device that has a newer sibling.
+    operators::create(&pool, "r.ops@example.com", "Retention Ops")
+        .await
+        .expect("create");
+    let operator = operator_id(&pool, "r.ops@example.com").await;
+    for (id, device, ended_days_ago) in [
+        ("c-old-phone", Some("Phone"), 80),
+        ("c-newer-phone", Some("Phone"), 50),
+        ("c-laptop", Some("Laptop"), 70),
+        ("c-unnamed", None, 45),
+    ] {
+        sqlx::query(
+            "INSERT INTO kawave_control.console_sessions
+               (session_id, token_hash, csrf_token, operator_id, credential_version,
+                created_at, expires_at, last_seen_at, device_name)
+             VALUES ($1, encode(sha256($1::bytea), 'hex'), repeat('c', 32), $2, 1,
+                     now() - make_interval(days => $3 + 1), now() - make_interval(days => $3),
+                     now() - make_interval(days => $3), $4)",
+        )
+        .bind(id)
+        .bind(&operator)
+        .bind(ended_days_ago)
+        .bind(device)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    // Single-shop (legacy) sessions have no keeper.
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role)
+         VALUES ('retention-owner', 'retention-owner', 'test', 'owner')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (id, ended_days_ago) in [("l-old", 31), ("l-recent", 29)] {
+        sqlx::query(
+            "INSERT INTO sessions (id, token_hash, csrf_token, user_id, created_at, expires_at)
+             VALUES ($1, md5($1), 'csrf', 'retention-owner',
+                     now() - make_interval(days => $2 + 1), now() - make_interval(days => $2))",
+        )
+        .bind(id)
+        .bind(ended_days_ago)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let control_deleted = crate::auth::session::sweep_ended_control_sessions(&pool)
+        .await
+        .unwrap();
+    let legacy_deleted = crate::auth::session::sweep_ended_legacy_sessions(&pool)
+        .await
+        .unwrap();
+    assert_eq!(control_deleted, 3, "old-a, the fixture's and c-old-phone");
+    assert_eq!(legacy_deleted, 1, "l-old");
+
+    let shop_left: Vec<String> =
+        sqlx::query_scalar("SELECT session_id FROM kawave_control.sessions WHERE identity_id = $1")
+            .bind(&identity)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(shop_left, ["old-b"]);
+    let console_left: Vec<String> = sqlx::query_scalar(
+        "SELECT session_id FROM kawave_control.console_sessions
+         WHERE operator_id = $1 ORDER BY session_id",
+    )
+    .bind(&operator)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(console_left, ["c-laptop", "c-newer-phone", "c-unnamed"]);
+    let legacy_left: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM sessions WHERE user_id = 'retention-owner'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(legacy_left, ["l-recent"]);
 }

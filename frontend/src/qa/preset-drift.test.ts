@@ -175,8 +175,10 @@ function missingClasses(file: string): string[] {
 }
 
 describe("preset fidelity", () => {
-  it.each(Object.keys(official))("%s keeps the official classes", (file) => {
-    expect(missingClasses(file)).toEqual([])
+  it("keeps the official classes in every installed component", () => {
+    // Soft expectations report every drifted component, each by its file name.
+    for (const file of Object.keys(official))
+      expect.soft(missingClasses(file), file).toEqual([])
   })
 
   it("lists only exceptions that are still needed", () => {

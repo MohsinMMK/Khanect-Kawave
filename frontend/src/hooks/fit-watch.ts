@@ -7,12 +7,17 @@
 /**
  * Ends the CSS transitions under `root` at once. Buttons ease their size
  * changes, and a check halfway through one would read a row that is still
- * settling, so the switch lands at once.
+ * settling, so the switch lands at once. A box marked `data-fit-motion` (the
+ * header search growing out of its icon) keeps its motion: the row checks
+ * again as it resizes, so it still settles on the final width.
  */
 export function finishTransitions(root: Element): void {
   if (typeof root.getAnimations !== "function") return
   for (const animation of root.getAnimations({ subtree: true })) {
-    if (animation instanceof CSSTransition) animation.finish()
+    if (!(animation instanceof CSSTransition)) continue
+    const target = (animation.effect as KeyframeEffect | null)?.target
+    if (target?.closest("[data-fit-motion]")) continue
+    animation.finish()
   }
 }
 

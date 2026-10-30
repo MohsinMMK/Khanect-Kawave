@@ -1,7 +1,9 @@
 import { useCallback, useRef, type ReactNode } from "react"
+import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area"
 
 import { TableScrollContext } from "@/hooks/use-reset-table-scroll"
 import { useSettling } from "@/hooks/use-settling"
+import { ScrollBar } from "@/components/ui/scroll-area"
 import { tableScrollerClasses } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 
@@ -10,7 +12,8 @@ import { cn } from "@/lib/utils"
  * (index.css gives the page that height while a frame is on it), draws the
  * table's outer line, scrolls the table sideways and, if needed, up and down
  * with the column headings staying in view, and carries the pager bar under
- * it. Keyboard users reach the scroll area with Tab. Put a `Table` with
+ * it. Its scrollbars are the Scroll Area's (no track, a soft thumb), drawn
+ * over the table's edge. Keyboard users reach the scroll area with Tab. Put a `Table` with
  * `grid` and `inFrame` inside. Inside `SettlingRows` the scroll area turns
  * busy and dimmed while the next rows load, and only its rows turn inert
  * (`TableBody`), so a column heading or pager control you pressed keeps
@@ -44,22 +47,32 @@ export function DataTableFrame({
       data-slot="table-fit-group"
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
     >
-      <div
-        ref={scroller}
-        data-slot="table-fit"
-        role={label ? "region" : undefined}
-        aria-label={label}
-        aria-busy={settling || undefined}
-        tabIndex={0}
+      <ScrollAreaPrimitive.Root
+        data-slot="table-fit-area"
         className={cn(
-          "min-h-40 min-w-0 flex-1 overflow-auto rounded-xl border",
-          settling && "opacity-60",
-          tableScrollerClasses({ scrollHint, pinStart }),
+          "relative min-h-40 min-w-0 flex-1 rounded-xl border",
           className
         )}
       >
-        {children}
-      </div>
+        <ScrollAreaPrimitive.Viewport
+          ref={scroller}
+          data-slot="table-fit"
+          role={label ? "region" : undefined}
+          aria-label={label}
+          aria-busy={settling || undefined}
+          tabIndex={0}
+          className={cn(
+            "size-full rounded-xl",
+            settling && "opacity-60",
+            tableScrollerClasses({ scrollHint, pinStart })
+          )}
+        >
+          {children}
+        </ScrollAreaPrimitive.Viewport>
+        <ScrollBar />
+        <ScrollBar orientation="horizontal" />
+        <ScrollAreaPrimitive.Corner />
+      </ScrollAreaPrimitive.Root>
       <TableScrollContext value={toTop}>{pager}</TableScrollContext>
     </div>
   )

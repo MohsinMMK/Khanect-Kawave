@@ -39,6 +39,7 @@ import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { COUNTRIES, countryByCode, countryMatches } from "@/lib/countries"
 import type { MessageKey } from "@/lib/i18n/i18n"
 import { characterCount, hasControlCharacter } from "@/lib/profile-api"
+import { STALE } from "@/lib/query-policy"
 import { shopWallToUtc } from "@/lib/qatar"
 import type { StatusTone } from "@/lib/status-tones"
 
@@ -249,6 +250,7 @@ export function ConsoleAnnouncements({
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
+        titleBand
         title={t("console.nav.announcements")}
         titleIcon={Megaphone01Icon}
         moreLabel={t("console.notices.more")}
@@ -412,7 +414,7 @@ function CreateDialog({
     queryKey: consoleKeys.shops,
     queryFn: ({ signal }) => fetchConsoleShops(signal),
     enabled: open,
-    staleTime: 30_000,
+    staleTime: STALE.route,
   })
   const shopNames = new Map(
     (shops.data?.shops ?? []).map((shop) => [shop.business_id, shop.shop_name])

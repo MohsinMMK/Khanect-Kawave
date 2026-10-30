@@ -336,8 +336,16 @@
           "estimated_seconds": 6.0
         },
         {
+          "name": "live_tests_console::ended_sign_ins_are_deleted_after_the_retention_but_the_newest_stays",
+          "estimated_seconds": 3.0
+        },
+        {
           "name": "product_lookup::tests::keeps_answers_in_the_control_table",
           "estimated_seconds": 2.0
+        },
+        {
+          "name": "live_tests_invoice_followup::document_email_off_refuses_before_queueing",
+          "estimated_seconds": 2.8
         }
       ]
     },
@@ -538,12 +546,20 @@
           "estimated_seconds": 3.163
         },
         {
+          "name": "live_tests_phase4_posting_transfers::inactive_item_finishes_transfer_and_stocked_item_stays_active",
+          "estimated_seconds": 3.3
+        },
+        {
           "name": "live_tests_phase4_posting_transfers::zero_value_adjustment_posts_stock_without_invented_value",
           "estimated_seconds": 3.408
         },
         {
           "name": "live_tests_receiving::legacy_po_receipt_keeps_null_precision_after_first_whole_configuration",
           "estimated_seconds": 2.661
+        },
+        {
+          "name": "live_tests_receiving::three_decimal_shop_receives_a_legacy_order_line",
+          "estimated_seconds": 2.7
         },
         {
           "name": "live_tests_reservations::dispatch_respects_reserved_sellable_lot_quantity",
@@ -918,6 +934,14 @@
         {
           "name": "live_tests_validation::inventory_locations_are_permissioned_audited_and_stock_safe",
           "estimated_seconds": 3.907
+        },
+        {
+          "name": "live_tests_validation::location_state_lock_is_scoped_to_one_business",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_validation::unbalanced_journal_is_refused_at_commit",
+          "estimated_seconds": 3.0
         },
         {
           "name": "live_tests_validation::purchase_order_lifecycle_is_nonposting_versioned_and_audited",
@@ -1372,6 +1396,10 @@
         {
           "name": "live_tests_catalog_lookup::scan_to_fill_finds_shop_items_by_barcode_and_model_code",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_validation::stock_manage_permission_covers_locations_and_lots",
+          "estimated_seconds": 3.2
         }
       ]
     }

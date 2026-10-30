@@ -11,11 +11,10 @@ use crate::domain::reservations::{
 };
 use crate::domain::sales_work::{
     SalesWorkAccept, SalesWorkCreate, SalesWorkFilter, SalesWorkFulfillmentRequest,
-    SalesWorkFulfillmentResult, SalesWorkSort, SalesWorkSummary, SalesWorkTotals,
-    SalesWorkTransition, SalesWorkUpdate, SalesWorkView, accept_sales_work, cancel_sales_work,
-    create_sales_work, fulfill_sales_work_authorized, get_sales_work, issue_quotation,
-    list_sales_work, list_sales_work_page, list_sales_work_sorted_page, sales_work_totals,
-    update_sales_work,
+    SalesWorkFulfillmentResult, SalesWorkSort, SalesWorkTotals, SalesWorkTransition,
+    SalesWorkUpdate, SalesWorkView, accept_sales_work, cancel_sales_work, create_sales_work,
+    fulfill_sales_work_authorized, get_sales_work, issue_quotation, list_sales_work_page,
+    list_sales_work_sorted_page, sales_work_totals, update_sales_work,
 };
 use crate::error::AppError;
 
@@ -25,15 +24,6 @@ fn staff(user: &AuthUser) -> Result<(), AppError> {
 
 fn books(user: &AuthUser) -> Result<(), AppError> {
     user.require_role(&[Role::Owner, Role::Accountant])
-}
-
-pub async fn list(
-    State(state): State<AppState>,
-    user: AuthUser,
-) -> Result<Json<Vec<SalesWorkSummary>>, AppError> {
-    let __tenant_pool = user.tenant_pool(&state)?;
-    staff(&user)?;
-    Ok(Json(list_sales_work(&__tenant_pool).await?))
 }
 
 #[derive(Debug, Deserialize)]

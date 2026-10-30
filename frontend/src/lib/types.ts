@@ -40,6 +40,12 @@ export type AuthUser = {
     sign_in?: { password: boolean; google: boolean }
   }
   onboarding?: { complete: boolean; managed: boolean }
+  /**
+   * False when this server cannot email documents (renderer or email
+   * transport off): email, reminder and quote send are hidden. Older servers
+   * omit it; treat missing as on.
+   */
+  document_delivery_enabled?: boolean
 }
 
 export type ShopSettings = {
@@ -1169,6 +1175,8 @@ export type DeviceView = {
   variant_id: string
   product_name: string
   product_brand: string
+  /** The product's catalog category ("Laptops"); null when it has none. */
+  product_category?: string | null
   variant_name: string
   sku: string
   condition_at_acquisition: string

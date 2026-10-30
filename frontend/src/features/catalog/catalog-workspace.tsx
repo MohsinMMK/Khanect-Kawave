@@ -3,10 +3,17 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react"
-import { Package01Icon } from "@hugeicons/core-free-icons"
+import {
+  DollarCircleIcon,
+  FileImportIcon,
+  FolderAddIcon,
+  Package01Icon,
+  PackageAddIcon,
+  PrinterIcon,
+  RulerIcon,
+} from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 
@@ -35,6 +42,7 @@ import {
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { keys } from "@/lib/query-keys"
+import { useUrlSearchText } from "@/lib/use-url-search-text"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import type { Brand, CatalogCategory, Product, Variant } from "@/lib/types"
@@ -271,26 +279,9 @@ export function CatalogWorkspace({
   const statusFilter: CatalogStatusFilter = filters.status ?? ""
 
   // The register filters as the person types; the URL follows a beat later.
-  const urlSearch = filters.q ?? ""
-  const [search, setSearch] = useState(urlSearch)
-  const latestFilters = useRef({ changeFilters, urlSearch })
-  useEffect(() => {
-    latestFilters.current = { changeFilters, urlSearch }
-  })
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const next = search.trim()
-      if (next !== latestFilters.current.urlSearch.trim())
-        latestFilters.current.changeFilters({ q: next || undefined })
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [search])
-  // Adopt a search changed from outside the page, such as Back.
-  const [previousUrlSearch, setPreviousUrlSearch] = useState(urlSearch)
-  if (previousUrlSearch !== urlSearch) {
-    setPreviousUrlSearch(urlSearch)
-    if (urlSearch.trim() !== search.trim()) setSearch(urlSearch)
-  }
+  const [search, setSearch] = useUrlSearchText(filters.q ?? "", (q) =>
+    changeFilters({ q })
+  )
   const [addRequest, setAddRequest] = useState<AddItemRequest>({ key: 0 })
   const [addingItem, setAddingItem] = useState(false)
   const [addedItemId, setAddedItemId] = useState<string | undefined>()
@@ -655,27 +646,36 @@ export function CatalogWorkspace({
     download,
     {
       label: "Print labels",
+      icon: PrinterIcon,
       onSelect: () => openLabels({}),
     },
     ...(canWrite
       ? [
           {
             label: "Manage units",
+            icon: RulerIcon,
             onSelect: () => setBaseUnitsSheetOpen(true),
           },
           {
             label: "Manage pricing",
+            icon: DollarCircleIcon,
             onSelect: () => openPricing(null),
           },
           {
             label: "Import products",
+            icon: FileImportIcon,
             onSelect: () => setImportSheetOpen(true),
           },
           {
             label: "Add model and items",
+            icon: PackageAddIcon,
             onSelect: () => setModelFamilyOpen(true),
           },
-          { label: "Add category", onSelect: () => setCategorySheetOpen(true) },
+          {
+            label: "Add category",
+            icon: FolderAddIcon,
+            onSelect: () => setCategorySheetOpen(true),
+          },
         ]
       : []),
   ]

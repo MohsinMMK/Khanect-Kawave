@@ -227,17 +227,7 @@ describe("InvoiceSidePanel owner edit", () => {
     ).not.toBeInTheDocument()
     cleanup()
 
-    stubApi()
-    showPanel(
-      owner,
-      row({ outstanding_amount: "50.00", payment_state: "partially_paid" })
-    )
-    const partlyPaid = await panel()
-    await within(partlyPaid).findByText("Thank you")
-    expect(
-      within(partlyPaid).queryByRole("textbox", { name: "Reference" })
-    ).not.toBeInTheDocument()
-    cleanup()
+    // A later payment closing the fields: invoice-correction-model.test.ts.
 
     const paid: DocumentView = {
       ...invoice,
@@ -576,5 +566,52 @@ describe("InvoiceSidePanel customer and print", () => {
         screen.queryByRole("button", { name: "Print / PDF" })
       ).not.toBeInTheDocument()
     )
+  })
+})
+
+describe("InvoiceSidePanel email delivery off", () => {
+  function stubInvoice() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.endsWith("/api/documents/sale-1")) return json(invoice)
+        if (url.endsWith("/api/settings"))
+          return json({ shop_name: "Kawave shop" })
+        return json([])
+      })
+    )
+  }
+
+  it("shows Email and Remind while delivery is on, and only Share link while it is off", async () => {
+    stubInvoice()
+    showPanel({ ...owner, document_delivery_enabled: true })
+    let shown = await panel()
+    expect(
+      await within(shown).findByRole("button", { name: "Email invoice" })
+    ).toBeInTheDocument()
+    expect(
+      within(shown).getByRole("button", { name: "Send reminder" })
+    ).toBeInTheDocument()
+    expect(
+      within(shown).getByRole("button", { name: "Share link" })
+    ).toBeInTheDocument()
+    cleanup()
+
+    stubInvoice()
+    showPanel({ ...owner, document_delivery_enabled: false })
+    shown = await panel()
+    expect(
+      await within(shown).findByRole("button", { name: "Share link" })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: "Print / PDF" })
+    ).toBeInTheDocument()
+    expect(
+      within(shown).queryByRole("button", { name: "Email invoice" })
+    ).toBeNull()
+    expect(
+      within(shown).queryByRole("button", { name: "Send reminder" })
+    ).toBeNull()
   })
 })

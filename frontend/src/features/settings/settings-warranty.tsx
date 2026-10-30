@@ -26,8 +26,9 @@ const TERMS_LIMIT = 4000
 
 /** The model owns the duration rule; only its message is chosen here. */
 function durationErrorText(value: string, t: Translate): string | undefined {
-  if (warrantyDaysError(value) === undefined) return undefined
-  return /^\d+$/.test(value.trim())
+  const problem = warrantyDaysError(value)
+  if (problem === undefined) return undefined
+  return problem === "range"
     ? t("settings.warranty.durationRange")
     : t("settings.warranty.durationWhole")
 }

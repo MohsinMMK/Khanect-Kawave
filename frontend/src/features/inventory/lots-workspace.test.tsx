@@ -20,6 +20,7 @@ const authState = vi.hoisted(() => ({
     id: string
     username: string
     role: string
+    capabilities?: string[]
   },
 }))
 vi.mock("@/lib/auth", () => ({
@@ -336,6 +337,41 @@ describe("Batches & expiry register", () => {
 })
 
 describe("Batches & expiry item tasks", () => {
+  it("hides batch settings and assigning old stock without stock permission", async () => {
+    authState.user = {
+      id: "u3",
+      username: "accountant",
+      role: "accountant",
+      capabilities: [],
+    }
+    installFetch()
+    const user = userEvent.setup()
+    renderLots()
+
+    await user.click(
+      await screen.findByRole("button", { name: "More batch actions" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: /download/i })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("menuitem", { name: "Batch settings" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("menuitem", { name: "Assign old stock to a batch" })
+    ).toBeNull()
+    await user.keyboard("{Escape}")
+
+    await user.click(
+      await screen.findByRole("button", { name: "Show batch LOT-A" })
+    )
+    const sheet = await screen.findByRole("dialog")
+    expect(within(sheet).getByText("Stock by location")).toBeInTheDocument()
+    expect(
+      within(sheet).queryByRole("button", { name: "More batch actions" })
+    ).toBeNull()
+  })
+
   it("saves batch settings from the loaded values, keeping expiry tracking", async () => {
     const requests = installFetch()
     const user = userEvent.setup()

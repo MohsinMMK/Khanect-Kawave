@@ -18,6 +18,7 @@ import {
   deferred,
   json,
   openMoreDetails,
+  pickAccessory,
   registerSellWorkspaceTestHooks,
   removePaymentIfApplied,
   renderSellWorkspace,
@@ -118,16 +119,11 @@ describe("sale outcome recovery", () => {
         name: accessory ? "Accessory" : "Service",
       })
     )
-    await user.click(
-      screen.getByRole("combobox", {
-        name: accessory ? "Accessory" : "Service",
-      })
-    )
-    await user.click(
-      await screen.findByRole("option", {
-        name: accessory ? /^Case .*CASE$/ : "Setup",
-      })
-    )
+    if (accessory) await pickAccessory(user, "CASE")
+    else {
+      await user.click(screen.getByRole("combobox", { name: "Service" }))
+      await user.click(await screen.findByRole("option", { name: "Setup" }))
+    }
     await waitFor(() =>
       expect(
         screen.getByLabelText(accessory ? "Unit price (QAR)" : "Fee (QAR)")
@@ -302,15 +298,15 @@ describe("sale outcome recovery", () => {
     ).toBeEnabled()
     expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
     await user.click(screen.getByRole("button", { name: "Back" }))
-    const edit = screen.getByRole("button", { name: "Edit Case" })
-    expect(edit).toBeEnabled()
-    await user.click(edit)
     const price = screen.getByLabelText("Unit price for Case")
     expect(price).toBeEnabled()
     await user.clear(price)
-    await user.type(price, "49")
-    expect(price).toHaveValue("49")
-    expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled()
+    await user.type(price, "49{Enter}")
+    await waitFor(() => expect(price).toHaveValue("49.00"))
+    // Discard comes back once the sale hears the save has finished.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled()
+    )
     expect(commands).toHaveLength(1)
 
     // A recognized validation rejection also returns to editable payment.

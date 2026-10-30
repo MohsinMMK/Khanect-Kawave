@@ -7,12 +7,13 @@ import {
   Settings02Icon,
   Store01Icon,
   UserBlock01Icon,
+  Activity01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { useCallback, useMemo } from "react"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
   RecordsTable,
@@ -22,7 +23,7 @@ import {
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { announceHiddenColumn } from "@/components/records-table-notices"
-import { TextCell } from "@/components/register-cells"
+import { RecordLinkCell, TextCell } from "@/components/register-cells"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import {
   RegisterViewTabs,
@@ -38,7 +39,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import {
@@ -160,14 +161,15 @@ function columnLabel(id: OptionalConsoleColumn, { t }: ConsoleWords): string {
 
 /**
  * `/console`: every shop that signed up, as a register. The view picks the
- * sidebar page: Approvals (Waiting for approval, Still setting up) or Shops
- * (All shops, Approved, Suspended, Failed), whose views are chips under the
- * title. The view, search, the activity filter, sort and the open shop live
- * in the URL (defaults omitted). The list is reread every 30 seconds and on
- * window focus; the frame keeps the sidebar's waiting count on its own poll. A shop opens in a record sheet over the list, or (when the viewer
- * chose Full page) its full page in place of the list; `/console/$id` shows
- * the same full page for links. Shops sign up themselves, so there is no
- * Add.
+ * sidebar page: Approvals (Waiting for approval, Still setting up, Over 30
+ * days, Declined) or Shops (All shops, Approved, Suspended, Failed), whose
+ * views are chips under the title. The view, search, the activity filter,
+ * sort and the open shop live in the URL (defaults omitted). The list is
+ * reread every 30 seconds and on window focus; the frame keeps the sidebar's
+ * waiting count on its own poll. A shop opens in a record sheet over the
+ * list, or (when the viewer chose Full page) its full page in place of the
+ * list; `/console/$id` shows the same full page for links. Shops sign up
+ * themselves, so there is no Add.
  */
 export function ConsoleHome({
   search,
@@ -374,28 +376,24 @@ export function ConsoleHome({
             onClear: () => onSearchChange({ activity: undefined }),
             children: (
               <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="console-activity-filter">
-                    {t("console.register.activity")}
-                  </FieldLabel>
-                  <AppSelect
-                    id="console-activity-filter"
-                    placeholder={t("console.register.activityAny")}
-                    clearLabel={t("console.register.activityAny")}
-                    value={search.activity ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({
-                        activity: CONSOLE_ACTIVITIES.find(
-                          (activity) => activity === value
-                        ),
-                      })
-                    }
-                    options={CONSOLE_ACTIVITIES.map((activity) => ({
-                      value: activity,
-                      label: activityLabels[activity],
-                    }))}
-                  />
-                </Field>
+                <FilterChoice
+                  id="console-activity-filter"
+                  icon={Activity01Icon}
+                  label={t("console.register.activity")}
+                  anyLabel={t("console.register.activityAny")}
+                  value={search.activity ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({
+                      activity: CONSOLE_ACTIVITIES.find(
+                        (activity) => activity === value
+                      ),
+                    })
+                  }
+                  options={CONSOLE_ACTIVITIES.map((activity) => ({
+                    value: activity,
+                    label: activityLabels[activity],
+                  }))}
+                />
               </FieldGroup>
             ),
           }}
@@ -599,22 +597,16 @@ function shopColumns(
       cell: (row) => (
         <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
           <ShopTile size="row" />
-          <Button
-            type="button"
-            variant="link"
-            size="text-link"
-            className="max-w-full min-w-0 shrink whitespace-nowrap"
-            aria-label={t(
+          <RecordLinkCell
+            label={row.shop_name}
+            accessibleLabel={t(
               isWaitingForApproval(row)
                 ? "console.home.reviewShop"
                 : "console.home.viewShop",
               { name: row.shop_name }
             )}
-            title={row.shop_name}
-            onClick={() => onOpen(row)}
-          >
-            <bdi className="min-w-0 truncate">{row.shop_name}</bdi>
-          </Button>
+            onOpen={() => onOpen(row)}
+          />
         </span>
       ),
     },

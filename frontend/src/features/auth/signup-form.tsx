@@ -25,6 +25,7 @@ import {
   googleStartError,
 } from "@/lib/google-sign-in"
 import { ApiRequestError } from "@/lib/http"
+import { keys } from "@/lib/query-keys"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 
 const SIGNUP_TITLE = "Create your account"
@@ -41,7 +42,7 @@ export function SignupForm({
   googleResult,
 }: { googleResult?: GoogleResultCode } = {}) {
   const status = useQuery({
-    queryKey: ["public", "lifecycle-status"],
+    queryKey: keys.publicLifecycleStatus,
     queryFn: ({ signal }) => fetchLifecycleStatus(signal),
     retry: false,
   })

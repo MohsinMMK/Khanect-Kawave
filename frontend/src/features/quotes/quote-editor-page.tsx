@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import {
-  useQueries,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query"
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+import {
+  ArrowLeft01Icon,
+  Copy01Icon,
+  Delete02Icon,
+  FileDollarIcon,
+  RefreshIcon,
+} from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { AutosaveIndicator } from "@/components/autosave-indicator"
@@ -36,14 +37,6 @@ import {
 import { Kbd } from "@/components/ui/kbd"
 import { cn } from "@/lib/utils"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
   Field,
   FieldDescription,
   FieldGroup,
@@ -56,6 +49,8 @@ import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { shopToday } from "@/lib/qatar"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { DocumentTotals } from "@/features/sales-documents/document-totals"
+import { DraftConflictDialog } from "@/features/sales-documents/draft-conflict-dialog"
+import { DUPLICATE_ONLY_DEVICES } from "@/features/sales-documents/duplicate-lines"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
 import { currentPaperPresentation } from "@/features/sales-documents/document-branding"
 import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
@@ -86,11 +81,12 @@ import {
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
+import { STALE } from "@/lib/query-policy"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
-import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
+import { sessionRuntime } from "@/lib/session-runtime"
 import type { DeviceView, SalesWorkItem, SalesWorkKind } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { QuoteCommandDialog } from "./quote-command-dialog"
@@ -120,11 +116,7 @@ import {
   type QuoteEditorDraft,
 } from "./quote-editor-model"
 import { quotePath, quotePrimaryAction } from "./quote-lifecycle"
-import {
-  QUOTE_DUPLICATE_NO_ITEMS,
-  QUOTE_DUPLICATE_ONLY_DEVICES,
-  useDuplicateQuote,
-} from "./quote-duplicate"
+import { QUOTE_DUPLICATE_NO_ITEMS, useDuplicateQuote } from "./quote-duplicate"
 import { draftValid } from "./quote-lines"
 import {
   defaultQuoteOffer,
@@ -136,24 +128,13 @@ import {
 import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
 import { useQuoteTransition } from "./use-quote-transition"
 import { useQuoteCatalog } from "./use-quote-catalog"
+import { refreshSalesWorkRegister } from "./refresh-sales-work"
 import { quoteCapabilities } from "./use-quote-revision"
 
 const KIND_OPTIONS: { value: SalesWorkKind; label: string }[] = [
   { value: "quotation", label: "Quote" },
   { value: "sales_order", label: "Sales order" },
 ]
-
-/** Refreshes the Quotes register: its pages and its stage totals. */
-function refreshSalesWorkRegister(queryClient: QueryClient) {
-  return Promise.all([
-    queryClient.invalidateQueries({
-      queryKey: businessQueryKey(["sales-work", "pages"]),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: businessQueryKey(["sales-work", "summary"]),
-    }),
-  ])
-}
 
 /**
  * One-shot scan focus and any edits made during the first save, handed to
@@ -303,6 +284,10 @@ export function QuoteEditorPage({
       return { version: updated.version }
     },
   })
+  /** A save now; a failure already shows as the autosave status and alert. */
+  function saveNow() {
+    void autosave.flush().catch(() => undefined)
+  }
 
   // First save of a new draft.
   const createKey = useIdempotencyKey("sales-work")
@@ -507,7 +492,7 @@ export function QuoteEditorPage({
     queries: deviceIdsNeedingIdentifiers(draft.lines).map((id) => ({
       queryKey: keys.device(id),
       queryFn: () => fetchDevice(id),
-      staleTime: 60_000,
+      staleTime: STALE.reference,
     })),
   })
   const deviceById = new Map<string, DeviceView>(
@@ -670,7 +655,7 @@ export function QuoteEditorPage({
       if (latest.status !== "draft") return
       const serverDraft = editorDraftFromWork(latest)
       autosave.rebase(quoteDraftPayload(serverDraft), latest.version)
-      if (keepMine) void autosave.flush().catch(() => undefined)
+      if (keepMine) saveNow()
       else setDraft(serverDraft)
     } catch (error) {
       setActionError(error)
@@ -697,7 +682,7 @@ export function QuoteEditorPage({
     ? QUOTE_DUPLICATE_NO_ITEMS
     : draft.lines.some((line) => line.kind !== "device")
       ? undefined
-      : QUOTE_DUPLICATE_ONLY_DEVICES
+      : DUPLICATE_ONLY_DEVICES
 
   // Keyboard: / or Ctrl/Cmd+K find an item, Ctrl/Cmd+Enter runs the primary
   // action (Save draft before the first save), Ctrl/Cmd+S saves now.
@@ -710,7 +695,7 @@ export function QuoteEditorPage({
       : valid && !create.isPending,
     onPrimary: () => (work ? runPrimary() : createIfReady(latestDraft.current)),
     onSave: () => {
-      if (work) void autosave.flush().catch(() => undefined)
+      if (work) saveNow()
       else createIfReady(latestDraft.current)
     },
   })
@@ -767,7 +752,9 @@ export function QuoteEditorPage({
           />
         </Link>
       }
+      titleBand
       title={title}
+      titleIcon={FileDollarIcon}
       titleProps={{ compact: true }}
       metaOnPhone
       meta={
@@ -775,11 +762,7 @@ export function QuoteEditorPage({
           {work ? <QuoteStatusBadge status={work.status} /> : null}
           <AutosaveIndicator
             status={statusForIndicator}
-            onRetry={() =>
-              work
-                ? void autosave.flush().catch(() => undefined)
-                : createIfReady(draft)
-            }
+            onRetry={() => (work ? saveNow() : createIfReady(draft))}
             onReview={() => setDialog("conflict")}
           />
         </>
@@ -804,17 +787,20 @@ export function QuoteEditorPage({
                         {
                           id: "duplicate",
                           label: "Duplicate quote",
+                          icon: Copy01Icon,
                           disabledReason: duplicateReason,
                           onSelect: () => void duplicateDraft(),
                         },
                         {
                           id: "reload",
                           label: "Check current prices and stock",
+                          icon: RefreshIcon,
                           onSelect: () => void refreshConditions(),
                         },
                         {
                           id: "cancel",
                           label: "Discard draft",
+                          icon: Delete02Icon,
                           variant: "destructive",
                           onSelect: () => {
                             transition.reset()
@@ -863,7 +849,7 @@ export function QuoteEditorPage({
           error={autosave.error}
           title="Latest changes not saved"
           recovery={autosaveRecovery(autosave.retryRepeats)}
-          onRetry={() => void autosave.flush().catch(() => undefined)}
+          onRetry={saveNow}
         />
       ) : null}
       {work?.has_availability_changes || work?.has_price_changes ? (
@@ -1151,33 +1137,11 @@ export function QuoteEditorPage({
         actionBar={actionBar}
       />
       <LeaveGuardDialog guard={leaveGuard} />
-      <Dialog
+      <DraftConflictDialog
         open={dialog === "conflict"}
-        onOpenChange={(open) => {
-          if (!open) setDialog(null)
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>This draft changed elsewhere</DialogTitle>
-            <DialogDescription>
-              Someone saved a newer version. Reload it and keep your edits on
-              top, or discard your edits and use the saved version.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => void resolveConflict(false)}
-            >
-              Discard mine
-            </Button>
-            <Button onClick={() => void resolveConflict(true)}>
-              Reload and keep my edits
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        onClose={() => setDialog(null)}
+        onResolve={(keepMine) => void resolveConflict(keepMine)}
+      />
       {conflictWork ? (
         <>
           <QuoteConfirmDialog

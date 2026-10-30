@@ -31,7 +31,8 @@ use crate::auth::credentials::{
     verify_managed_or_dummy_async,
 };
 use crate::auth::rate_limit::{
-    clear_login_failures, reserve_console_write, reserve_login_attempt, throttle_public_route,
+    clear_login_failures, give_back_if_busy, reserve_console_write, reserve_login_attempt,
+    throttle_public_route,
 };
 use crate::auth::session::hash_token;
 use crate::auth::two_factor::{new_recovery_codes, otpauth_uri_for, two_factor_required};
@@ -200,8 +201,13 @@ pub async fn sign_in(
         }
     };
 
+    // A busy password checker (`503`) judged nothing: both reserved
+    // attempts are given back.
+    let throttles = [email_throttle.as_str(), ip_throttle.as_str()];
     if validate_email_shape(&email).is_err() {
-        let _ = verify_managed_or_dummy_async(password.to_string(), None).await;
+        if let Err(error) = verify_managed_or_dummy_async(password.to_string(), None).await {
+            return Err(give_back_if_busy(control, &throttles, error).await);
+        }
         failed(None, "password").await?;
         return Err(AppError::unauthenticated());
     }
@@ -213,7 +219,10 @@ pub async fn sign_in(
     .fetch_optional(control)
     .await?;
     let hash = row.as_ref().and_then(|(_, _, hash, _)| hash.clone());
-    let verified = verify_managed_or_dummy_async(password.to_string(), hash.clone()).await;
+    let verified = match verify_managed_or_dummy_async(password.to_string(), hash.clone()).await {
+        Ok(verified) => verified,
+        Err(error) => return Err(give_back_if_busy(control, &throttles, error).await),
+    };
     let Some((operator_id, status, _, credential_version)) = row else {
         failed(None, "password").await?;
         return Err(AppError::unauthenticated());
@@ -324,7 +333,16 @@ pub async fn step_up(
     code: &str,
 ) -> Result<Option<DateTime<Utc>>, AppError> {
     let control = write_pool(state, session).await?;
-    factor::check_enabled(control, &session.key, &session.operator.operator_id, code).await?;
+    // A wrong or locked code is audited on its own, like a failed sign-in
+    // (`docs/specs/platform.md`: step-up is audited).
+    if let Err(error) =
+        factor::check_enabled(control, &session.key, &session.operator.operator_id, code).await
+    {
+        if error.status.is_client_error() {
+            audit_alone(control, Entry::by(session, "step_up.failed")).await?;
+        }
+        return Err(error);
+    }
     let mut tx = control.begin().await?;
     recheck_tx(&mut tx, session, false).await?;
     let until: DateTime<Utc> = sqlx::query_scalar(

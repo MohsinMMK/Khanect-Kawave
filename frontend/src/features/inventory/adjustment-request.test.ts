@@ -78,4 +78,32 @@ describe("buildAdjustmentPayload", () => {
       })
     ).toThrow("Enter at least one item and quantity change.")
   })
+
+  it("matches batch quantities to the shortage exactly, never as floats", () => {
+    const shortLine = (quantities: string[]) => ({
+      ...INPUT,
+      lines: [
+        {
+          ...INPUT.lines[0],
+          quantity_change: "-0.3",
+          shortage_lots: quantities.map((quantity, index) => ({
+            lot_id: `lot-${index + 1}`,
+            quantity,
+          })),
+        },
+      ],
+    })
+    expect(
+      buildAdjustmentPayload(shortLine(["0.1", "0.2"])).lines[0]
+    ).toMatchObject({
+      quantity_change: "-0.3",
+      shortage_lots: [
+        { lot_id: "lot-1", quantity: "0.1" },
+        { lot_id: "lot-2", quantity: "0.2" },
+      ],
+    })
+    expect(() => buildAdjustmentPayload(shortLine(["0.1", "0.1"]))).toThrow(
+      "Row 1 batch quantities (0.1 + 0.1) must sum to the shortage quantity (0.3)."
+    )
+  })
 })

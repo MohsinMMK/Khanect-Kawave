@@ -11,12 +11,14 @@ import { describe, expect, it, vi } from "vite-plus/test"
 import { previewPromotions } from "@/lib/api"
 import { KEYBOARD_WEDGE_STORAGE_KEY } from "@/lib/keyboard-wedge"
 import {
+  changeAccessory,
   choosePaymentMethod,
   continueToPayment,
   deferred,
   json,
   openCart,
   openMoreDetails,
+  pickAccessory,
   registerSellWorkspaceTestHooks,
   removePaymentIfApplied,
   renderSellWorkspace,
@@ -102,7 +104,11 @@ describe("sequential sale", () => {
       name: "Scan accessory barcode with camera",
     })
     expect(camera).toHaveAttribute("aria-haspopup", "dialog")
-    expect(camera).toHaveClass("max-md:size-11")
+    // The camera sits inside the field, like the IMEI scanner.
+    expect(camera.closest('[data-slot="input-group"]')).toBe(
+      scannerInput.closest('[data-slot="input-group"]')
+    )
+    expect(camera.closest('[data-slot="input-group"]')).not.toBeNull()
     await user.type(scannerInput, "999{Enter}")
     expect(await screen.findByText(/^Barcode not found\./)).toBeInTheDocument()
     expect(scannerInput).toHaveAttribute("aria-invalid", "true")
@@ -111,9 +117,12 @@ describe("sequential sale", () => {
     expect(scannerInput).toHaveAttribute("aria-invalid", "false")
     await user.type(scannerInput, "001234{Tab}")
 
-    expect(
-      await screen.findByRole("combobox", { name: "Accessory" })
-    ).toHaveTextContent(/^Clear case.* · CASE-001$/)
+    // Find an accessory shows only what the scan chose.
+    const chosen = await screen.findByRole("region", {
+      name: "Chosen accessory",
+    })
+    expect(chosen).toHaveTextContent("Clear case")
+    expect(chosen).toHaveTextContent("CASE-001")
     // The field clears and keeps focus for the next scan; the sale sheet is
     // the only dialog.
     await waitFor(() => expect(scannerInput).toHaveValue(""))
@@ -554,7 +563,8 @@ describe("sequential sale", () => {
             is_active: true,
           },
         ],
-        options: [/^Cable A .*· A$/, /^Cable B .*· B$/],
+        // Accessories are rows in Find an accessory, picked by item code.
+        options: ["A", "B"],
         prices: ["10.00", "20.00"],
         labels: ["A group", "B group"],
         priceLabel: "Unit price (QAR)",
@@ -618,11 +628,19 @@ describe("sequential sale", () => {
       renderSellWorkspace()
       const user = userEvent.setup()
       await user.click(await screen.findByRole("tab", { name: form.tab }))
-      const selector = screen.getByRole("combobox", { name: form.tab })
-      const price = screen.getByLabelText(form.priceLabel)
-      const choose = async (option: string | RegExp) => {
-        await user.click(selector)
+      const accessory = form.tab === "Accessory"
+      // An accessory's price shows only once one is chosen, so look it up
+      // each time.
+      const price = () => screen.getByLabelText(form.priceLabel)
+      const choose = async (option: string) => {
+        if (accessory) return pickAccessory(user, option)
+        await user.click(screen.getByRole("combobox", { name: form.tab }))
         await user.click(await screen.findByRole("option", { name: option }))
+      }
+      // Change puts a chosen accessory back.
+      const clearChoice = async () => {
+        if (accessory) return changeAccessory(user)
+        await choose(`Clear ${noun}`)
       }
 
       // A late answer for an earlier selection never overwrites the current one.
@@ -631,16 +649,16 @@ describe("sequential sale", () => {
       await choose(form.options[1])
       await waitFor(() => expect(pendingByItem.get(idB)).toHaveLength(1))
       await act(async () => pendingByItem.get(idB)![0].resolve(saved(1)))
-      await waitFor(() => expect(price).toHaveValue(form.prices[1]))
+      await waitFor(() => expect(price()).toHaveValue(form.prices[1]))
       await act(async () => pendingByItem.get(idA)![0].resolve(saved(0)))
-      expect(price).toHaveValue(form.prices[1])
+      expect(price()).toHaveValue(form.prices[1])
 
       // A typed price survives the saved price arriving afterwards.
       await choose(form.options[0])
       await waitFor(() => expect(pendingByItem.get(idA)).toHaveLength(2))
-      await user.type(price, form.typed)
+      await user.type(price(), form.typed)
       await act(async () => pendingByItem.get(idA)![1].resolve(saved(0)))
-      await waitFor(() => expect(price).toHaveValue(form.typed))
+      await waitFor(() => expect(price()).toHaveValue(form.typed))
       expect(
         screen.getByText(`${form.labels[0]}: QAR ${form.prices[0]}`)
       ).toBeInTheDocument()
@@ -648,11 +666,20 @@ describe("sequential sale", () => {
       // Clearing the selection ignores the pending answer.
       await choose(form.options[1])
       await waitFor(() => expect(pendingByItem.get(idB)).toHaveLength(2))
-      await choose(`Clear ${noun}`)
+      await clearChoice()
       await act(async () => pendingByItem.get(idB)![1].resolve(saved(1)))
-      expect(price).toHaveValue("")
-      expect(price).toBeDisabled()
-      expect(selector).toHaveTextContent(`Select ${noun}`)
+      if (accessory) {
+        expect(screen.queryByLabelText(form.priceLabel)).toBeNull()
+        expect(
+          screen.queryByRole("region", { name: "Chosen accessory" })
+        ).toBeNull()
+      } else {
+        expect(price()).toHaveValue("")
+        expect(price()).toBeDisabled()
+        expect(
+          screen.getByRole("combobox", { name: form.tab })
+        ).toHaveTextContent(`Select ${noun}`)
+      }
 
       // A failed lookup blocks Add.
       await choose(form.options[0])
@@ -712,7 +739,7 @@ describe("sequential sale", () => {
     const rows = [
       {
         tab: "Accessory",
-        option: /^Case .*CASE$/,
+        option: "CASE",
         priceLabel: "Unit price (QAR)",
         field: "Quantity",
         invalid: "0",
@@ -721,11 +748,11 @@ describe("sequential sale", () => {
       },
       {
         tab: "Accessory",
-        option: /^Case .*CASE$/,
+        option: "CASE",
         priceLabel: "Unit price (QAR)",
         field: "Unit price (QAR)",
         invalid: "invalid",
-        message: "Enter a QAR price with no more than 2 decimal places",
+        message: "Enter a QAR price with up to 2 decimals",
         valid: "25",
       },
       {
@@ -734,7 +761,7 @@ describe("sequential sale", () => {
         priceLabel: "Fee (QAR)",
         field: "Fee (QAR)",
         invalid: "invalid",
-        message: "Enter a QAR fee with no more than 2 decimal places",
+        message: "Enter a QAR fee with up to 2 decimals",
         valid: "55",
       },
     ]
@@ -744,8 +771,13 @@ describe("sequential sale", () => {
       renderSellWorkspace()
       const user = userEvent.setup()
       await user.click(await screen.findByRole("tab", { name: row.tab }))
-      await user.click(screen.getByRole("combobox", { name: row.tab }))
-      await user.click(await screen.findByRole("option", { name: row.option }))
+      if (row.tab === "Accessory") await pickAccessory(user, row.option)
+      else {
+        await user.click(screen.getByRole("combobox", { name: row.tab }))
+        await user.click(
+          await screen.findByRole("option", { name: row.option })
+        )
+      }
       await waitFor(() =>
         expect(screen.getByLabelText(row.priceLabel)).not.toHaveValue("")
       )
@@ -779,10 +811,9 @@ describe("sequential sale", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
-    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(
-      await screen.findByRole("option", { name: /^Case .*CASE$/ })
-    )
+    await pickAccessory(user, "CASE")
+    // A pick from the list starts at Quantity.
+    await waitFor(() => expect(screen.getByLabelText("Quantity")).toHaveFocus())
     await waitFor(() =>
       expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
     )
@@ -930,10 +961,7 @@ describe("sequential sale", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     await user.click(await screen.findByRole("tab", { name: "Accessory" }))
-    await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-    await user.click(
-      await screen.findByRole("option", { name: /^Cable .*CAB-1$/ })
-    )
+    await pickAccessory(user, "CAB-1")
     await user.click(await screen.findByRole("combobox", { name: "Unit" }))
     await user.click(await screen.findByRole("option", { name: /Box \(box\)/ }))
     expect(

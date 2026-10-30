@@ -12,7 +12,7 @@ import { salesSummaryQueryKey } from "./invoice-followup-keys"
 import type { InvoicePaymentFilter } from "./invoice-search"
 
 /** Register date scope sent to the summary (inclusive Qatar dates). */
-export type SummaryDateRange = { date_from?: string; date_to?: string }
+type SummaryDateRange = { date_from?: string; date_to?: string }
 
 const CARDS: readonly {
   value: InvoicePaymentFilter

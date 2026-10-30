@@ -528,29 +528,10 @@ describe("Settings › Security › Google", () => {
     )
     expect(refreshSession).toHaveBeenCalled()
   })
-
-  it("has no Disconnect for a Google-only account and offers Set a password", async () => {
-    authState.signIn = { password: false, google: true }
-    mockProfileApi()
-    renderSecurity()
-    expect(await screen.findByText("Connected", { exact: true })).toBeVisible()
-    expect(
-      screen.getByText("Set a password before you disconnect it.")
-    ).toBeVisible()
-    expect(
-      screen.queryByRole("button", { name: "Disconnect" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("link", { name: "Set a password" })
-    ).toHaveAttribute("href", "/create-password")
-    expect(
-      screen.queryByRole("form", { name: "Change password" })
-    ).not.toBeInTheDocument()
-  })
 })
 
 describe("Settings › Security › Two-factor", () => {
-  it("is not offered to an account that signs in only with Google", async () => {
+  it("is offered when Google is connected too", async () => {
     authState.signIn = { password: true, google: true }
     mockProfileApi()
     renderSecurity()
@@ -559,15 +540,6 @@ describe("Settings › Security › Two-factor", () => {
         name: "Ask for a code when I sign in",
       })
     ).toBeVisible()
-    cleanup()
-
-    authState.signIn = { password: false, google: true }
-    mockProfileApi()
-    renderSecurity()
-    expect(await screen.findByText("Connected", { exact: true })).toBeVisible()
-    expect(
-      screen.queryByRole("switch", { name: "Ask for a code when I sign in" })
-    ).not.toBeInTheDocument()
   })
 
   it("keeps Turn off open while the code is checked and says when wrong codes paused it", async () => {

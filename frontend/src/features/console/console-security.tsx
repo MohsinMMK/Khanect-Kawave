@@ -172,7 +172,6 @@ export function ConsoleSecurityPage({
           title={t("console.security.loadFailed")}
           error={security.error}
           onRetry={() => void security.refetch()}
-          retryLabel={t("settings.profile.retry")}
         />
       ) : (
         <>
@@ -416,7 +415,6 @@ function NewCodesSteps({ onDone, onLockedChange }: StepControls) {
         title={t("settings.twoFactor.failed")}
         error={state.error}
         onRetry={() => void retry()}
-        retryLabel={t("settings.profile.retry")}
       />
     )
   return (
@@ -463,7 +461,6 @@ function ReplaceAppSteps({
         title={t("settings.twoFactor.failed")}
         error={state.error}
         onRetry={() => void retry()}
-        retryLabel={t("settings.profile.retry")}
       />
     )
   return (

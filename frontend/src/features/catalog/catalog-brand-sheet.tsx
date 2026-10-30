@@ -2,7 +2,9 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   Add01Icon,
+  Delete02Icon,
   Image01Icon,
+  ImageUpload01Icon,
   InformationCircleIcon,
   Package01Icon,
   Tag01Icon,
@@ -41,7 +43,7 @@ import {
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
 import { RecordStatusField } from "@/components/record-status-field"
-import { StatusDot } from "@/components/register-cells"
+import { RecordLinkCell, StatusDot } from "@/components/register-cells"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -53,6 +55,7 @@ import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { createBrand, updateBrand } from "@/lib/api"
+import { formatCount } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import type { Brand } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
@@ -278,10 +281,10 @@ export function CatalogBrandSheet({
       </RecordSection>
       <RecordSection title="In the catalog">
         <RecordRow label="Products" half>
-          {owned.length.toLocaleString("en")}
+          {formatCount(owned.length)}
         </RecordRow>
         <RecordRow label="Items" half>
-          {itemCount.toLocaleString("en")}
+          {formatCount(itemCount)}
         </RecordRow>
       </RecordSection>
     </RecordSections>
@@ -312,19 +315,13 @@ export function CatalogBrandSheet({
                 product={row.product}
                 serialized={row.serialized}
               />
-              <Button
-                type="button"
-                variant="link"
-                size="text-link"
-                className="max-w-full min-w-0 shrink whitespace-nowrap"
-                aria-label={`Show ${row.product.name}`}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onOpenProduct(row.id)
-                }}
-              >
-                <bdi className="min-w-0 truncate">{row.product.name}</bdi>
-              </Button>
+              <RecordLinkCell
+                label={row.product.name}
+                accessibleLabel={`Show ${row.product.name}`}
+                title={null}
+                stopPropagation
+                onOpen={() => onOpenProduct(row.id)}
+              />
             </span>
           ),
         },
@@ -332,7 +329,7 @@ export function CatalogBrandSheet({
           id: "items",
           header: "Items",
           numeric: true,
-          cell: (row) => row.items.length.toLocaleString("en"),
+          cell: (row) => formatCount(row.items.length),
         },
         {
           id: "status",
@@ -351,7 +348,7 @@ export function CatalogBrandSheet({
 
   const description = brand
     ? [
-        `${owned.length.toLocaleString("en")} ${owned.length === 1 ? "product" : "products"}`,
+        `${formatCount(owned.length)} ${owned.length === 1 ? "product" : "products"}`,
         brand.is_active ? "" : "Inactive",
       ]
         .filter(Boolean)
@@ -385,14 +382,17 @@ export function CatalogBrandSheet({
           <DropdownMenuGroup>
             {brand.is_active ? (
               <DropdownMenuItem onClick={() => onAddProduct(brand)}>
+                <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
                 Add product
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuItem onClick={() => logoInput.current?.click()}>
+              <HugeiconsIcon icon={ImageUpload01Icon} aria-hidden="true" />
               {brand.has_logo ? "Change logo" : "Upload logo"}
             </DropdownMenuItem>
             {brand.has_logo ? (
               <DropdownMenuItem onClick={() => void removeLogo()}>
+                <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
                 Remove logo
               </DropdownMenuItem>
             ) : null}

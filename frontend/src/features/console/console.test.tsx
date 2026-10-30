@@ -1240,6 +1240,8 @@ describe("Console shop actions", () => {
     // An approved shop is no longer waiting, so nothing approves it.
     expect(screen.queryByRole("menuitem", { name: "Decline" })).toBeNull()
     expect(screen.queryByRole("menuitem", { name: "Reactivate" })).toBeNull()
+    // Closing comes after a suspension, so an active shop has no Close.
+    expect(screen.queryByRole("menuitem", { name: "Close shop" })).toBeNull()
     await user.click(suspend)
     const dialog = await screen.findByRole("dialog", {
       name: "Suspend Corner Mobiles?",
@@ -1262,9 +1264,10 @@ describe("Console shop actions", () => {
       await screen.findByRole("menuitem", { name: "Reactivate" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "Suspend" })).toBeNull()
+    expect(screen.getByRole("menuitem", { name: "Close shop" })).toBeVisible()
   })
 
-  it("closes a shop only once its name is typed exactly", async () => {
+  it("closes a suspended shop only once its name is typed exactly", async () => {
     const user = userEvent.setup()
     let closed = false
     const calls = mockApi({
@@ -1274,8 +1277,8 @@ describe("Console shop actions", () => {
             shop: shop({
               access_status: "approved",
               closed_at: closed ? "2026-10-24T09:00:00Z" : null,
-              suspended_at: closed ? "2026-10-24T09:00:00Z" : null,
-              suspended_reason: closed ? "Owner asked" : null,
+              suspended_at: "2026-10-20T09:00:00Z",
+              suspended_reason: "Owner asked",
               last_export_at: "2026-10-23T09:00:00Z",
             }),
           })
@@ -1318,6 +1321,52 @@ describe("Console shop actions", () => {
     expect(
       screen.queryByRole("menuitem", { name: "Offer records download" })
     ).toBeNull()
+  })
+
+  it("rereads a shop that was reactivated before Close was sent", async () => {
+    const user = userEvent.setup()
+    let reactivated = false
+    mockApi({
+      "GET /api/console/shops/b-1": () =>
+        json(
+          detail({
+            shop: shop({
+              access_status: "approved",
+              suspended_at: reactivated ? null : "2026-10-20T09:00:00Z",
+              suspended_reason: reactivated ? null : "Owner asked",
+            }),
+          })
+        ),
+      "POST /api/console/shops/b-1/close": () => {
+        reactivated = true
+        return json(
+          {
+            error: {
+              code: "shop_not_suspended",
+              message: "Suspend the shop before closing it.",
+            },
+          },
+          409
+        )
+      },
+    })
+    renderConsole("/console/b-1")
+    const dialog = await choose(user, "Close shop")
+    await user.type(
+      within(dialog).getByLabelText("Type Corner Mobiles to confirm"),
+      "Corner Mobiles"
+    )
+    await user.type(within(dialog).getByLabelText("Reason"), "Owner asked")
+    await user.click(within(dialog).getByRole("button", { name: "Close shop" }))
+    expect(
+      await within(dialog).findByText("Suspend the shop before closing it.")
+    ).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await user.click(
+      await screen.findByRole("button", { name: "More shop actions" })
+    )
+    await screen.findByRole("menuitem", { name: "Suspend" })
+    expect(screen.queryByRole("menuitem", { name: "Close shop" })).toBeNull()
   })
 
   it("emails the owners to download their records with the message they read", async () => {

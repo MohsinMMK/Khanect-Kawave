@@ -19,6 +19,7 @@ import {
 } from "@/lib/account-api"
 import { useT } from "@/lib/i18n/i18n"
 import { compressAvatar } from "@/lib/image-compress"
+import { STALE } from "@/lib/query-policy"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import { errorMessage } from "./settings-model"
@@ -29,7 +30,7 @@ function useAvatarDirectory() {
   return useQuery({
     queryKey: accountQueryKeys.avatars(),
     queryFn: ({ signal }) => fetchAvatarDirectory(signal),
-    staleTime: 60_000,
+    staleTime: STALE.reference,
     retry: false,
   })
 }

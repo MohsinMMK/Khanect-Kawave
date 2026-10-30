@@ -62,16 +62,13 @@ describe("buildCsv", () => {
 })
 
 describe("numberCell and filenames", () => {
-  it("turns plain decimals into numbers and keeps the rest as text", () => {
+  it("turns plain decimals into numbers, keeps the rest as text and names files from a stem, the shop date and an extension", () => {
     expect(numberCell("12.50")).toBe(12.5)
     expect(numberCell("-4")).toBe(-4)
     expect(numberCell("007")).toBe("007")
     expect(numberCell("12 QAR")).toBe("12 QAR")
     expect(numberCell("1234567890123456789")).toBe("1234567890123456789")
     expect(numberCell(null)).toBe("")
-  })
-
-  it("names files from a stem, the shop date and an extension", () => {
     expect(exportFilename("Stock history", "2026-10-27", "csv")).toBe(
       "stock-history-2026-10-27.csv"
     )
@@ -115,7 +112,7 @@ describe("exportColumnsFromTable", () => {
     { id: "blank", header: " ", cell: () => "x" },
   ]
 
-  it("uses header text, exportValue or cell text, and skips actions and photos", () => {
+  it("uses header text, exportValue or cell text, skips actions and photos, empties a dash cell and prints what the table shows while files keep the raw value", () => {
     const exportColumns = exportColumnsFromTable(columns)
     expect(exportColumns.map((column) => column.header)).toEqual([
       "Name",
@@ -131,17 +128,29 @@ describe("exportColumnsFromTable", () => {
     expect(exportColumns[2].value({ ...row, items: "1,200 pcs" })).toBe(
       "1,200 pcs"
     )
-  })
+    const [dash] = exportColumnsFromTable<{ id: string }>([
+      { id: "x", header: "X", cell: () => "—" },
+    ])
+    expect(dash.value({ id: "1" })).toBe("")
 
-  it("prints what the table shows while files keep the raw value", () => {
-    const [name, total] = exportColumnsFromTable(columns)
-    const row = { id: "1", name: "Maya", total: "12.50", items: "4" }
+    const [name, total] = exportColumns
     expect(total.value(row)).toBe(12.5)
     expect(printedCell(total, row)).toBe("QAR 12.50")
     expect(printedCell(name, row)).toBe("Maya")
   })
 
-  it("calls small function components for their text and falls back to children when one needs hooks", () => {
+  it("reads nested text without aria-hidden parts, calls small function components for their text and falls back to children when one needs hooks", () => {
+    expect(
+      reactNodeText([
+        "A",
+        createElement("span", null, [
+          "B",
+          createElement("i", { "aria-hidden": true }, "icon"),
+        ]),
+        null,
+        3,
+      ])
+    ).toBe("A B 3")
     const Money = ({ value }: { value: string }) =>
       createElement("span", null, `QAR ${value}`)
     const Dot = ({ children }: { children: ReactNode }) =>
@@ -161,31 +170,10 @@ describe("exportColumnsFromTable", () => {
     expect(reactNodeText(createElement(Dot, null, "Paid"))).toBe("Paid")
     expect(reactNodeText(createElement(NeedsState, null, "Kept"))).toBe("Kept")
   })
-
-  it("shows an empty dash cell as empty in a download", () => {
-    const [column] = exportColumnsFromTable<{ id: string }>([
-      { id: "x", header: "X", cell: () => "—" },
-    ])
-    expect(column.value({ id: "1" })).toBe("")
-  })
-
-  it("reads text out of nested elements and skips aria-hidden parts", () => {
-    expect(
-      reactNodeText([
-        "A",
-        createElement("span", null, [
-          "B",
-          createElement("i", { "aria-hidden": true }, "icon"),
-        ]),
-        null,
-        3,
-      ])
-    ).toBe("A B 3")
-  })
 })
 
 describe("collecting pages", () => {
-  it("stops at the bound and reports that more exist", async () => {
+  it("stops at the bound and reports that more exist, but not when the server reports no more rows", async () => {
     const fetchPage = vi.fn(async (offset: number, size: number) => ({
       rows: Array.from({ length: size }, (_, i) => offset + i),
       has_more: true,
@@ -196,14 +184,12 @@ describe("collecting pages", () => {
     expect(result.truncated).toBe(true)
     // Pages of 100, 100, then the 50 that fit.
     expect(fetchPage.mock.calls.map((call) => call[1])).toEqual([100, 100, 50])
-  })
-
-  it("is not truncated when the server reports no more rows", async () => {
-    const result = await collectRegisterRows(
-      async () => ({ rows: [1, 2, 3], has_more: false }),
-      5000
-    )
-    expect(result).toEqual({ rows: [1, 2, 3], truncated: false })
+    await expect(
+      collectRegisterRows(
+        async () => ({ rows: [1, 2, 3], has_more: false }),
+        5000
+      )
+    ).resolves.toEqual({ rows: [1, 2, 3], truncated: false })
   })
 
   it("follows cursors until the source ends", async () => {

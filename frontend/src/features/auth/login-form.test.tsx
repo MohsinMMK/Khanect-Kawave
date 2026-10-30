@@ -189,7 +189,7 @@ describe("LoginForm", () => {
     expect(await screen.findByText("Recover access")).toBeInTheDocument()
   })
 
-  it("shows retry guidance for an outage and asks staff to wait after too many attempts", async () => {
+  it("shows retry guidance for an outage or a busy sign-in and asks staff to wait after too many attempts", async () => {
     const outages: Array<() => Response> = [
       () => new Response("proxy error", { status: 500 }),
       () => new Response("proxy error", { status: 503 }),
@@ -208,6 +208,30 @@ describe("LoginForm", () => {
       ).not.toBeInTheDocument()
       resetRenderedCase()
     }
+
+    // A full sign-in pool says so and offers a retry, never a wrong password.
+    stubSignIn(
+      () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "pool_saturated",
+              message: "The system is busy. Try again in a moment.",
+            },
+          }),
+          { status: 503, headers: { "Content-Type": "application/json" } }
+        )
+    )
+    renderLogin()
+    await signIn("cashier", "password")
+    expect(
+      await screen.findByText("Sign-in is busy. Try again in a moment.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
+    expect(
+      screen.queryByText("Invalid username or password.")
+    ).not.toBeInTheDocument()
+    resetRenderedCase()
 
     // Too many attempts asks staff to wait instead of offering a retry.
     stubSignIn(
@@ -228,9 +252,12 @@ describe("LoginForm", () => {
 
     expect(
       await screen.findByText(
-        "Too many sign-in attempts. Wait a few minutes and try again."
+        "Too many tries. Wait a few minutes and try again."
       )
     ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Invalid username or password.")
+    ).not.toBeInTheDocument()
     expect(screen.queryByText("Service unavailable")).not.toBeInTheDocument()
     expect(
       screen.queryByText(/couldn’t reach the sign-in service/)

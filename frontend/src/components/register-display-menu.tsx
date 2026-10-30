@@ -1,18 +1,34 @@
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Sorting05Icon } from "@hugeicons/core-free-icons"
+import {
+  ArrowDown02Icon,
+  ArrowUp02Icon,
+  ArrowUpDownIcon,
+  LayoutTable01Icon,
+  Sorting05Icon,
+} from "@hugeicons/core-free-icons"
 
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSegment,
+  DropdownMenuSegmented,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuSwitchItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useT } from "@/lib/i18n/i18n"
 
 export type SortDirection = "asc" | "desc"
@@ -31,10 +47,11 @@ export type RegisterSortOption<K extends string> = {
 export type RegisterColumnOption<C extends string> = { id: C; label: string }
 
 /**
- * The register Display menu every register uses: the server sort key and
- * order (left out for a register the server cannot sort, such as Devices or
- * Stock history) and, when `columns` is given, which optional List columns
- * show.
+ * The register Display menu every register uses: the server sort key (a row
+ * naming the current key that opens the keys beside it) and order (a
+ * two-part switch), left out for a register the server cannot sort, such as
+ * Devices or Stock history; and, when `columns` is given, a Columns row that
+ * opens a switch for each optional List column.
  */
 export function RegisterDisplayMenu<K extends string, C extends string>({
   sortKey,
@@ -72,60 +89,84 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
   if (!sortable && !showColumns) return null
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            size="fit-label"
-            aria-label={triggerLabel}
-          />
-        }
-      >
-        <HugeiconsIcon icon={Sorting05Icon} aria-hidden="true" />
-        <span aria-hidden="true" className="in-data-[labels=icons]:hidden">
-          {t("toolbar.display")}
-        </span>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      {/* An icon with a tooltip, like Filters beside it (owner direction,
+          30 Oct 2026); the name still says the current order. */}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label={triggerLabel}
+                />
+              }
+            />
+          }
+        >
+          <HugeiconsIcon icon={Sorting05Icon} aria-hidden="true" />
+        </TooltipTrigger>
+        <TooltipContent>{t("toolbar.display")}</TooltipContent>
+      </Tooltip>
+      {/* A rich menu (owner direction, 30 Oct 2026): each choice is one row
+          that names its current value, and longer lists open beside it, so
+          the menu stays short. Order is a two-part switch on the row. */}
+      <DropdownMenuContent align="end" className="w-64">
         {sortable && current && direction && options && onSortChange ? (
           <>
             <DropdownMenuGroup>
-              <DropdownMenuLabel>
-                {t("toolbar.display.sortBy")}
-              </DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                value={current.key}
-                onValueChange={(next: K) => {
-                  const option = options.find((item) => item.key === next)
-                  if (option) onSortChange(option.key, option.initial)
-                }}
-              >
-                {options.map((option) => (
-                  <DropdownMenuRadioItem key={option.key} value={option.key}>
-                    {option.label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger value={current.label}>
+                  <HugeiconsIcon icon={ArrowUpDownIcon} aria-hidden="true" />
+                  {t("toolbar.display.sortBy")}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-44">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>
+                      {t("toolbar.display.sortBy")}
+                    </DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={current.key}
+                      onValueChange={(next: K) => {
+                        const option = options.find((item) => item.key === next)
+                        if (option) onSortChange(option.key, option.initial)
+                      }}
+                    >
+                      {options.map((option) => (
+                        <DropdownMenuRadioItem
+                          key={option.key}
+                          value={option.key}
+                        >
+                          {option.label}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
             </DropdownMenuGroup>
-            <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuLabel>
                 {t("toolbar.display.order")}
               </DropdownMenuLabel>
-              <DropdownMenuRadioGroup
+              <DropdownMenuSegmented
+                aria-label={t("toolbar.display.order")}
                 value={direction}
                 onValueChange={(next: SortDirection) =>
                   onSortChange(current.key, next)
                 }
               >
-                <DropdownMenuRadioItem value="asc">
+                <DropdownMenuSegment value="asc">
+                  <HugeiconsIcon icon={ArrowUp02Icon} aria-hidden="true" />
                   {current.directions[0]}
-                </DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="desc">
+                </DropdownMenuSegment>
+                <DropdownMenuSegment value="desc">
+                  <HugeiconsIcon icon={ArrowDown02Icon} aria-hidden="true" />
                   {current.directions[1]}
-                </DropdownMenuRadioItem>
-              </DropdownMenuRadioGroup>
+                </DropdownMenuSegment>
+              </DropdownMenuSegmented>
             </DropdownMenuGroup>
           </>
         ) : null}
@@ -133,20 +174,39 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
           <>
             {sortable ? <DropdownMenuSeparator /> : null}
             <DropdownMenuGroup>
-              <DropdownMenuLabel>
-                {t("toolbar.display.columns")}
-              </DropdownMenuLabel>
-              {columns.map((column) => (
-                <DropdownMenuCheckboxItem
-                  key={column.id}
-                  checked={!hiddenColumns.includes(column.id)}
-                  onCheckedChange={(checked) =>
-                    onToggleColumn(column.id, checked)
-                  }
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger
+                  value={t("toolbar.display.columnsShown", {
+                    shown: String(
+                      columns.filter(
+                        (column) => !hiddenColumns.includes(column.id)
+                      ).length
+                    ),
+                    total: String(columns.length),
+                  })}
                 >
-                  {column.label}
-                </DropdownMenuCheckboxItem>
-              ))}
+                  <HugeiconsIcon icon={LayoutTable01Icon} aria-hidden="true" />
+                  {t("toolbar.display.columns")}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-52">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>
+                      {t("toolbar.display.columns")}
+                    </DropdownMenuLabel>
+                    {columns.map((column) => (
+                      <DropdownMenuSwitchItem
+                        key={column.id}
+                        checked={!hiddenColumns.includes(column.id)}
+                        onCheckedChange={(checked) =>
+                          onToggleColumn(column.id, checked)
+                        }
+                      >
+                        {column.label}
+                      </DropdownMenuSwitchItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
             </DropdownMenuGroup>
           </>
         ) : null}

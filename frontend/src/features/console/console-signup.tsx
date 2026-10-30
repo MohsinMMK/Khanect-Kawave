@@ -97,6 +97,7 @@ export function ConsoleSignup({ operator }: { operator: ConsoleOperator }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
+        titleBand
         title={t("console.nav.signup")}
         titleIcon={Login03Icon}
         moreLabel={t("console.signup.more")}

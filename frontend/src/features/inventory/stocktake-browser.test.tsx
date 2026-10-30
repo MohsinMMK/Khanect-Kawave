@@ -181,15 +181,14 @@ function reviewList() {
 }
 
 describe("StocktakeSheet line review", () => {
-  it("keeps zero-variance approval posted when later stock moves", () => {
+  it("shows an applied count as Applied with View only", () => {
     renderBrowser(
       session({
         approval_reason: "count_correction",
         posted_at: "2026-09-20T11:00:00Z",
         posted_document_id: null,
-        stale: true,
       }),
-      summary({ approval_reason: "count_correction", stale: true })
+      summary({ approval_reason: "count_correction" })
     )
 
     expect(screen.getAllByText("Applied")).toHaveLength(1)
@@ -201,8 +200,6 @@ describe("StocktakeSheet line review", () => {
     expect(
       screen.queryByRole("button", { name: "Continue counting" })
     ).toBeNull()
-    expect(screen.queryByText("Stale")).toBeNull()
-    expect(screen.queryByText(/Rebase and confirm the recount/)).toBeNull()
   })
 
   it("offers View to someone who can't count and shows filtered lines against session totals with exact quantities", async () => {

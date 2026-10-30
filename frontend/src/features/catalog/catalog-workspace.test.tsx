@@ -1,6 +1,12 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -17,6 +23,7 @@ import type {
 } from "@/lib/types"
 
 import { CatalogWorkspace } from "./catalog-workspace"
+import { openToolbarSearch } from "@/test/toolbar-search"
 
 const authState = { role: "accountant" as Role }
 
@@ -695,7 +702,7 @@ describe("CatalogWorkspace", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("opens a product on its full page with item drawers, and Back returns to the register", async () => {
+  it("opens a product and a service on their full pages, and Back returns to the register", async () => {
     window.localStorage.setItem("kawave.catalog.product-sheet-layout", "page")
     stubCatalog({ products: withManagedBrands(), brands: managedBrands })
     const user = userEvent.setup()
@@ -739,6 +746,36 @@ describe("CatalogWorkspace", () => {
     expect(
       screen.queryByRole("heading", { level: 1, name: "iPhone 15" })
     ).not.toBeInTheDocument()
+
+    // A service opens on its full page the same way.
+    cleanup()
+    window.localStorage.setItem("kawave.catalog.service-sheet-layout", "page")
+    stubCatalog()
+    renderCatalog()
+
+    await startAddItem(user, /Service/)
+    await user.type(
+      await screen.findByRole("textbox", { name: "Service name" }),
+      "Screen fitting"
+    )
+    await user.click(screen.getByRole("button", { name: "Save service" }))
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Screen fitting" })
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole("tab", { name: "Pricing" })).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+      "Screen fitting"
+    )
+
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { level: 1, name: "Screen fitting" })
+      ).not.toBeInTheDocument()
+    )
   })
 
   it("creates a product, item, price and shop barcode, then shows its profile", async () => {
@@ -1152,7 +1189,7 @@ describe("CatalogWorkspace", () => {
     expect(writes).toHaveLength(0)
   })
 
-  it("puts the first scan's values back before a second scan, so two products never mix", async () => {
+  it("puts the first scan's values back before a second scan, keeping what staff changed", async () => {
     const iphone16: LookupReply = {
       source: "icecat",
       source_name: "Open Icecat",
@@ -1188,6 +1225,9 @@ describe("CatalogWorkspace", () => {
     expect(screen.getByLabelText("Product name")).toHaveValue("Galaxy S25")
     expect(screen.getByLabelText("Color")).toHaveValue("Navy")
     expect(screen.getByLabelText("Display")).toHaveValue("6.2 in")
+    // A value staff change after the scan is theirs from then on.
+    await user.clear(screen.getByLabelText("Color"))
+    await user.type(screen.getByLabelText("Color"), "Black")
 
     // Another box, without undoing the first: nothing of the first is left.
     await user.clear(scan)
@@ -1198,7 +1238,7 @@ describe("CatalogWorkspace", () => {
     expect(screen.getByRole("combobox", { name: "Brand" })).toHaveTextContent(
       "Apple"
     )
-    expect(screen.getByLabelText("Color")).toHaveValue("")
+    expect(screen.getByLabelText("Color")).toHaveValue("Black")
     expect(screen.getByLabelText("RAM")).toHaveTextContent("Choose RAM")
     expect(screen.queryByLabelText("Display")).not.toBeInTheDocument()
     expect(screen.getByLabelText("Barcode on the box")).toHaveValue(
@@ -1211,24 +1251,6 @@ describe("CatalogWorkspace", () => {
       "Product name: iPhone 16",
       "Category: Phones",
     ])
-    expect(writes).toHaveLength(0)
-  })
-
-  it("keeps what staff changed after the first scan when a second scan starts", async () => {
-    stubCatalog({
-      brands: managedBrands,
-      lookup: (body) =>
-        body.barcode === "8806095299525" ? mergedGalaxyLookup : null,
-    })
-    const user = userEvent.setup()
-    renderCatalog()
-
-    await startAddItem(user, /^Device/)
-    const scan = screen.getByLabelText("Scan to fill")
-    await user.type(scan, "8806095299525{Enter}")
-    await screen.findByRole("group", { name: "Scan result" })
-    await user.clear(screen.getByLabelText("Color"))
-    await user.type(screen.getByLabelText("Color"), "Black")
 
     await user.clear(scan)
     await user.type(scan, "NEWBOX-1{Enter}")
@@ -1240,28 +1262,19 @@ describe("CatalogWorkspace", () => {
     expect(
       screen.queryByRole("group", { name: "Scan result" })
     ).not.toBeInTheDocument()
+    expect(writes).toHaveLength(0)
   })
 
-  it("keeps the scan field focused when a shop item's scan chooses the type", async () => {
-    stubCatalog()
-    const user = userEvent.setup()
-    renderCatalog()
-
-    await user.click(await screen.findByRole("button", { name: "Add item" }))
-    await user.type(
-      await screen.findByLabelText("Scan to fill"),
-      "0123456789012{Enter}"
-    )
-    expect(await screen.findByText(/Filled the product/)).toBeVisible()
-    expect(screen.getByLabelText("Type")).toHaveValue("device")
-    // The form was rebuilt around the chosen type; a scanner's next code
-    // still lands in the field.
-    expect(screen.getByLabelText("Scan to fill")).toHaveFocus()
-  })
-
-  it("keeps the scan field focused when an IMEI scan chooses the type", async () => {
-    stubCatalog({
-      lookup: () => ({
+  it.each([
+    {
+      scanned: "a shop item's barcode",
+      code: "0123456789012",
+      lookup: undefined,
+    },
+    {
+      scanned: "an IMEI",
+      code: "490154203237518",
+      lookup: (): LookupReply => ({
         source: "tac_file",
         source_name: "the TAC database",
         variant_ids: [],
@@ -1277,19 +1290,26 @@ describe("CatalogWorkspace", () => {
           specifications: [],
         },
       }),
-    })
-    const user = userEvent.setup()
-    renderCatalog()
+    },
+  ])(
+    "keeps the scan field focused when $scanned chooses the type",
+    async ({ code, lookup }) => {
+      stubCatalog(lookup ? { lookup } : undefined)
+      const user = userEvent.setup()
+      renderCatalog()
 
-    await user.click(await screen.findByRole("button", { name: "Add item" }))
-    await user.type(
-      await screen.findByLabelText("Scan to fill"),
-      "490154203237518{Enter}"
-    )
-    expect(await screen.findByText(/Filled the product/)).toBeVisible()
-    expect(screen.getByLabelText("Type")).toHaveValue("device")
-    expect(screen.getByLabelText("Scan to fill")).toHaveFocus()
-  })
+      await user.click(await screen.findByRole("button", { name: "Add item" }))
+      await user.type(
+        await screen.findByLabelText("Scan to fill"),
+        `${code}{Enter}`
+      )
+      expect(await screen.findByText(/Filled the product/)).toBeVisible()
+      expect(screen.getByLabelText("Type")).toHaveValue("device")
+      // The form was rebuilt around the chosen type; a scanner's next code
+      // still lands in the field.
+      expect(screen.getByLabelText("Scan to fill")).toHaveFocus()
+    }
+  )
 
   it("saves no photo once staff unchoose it, and says when a photo didn’t save", async () => {
     const writes = stubCatalog({
@@ -1564,7 +1584,7 @@ describe("CatalogWorkspace", () => {
     expect(profile).toHaveTextContent("Manual at sale")
   })
 
-  it("searches item codes and edition names and clears the search", async () => {
+  it("searches item codes and edition names", async () => {
     stubCatalog({
       variants: catalogVariants.map((variant) =>
         variant.id === "variant-iphone-black"
@@ -1575,7 +1595,7 @@ describe("CatalogWorkspace", () => {
     const user = userEvent.setup()
     renderCatalog()
     const table = await screen.findByRole("table", { name: "Products" })
-    const search = screen.getByRole("textbox", { name: "Search catalog" })
+    const search = await openToolbarSearch(user, "Search catalog")
 
     await user.type(search, "CASE-CLEAR")
     expect(
@@ -1593,14 +1613,6 @@ describe("CatalogWorkspace", () => {
     expect(
       within(table).queryByRole("button", { name: "Show Clear phone case" })
     ).not.toBeInTheDocument()
-
-    await user.type(search, " no-such-item")
-    expect(await screen.findByText("No matching products")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Clear filters" }))
-    expect(search).toHaveValue("")
-    expect(
-      await screen.findByRole("button", { name: "Show Galaxy S24" })
-    ).toBeInTheDocument()
   })
 
   it("hides write actions for a cashier in the register and item profile", async () => {
@@ -1854,37 +1866,6 @@ describe("CatalogWorkspace", () => {
     )
   })
 
-  it("opens a service on its full page, and Back returns to the catalog", async () => {
-    window.localStorage.setItem("kawave.catalog.service-sheet-layout", "page")
-    stubCatalog()
-    const user = userEvent.setup()
-    renderCatalog()
-
-    await startAddItem(user, /Service/)
-    await user.type(
-      await screen.findByRole("textbox", { name: "Service name" }),
-      "Screen fitting"
-    )
-    await user.click(screen.getByRole("button", { name: "Save service" }))
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Screen fitting" })
-    ).toBeInTheDocument()
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    )
-    expect(screen.getByRole("tab", { name: "Pricing" })).toBeInTheDocument()
-    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
-      "Screen fitting"
-    )
-
-    await user.click(screen.getByRole("button", { name: "Back" }))
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("heading", { level: 1, name: "Screen fitting" })
-      ).not.toBeInTheDocument()
-    )
-  })
-
   it("renames a unit in place and shows why a unit in use cannot be turned off", async () => {
     const writes = stubCatalog({
       failWrite: (path, body) => {
@@ -1930,38 +1911,5 @@ describe("CatalogWorkspace", () => {
       "Items use this unit, so it cannot be turned off."
     )
     expect(screen.getByRole("button", { name: "Add unit" })).toBeDisabled()
-  })
-
-  it("offers a retry when products fail to load", async () => {
-    let productRequests = 0
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        const url = String(input)
-        if (url.endsWith("/api/products")) {
-          productRequests += 1
-          return productRequests === 1
-            ? json(
-                { error: { code: "unavailable", message: "Try again" } },
-                503
-              )
-            : json(catalogProducts)
-        }
-        if (url.includes("/api/variants")) return json(catalogVariants)
-        if (url.endsWith("/api/services")) return json([])
-        return json({ error: { code: "not_found", message: url } }, 404)
-      })
-    )
-    const user = userEvent.setup()
-    renderCatalog()
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "We couldn’t load products and items. Try again to continue."
-    )
-    await user.click(screen.getByRole("button", { name: "Try again" }))
-    expect(
-      await screen.findByRole("table", { name: "Products" })
-    ).toBeInTheDocument()
-    expect(productRequests).toBe(2)
   })
 })

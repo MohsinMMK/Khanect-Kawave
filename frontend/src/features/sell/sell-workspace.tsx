@@ -39,6 +39,7 @@ import {
   CheckmarkCircle02Icon,
   CircleQuestionMarkIcon,
   Invoice01Icon,
+  KeyboardIcon,
   PauseIcon,
   ShoppingCart01Icon,
 } from "@hugeicons/core-free-icons"
@@ -126,6 +127,7 @@ import {
   subMoney,
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
+import { shopCurrency } from "@/lib/shop-location"
 import { STALE } from "@/lib/query-policy"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
@@ -150,6 +152,7 @@ import {
   cartDeviceIds,
   resolveLinePrice,
   deviceCartLine,
+  deviceLookupCode,
   editAccessoryLine,
   editPricedLine,
   EMPTY_BARCODE_MESSAGE,
@@ -180,10 +183,16 @@ import {
   type SaleDraftLink,
 } from "./sale-lines"
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
+import {
+  SaleAccessoryFinder,
+  type AccessoryChoice,
+} from "./sale-accessory-finder"
+import { SaleDeviceFinder } from "./sale-device-finder"
 import { DeviceSalePreview } from "./device-sale-preview"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
+import { QuantityStepper } from "@/components/quantity-stepper"
 import { SaleCustomerBalance } from "./sale-customer-balance"
 import { SalePaymentFields } from "./sale-payment-fields"
 import { useDefaultSaleTill } from "./use-default-sale-till"
@@ -209,6 +218,10 @@ import { heldCartContent, resumeHeldCart } from "./held-cart-content"
 import { useHeldCart, heldCartConflict } from "./use-held-cart"
 import { HeldCartsList } from "./held-carts-list"
 import { useHeldCartPages } from "./use-held-cart-pages"
+
+/** What the seller hears and sees once an item is in the cart. */
+const ADDED_ITEM_MESSAGE =
+  "Added to cart. Add the next item, or open the cart to continue."
 
 export function SellWorkspace({
   open,
@@ -453,18 +466,39 @@ export function SellWorkspace({
         })),
     [parties.data]
   )
-  const accessoryOptions = useMemo(
-    () =>
-      (variants.data ?? [])
-        .filter(
-          (variant) => variant.tracking_mode === "quantity" && variant.is_active
-        )
-        .map((variant) => ({
-          value: variant.id,
-          label: `${itemTitles.get(variant.id) ?? variant.name}${variant.base_unit_symbol ? ` · per ${variant.base_unit_symbol}` : ""} · ${variant.sku}`,
-        })),
-    [variants.data, itemTitles]
-  )
+  // Brand and type come from the product; until products load, the finder
+  // still searches names and codes.
+  const accessoryChoices = useMemo<AccessoryChoice[]>(() => {
+    const productIds = new Map(
+      (catalogVariants.data ?? []).map((variant) => [
+        variant.id,
+        variant.product_id,
+      ])
+    )
+    const productsById = new Map(
+      (products.data ?? []).map((product) => [product.id, product])
+    )
+    return (variants.data ?? [])
+      .filter(
+        (variant) => variant.tracking_mode === "quantity" && variant.is_active
+      )
+      .map((variant) => {
+        const product = productsById.get(productIds.get(variant.id) ?? "")
+        return {
+          id: variant.id,
+          title: itemTitles.get(variant.id) ?? variant.name,
+          brand: product?.brand_name ?? product?.brand ?? "",
+          brandLogo: product?.brand_id
+            ? { id: product.brand_id, hasLogo: Boolean(product.brand_has_logo) }
+            : null,
+          type: product?.category_name ?? "",
+          sku: variant.sku,
+          barcode: variant.barcode,
+          unit: variant.base_unit_symbol,
+          specs: product?.attributes ?? [],
+        }
+      })
+  }, [variants.data, catalogVariants.data, products.data, itemTitles])
   const selectedAccessoryProfile = (unitProfiles.data ?? []).find(
     (profile) => profile.variant_id === accessoryId
   )
@@ -541,7 +575,14 @@ export function SellWorkspace({
     }
   }
 
-  function selectAccessory(variantId: string) {
+  /** Moves focus to an item entry field once the field has rendered. */
+  function focusItemEntryField(id: "acc-qty" | "device-price") {
+    window.requestAnimationFrame(() =>
+      itemEntryRef.current?.querySelector<HTMLInputElement>(`#${id}`)?.focus()
+    )
+  }
+
+  function selectAccessory(variantId: string, focusQuantity = false) {
     accessoryPriceRequest.current += 1
     accessoryPriceEdit.current += 1
     setAccessoryId(variantId)
@@ -555,6 +596,9 @@ export function SellWorkspace({
     setAccessoryPricingPending(false)
     if (variantId) {
       void loadAccessoryPrice(variantId, partyId, accessoryPriceEdit.current)
+      // Quantity and price appear once the accessory is chosen; a pick from
+      // the list starts there, while a scan keeps the scan field for the next.
+      if (focusQuantity) focusItemEntryField("acc-qty")
     }
   }
 
@@ -654,7 +698,7 @@ export function SellWorkspace({
 
   async function changeCustomer(nextPartyId: string) {
     if (cartEditPending) {
-      toast.error("Finish or cancel the cart edit before changing customer")
+      toast.error("Wait for the cart change to save before changing customer")
       return
     }
     const sequence = customerChangeSequence.current + 1
@@ -880,7 +924,7 @@ export function SellWorkspace({
       ])
       setLookup("")
       setPrice("")
-      setAddedItemMessage("Added to cart")
+      setAddedItemMessage(ADDED_ITEM_MESSAGE)
     } catch (error) {
       setLookupError(
         error instanceof ApiRequestError ? error.message : "Lookup failed"
@@ -937,7 +981,7 @@ export function SellWorkspace({
       return
     }
     accessoryAddInFlight.current = true
-    const restoreFocus = retainItemEntryFocus("sell-acc")
+    const restoreFocus = retainItemEntryFocus("sell-barcode-scan")
     setAccessoryAddPending(true)
     setAccessoryQuantityError(null)
     setAccessoryPriceError(null)
@@ -969,7 +1013,7 @@ export function SellWorkspace({
           )
         )
         clearAccessoryDraft()
-        setAddedItemMessage("Added to cart")
+        setAddedItemMessage(ADDED_ITEM_MESSAGE)
         return
       }
       const prepared = await prepareAccessoryLine({
@@ -987,7 +1031,7 @@ export function SellWorkspace({
       })
       setLines((current) => [...current, prepared.line])
       clearAccessoryDraft()
-      setAddedItemMessage("Added to cart")
+      setAddedItemMessage(ADDED_ITEM_MESSAGE)
     } catch (error) {
       setAccessoryConversion(null)
       if (error instanceof ApiRequestError) {
@@ -1052,7 +1096,7 @@ export function SellWorkspace({
       })
       setLines((current) => [...current, line])
       clearServiceDraft()
-      setAddedItemMessage("Added to cart")
+      setAddedItemMessage(ADDED_ITEM_MESSAGE)
     } catch (error) {
       if (error instanceof ApiRequestError) {
         setServicePriceSource(null)
@@ -1976,8 +2020,8 @@ export function SellWorkspace({
   const accessoryBarcodeField = (
     <Field data-invalid={Boolean(barcodeScanError)}>
       <FieldLabel htmlFor="sell-barcode-scan">Scan to fill</FieldLabel>
-      <div className="flex gap-2">
-        <Input
+      <InputGroup>
+        <InputGroupInput
           id="sell-barcode-scan"
           value={barcodeScan}
           autoComplete="off"
@@ -2015,27 +2059,29 @@ export function SellWorkspace({
           readOnly={barcodeScanPending || accessoryAddPending}
           aria-busy={barcodeScanPending || accessoryAddPending}
         />
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          aria-label={
-            barcodeScanPending
-              ? "Finding accessory"
-              : "Scan accessory barcode with camera"
-          }
-          aria-haspopup="dialog"
-          aria-expanded={barcodeCameraOpen}
-          disabled={barcodeScanPending || accessoryAddPending}
-          onClick={() => setBarcodeCameraOpen(true)}
-        >
-          {barcodeScanPending ? (
-            <Spinner aria-hidden="true" />
-          ) : (
-            <HugeiconsIcon icon={BarcodeScanIcon} aria-hidden="true" />
-          )}
-        </Button>
-      </div>
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label={
+              barcodeScanPending
+                ? "Finding accessory"
+                : "Scan accessory barcode with camera"
+            }
+            aria-haspopup="dialog"
+            aria-expanded={barcodeCameraOpen}
+            disabled={barcodeScanPending || accessoryAddPending}
+            onClick={() => setBarcodeCameraOpen(true)}
+          >
+            {barcodeScanPending ? (
+              <Spinner aria-hidden="true" />
+            ) : (
+              <HugeiconsIcon icon={BarcodeScanIcon} aria-hidden="true" />
+            )}
+          </InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
       {barcodeScanError ? (
         <FieldError id="sell-barcode-scan-note">{barcodeScanError}</FieldError>
       ) : (
@@ -2186,6 +2232,7 @@ export function SellWorkspace({
               <SheetMoreMenu label="More sale actions">
                 <DropdownMenuGroup>
                   <DropdownMenuItem onClick={() => setShortcutsOpen(true)}>
+                    <HugeiconsIcon icon={KeyboardIcon} aria-hidden="true" />
                     Keyboard shortcuts
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
@@ -2415,13 +2462,33 @@ export function SellWorkspace({
                             </InputGroupAddon>
                           </InputGroup>
                         </Field>
+                        <SaleDeviceFinder
+                          identifier={lookup}
+                          existingDeviceIds={cartDeviceIds(lines)}
+                          disabled={deviceAddPending}
+                          onPick={(device) => {
+                            setLookup(deviceLookupCode(device))
+                            setLookupError(null)
+                            setAddedItemMessage("")
+                            // The price is the next thing to fill.
+                            focusItemEntryField("device-price")
+                          }}
+                        />
                         <DeviceSalePreview
                           identifier={lookup}
                           canViewSuppliers={booksRole}
+                          onChange={
+                            deviceAddPending
+                              ? undefined
+                              : () => {
+                                  setLookup("")
+                                  setLookupError(null)
+                                }
+                          }
                         />
                         <Field>
                           <FieldLabel htmlFor="device-price">
-                            Unit price (QAR)
+                            Unit price ({shopCurrency()})
                           </FieldLabel>
                           <Input
                             id="device-price"
@@ -2459,48 +2526,14 @@ export function SellWorkspace({
                     <TabsContent value="accessory" variant="form">
                       <FieldGroup density="form-compact">
                         {accessoryBarcodeField}
-                        <Field>
-                          <FieldLabel htmlFor="sell-acc">Accessory</FieldLabel>
-                          <AppSelect
-                            id="sell-acc"
-                            value={accessoryId}
-                            onChange={selectAccessory}
-                            placeholder={
-                              variants.isError
-                                ? "Accessories unavailable"
-                                : variants.isPending
-                                  ? "Loading accessories…"
-                                  : accessoryOptions.length === 0
-                                    ? "No accessories available"
-                                    : "Select accessory"
-                            }
-                            clearLabel={
-                              accessoryId ? "Clear accessory" : undefined
-                            }
-                            options={accessoryOptions}
-                            disabled={
-                              accessoryAddPending ||
-                              variants.isError ||
-                              (variants.isSuccess &&
-                                accessoryOptions.length === 0)
-                            }
-                          />
-                          {variants.isError ? (
-                            <div className="flex items-center gap-2">
-                              <FieldDescription role="alert">
-                                Could not load accessories.
-                              </FieldDescription>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={retryAccessoryVariants}
-                              >
-                                Retry
-                              </Button>
-                            </div>
-                          ) : null}
-                        </Field>
+                        <SaleAccessoryFinder
+                          choices={accessoryChoices}
+                          status={variants.status}
+                          selectedId={accessoryId}
+                          disabled={accessoryAddPending}
+                          onPick={(id) => selectAccessory(id, true)}
+                          onRetry={retryAccessoryVariants}
+                        />
                         {accessoryId && selectedAccessoryPacks.length > 0 ? (
                           <Field>
                             <FieldLabel htmlFor="sell-accessory-unit">
@@ -2557,108 +2590,119 @@ export function SellWorkspace({
                             ) : null}
                           </Field>
                         ) : null}
-                        <div className="grid gap-4 md:grid-cols-2">
-                          <Field>
-                            <FieldLabel htmlFor="acc-qty">
-                              Quantity
-                              {selectedAccessoryPack
-                                ? ` (${selectedAccessoryPack.symbol})`
-                                : selectedAccessoryVariant?.base_unit_symbol
-                                  ? ` (${selectedAccessoryVariant.base_unit_symbol})`
-                                  : ""}
-                            </FieldLabel>
-                            <Input
-                              id="acc-qty"
-                              aria-invalid={Boolean(accessoryQuantityError)}
-                              aria-describedby={
-                                accessoryQuantityError
-                                  ? "sell-accessory-quantity-error"
-                                  : undefined
-                              }
-                              value={accessoryQty}
-                              onChange={(event) => {
-                                setAccessoryQty(event.target.value)
-                                setAccessoryConversion(null)
-                                setAccessoryQuantityError(null)
-                                setAccessoryPriceError(null)
-                              }}
-                              readOnly={accessoryAddPending}
-                              aria-busy={accessoryAddPending}
-                              onKeyDown={(event) =>
-                                addOnEnter(event, addAccessory)
-                              }
-                              inputMode="decimal"
-                              autoComplete="off"
-                            />
-                          </Field>
-                          <Field>
-                            <FieldLabel htmlFor="acc-price">
-                              Unit price (QAR)
-                              {selectedAccessoryPack
-                                ? ` per ${selectedAccessoryPack.symbol}`
-                                : ""}
-                            </FieldLabel>
-                            <Input
-                              id="acc-price"
-                              aria-invalid={Boolean(accessoryPriceError)}
-                              aria-describedby={
-                                accessoryPriceError
-                                  ? "sell-accessory-price-error"
-                                  : undefined
-                              }
-                              value={accessoryPrice}
-                              onChange={(event) => {
-                                accessoryPriceEdit.current += 1
-                                setAccessoryPrice(event.target.value)
-                                setAccessoryPriceError(null)
-                              }}
-                              disabled={!accessoryId}
-                              readOnly={accessoryAddPending}
-                              aria-busy={accessoryAddPending}
-                              onKeyDown={(event) =>
-                                addOnEnter(event, addAccessory)
-                              }
-                              inputMode="decimal"
-                              autoComplete="off"
-                              placeholder="0.00"
-                            />
-                            {accessoryId && !accessoryPricingError ? (
-                              <FieldDescription>
-                                {selectedAccessoryPack
-                                  ? "Enter price for selected transaction unit."
-                                  : accessoryPricingPending
-                                    ? "Loading saved price…"
-                                    : accessoryPriceSource?.price
-                                      ? `${accessoryPriceSource.source_label}: QAR ${accessoryPriceSource.price}`
-                                      : accessoryPriceSource
-                                        ? "No saved price. Enter the selling price."
-                                        : "Loading saved price…"}
-                              </FieldDescription>
-                            ) : null}
-                          </Field>
-                        </div>
+                        {accessoryId ? (
+                          <>
+                            <FieldDescription role="status">
+                              Next, check the quantity and price, then choose
+                              Add accessory.
+                            </FieldDescription>
+                            <div className="grid gap-4 md:grid-cols-2">
+                              <Field>
+                                <FieldLabel htmlFor="acc-qty">
+                                  Quantity
+                                  {selectedAccessoryPack
+                                    ? ` (${selectedAccessoryPack.symbol})`
+                                    : selectedAccessoryVariant?.base_unit_symbol
+                                      ? ` (${selectedAccessoryVariant.base_unit_symbol})`
+                                      : ""}
+                                </FieldLabel>
+                                <QuantityStepper
+                                  id="acc-qty"
+                                  label={
+                                    accessoryChoices.find(
+                                      (choice) => choice.id === accessoryId
+                                    )?.title ?? "accessory"
+                                  }
+                                  aria-invalid={Boolean(accessoryQuantityError)}
+                                  aria-describedby={
+                                    accessoryQuantityError
+                                      ? "sell-accessory-quantity-error"
+                                      : undefined
+                                  }
+                                  value={accessoryQty}
+                                  onValueChange={(quantity) => {
+                                    setAccessoryQty(quantity)
+                                    setAccessoryConversion(null)
+                                    setAccessoryQuantityError(null)
+                                    setAccessoryPriceError(null)
+                                  }}
+                                  readOnly={accessoryAddPending}
+                                  onKeyDown={(event) =>
+                                    addOnEnter(event, addAccessory)
+                                  }
+                                />
+                              </Field>
+                              <Field>
+                                <FieldLabel htmlFor="acc-price">
+                                  Unit price ({shopCurrency()})
+                                  {selectedAccessoryPack
+                                    ? ` per ${selectedAccessoryPack.symbol}`
+                                    : ""}
+                                </FieldLabel>
+                                <Input
+                                  id="acc-price"
+                                  aria-invalid={Boolean(accessoryPriceError)}
+                                  aria-describedby={
+                                    accessoryPriceError
+                                      ? "sell-accessory-price-error"
+                                      : undefined
+                                  }
+                                  value={accessoryPrice}
+                                  onChange={(event) => {
+                                    accessoryPriceEdit.current += 1
+                                    setAccessoryPrice(event.target.value)
+                                    setAccessoryPriceError(null)
+                                  }}
+                                  readOnly={accessoryAddPending}
+                                  aria-busy={accessoryAddPending}
+                                  onKeyDown={(event) =>
+                                    addOnEnter(event, addAccessory)
+                                  }
+                                  inputMode="decimal"
+                                  autoComplete="off"
+                                  placeholder="0.00"
+                                />
+                                {!accessoryPricingError ? (
+                                  <FieldDescription>
+                                    {selectedAccessoryPack
+                                      ? "Enter price for selected transaction unit."
+                                      : accessoryPricingPending
+                                        ? "Loading saved price…"
+                                        : accessoryPriceSource?.price
+                                          ? `${accessoryPriceSource.source_label}: ${shopCurrency()} ${accessoryPriceSource.price}`
+                                          : accessoryPriceSource
+                                            ? "No saved price. Enter the selling price."
+                                            : "Loading saved price…"}
+                                  </FieldDescription>
+                                ) : null}
+                              </Field>
+                            </div>
+                          </>
+                        ) : null}
                       </FieldGroup>
-                      <Button
-                        size="lg"
-                        type="button"
-                        className="mt-2 w-full"
-                        disabled={
-                          accessoryPricingPending ||
-                          accessoryAddPending ||
-                          cartEditPending ||
-                          Boolean(accessoryPricingError) ||
-                          !accessoryPriceSource ||
-                          !accessoryPrice.trim()
-                        }
-                        onClick={() => void addAccessory()}
-                      >
-                        <HugeiconsIcon
-                          icon={Add01Icon}
-                          data-icon="inline-start"
-                          aria-hidden="true"
-                        />
-                        Add accessory
-                      </Button>
+                      {accessoryId ? (
+                        <Button
+                          size="lg"
+                          type="button"
+                          className="mt-2 w-full"
+                          disabled={
+                            accessoryPricingPending ||
+                            accessoryAddPending ||
+                            cartEditPending ||
+                            Boolean(accessoryPricingError) ||
+                            !accessoryPriceSource ||
+                            !accessoryPrice.trim()
+                          }
+                          onClick={() => void addAccessory()}
+                        >
+                          <HugeiconsIcon
+                            icon={Add01Icon}
+                            data-icon="inline-start"
+                            aria-hidden="true"
+                          />
+                          Add accessory
+                        </Button>
+                      ) : null}
                       <div aria-live="polite">
                         {accessoryQuantityError ? (
                           <p
@@ -2752,7 +2796,9 @@ export function SellWorkspace({
                           ) : null}
                         </Field>
                         <Field>
-                          <FieldLabel htmlFor="svc-price">Fee (QAR)</FieldLabel>
+                          <FieldLabel htmlFor="svc-price">
+                            Fee ({shopCurrency()})
+                          </FieldLabel>
                           <Input
                             id="svc-price"
                             aria-invalid={Boolean(servicePriceError)}
@@ -2780,7 +2826,7 @@ export function SellWorkspace({
                               {servicePricingPending
                                 ? "Loading saved fee…"
                                 : servicePriceSource?.price
-                                  ? `${servicePriceSource.source_label}: QAR ${servicePriceSource.price}`
+                                  ? `${servicePriceSource.source_label}: ${shopCurrency()} ${servicePriceSource.price}`
                                   : servicePriceSource
                                     ? "No saved fee. Enter the service fee."
                                     : "Loading saved fee…"}
@@ -2858,7 +2904,9 @@ export function SellWorkspace({
               />
             ) : null}
             <fieldset
-              disabled={checkoutPending}
+              // A cart line saving on its own keeps its fields, and the
+              // seller's focus; everything else waits on checkoutPending.
+              disabled={checkoutPending && !cartEditPending}
               hidden={checkoutStep === 0 && lines.length === 0}
               className="min-w-0"
             >
@@ -2987,7 +3035,8 @@ export function SellWorkspace({
                                   )
                                 }
                               >
-                                Confirm {line.label} at QAR {line.unit_price}
+                                Confirm {line.label} at {shopCurrency()}{" "}
+                                {line.unit_price}
                               </Button>
                             ))}
                         </Alert>

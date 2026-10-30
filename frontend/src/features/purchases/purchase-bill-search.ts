@@ -75,9 +75,13 @@ export function purchaseView(search: PurchasesSearch): PurchaseView {
 /* Shared bill words                                                         */
 /* ------------------------------------------------------------------------ */
 
+/**
+ * Who a purchase or return was with. Register rows carry the name; a bill
+ * read on its own looks its party up in `parties`.
+ */
 export function partyName(
   document: Pick<DocumentListRow, "party_id"> & { party_name?: string | null },
-  parties: Party[]
+  parties: readonly Party[] = []
 ) {
   if (document.party_name) return document.party_name
   return document.party_id

@@ -73,6 +73,7 @@ import {
   prefilledShopName,
 } from "./onboarding-model"
 import {
+  SHOP_NAME_MESSAGES,
   capabilitiesError,
   shopNameError,
 } from "@/features/settings/settings-model"
@@ -246,7 +247,8 @@ function WizardEditor({
   const [blocked, setBlocked] = useState<HeldOperation | null>(null)
   const [uncertain, setUncertain] = useState<HeldOperation | null>(null)
   const [awaitingSession, setAwaitingSession] = useState(false)
-  const [notice, setNotice] = useState("")
+  // Set once the latest saved details are reloaded over kept edits.
+  const [comparing, setComparing] = useState(false)
   const [inFlight, setInFlight] = useState(false)
   const [reloading, setReloading] = useState(false)
   const stepRef = useRef(step)
@@ -463,7 +465,7 @@ function WizardEditor({
       lock.current = true
       setInFlight(true)
       setError(null)
-      setNotice("")
+      setComparing(false)
       setPersonRefusal(null)
       void (async () => {
         let renamed = false
@@ -637,7 +639,6 @@ function WizardEditor({
   const emailError = contactEmailError(email)
   const held = Boolean(uncertain) || Boolean(blocked) || awaitingSession
   const frozen = inFlight || held || reloading
-  const comparing = notice.startsWith("Latest saved")
   const location = locationFor(place.countryCode, place.timeZone)
   const shopValid =
     !nameError &&
@@ -672,9 +673,10 @@ function WizardEditor({
           }
         />
       ) : null}
-      {notice ? (
+      {comparing ? (
         <p role="status" className="text-sm">
-          {notice}
+          Latest saved details loaded. Your changes are kept; compare them
+          before saving.
         </p>
       ) : null}
       {uncertain ? (
@@ -709,9 +711,7 @@ function WizardEditor({
                 setBlocked(null)
                 blockedRef.current = null
                 setError(null)
-                setNotice(
-                  "Latest saved details loaded. Your changes are kept; compare them before saving."
-                )
+                setComparing(true)
               })
               .catch((failure: unknown) => setError(failure))
               .finally(() => setReloading(false))
@@ -795,7 +795,7 @@ function WizardEditor({
               />
               {shownNameError ? (
                 <FieldError id="onboarding-shop-name-error">
-                  {shownNameError}
+                  {t(SHOP_NAME_MESSAGES[shownNameError])}
                 </FieldError>
               ) : null}
               {comparing && shopName.trim() !== saved.settings.shop_name ? (

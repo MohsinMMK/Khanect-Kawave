@@ -1,9 +1,12 @@
-import { Activity01Icon } from "@hugeicons/core-free-icons"
+import {
+  Activity01Icon,
+  Tag01Icon,
+  UserAccountIcon,
+} from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect } from "react"
 
-import { AppSelect } from "@/components/app-select"
-import { DatePickerField } from "@/components/date-picker-field"
+import { FilterChoice, FilterDateRange } from "@/components/filter-fields"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import {
   collectPages,
@@ -17,7 +20,7 @@ import {
   type RecordsTableColumn,
 } from "@/components/records-table"
 import { TextCell } from "@/components/register-cells"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { FieldGroup } from "@/components/ui/field"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 
 import {
@@ -45,6 +48,7 @@ import {
 import { useConsoleEnded } from "./console-session"
 import { TablePager } from "@/components/table-pager"
 import { useCursorPages, useTablePageSize } from "@/lib/register-state"
+import { STALE } from "@/lib/query-policy"
 
 type ActivityRow = ConsoleActivityEntry & { id: string }
 
@@ -88,7 +92,7 @@ export function ConsoleActivity({
   const operators = useQuery({
     queryKey: consoleKeys.operators,
     queryFn: ({ signal }) => fetchConsoleOperators(signal),
-    staleTime: 5 * 60_000,
+    staleTime: STALE.session,
     retry: false,
   })
   const gone = consoleGone(activity.error) || consoleGone(operators.error)
@@ -231,6 +235,7 @@ export function ConsoleActivity({
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
+        titleBand
         title={t("console.nav.activity")}
         titleIcon={Activity01Icon}
         filters={{
@@ -244,64 +249,46 @@ export function ConsoleActivity({
             }),
           children: (
             <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="console-activity-kind">
-                  {t("console.activity.filter.kind")}
-                </FieldLabel>
-                <AppSelect
-                  id="console-activity-kind"
-                  placeholder={t("console.activity.filter.allKinds")}
-                  clearLabel={t("console.activity.filter.allKinds")}
-                  value={filter.kind ?? ""}
-                  onChange={(value) =>
-                    onFilterChange({
-                      kind: CONSOLE_ACTIVITY_KINDS.find(
-                        (kind) => kind === value
-                      ),
-                    })
-                  }
-                  options={CONSOLE_ACTIVITY_KINDS.map((kind) => ({
-                    value: kind,
-                    label: kindLabel(kind),
-                  }))}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="console-activity-operator">
-                  {t("console.activity.filter.operator")}
-                </FieldLabel>
-                <AppSelect
-                  id="console-activity-operator"
-                  placeholder={t("console.activity.filter.everyone")}
-                  clearLabel={t("console.activity.filter.everyone")}
-                  value={filter.operator ?? ""}
-                  disabled={!operators.data}
-                  onChange={(value) =>
-                    onFilterChange({ operator: value || undefined })
-                  }
-                  options={(operators.data ?? []).map((option) => ({
-                    value: option.operator_id,
-                    label: option.display_name || option.email,
-                  }))}
-                />
-              </Field>
-              <DatePickerField
-                id="console-activity-from"
-                label={t("console.activity.filter.from")}
-                placeholder={t("console.activity.filter.anyDate")}
-                value={filter.from ?? ""}
-                maxDate={filter.to}
+              <FilterChoice
+                id="console-activity-kind"
+                icon={Tag01Icon}
+                label={t("console.activity.filter.kind")}
+                anyLabel={t("console.activity.filter.allKinds")}
+                value={filter.kind ?? ""}
                 onChange={(value) =>
-                  onFilterChange({ from: value || undefined })
+                  onFilterChange({
+                    kind: CONSOLE_ACTIVITY_KINDS.find((kind) => kind === value),
+                  })
                 }
+                options={CONSOLE_ACTIVITY_KINDS.map((kind) => ({
+                  value: kind,
+                  label: kindLabel(kind),
+                }))}
               />
-              <DatePickerField
-                id="console-activity-to"
-                label={t("console.activity.filter.to")}
+              <FilterChoice
+                id="console-activity-operator"
+                icon={UserAccountIcon}
+                label={t("console.activity.filter.operator")}
+                anyLabel={t("console.activity.filter.everyone")}
+                value={filter.operator ?? ""}
+                disabled={!operators.data}
+                onChange={(value) =>
+                  onFilterChange({ operator: value || undefined })
+                }
+                options={(operators.data ?? []).map((option) => ({
+                  value: option.operator_id,
+                  label: option.display_name || option.email,
+                }))}
+              />
+              <FilterDateRange
+                idPrefix="console-activity"
+                label={t("console.activity.filter.date")}
+                fromLabel={t("console.activity.filter.from")}
+                toLabel={t("console.activity.filter.to")}
                 placeholder={t("console.activity.filter.anyDate")}
-                value={filter.to ?? ""}
-                minDate={filter.from}
-                onChange={(value) => onFilterChange({ to: value || undefined })}
+                from={filter.from}
+                to={filter.to}
+                onChange={onFilterChange}
               />
             </FieldGroup>
           ),

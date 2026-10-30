@@ -1,12 +1,25 @@
+import {
+  ArrowDataTransferHorizontalIcon,
+  ArrowTurnBackwardIcon,
+  Cancel01Icon,
+  Copy01Icon,
+  DeliveryTruck01Icon,
+  IdIcon,
+  Invoice03Icon,
+  Link01Icon,
+  Mail01Icon,
+  MoneyReceive01Icon,
+  Notification01Icon,
+  UserIcon,
+} from "@hugeicons/core-free-icons"
+
 import type { DocumentActionGroup } from "@/lib/document-actions"
 import type { PaymentState } from "@/lib/document-status"
 import { can, type PermissionKey } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import type { DocumentView, FulfillmentWorkspace, Role } from "@/lib/types"
-import {
-  DUPLICATE_ONLY_DEVICES,
-  invoiceHasDuplicableLines,
-} from "./invoice-duplicate"
+import { DUPLICATE_ONLY_DEVICES } from "@/features/sales-documents/duplicate-lines"
+import { invoiceHasDuplicableLines } from "./invoice-duplicate"
 import {
   startReturnLinkElement,
   viewCustomerLinkElement,
@@ -18,7 +31,7 @@ export type InvoiceFulfillmentState =
   | { state: "error" }
   | { state: "ready"; workspace: FulfillmentWorkspace }
 
-export type InvoiceActionHandlers = {
+type InvoiceActionHandlers = {
   /** Opens Take payment over the invoice with the amount owed filled in. */
   takePayment: () => void
   /**
@@ -67,6 +80,11 @@ export type InvoiceActionContext = {
    * paper defaults, so Email waits for them as Print / PDF does.
    */
   settingsSettled?: boolean
+  /**
+   * False when the server cannot email documents now: Email invoice and Send
+   * reminder are left out; Share link stays. Missing means on.
+   */
+  deliveryOn?: boolean
   handlers: InvoiceActionHandlers
 }
 
@@ -256,6 +274,8 @@ function reason(blocked: string | null | undefined): string | undefined {
 /**
  * The invoice header's Actions menu. Every action stays listed; an
  * unavailable action carries the visible reason. Route actions are links.
+ * Email invoice and Send reminder are left out while the server cannot
+ * email documents.
  */
 export function invoiceActions(
   document: DocumentView,
@@ -303,6 +323,7 @@ export function invoiceActions(
         {
           id: "record-payment",
           label: "Take payment",
+          icon: MoneyReceive01Icon,
           onSelect: handlers.takePayment,
           disabledReason: reason(paymentReason),
         },
@@ -314,6 +335,7 @@ export function invoiceActions(
         {
           id: "start-return",
           label: "Start return",
+          icon: ArrowTurnBackwardIcon,
           onSelect: handlers.startReturn,
           link:
             returnReason || handlers.startReturn
@@ -324,17 +346,20 @@ export function invoiceActions(
         {
           id: "start-replacement-sale",
           label: "Start replacement sale",
+          icon: ArrowDataTransferHorizontalIcon,
           onSelect: handlers.startReplacementSale,
         },
         {
           id: "add-fulfillment",
           label: "Record delivery or pickup",
+          icon: DeliveryTruck01Icon,
           onSelect: handlers.addFulfillmentRecord,
           disabledReason: reason(fulfillmentCreateReason(context.fulfillment)),
         },
         {
           id: "issue-allowance",
           label: "Give a credit note",
+          icon: Invoice03Icon,
           onSelect: handlers.issueAllowanceCredit,
           disabledReason: reason(allowanceReason),
         },
@@ -343,21 +368,28 @@ export function invoiceActions(
     {
       id: "share",
       actions: [
-        {
-          id: "email-invoice",
-          label: "Email invoice",
-          onSelect: handlers.emailInvoice,
-          disabledReason: reason(emailReason),
-        },
-        {
-          id: "send-reminder",
-          label: "Send reminder",
-          onSelect: handlers.sendReminder,
-          disabledReason: reason(reminderReason(document, context)),
-        },
+        ...(context.deliveryOn === false
+          ? []
+          : [
+              {
+                id: "email-invoice",
+                label: "Email invoice",
+                icon: Mail01Icon,
+                onSelect: handlers.emailInvoice,
+                disabledReason: reason(emailReason),
+              },
+              {
+                id: "send-reminder",
+                label: "Send reminder",
+                icon: Notification01Icon,
+                onSelect: handlers.sendReminder,
+                disabledReason: reason(reminderReason(document, context)),
+              },
+            ]),
         {
           id: "share-link",
           label: "Share link",
+          icon: Link01Icon,
           onSelect: handlers.shareLink,
           disabledReason: reason(shareLinkReason(document, context)),
         },
@@ -369,6 +401,7 @@ export function invoiceActions(
         {
           id: "duplicate-invoice",
           label: "Duplicate as new invoice",
+          icon: Copy01Icon,
           onSelect: handlers.duplicateInvoice,
           disabledReason: !invoiceHasDuplicableLines(document.lines)
             ? DUPLICATE_ONLY_DEVICES
@@ -384,6 +417,7 @@ export function invoiceActions(
         {
           id: "view-customer",
           label: "View customer",
+          icon: UserIcon,
           link: partyId ? viewCustomerLinkElement(partyId) : undefined,
           disabledReason: partyId
             ? undefined
@@ -392,6 +426,7 @@ export function invoiceActions(
         {
           id: "copy-document-id",
           label: "Copy support reference",
+          icon: IdIcon,
           onSelect: handlers.copyDocumentId,
         },
       ],
@@ -402,6 +437,7 @@ export function invoiceActions(
         {
           id: "reverse-invoice",
           label: "Cancel invoice",
+          icon: Cancel01Icon,
           variant: "destructive",
           onSelect: handlers.reverseInvoice,
           disabledReason: reason(reverseInvoiceReason(document, context)),

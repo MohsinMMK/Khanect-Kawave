@@ -39,6 +39,7 @@ import {
 } from "./customer-register-search"
 import { PartyAccount } from "./party-statement"
 import { keys } from "@/lib/query-keys"
+import { openToolbarSearch } from "@/test/toolbar-search"
 
 const authState: { role: Role; capabilities?: string[] } = {
   role: "accountant",
@@ -360,6 +361,23 @@ describe("Customers and Suppliers registers", () => {
         if (input.includes("/activity"))
           return json({ rows: [], has_more: false })
         if (input.endsWith("/api/parties")) return json(list())
+        // Al Noor has an overdue follow-up.
+        if (input.endsWith("/api/parties/al-noor/notes"))
+          return json({
+            rows: [
+              {
+                id: "n-al-noor",
+                party_id: "al-noor",
+                body: "Chase the late cable delivery.",
+                follow_up_on: "2020-01-05",
+                created_by_user_id: "u1",
+                created_by_name: "staff",
+                created_at: "2020-01-01T08:00:00Z",
+                done_at: null,
+                done_by_name: null,
+              },
+            ],
+          })
         const statement = input.match(/\/api\/parties\/([^/]+)\/statement$/)
         if (statement)
           return json(
@@ -397,27 +415,6 @@ describe("Customers and Suppliers registers", () => {
       screen.queryByRole("columnheader", { name: "Actions" })
     ).not.toBeInTheDocument()
     expect(screen.getByText("1–2 of 2")).toBeInTheDocument()
-
-    // A column hides from its heading menu and comes back from Display.
-    await user.click(
-      screen.getByRole("button", { name: "Mobile column options" })
-    )
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Hide column" })
-    )
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Mobile column options" })
-      ).not.toBeInTheDocument()
-    )
-    await user.click(screen.getByRole("button", { name: /^Display options/ }))
-    await user.click(
-      await screen.findByRole("menuitemcheckbox", { name: "Mobile" })
-    )
-    await user.keyboard("{Escape}")
-    expect(
-      await screen.findByRole("button", { name: "Mobile column options" })
-    ).toBeInTheDocument()
 
     // A dual record shows both of its accounts in the sheet's Account tab,
     // each with only its own side's documents.
@@ -560,6 +557,16 @@ describe("Customers and Suppliers registers", () => {
     expect(
       await within(supplier).findByRole("heading", { name: "Supplier account" })
     ).toBeInTheDocument()
+    // Someone who may record purchases can start one from the supplier.
+    const buying = within(supplier).getByRole("navigation", {
+      name: "Supplier actions",
+    })
+    expect(
+      within(buying).getByRole("link", { name: "New purchase" })
+    ).toHaveAttribute("href", "/purchases?create=true")
+    expect(
+      within(buying).getByRole("link", { name: "New purchase order" })
+    ).toHaveAttribute("href", "/purchase-orders?create=true")
 
     // A refreshed, reordered list keeps the opened supplier in its sheet.
     live = [...parties].reverse()
@@ -710,6 +717,24 @@ describe("Customers and Suppliers registers", () => {
     expect(
       within(supplier).queryByRole("combobox", { name: "Also" })
     ).not.toBeInTheDocument()
+    // Purchases are not a cashier's, so neither are their chips.
+    expect(
+      within(supplier).queryByRole("link", { name: "New purchase" })
+    ).toBeNull()
+    expect(
+      within(supplier).queryByRole("link", { name: "New purchase order" })
+    ).toBeNull()
+  })
+
+  it("marks a supplier's due follow-up on its Notes tab", async () => {
+    stubParties()
+    renderPartiesList("suppliers", "?supplier=al-noor")
+    const supplier = await screen.findByRole("dialog", {
+      name: "Al Noor Mobile Trading",
+    })
+    expect(
+      await within(supplier).findByRole("tab", { name: /Notes, 1 due/ })
+    ).toBeInTheDocument()
   })
 
   it("shows a customer's details as plain text to a person who may not edit contacts", async () => {
@@ -1346,7 +1371,7 @@ describe("Customer and supplier lookup", () => {
     const suppliers = renderPartiesList("suppliers")
 
     expect(await screen.findByText("1–2 of 2")).toBeInTheDocument()
-    const supplierSearch = screen.getByLabelText("Search suppliers")
+    const supplierSearch = await openToolbarSearch(user, "Search suppliers")
     // The server gets the typed words trimmed, once typing settles.
     await user.type(supplierSearch, "  MARIAM   purchasing  ")
     expect(await screen.findByText("1–1 of 1")).toBeInTheDocument()
@@ -1371,7 +1396,7 @@ describe("Customer and supplier lookup", () => {
     expect(
       screen.getByRole("button", { name: "Show Trading Alias" })
     ).toBeInTheDocument()
-    const customerSearch = screen.getByLabelText("Search customers")
+    const customerSearch = await openToolbarSearch(user, "Search customers")
     await user.type(customerSearch, "5501")
     await waitFor(() =>
       expect(

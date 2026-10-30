@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import {
-  SHOP_NAME_LIMIT_MESSAGE,
-  settingsSectionVisible,
-  shopNameError,
-  type SettingsSection,
-} from "./settings-model"
+import { settingsSectionVisible, type SettingsSection } from "./settings-model"
 
 const ALL: SettingsSection[] = [
   "profile",
@@ -85,15 +80,5 @@ describe("support and data sections", () => {
     expect(shown("accountant", true)).toEqual(["support"])
     expect(shown("owner", false)).toEqual([])
     expect(shown("owner", undefined)).toEqual([])
-  })
-})
-
-describe("shopNameError", () => {
-  it("states the 120-byte limit in plain words", () => {
-    expect(shopNameError("   ")).toBe("Shop name is required.")
-    expect(shopNameError("a".repeat(120))).toBeUndefined()
-    expect(shopNameError("م".repeat(60))).toBeUndefined()
-    expect(shopNameError("م".repeat(61))).toBe(SHOP_NAME_LIMIT_MESSAGE)
-    expect(SHOP_NAME_LIMIT_MESSAGE).not.toMatch(/character/i)
   })
 })

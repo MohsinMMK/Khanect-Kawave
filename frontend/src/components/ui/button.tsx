@@ -65,9 +65,9 @@ const buttonVariants = cva(
         // Preset sizes, with the 44px touch height below 768px (DESIGN.md).
         default:
           "h-9 gap-1.5 px-3 has-data-[icon=inline-end]:pe-2.5 has-data-[icon=inline-start]:ps-2.5 max-md:h-11",
-        xs: "h-6 gap-1 px-2.5 text-xs has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-8 gap-1 px-3 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2",
-        // A register view row's Filters and Display: an icon alone only when
+        xs: "h-6 gap-1 px-2.5 text-xs has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 max-md:relative max-md:after:absolute max-md:after:-inset-2.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-8 gap-1 px-3 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 max-md:h-11 max-md:min-w-11",
+        // A labelled view-row button (the reports Period): an icon alone only when
         // the row's labels would not fit on one line (useFitLabels marks the
         // row; the label span carries `in-data-[labels=icons]:hidden`); a
         // 44px target on phones, like the view chips beside it.
@@ -85,11 +85,14 @@ const buttonVariants = cva(
         "summary-card":
           "h-auto min-h-16 w-full gap-1 p-3 max-sm:gap-0.5 max-sm:p-2",
         icon: "size-9 max-md:size-11",
-        "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm": "size-8",
+        // Keeps its 24px look on phones; an invisible 44px hit area (owner N1).
+        "icon-xs":
+          "size-6 max-md:relative max-md:after:absolute max-md:after:-inset-2.5 [&_svg:not([class*='size-'])]:size-3",
+        "icon-sm": "size-8 max-md:size-11",
         "icon-lg": "size-10 max-md:size-11",
+        // A 28px header button; an invisible 44px-tall hit area on phones.
         "column-sort":
-          "-mx-1 h-7 gap-1 px-1 [&_svg:not([class*='size-'])]:size-3.5",
+          "-mx-1 h-7 gap-1 px-1 max-md:relative max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2 [&_svg:not([class*='size-'])]:size-3.5",
         "inline-edit-start":
           "-ms-2 h-auto min-h-8 gap-1.5 px-2 py-1 max-md:min-h-11",
         // Matches a register view tab in the 44px view row; a 44px target

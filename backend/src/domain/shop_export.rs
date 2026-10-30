@@ -129,7 +129,9 @@ pub async fn build(
         }
     }
 
-    let mut zip = ZipWriter::new(now);
+    // Read every table inside the snapshot, then pack the ZIP after the
+    // transaction ends, so compressing never keeps it open.
+    let mut files: Vec<(String, Vec<u8>)> = Vec::with_capacity(tables.len());
     let mut total_bytes = 0_usize;
     let mut total_rows = 0_i64;
     for (table, columns) in &tables {
@@ -187,10 +189,14 @@ pub async fn build(
         let mut file = Vec::with_capacity(csv.len() + 3);
         file.extend_from_slice(b"\xEF\xBB\xBF");
         file.extend_from_slice(csv.as_bytes());
-        zip.add(&format!("{table}.csv"), &file)?;
+        files.push((format!("{table}.csv"), file));
     }
     tx.commit().await?;
 
+    let mut zip = ZipWriter::new(now);
+    for (name, file) in files {
+        zip.add(&name, &file)?;
+    }
     zip.add(
         "README.txt",
         readme(shop_name, now, tables.len()).as_bytes(),

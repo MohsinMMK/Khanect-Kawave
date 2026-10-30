@@ -13,17 +13,17 @@ import {
   Archive02Icon,
   DeliveryTruck01Icon,
   LeftToRightListBulletIcon,
+  Building03Icon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
 import { announceHiddenColumn } from "@/components/records-table-notices"
-import { ContactListCell, TextCell } from "@/components/register-cells"
 import {
   RegisterDisplayMenu,
   type RegisterColumnOption,
@@ -34,17 +34,12 @@ import {
   type RegisterViewDefinition,
 } from "@/components/register-view-tabs"
 import { RegisterList } from "@/components/register-list"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
 import { useAuth } from "@/lib/auth"
-import { partyEntityType } from "@/lib/party-profile"
 import { can } from "@/lib/permissions"
-import { formatPhone } from "@/lib/phone-number"
-import { formatPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import {
   useRegisterTabs,
@@ -55,8 +50,6 @@ import { isBooksRole } from "@/lib/roles"
 import type { Party } from "@/lib/types"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 
-import { PartyAvatar } from "./party-avatar"
-import { mapLinkLabel } from "./party-contact-links"
 import { PartyImportSheet } from "./party-import-sheet"
 import {
   collectSupplierRows,
@@ -64,10 +57,16 @@ import {
   useSupplierRegisterPage,
 } from "./supplier-register-query"
 import { useRegisterDownload } from "@/hooks/use-register-download"
-import { contactList, exportColumnsFromTable } from "@/lib/export-table"
+import { exportColumnsFromTable } from "@/lib/export-table"
 import {
+  PARTY_SEARCH_PLACEHOLDER,
+  partyRegisterColumns,
+} from "./party-register-columns"
+import {
+  ENTITY_OPTIONS,
   entityTypeLabel,
   SUPPLIER_LAYOUT_STORAGE_KEY,
+  termsLabel,
 } from "./party-sheet-model"
 import { SupplierSideSheet } from "./supplier-side-sheet"
 import {
@@ -163,21 +162,6 @@ const TABS_STORAGE_KEY = "kawave.suppliers.tabs"
 const COLUMNS_STORAGE_KEY = "kawave.suppliers.hidden-columns"
 const COLUMN_ORDER_STORAGE_KEY = "kawave.suppliers.column-order"
 const PAGE_SIZE_STORAGE_KEY = "kawave.suppliers.page-size"
-
-/** The supplier's Type, worded as on the supplier sheet. */
-function typeLabel(party: Party): string {
-  return entityTypeLabel(partyEntityType(party))
-}
-
-const TYPE_OPTIONS = SUPPLIER_TYPES.map((type) => ({
-  value: type,
-  label: type === "company" ? "Company" : "Person",
-}))
-
-function termsText(days: number | null | undefined): string {
-  if (days === null || days === undefined) return "—"
-  return days === 0 ? "Due immediately" : `${days} days`
-}
 
 /* ------------------------------------------------------------------------ */
 /* Page                                                                      */
@@ -310,7 +294,7 @@ export function SuppliersPage({
         {
           key: "type",
           kind: "Type",
-          label: search.type === "company" ? "Company" : "Person",
+          label: entityTypeLabel(search.type),
           clearLabel: "Clear type filter",
           onClear: () => onSearchChange({ type: undefined }),
         },
@@ -392,7 +376,7 @@ export function SuppliersPage({
           search={{
             id: "supplier-search",
             label: "Search suppliers",
-            placeholder: "Find name, contact, phone or email",
+            placeholder: PARTY_SEARCH_PLACEHOLDER,
             shortPlaceholder: "Search",
             value: text,
             onValueChange: setText,
@@ -415,21 +399,19 @@ export function SuppliersPage({
             onClear: () => onSearchChange({ type: undefined }),
             children: (
               <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="supplier-type-filter">Type</FieldLabel>
-                  <AppSelect
-                    id="supplier-type-filter"
-                    placeholder="Any type"
-                    clearLabel="Any type"
-                    value={search.type ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({
-                        type: SUPPLIER_TYPES.find((type) => type === value),
-                      })
-                    }
-                    options={TYPE_OPTIONS}
-                  />
-                </Field>
+                <FilterChoice
+                  id="supplier-type-filter"
+                  icon={Building03Icon}
+                  label="Type"
+                  anyLabel="Any type"
+                  value={search.type ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({
+                      type: SUPPLIER_TYPES.find((type) => type === value),
+                    })
+                  }
+                  options={ENTITY_OPTIONS}
+                />
               </FieldGroup>
             ),
           }}
@@ -584,155 +566,18 @@ function SuppliersEmpty({
 function supplierColumns(
   onOpen: (row: Party) => void
 ): Record<SupplierColumn, RecordsTableColumn<Party>> {
+  const shared = partyRegisterColumns<Party>("supplier", onOpen)
   return {
-    name: {
-      id: "name",
-      header: "Supplier",
-      sortKey: "name",
-      cell: (row) => (
-        <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-          <PartyAvatar party={row} size="sm" />
-          <Button
-            type="button"
-            variant="link"
-            size="text-link"
-            className="max-w-full min-w-0 shrink whitespace-nowrap"
-            aria-label={`Show ${row.display_name}`}
-            title={row.display_name}
-            onClick={() => onOpen(row)}
-          >
-            <bdi className="min-w-0 truncate">{row.display_name}</bdi>
-          </Button>
-          {row.is_customer ? (
-            <Badge variant="outline" className="max-xl:hidden">
-              Also a customer
-            </Badge>
-          ) : null}
-        </span>
-      ),
-    },
-    type: {
-      id: "type",
-      header: "Type",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => typeLabel(row),
-    },
-    // The one fact a phone keeps beside the name: how to reach them.
-    phone: {
-      id: "phone",
-      header: "Mobile",
-      hideable: true,
-      exportValue: (row) =>
-        contactList(row.phone, row.extra_phones, formatPhone),
-      cell: (row) => (
-        <ContactListCell
-          main={row.phone}
-          extras={row.extra_phones}
-          format={formatPhone}
-        />
-      ),
-    },
-    email: {
-      id: "email",
-      header: "Email",
-      hideable: true,
-      hideOnMobile: true,
-      exportValue: (row) => contactList(row.email, row.extra_emails),
-      cell: (row) => (
-        <ContactListCell main={row.email} extras={row.extra_emails} />
-      ),
-    },
-    legal: {
-      id: "legal",
-      header: "Legal name",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => <TextCell value={row.legal_name} />,
-    },
-    contact: {
-      id: "contact",
-      header: "Contact person",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => <TextCell value={row.contact_name} />,
-    },
-    role: {
-      id: "role",
-      header: "Job title",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => <TextCell value={row.contact_role} />,
-    },
-    contactPhone: {
-      id: "contactPhone",
-      header: "Contact mobile",
-      hideable: true,
-      hideOnMobile: true,
-      exportValue: (row) =>
-        contactList(row.contact_phone, row.contact_extra_phones, formatPhone),
-      cell: (row) => (
-        <ContactListCell
-          main={row.contact_phone}
-          extras={row.contact_extra_phones}
-          format={formatPhone}
-        />
-      ),
-    },
-    contactEmail: {
-      id: "contactEmail",
-      header: "Contact email",
-      hideable: true,
-      hideOnMobile: true,
-      exportValue: (row) =>
-        contactList(row.contact_email, row.contact_extra_emails),
-      cell: (row) => (
-        <ContactListCell
-          main={row.contact_email}
-          extras={row.contact_extra_emails}
-        />
-      ),
-    },
-    location: {
-      id: "location",
-      header: "Location",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) =>
-        row.map_url ? (
-          <TextCell value={mapLinkLabel(row.map_url, row.address).label} />
-        ) : (
-          "—"
-        ),
-    },
-    address: {
-      id: "address",
-      header: "Address",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => <TextCell value={row.address} />,
-    },
-    about: {
-      id: "about",
-      header: "About",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => <TextCell value={row.notes} />,
-    },
+    ...shared,
     terms: {
       id: "terms",
       header: "Pay within",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => termsText(row.effective_supplier_payment_terms_days),
-    },
-    added: {
-      id: "added",
-      header: "Added",
-      sortKey: "added",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => formatPostedOn(row.created_at),
+      cell: (row) => {
+        const days = row.effective_supplier_payment_terms_days
+        return days === null || days === undefined ? "—" : termsLabel(days)
+      },
     },
   }
 }

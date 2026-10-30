@@ -27,13 +27,43 @@ export function optionalSearchChoice<T extends string>(
     : undefined
 }
 
+/**
+ * The `allowed` values named in a comma list such as `overdue,paid`, in
+ * `allowed` order; unknown parts are dropped. Empty means no filter.
+ */
+export function searchList<T extends string>(
+  value: unknown,
+  allowed: readonly T[]
+): T[] {
+  if (typeof value !== "string") return []
+  const chosen = new Set(value.split(",").map((part) => part.trim()))
+  return allowed.filter((item) => chosen.has(item))
+}
+
+/** The canonical comma list for chosen values; undefined for none. */
+export function searchListValue<T extends string>(
+  list: readonly T[],
+  allowed: readonly T[]
+): string | undefined {
+  const ordered = allowed.filter((item) => list.includes(item))
+  return ordered.length ? ordered.join(",") : undefined
+}
+
+/** A comma list of `allowed` values in canonical order, otherwise undefined. */
+export function optionalSearchList<T extends string>(
+  value: unknown,
+  allowed: readonly T[]
+): string | undefined {
+  return searchListValue(searchList(value, allowed), allowed)
+}
+
 /** A real calendar day as `YYYY-MM-DD`, otherwise undefined. */
 export function optionalSearchDate(value: unknown): string | undefined {
   return typeof value === "string" && parseDateOnly(value) ? value : undefined
 }
 
 /** The highest page number the address may carry (a typed `?page=1e21` is dropped). */
-export const MAX_SEARCH_PAGE = 1_000_000
+const MAX_SEARCH_PAGE = 1_000_000
 
 /**
  * A register page number from 2 up to `MAX_SEARCH_PAGE`, otherwise

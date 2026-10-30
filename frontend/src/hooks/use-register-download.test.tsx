@@ -55,7 +55,7 @@ function choose(action: ReturnType<typeof useRegisterDownload>, label: string) {
 }
 
 describe("useRegisterDownload", () => {
-  it("offers CSV, Excel and PDF under Download with an icon", () => {
+  it("offers CSV, Excel and PDF under Download with an icon, and is unavailable with no rows", () => {
     const { result } = renderHook(() =>
       useRegisterDownload<Row>({
         name: "Invoices",
@@ -71,13 +71,11 @@ describe("useRegisterDownload", () => {
       "PDF",
     ])
     expect(result.current.disabled).toBe(false)
-  })
 
-  it("is unavailable with no rows", () => {
-    const { result } = renderHook(() =>
+    const empty = renderHook(() =>
       useRegisterDownload<Row>({ name: "Invoices", columns, rows: [] })
     )
-    expect(result.current.disabled).toBe(true)
+    expect(empty.result.current.disabled).toBe(true)
   })
 
   it("downloads loaded rows as CSV with a dated name", async () => {
@@ -181,7 +179,7 @@ describe("useRegisterDownload", () => {
     expect(toastMocks.error).not.toHaveBeenCalled()
   })
 
-  it("says there is nothing to download instead of saving an empty file", async () => {
+  it("says there is nothing to download instead of saving an empty file, and says so when the download fails", async () => {
     const { result } = renderHook(() =>
       useRegisterDownload<Row>({ name: "Transfers", columns, rows: () => [] })
     )
@@ -193,11 +191,9 @@ describe("useRegisterDownload", () => {
       )
     )
     expect(saved).toHaveLength(0)
-  })
 
-  it("says so when the download fails", async () => {
     const serverCsv = vi.fn().mockRejectedValueOnce(new Error("no"))
-    const { result } = renderHook(() =>
+    const failing = renderHook(() =>
       useRegisterDownload<Row>({
         name: "Sales",
         columns,
@@ -205,7 +201,7 @@ describe("useRegisterDownload", () => {
         serverCsv,
       })
     )
-    choose(result.current, "CSV")
+    choose(failing.result.current, "CSV")
     await waitFor(() =>
       expect(toastMocks.error).toHaveBeenCalledWith(
         "The download could not be prepared. Try again."

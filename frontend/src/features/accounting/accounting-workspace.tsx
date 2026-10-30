@@ -130,7 +130,11 @@ export function AccountingWorkspace({
   if (!user || !isBooksRole(user.role))
     return (
       <div className="flex min-w-0 flex-col gap-6">
-        <WorkspaceToolbar title="Accounting" titleIcon={Invoice01Icon} />
+        <WorkspaceToolbar
+          titleBand
+          title="Accounting"
+          titleIcon={Invoice01Icon}
+        />
         <PermissionAlert action="view reports or post journals" />
       </div>
     )

@@ -413,11 +413,7 @@ fn message(
     EnqueueMessage {
         id: new_id(),
         recipient: recipient.email.clone(),
-        subject: format!("{shop}: {}", notice.subject)
-            .replace(['\r', '\n'], " ")
-            .chars()
-            .take(180)
-            .collect(),
+        subject: super::fit_subject(&format!("{shop}: {}", notice.subject)),
         html_body: html,
         text_body: text,
         dedupe_key: dedupe_key(business_id, notice, &recipient.user_id),

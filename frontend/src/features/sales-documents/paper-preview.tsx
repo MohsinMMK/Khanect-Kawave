@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils"
 import "@/features/documents/sales-invoice.css"
 import "./paper-preview.css"
 
-export type PaperPreviewPaper = "a4" | "a5" | "thermal"
+type PaperPreviewPaper = "a4" | "a5" | "thermal"
 
 /**
  * Screen-only preview of document paper (A4 by default, or A5 or an 80 mm

@@ -103,12 +103,8 @@ describe("customer decline adapter", () => {
 
 describe("staff quote revision artifact/history adapters", () => {
   it("uses finalized S3 revision-scoped endpoints with S5 payloads and no ledger or retry endpoint substitution", async () => {
-    const {
-      listQuoteDeliveries,
-      fetchQuoteDelivery,
-      createQuoteArtifact,
-      fetchQuoteArtifact,
-    } = await import("./quote-approval")
+    const { listQuoteDeliveries, createQuoteArtifact } =
+      await import("./quote-approval")
     sessionRuntime.adopt(
       {
         id: "staff",
@@ -131,7 +127,6 @@ describe("staff quote revision artifact/history adapters", () => {
     )
     vi.stubGlobal("fetch", fetch)
     await listQuoteDeliveries("quote", "revision")
-    await fetchQuoteDelivery("quote", "revision", "delivery")
     const body = {
       expected_snapshot_version: 2,
       idempotency_key: "same-key",
@@ -142,16 +137,13 @@ describe("staff quote revision artifact/history adapters", () => {
       },
     }
     await createQuoteArtifact("quote", "revision", body)
-    await fetchQuoteArtifact("quote", "revision", "artifact")
     const paths = fetch.mock.calls.map(([path]) => path)
     expect(paths).toEqual([
       "/api/sales-work/quote/quote-revisions/revision/deliveries",
-      "/api/sales-work/quote/quote-revisions/revision/deliveries/delivery",
       "/api/sales-work/quote/quote-revisions/revision/artifacts",
-      "/api/sales-work/quote/quote-revisions/revision/artifacts/artifact",
     ])
-    expect(fetch.mock.calls[2]).toEqual([
-      paths[2],
+    expect(fetch.mock.calls[1]).toEqual([
+      paths[1],
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify(body),

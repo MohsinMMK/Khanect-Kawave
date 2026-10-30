@@ -69,9 +69,11 @@ const apiMock = vi.hoisted(() => ({
   fetchParties: vi.fn(async (): Promise<unknown> => []),
   fetchProducts: vi.fn(async (): Promise<unknown> => []),
   fetchVariants: vi.fn(async (): Promise<unknown> => []),
-  fetchSettings: vi.fn(async (): Promise<unknown> => ({
-    capabilities: FULL_CAPABILITIES,
-  })),
+  fetchSettings: vi.fn(async (): Promise<unknown> => {
+    const { shopSettingsFixture } =
+      await import("@/test/shop-settings-fixtures")
+    return shopSettingsFixture()
+  }),
 }))
 
 vi.mock("@/lib/api", async (importOriginal) => ({

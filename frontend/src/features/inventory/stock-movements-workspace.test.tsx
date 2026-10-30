@@ -278,7 +278,8 @@ describe("StockMovementsWorkspace", () => {
     )
   })
 
-  it("pages back with Previous page and starts a view changed through the URL from the first page", async () => {
+  // Previous/Next mechanics are covered in table-pager.test.tsx.
+  it("starts a view changed through the URL from the first page", async () => {
     mockDependencies(() => json({ rows: [], next_cursor: null, limit: 50 }))
     const base = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (input, init) => {
@@ -297,22 +298,6 @@ describe("StockMovementsWorkspace", () => {
     const router = renderRoutedWorkspace()
 
     expect(await screen.findByText("SALE-0001")).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Previous page" })
-    ).toHaveAttribute("aria-disabled", "true")
-    await user.click(screen.getByRole("button", { name: "Next page" }))
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Previous page" })
-      ).not.toHaveAttribute("aria-disabled")
-    )
-    await user.click(screen.getByRole("button", { name: "Previous page" }))
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Next page" })
-      ).not.toHaveAttribute("aria-disabled")
-    )
-
     // On page 2, a link to another view (the sidebar, Back) keeps this page
     // mounted; the new view still starts from its first entry.
     await user.click(screen.getByRole("button", { name: "Next page" }))
@@ -337,7 +322,7 @@ describe("StockMovementsWorkspace", () => {
     ).toEqual([])
   })
 
-  it("switches the view from its tabs, writes it to the URL and names an empty view", async () => {
+  it("switches the view from its tabs and writes it to the URL", async () => {
     mockDependencies(json({ rows: [], next_cursor: null, limit: 50 }))
     const user = userEvent.setup()
     const router = renderRoutedWorkspace()
@@ -353,72 +338,64 @@ describe("StockMovementsWorkspace", () => {
         requestedUrls().some((url) => url.includes("event_kind=sale"))
       ).toBe(true)
     )
-    expect(
-      await screen.findByRole("heading", { name: "No sales yet" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Clear filters" })
-    ).not.toBeInTheDocument()
-
     await user.click(screen.getByRole("tab", { name: "All entries" }))
     await waitFor(() => expect(router.state.location.search).toEqual({}))
   })
 
-  it("shows empty and recoverable error states", async () => {
-    let attempts = 0
-    let locationAttempts = 0
+  it("downloads every CSV page by the cursor in its header, with no extra list request", async () => {
+    const csvUrls: string[] = []
+    const listUrls: string[] = []
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
-        if (input.endsWith("/api/inventory/locations")) {
-          locationAttempts += 1
-          return locationAttempts === 1
-            ? json({ error: { code: "temporary", message: "Try again" } }, 400)
-            : json([
-                {
-                  id: "loc-1",
-                  code: "MAIN",
-                  name: "Current location",
-                  is_active: true,
-                  is_current: true,
-                  can_be_current: true,
-                  created_at: "2026-02-01T00:00:00Z",
-                  updated_at: "2026-02-01T00:00:00Z",
-                },
-              ])
-        }
+        if (input.endsWith("/api/inventory/locations")) return json([])
         if (input.endsWith("/api/variants")) return json([])
         if (input.endsWith("/api/devices")) return json([])
-        if (input.includes("/api/inventory/stock-movements")) {
-          attempts += 1
-          return attempts === 1
-            ? json({ error: { code: "temporary", message: "Try again" } }, 400)
-            : json({ rows: [], next_cursor: null, limit: 50 })
+        if (input.includes("format=csv")) {
+          csvUrls.push(input)
+          return input.includes("cursor=page-2")
+            ? new Response("entry,quantity\nSecond,1\n")
+            : new Response("entry,quantity\nFirst,2\n", {
+                headers: { "x-next-cursor": "page-2" },
+              })
         }
-        return json({ error: { code: "not_found", message: input } }, 404)
+        if (input.includes("/api/inventory/stock-movements")) {
+          listUrls.push(input)
+          return json({ rows: [movement("movement-a")], next_cursor: null })
+        }
+        return json([])
       })
     )
+    const blobs: Blob[] = []
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: vi.fn((blob: Blob) => {
+        blobs.push(blob)
+        return "blob:stock-history"
+      }),
+      revokeObjectURL: vi.fn(),
+    })
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
     const user = userEvent.setup()
     renderWorkspace()
+    await screen.findAllByText("Date (Qatar time)")
+    const listedBefore = listUrls.length
 
-    expect(
-      await screen.findByText("Could not load stock history")
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Try again" }))
-    expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
-
-    // Location filter options fail on their own and recover in place.
-    await user.click(screen.getByRole("button", { name: /^Filters/ }))
-    expect(
-      await screen.findByText("Could not load location filters")
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Try again" }))
-    await waitFor(() =>
-      expect(
-        screen.queryByText("Could not load location filters")
-      ).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "More stock history actions" })
     )
-    expect(screen.getByRole("combobox", { name: "Location" })).toBeEnabled()
+    const download = await screen.findByRole("menuitem", { name: "Download" })
+    download.focus()
+    await user.keyboard("{ArrowRight}")
+    await user.click(await screen.findByRole("menuitem", { name: "CSV" }))
+
+    await waitFor(() => expect(blobs).toHaveLength(1))
+    expect(csvUrls).toHaveLength(2)
+    expect(csvUrls[0]).not.toContain("cursor=")
+    expect(csvUrls[1]).toContain("cursor=page-2")
+    // The pages join under one header.
+    expect(await blobs[0]!.text()).toBe("entry,quantity\nFirst,2\nSecond,1\n")
+    expect(listUrls).toHaveLength(listedBefore)
   })
 
   it("looks up an IMEI or serial number exactly and says when it matches nothing or could not be checked", async () => {

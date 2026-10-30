@@ -95,8 +95,35 @@ function Harness({
   )
 }
 
+const deviceLine: CartLine = {
+  key: "line-2",
+  kind: "device",
+  device_id: "d-1",
+  identifier: "990000000000028",
+  label: "iPhone 15",
+  unit_price: "3000.00",
+  variant_id: "v-2",
+  price_source: basePrice,
+  price_overridden: false,
+  price_needs_confirmation: false,
+}
+
 describe("SellCart line editing", () => {
-  it("commits accessory quantity edits with exact precision, including measured fractions", async () => {
+  it("edits quantity and price in the line itself, with no edit button", async () => {
+    render(<Harness initial={[accessoryLine(), deviceLine]} />)
+    expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull()
+    expect(screen.getByLabelText("Quantity for CASE Case")).toHaveValue("1")
+    expect(screen.getByLabelText("Unit price for CASE Case")).toHaveValue(
+      "20.00"
+    )
+    // Devices sell one at a time: price only.
+    expect(screen.queryByLabelText("Quantity for iPhone 15")).toBeNull()
+    expect(screen.getByLabelText("Unit price for iPhone 15")).toHaveValue(
+      "3000.00"
+    )
+  })
+
+  it("saves a typed quantity on Enter with exact precision, including measured fractions", async () => {
     for (const [precision, entered] of [
       ["whole", "2.0000"],
       ["measured", "1.5000"],
@@ -109,11 +136,9 @@ describe("SellCart line editing", () => {
         />
       )
       const user = userEvent.setup()
-      await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
       const quantity = screen.getByLabelText("Quantity for CASE Case")
       await user.clear(quantity)
-      await user.type(quantity, entered)
-      await user.click(screen.getByRole("button", { name: "Save changes" }))
+      await user.type(quantity, `${entered}{Enter}`)
       await waitFor(() =>
         expect(save).toHaveBeenCalledWith("line-1", entered, "20.00")
       )
@@ -121,59 +146,87 @@ describe("SellCart line editing", () => {
     }
   })
 
-  it("blocks invalid and fractional whole-unit quantities without saving", async () => {
+  it("steps the quantity with the buttons and arrow keys, saving once after the steps", async () => {
     const save = vi.fn(async () => null)
     render(<Harness onSaveAccessory={save} />)
     const user = userEvent.setup()
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
+    expect(
+      screen.getByRole("button", { name: "Decrease quantity for CASE Case" })
+    ).toBeDisabled()
+    await user.click(
+      screen.getByRole("button", { name: "Increase quantity for CASE Case" })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Increase quantity for CASE Case" })
+    )
+    expect(screen.getByLabelText("Quantity for CASE Case")).toHaveValue("3")
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith("line-1", "3", "20.00")
+    )
+    expect(save).toHaveBeenCalledTimes(1)
+
+    await user.type(
+      screen.getByLabelText("Quantity for CASE Case"),
+      "{ArrowDown}"
+    )
+    expect(screen.getByLabelText("Quantity for CASE Case")).toHaveValue("2")
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith("line-1", "2", "20.00")
+    )
+  })
+
+  it("blocks invalid and fractional whole-unit quantities on leave, and Escape puts the saved value back", async () => {
+    const save = vi.fn(async () => null)
+    render(<Harness onSaveAccessory={save} />)
+    const user = userEvent.setup()
     const quantity = screen.getByLabelText("Quantity for CASE Case")
     await user.clear(quantity)
     await user.type(quantity, "1.5")
-    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await user.tab()
     expect(
       await screen.findByText("Whole-unit stock needs an integer quantity")
     ).toBeInTheDocument()
-    expect(save).not.toHaveBeenCalled()
+    expect(quantity).toHaveAttribute("aria-invalid", "true")
+    expect(quantity).toHaveValue("1.5")
     await user.clear(quantity)
-    await user.type(quantity, "0")
-    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await user.type(quantity, "0{Enter}")
     expect(
       await screen.findByText("Enter a positive quantity with up to 4 decimals")
     ).toBeInTheDocument()
     expect(save).not.toHaveBeenCalled()
+
+    await user.keyboard("{Escape}")
+    expect(quantity).toHaveValue("1")
+    expect(
+      screen.queryByText("Enter a positive quantity with up to 4 decimals")
+    ).toBeNull()
   })
 
-  it("blocks invalid prices and surfaces server role rejections", async () => {
+  it("blocks invalid prices and shows server rejections under the line", async () => {
     const save = vi.fn(
       async () => "Only an owner or accountant can override a saved price"
     )
     render(<Harness onSaveAccessory={save} />)
     const user = userEvent.setup()
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
     const price = screen.getByLabelText("Unit price for CASE Case")
     await user.clear(price)
-    await user.type(price, "abc")
-    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await user.type(price, "abc{Enter}")
     expect(
-      await screen.findByText(
-        "Enter a QAR price with no more than 2 decimal places"
-      )
+      await screen.findByText("Enter a QAR price with up to 2 decimals")
     ).toBeInTheDocument()
     expect(save).not.toHaveBeenCalled()
     await user.clear(price)
-    await user.type(price, "25")
-    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await user.type(price, "25{Enter}")
     expect(
       await screen.findByText(
         "Only an owner or accountant can override a saved price"
       )
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Save changes" })
-    ).toBeInTheDocument()
+    // The typed price stays to fix or Escape.
+    expect(price).toHaveValue("25")
   })
 
-  it("keeps pack identity visible while editing and passes whole and fractional pack quantities through", async () => {
+  it("keeps pack identity visible and passes whole and fractional pack quantities through", async () => {
     for (const [initialQuantity, stock, entered] of [
       ["2", "24.0000", "3"],
       ["1", "12.0000", "0.5"],
@@ -201,12 +254,10 @@ describe("SellCart line editing", () => {
       expect(
         screen.getByText(`${initialQuantity}.0000 box → ${stock} ea`)
       ).toBeInTheDocument()
-      await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
       expect(screen.getByText(/The unit stays box/)).toBeInTheDocument()
       const quantity = screen.getByLabelText("Quantity for CASE Case")
       await user.clear(quantity)
-      await user.type(quantity, entered)
-      await user.click(screen.getByRole("button", { name: "Save changes" }))
+      await user.type(quantity, `${entered}{Enter}`)
       await waitFor(() =>
         expect(save).toHaveBeenCalledWith("line-1", entered, "20.00")
       )
@@ -214,106 +265,60 @@ describe("SellCart line editing", () => {
     }
   })
 
-  it("disables editing while locked, locks the form during a pending save and reports it to the enclosing lock", async () => {
+  it("disables the fields while locked, and keeps them and the focus through the line's own save", async () => {
     const { unmount } = render(<Harness locked />)
-    expect(
-      screen.getByRole("button", { name: "Edit CASE Case" })
-    ).toBeDisabled()
+    expect(screen.getByLabelText("Quantity for CASE Case")).toBeDisabled()
+    expect(screen.getByLabelText("Unit price for CASE Case")).toBeDisabled()
     expect(
       screen.getByRole("button", { name: "Remove CASE Case" })
     ).toBeDisabled()
     unmount()
 
     const pendingStates: boolean[] = []
-    let release!: (value: string | null) => void
+    const releases: Array<(value: string | null) => void> = []
     const save = vi.fn(
       () =>
         new Promise<string | null>((resolve) => {
-          release = resolve
+          releases.push(resolve)
         })
     )
-    render(
-      <Harness
-        onSaveAccessory={save}
-        onEditPendingChange={(pending) => {
-          pendingStates.push(pending)
-        }}
-      />
-    )
-    const user = userEvent.setup()
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    await user.click(screen.getByRole("button", { name: "Save changes" }))
-    const saving = await screen.findByRole("button", { name: "Saving…" })
-    expect(saving).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled()
-    await user.click(saving)
-    expect(save).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(pendingStates).toEqual([true]))
-    release(null)
-    await waitFor(() =>
-      expect(screen.queryByLabelText("Quantity for CASE Case")).toBeNull()
-    )
-    await waitFor(() => expect(pendingStates).toEqual([true, false]))
-  })
-
-  it("keeps the original line on cancel and manages editor focus, retrying after the enclosing lock clears", async () => {
-    let release!: (value: string | null) => void
-    const save = vi
-      .fn<() => Promise<string | null>>()
-      .mockResolvedValueOnce(null)
-      .mockImplementationOnce(
-        () =>
-          new Promise<string | null>((resolve) => {
-            release = resolve
-          })
+    function LockingHarness() {
+      // The workspace locks the cart while a line saves, as checkout does.
+      const [pending, setPending] = useState(false)
+      return (
+        <Harness
+          locked={pending}
+          onSaveAccessory={save}
+          onEditPendingChange={(next) => {
+            pendingStates.push(next)
+            setPending(next)
+          }}
+        />
       )
-    const { rerender } = render(
-      <Harness onSaveAccessory={save} locked={false} />
-    )
+    }
+    render(<LockingHarness />)
     const user = userEvent.setup()
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
     const quantity = screen.getByLabelText("Quantity for CASE Case")
-    await waitFor(() => expect(quantity).toHaveFocus())
     await user.clear(quantity)
-    await user.type(quantity, "3")
-    await user.click(screen.getByRole("button", { name: "Cancel" }))
-    expect(save).not.toHaveBeenCalled()
-    expect(screen.queryByLabelText("Quantity for CASE Case")).toBeNull()
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Edit CASE Case" })
-      ).toHaveFocus()
-    )
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    expect(screen.getByLabelText("Quantity for CASE Case")).toHaveValue("1")
-    await waitFor(() =>
-      expect(screen.getByLabelText("Quantity for CASE Case")).toHaveFocus()
-    )
-    await user.click(screen.getByRole("button", { name: "Save changes" }))
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Edit CASE Case" })
-      ).toHaveFocus()
-    )
-
-    await user.click(screen.getByRole("button", { name: "Edit CASE Case" }))
-    await user.click(screen.getByRole("button", { name: "Save changes" }))
-    await screen.findByRole("button", { name: "Saving…" })
-    rerender(<Harness onSaveAccessory={save} locked />)
-    release(null)
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Edit CASE Case" })
-      ).toBeDisabled()
-    )
+    await user.type(quantity, "2{Enter}")
+    await waitFor(() => expect(pendingStates).toEqual([true]))
+    expect(quantity).toBeEnabled()
+    expect(quantity).toHaveFocus()
     expect(
-      screen.getByRole("button", { name: "Edit CASE Case" })
-    ).not.toHaveFocus()
-    rerender(<Harness onSaveAccessory={save} locked={false} />)
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Edit CASE Case" })
-      ).toHaveFocus()
-    )
+      screen.getByRole("button", { name: "Remove CASE Case" })
+    ).toBeDisabled()
+
+    // A change made while the first saves goes next, not lost.
+    await user.clear(quantity)
+    await user.type(quantity, "4{Enter}")
+    expect(save).toHaveBeenCalledTimes(1)
+    releases[0]!(null)
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    expect(save).toHaveBeenLastCalledWith("line-1", "4", "20.00")
+    releases[1]!(null)
+    await waitFor(() => expect(pendingStates.at(-1)).toBe(false))
+    expect(
+      screen.getByRole("button", { name: "Remove CASE Case" })
+    ).toBeEnabled()
   })
 })

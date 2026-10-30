@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::IntoResponse;
 use chrono::NaiveDate;
 use serde::Deserialize;
@@ -67,12 +67,26 @@ use crate::domain::warranty::{
 };
 use crate::error::AppError;
 
+/// Next-page cursor on a paged CSV download (stock movements); absent on the
+/// last page.
+pub const NEXT_CURSOR_HEADER: &str = "x-next-cursor";
+
 fn staff(user: &AuthUser) -> Result<(), AppError> {
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])
 }
 
 fn books(user: &AuthUser) -> Result<(), AppError> {
     user.require_role(&[Role::Owner, Role::Accountant])
+}
+
+/// A CSV download of the books also needs the export capability, checked
+/// before the report query runs. JSON reads stay on the `books` role check.
+fn financial_csv(user: &AuthUser, format: Option<&str>) -> Result<bool, AppError> {
+    if format != Some("csv") {
+        return Ok(false);
+    }
+    user.require_capability(Capability::FinancialExport)?;
+    Ok(true)
 }
 
 pub(crate) fn cashier_may_view_doc(doc_type: &str) -> bool {
@@ -955,9 +969,10 @@ pub async fn report_trial_balance(
 ) -> Result<axum::response::Response, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    let csv = financial_csv(&user, query.format.as_deref())?;
     let pool = &__tenant_pool;
     let report = trial_balance(pool, query.as_of).await?;
-    if query.format.as_deref() == Some("csv") {
+    if csv {
         return Ok((
             [(header::CONTENT_TYPE, "text/csv")],
             trial_balance_csv(&report),
@@ -974,9 +989,10 @@ pub async fn report_pnl(
 ) -> Result<axum::response::Response, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    let csv = financial_csv(&user, query.format.as_deref())?;
     let pool = &__tenant_pool;
     let report = profit_and_loss(pool, query.from_date, query.to_date).await?;
-    if query.format.as_deref() == Some("csv") {
+    if csv {
         return Ok((
             [(header::CONTENT_TYPE, "text/csv")],
             profit_and_loss_csv(&report),
@@ -993,9 +1009,10 @@ pub async fn report_bs(
 ) -> Result<axum::response::Response, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    let csv = financial_csv(&user, query.format.as_deref())?;
     let pool = &__tenant_pool;
     let report = balance_sheet(pool, query.as_of).await?;
-    if query.format.as_deref() == Some("csv") {
+    if csv {
         return Ok((
             [(header::CONTENT_TYPE, "text/csv")],
             balance_sheet_csv(&report),
@@ -1034,9 +1051,10 @@ pub async fn report_stock(
 ) -> Result<axum::response::Response, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    let csv = financial_csv(&user, query.format.as_deref())?;
     let pool = &__tenant_pool;
     let report = stock_valuation(pool).await?;
-    if query.format.as_deref() == Some("csv") {
+    if csv {
         return Ok(([(header::CONTENT_TYPE, "text/csv")], stock_csv(&report)).into_response());
     }
     Ok(Json(report).into_response())
@@ -1049,6 +1067,7 @@ pub async fn stock_movements(
 ) -> Result<axum::response::Response, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    let csv = financial_csv(&user, query.format.as_deref())?;
     let pool = &__tenant_pool;
     let format = query.format.clone();
     let page = list_stock_movements(
@@ -1066,12 +1085,19 @@ pub async fn stock_movements(
         },
     )
     .await?;
-    if format.as_deref() == Some("csv") {
-        return Ok((
+    if csv {
+        // The CSV body has no cursor, so the next page's cursor travels in a
+        // header; an export then asks for each page once.
+        let mut response = (
             [(header::CONTENT_TYPE, "text/csv; charset=utf-8")],
             stock_movements_csv(&page),
         )
-            .into_response());
+            .into_response();
+        if let Some(cursor) = page.next_cursor.as_deref() {
+            let value = HeaderValue::from_str(cursor).map_err(|_| AppError::internal())?;
+            response.headers_mut().insert(NEXT_CURSOR_HEADER, value);
+        }
+        return Ok(response);
     }
     if format.is_some() {
         return Err(AppError::validation("Only CSV exports are available."));
@@ -1086,9 +1112,10 @@ pub async fn report_ar(
 ) -> Result<axum::response::Response, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    let csv = financial_csv(&user, query.format.as_deref())?;
     let pool = &__tenant_pool;
     let rows = party_open(pool, "receivable").await?;
-    if query.format.as_deref() == Some("csv") {
+    if csv {
         return Ok(([(header::CONTENT_TYPE, "text/csv")], party_csv(&rows)).into_response());
     }
     Ok(Json(rows).into_response())
@@ -1101,9 +1128,10 @@ pub async fn report_ap(
 ) -> Result<axum::response::Response, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    let csv = financial_csv(&user, query.format.as_deref())?;
     let pool = &__tenant_pool;
     let rows = party_open(pool, "payable").await?;
-    if query.format.as_deref() == Some("csv") {
+    if csv {
         return Ok(([(header::CONTENT_TYPE, "text/csv")], party_csv(&rows)).into_response());
     }
     Ok(Json(rows).into_response())

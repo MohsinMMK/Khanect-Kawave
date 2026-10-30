@@ -3,20 +3,25 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   DeliveryReturn01Icon,
   ShoppingBag01Icon,
+  ShoppingBasket01Icon,
+  Calendar03Icon,
+  Tag01Icon,
 } from "@hugeicons/core-free-icons"
 import { Link } from "@tanstack/react-router"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
-import { QueryGate } from "@/components/query-state"
 import { announceHiddenColumn } from "@/components/records-table-notices"
 import {
-  RecordsTable,
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import { StatusDot, TextCell } from "@/components/register-cells"
+import {
+  RecordLinkCell,
+  StatusDot,
+  TextCell,
+} from "@/components/register-cells"
 import {
   RegisterDisplayMenu,
   type RegisterColumnOption,
@@ -26,15 +31,14 @@ import {
   RegisterViewTabs,
   type RegisterViewDefinition,
 } from "@/components/register-view-tabs"
-import { Button } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { SettlingRows } from "@/components/settling-rows"
-import { TablePager, type TablePagerProps } from "@/components/table-pager"
+import { FieldGroup } from "@/components/ui/field"
+import { RegisterList, type PagedRegister } from "@/components/register-list"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import type { CollectedRows } from "@/lib/export-table"
+import { formatCount } from "@/lib/money"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import {
   useRegisterTabs,
@@ -43,7 +47,7 @@ import {
 } from "@/lib/register-preferences"
 import { staffLabel } from "@/lib/staff-labels"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
-import type { DocumentListRow, Party } from "@/lib/types"
+import type { DocumentListRow } from "@/lib/types"
 
 import { purchaseExportColumns } from "./purchase-bill-csv"
 import {
@@ -147,41 +151,22 @@ const COLUMN_ORDER_STORAGE_KEY = "kawave.purchases.column-order"
  * The purchases register, laid out like Customers: the page header with
  * the Purchases and Returns views, search, type and date filters, sort and
  * columns, then one table row per saved purchase or return. A row opens
- * the record sheet (`bill=<id>`); the server pages the list, so the table
- * ends with Load more.
+ * the record sheet (`bill=<id>`); the server pages the list.
  */
 export function PurchaseBillRegister({
-  bills,
-  parties,
+  register,
   search,
   onSearchChange,
   onNew,
-  pending,
-  error,
-  onRetry,
-  retrying,
-  settling,
-  pager,
-  tableArea,
   loadAll,
 }: {
-  bills: DocumentListRow[]
-  parties: Party[]
+  register: PagedRegister<DocumentListRow>
   search: PurchasesSearch
   onSearchChange: (patch: Partial<PurchasesSearch>) => void
   /** Absent when the person may not record purchases. */
   onNew?: () => void
-  pending: boolean
-  error: unknown
-  onRetry: () => void
-  retrying: boolean
-  /** The previous page's rows are still shown while the next arrives. */
-  settling: boolean
-  pager: TablePagerProps
-  /** Goes on the box holding the table; it measures the rows that fit. */
-  tableArea: (element: HTMLElement | null) => void
   /** Collects every purchase the filters match (up to `limit`) for a download. */
-  loadAll?: (limit: number) => Promise<CollectedRows<DocumentListRow>>
+  loadAll: (limit: number) => Promise<CollectedRows<DocumentListRow>>
 }) {
   const view = purchaseView(search)
   const tabs = useRegisterTabs(
@@ -206,6 +191,7 @@ export function PurchaseBillRegister({
   // The server already searches, filters by date and sorts; this only keeps
   // rows from a page fetched under another view or type out while the new
   // one loads.
+  const bills = register.rows
   const rows = useMemo(
     () =>
       bills.filter(
@@ -239,29 +225,27 @@ export function PurchaseBillRegister({
   }
 
   const exportColumns = useMemo(
-    () => purchaseExportColumns(parties, formatQatarPostedOn),
-    [parties]
+    () => purchaseExportColumns(formatQatarPostedOn),
+    []
   )
   const download = useRegisterDownload({
-    name: view === "returns" ? "Purchase returns" : "Purchases",
+    name: view === "returns" ? "Returns to supplier" : "Purchases",
     columns: exportColumns,
     rows,
     // Paged by the server: the download collects every matching page.
-    load: loadAll
-      ? async (limit) => {
-          const collected = await loadAll(limit)
-          return {
-            ...collected,
-            rows: collected.rows.filter(
-              (bill) =>
-                (view === "returns"
-                  ? bill.doc_type === "purchase_return"
-                  : isPurchaseBill(bill.doc_type)) &&
-                (!search.type || bill.doc_type === search.type)
-            ),
-          }
-        }
-      : undefined,
+    load: async (limit) => {
+      const collected = await loadAll(limit)
+      return {
+        ...collected,
+        rows: collected.rows.filter(
+          (bill) =>
+            (view === "returns"
+              ? bill.doc_type === "purchase_return"
+              : isPurchaseBill(bill.doc_type)) &&
+            (!search.type || bill.doc_type === search.type)
+        ),
+      }
+    },
     disabled: rows.length === 0,
   })
 
@@ -277,9 +261,9 @@ export function PurchaseBillRegister({
     [columnIds, hidden]
   )
   const columns = useMemo(() => {
-    const byId = billColumns(openRow, parties, view)
+    const byId = billColumns(openRow, view)
     return shownIds.map((id) => byId[id])
-  }, [openRow, parties, shownIds, view])
+  }, [openRow, shownIds, view])
   const columnMenu: RecordsTableColumnMenu = {
     onSort: (_key, next) => setSort(next ?? "desc"),
     onMove: (id, offset) => moveColumn(id as BillColumn, offset, shownIds),
@@ -345,43 +329,33 @@ export function PurchaseBillRegister({
           children: (
             <FieldGroup>
               {view === "purchases" ? (
-                <Field>
-                  <FieldLabel htmlFor="purchase-type-filter">
-                    Purchase type
-                  </FieldLabel>
-                  <AppSelect
-                    id="purchase-type-filter"
-                    placeholder="All types"
-                    clearLabel="All types"
-                    value={search.type ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({
-                        type: PURCHASE_TYPES.find((type) => type === value),
-                      })
-                    }
-                    options={TYPE_OPTIONS}
-                  />
-                </Field>
-              ) : null}
-              <Field>
-                <FieldLabel htmlFor="purchase-date-filter">
-                  Date (Qatar time)
-                </FieldLabel>
-                <AppSelect
-                  id="purchase-date-filter"
-                  placeholder="All dates"
-                  clearLabel="All dates"
-                  value={search.date ?? ""}
+                <FilterChoice
+                  id="purchase-type-filter"
+                  icon={Tag01Icon}
+                  label="Purchase type"
+                  anyLabel="All types"
+                  value={search.type ?? ""}
                   onChange={(value) =>
                     onSearchChange({
-                      date: PURCHASE_DATE_RANGES.find(
-                        (range) => range === value
-                      ),
+                      type: PURCHASE_TYPES.find((type) => type === value),
                     })
                   }
-                  options={DATE_OPTIONS}
+                  options={TYPE_OPTIONS}
                 />
-              </Field>
+              ) : null}
+              <FilterChoice
+                id="purchase-date-filter"
+                icon={Calendar03Icon}
+                label="Date (Qatar time)"
+                anyLabel="All dates"
+                value={search.date ?? ""}
+                onChange={(value) =>
+                  onSearchChange({
+                    date: PURCHASE_DATE_RANGES.find((range) => range === value),
+                  })
+                }
+                options={DATE_OPTIONS}
+              />
             </FieldGroup>
           ),
         }}
@@ -414,6 +388,7 @@ export function PurchaseBillRegister({
           download,
           {
             label: "Purchase orders",
+            icon: ShoppingBasket01Icon,
             render: <Link to="/purchase-orders" />,
           },
         ]}
@@ -424,41 +399,26 @@ export function PurchaseBillRegister({
         }
       />
       <section
-        ref={tableArea}
         aria-label={view === "returns" ? "Returns" : "Purchases"}
         className="no-print flex min-w-0 flex-col gap-4 pt-4"
       >
-        <QueryGate
-          isPending={pending}
-          error={error}
-          onRetry={onRetry}
-          isRetrying={retrying}
-          errorTitle="Could not load purchases"
-        >
-          {rows.length === 0 ? (
+        <RegisterList
+          register={{ ...register, rows }}
+          columns={columns}
+          caption={view === "returns" ? "Returns" : "Purchases"}
+          empty={
             <BillsEmpty
               view={view}
               filtered={filtered}
               onClearFilters={clearFilters}
             />
-          ) : (
-            <SettlingRows settling={settling}>
-              <RecordsTable
-                density="register"
-                rows={rows}
-                columns={columns}
-                caption={view === "returns" ? "Returns" : "Purchases"}
-                onRowClick={openRow}
-                selectedRowId={search.bill}
-                sort={{ key: "date", direction }}
-                columnMenu={columnMenu}
-                columnFit
-                pinFirstColumn
-                pager={<TablePager {...pager} />}
-              />
-            </SettlingRows>
-          )}
-        </QueryGate>
+          }
+          selectedId={search.bill}
+          onOpen={openRow}
+          sort={{ key: "date", direction }}
+          columnMenu={columnMenu}
+          recovery="Purchases could not be loaded. Check the connection and try again."
+        />
       </section>
     </Tabs>
   )
@@ -502,7 +462,6 @@ function BillsEmpty({
 /** Every column by id; the viewer's order and hidden set pick from it. */
 function billColumns(
   onOpen: (row: DocumentListRow) => void,
-  parties: Party[],
   view: PurchaseView
 ): Record<BillColumn, RecordsTableColumn<DocumentListRow>> {
   return {
@@ -511,7 +470,7 @@ function billColumns(
       header: view === "returns" ? "Return" : "Purchase",
       cell: (row) => (
         <span className="flex min-w-0 items-center gap-2">
-          <IconTile size="sm" className="size-6">
+          <IconTile size="xs">
             <HugeiconsIcon
               icon={
                 row.doc_type === "purchase_return"
@@ -522,16 +481,11 @@ function billColumns(
               className="size-4"
             />
           </IconTile>
-          <Button
-            type="button"
-            variant="link"
-            size="text-link"
-            className="whitespace-nowrap"
-            aria-label={`Show ${row.doc_number}`}
-            onClick={() => onOpen(row)}
-          >
-            <bdi>{row.doc_number}</bdi>
-          </Button>
+          <RecordLinkCell
+            label={row.doc_number}
+            accessibleLabel={`Show ${row.doc_number}`}
+            onOpen={() => onOpen(row)}
+          />
         </span>
       ),
     },
@@ -540,7 +494,7 @@ function billColumns(
       header: view === "returns" ? "Supplier" : "Supplier or customer",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => <TextCell value={partyName(row, parties)} />,
+      cell: (row) => <TextCell value={partyName(row)} />,
     },
     type: {
       id: "type",
@@ -555,7 +509,10 @@ function billColumns(
       hideable: true,
       hideOnMobile: true,
       numeric: true,
-      cell: (row) => itemCount(row)?.toLocaleString("en") ?? "—",
+      cell: (row) => {
+        const count = itemCount(row)
+        return count == null ? "—" : formatCount(count)
+      },
     },
     date: {
       id: "date",

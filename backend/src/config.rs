@@ -131,10 +131,44 @@ pub fn parse_session_ttl(value: Option<&str>) -> Duration {
 pub const MAX_BODY_BYTES: usize = 256 * 1024;
 pub const MAX_BRAND_JSON_BYTES: usize = 730_000;
 pub const MAX_VARIANT_IMAGE_JSON_BYTES: usize = 1_400_000;
+/// Customer or supplier import: 500 rows with every contact field filled.
+pub const MAX_PARTY_IMPORT_JSON_BYTES: usize = 1_310_720;
 /// Business logo upload: 256 KiB of bytes as base64 (349,528) plus JSON framing.
 pub const MAX_LOGO_JSON_BYTES: usize = 360_000;
 pub const LOGIN_MAX_FAILURES: i32 = 8;
 pub const LOGIN_WINDOW_SECS: i64 = 15 * 60;
+
+/// Longest one statement may run on a request pool (control, legacy and
+/// each shop's pool), set at connect time as PostgreSQL `statement_timeout`.
+/// A runaway query is cancelled (`57014`, answered `503`) instead of holding
+/// one of the few pooled connections. Narrower limits still apply inside a
+/// transaction (`SET LOCAL`, for example the operational reports). Startup
+/// migrations, provisioning and the local business upgrade use their own
+/// connections without this limit.
+pub const REQUEST_STATEMENT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Longest a request-pool connection may sit idle inside an open
+/// transaction (`idle_in_transaction_session_timeout`). PostgreSQL ends the
+/// session and rolls back, so a stuck handler cannot keep row locks or a
+/// pooled connection. Work that waits on purpose inside a transaction sets
+/// its own `SET LOCAL` value (document delivery uses 30s, the shop records
+/// download claim `crate::auth::console::support::EXPORT_CLAIM_IDLE_TIMEOUT`).
+pub const REQUEST_IDLE_IN_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Connect-time settings for a request pool: the two limits above as
+/// PostgreSQL startup parameters in milliseconds.
+pub fn request_pool_session_limits() -> [(&'static str, String); 2] {
+    [
+        (
+            "statement_timeout",
+            REQUEST_STATEMENT_TIMEOUT.as_millis().to_string(),
+        ),
+        (
+            "idle_in_transaction_session_timeout",
+            REQUEST_IDLE_IN_TRANSACTION_TIMEOUT.as_millis().to_string(),
+        ),
+    ]
+}
 
 #[cfg(test)]
 mod tests {

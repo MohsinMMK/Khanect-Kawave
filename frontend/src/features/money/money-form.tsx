@@ -25,7 +25,15 @@ import {
 } from "@/lib/api"
 import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { formatMoney, moneyAtLeast, parseStaffMoney } from "@/lib/money"
+import {
+  formatMoney,
+  moneyAtLeast,
+  moneyDecimalsRule,
+  moneyPositive,
+  parseStaffMoney,
+  zeroMoney,
+} from "@/lib/money"
+import { shopMoneyScale } from "@/lib/shop-location"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { sessionRuntime } from "@/lib/session-runtime"
@@ -74,6 +82,13 @@ export type MoneyFormProps = {
   onCloseComplete?: () => void
   onSaved?: (document: DocumentView) => void
   onSubmit: (payload: MoneyFormPayload) => Promise<DocumentView>
+}
+
+/** How a typed amount may be written, at the shop currency's minor units. */
+function amountFormatMessage(scale = shopMoneyScale()): string {
+  return scale === 0
+    ? "Enter a whole amount."
+    : `Enter an amount ${moneyDecimalsRule(scale)}.`
 }
 
 /**
@@ -222,25 +237,24 @@ export function MoneyForm({
       return selectedOpenDoc
         ? `Enter the amount to apply to ${selectedOpenDoc.doc_number}.`
         : docUnavailable
-    if (allocParsed === null) return "Enter an amount with up to 2 decimals."
-    if (allocParsed === "0.00") return "The amount must be more than zero."
+    if (allocParsed === null) return amountFormatMessage()
     if (allocParsed.startsWith("-")) return "The amount cannot be negative."
+    if (!moneyPositive(allocParsed)) return "The amount must be more than zero."
     if (tenderTotal == null)
       return "Enter valid payment amounts before applying them."
     if (!moneyAtLeast(tenderTotal, allocParsed))
-      return `The amount is more than the payment of ${tenderTotal}.`
+      return `The amount is more than the payment of ${formatMoney(tenderTotal)}.`
     if (allocationOpenAmount == null) return docUnavailable
     if (!moneyAtLeast(allocationOpenAmount, allocParsed))
-      return `The amount is more than the ${allocationOpenAmount} still owed on ${selectedDocNumber}.`
+      return `The amount is more than the ${formatMoney(allocationOpenAmount)} still owed on ${selectedDocNumber}.`
     return null
   })()
   const allocationValid =
     !allocDoc ||
-    (parseStaffMoney(allocAmt) != null &&
-      parseStaffMoney(allocAmt) !== "0.00" &&
-      !parseStaffMoney(allocAmt)?.startsWith("-") &&
-      moneyAtLeast(tenderTotal ?? "", parseStaffMoney(allocAmt) ?? "") &&
-      moneyAtLeast(allocationOpenAmount ?? "", parseStaffMoney(allocAmt) ?? ""))
+    (allocParsed !== null &&
+      moneyPositive(allocParsed) &&
+      moneyAtLeast(tenderTotal ?? "", allocParsed) &&
+      moneyAtLeast(allocationOpenAmount ?? "", allocParsed))
   const canPost = Boolean(
     transactionDate.canPost &&
     periodId &&
@@ -256,18 +270,20 @@ export function MoneyForm({
   const allocationSummary =
     allowAllocations && allocDoc && allocAmt.trim()
       ? summaryDocNumber
-        ? `${formatMoney(parseStaffMoney(allocAmt) ?? allocAmt.trim())} to ${summaryDocNumber}`
+        ? `${formatMoney(allocParsed ?? allocTrimmed)} to ${summaryDocNumber}`
         : openDocs.isError
           ? "Not checked — unpaid invoices and purchases could not be loaded"
           : openDocs.isPending
             ? "Not checked — loading unpaid invoices and purchases"
             : "Unavailable — choose the invoice or purchase again"
       : null
-  const paymentShown = tenderTotal && tenderTotal !== "0.00"
-  const footerSummary = paymentShown
+  const shownPayment =
+    tenderTotal && moneyPositive(tenderTotal) ? tenderTotal : null
+  const paymentShown = shownPayment !== null
+  const footerSummary = shownPayment
     ? allocationSummary
-      ? `${formatMoney(tenderTotal)} · ${allocationSummary}`
-      : formatMoney(tenderTotal)
+      ? `${formatMoney(shownPayment)} · ${allocationSummary}`
+      : formatMoney(shownPayment)
     : null
 
   const chooseParty = (next: string) => {
@@ -619,7 +635,7 @@ export function MoneyForm({
                   }}
                   inputMode="decimal"
                   autoComplete="off"
-                  placeholder="0.00"
+                  placeholder={zeroMoney()}
                   aria-invalid={allocationError != null}
                   aria-describedby={
                     allocationError ? `${fieldId}-aamt-error` : undefined

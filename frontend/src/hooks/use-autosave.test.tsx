@@ -168,18 +168,19 @@ describe("useAutosave", () => {
 })
 
 describe("AutosaveIndicator", () => {
-  it.each([
-    ["saved", "Saved"],
-    ["saving", "Saving…"],
-    ["unsaved", "Unsaved changes"],
-    ["incomplete", "Draft incomplete"],
-  ] as const)("shows %s", (status, text) => {
-    render(<AutosaveIndicator status={status} />)
-    expect(screen.getAllByText(text)[0]).toBeVisible()
-  })
+  it("shows each status and announces saved, failed and conflict politely", () => {
+    const { rerender } = render(<AutosaveIndicator status="saved" />)
+    for (const [status, text] of [
+      ["saved", "Saved"],
+      ["saving", "Saving…"],
+      ["unsaved", "Unsaved changes"],
+      ["incomplete", "Draft incomplete"],
+    ] as const) {
+      rerender(<AutosaveIndicator status={status} />)
+      expect(screen.getAllByText(text)[0]).toBeVisible()
+    }
 
-  it("announces saved, failed and conflict politely", () => {
-    const { rerender } = render(<AutosaveIndicator status="saving" />)
+    rerender(<AutosaveIndicator status="saving" />)
     expect(screen.getByRole("status")).toHaveTextContent("")
     rerender(<AutosaveIndicator status="saved" />)
     expect(screen.getByRole("status")).toHaveTextContent("Saved")

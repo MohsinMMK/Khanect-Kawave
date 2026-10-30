@@ -53,7 +53,7 @@ const COLUMNS: Record<CustomerBalance, BalanceColumn> = {
   },
 }
 
-export type CustomerBoardProps = {
+type CustomerBoardProps = {
   query: Omit<CustomerRegisterQuery, "balance" | "limit">
   /** Balances chosen in Filter; empty shows every column. */
   balance: readonly CustomerBalance[]

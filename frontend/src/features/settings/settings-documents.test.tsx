@@ -22,6 +22,11 @@ import {
   numberPrefixError,
   quoteValidityError,
 } from "./document-settings-model"
+import {
+  sampleDocumentSource,
+  sampleInvoice,
+  sampleQuote,
+} from "./sample-documents"
 import { DocumentSettingsSection } from "./settings-documents"
 
 const settings: ShopSettings = {
@@ -447,5 +452,33 @@ describe("DocumentSettingsSection", () => {
     await user.click(within(tabs).getByRole("tab", { name: "Settings" }))
     expect(screen.getByLabelText("Quote validity (days)")).toBeVisible()
     expect(router.state.location.pathname).toBe("/settings/documents")
+  })
+
+  it("draws the example in the shop's currency and decimals", () => {
+    const kuwait = sampleDocumentSource({
+      ...settings,
+      country_code: "KW",
+      base_currency: "KWD",
+      money_scale: 3,
+    })
+    const invoice = sampleInvoice(kuwait, 0)
+    expect(invoice.currency).toBe("KWD")
+    expect(invoice.render_document?.currency).toBe("KWD")
+    expect(invoice.render_document?.amounts.total).toBe("1452.000")
+    expect(invoice.render_document?.customer?.address).not.toMatch(/Doha/)
+
+    const japan = sampleDocumentSource({
+      ...settings,
+      country_code: "JP",
+      base_currency: "JPY",
+      money_scale: 0,
+      business_profile: "general_retail",
+    })
+    const quote = sampleQuote(japan, 0)
+    expect(quote.snapshot.currency).toBe("JPY")
+    // 4 × 39 + 2 × 95 + 1 × 120: whole yen, amount = quantity × price.
+    expect(quote.snapshot.net).toBe("466")
+    expect(quote.snapshot.lines[0]?.unit_price).toBe("39")
+    expect(quote.snapshot.lines[0]?.net).toBe("156")
   })
 })

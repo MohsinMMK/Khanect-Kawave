@@ -44,7 +44,7 @@ const recordPanelVariants = cva("min-w-0", {
       default: "gap-4",
       summary: "gap-4 sm:gap-6",
       tile: "gap-2 md:gap-6",
-      cartLine: "sell-cart-line gap-x-3 gap-y-2",
+      cartLine: "gap-x-3 gap-y-2",
     },
     interactive: {
       none: "",
@@ -64,6 +64,12 @@ const recordPanelVariants = cva("min-w-0", {
         "transition-colors data-[drop=allowed]:border-dashed data-[drop=allowed]:border-primary/40 data-[drop=allowed]:data-over:border-primary data-[drop=allowed]:data-over:bg-primary/5 data-[drop=refused]:data-over:border-dashed data-[drop=refused]:data-over:border-destructive/50 motion-reduce:transition-none",
     },
     divided: { true: "divide-y divide-border", false: "" },
+    layout: {
+      none: "",
+      // Home action tile: icon over the title on phones, a row with the
+      // description and a trailing arrow from md up.
+      task: "group flex min-h-20 flex-col items-center justify-center text-center md:min-h-22 md:flex-row md:justify-start md:text-start",
+    },
   },
   defaultVariants: {
     variant: "outline",
@@ -72,6 +78,7 @@ const recordPanelVariants = cva("min-w-0", {
     padding: "none",
     scroll: "none",
     interactive: "none",
+    layout: "none",
   },
 })
 
@@ -86,6 +93,7 @@ export function RecordPanel({
   spacing,
   interactive,
   divided,
+  layout,
   render,
   ...props
 }: useRender.ComponentProps<"div"> & VariantProps<typeof recordPanelVariants>) {
@@ -104,6 +112,7 @@ export function RecordPanel({
             spacing,
             interactive,
             divided,
+            layout,
           }),
           className
         ),

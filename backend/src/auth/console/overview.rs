@@ -5,7 +5,7 @@
 //! out of shop and people counts and of trends; waiting shops, failed
 //! creations and locked people are counted for every shop, since each needs
 //! someone to act. Trends read `console_daily_totals`, which the worker
-//! fills once each Qatar day has ended (`collect_daily_totals`).
+//! fills once each UTC day (`TOTALS_ZONE`) has ended (`collect_daily_totals`).
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -25,8 +25,9 @@ use crate::error::AppError;
 pub const SIGNED_IN_NOW_MINUTES: i32 = 15;
 /// A shop still in setup after this many days is stalled.
 pub const STALLED_DAYS: i32 = 30;
-/// The zone daily totals and trend days are counted in.
-pub const TOTALS_ZONE: &str = "Asia/Qatar";
+/// The zone daily totals and trend days are counted in. Shops come from any
+/// country (O17), so platform-wide days are UTC days, not one shop's.
+pub const TOTALS_ZONE: &str = "UTC";
 /// Activity rows one page returns by default and at most.
 const ACTIVITY_PAGE: i64 = 50;
 const ACTIVITY_PAGE_MAX: i64 = 200;
@@ -97,7 +98,7 @@ pub struct SignupCounts {
     pub last_week: i64,
 }
 
-/// One Qatar day of the trend. `active_shops` is `None` until the day has
+/// One `TOTALS_ZONE` day of the trend. `active_shops` is `None` until the day has
 /// been counted (today, and days before CON-6 shipped).
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct TrendDay {
@@ -309,7 +310,7 @@ pub async fn overview(state: &AppState, days: i32) -> Result<Overview, AppError>
     })
 }
 
-/// Worker pass: count yesterday (a Qatar date) once it has ended. A day
+/// Worker pass: count yesterday (a `TOTALS_ZONE` date) once it has ended. A day
 /// already counted is left alone, so the values never change. A shop or
 /// person counts as active on a day when one of its sessions was opened
 /// before the day ended and seen after it began, so a session used just
@@ -407,7 +408,7 @@ fn kind_patterns(kind: &str) -> Result<Vec<&'static str>, AppError> {
             "setup.%",
             "sign_in%",
             "sign_out",
-            "step_up",
+            "step_up%",
             "email.%",
             "team.%",
             "settings.%",

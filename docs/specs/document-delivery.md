@@ -32,6 +32,7 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [deve
 ## Delivery requests
 
 - Body: `{ expected_snapshot_version, selection, recipient: { email, display_name? }, idempotency_key }`.
+- When email delivery is off (no renderer or no transport), delivery requests, reminders and quote send answer `503 delivery_off` before anything is queued or changed. `/api/auth/me` and the login, profile and switch answers carry `document_delivery_enabled` so screens can hide those actions.
 - Recipient email: ASCII, ≤ 254 bytes, local part ≤ 64, a single `@`, dotted domain, no whitespace, controls or `<>,;"\`. `display_name` ≤ 256 bytes, no controls.
 - The recipient is frozen at enqueue. Retries never pick up a renamed customer or edited email. Party contact emails never auto-select a recipient.
 - `repository::enqueue` writes the delivery and a `document_delivery_events` row in the caller's transaction. Purposes: `document`, `quote_approval` (sealed approval link), `reminder`.
@@ -63,7 +64,7 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [deve
 
 ## Worker and dispatch
 
-- One worker per API process, started only when delivery is enabled (see [runtime configuration](#runtime-configuration)). Every 2 seconds it scans registered ready businesses (8 per batch), recovers expired dispatch leases to `uncertain`, then runs `service::process_one` for businesses with due work.
+- One worker per API process, started only when delivery is enabled (see [runtime configuration](#runtime-configuration)). Every 2 seconds it scans registered ready businesses (8 per batch), recovers expired dispatch leases to `uncertain`, then runs `service::process_one` for businesses with due work. The recovery and due checks run once per business per scan; `process_one` does not repeat them.
 - `process_one` takes one process-wide dispatcher permit; a busy caller defers without claiming. Transport admission (shared quota) runs before claim and render. A deferred admission leaves the delivery untouched.
 - Claim lease: 300 seconds. One renderer slot is shared by HTTP artifacts and the worker (2-second wait, then 503).
 - Dispatch reserves a delivery connection and a read/lock-only guard transaction together (5 s). It commits the `dispatching` marker on the delivery connection, rechecks the guard, then calls transport (15 s). Outcome acknowledgement has 5 s. Source locks are held through the provider call, so a revocation cannot slip between check and send.

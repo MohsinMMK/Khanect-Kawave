@@ -49,23 +49,34 @@ function renderFlow(url: string) {
 }
 
 describe("useStepSearchParam", () => {
-  it.each(["0", "4", "-1", "NaN", "1.5", "", "nope", "true", "null", "[1]"])(
-    "clamps step=%s to the first step and repairs the URL",
-    async (value) => {
-      const { router } = renderFlow(`/onboarding?step=${value}&keep=yes`)
+  it("clamps an out-of-range or malformed step to the first step, repairs the URL and defaults an absent step", async () => {
+    for (const value of [
+      "0",
+      "4",
+      "-1",
+      "NaN",
+      "1.5",
+      "",
+      "nope",
+      "true",
+      "null",
+      "[1]",
+    ]) {
+      const { router, unmount } = renderFlow(
+        `/onboarding?step=${value}&keep=yes`
+      )
       expect(
         await screen.findByRole("heading", { name: "Shop" })
       ).toBeInTheDocument()
       await waitFor(() =>
-        expect(router.state.location.search).toMatchObject({
+        expect(router.state.location.search, `step=${value}`).toMatchObject({
           step: 1,
           keep: "yes",
         })
       )
+      unmount()
     }
-  )
 
-  it("defaults an absent step to the first step", async () => {
     renderFlow("/onboarding")
     expect(
       await screen.findByRole("heading", { name: "Shop" })

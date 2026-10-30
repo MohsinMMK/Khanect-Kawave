@@ -82,7 +82,7 @@ function price(value: string | null): ResolvedPrice {
 }
 
 describe("editorDraftFromWork", () => {
-  it("preserves the kind and content of an earlier held sale", () => {
+  it("preserves the kind and content of an earlier held sale, but normalizes old new-held links while preserving new sales orders", () => {
     const work = {
       ...workWith([savedLine()]),
       kind: "held_cart" as const,
@@ -97,6 +97,17 @@ describe("editorDraftFromWork", () => {
       warranty_policy_id: "warranty-1",
       lines: [{ id: "line-1", quantity: "1.0000", unit_price: "10.00" }],
     })
+    expect(emptyEditorDraft("held_cart", "customer")).toEqual({
+      kind: "quotation",
+      party_id: "customer",
+      memo: "",
+      warranty_policy_id: null,
+      valid_until: null,
+      terms: null,
+      customer_reference: null,
+      lines: [],
+    })
+    expect(emptyEditorDraft("sales_order", null).kind).toBe("sales_order")
   })
   it("loads and saves the quote offer kept on the draft", () => {
     const draft = editorDraftFromWork({
@@ -117,20 +128,7 @@ describe("editorDraftFromWork", () => {
       customer_reference: null,
     })
   })
-  it("normalizes old new-held links while preserving new sales orders", () => {
-    expect(emptyEditorDraft("held_cart", "customer")).toEqual({
-      kind: "quotation",
-      party_id: "customer",
-      memo: "",
-      warranty_policy_id: null,
-      valid_until: null,
-      terms: null,
-      customer_reference: null,
-      lines: [],
-    })
-    expect(emptyEditorDraft("sales_order", null).kind).toBe("sales_order")
-  })
-  it("restores the customer-price link of a saved device line", () => {
+  it("restores the customer-price link of a saved device line and records a saved line without a configured price as staff-entered", () => {
     const [device] = editorDraftFromWork(
       workWith([
         savedLine({
@@ -147,9 +145,7 @@ describe("editorDraftFromWork", () => {
     expect(device.configured_price).toBe("3000.00")
     expect(device.price_overridden).toBe(false)
     expect(linesFollowingCustomerPrice([device], true)).toEqual([device])
-  })
 
-  it("records a saved line without a configured price as staff-entered", () => {
     const [line] = editorDraftFromWork(
       workWith([savedLine({ current_unit_price: null })])
     ).lines

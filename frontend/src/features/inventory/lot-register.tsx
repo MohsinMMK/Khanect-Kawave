@@ -1,6 +1,11 @@
 import { useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Location01Icon, Tag01Icon } from "@hugeicons/core-free-icons"
+import {
+  Location01Icon,
+  PackageAddIcon,
+  Settings01Icon,
+  Tag01Icon,
+} from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
 import { QueryGate } from "@/components/query-state"
@@ -58,7 +63,8 @@ export function LotSheet({
   /** The single-batch lookup for a batch outside the loaded pages. */
   lookup?: { isLoading: boolean; error: unknown; onRetry: () => void }
   onClose: () => void
-  onTask: (kind: "settings" | "assign", variantId: string) => void
+  /** Batch settings and assigning old stock; left out without `stock_manage`. */
+  onTask?: (kind: "settings" | "assign", variantId: string) => void
   /** The viewer's Drawer or Full page choice, held by the workspace. */
   sheetLayout: SheetLayoutChoice
   presentation?: "drawer" | "page"
@@ -153,15 +159,17 @@ export function LotSheet({
           onLayoutChange={sheetLayout.setLayout}
         />
       ) : null}
-      {view ? (
+      {view && onTask ? (
         <SheetMoreMenu label="More batch actions">
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => onTask("assign", view.variant_id)}>
+              <HugeiconsIcon icon={PackageAddIcon} aria-hidden="true" />
               Assign old stock
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => onTask("settings", view.variant_id)}
             >
+              <HugeiconsIcon icon={Settings01Icon} aria-hidden="true" />
               Batch settings
             </DropdownMenuItem>
           </DropdownMenuGroup>

@@ -35,7 +35,7 @@ export type InvoiceSection = "details" | "preview" | "items" | "activity"
 export type PanelDialog = "email" | "remind" | "share" | "payment" | "reverse"
 
 /** What the record shows for one visit: tab, open dialog, open Activity forms. */
-export type PanelUi = {
+type PanelUi = {
   section: InvoiceSection
   dialog: PanelDialog | null
   /** A new delivery or pickup record is open under Activity. */

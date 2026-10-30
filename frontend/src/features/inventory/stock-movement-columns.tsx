@@ -5,8 +5,12 @@ import { Link } from "@tanstack/react-router"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import type { RecordsTableColumn } from "@/components/records-table"
-import { StatusDot, TextCell } from "@/components/register-cells"
-import { Button, buttonVariants } from "@/components/ui/button"
+import {
+  RecordLinkCell,
+  StatusDot,
+  TextCell,
+} from "@/components/register-cells"
+import { buttonVariants } from "@/components/ui/button"
 import type { StockMovement } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import {
@@ -42,17 +46,11 @@ export function movementColumns({
             <IconTile size="sm">
               <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
             </IconTile>
-            <Button
-              type="button"
-              variant="link"
-              size="text-link"
-              className="max-w-full min-w-0 shrink whitespace-nowrap"
-              aria-label={`Show stock history for ${itemName} on ${formatShop(row.occurred_at)}`}
-              title={itemName}
-              onClick={() => onOpen(row)}
-            >
-              <bdi className="min-w-0 truncate">{itemName}</bdi>
-            </Button>
+            <RecordLinkCell
+              label={itemName}
+              accessibleLabel={`Show stock history for ${itemName} on ${formatShop(row.occurred_at)}`}
+              onOpen={() => onOpen(row)}
+            />
           </span>
         )
       },

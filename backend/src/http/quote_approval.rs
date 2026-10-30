@@ -599,6 +599,9 @@ pub struct QuoteSendResult {
 pub async fn send(
     State(state): State<AppState>,
     user: AuthUser,
+    Extension(dependencies): Extension<
+        crate::http::document_delivery::DocumentDeliveryDependencies,
+    >,
     Path((id, revision)): Path<(String, String)>,
     Json(request): Json<QuoteSendRequest>,
 ) -> Result<Json<QuoteSendResult>, AppError> {
@@ -631,6 +634,11 @@ pub async fn send(
     }
     // Current staff authority gates replay; a later mail-disable switch cannot
     // invalidate the receipt of an already committed queued request.
+    // With document email off nothing new is queued (the open transaction
+    // rolls back on return).
+    if !dependencies.delivery_enabled {
+        return Err(AppError::document_delivery_off());
+    }
     let config = crate::email::EmailConfig::from_env().map_err(|_| AppError::unavailable())?;
     config.validate().map_err(|_| AppError::unavailable())?;
     if !config.can_send() {
@@ -1235,6 +1243,7 @@ mod tests {
                     revision_id: "unused-global-source".into(),
                 }),
                 renderer: Some(renderer.clone()),
+                delivery_enabled: true,
             },
         );
         let path = format!(

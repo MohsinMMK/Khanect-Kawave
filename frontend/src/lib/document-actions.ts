@@ -1,8 +1,11 @@
 import type { ReactElement } from "react"
+import type { IconSvgElement } from "@hugeicons/react"
 
 export type DocumentAction = {
   id: string
   label: string
+  /** A small icon before the label, so a long menu can be scanned by eye. */
+  icon?: IconSvgElement
   /** Runs when the item is chosen. Ignored when `link` is given. */
   onSelect?: () => void
   /** Route link element, e.g. `<Link to="/documents/$documentId" params={…} />`. */

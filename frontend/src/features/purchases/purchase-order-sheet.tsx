@@ -4,10 +4,13 @@ import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
+  Building03Icon,
+  Cancel01Icon,
   InformationCircleIcon,
   LeftToRightListBulletIcon,
   PackageReceive01Icon,
   PencilEdit02Icon,
+  ShoppingBag01Icon,
   Task01Icon,
 } from "@hugeicons/core-free-icons"
 
@@ -216,6 +219,7 @@ export function PurchaseOrderSheet({
       <SheetMoreMenu label="More order actions">
         <DropdownMenuGroup>
           <DropdownMenuItem render={<Link to="/purchases" />}>
+            <HugeiconsIcon icon={ShoppingBag01Icon} aria-hidden="true" />
             View purchases
           </DropdownMenuItem>
           {order ? (
@@ -227,6 +231,7 @@ export function PurchaseOrderSheet({
                 />
               }
             >
+              <HugeiconsIcon icon={Building03Icon} aria-hidden="true" />
               Open supplier
             </DropdownMenuItem>
           ) : null}
@@ -240,6 +245,7 @@ export function PurchaseOrderSheet({
                 disabled={cancelPending}
                 onClick={() => setConfirmingCancel(true)}
               >
+                <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
                 {order.status === "draft" ? "Discard draft" : "Cancel order"}
               </DropdownMenuItem>
             </DropdownMenuGroup>

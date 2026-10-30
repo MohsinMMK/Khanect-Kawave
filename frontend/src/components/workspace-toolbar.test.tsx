@@ -120,12 +120,28 @@ describe("WorkspaceToolbar", () => {
     expect(
       within(header).getByRole("tablist", { name: "Items view" })
     ).toBeInTheDocument()
+    // Search starts as an icon that declares the shortcut; clicking it opens
+    // the field with focus, and leaving it empty folds it back.
+    expect(
+      within(header).queryByRole("textbox", { name: "Search items" })
+    ).toBeNull()
+    const searchIcon = within(header).getByRole("button", {
+      name: "Search items",
+    })
+    expect(searchIcon).toHaveAttribute("aria-keyshortcuts", "/")
+    await user.click(searchIcon)
     const search = within(header).getByRole("textbox", { name: "Search items" })
+    expect(search).toHaveFocus()
     expect(search).toHaveAttribute("placeholder", "Search items or codes")
     expect(search).toHaveAttribute("aria-keyshortcuts", "/")
+    await user.keyboard("{Escape}")
+    expect(
+      within(header).getByRole("button", { name: "Search items" })
+    ).toHaveFocus()
+    // Filters is an icon alone, named for the button and its tooltip.
     expect(
       within(header).getByRole("button", { name: "Filters" })
-    ).toHaveTextContent("Filters")
+    ).not.toHaveTextContent("Filters")
     expect(screen.queryByRole("button", { name: "Toggle Sidebar" })).toBeNull()
     expect(row()).toBeNull()
     await user.click(screen.getByRole("button", { name: "Add item" }))
@@ -137,15 +153,13 @@ describe("WorkspaceToolbar", () => {
     expect(onMore).toHaveBeenCalledOnce()
     first.unmount()
 
-    // A tight one-line header shortens the hint and drops the Filters word.
+    // A tight one-line header shortens the hint.
     stubHeaderWidth(800)
     const tight = render(<Fixture />)
+    await user.click(screen.getByRole("button", { name: "Search items" }))
     expect(
       screen.getByRole("textbox", { name: "Search items" })
     ).toHaveAttribute("placeholder", "Search")
-    expect(
-      screen.getByRole("button", { name: "Filters" })
-    ).not.toHaveTextContent("Filters")
     tight.unmount()
 
     // A narrow desktop pane goes compact from the header's own width.

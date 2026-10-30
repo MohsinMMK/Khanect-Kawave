@@ -34,14 +34,15 @@ import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import {
   fetchInventoryLocations,
   fetchLocalReadiness,
-  fetchSettings,
   fetchUsers,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { useT } from "@/lib/i18n/i18n"
+import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole, isOwner } from "@/lib/roles"
 import { sessionRuntime } from "@/lib/session-runtime"
+import { settingsQueryOptions } from "@/lib/settings-query"
 import { cn } from "@/lib/utils"
 
 import { BusinessProfileSection } from "./business-profile"
@@ -63,7 +64,6 @@ import { DocumentSettingsSection } from "./settings-documents"
 import { LocationsSection } from "./settings-locations"
 import {
   errorMessage,
-  requireSettings,
   requireUsers,
   type SettingsSection,
 } from "./settings-model"
@@ -281,10 +281,7 @@ export function SettingsPage({
   const isOwnerUser = Boolean(user && isOwner(user.role))
   const managedBusiness =
     user?.identity?.kind === "managed" ? user.current_business : undefined
-  const settings = useQuery({
-    queryKey: keys.settings,
-    queryFn: async () => requireSettings(await fetchSettings()),
-  })
+  const settings = useQuery(settingsQueryOptions())
   const users = useQuery({
     queryKey: keys.users,
     queryFn: async () => requireUsers(await fetchUsers()),
@@ -412,7 +409,7 @@ export function SettingsPage({
                     ) : section === "locations" ? (
                       <LocationsSection
                         locations={locations}
-                        canManage={Boolean(user && isBooksRole(user.role))}
+                        canManage={can(user, "stock_manage")}
                       />
                     ) : section === "warranty" ? (
                       <WarrantySection

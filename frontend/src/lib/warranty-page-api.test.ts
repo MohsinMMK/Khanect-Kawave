@@ -23,18 +23,16 @@ afterEach(() => {
 })
 
 describe("fetchWarrantySnapshotPage", () => {
-  it("requests the bare snapshot page route without filters", async () => {
-    const fetchMock = vi.fn(async () => json({ items: [], next_cursor: null }))
-    vi.stubGlobal("fetch", fetchMock)
+  it("requests the bare page route without filters, URL-encodes search, status, opaque cursor and limit, and omits null cursor and absent filters", async () => {
+    const bareFetch = vi.fn(async () => json({ items: [], next_cursor: null }))
+    vi.stubGlobal("fetch", bareFetch)
 
     await expect(fetchWarrantySnapshotPage({})).resolves.toEqual({
       items: [],
       next_cursor: null,
     })
-    expect(lastFetchUrl(fetchMock)).toBe("/api/device-warranties/page")
-  })
+    expect(lastFetchUrl(bareFetch)).toBe("/api/device-warranties/page")
 
-  it("URL-encodes search, status, opaque cursor and limit, and omits null cursor and absent filters", async () => {
     const fetchMock = vi.fn(async () =>
       json({
         items: [{ snapshot: { id: "w9" }, device: { id: "dev-9" } }],
@@ -75,7 +73,7 @@ describe("fetchWarrantySnapshotPage", () => {
 })
 
 describe("fetchDeviceWarranty", () => {
-  it("requests one warranty by its encoded id and returns the row shape", async () => {
+  it("requests one warranty by its encoded id, returns the row shape and rejects a warranty the shop does not have as a 404", async () => {
     const record = {
       snapshot: { id: "w/1 a", device_id: "dev-1" },
       device: { id: "dev-1", identifiers: [] },
@@ -85,9 +83,7 @@ describe("fetchDeviceWarranty", () => {
 
     await expect(fetchDeviceWarranty("w/1 a")).resolves.toEqual(record)
     expect(lastFetchUrl(fetchMock)).toBe("/api/device-warranties/w%2F1%20a")
-  })
 
-  it("rejects a warranty the shop does not have as a 404", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>

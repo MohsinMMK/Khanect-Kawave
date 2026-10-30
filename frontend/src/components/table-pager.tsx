@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/pagination"
 import { useResetTableScroll } from "@/hooks/use-reset-table-scroll"
 import { useT } from "@/lib/i18n/i18n"
+import { formatCount } from "@/lib/money"
 import { pageWindow } from "@/lib/page-window"
 import {
   PAGE_SIZE_OPTIONS,
@@ -255,7 +256,7 @@ function format(
   t: ReturnType<typeof useT>
 ): string {
   if (from === 0) return t("table.noRows")
-  const digits = (n: number) => n.toLocaleString("en")
+  const digits = formatCount
   return total === undefined
     ? t("table.rangeOpen", { from: digits(from), to: digits(to) })
     : t("table.range", {

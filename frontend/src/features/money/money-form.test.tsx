@@ -10,6 +10,7 @@ import { keys } from "@/lib/query-keys"
 import { postReceipt } from "@/lib/api"
 import { useBusinessAction } from "@/lib/use-business-action"
 import { sessionRuntime } from "@/lib/session-runtime"
+import { setShopLocation } from "@/lib/shop-location"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 
 const toasts = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ const REFRESH_WARNING =
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  setShopLocation(null)
   toasts.success.mockReset()
   toasts.warning.mockReset()
   toasts.error.mockReset()
@@ -320,21 +322,21 @@ describe("MoneyForm allocation", () => {
     await user.clear(allocation)
     await user.type(allocation, "600")
     expect(
-      await screen.findByText(/is more than the payment of 550\.00/)
+      await screen.findByText(/is more than the payment of QAR 550\.00/)
     ).toBeInTheDocument()
     expect(allocation).toHaveAttribute(
       "aria-describedby",
       "customer-receipt-aamt-error"
     )
     expect(allocation).toHaveAccessibleDescription(
-      /is more than the payment of 550\.00/
+      /is more than the payment of QAR 550\.00/
     )
     await expectBlocked(user, onSubmit)
 
     await user.clear(screen.getByLabelText("Cash QAR"))
     await user.type(screen.getByLabelText("Cash QAR"), "700")
     expect(
-      await screen.findByText(/is more than the 550\.00 still owed on SI-1/)
+      await screen.findByText(/is more than the QAR 550\.00 still owed on SI-1/)
     ).toBeInTheDocument()
     await expectBlocked(user, onSubmit)
 
@@ -400,7 +402,7 @@ describe("MoneyForm allocation", () => {
     await user.type(allocation, "5")
     expect(
       await screen.findByText(
-        "The amount is more than the 0.00 still owed on SI-ZERO."
+        "The amount is more than the QAR 0.00 still owed on SI-ZERO."
       )
     ).toBeInTheDocument()
     await expectBlocked(user, onSubmit)
@@ -410,7 +412,7 @@ describe("MoneyForm allocation", () => {
     await user.type(allocation, "9007199254740993.01")
     expect(
       await screen.findByText(
-        /is more than the payment of 9007199254740993\.00/
+        /is more than the payment of QAR 9,007,199,254,740,993\.00/
       )
     ).toBeInTheDocument()
     await expectBlocked(user, onSubmit)
@@ -424,7 +426,7 @@ describe("MoneyForm allocation", () => {
     await user.type(allocation, "12345678901234567890.56")
     expect(
       await screen.findByText(
-        /is more than the 12345678901234567890\.55 still owed on SI-BIG/
+        /is more than the QAR 12,345,678,901,234,567,890\.55 still owed on SI-BIG/
       )
     ).toBeInTheDocument()
     await expectBlocked(user, onSubmit)
@@ -434,7 +436,7 @@ describe("MoneyForm allocation", () => {
     await waitFor(() =>
       expect(
         screen.queryByText(
-          /is more than the 12345678901234567890\.55 still owed on SI-BIG/
+          /is more than the QAR 12,345,678,901,234,567,890\.55 still owed on SI-BIG/
         )
       ).not.toBeInTheDocument()
     )
@@ -449,6 +451,64 @@ describe("MoneyForm allocation", () => {
         { document_id: "sale-big", amount: "12345678901234567890.55" },
       ],
     })
+  })
+
+  it("checks an allocation at a KWD or JPY shop's minor units", async () => {
+    // The date fixture's zone, which the transaction date must match.
+    setShopLocation({
+      country_code: "KW",
+      time_zone: "Asia/Qatar",
+      base_currency: "KWD",
+      money_scale: 3,
+    })
+    stubFetch([{ ...sale, open_amount: "550.000" }])
+    const user = userEvent.setup()
+    const onSubmit = vi.fn<Submit>(async () => postedReceipt("CR-1", "cust1"))
+    const kuwait = renderForm(onSubmit)
+    await chooseCustomer(user)
+    await user.type(screen.getByLabelText("Cash KWD"), "1.250")
+    await chooseSale(user, /SI-1/)
+    const allocation = screen.getByLabelText("Amount to apply")
+    await user.clear(allocation)
+    await user.type(allocation, "1.2345")
+    expect(
+      await screen.findByText("Enter an amount with up to 3 decimals.")
+    ).toBeInTheDocument()
+    await user.clear(allocation)
+    await user.type(allocation, "0.000")
+    expect(
+      await screen.findByText("The amount must be more than zero.")
+    ).toBeInTheDocument()
+    await user.clear(allocation)
+    await user.type(allocation, "1.251")
+    expect(
+      await screen.findByText(
+        "The amount is more than the payment of KWD 1.250."
+      )
+    ).toBeInTheDocument()
+    await expectBlocked(user, onSubmit)
+    kuwait.unmount()
+
+    setShopLocation({
+      country_code: "JP",
+      time_zone: "Asia/Qatar",
+      base_currency: "JPY",
+      money_scale: 0,
+    })
+    stubFetch([{ ...sale, open_amount: "550" }])
+    renderForm(onSubmit)
+    await chooseCustomer(user)
+    await chooseSale(user, /SI-1/)
+    const yen = screen.getByLabelText("Amount to apply")
+    await user.clear(yen)
+    await user.type(yen, "1.5")
+    expect(await screen.findByText("Enter a whole amount.")).toBeInTheDocument()
+    await user.clear(yen)
+    await user.type(yen, "0")
+    expect(
+      await screen.findByText("The amount must be more than zero.")
+    ).toBeInTheDocument()
+    await expectBlocked(user, onSubmit)
   })
 
   it("sends a typed Note trimmed and leaves a blank Note out", async () => {

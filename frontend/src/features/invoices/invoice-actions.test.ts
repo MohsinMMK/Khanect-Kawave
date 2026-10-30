@@ -289,7 +289,7 @@ describe("invoiceActions", () => {
     )
   })
 
-  it("explains credit note limits by role, capability and list state", () => {
+  it("explains credit note limits by role, capability and list state, and follows per-person permissions for returns, payments and cancelling", () => {
     const cashier = byId(
       sale(),
       context({
@@ -329,9 +329,7 @@ describe("invoiceActions", () => {
       byId(sale(), context({ allowanceCredits: "error" }))["issue-allowance"]
         .disabledReason
     ).toBe("Credit notes unavailable")
-  })
 
-  it("follows per-person permissions for returns, payments and cancelling", () => {
     const restricted = byId(
       sale(),
       context({
@@ -402,7 +400,7 @@ describe("invoiceActions", () => {
     ).toBe("This invoice could not be loaded. Reload, then share again.")
   })
 
-  it("needs an issued snapshot and settled shop settings to email", () => {
+  it("needs an issued snapshot and settled shop settings to email, and leaves out Email invoice and Send reminder while email delivery is off, keeping Share link", () => {
     expect(
       byId(sale({ render_document_sha256: undefined }), context())[
         "email-invoice"
@@ -416,6 +414,15 @@ describe("invoiceActions", () => {
       byId(sale(), context({ settingsSettled: true }))["email-invoice"]
         .disabledReason
     ).toBeUndefined()
+
+    const off = byId(sale(), context({ deliveryOn: false }))
+    expect(off["email-invoice"]).toBeUndefined()
+    expect(off["send-reminder"]).toBeUndefined()
+    expect(off["share-link"].disabledReason).toBeUndefined()
+    const on = byId(sale(), context({ deliveryOn: true }))
+    expect(on["email-invoice"].disabledReason).toBeUndefined()
+    expect(on["send-reminder"].disabledReason).toBeUndefined()
+    expect(on["share-link"].disabledReason).toBeUndefined()
   })
 
   it("explains why fulfillment cannot be added", () => {

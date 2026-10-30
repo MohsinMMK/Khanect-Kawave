@@ -7,6 +7,9 @@ import {
   Copy01Icon,
   FileDollarIcon,
   FileDownloadIcon,
+  FullScreenIcon,
+  Link01Icon,
+  UserIcon,
 } from "@hugeicons/core-free-icons"
 
 import { FormSheet } from "@/components/form-sheet"
@@ -37,9 +40,10 @@ import type { DocumentActionGroup } from "@/lib/document-actions"
 import { keys } from "@/lib/query-keys"
 import type { SalesWorkItem, SalesWorkSummary } from "@/lib/types"
 import { quoteSubjectDuplicateReason } from "./quote-duplicate"
-import type {
-  QuoteAction as QuoteLifecycleAction,
-  QuoteActionId,
+import {
+  QUOTE_ACTION_ICONS,
+  type QuoteAction as QuoteLifecycleAction,
+  type QuoteActionId,
 } from "./quote-lifecycle"
 import { kindLabel } from "./quote-lines"
 import { QuoteRecordDialogs } from "./quote-record-dialogs"
@@ -253,6 +257,7 @@ export function QuoteHeaderActions({
       actions: lifecycle.map((action) => ({
         id: action.id,
         label: action.label,
+        icon: QUOTE_ACTION_ICONS[action.id],
         disabledReason:
           action.disabledReason ??
           (actions.busy ? "Wait for the last change to finish." : undefined),
@@ -266,6 +271,7 @@ export function QuoteHeaderActions({
         {
           id: "view-customer",
           label: "View customer",
+          icon: UserIcon,
           link: partyId ? <Link {...viewCustomerLink(partyId)} /> : undefined,
           disabledReason: partyId
             ? undefined
@@ -285,12 +291,14 @@ export function QuoteHeaderActions({
             <DropdownMenuItem
               render={<Link to="/quotes/$workId" params={{ workId }} />}
             >
+              <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
               {`Open ${noun} page`}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem
             onClick={() => void copyRecordLink(`/quotes/${workId}`)}
           >
+            <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
             Copy link
           </DropdownMenuItem>
         </DropdownMenuGroup>

@@ -162,6 +162,7 @@ pub async fn reminders(
 pub async fn create_reminder(
     State(state): State<AppState>,
     user: AuthUser,
+    Extension(dependencies): Extension<DocumentDeliveryDependencies>,
     Path(id): Path<String>,
     Json(request): Json<ReminderRequest>,
 ) -> Result<Response, AppError> {
@@ -169,6 +170,10 @@ pub async fn create_reminder(
     user.require_capability(Capability::DeliveryRequest)?;
     let pool = user.tenant_pool(&state)?;
     require_sale_invoice(&pool, &id).await?;
+    // A reminder is an email; refuse it before anything is queued.
+    if !dependencies.delivery_enabled {
+        return Err(AppError::document_delivery_off());
+    }
     let access = DeliveryAccess {
         business_id: staff_business_id(&user)?,
         actor_id: user.id.clone(),

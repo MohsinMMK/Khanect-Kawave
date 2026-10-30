@@ -22,7 +22,10 @@ import {
   fetchPriceGroups,
   updateCustomerGroup,
 } from "@/lib/api"
+import { moneyDecimalsRule, parseStaffMoney } from "@/lib/money"
+import { parseTermsDays } from "@/lib/payment-terms"
 import { keys } from "@/lib/query-keys"
+import { shopCurrency } from "@/lib/shop-location"
 
 export function CustomerGroupsSheet({
   open,
@@ -70,12 +73,13 @@ export function CustomerGroupsSheet({
   }, [selected])
   /* oxlint-enable react/set-state-in-effect */
 
-  const parsedTerms = /^\d+$/.test(termsDays.trim())
-    ? Number(termsDays.trim())
-    : Number.NaN
-  const termsValid = parsedTerms >= 0 && parsedTerms <= 3650
+  // A group always has terms: blank is not a choice here.
+  const parsedTerms = parseTermsDays(termsDays) ?? Number.NaN
+  const termsValid = !Number.isNaN(parsedTerms)
   const creditValid =
-    !creditLimit.trim() || /^\d+(?:\.\d{1,2})?$/.test(creditLimit.trim())
+    !creditLimit.trim() ||
+    (parseStaffMoney(creditLimit) !== null &&
+      !creditLimit.trim().startsWith("-"))
   const valid = name.trim().length > 0 && termsValid && creditValid
   const dirty = selected
     ? name !== selected.name ||
@@ -95,7 +99,7 @@ export function CustomerGroupsSheet({
     mutationFn: () => {
       if (!valid) {
         throw new Error(
-          "Name, payment terms, and credit limit with up to 2 decimals are required"
+          `Name, payment terms, and credit limit ${moneyDecimalsRule()} are required`
         )
       }
       const body = {
@@ -224,7 +228,7 @@ export function CustomerGroupsSheet({
           </Field>
           <Field>
             <FieldLabel htmlFor="customer-group-credit-limit">
-              Default credit limit (QAR)
+              Default credit limit ({shopCurrency()})
             </FieldLabel>
             <Input
               id="customer-group-credit-limit"

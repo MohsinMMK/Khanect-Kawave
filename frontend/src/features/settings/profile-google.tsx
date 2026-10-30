@@ -32,7 +32,9 @@ import { Spinner } from "@/components/ui/spinner"
 import { fetchLifecycleStatus } from "@/lib/account-lifecycle"
 import { useAuth } from "@/lib/auth"
 import { linkGoogle, unlinkGoogle } from "@/lib/google-sign-in"
+import { keys } from "@/lib/query-keys"
 import { useT } from "@/lib/i18n/i18n"
+import { STALE } from "@/lib/query-policy"
 import { notifySessionChanged } from "@/lib/session-notice"
 import type { AuthUser } from "@/lib/types"
 
@@ -50,11 +52,11 @@ export function ProfileGoogleGroup({ user }: { user: AuthUser }) {
   const connected = methods?.google === true
   const hasPassword = methods?.password !== false
   const status = useQuery({
-    queryKey: ["public", "lifecycle-status"],
+    queryKey: keys.publicLifecycleStatus,
     queryFn: ({ signal }) => fetchLifecycleStatus(signal),
     enabled: !connected,
     retry: false,
-    staleTime: 60_000,
+    staleTime: STALE.reference,
   })
   const [connectOpen, setConnectOpen] = useState(false)
   const [disconnectOpen, setDisconnectOpen] = useState(false)

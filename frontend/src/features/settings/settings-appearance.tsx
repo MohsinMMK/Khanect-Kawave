@@ -145,10 +145,7 @@ export function AppearanceSection() {
       ) : null}
 
       <SettingsGroup title={t("settings.appearance.group")} hideTitle>
-        <SettingsRow
-          label={t("settings.appearance.theme")}
-          description={t("settings.appearance.themeHelp")}
-        >
+        <SettingsRow label={t("settings.appearance.theme")}>
           {(control) => (
             <RadioGroup
               {...control}

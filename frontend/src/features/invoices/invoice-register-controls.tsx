@@ -1,9 +1,8 @@
-import { useId } from "react"
+import { CheckmarkCircle02Icon } from "@hugeicons/core-free-icons"
 
-import { MoneyText } from "@/components/money-text"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
-import type { SalesSummary } from "@/lib/types"
+import { FilterChecks } from "@/components/filter-fields"
+import { formatMoney } from "@/lib/money"
+import type { SalesSummary, SalesSummaryBucket } from "@/lib/types"
 import {
   INVOICE_PAYMENT_FILTERS,
   type InvoicePaymentFilter,
@@ -11,9 +10,10 @@ import {
 import { paymentFilterLabel } from "./invoice-views"
 
 /**
- * Payment status checkboxes for the Filter popover. Counts and amounts come
- * from the server summary for the same date scope; none show while it loads
- * or if it fails.
+ * Payment status chips for the Filter popover, any number pressed at once.
+ * Each chip's count and amount (still owed for Open and Overdue, invoice
+ * totals for Paid) come from the server summary for the same date scope;
+ * none show while it loads or if it fails.
  */
 export function PaymentStatusFilter({
   value,
@@ -24,39 +24,24 @@ export function PaymentStatusFilter({
   onChange: (value: InvoicePaymentFilter[]) => void
   summary: SalesSummary | undefined
 }) {
-  const id = useId()
   return (
-    <FieldSet>
-      <FieldLegend variant="label">Payment status</FieldLegend>
-      {INVOICE_PAYMENT_FILTERS.map((state) => {
-        const checked = value.includes(state)
-        const bucket = summary?.[state]
-        return (
-          <Field key={state} orientation="horizontal">
-            <Checkbox
-              id={`${id}-${state}`}
-              checked={checked}
-              onCheckedChange={(next) =>
-                onChange(
-                  next === true
-                    ? [...value, state]
-                    : value.filter((item) => item !== state)
-                )
-              }
-            />
-            <FieldLabel htmlFor={`${id}-${state}`} className="flex-1">
-              <span className="flex flex-1 items-center justify-between gap-2">
-                <span>{paymentFilterLabel(state)}</span>
-                {bucket ? (
-                  <span className="text-xs font-normal text-muted-foreground tabular-nums">
-                    {bucket.count} · <MoneyText value={bucket.amount} />
-                  </span>
-                ) : null}
-              </span>
-            </FieldLabel>
-          </Field>
-        )
-      })}
-    </FieldSet>
+    <FilterChecks
+      id="invoice-payment-filter"
+      icon={CheckmarkCircle02Icon}
+      label="Payment status"
+      value={value}
+      onChange={onChange}
+      options={INVOICE_PAYMENT_FILTERS.map((state) => ({
+        value: state,
+        label: paymentFilterLabel(state),
+        detail: bucketDetail(summary?.[state]),
+      }))}
+    />
   )
+}
+
+function bucketDetail(
+  bucket: SalesSummaryBucket | undefined
+): string | undefined {
+  return bucket ? `${bucket.count} · ${formatMoney(bucket.amount)}` : undefined
 }

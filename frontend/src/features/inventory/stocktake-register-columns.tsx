@@ -1,9 +1,10 @@
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Task01Icon } from "@hugeicons/core-free-icons"
 
+import { RecordLinkCell } from "@/components/register-cells"
 import { IconTile } from "@/components/icon-tile"
 import type { RecordsTableColumn } from "@/components/records-table"
-import { Button } from "@/components/ui/button"
+import { formatCount } from "@/lib/money"
 import type { StocktakeSummary } from "@/lib/types"
 import { formatShop } from "@/lib/qatar"
 import { StocktakeStatus } from "./stocktake-register"
@@ -28,17 +29,11 @@ export function stocktakeColumns({
             <IconTile size="sm">
               <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
             </IconTile>
-            <Button
-              type="button"
-              variant="link"
-              size="text-link"
-              className="max-w-full min-w-0 shrink whitespace-nowrap"
-              aria-label={`Open stock count ${name}`}
-              title={name}
-              onClick={() => onOpen(row)}
-            >
-              <bdi className="min-w-0 truncate">{name}</bdi>
-            </Button>
+            <RecordLinkCell
+              label={name}
+              accessibleLabel={`Open stock count ${name}`}
+              onOpen={() => onOpen(row)}
+            />
           </span>
         )
       },
@@ -64,7 +59,7 @@ export function stocktakeColumns({
       hideOnMobile: true,
       cell: (row) => (
         <bdi dir="ltr">
-          {row.counted_lines.toLocaleString("en")}{" "}
+          {formatCount(row.counted_lines)}{" "}
           {row.counted_lines === 1 ? "line" : "lines"}
         </bdi>
       ),

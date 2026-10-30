@@ -1,7 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, renderHook, waitFor } from "@testing-library/react"
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+
+import { TablePager } from "@/components/table-pager"
 
 import {
   useCursorPages,
@@ -359,6 +367,10 @@ describe("useRegisterPage filters, failures and callbacks", () => {
     rerender({ page: 3 })
     expect(result.current.settling).toBe(true)
     expect(result.current.pager).toMatchObject({ page: 3, offset: 10 })
+    // The pager names page 2's rows, still on screen.
+    const shown = render(<TablePager {...result.current.pager} />)
+    expect(screen.getByRole("status")).toHaveTextContent("11–20 of 25")
+    shown.unmount()
     await waitFor(() => expect(result.current.settling).toBe(false))
     expect(result.current.pager).toMatchObject({ offset: 20, rowCount: 5 })
   })

@@ -352,6 +352,7 @@ pub async fn approve_shop(
     if let Some(earlier) = replay_tx(
         &mut tx,
         &session.operator.operator_id,
+        session.request_hash.as_deref(),
         &action.idempotency_key,
         "shop.approve",
         &business_id,

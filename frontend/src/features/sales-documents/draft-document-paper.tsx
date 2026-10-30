@@ -1,4 +1,4 @@
-import { displayQuantity } from "./display-quantity"
+import { displayQuantity } from "@/lib/money"
 
 import { formatDueDate } from "@/features/invoices/invoice-terms"
 import { customerContactFacts, type CustomerContact } from "./customer-contact"
@@ -15,9 +15,9 @@ import {
   type PaperItemRow,
 } from "./paper-parts"
 
-export type DraftDocumentKind = "invoice" | "quotation"
+type DraftDocumentKind = "invoice" | "quotation"
 
-export type DraftDocumentTotals = {
+type DraftDocumentTotals = {
   subtotal: string
   discount: string
   total: string

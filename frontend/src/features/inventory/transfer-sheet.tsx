@@ -40,8 +40,9 @@ import { Input } from "@/components/ui/input"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import type { InventoryTransfer } from "@/lib/types"
-import { displayQuantity } from "@/lib/money"
+import { addQuantity, displayQuantity, subQuantity } from "@/lib/money"
 import { formatShop } from "@/lib/qatar"
+import { stockReasonPickerOptions } from "./stock-reasons"
 import { TransferStatus } from "./transfer-register"
 
 /*
@@ -54,11 +55,7 @@ import { TransferStatus } from "./transfer-register"
 
 export const TRANSFER_LAYOUT_STORAGE_KEY = "kawave.transfers.sheet-layout"
 
-const LOSS_REASONS = [
-  { value: "loss", label: "Loss" },
-  { value: "damage", label: "Damage" },
-  { value: "other", label: "Other (note required)" },
-]
+const LOSS_REASONS = stockReasonPickerOptions(["loss", "damage", "other"])
 
 function remaining(line: {
   dispatched_quantity: string
@@ -66,12 +63,12 @@ function remaining(line: {
   returned_quantity: string
   lost_quantity: string
 }) {
-  const value =
-    Number(line.dispatched_quantity) -
-    Number(line.received_quantity) -
-    Number(line.returned_quantity) -
-    Number(line.lost_quantity)
-  return displayQuantity(value.toFixed(4))
+  const settled = [
+    line.received_quantity,
+    line.returned_quantity,
+    line.lost_quantity,
+  ].reduce((sum, quantity) => addQuantity(sum, quantity), "0")
+  return displayQuantity(subQuantity(line.dispatched_quantity, settled))
 }
 
 /** The transfer's sheet or full page around its details and items. */
@@ -259,7 +256,7 @@ export function TransferDetails({
 }
 
 /** The loss write-off fields, held by the workspace. */
-export type TransferLossFields = {
+type TransferLossFields = {
   period: string
   reason: string
   note: string

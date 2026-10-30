@@ -210,7 +210,7 @@ fn has_line_discount_input(line: &SaleLineInput) -> bool {
 }
 
 /// Resolves one line's staff discount against its gross amount. A percent is
-/// converted deterministically with half-away money rounding (scale 2).
+/// converted deterministically with half-away money rounding at the shop currency scale.
 pub fn line_discount(
     line: &SaleLineInput,
     gross: Decimal,

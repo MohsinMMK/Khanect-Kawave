@@ -8,11 +8,14 @@ import {
   Book02Icon,
   File01Icon,
   Invoice01Icon,
+  Link01Icon,
   MoneyReceive01Icon,
   MoneySend01Icon,
   PackageIcon,
   PrinterIcon,
+  UndoIcon,
   UserCircleIcon,
+  UserIcon,
 } from "@hugeicons/core-free-icons"
 
 import { CopyableId } from "@/components/copyable-id"
@@ -46,7 +49,6 @@ import {
   SheetMoreMenu,
 } from "@/components/record-sheet-parts"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import {
@@ -68,6 +70,7 @@ import {
   usePrintSetup,
 } from "@/features/invoices/invoice-panel-model"
 import { viewCustomerLink } from "@/features/invoices/invoice-links"
+import { PrintSettingsNotice } from "@/features/invoices/print-settings-notice"
 import { statusTone } from "@/lib/status-tones"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { fetchDocument, fetchParty } from "@/lib/api"
@@ -345,9 +348,11 @@ export function DocumentRecordPage({ document }: { document: DocumentView }) {
           <DropdownMenuItem
             onClick={() => void copyRecordLink(`/documents/${document.id}`)}
           >
+            <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
             Copy link
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => window.print()}>
+            <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
             Print
           </DropdownMenuItem>
         </DropdownMenuGroup>
@@ -362,11 +367,13 @@ export function DocumentRecordPage({ document }: { document: DocumentView }) {
                   />
                 }
               >
+                <HugeiconsIcon icon={Invoice01Icon} aria-hidden="true" />
                 {`View ${originalWord}`}
               </DropdownMenuItem>
             ) : null}
             {document.party_id ? (
               <DropdownMenuItem render={partyLink(side, document.party_id)}>
+                <HugeiconsIcon icon={UserIcon} aria-hidden="true" />
                 {`Open ${PARTY_WORDS[side].toLowerCase()}`}
               </DropdownMenuItem>
             ) : null}
@@ -378,6 +385,7 @@ export function DocumentRecordPage({ document }: { document: DocumentView }) {
               variant="destructive"
               onClick={() => setUndoOpen(true)}
             >
+              <HugeiconsIcon icon={UndoIcon} aria-hidden="true" />
               Undo
             </DropdownMenuItem>
           </DropdownMenuGroup>
@@ -427,28 +435,7 @@ export function DocumentRecordPage({ document }: { document: DocumentView }) {
             />
           </RecordPageIdentity>
           <RecordPageDetails>
-            {print.settings.isError ? (
-              // Print stays available on the default style; the notice
-              // says so and offers another try.
-              <Alert variant="warning">
-                <AlertTitle>Print settings unavailable</AlertTitle>
-                <AlertDescription layout="inline-action">
-                  <span>
-                    The shop&apos;s print settings could not load, so the
-                    default style is used.
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={print.settings.isFetching}
-                    onClick={() => void print.settings.refetch()}
-                  >
-                    {print.settings.isFetching ? "Working" : "Try again"}
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            ) : null}
+            <PrintSettingsNotice settings={print.settings} />
             <StaleRecordAlert query={query} noun={label.toLowerCase()} />
             <DocumentFacts
               document={document}

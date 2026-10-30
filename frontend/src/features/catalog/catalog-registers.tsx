@@ -4,8 +4,7 @@ import { Package01Icon, SmartPhone01Icon } from "@hugeicons/core-free-icons"
 
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
-import { StatusDot } from "@/components/register-cells"
-import { Button } from "@/components/ui/button"
+import { RecordLinkCell, StatusDot } from "@/components/register-cells"
 import { brandLogoUrl } from "@/lib/api"
 import type { Product } from "@/lib/types"
 
@@ -107,21 +106,12 @@ export function NameCell({
     <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
       {tile}
       {onOpen ? (
-        <Button
-          type="button"
-          variant="link"
-          size="text-link"
-          className="max-w-full min-w-0 shrink whitespace-nowrap"
-          aria-label={`Show ${name}`}
-          title={name}
-          onClick={(event) => {
-            // The row opens the same record; one click is enough.
-            event.stopPropagation()
-            onOpen()
-          }}
-        >
-          <bdi className="min-w-0 truncate">{name}</bdi>
-        </Button>
+        <RecordLinkCell
+          label={name}
+          accessibleLabel={`Show ${name}`}
+          stopPropagation
+          onOpen={onOpen}
+        />
       ) : (
         <bdi className="min-w-0 truncate" title={name}>
           {name}

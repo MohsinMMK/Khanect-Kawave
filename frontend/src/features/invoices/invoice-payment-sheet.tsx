@@ -20,7 +20,12 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { fetchOpenPeriods, postReceipt } from "@/lib/api"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
-import { moneyAtLeast, parseStaffMoney } from "@/lib/money"
+import {
+  moneyAtLeast,
+  moneyDecimalsRule,
+  moneyPositive,
+  parseStaffMoney,
+} from "@/lib/money"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { sessionRuntime } from "@/lib/session-runtime"
@@ -123,8 +128,8 @@ export function InvoicePaymentSheet({
   const parsed = parseStaffMoney(amount)
   const amountError =
     parsed === null && amount.trim() !== ""
-      ? "Enter an amount with up to 2 decimals."
-      : parsed === null || parsed === "0.00" || parsed.startsWith("-")
+      ? `Enter an amount ${moneyDecimalsRule()}.`
+      : parsed === null || !moneyPositive(parsed)
         ? "Enter an amount above zero."
         : payable && !moneyAtLeast(payable.owed, parsed)
           ? `The amount is more than the ${payable.owed} still owed.`

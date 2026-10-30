@@ -11,6 +11,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { useT, type Translate } from "@/lib/i18n/i18n"
+import { taxStatusLabel } from "@/lib/tax-status"
 import type { ShopSettings } from "@/lib/types"
 import { SectionHeader } from "./settings-chrome"
 
@@ -41,11 +42,7 @@ function accessoryValuation(
 
 export function SystemSection({ settings }: { settings: ShopSettings }) {
   const t = useT()
-  const taxLabel = settings.tax_applied
-    ? t("settings.system.taxApplied")
-    : settings.tax_configured
-      ? formatStatusLabel(settings.tax_status)
-      : t("settings.system.taxNotApplied")
+  const taxLabel = taxStatusLabel(settings, t)
   const taxDescription = settings.tax_applied
     ? t("settings.system.taxAppliedHelp")
     : settings.tax_configured

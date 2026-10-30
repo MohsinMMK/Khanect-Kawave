@@ -49,8 +49,8 @@ pub use quote_notification::{
 };
 pub use sanitize::{
     CredentialPage, app_url_is_loopback, build_fragment_link, canonical_origin, escape_html,
-    link_block_html, parse_trusted_app_url, parsed_url_is_loopback, validate_email_address,
-    validate_from_header, validate_subject, validate_trusted_app_url,
+    fit_subject, link_block_html, parse_trusted_app_url, parsed_url_is_loopback,
+    validate_email_address, validate_from_header, validate_subject, validate_trusted_app_url,
 };
 pub use transport::{
     DisabledTransport, EmailJob, EmailTransport, LocalSpoolTransport, ResendTransport, SendError,

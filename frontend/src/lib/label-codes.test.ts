@@ -32,7 +32,7 @@ function readFrames(
 }
 
 describe("classifyLabelCode", () => {
-  it("names IMEIs, retail barcodes and an eSIM's EID by their check digits", () => {
+  it("names IMEIs, retail barcodes and an eSIM's EID by their check digits, and keeps anything else as another code", () => {
     expect(classifyLabelCode(` ${IMEI_1} `)).toEqual({
       kind: "imei",
       value: IMEI_1,
@@ -42,9 +42,12 @@ describe("classifyLabelCode", () => {
       value: "8806095299525",
     })
     expect(classifyLabelCode(EID)).toEqual({ kind: "eid", value: EID })
+    expect(classifyLabelCode("490154203237519")?.kind).toBe("other")
+    expect(classifyLabelCode("MADE IN VIETNAM")?.kind).toBe("other")
+    expect(classifyLabelCode("   ")).toBeNull()
   })
 
-  it("drops Apple's S and 1P in front of a serial and part number", () => {
+  it("drops Apple's S and 1P in front of a serial and part number, takes a model number as the part and letters with digits as a serial", () => {
     expect(classifyLabelCode("SF2LXK3ABCD1")).toEqual({
       kind: "serial",
       value: "F2LXK3ABCD1",
@@ -53,9 +56,6 @@ describe("classifyLabelCode", () => {
       kind: "part",
       value: "MYMJ3AA/A",
     })
-  })
-
-  it("takes a model number as the part and letters with digits as a serial", () => {
     expect(classifyLabelCode("SM-S931B/DS")).toEqual({
       kind: "part",
       value: "SM-S931B/DS",
@@ -74,23 +74,14 @@ describe("classifyLabelCode", () => {
     expect(isRetailBarcode("036000291452")).toBe(true)
     expect(isRetailBarcode("96385074")).toBe(true)
   })
-
-  it("keeps anything else as another code, and nothing for an empty read", () => {
-    expect(classifyLabelCode("490154203237519")?.kind).toBe("other")
-    expect(classifyLabelCode("MADE IN VIETNAM")?.kind).toBe("other")
-    expect(classifyLabelCode("   ")).toBeNull()
-  })
 })
 
 describe("trustedLabelCodes", () => {
-  it("lists a code only once two frames read it", () => {
+  it("lists a code only once two frames read it, counting a code once per frame however many times the frame shows it", () => {
     const sightings = readFrames([IMEI_1, "8806095299525"], [IMEI_1])
     expect(trustedLabelCodes(sightings)).toEqual([
       { kind: "imei", value: IMEI_1 },
     ])
-  })
-
-  it("counts a code once per frame, however many times the frame shows it", () => {
     expect(trustedLabelCodes(readFrames([IMEI_1, IMEI_1]))).toEqual([])
   })
 
@@ -118,9 +109,9 @@ describe("trustedLabelCodes", () => {
     expect(labelCodeOf(codes, "part")).toBeNull()
   })
 
-  it("keeps the label order while the camera pans past one IMEI", () => {
+  it("keeps the label order while the camera pans past one IMEI or reads IMEIs one at a time", () => {
     // Each frame is a different view, so heights only compare within one.
-    const codes = trustedLabelCodes(
+    const panned = trustedLabelCodes(
       readFrames(
         [[IMEI_1, 0.2]],
         [
@@ -130,11 +121,10 @@ describe("trustedLabelCodes", () => {
         [[IMEI_2, 0.1]]
       )
     )
-    expect(codes.map((code) => code.value)).toEqual([IMEI_1, IMEI_2])
-  })
+    expect(panned.map((code) => code.value)).toEqual([IMEI_1, IMEI_2])
 
-  it("orders IMEIs read one at a time once a frame shows them together", () => {
-    // IMEI 2 is read first and alone, higher in a later view than IMEI 1 was.
+    // IMEI 2 is read first and alone, higher in a later view than IMEI 1 was;
+    // the order settles once a frame shows them together.
     const codes = trustedLabelCodes(
       readFrames(
         [[IMEI_2, 0.1]],

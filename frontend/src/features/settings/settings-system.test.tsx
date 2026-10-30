@@ -57,4 +57,20 @@ describe("System information valuation", () => {
       screen.queryByText(/accessories are costed/i)
     ).not.toBeInTheDocument()
   })
+
+  it("words the tax state once, never as the stored marker", async () => {
+    await renderSystem(settings())
+    expect(screen.getByText("Not set up")).toBeInTheDocument()
+    expect(screen.queryByText(/not.configured/i)).not.toBeInTheDocument()
+    cleanup()
+
+    await renderSystem(
+      settings({ tax_configured: true, tax_status: "zero_rated_exports" })
+    )
+    expect(screen.getByText("Zero rated exports")).toBeInTheDocument()
+    cleanup()
+
+    await renderSystem(settings({ tax_configured: true, tax_applied: true }))
+    expect(screen.getByText("Applied")).toBeInTheDocument()
+  })
 })

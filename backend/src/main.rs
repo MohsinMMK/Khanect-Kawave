@@ -143,12 +143,19 @@ async fn run() {
                 if let Err(error) = khanect_api::sweep_expired_login_throttle(&pool).await {
                     tracing::warn!("login throttle sweep failed: {error:?}");
                 }
+                // Sign-ins that ended more than SESSION_RETENTION_DAYS ago.
+                if let Err(error) = khanect_api::sweep_ended_legacy_sessions(&pool).await {
+                    tracing::warn!("session retention sweep failed: {error:?}");
+                }
                 // Managed businesses via registry leases (fail-closed per
                 // business; one bad entry never blocks the rest). The lease
                 // lives in `context`, so eviction cannot close it mid-sweep.
                 if let khanect_api::DatabaseState::Configured(control) = &sweep_state.control {
                     if let Err(error) = khanect_api::sweep_expired_login_throttle(control).await {
                         tracing::warn!("control login throttle sweep failed: {error:?}");
+                    }
+                    if let Err(error) = khanect_api::sweep_ended_control_sessions(control).await {
+                        tracing::warn!("control session retention sweep failed: {error:?}");
                     }
                     let ready: Vec<(String, String)> = sqlx::query_as(
                         "SELECT business_id, schema_name FROM kawave_control.businesses WHERE status = 'ready'",

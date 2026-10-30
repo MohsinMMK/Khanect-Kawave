@@ -292,7 +292,7 @@ function PartyStatementSection({
  * statement gate so a failed refetch and Retry keeps the same-party queries.
  * Callers key by party id, so a different party resets both drafts.
  */
-export function PartyStatementAccounts({
+function PartyStatementAccounts({
   customerRows,
   supplierRows,
   showCustomerAccount,

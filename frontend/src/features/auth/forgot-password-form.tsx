@@ -11,9 +11,10 @@ import { Button } from "@/components/ui/button"
 import { AccountAlert, AccountStep } from "@/components/account-page"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { fetchLifecycleStatus, forgotPassword } from "@/lib/account-lifecycle"
+import { keys } from "@/lib/query-keys"
 export function ForgotPasswordForm() {
   const status = useQuery({
-    queryKey: ["public", "lifecycle-status"],
+    queryKey: keys.publicLifecycleStatus,
     queryFn: ({ signal }) => fetchLifecycleStatus(signal),
     retry: false,
   })

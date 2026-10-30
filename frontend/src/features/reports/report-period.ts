@@ -23,7 +23,7 @@ function shiftDays(day: string, days: number): string {
   return date.toISOString().slice(0, 10)
 }
 
-/** The inclusive Qatar dates a preset covers; All dates leaves both open. */
+/** The inclusive shop business dates a preset covers; All dates leaves both open. */
 export function presetDates(
   preset: ReportPeriodPreset,
   today = shopToday()

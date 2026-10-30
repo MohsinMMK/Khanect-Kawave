@@ -21,7 +21,7 @@ import {
 } from "./use-quote-revision-command"
 import { useQuoteTransition } from "./use-quote-transition"
 
-export type QuoteRecordDialog = "accept" | "cancel" | "pdf" | "convert"
+type QuoteRecordDialog = "accept" | "cancel" | "pdf" | "convert"
 
 /** Stands in while only the register row is loaded; reads no revision. */
 const NOT_LOADED = { kind: "held_cart", status: "draft" } as const

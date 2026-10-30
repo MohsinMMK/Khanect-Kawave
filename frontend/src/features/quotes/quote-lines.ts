@@ -5,19 +5,18 @@
 import {
   addMoney,
   allocateRemainingReceiptValue,
+  moneyDecimalsRule,
   moneyPositive,
   multiplyMoneyByQuantity,
   quantityGreater,
   quantityPositive,
 } from "@/lib/money"
-import { salesWorkStatusLabel } from "@/lib/document-status"
 import {
   hasValidSettlements,
   settlementsDraftTotal,
   type SettlementDraft,
 } from "@/lib/settlement"
 import type {
-  DeviceView,
   Product,
   SalesWorkItem,
   SalesWorkKind,
@@ -28,55 +27,12 @@ import type {
 
 export type DraftLine = SalesWorkLineWrite & { local_id: string }
 
-export function blankLine(): DraftLine {
-  return {
-    local_id: crypto.randomUUID(),
-    kind: "accessory",
-    variant_id: "",
-    quantity: "1",
-    unit_price: "",
-  }
-}
-
-/** Editable draft lines for a saved planned sale. */
-export function draftLinesFromWork(item: SalesWorkItem): DraftLine[] {
-  return item.lines.map((line) => ({
-    local_id: line.id,
-    id: line.id,
-    kind: line.kind,
-    device_id: line.device_id,
-    variant_id: line.variant_id,
-    service_id: line.service_id,
-    quantity: line.transaction_quantity ?? line.quantity,
-    unit_price: line.unit_price,
-    pack_version_id: line.pack_version_id,
-  }))
-}
-
-/** Line payloads for create/update without the client-only key. */
-export function draftLinesPayload(lines: readonly DraftLine[]) {
-  return lines.map(({ local_id: _localId, ...line }) => line)
-}
-
 export function kindLabel(kind: SalesWorkKind): string {
   return kind === "held_cart"
     ? "Held sale"
     : kind === "quotation"
       ? "Quote"
       : "Sales order"
-}
-
-/** Detail-header status wording, e.g. "Partly invoiced". */
-export function statusLabel(status: SalesWorkItem["status"]): string {
-  return salesWorkStatusLabel(status)
-}
-
-export function deviceLabel(
-  device: DeviceView,
-  variantNames: ReadonlyMap<string, string>
-): string {
-  const identifier = device.identifiers[0]?.value ?? "No IMEI or serial number"
-  return `${variantNames.get(device.variant_id) ?? "Device"} · ${identifier}`
 }
 
 /** Catalog facts needed to decide whether a stock line can be planned. */
@@ -127,7 +83,7 @@ export function stockItemPrerequisite(
   return null
 }
 
-export function draftLineItemId(line: DraftLine): string | null | undefined {
+function draftLineItemId(line: DraftLine): string | null | undefined {
   return line.kind === "device"
     ? line.device_id
     : line.kind === "service"
@@ -138,7 +94,7 @@ export function draftLineItemId(line: DraftLine): string | null | undefined {
 /**
  * Quantity and price guidance under the server's rules for a saved line
  * (positive quantity with at most 4 decimals, exactly 1 for a device; positive
- * QAR price with at most 2 decimals), or null when both can be saved.
+ * price at the shop currency's decimals), or null when both can be saved.
  */
 export function draftLineEntryError(
   line: Pick<DraftLine, "kind" | "quantity" | "unit_price">
@@ -153,14 +109,11 @@ export function draftLineEntryError(
     return "A device line is always one unit."
   if (!line.unit_price.trim()) return "Enter a unit price."
   if (!moneyPositive(line.unit_price))
-    return "Enter a unit price above zero with up to 2 decimals."
+    return `Enter a unit price above zero ${moneyDecimalsRule()}.`
   return null
 }
 
-export function draftLineValid(
-  line: DraftLine,
-  catalog: StockItemCatalog
-): boolean {
+function draftLineValid(line: DraftLine, catalog: StockItemCatalog): boolean {
   return Boolean(
     draftLineItemId(line) &&
     !draftLineEntryError(line) &&
@@ -179,10 +132,7 @@ export function draftValid(
 }
 
 /** Value of fulfilling `quantity` from a line's frozen remaining amount. */
-export function fulfillmentLineValue(
-  line: SalesWorkLine,
-  quantity: string
-): string {
+function fulfillmentLineValue(line: SalesWorkLine, quantity: string): string {
   return line.fulfillment_value_mode === "legacy_per_movement"
     ? multiplyMoneyByQuantity(line.unit_price, quantity)
     : line.remaining_net_entitlement !== null &&

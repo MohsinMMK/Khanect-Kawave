@@ -113,7 +113,7 @@ function useSaveProfile() {
 }
 
 /** The operator's photo, or their initials. */
-export function OperatorAvatar({
+function OperatorAvatar({
   operator,
   size = "default",
 }: {

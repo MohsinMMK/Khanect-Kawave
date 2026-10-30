@@ -5,13 +5,17 @@ import {
   Money01Icon,
   MoneyReceive01Icon,
   ReceiptDollarIcon,
+  CheckmarkCircle02Icon,
+  CreditCardIcon,
+  Folder01Icon,
+  Tag01Icon,
 } from "@hugeicons/core-free-icons"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice, FilterDateRange } from "@/components/filter-fields"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { FieldGroup } from "@/components/ui/field"
 import {
   WorkspaceToolbar,
   type WorkspaceToolbarMoreAction,
@@ -69,7 +73,6 @@ import { RegisterEmpty } from "@/components/register-empty"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { collectRegisterRows, exportColumnsFromTable } from "@/lib/export-table"
 import { RegisterList } from "@/components/register-list"
-import { DateRangeFields } from "./register-parts"
 import { EXPENSE_LAYOUT_STORAGE_KEY, ExpenseSheet } from "./expense-sheet"
 import { PAYMENT_LAYOUT_STORAGE_KEY, PaymentSheet } from "./payment-sheet"
 
@@ -363,62 +366,51 @@ export function PaymentsRegister({
             onClear: () => onSearchChange(clearFilters),
             children: (
               <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="payment-kind-filter">Type</FieldLabel>
-                  <AppSelect
-                    id="payment-kind-filter"
-                    placeholder="Any type"
-                    clearLabel="Any type"
-                    value={kind ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({
-                        kind: kindOptions.find(
-                          (option) => option.value === value
-                        )?.value,
-                      })
-                    }
-                    options={kindOptions}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="payment-method-filter">
-                    Paid by
-                  </FieldLabel>
-                  <AppSelect
-                    id="payment-method-filter"
-                    placeholder="Any method"
-                    clearLabel="Any method"
-                    value={search.method ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({
-                        method: PAYMENT_METHOD_OPTIONS.find(
-                          (option) => option.value === value
-                        )?.value,
-                      })
-                    }
-                    options={PAYMENT_METHOD_OPTIONS}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="payment-status-filter">
-                    Status
-                  </FieldLabel>
-                  <AppSelect
-                    id="payment-status-filter"
-                    placeholder="Any status"
-                    clearLabel="Any status"
-                    value={search.status ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({
-                        status: RECORD_STATUS_OPTIONS.find(
-                          (option) => option.value === value
-                        )?.value,
-                      })
-                    }
-                    options={RECORD_STATUS_OPTIONS}
-                  />
-                </Field>
-                <DateRangeFields
+                <FilterChoice
+                  id="payment-kind-filter"
+                  icon={Tag01Icon}
+                  label="Type"
+                  anyLabel="Any type"
+                  value={kind ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({
+                      kind: kindOptions.find((option) => option.value === value)
+                        ?.value,
+                    })
+                  }
+                  options={kindOptions}
+                />
+                <FilterChoice
+                  id="payment-method-filter"
+                  icon={CreditCardIcon}
+                  label="Paid by"
+                  anyLabel="Any method"
+                  value={search.method ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({
+                      method: PAYMENT_METHOD_OPTIONS.find(
+                        (option) => option.value === value
+                      )?.value,
+                    })
+                  }
+                  options={PAYMENT_METHOD_OPTIONS}
+                />
+                <FilterChoice
+                  id="payment-status-filter"
+                  icon={CheckmarkCircle02Icon}
+                  label="Status"
+                  anyLabel="Any status"
+                  value={search.status ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({
+                      status: RECORD_STATUS_OPTIONS.find(
+                        (option) => option.value === value
+                      )?.value,
+                    })
+                  }
+                  options={RECORD_STATUS_OPTIONS}
+                />
+                <FilterDateRange
                   idPrefix="payment-date"
                   from={search.from}
                   to={search.to}
@@ -704,61 +696,49 @@ export function ExpensesRegister({
             onClear: () => onSearchChange(clearFilters),
             children: (
               <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="expense-category-filter">
-                    Category
-                  </FieldLabel>
-                  <AppSelect
-                    id="expense-category-filter"
-                    placeholder="Any category"
-                    clearLabel="Any category"
-                    value={search.category ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({ category: value || undefined })
-                    }
-                    options={categoryOptions}
-                    disabled={!categoryOptions.length}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="expense-method-filter">
-                    Paid by
-                  </FieldLabel>
-                  <AppSelect
-                    id="expense-method-filter"
-                    placeholder="Any method"
-                    clearLabel="Any method"
-                    value={search.method ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({
-                        method: PAYMENT_METHOD_OPTIONS.find(
-                          (option) => option.value === value
-                        )?.value,
-                      })
-                    }
-                    options={PAYMENT_METHOD_OPTIONS}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="expense-status-filter">
-                    Status
-                  </FieldLabel>
-                  <AppSelect
-                    id="expense-status-filter"
-                    placeholder="Any status"
-                    clearLabel="Any status"
-                    value={search.status ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({
-                        status: RECORD_STATUS_OPTIONS.find(
-                          (option) => option.value === value
-                        )?.value,
-                      })
-                    }
-                    options={RECORD_STATUS_OPTIONS}
-                  />
-                </Field>
-                <DateRangeFields
+                <FilterChoice
+                  id="expense-category-filter"
+                  icon={Folder01Icon}
+                  label="Category"
+                  anyLabel="Any category"
+                  value={search.category ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({ category: value || undefined })
+                  }
+                  options={categoryOptions}
+                  disabled={!categoryOptions.length}
+                />
+                <FilterChoice
+                  id="expense-method-filter"
+                  icon={CreditCardIcon}
+                  label="Paid by"
+                  anyLabel="Any method"
+                  value={search.method ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({
+                      method: PAYMENT_METHOD_OPTIONS.find(
+                        (option) => option.value === value
+                      )?.value,
+                    })
+                  }
+                  options={PAYMENT_METHOD_OPTIONS}
+                />
+                <FilterChoice
+                  id="expense-status-filter"
+                  icon={CheckmarkCircle02Icon}
+                  label="Status"
+                  anyLabel="Any status"
+                  value={search.status ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({
+                      status: RECORD_STATUS_OPTIONS.find(
+                        (option) => option.value === value
+                      )?.value,
+                    })
+                  }
+                  options={RECORD_STATUS_OPTIONS}
+                />
+                <FilterDateRange
                   idPrefix="expense-date"
                   from={search.from}
                   to={search.to}

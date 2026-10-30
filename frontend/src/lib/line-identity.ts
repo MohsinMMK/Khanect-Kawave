@@ -1,4 +1,5 @@
 import { displayQuantity } from "@/lib/money"
+import { shopCurrency } from "@/lib/shop-location"
 import type { DocumentLineView } from "@/lib/types"
 
 const CATALOG_KINDS = new Set(["device", "accessory", "service"])
@@ -59,7 +60,7 @@ export function lineIdentityLines(line: DocumentLineView): string[] {
   }
   if (identity.transaction_unit_price && identity.pack_symbol) {
     parts.push(
-      `Posted price · QAR ${identity.transaction_unit_price} per ${identity.pack_symbol}`
+      `Posted price · ${shopCurrency()} ${identity.transaction_unit_price} per ${identity.pack_symbol}`
     )
   }
   return parts

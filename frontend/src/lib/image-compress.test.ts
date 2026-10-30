@@ -58,7 +58,7 @@ afterEach(() => {
 describe("compressProductPhoto", () => {
   const photo = new Blob(["photo"], { type: "image/jpeg" })
 
-  it("says in plain words when the browser cannot open the picture", async () => {
+  it("says in plain words when the browser cannot open the picture and refuses other file types", async () => {
     vi.stubGlobal(
       "createImageBitmap",
       vi.fn(async () => {
@@ -66,6 +66,9 @@ describe("compressProductPhoto", () => {
       })
     )
     await expect(compressProductPhoto(photo)).rejects.toThrow(OPEN_FAILED)
+    await expect(
+      compressProductPhoto(new Blob(["x"], { type: "image/gif" }))
+    ).rejects.toThrow("Choose a PNG, WebP, or JPEG image.")
   })
 
   it("scales the whole picture down until it is within 1 MB", async () => {
@@ -113,18 +116,12 @@ describe("compressProductPhoto", () => {
     )
     expect(close).toHaveBeenCalledOnce()
   })
-
-  it("refuses other file types", async () => {
-    await expect(
-      compressProductPhoto(new Blob(["x"], { type: "image/gif" }))
-    ).rejects.toThrow("Choose a PNG, WebP, or JPEG image.")
-  })
 })
 
 describe("compressAvatar", () => {
   const avatar = new File(["photo"], "me.jpg", { type: "image/jpeg" })
 
-  it("says in plain words when the browser cannot open the picture", async () => {
+  it("says in plain words when the browser cannot open the picture, and writes JPEG where the browser cannot write WebP", async () => {
     vi.stubGlobal(
       "createImageBitmap",
       vi.fn(async () => {
@@ -132,6 +129,14 @@ describe("compressAvatar", () => {
       })
     )
     await expect(compressAvatar(avatar)).rejects.toThrow(OPEN_FAILED)
+
+    stubBrowser({
+      width: 600,
+      height: 600,
+      sizeOf: () => 1000,
+      writesWebp: false,
+    })
+    expect((await compressAvatar(avatar)).mime).toBe("image/jpeg")
   })
 
   it("lowers the quality, then the size, until the square is within 96 KB", async () => {
@@ -148,15 +153,5 @@ describe("compressAvatar", () => {
       512, 512, 512, 512, 512, 384,
     ])
     expect(result.mime).toBe("image/webp")
-  })
-
-  it("writes JPEG where the browser cannot write WebP", async () => {
-    stubBrowser({
-      width: 600,
-      height: 600,
-      sizeOf: () => 1000,
-      writesWebp: false,
-    })
-    expect((await compressAvatar(avatar)).mime).toBe("image/jpeg")
   })
 })

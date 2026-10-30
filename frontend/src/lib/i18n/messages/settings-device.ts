@@ -12,8 +12,6 @@ export const settingsDeviceEn = {
   "settings.appearance.storageUnavailableHelp":
     "Changes apply now but are lost when you close the page.",
   "settings.appearance.theme": "Theme",
-  "settings.appearance.themeHelp":
-    "System follows this device’s light or dark setting.",
   "settings.appearance.theme.light": "Light",
   "settings.appearance.theme.dark": "Dark",
   "settings.appearance.theme.system": "System",
@@ -102,8 +100,6 @@ export const settingsDeviceEn = {
 
   // About & checks
   "settings.system.tax": "Tax",
-  "settings.system.taxApplied": "Applied",
-  "settings.system.taxNotApplied": "Not applied",
   "settings.system.taxAppliedHelp": "Sales currently use the tax setting.",
   "settings.system.taxConfiguredHelp":
     "Tax is set up, but sales are saved without tax.",

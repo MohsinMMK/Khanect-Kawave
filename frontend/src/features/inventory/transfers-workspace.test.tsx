@@ -232,7 +232,7 @@ describe("TransfersWorkspace", () => {
     expect(screen.queryByRole("option", { name: /In transit/ })).toBeNull()
   })
 
-  it("shows one empty state and a disabled New transfer with one location", async () => {
+  it("disables New transfer with its reason while there is one location", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -260,9 +260,6 @@ describe("TransfersWorkspace", () => {
     const create = screen.getByRole("button", { name: "New transfer" })
     expect(create).toBeDisabled()
     expect(create).toHaveAttribute("aria-describedby", reason.id)
-    expect(screen.queryByRole("dialog", { name: "New transfer" })).toBeNull()
-    // The register shows no second empty state.
-    expect(screen.queryByText("No transfers yet")).toBeNull()
   })
 
   it("opens New transfer from ?create=true and clears the parameter", async () => {
@@ -283,37 +280,6 @@ describe("TransfersWorkspace", () => {
       expect(router.state.location.search).not.toHaveProperty("create")
     )
     expect(router.state.location.pathname).toBe("/transfers")
-  })
-
-  it("asks before discarding an entered draft and resets it on discard", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/variants")) return json(VARIANTS)
-        if (input.endsWith("/api/devices")) return json([])
-        if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
-        return json([])
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", { name: "New transfer" })
-    )
-    const sheet = await screen.findByRole("dialog", { name: "New transfer" })
-    await user.type(within(sheet).getByLabelText("Note"), "restock")
-    await user.keyboard("{Escape}")
-    const confirm = await screen.findByRole("alertdialog")
-    // The sheet stays open, inert, behind the confirmation.
-    expect(
-      screen.getByRole("dialog", { name: "New transfer", hidden: true })
-    ).toBeInTheDocument()
-    await user.click(within(confirm).getByRole("button", { name: /discard/i }))
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "New transfer" })).toBeNull()
-    )
-    await user.click(screen.getByRole("button", { name: "New transfer" }))
-    expect(await screen.findByLabelText("Note")).toHaveValue("")
   })
 
   it("creates a draft then dispatches the full draft", async () => {

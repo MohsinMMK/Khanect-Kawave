@@ -97,8 +97,8 @@ function initialLinkExpiry(quote: QuoteRevision | undefined): string {
   return quote ? utcToShopWall(new Date(quote.expires_at)) : ""
 }
 
-/** The entered Qatar wall time as an instant, or null when invalid. */
-function qatarExpiry(wall: string): Date | null {
+/** The entered shop wall time as an instant, or null when invalid. */
+function shopExpiry(wall: string): Date | null {
   try {
     return new Date(shopWallToUtc(wall))
   } catch {
@@ -201,7 +201,7 @@ function QuoteCommandForm({
     } else {
       if (!quote) return
       if (action === "send") {
-        const date = qatarExpiry(expires)
+        const date = shopExpiry(expires)
         if (
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
           !date ||

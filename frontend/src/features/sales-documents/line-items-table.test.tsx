@@ -29,23 +29,20 @@ const rows: LineItemRow[] = [
     packValue: "",
     unitPrice: "abc",
     amount: null,
-    error: "Enter a QAR price with no more than 2 decimal places",
+    error: "Enter a QAR price with up to 2 decimals",
     needsConfirmation: true,
   },
 ]
 
 describe("LineItemsTable", () => {
   it("renders identities, LTR-isolated identifiers and amounts", () => {
-    const { container } = render(<LineItemsTable rows={rows} />)
+    render(<LineItemsTable rows={rows} />)
     const table = screen.getByRole("table", { name: "Line items" })
     expect(within(table).getByText("iPhone 17 Pro")).toBeInTheDocument()
     const imei = within(table).getByText("IMEI 356000000000001")
     expect(imei.tagName).toBe("BDI")
     expect(imei).toHaveAttribute("dir", "ltr")
     expect(within(table).getAllByText("—")).toHaveLength(2)
-    expect(
-      container.querySelector('[data-slot="line-items-table"]')
-    ).toHaveClass("@container")
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
   })
 
@@ -68,7 +65,7 @@ describe("LineItemsTable", () => {
     })[1]
     expect(price).toHaveAttribute("aria-invalid", "true")
     expect(price).toHaveAccessibleDescription(
-      "Enter a QAR price with no more than 2 decimal places"
+      "Enter a QAR price with up to 2 decimals"
     )
     await user.click(screen.getByRole("button", { name: "Confirm QAR abc" }))
     expect(handlers.onConfirmPrice).toHaveBeenCalledWith("cable")

@@ -31,8 +31,12 @@ import { useIdempotencyKey } from "@/lib/idempotency"
 import { isDefiniteRejection } from "@/lib/http"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
-import { parseStaffMoney } from "@/lib/money"
-import { positiveAmount, validJournalSide } from "./accounting-model"
+import { parseStaffMoney, quantityPositive, zeroMoney } from "@/lib/money"
+import {
+  journalAmount,
+  positiveAmount,
+  validJournalSide,
+} from "./accounting-model"
 
 type OpeningAttempt = Readonly<{
   command: Readonly<Record<string, unknown>>
@@ -57,12 +61,12 @@ export function OpeningPanel({
   const parties = useQuery({ queryKey: keys.parties, queryFn: fetchParties })
   const [periodId, setPeriodId] = useState("")
   const [a1, setA1] = useState("")
-  const [d1, setD1] = useState("0.00")
-  const [c1, setC1] = useState("0.00")
+  const [d1, setD1] = useState(zeroMoney)
+  const [c1, setC1] = useState(zeroMoney)
   const [p1, setP1] = useState("")
   const [a2, setA2] = useState("")
-  const [d2, setD2] = useState("0.00")
-  const [c2, setC2] = useState("0.00")
+  const [d2, setD2] = useState(zeroMoney)
+  const [c2, setC2] = useState(zeroMoney)
   const [p2, setP2] = useState("")
   const [deviceVariant, setDeviceVariant] = useState("")
   const [imei, setImei] = useState("")
@@ -133,7 +137,7 @@ export function OpeningPanel({
         if (accVariant && accQty && accCost && accPackId) {
           await validateCatalogConversion({
             pack_version_id: accPackId,
-            quantity: accQty,
+            quantity: accQty.trim(),
           })
         }
         current = {
@@ -161,7 +165,7 @@ export function OpeningPanel({
                 ? [
                     {
                       variant_id: accVariant,
-                      quantity: accQty,
+                      quantity: accQty.trim(),
                       unit_cost: parseStaffMoney(accCost) ?? accCost,
                       ...(accPackId ? { pack_version_id: accPackId } : {}),
                     },
@@ -170,14 +174,14 @@ export function OpeningPanel({
             lines: [
               {
                 account_id: a1,
-                debit: parseStaffMoney(d1) ?? d1,
-                credit: parseStaffMoney(c1) ?? c1,
+                debit: journalAmount(d1) ?? d1,
+                credit: journalAmount(c1) ?? c1,
                 party_id: p1 || null,
               },
               {
                 account_id: a2,
-                debit: parseStaffMoney(d2) ?? d2,
-                credit: parseStaffMoney(c2) ?? c2,
+                debit: journalAmount(d2) ?? d2,
+                credit: journalAmount(c2) ?? c2,
                 party_id: p2 || null,
               },
             ].filter((line) => line.account_id),
@@ -275,8 +279,7 @@ export function OpeningPanel({
                   positiveAmount(deviceCost))) &&
               (!(accVariant || accQty || accCost) ||
                 (accVariant &&
-                  /^\d+(?:\.\d{1,4})?$/.test(accQty.trim()) &&
-                  Number(accQty) > 0 &&
+                  quantityPositive(accQty) &&
                   positiveAmount(accCost)))
             ),
             hint:

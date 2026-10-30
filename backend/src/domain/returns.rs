@@ -1177,6 +1177,46 @@ pub async fn post_purchase_return(
             .map(|accessory| accessory.variant_id.as_str()),
         "variant_id",
     )?;
+    // Stock lock order: variants sorted, then devices sorted, before the
+    // per-line checks below re-enter them in request order.
+    let returned_device_ids: Vec<&str> = request
+        .devices
+        .iter()
+        .flatten()
+        .map(|device| device.device_id.as_str())
+        .collect();
+    let mut return_variant_ids: Vec<String> = orig_lines
+        .iter()
+        .filter(|row| {
+            row.try_get::<Option<String>, _>("device_id")
+                .ok()
+                .flatten()
+                .is_some_and(|id| returned_device_ids.contains(&id.as_str()))
+        })
+        .filter_map(|row| {
+            row.try_get::<Option<String>, _>("variant_id")
+                .ok()
+                .flatten()
+        })
+        .chain(
+            request
+                .accessories
+                .iter()
+                .flatten()
+                .map(|accessory| accessory.variant_id.clone()),
+        )
+        .collect();
+    return_variant_ids.sort_unstable();
+    return_variant_ids.dedup();
+    for variant_id in &return_variant_ids {
+        super::stock::lock_variant_any_status(&mut tx, variant_id).await?;
+    }
+    if !returned_device_ids.is_empty() {
+        sqlx::query("SELECT id FROM devices WHERE id = ANY($1) ORDER BY id FOR UPDATE")
+            .bind(&returned_device_ids)
+            .fetch_all(&mut *tx)
+            .await?;
+    }
     let mut gl = Vec::new();
     let mut total = Decimal::ZERO;
     let mut stock_ops = Vec::new();

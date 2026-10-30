@@ -84,7 +84,7 @@ describe("http client", () => {
     expect(requiredStepPath("forbidden", "/")).toBe(null)
   })
 
-  it("treats unfinished account steps as definite rejections", () => {
+  it("treats unfinished account steps and credit-limit refusals as definite rejections at their own status", () => {
     for (const code of ["password_required", "access_pending"]) {
       expect(isDefiniteRejection(new ApiRequestError("held", 403, code))).toBe(
         true
@@ -93,9 +93,6 @@ describe("http client", () => {
         false
       )
     }
-  })
-
-  it("treats credit-limit refusals as definite rejections at their own status", () => {
     const refusal = (status: number, code: string) =>
       isDefiniteRejection(new ApiRequestError("over", status, code))
     expect(refusal(409, "credit_limit_exceeded")).toBe(true)
@@ -181,27 +178,31 @@ describe("http client", () => {
     expect(isDefiniteRejection(error)).toBe(false)
   })
 
-  it("tells staff the system is busy when the database pool is full", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response(
-            JSON.stringify({ error: { code: "pool_saturated", message: "" } }),
-            { status: 503, headers: { "Content-Type": "application/json" } }
-          )
+  it("gives the pool_saturated and statement_timeout 503s their calm retry messages", async () => {
+    for (const [code, message] of [
+      ["pool_saturated", "The system is busy. Try again in a moment."],
+      [
+        "statement_timeout",
+        "This took too long to finish. Try again; for a report, choose a shorter date range.",
+      ],
+    ]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          async () =>
+            new Response(JSON.stringify({ error: { code, message: "" } }), {
+              status: 503,
+              headers: { "Content-Type": "application/json" },
+            })
+        )
       )
-    )
 
-    const error = await apiRequest("POST", "/api/sales").catch(
-      (caught: unknown) => caught
-    )
-    expect(error).toMatchObject({
-      status: 503,
-      code: "pool_saturated",
-      message: "The system is busy. Try again in a moment.",
-    })
-    expect(isDefiniteRejection(error)).toBe(false)
+      const error = await apiRequest("POST", "/api/sales").catch(
+        (caught: unknown) => caught
+      )
+      expect(error).toMatchObject({ status: 503, code, message })
+      expect(isDefiniteRejection(error)).toBe(false)
+    }
   })
 
   it("parses API error envelope", async () => {
@@ -367,7 +368,7 @@ describe("definite application rejection", () => {
     }
   })
 
-  it("keeps unknown codes and key mismatches uncertain at 400, 409, 500 and 503", () => {
+  it("keeps unknown codes and key mismatches uncertain at 400, 409, 500 and 503, and non-API errors uncertain", () => {
     for (const status of [400, 409, 500, 503]) {
       expect(
         isDefiniteRejection(
@@ -382,6 +383,15 @@ describe("definite application rejection", () => {
         ),
         `idempotency_mismatch at ${status}`
       ).toBe(false)
+    }
+    const errors: unknown[] = [
+      new TypeError("Failed to fetch"),
+      { status: 400, code: "validation_failed" },
+      null,
+      undefined,
+    ]
+    for (const error of errors) {
+      expect(isDefiniteRejection(error), String(error)).toBe(false)
     }
   })
 
@@ -413,18 +423,6 @@ describe("definite application rejection", () => {
         isDefiniteRejection(error, { 400: ["unbalanced_journal"] }),
         `journal opt-in at ${status}`
       ).toBe(false)
-    }
-  })
-
-  it("keeps non-API errors uncertain", () => {
-    const errors: unknown[] = [
-      new TypeError("Failed to fetch"),
-      { status: 400, code: "validation_failed" },
-      null,
-      undefined,
-    ]
-    for (const error of errors) {
-      expect(isDefiniteRejection(error), String(error)).toBe(false)
     }
   })
 })

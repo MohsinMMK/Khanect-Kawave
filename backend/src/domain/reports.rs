@@ -145,6 +145,7 @@ pub async fn trial_balance(
     pool: &PgPool,
     as_of: Option<NaiveDate>,
 ) -> Result<TrialBalance, AppError> {
+    let mut tx = begin_report(pool).await?;
     let rows = sqlx::query(
         "SELECT a.id, a.code, a.name, a.nature, a.report_group, a.account_purpose,
                 COALESCE(SUM(jl.debit_amount), 0) AS debit,
@@ -157,8 +158,9 @@ pub async fn trial_balance(
          ORDER BY a.code",
     )
     .bind(as_of)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     let mut accounts = Vec::new();
     let mut total_debit = Decimal::ZERO;
     let mut total_credit = Decimal::ZERO;
@@ -187,6 +189,21 @@ pub async fn trial_balance(
         total_debit: money_string(total_debit),
         total_credit: money_string(total_credit),
     })
+}
+
+/// Statement limit for the financial reports (trial balance, P&L, balance
+/// sheet, general ledger, aged balances). It is transaction-local, so COMMIT
+/// or ROLLBACK ends it, including the rollback sqlx queues when a dropped
+/// request abandons the report; a pooled connection never keeps it. A
+/// cancelled statement (SQLSTATE 57014) maps to 503 `statement_timeout`.
+async fn begin_report(
+    pool: &PgPool,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, AppError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('statement_timeout', '10s', true)")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
 }
 
 fn nature_balance(nature: &str, debit: Decimal, credit: Decimal) -> Decimal {
@@ -304,6 +321,7 @@ async fn ranged_accounts(
     from_date: Option<NaiveDate>,
     to_date: Option<NaiveDate>,
 ) -> Result<Vec<AccountBalance>, AppError> {
+    let mut tx = begin_report(pool).await?;
     let rows = sqlx::query(
         "SELECT a.id, a.code, a.name, a.nature, a.report_group, a.account_purpose,
                 COALESCE(SUM(jl.debit_amount), 0) AS debit,
@@ -318,8 +336,9 @@ async fn ranged_accounts(
     )
     .bind(from_date)
     .bind(to_date)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     rows.into_iter()
         .map(|row| {
             let debit: Decimal = row.try_get("debit")?;
@@ -346,6 +365,7 @@ pub async fn general_ledger(
     from_date: Option<NaiveDate>,
     to_date: Option<NaiveDate>,
 ) -> Result<Vec<LedgerLine>, AppError> {
+    let mut tx = begin_report(pool).await?;
     let rows = sqlx::query(
         "SELECT j.posted_at, j.id AS journal_id, j.document_id, jl.account_id,
                 COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,j.transaction_sequence,
@@ -362,8 +382,9 @@ pub async fn general_ledger(
     .bind(account_id)
     .bind(from_date)
     .bind(to_date)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     rows.into_iter()
         .map(|row| {
             Ok(LedgerLine {
@@ -572,6 +593,7 @@ pub async fn stock_valuation(pool: &PgPool) -> Result<StockValuation, AppError> 
 }
 
 pub async fn party_open(pool: &PgPool, entry_kind: &str) -> Result<Vec<PartyBalance>, AppError> {
+    let mut tx = begin_report(pool).await?;
     let rows = sqlx::query(
         "SELECT p.id, p.display_name, $1 AS entry_kind, COALESCE(SUM(s.open_amount), 0) AS open_amount
          FROM parties p
@@ -581,8 +603,9 @@ pub async fn party_open(pool: &PgPool, entry_kind: &str) -> Result<Vec<PartyBala
          ORDER BY p.display_name",
     )
     .bind(entry_kind)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     rows.into_iter()
         .map(|row| {
             Ok(PartyBalance {
@@ -687,7 +710,7 @@ pub fn profit_and_loss_csv(report: &ProfitAndLoss) -> String {
         }
     }
     out.push_str(&format!(
-        "summary,gross_profit,{},,,,\nsummary,net_result,{},,,,\n",
+        "summary,gross_profit,,,,{}\nsummary,net_result,,,,{}\n",
         report.gross_profit, report.net_result
     ));
     out
@@ -712,7 +735,7 @@ pub fn balance_sheet_csv(report: &BalanceSheet) -> String {
         }
     }
     out.push_str(&format!(
-        "summary,current_result,{},,,,\nsummary,total_assets,{},,,,\nsummary,total_liabilities_and_equity,{},,,,\n",
+        "summary,current_result,,,,{}\nsummary,total_assets,,,,{}\nsummary,total_liabilities_and_equity,,,,{}\n",
         report.current_result, report.total_assets, report.total_liabilities_and_equity
     ));
     out
@@ -807,8 +830,9 @@ mod tests {
             net_result: "2.00".into(),
         });
         assert!(csv.starts_with("section,code,name,debit,credit,balance\n"));
-        assert!(csv.contains("summary,gross_profit,1.00"));
-        assert!(csv.contains("summary,net_result,2.00"));
+        assert!(csv.contains("summary,gross_profit,,,,1.00\n"));
+        assert!(csv.contains("summary,net_result,,,,2.00\n"));
+        assert!(csv.lines().all(|line| line.split(',').count() == 6));
     }
 
     #[test]

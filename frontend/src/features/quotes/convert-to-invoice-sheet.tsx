@@ -21,10 +21,10 @@ import { Spinner } from "@/components/ui/spinner"
 import { invoiceRecordLink } from "@/features/invoices/invoice-links"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
 import { shopToday } from "@/lib/qatar"
-import { displayQuantity } from "@/features/sales-documents/display-quantity"
 import { fetchOpenPeriods, fulfillSalesWork } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { isQuantityString } from "@/lib/money"
+import { displayQuantity, isQuantityString } from "@/lib/money"
+import { shopCurrency } from "@/lib/shop-location"
 import { keys } from "@/lib/query-keys"
 import {
   buildSettlements,
@@ -310,7 +310,9 @@ export function ConvertToInvoiceSheet({
               showCashSession
             />
             {showErrors && !settlementMatches ? (
-              <FieldError>Payment must equal QAR {total}.</FieldError>
+              <FieldError>
+                Payment must equal {shopCurrency()} {total}.
+              </FieldError>
             ) : null}
           </RecordFieldSection>
 

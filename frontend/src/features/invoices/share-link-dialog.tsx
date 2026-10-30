@@ -511,6 +511,7 @@ function WhatsAppShareButton({
             />
           }
         >
+          <HugeiconsIcon icon={WhatsappIcon} aria-hidden="true" />
           Choose a chat in WhatsApp
         </DropdownMenuItem>
       </DropdownMenuContent>

@@ -6,8 +6,9 @@ import {
   MoneyReceive01Icon,
   MoneySend01Icon,
 } from "@hugeicons/core-free-icons"
-import type { PermissionKey } from "@/lib/permissions"
-import type { DocumentView } from "@/lib/types"
+import { can, type PermissionKey } from "@/lib/permissions"
+import { isBooksRole } from "@/lib/roles"
+import type { AuthUser, DocumentView } from "@/lib/types"
 
 type MoneyLegacyTask = "receipt" | "payment" | "cash"
 export type MoneyActionId =
@@ -152,6 +153,22 @@ export const MONEY_ACTIONS: MoneyAction[] = [
   },
 ]
 
+/**
+ * The Money tasks this person may start: books tasks need a books role, and
+ * a task with a per-person permission needs it too. The server still checks.
+ */
+export function availableMoneyActions(
+  user: Pick<AuthUser, "role" | "capabilities"> | null | undefined
+): MoneyAction[] {
+  const books = user ? isBooksRole(user.role) : false
+  return MONEY_ACTIONS.filter(
+    (action) =>
+      (!action.requiresBooks || books) &&
+      (!action.permission || can(user, action.permission))
+  )
+}
+
+/** Old task ids kept for bookmarks; new links use the action ids. */
 const LEGACY_INITIAL_ACTIONS: Record<MoneyLegacyTask, MoneyActionId> = {
   receipt: "customer-payment",
   payment: "supplier-payment",

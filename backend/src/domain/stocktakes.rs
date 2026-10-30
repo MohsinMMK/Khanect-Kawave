@@ -1279,14 +1279,20 @@ async fn compute_stale(
 }
 
 async fn is_stale(pool: &PgPool, session_id: &str) -> Result<bool, AppError> {
-    let header: Option<(String,)> =
-        sqlx::query_as("SELECT location_id FROM stocktake_sessions WHERE id = $1")
+    let header: Option<(String, String)> =
+        sqlx::query_as("SELECT location_id, status FROM stocktake_sessions WHERE id = $1")
             .bind(session_id)
             .fetch_optional(pool)
             .await?;
-    let Some((location_id,)) = header else {
+    let Some((location_id, status)) = header else {
         return Err(AppError::not_found("Stock count not found."));
     };
+    // Only a draft can still be applied, so only a draft can go out of date.
+    // Skipping applied and cancelled counts keeps the list from taking the
+    // location lock and rebuilding stock once per finished row.
+    if status != "draft" {
+        return Ok(false);
+    }
     let mut tx = pool.begin().await?;
     super::locations::lock_location_state(&mut tx).await?;
     let stale = compute_stale(&mut tx, session_id, &location_id).await;

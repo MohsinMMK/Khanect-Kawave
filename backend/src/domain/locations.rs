@@ -5,11 +5,12 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use crate::error::AppError;
 use crate::ids::new_id;
 
-/// Stays database-wide on purpose: the stock-location triggers in migrations
-/// 0018 and 0019 take this exact single-key lock inside the same transaction.
-/// Scoping only the Rust call would add a second lock order without removing
-/// the trigger's global wait. Scoping it needs a trigger migration.
-pub(crate) const LOCATION_STATE_LOCK_KEY: i64 = 740_017;
+/// Business-scoped lock name for current-location selection, location
+/// activation and every stock location write. The stock-location triggers
+/// (migration 0094, replacing the database-wide key of 0018 and 0019) take
+/// `(hashtext(current_schema()), hashtext('location_state'))`, the same key
+/// `lock_business_key` derives, so this call and the triggers are one lock.
+pub(crate) const LOCATION_STATE_LOCK_NAME: &str = "location_state";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct InventoryLocation {
@@ -239,11 +240,7 @@ async fn load_location_for_update(
 pub(crate) async fn lock_location_state(
     tx: &mut Transaction<'_, Postgres>,
 ) -> Result<(), AppError> {
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(LOCATION_STATE_LOCK_KEY)
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+    crate::domain::business_lock::lock_business_key(tx, LOCATION_STATE_LOCK_NAME).await
 }
 
 pub(crate) async fn current_stock_location(

@@ -23,6 +23,7 @@ import { TaskActionBar } from "@/components/task-action-bar"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useT } from "@/lib/i18n/i18n"
 import { SectionTitle } from "@/components/workspace-heading"
 
 /**
@@ -125,7 +126,7 @@ export function AccountStep({
   headingRef,
   onBack,
   backDisabled = false,
-  backLabel = "Back",
+  backLabel,
   action,
   secondary,
   onSubmit,
@@ -139,7 +140,7 @@ export function AccountStep({
   /** Shows the Back icon button. */
   onBack?: () => void
   backDisabled?: boolean
-  /** The Back button's accessible name; the Console passes its own words. */
+  /** The Back button's accessible name; the interface language's "Back" when left out. */
   backLabel?: string
   /** The pinned primary button. */
   action?: ReactNode
@@ -148,6 +149,7 @@ export function AccountStep({
   onSubmit?: (event: FormEvent<HTMLFormElement>) => void
   children?: ReactNode
 }) {
+  const t = useT()
   const titleId = useId()
   const phone = useIsMobile()
   const scroll = useRef<HTMLDivElement | null>(null)
@@ -196,7 +198,7 @@ export function AccountStep({
             type="button"
             variant="secondary"
             size="sm"
-            aria-label={backLabel}
+            aria-label={backLabel ?? t("shell.back")}
             disabled={backDisabled}
             onClick={onBack}
             className="shrink-0"

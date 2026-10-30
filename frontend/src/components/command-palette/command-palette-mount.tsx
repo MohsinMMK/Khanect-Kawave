@@ -9,8 +9,7 @@ import {
 import { useQuery } from "@tanstack/react-query"
 
 import { useAuth } from "@/lib/auth"
-import { fetchSettings } from "@/lib/api"
-import { keys } from "@/lib/query-keys"
+import { settingsQueryOptions } from "@/lib/settings-query"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { CommandPalette as LoadedPalette } from "./command-palette"
 import {
@@ -57,10 +56,8 @@ export function CommandPaletteMount() {
     () => 0
   )
   const settings = useQuery({
-    queryKey: keys.settings,
-    queryFn: fetchSettings,
+    ...settingsQueryOptions(),
     enabled: Boolean(user),
-    staleTime: 30_000,
   })
   const signedIn = Boolean(user)
   useEffect(() => {

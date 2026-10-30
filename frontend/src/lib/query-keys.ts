@@ -12,6 +12,11 @@ export const keys = {
     return businessQueryKey(["pos-held-carts"] as const)
   },
   me: ["auth", "me"] as const,
+  /** Whether sign-up and Google sign-in are open; public, not per shop. */
+  publicLifecycleStatus: ["public", "lifecycle-status"] as const,
+  /** One opening of two-factor setup (a new secret each time); personal. */
+  twoFactorSetup: (openingId: string) =>
+    ["two-factor-setup", openingId] as const,
   get sellCustomers() {
     return businessQueryKey(["sell", "customers"] as const)
   },

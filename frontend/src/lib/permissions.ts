@@ -109,7 +109,7 @@ export function isPermissionKey(value: unknown): value is PermissionKey {
   )
 }
 
-export function permissionDefinition(key: PermissionKey): PermissionDefinition {
+function permissionDefinition(key: PermissionKey): PermissionDefinition {
   const definition = BY_KEY.get(key)
   if (!definition) throw new Error(`Unknown permission: ${key}`)
   return definition
@@ -140,11 +140,4 @@ export function can(
   if (user.role === "owner") return true
   if (Array.isArray(user.capabilities)) return user.capabilities.includes(key)
   return roleDefault(user.role, key)
-}
-
-/** The permissions this person has, in display order. */
-export function effectivePermissions(
-  user: Pick<AuthUser, "role" | "capabilities"> | null | undefined
-): PermissionDefinition[] {
-  return PERMISSIONS.filter((definition) => can(user, definition.key))
 }

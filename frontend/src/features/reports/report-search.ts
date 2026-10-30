@@ -17,7 +17,7 @@ import { REPORT_PERIODS, type ReportPeriodPreset } from "./report-period"
 export type ReportSearch = {
   kind?: OperationalReportKind
   period?: Exclude<ReportPeriodPreset, "all">
-  /** Inclusive Qatar business dates, `YYYY-MM-DD`; they replace a preset. */
+  /** Inclusive shop business dates, `YYYY-MM-DD`; they replace a preset. */
   from?: string
   to?: string
   location?: string

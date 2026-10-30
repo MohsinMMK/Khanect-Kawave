@@ -12,21 +12,22 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::error::AppError;
 use crate::ids::new_id;
-use crate::money::{money_string, parse_money_uncapped, parse_quantity_uncapped, round_money};
+use crate::money::money_string;
 
 use super::ledger::{hash_payload, require_idempotency_key};
 use super::sale::SaleRequest;
 use super::transaction_date::DatedRequest;
+use super::working_state::{
+    MAX_CLIENT_LINE_ID_CHARS, MAX_ID_CHARS, MAX_REASON_CHARS, MAX_SEARCH_CHARS, add_line_estimate,
+    audit_tx, bounded_text, optional_id, optional_line_ids, optional_money, optional_quantity,
+    parse_cursor, timestamp, validate_line_discount,
+};
 
 pub const MAX_DRAFT_LINES: usize = 200;
 pub const MAX_DRAFT_CONTENT_BYTES: usize = 262_144;
 pub const MAX_MEMO_CHARS: usize = 500;
 pub const MAX_CUSTOMER_REFERENCE_CHARS: usize = 200;
 pub const MAX_CUSTOMER_NOTES_CHARS: usize = 2000;
-const MAX_REASON_CHARS: usize = 500;
-const MAX_ID_CHARS: usize = 128;
-const MAX_CLIENT_LINE_ID_CHARS: usize = 64;
-const MAX_SEARCH_CHARS: usize = 120;
 
 /// Editable invoice content. Deliberately excludes period, settlements,
 /// transaction dates/backdate reasons, promotion tokens and credit override
@@ -180,73 +181,6 @@ pub fn draft_closed() -> AppError {
     )
 }
 
-fn bounded_text(
-    value: Option<&str>,
-    field: &str,
-    max_chars: usize,
-    multiline: bool,
-) -> Result<(), AppError> {
-    let Some(value) = value else {
-        return Ok(());
-    };
-    let control = value
-        .chars()
-        .any(|c| c.is_control() && !(multiline && matches!(c, '\n' | '\r' | '\t')));
-    if value.chars().count() > max_chars || control {
-        return Err(AppError::validation(format!(
-            "The {field} must be at most {max_chars} characters.",
-            field = crate::error::field_label(field)
-        )));
-    }
-    Ok(())
-}
-
-fn optional_id(value: Option<&str>, field: &str, max_chars: usize) -> Result<(), AppError> {
-    if let Some(value) = value
-        && (value.trim().is_empty()
-            || value.len() > max_chars
-            || value.chars().any(char::is_control))
-    {
-        return Err(AppError::validation(format!(
-            "The {field} is not valid. Reload and try again.",
-            field = crate::error::field_label(field)
-        )));
-    }
-    Ok(())
-}
-
-fn optional_money(value: Option<&str>, field: &str) -> Result<Option<Decimal>, AppError> {
-    value
-        .map(|text| {
-            parse_money_uncapped(text)
-                .ok()
-                .filter(|amount| *amount >= Decimal::ZERO)
-                .ok_or_else(|| {
-                    AppError::validation(format!(
-                        "The {field} must be an amount of 0 or more with {places}.",
-                        field = crate::error::field_label(field),
-                        places = crate::money::decimal_places_rule()
-                    ))
-                })
-        })
-        .transpose()
-}
-
-fn optional_quantity(value: Option<&str>) -> Result<Option<Decimal>, AppError> {
-    value
-        .map(|text| {
-            parse_quantity_uncapped(text)
-                .ok()
-                .filter(|quantity| *quantity >= Decimal::ZERO)
-                .ok_or_else(|| {
-                    AppError::validation(
-                        "Enter a quantity of 0 or more with at most 4 decimal places.",
-                    )
-                })
-        })
-        .transpose()
-}
-
 /// Syntax only: the due date is checked against the invoice date at posting.
 fn validate_terms(content: &InvoiceDraftContent) -> Result<(), AppError> {
     if content.payment_terms_days.is_some() && content.due_on.is_some() {
@@ -274,57 +208,12 @@ fn validate_terms(content: &InvoiceDraftContent) -> Result<(), AppError> {
     Ok(())
 }
 
-/// A draft line discount percent: 0 or more, two decimal places in every
-/// currency.
-pub(crate) fn optional_percent(value: Option<&str>) -> Result<Option<Decimal>, AppError> {
-    value
-        .map(|text| {
-            crate::money::parse_percent(text)
-                .ok()
-                .filter(|percent| *percent >= Decimal::ZERO)
-                .ok_or_else(|| {
-                    AppError::validation(
-                        "The discount percent must be 0 or more with at most 2 decimal places.",
-                    )
-                })
-        })
-        .transpose()
-}
-
-/// A draft line discount may be zero while editing; posting requires > 0.
-fn validate_line_discount(line: &InvoiceDraftLine) -> Result<(), AppError> {
-    if line.discount_amount.is_some() && line.discount_percent.is_some() {
-        return Err(AppError::validation(
-            "Give a line discount as an amount or a percentage, not both.",
-        ));
-    }
-    optional_money(line.discount_amount.as_deref(), "discount_amount")?;
-    if optional_percent(line.discount_percent.as_deref())?
-        .is_some_and(|percent| percent > Decimal::ONE_HUNDRED)
-    {
-        return Err(AppError::validation("A discount cannot be more than 100%."));
-    }
-    Ok(())
-}
-
-/// Largest value of the stored `estimated_gross` money column (0075, scaled
-/// to the shop's minor units by 0092).
-fn max_estimated_gross() -> Decimal {
-    crate::money::max_column_money()
-}
-
-/// A line amount or running estimate must be computable without Decimal
-/// overflow and fit the stored column; otherwise the draft is refused.
-fn bounded_amount(amount: Option<Decimal>) -> Result<Decimal, AppError> {
-    amount
-        .filter(|value| *value <= max_estimated_gross())
-        .ok_or_else(|| {
-            AppError::new(
-                axum::http::StatusCode::BAD_REQUEST,
-                "invoice_draft_amount_too_large",
-                "An amount on this draft is too large.",
-            )
-        })
+fn draft_amount_too_large() -> AppError {
+    AppError::new(
+        axum::http::StatusCode::BAD_REQUEST,
+        "invoice_draft_amount_too_large",
+        "An amount on this draft is too large.",
+    )
 }
 
 /// Facts derived from validated content and stored for register rows.
@@ -375,17 +264,18 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
             "client_line_id",
             MAX_CLIENT_LINE_ID_CHARS,
         )?;
-        for (value, field) in [
-            (&line.device_id, "device_id"),
-            (&line.variant_id, "variant_id"),
-            (&line.service_id, "service_id"),
-            (&line.pack_version_id, "pack_version_id"),
-        ] {
-            optional_id(value.as_deref(), field, MAX_ID_CHARS)?;
-        }
+        optional_line_ids(
+            line.device_id.as_deref(),
+            line.variant_id.as_deref(),
+            line.service_id.as_deref(),
+            line.pack_version_id.as_deref(),
+        )?;
         let quantity = optional_quantity(line.quantity.as_deref())?;
         let unit_price = optional_money(line.unit_price.as_deref(), "unit_price")?;
-        validate_line_discount(line)?;
+        validate_line_discount(
+            line.discount_amount.as_deref(),
+            line.discount_percent.as_deref(),
+        )?;
         let (identified, quantity) = match line.kind.as_str() {
             "device" => {
                 if line.service_id.is_some() || line.pack_version_id.is_some() {
@@ -420,16 +310,13 @@ pub fn validate_content(content: &InvoiceDraftContent) -> Result<DraftDerivedFac
                 ));
             }
         };
-        let line_amount = match (quantity, unit_price) {
-            (Some(quantity), Some(price)) => Some(bounded_amount(
-                quantity.checked_mul(price).map(round_money),
-            )?),
-            _ => None,
-        };
-        gross = match (gross, identified, line_amount) {
-            (Some(total), true, Some(amount)) => Some(bounded_amount(total.checked_add(amount))?),
-            _ => None,
-        };
+        gross = add_line_estimate(
+            gross,
+            identified,
+            quantity,
+            unit_price,
+            draft_amount_too_large,
+        )?;
     }
     let content_bytes = serde_json::to_vec(content)
         .map_err(|_| AppError::internal())?
@@ -459,9 +346,7 @@ fn map_write_error(error: sqlx::Error) -> AppError {
     error.into()
 }
 
-fn timestamp(value: DateTime<Utc>) -> String {
-    value.to_rfc3339()
-}
+const AUDIT_ENTITY: &str = "invoice_draft";
 
 const VIEW_SELECT: &str =
     "SELECT d.*, p.display_name AS party_name, cu.username AS created_by_name,
@@ -513,27 +398,6 @@ async fn load_view_tx(
         .await?
         .ok_or_else(draft_not_found)?;
     view_from_row(&row)
-}
-
-async fn audit_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    actor_id: &str,
-    action: &str,
-    id: &str,
-    payload: serde_json::Value,
-) -> Result<(), AppError> {
-    sqlx::query(
-        "INSERT INTO audit_events (id,actor_user_id,action,entity_type,entity_id,payload)
-         VALUES ($1,$2,$3,'invoice_draft',$4,$5)",
-    )
-    .bind(new_id())
-    .bind(actor_id)
-    .bind(action)
-    .bind(id)
-    .bind(payload)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
 }
 
 /// Idempotent on creator + key. Only create, discard and consume are audited;
@@ -589,6 +453,7 @@ pub async fn create_invoice_draft(
     .map_err(map_write_error)?;
     audit_tx(
         &mut tx,
+        AUDIT_ENTITY,
         actor.user_id,
         "invoice_draft.create",
         &id,
@@ -714,6 +579,7 @@ pub async fn discard_invoice_draft(
     .await?;
     audit_tx(
         &mut tx,
+        AUDIT_ENTITY,
         actor.user_id,
         "invoice_draft.discard",
         id,
@@ -722,21 +588,6 @@ pub async fn discard_invoice_draft(
     .await?;
     tx.commit().await?;
     Ok(())
-}
-
-fn parse_cursor(value: &str) -> Result<(DateTime<Utc>, String), AppError> {
-    let (time, id) = value
-        .rsplit_once('~')
-        .filter(|(_, id)| !id.is_empty() && id.len() <= MAX_ID_CHARS)
-        .ok_or_else(|| {
-            AppError::validation("The list could not be loaded further. Reload and try again.")
-        })?;
-    let time = DateTime::parse_from_rfc3339(time)
-        .map_err(|_| {
-            AppError::validation("The list could not be loaded further. Reload and try again.")
-        })?
-        .with_timezone(&Utc);
-    Ok((time, id.to_string()))
 }
 
 /// Open drafts, most recently saved first. `mine` narrows owner/accountant
@@ -950,6 +801,7 @@ pub async fn consume_draft_tx(
     }
     audit_tx(
         tx,
+        AUDIT_ENTITY,
         actor_id,
         "invoice_draft.consume",
         &link.draft_id,

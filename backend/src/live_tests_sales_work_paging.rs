@@ -2,8 +2,8 @@ use axum::http::{Method, StatusCode};
 
 use crate::bootstrap_owner;
 use crate::domain::sales_work::{
-    SalesWorkFilter, SalesWorkSort, list_sales_work, list_sales_work_page,
-    list_sales_work_sorted_page, sales_work_totals,
+    SalesWorkFilter, SalesWorkSort, list_sales_work_page, list_sales_work_sorted_page,
+    sales_work_totals,
 };
 use crate::test_support::{
     LIVE_DB, OwnedTestPostgres, cookies_from, get_authed, json_body, json_request, send,
@@ -37,10 +37,6 @@ async fn sales_work_pages_reach_older_plans_and_apply_filters_before_paging() {
     .await
     .expect("insert 250 plans");
 
-    assert_eq!(
-        list_sales_work(&pool).await.expect("legacy list").len(),
-        200
-    );
     let mut cursor = None;
     let mut ids = Vec::new();
     for _ in 0..5 {

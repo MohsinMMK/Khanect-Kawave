@@ -131,7 +131,6 @@ export function ConsoleSignInForm() {
         title={t("console.signIn.verify")}
         description={t("console.signIn.codeHelp")}
         onBack={leaveCodeStep}
-        backLabel={t("console.shop.back")}
         onSubmit={(event) => void submit(event)}
         action={action}
       >

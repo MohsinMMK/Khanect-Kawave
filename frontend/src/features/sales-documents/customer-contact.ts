@@ -11,7 +11,7 @@ export type CustomerContact = Pick<
   "entity_type" | "legal_name" | "contact_name" | "address" | "phone" | "email"
 >
 
-export type CustomerContactFactKey =
+type CustomerContactFactKey =
   | "legal_name"
   | "contact"
   | "address"

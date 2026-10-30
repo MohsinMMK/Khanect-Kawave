@@ -4,12 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { ShoppingBag01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty"
+import { PermissionAlert } from "@/components/query-state"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { fetchDocumentPage, fetchParties } from "@/lib/api"
@@ -50,55 +45,18 @@ export function PurchasesWorkspace({
   const sheetLayout = useSheetLayout(PURCHASE_LAYOUT_STORAGE_KEY, {
     onPhones: true,
   })
-  const readerKind = purchaseView(search)
-  const readerSearch = search.q?.trim() ?? ""
-  const readerDateRange = search.date ?? "all"
-  const readerSort = search.sort ?? "newest"
-  // Today's Qatar date bounds the default date range on each render.
-  const todayInQatar = shopToday()
-  const daysBack =
-    readerDateRange === "last-7" ? 6 : readerDateRange === "last-30" ? 29 : 0
-  const firstDate = new Date(`${todayInQatar}T12:00:00Z`)
-  firstDate.setUTCDate(firstDate.getUTCDate() - daysBack)
-  const readerScope =
-    readerKind === "returns" ? "purchase_return" : (search.type ?? "purchases")
-  const readerFilter = JSON.stringify({
-    readerScope,
-    readerSearch,
-    readerDateRange,
-    readerSort,
-    todayInQatar,
-  })
+  // Today's Qatar date bounds the date range on each render.
+  const params = purchaseRegisterParams(search, shopToday())
   const billSize = useTablePageSize("kawave.purchases.page-size")
-  const {
-    query: documentPages,
-    error: documentsError,
-    rows: readerDocuments,
-    settling: documentsSettling,
-    pager: documentPager,
-  } = useRegisterPage({
-    queryKey: keys.documentPages(readerFilter),
+  const documentPages = useRegisterPage({
+    queryKey: keys.documentPages(JSON.stringify(params)),
     enabled: canWrite,
     page: search.page ?? 1,
     onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
     size: billSize,
     label: "Purchase pages",
     fetchPage: (offset, limit, signal) =>
-      fetchDocumentPage(
-        {
-          scope: readerScope,
-          search: readerSearch,
-          date_from:
-            readerDateRange === "all"
-              ? undefined
-              : firstDate.toISOString().slice(0, 10),
-          date_to: readerDateRange === "all" ? undefined : todayInQatar,
-          oldest_first: readerSort === "oldest",
-          offset,
-          limit,
-        },
-        signal
-      ),
+      fetchDocumentPage({ ...params, offset, limit }, signal),
   })
   const [returnOriginId, setReturnOriginId] = useState("")
   const [openedForms, setOpenedForms] = useState({
@@ -141,37 +99,35 @@ export function PurchasesWorkspace({
       active = false
     }
   }, [returnRequested])
+  // Register rows carry their party's name; only the record sheet looks a
+  // party up, for a purchase opened from its link.
   const parties = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
-    enabled: canWrite,
+    enabled: canWrite && Boolean(search.bill),
   })
 
   if (!canWrite) {
     return (
       <div className="flex flex-col gap-6">
-        <WorkspaceToolbar title="Purchases" titleIcon={ShoppingBag01Icon} />
-        <Empty variant="page" kind="read-only">
-          <EmptyHeader>
-            <EmptyTitle>Purchases are restricted</EmptyTitle>
-            <EmptyDescription>
-              An owner or accountant can purchase or buy back stock.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <WorkspaceToolbar
+          titleBand
+          title="Purchases"
+          titleIcon={ShoppingBag01Icon}
+        />
+        <PermissionAlert action="view purchases" />
       </div>
     )
   }
 
   const shownRow = search.bill
-    ? readerDocuments.find((document) => document.id === search.bill)
+    ? documentPages.rows.find((document) => document.id === search.bill)
     : undefined
 
   return (
     <div className="purchase-browser flex min-w-0 flex-col gap-6">
       <PurchaseBillRegister
-        bills={readerDocuments}
-        parties={parties.data ?? []}
+        register={{ ...documentPages, area: billSize.area }}
         search={search}
         onSearchChange={onSearchChange}
         onNew={
@@ -185,31 +141,10 @@ export function PurchasesWorkspace({
               }
             : undefined
         }
-        pending={documentPages.isPending || parties.isPending}
-        error={documentsError ?? parties.error}
-        onRetry={() => {
-          void documentPages.refetch()
-          void parties.refetch()
-        }}
-        retrying={documentPages.isFetching || parties.isFetching}
-        settling={documentsSettling}
-        pager={documentPager}
-        tableArea={billSize.area}
         loadAll={(limit) =>
           collectRegisterRows(
             (offset, pageSize) =>
-              fetchDocumentPage({
-                scope: readerScope,
-                search: readerSearch,
-                date_from:
-                  readerDateRange === "all"
-                    ? undefined
-                    : firstDate.toISOString().slice(0, 10),
-                date_to: readerDateRange === "all" ? undefined : todayInQatar,
-                oldest_first: readerSort === "oldest",
-                offset,
-                limit: pageSize,
-              }),
+              fetchDocumentPage({ ...params, offset, limit: pageSize }),
             limit
           )
         }
@@ -274,4 +209,28 @@ export function PurchasesWorkspace({
       ) : null}
     </div>
   )
+}
+
+/**
+ * The server query behind the register and its download: the view or type,
+ * the search, the date range ending on the shop's today, and the order.
+ */
+function purchaseRegisterParams(search: PurchasesSearch, today: string) {
+  const range = search.date ?? "all"
+  const firstDate = new Date(`${today}T12:00:00Z`)
+  firstDate.setUTCDate(
+    firstDate.getUTCDate() -
+      (range === "last-7" ? 6 : range === "last-30" ? 29 : 0)
+  )
+  return {
+    scope:
+      purchaseView(search) === "returns"
+        ? ("purchase_return" as const)
+        : (search.type ?? ("purchases" as const)),
+    search: search.q?.trim() ?? "",
+    date_from:
+      range === "all" ? undefined : firstDate.toISOString().slice(0, 10),
+    date_to: range === "all" ? undefined : today,
+    oldest_first: search.sort === "oldest",
+  }
 }

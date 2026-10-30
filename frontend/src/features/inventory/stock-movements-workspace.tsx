@@ -1,8 +1,14 @@
-import { PackageReceive01Icon } from "@hugeicons/core-free-icons"
+import {
+  PackageReceive01Icon,
+  Calendar03Icon,
+  Location01Icon,
+  PackageIcon,
+  SmartPhone01Icon,
+} from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { useMemo, useRef, useState } from "react"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice, FilterSection } from "@/components/filter-fields"
 import { DatePickerField } from "@/components/date-picker-field"
 import {
   ErrorAlert,
@@ -15,7 +21,7 @@ import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { SettlingNote, SettlingRows } from "@/components/settling-rows"
 import { TablePager } from "@/components/table-pager"
 import { Button } from "@/components/ui/button"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs } from "@/components/ui/tabs"
 import {
@@ -43,6 +49,7 @@ import type {
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import {
   collectPages,
+  csvRowCount,
   EXPORT_PAGE_SIZE,
   exportColumnsFromTable,
 } from "@/lib/export-table"
@@ -78,7 +85,7 @@ const emptyFilters: StockMovementFilters = {}
 /**
  * The server CSV for every matching entry, one 100-entry page at a time (the
  * server's page limit), joined under one header. Each page's cursor comes
- * from the JSON page of the same filters.
+ * from its `x-next-cursor` header, so every page is asked for once.
  */
 async function stockHistoryCsv(filters: StockMovementFilters, limit: number) {
   let text = ""
@@ -86,24 +93,19 @@ async function stockHistoryCsv(filters: StockMovementFilters, limit: number) {
   let cursor: string | undefined
   for (;;) {
     const pageSize = Math.min(EXPORT_PAGE_SIZE, limit - count)
-    const page = await fetchStockMovements({
+    const page = await fetchStockMovementsCsv({
       ...filters,
       cursor,
       limit: pageSize,
     })
-    const csv = await fetchStockMovementsCsv({
-      ...filters,
-      cursor,
-      limit: pageSize,
-    })
-    if (text === "") text = csv
+    if (text === "") text = page.csv
     else {
       if (!text.endsWith("\n")) text += "\r\n"
-      text += csv.slice(csv.indexOf("\n") + 1)
+      text += page.csv.slice(page.csv.indexOf("\n") + 1)
     }
-    count += page.rows.length
-    if (!page.next_cursor || page.rows.length === 0)
-      return { text, truncated: false }
+    const rows = csvRowCount(page.csv)
+    count += rows
+    if (!page.next_cursor || rows === 0) return { text, truncated: false }
     if (count >= limit) return { text, truncated: true }
     cursor = page.next_cursor
   }
@@ -145,7 +147,7 @@ function FilterFields({
   onDeviceQuery,
 }: FilterFieldsProps) {
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 gap-3">
       {locationError ? (
         <div>
           <ErrorAlert
@@ -164,69 +166,74 @@ function FilterFields({
           />
         </div>
       ) : null}
-      <DatePickerField
-        id={`${idPrefix}-from`}
-        label="From date"
-        value={draft.from_date ?? ""}
-        onChange={(value) => onUpdate("from_date", value)}
-        aria-invalid={dateRangeInvalid}
+      <FilterSection icon={Calendar03Icon} label="Date">
+        <div className="grid grid-cols-2 gap-2">
+          <DatePickerField
+            id={`${idPrefix}-from`}
+            label="From date"
+            value={draft.from_date ?? ""}
+            onChange={(value) => onUpdate("from_date", value)}
+            aria-invalid={dateRangeInvalid}
+          />
+          <DatePickerField
+            id={`${idPrefix}-to`}
+            label="To date"
+            value={draft.to_date ?? ""}
+            onChange={(value) => onUpdate("to_date", value)}
+            aria-invalid={dateRangeInvalid}
+          />
+        </div>
+      </FilterSection>
+      <FilterChoice
+        id={`${idPrefix}-location`}
+        icon={Location01Icon}
+        label="Location"
+        anyLabel="All locations"
+        value={draft.location_id ?? ""}
+        onChange={(value) => onUpdate("location_id", value)}
+        disabled={locationPending || Boolean(locationError)}
+        options={locations.map((item) => ({
+          value: item.id,
+          label: locationLabel(item),
+        }))}
       />
-      <DatePickerField
-        id={`${idPrefix}-to`}
-        label="To date"
-        value={draft.to_date ?? ""}
-        onChange={(value) => onUpdate("to_date", value)}
-        aria-invalid={dateRangeInvalid}
+      <FilterChoice
+        id={`${idPrefix}-variant`}
+        icon={PackageIcon}
+        label="Item"
+        anyLabel="All items"
+        value={draft.variant_id ?? ""}
+        onChange={(value) => onUpdate("variant_id", value)}
+        disabled={variantPending || Boolean(variantError)}
+        options={variants.map((item) => ({
+          value: item.id,
+          label: `${item.sku} · ${item.name}`,
+        }))}
       />
-      <Field className="min-w-0">
-        <FieldLabel htmlFor={`${idPrefix}-location`}>Location</FieldLabel>
-        <AppSelect
-          id={`${idPrefix}-location`}
-          value={draft.location_id ?? ""}
-          onChange={(value) => onUpdate("location_id", value)}
-          placeholder="All locations"
-          clearLabel="All locations"
-          disabled={locationPending || Boolean(locationError)}
-          options={locations.map((item) => ({
-            value: item.id,
-            label: locationLabel(item),
-          }))}
-        />
-      </Field>
-      <Field className="min-w-0">
-        <FieldLabel htmlFor={`${idPrefix}-variant`}>Item</FieldLabel>
-        <AppSelect
-          id={`${idPrefix}-variant`}
-          value={draft.variant_id ?? ""}
-          onChange={(value) => onUpdate("variant_id", value)}
-          placeholder="All items"
-          clearLabel="All items"
-          disabled={variantPending || Boolean(variantError)}
-          options={variants.map((item) => ({
-            value: item.id,
-            label: `${item.sku} · ${item.name}`,
-          }))}
-        />
-      </Field>
-      <Field className="min-w-0" data-invalid={Boolean(deviceError)}>
-        <FieldLabel htmlFor={`${idPrefix}-device`}>
-          IMEI or serial number
-        </FieldLabel>
-        <Input
-          id={`${idPrefix}-device`}
-          value={deviceQuery}
-          onChange={(event) => onDeviceQuery(event.target.value)}
-          placeholder="Full IMEI or serial number"
-          dir="ltr"
-          aria-invalid={Boolean(deviceError)}
-          aria-describedby={
-            deviceError ? `${idPrefix}-device-error` : undefined
-          }
-        />
-        {deviceError ? (
-          <FieldError id={`${idPrefix}-device-error`}>{deviceError}</FieldError>
-        ) : null}
-      </Field>
+      <FilterSection
+        icon={SmartPhone01Icon}
+        label="IMEI or serial number"
+        labelFor={`${idPrefix}-device`}
+      >
+        <Field data-invalid={Boolean(deviceError)}>
+          <Input
+            id={`${idPrefix}-device`}
+            value={deviceQuery}
+            onChange={(event) => onDeviceQuery(event.target.value)}
+            placeholder="Full IMEI or serial number"
+            dir="ltr"
+            aria-invalid={Boolean(deviceError)}
+            aria-describedby={
+              deviceError ? `${idPrefix}-device-error` : undefined
+            }
+          />
+          {deviceError ? (
+            <FieldError id={`${idPrefix}-device-error`}>
+              {deviceError}
+            </FieldError>
+          ) : null}
+        </Field>
+      </FilterSection>
       {dateRangeInvalid ? (
         <p className="text-sm text-destructive">
           From date cannot be after to date.
@@ -392,6 +399,7 @@ export function StockMovementsWorkspace({
     return (
       <div className="flex min-w-0 flex-col gap-6">
         <WorkspaceToolbar
+          titleBand
           title="Stock history"
           titleIcon={PackageReceive01Icon}
         />

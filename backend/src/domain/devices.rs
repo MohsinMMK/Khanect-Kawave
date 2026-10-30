@@ -22,6 +22,8 @@ pub struct DeviceView {
     /// Catalog identity for the row, joined so screens need no catalog fetch.
     pub product_name: String,
     pub product_brand: String,
+    /// The product's catalog category ("Laptops"), when it has one.
+    pub product_category: Option<String>,
     pub variant_name: String,
     pub sku: String,
     pub condition_at_acquisition: String,
@@ -131,11 +133,12 @@ pub async fn list_device_page_filtered(
                 d.acquisition_cost, d.current_cost, d.notes, d.location_id,
                 l.code AS location_code, l.name AS location_name,
                 p.name AS product_name, COALESCE(b.name, p.brand) AS product_brand,
-                v.name AS variant_name, v.sku
+                c.name AS product_category, v.name AS variant_name, v.sku
          FROM devices d
          JOIN variants v ON v.id = d.variant_id
          JOIN products p ON p.id = v.product_id
          LEFT JOIN brands b ON b.id = p.brand_id
+         LEFT JOIN catalog_categories c ON c.id = p.category_id
          LEFT JOIN inventory_locations l ON l.id = d.location_id
          WHERE ($1::text IS NULL OR EXISTS (
                    SELECT 1 FROM device_identifiers i
@@ -210,11 +213,12 @@ pub async fn get_device(pool: &PgPool, id: &str) -> Result<DeviceView, AppError>
                 d.acquisition_cost, d.current_cost, d.notes, d.location_id,
                 l.code AS location_code, l.name AS location_name,
                 p.name AS product_name, COALESCE(b.name, p.brand) AS product_brand,
-                v.name AS variant_name, v.sku
+                c.name AS product_category, v.name AS variant_name, v.sku
          FROM devices d
          JOIN variants v ON v.id = d.variant_id
          JOIN products p ON p.id = v.product_id
          LEFT JOIN brands b ON b.id = p.brand_id
+         LEFT JOIN catalog_categories c ON c.id = p.category_id
          LEFT JOIN inventory_locations l ON l.id = d.location_id
          WHERE d.id = $1",
     )
@@ -259,6 +263,7 @@ fn map_device(
         variant_id: row.try_get("variant_id")?,
         product_name: row.try_get("product_name")?,
         product_brand: row.try_get("product_brand")?,
+        product_category: row.try_get("product_category")?,
         variant_name: row.try_get("variant_name")?,
         sku: row.try_get("sku")?,
         condition_at_acquisition: row.try_get("condition_at_acquisition")?,

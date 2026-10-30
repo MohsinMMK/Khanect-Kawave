@@ -152,7 +152,7 @@ export function InvoiceDraftsList({
                   header: "Customer",
                   cell: (draft) => (
                     <span className="flex min-w-0 items-center gap-2">
-                      <IconTile size="sm" className="size-6">
+                      <IconTile size="xs">
                         <HugeiconsIcon
                           icon={Invoice01Icon}
                           aria-hidden="true"

@@ -696,7 +696,7 @@ export function SupplierReturnSheet({
         if (!next && blockRetainedPosting()) return
         onOpenChange(next)
       }}
-      title="Supplier return"
+      title="Return to supplier"
       description="Stock going back"
       keepMounted
       dirty={dirty}

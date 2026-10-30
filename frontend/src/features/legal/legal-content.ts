@@ -10,7 +10,7 @@ export const LEGAL_CONTACT_EMAIL = "connect@khanect.com"
 /** Shown as "Last updated"; change it whenever either document changes. */
 export const LEGAL_UPDATED = "17 October 2026"
 
-export type LegalSection = {
+type LegalSection = {
   id: string
   heading: string
   paragraphs?: readonly string[]

@@ -362,6 +362,30 @@ describe("CustomerQuotePage", () => {
     ).toBeNull()
   })
 
+  it("shows the quote's dates in the shop's time zone, not the browser's", async () => {
+    stubPublicQuote({
+      quotes: [
+        customerQuote({
+          state: "declined",
+          declined_at: "2026-10-05T07:15:00Z",
+          location: {
+            country_code: "US",
+            time_zone: "America/New_York",
+            base_currency: "USD",
+            money_scale: 2,
+          },
+        }),
+      ],
+    })
+    renderCustomerQuote()
+    expect(
+      await screen.findByText(/This quote was declined on 5 Oct 2026, 03:15/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/valid until 31 Dec 2098, 19:00/)
+    ).toBeInTheDocument()
+  })
+
   it("shows the frozen logo, payment details and footer through the link's bearer token", async () => {
     const create = vi
       .spyOn(URL, "createObjectURL")

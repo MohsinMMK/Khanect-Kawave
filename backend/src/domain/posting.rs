@@ -157,6 +157,13 @@ pub async fn post_accountant_journal(
     }
     super::transaction_date::admit_today(&mut tx, actor_id).await?;
 
+    // Money lock order: parties (sorted) before the period. The journal line
+    // foreign key would otherwise take each party lock after the period.
+    let party_ids: Vec<&str> = lines
+        .iter()
+        .filter_map(|line| line.party_id.as_deref())
+        .collect();
+    super::subledger::lock_parties_sorted(&mut tx, &party_ids).await?;
     lock_open_period(&mut tx, &request.period_id).await?;
     assert_manual_accounts(&mut tx, &lines).await?;
 

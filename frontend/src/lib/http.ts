@@ -94,7 +94,7 @@ const CONSOLE_CSRF_COOKIE = "khanect_console_csrf"
  * and knows nothing of shops, so its calls skip the shop session runtime,
  * its business headers and its signed-out handling.
  */
-export function isConsoleRequest(path: string): boolean {
+function isConsoleRequest(path: string): boolean {
   return path.startsWith("/api/console/")
 }
 
@@ -164,15 +164,19 @@ function unavailableError(status: number): ApiRequestError {
 }
 
 /**
- * The backend's retryable 503s (a deadlock or serialization rollback, or a full
- * database pool): the identical request is safe to send again. They keep their own
- * code and plain message, and stay uncertain outcomes for
- * `isDefiniteRejection`, so a retry still reuses the same idempotency key.
+ * The backend's retryable 503s (a deadlock or serialization rollback, a full
+ * database pool, or a statement stopped for taking too long): the identical
+ * request is safe to send again. They keep their own code and plain message,
+ * and stay uncertain outcomes for `isDefiniteRejection`, so a retry still
+ * reuses the same idempotency key.
  */
 const RETRYABLE_UNAVAILABLE_MESSAGES: Record<string, string> = {
   try_again:
     "Another change was saving at the same time. Nothing was saved. Try again.",
   pool_saturated: "The system is busy. Try again in a moment.",
+  // The database stopped a slow statement and rolled it back.
+  statement_timeout:
+    "This took too long to finish. Try again; for a report, choose a shorter date range.",
   // Console maintenance: nothing was written; the same request works after.
   maintenance:
     "Kawave is being updated. You can look at your records, but changes wait until it is done.",
@@ -428,6 +432,15 @@ export async function apiText(
   path: string,
   options: RequestOptions = {}
 ): Promise<string> {
+  return (await apiTextResponse(method, path, options)).text
+}
+
+/** `apiText` plus the response headers, such as a CSV page's next cursor. */
+export async function apiTextResponse(
+  method: string,
+  path: string,
+  options: RequestOptions = {}
+): Promise<{ text: string; headers: Headers }> {
   const capture =
     options.anonymous || isConsoleRequest(path)
       ? null
@@ -486,7 +499,7 @@ export async function apiText(
       )
     }
   }
-  return text
+  return { text, headers: response.headers }
 }
 
 /** What a private file download expects back. */

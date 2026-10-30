@@ -9,7 +9,8 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**
  * `/reports`: the report tab, period, dates, location and Money owed side
- * live in the URL, so Back undoes a change and a link keeps the scope.
+ * live in the URL, so a reload or link keeps the scope. Filter changes
+ * replace the entry, as on Money and Accounting, so Back leaves the page.
  */
 export const Route = createFileRoute("/_app/reports")({
   validateSearch: validateReportSearch,
@@ -21,7 +22,10 @@ function ReportsRoute() {
   const navigate = useNavigate({ from: Route.fullPath })
   const writeSearch = useBatchedSearchPatch<ReportSearch>(
     (patch) =>
-      void navigate({ search: (previous) => ({ ...previous, ...patch }) })
+      void navigate({
+        search: (previous) => ({ ...previous, ...patch }),
+        replace: true,
+      })
   )
   return (
     <OperationalReportsWorkspace search={search} onSearchChange={writeSearch} />

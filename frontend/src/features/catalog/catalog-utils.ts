@@ -2,10 +2,34 @@ import { toast } from "sonner"
 import { errorMessage } from "@/components/form-utils"
 import type { RecordPhoto } from "@/components/record-photo-hero"
 import { variantImageUrl } from "@/lib/api"
+import { ApiRequestError } from "@/lib/http"
+import { moneyDecimalsRule } from "@/lib/money"
+import { shopCurrency } from "@/lib/shop-location"
 import type { Variant, VariantImage } from "@/lib/types"
 
+/**
+ * How a price may be typed in this shop's currency, for messages: "a QAR
+ * amount with up to 2 decimals", "a JPY amount with no decimals".
+ */
+export function shopPriceRule(): string {
+  return `a ${shopCurrency()} amount ${moneyDecimalsRule()}`
+}
+
+/**
+ * An item save's failure in staff words: the server refuses to archive an
+ * item that still has stock on hand or in transit (`is_active: has_stock`).
+ */
+export function itemSaveError(error: unknown): unknown {
+  return error instanceof ApiRequestError &&
+    error.fieldErrors.is_active === "has_stock"
+    ? new Error(
+        "This item still has stock. Sell it, move it or correct its stock to zero before you archive it."
+      )
+    : error
+}
+
 /** The item fields an edit can change. */
-export type VariantWrite = Pick<
+type VariantWrite = Pick<
   Variant,
   | "sku"
   | "barcode"

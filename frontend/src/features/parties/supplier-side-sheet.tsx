@@ -1,40 +1,68 @@
-import { useState, type ComponentProps } from "react"
+import { type ComponentProps, type ReactNode } from "react"
+import { Link, linkOptions } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
-  Book02Icon,
-  Note01Icon,
-  UserCircleIcon,
+  Task01Icon,
+  ShoppingBag01Icon,
 } from "@hugeicons/core-free-icons"
 
 import { InlineField } from "@/components/inline-field"
-import { RecordPageTabs } from "@/components/record-page"
 import {
   RecordRow,
   RecordSection,
   RecordSections,
 } from "@/components/record-profile"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ACTION_CHIP_CLASS } from "@/components/record-sheet-model"
+import { ActionChipLabel } from "@/components/record-sheet-parts"
+import { type RegisterViewDefinition } from "@/components/register-view-tabs"
+import { TabsTrigger } from "@/components/ui/tabs"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { formatPostedOn } from "@/lib/posted-on"
 import { isBooksRole } from "@/lib/roles"
 import type { Party } from "@/lib/types"
 
+import { MAX_PAYMENT_TERMS_DAYS, parseTermsDays } from "@/lib/payment-terms"
 import { PartyNotes } from "./customer-notes"
 import { PartyActivity } from "./party-activity"
 import { usePartyDetailFields } from "./party-detail-fields"
 import { PartySideSheet } from "./party-record"
+import {
+  PartyAccountTab,
+  PartyAccountTabTrigger,
+  PartyNotesTabTrigger,
+  PartySectionPanel,
+  PartySectionTabs,
+} from "./party-section-tabs"
 import { PartyActionChips } from "./party-sheet-fields"
 import {
   PARTY_CONTACT_ACTIONS,
-  parseTermsDays,
   termsLabel,
+  type PartyContactAction,
 } from "./party-sheet-model"
-import { PartyAccount } from "./party-statement"
 
-type SupplierSection = "details" | "notes" | "activity" | "account"
+type SupplierAction = "purchase" | "order" | PartyContactAction
+
+/**
+ * The header's one-tap actions, in chip and + Action picker order, for
+ * someone who may record purchases. Everyone else gets the contact chips.
+ */
+const SUPPLIER_ACTIONS: readonly RegisterViewDefinition<SupplierAction>[] = [
+  {
+    value: "purchase",
+    label: "Purchase",
+    description: "Record a new purchase",
+    icon: ShoppingBag01Icon,
+  },
+  {
+    value: "order",
+    label: "Order",
+    description: "Start a new purchase order",
+    icon: Task01Icon,
+  },
+  ...PARTY_CONTACT_ACTIONS,
+]
 
 /**
  * Supplier profile over the register (`supplier=<id>`), laid out like the
@@ -62,11 +90,7 @@ export function SupplierSideSheet(
   )
 }
 
-/**
- * The supplier's section tabs. The sheet starts on Details; the full page
- * keeps details in its left column, so its tabs start at Notes and sit in a
- * band level with the Back band.
- */
+/** The supplier's section tabs (`PartySectionTabs`). */
 export function SupplierSections({
   party,
   layout,
@@ -74,70 +98,38 @@ export function SupplierSections({
   party: Party
   layout: "sheet" | "page"
 }) {
-  const fullPage = layout === "page"
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
   const canEdit = can(user, "party_write")
-  const [section, setSection] = useState<SupplierSection>("details")
-  const shownSection: SupplierSection =
-    fullPage && section === "details" ? "notes" : section
-
-  const content = fullPage ? "mt-0" : "mt-2"
-  const list = (
-    <TabsList variant="bar" aria-label="Supplier sections">
-      {fullPage ? null : (
-        <TabsTrigger value="details">
-          <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
-          Details
-        </TabsTrigger>
-      )}
-      <TabsTrigger value="notes">
-        <HugeiconsIcon icon={Note01Icon} aria-hidden="true" />
-        Notes
-      </TabsTrigger>
-      <TabsTrigger value="activity">
-        <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
-        Activity
-      </TabsTrigger>
-      <TabsTrigger value="account">
-        <HugeiconsIcon icon={Book02Icon} aria-hidden="true" />
-        Account
-      </TabsTrigger>
-    </TabsList>
-  )
-
   return (
-    <Tabs
-      value={shownSection}
-      onValueChange={(value) => setSection(value as SupplierSection)}
-      className="min-w-0"
-    >
-      <RecordPageTabs layout={layout} list={list}>
-        {fullPage ? null : (
-          <TabsContent value="details" className="mt-2">
-            <SupplierDetails party={party} books={books} canEdit={canEdit} />
-          </TabsContent>
-        )}
-        <TabsContent value="notes" className={content}>
-          <PartyNotes party={party} />
-        </TabsContent>
-        <TabsContent value="activity" className={content}>
-          <PartyActivity partyId={party.id} headingLevel={3} />
-        </TabsContent>
-        <TabsContent value="account" className={content}>
-          {books ? (
-            <PartyAccount party={party} />
-          ) : (
-            <Alert>
-              <AlertTitle>Account activity</AlertTitle>
-              <AlertDescription>
-                Account documents are for the owner and accountant.
-              </AlertDescription>
-            </Alert>
-          )}
-        </TabsContent>
-      </RecordPageTabs>
-    </Tabs>
+    <PartySectionTabs
+      layout={layout}
+      label="Supplier sections"
+      details={
+        <SupplierDetails party={party} books={books} canEdit={canEdit} />
+      }
+      tabs={
+        <>
+          <PartyNotesTabTrigger partyId={party.id} />
+          <TabsTrigger value="activity">
+            <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
+            Activity
+          </TabsTrigger>
+          <PartyAccountTabTrigger />
+        </>
+      }
+      panels={
+        <>
+          <PartySectionPanel value="notes">
+            <PartyNotes party={party} />
+          </PartySectionPanel>
+          <PartySectionPanel value="activity">
+            <PartyActivity partyId={party.id} headingLevel={3} />
+          </PartySectionPanel>
+          <PartyAccountTab party={party} books={books} />
+        </>
+      }
+    />
   )
 }
 
@@ -195,7 +187,7 @@ export function SupplierDetails({
             editor={{ kind: "text", maxLength: 4, suffix: "days" }}
             validate={(value) =>
               parseTermsDays(value) === undefined
-                ? "Enter whole days from 0 to 3650, or leave it blank for the shop default."
+                ? `Enter whole days from 0 to ${MAX_PAYMENT_TERMS_DAYS}, or leave it blank for the shop default.`
                 : undefined
             }
             onSave={(value) =>
@@ -219,8 +211,9 @@ export function SupplierDetails({
 
 /**
  * The header's second row: one-tap actions as chips, with + Action to choose
- * which show (kept in this browser). An action the supplier cannot take (no
- * mobile for Call, no email for Email) leaves its chip out.
+ * which show (kept in this browser). Someone who may record purchases also
+ * gets Purchase and Order for an active supplier. An action the supplier
+ * cannot take (no mobile for Call, no email for Email) leaves its chip out.
  */
 export function SupplierActionChips({
   party,
@@ -230,13 +223,51 @@ export function SupplierActionChips({
   /** Two rows of chips (the full page's left column). */
   rows?: boolean
 }) {
+  const { user } = useAuth()
+  const canBuy = Boolean(
+    user && isBooksRole(user.role) && can(user, "purchase_record")
+  )
+  const buyFrom = party.is_supplier && party.is_active
+
+  function chip(action: SupplierAction): ReactNode {
+    if (!buyFrom) return null
+    switch (action) {
+      case "purchase":
+        return (
+          <Link
+            {...linkOptions({ to: "/purchases", search: { create: true } })}
+            aria-label="New purchase"
+            className={ACTION_CHIP_CLASS}
+          >
+            <ActionChipLabel icon={ShoppingBag01Icon} label="Purchase" />
+          </Link>
+        )
+      case "order":
+        return (
+          <Link
+            {...linkOptions({
+              to: "/purchase-orders",
+              search: { create: true },
+            })}
+            aria-label="New purchase order"
+            className={ACTION_CHIP_CLASS}
+          >
+            <ActionChipLabel icon={Task01Icon} label="Order" />
+          </Link>
+        )
+      default:
+        return null
+    }
+  }
+
   return (
-    <PartyActionChips
+    <PartyActionChips<SupplierAction>
       party={party}
       label="Supplier actions"
-      actions={PARTY_CONTACT_ACTIONS}
+      actions={canBuy ? SUPPLIER_ACTIONS : PARTY_CONTACT_ACTIONS}
       storageKey="kawave.suppliers.sheet-actions"
       rows={rows}
+      chip={chip}
     />
   )
 }

@@ -12,6 +12,7 @@ import type {
   InvoiceDraftContent,
   InvoiceDraftLineContent,
 } from "@/lib/invoice-drafts"
+import { displayQuantity } from "@/lib/money"
 import type { DocumentView } from "@/lib/types"
 
 export type InvoiceDuplicate = {
@@ -20,19 +21,8 @@ export type InvoiceDuplicate = {
   omittedDevices: number
 }
 
-/** Shown when every line is a device, so the copy would be empty. */
-export const DUPLICATE_ONLY_DEVICES =
-  "Only device lines — a device is sold once"
-
 function newLineId(): string {
   return crypto.randomUUID()
-}
-
-/** “2.5000” → “2.5” and “1.0000” → “1”, as staff would type it. */
-export function plainQuantity(value: string): string {
-  return value.includes(".")
-    ? value.replace(/0+$/, "").replace(/\.$/, "")
-    : value
 }
 
 /** Draft content copied from a posted sales invoice. */
@@ -62,7 +52,7 @@ export function duplicateInvoiceFromDocument(
         kind: "accessory",
         variant_id: line.variant_id,
         // A pack line is sold in its transaction unit at its transaction price.
-        quantity: plainQuantity(
+        quantity: displayQuantity(
           pack
             ? (line.identity.transaction_quantity ?? line.quantity)
             : line.quantity
@@ -128,12 +118,4 @@ export function invoiceHasDuplicableLines(
       !line.device_id &&
       (line.line_kind === "accessory" || line.line_kind === "service")
   )
-}
-
-/** “N device lines were left out — scan the devices again”, or null for none. */
-export function omittedDevicesMessage(count: number): string | null {
-  if (count <= 0) return null
-  return count === 1
-    ? "1 device line was left out — scan the devices again"
-    : `${count} device lines were left out — scan the devices again`
 }

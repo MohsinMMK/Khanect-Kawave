@@ -72,6 +72,7 @@ export function ConsoleOverview({ operator }: { operator: ConsoleOperator }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
+        titleBand
         title={t("console.nav.overview")}
         titleIcon={DashboardSquare01Icon}
         moreLabel={t("console.overview.more")}

@@ -699,9 +699,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
     assert_eq!(reversed_create.status.as_u16(), 400);
 
     let mut location_blocker = pool.begin().await.expect("location blocker");
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(crate::domain::locations::LOCATION_STATE_LOCK_KEY)
-        .execute(&mut *location_blocker)
+    crate::domain::locations::lock_location_state(&mut location_blocker)
         .await
         .unwrap();
     let (return_pool, return_pid) = single_backend_pool(&postgres.url).await;

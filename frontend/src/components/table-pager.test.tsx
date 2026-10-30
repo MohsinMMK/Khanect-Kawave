@@ -33,7 +33,7 @@ describe("pageWindow", () => {
 })
 
 describe("TablePager with a total", () => {
-  it("says which rows are shown, marks the current page and jumps to the first, previous, numbered, next and last page", async () => {
+  it("says which rows are shown, marks the current page, jumps to the first, previous, numbered, next and last page and shows a compact page count for phones", async () => {
     const user = userEvent.setup()
     const props = pager()
     expect(screen.getByRole("status")).toHaveTextContent("26–50 of 340")
@@ -45,6 +45,12 @@ describe("TablePager with a total", () => {
     expect(
       within(nav).getByRole("button", { name: "Page 14" })
     ).not.toHaveAttribute("aria-current")
+    expect(screen.getByText("Page 2 of 14").closest("li")).toHaveClass(
+      "md:hidden"
+    )
+    expect(
+      screen.getByRole("button", { name: "First page" }).closest("li")
+    ).toHaveClass("max-md:hidden")
 
     await user.click(within(nav).getByRole("button", { name: "First page" }))
     expect(props.onPageChange).toHaveBeenLastCalledWith(1)
@@ -56,9 +62,15 @@ describe("TablePager with a total", () => {
     expect(props.onPageChange).toHaveBeenLastCalledWith(14)
     await user.click(within(nav).getByRole("button", { name: "Last page" }))
     expect(props.onPageChange).toHaveBeenLastCalledWith(14)
+    cleanup()
+
+    // Old rows beside a smaller total never name rows past it.
+    pager({ page: 3, rowCount: 10, total: 25, pageSize: 10 })
+    expect(screen.getByRole("status")).toHaveTextContent("21–25 of 25")
   })
 
-  it("disables First and Previous on the first page and Next and Last on the last", () => {
+  it("disables First and Previous on the first page and Next and Last on the last, keeping Next focused where pressing it does nothing", async () => {
+    const user = userEvent.setup()
     pager({ page: 1, rowCount: 25 })
     expect(screen.getByRole("button", { name: "First page" })).toHaveAttribute(
       "aria-disabled",
@@ -71,7 +83,7 @@ describe("TablePager with a total", () => {
       screen.getByRole("button", { name: "Next page" })
     ).not.toHaveAttribute("aria-disabled")
     cleanup()
-    pager({ page: 14, rowCount: 15 })
+    const props = pager({ page: 14, rowCount: 15 })
     expect(screen.getByRole("status")).toHaveTextContent("326–340 of 340")
     expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
       "aria-disabled",
@@ -81,11 +93,6 @@ describe("TablePager with a total", () => {
       "aria-disabled",
       "true"
     )
-  })
-
-  it("keeps Next focused at the last page, where pressing it does nothing", async () => {
-    const user = userEvent.setup()
-    const props = pager({ page: 14, rowCount: 15 })
     const next = screen.getByRole("button", { name: "Next page" })
     next.focus()
     await user.keyboard("{Enter}")
@@ -137,16 +144,6 @@ describe("TablePager with a total", () => {
     // A second press while loading does nothing and focus stays.
     await user.keyboard("{Enter}")
     expect(next).toHaveFocus()
-  })
-
-  it("names the rows on screen while another page loads, never past the total", () => {
-    // Page 3 asked for, page 2's rows still shown.
-    pager({ page: 3, pending: true, offset: 25, rowCount: 25, total: 340 })
-    expect(screen.getByRole("status")).toHaveTextContent("26–50 of 340")
-    cleanup()
-    // Old rows beside a smaller total.
-    pager({ page: 3, rowCount: 10, total: 25, pageSize: 10 })
-    expect(screen.getByRole("status")).toHaveTextContent("21–25 of 25")
   })
 
   it("offers Try again beside the controls when the page failed", async () => {
@@ -215,16 +212,6 @@ describe("TablePager with a total", () => {
     await user.click(trigger)
     await user.click(await screen.findByRole("option", { name: "Fit" }))
     expect(props.onSizeChange).toHaveBeenLastCalledWith("fit")
-  })
-
-  it("shows a compact page count for phones next to the previous and next buttons", () => {
-    pager()
-    expect(screen.getByText("Page 2 of 14").closest("li")).toHaveClass(
-      "md:hidden"
-    )
-    expect(
-      screen.getByRole("button", { name: "First page" }).closest("li")
-    ).toHaveClass("max-md:hidden")
   })
 })
 

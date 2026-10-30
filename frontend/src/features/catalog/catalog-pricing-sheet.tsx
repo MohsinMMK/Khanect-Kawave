@@ -32,6 +32,7 @@ import {
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import type { Service, Variant } from "@/lib/types"
+import { shopPriceRule } from "./catalog-utils"
 
 type SelectedItem = { kind: "variant" | "service"; id: string }
 
@@ -153,16 +154,14 @@ export function CatalogPricingSheet({
       if (!selected) throw new Error("Choose an item to price")
       const canonicalBase = basePrice.trim() ? parseStaffMoney(basePrice) : null
       if (basePrice.trim() && !moneyPositive(basePrice)) {
-        throw new Error(
-          "Base price must be positive QAR with at most 2 decimals"
-        )
+        throw new Error(`Enter a base price above zero, ${shopPriceRule()}.`)
       }
       const prices = Object.entries(groupPrices)
         .filter(([, value]) => value.trim())
         .map(([priceGroupId, value]) => {
           if (!moneyPositive(value)) {
             throw new Error(
-              "Every group price must be positive QAR with at most 2 decimals"
+              `Enter each group price above zero, ${shopPriceRule()}.`
             )
           }
           return {

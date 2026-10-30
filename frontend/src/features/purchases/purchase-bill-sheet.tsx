@@ -5,11 +5,17 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
   BarCode01Icon,
+  Building03Icon,
   DeliveryReturn01Icon,
+  FullScreenIcon,
   InformationCircleIcon,
   LeftToRightListBulletIcon,
+  Link01Icon,
+  MoneySend01Icon,
   PrinterIcon,
   ShoppingBag01Icon,
+  UndoIcon,
+  UserIcon,
 } from "@hugeicons/core-free-icons"
 
 import { DocumentDetail } from "@/components/document-detail"
@@ -187,7 +193,14 @@ export function PurchaseBillSheet({
         : undefined
   const header = bill ?? listRow
   const isReturn = header?.doc_type === "purchase_return"
-  const party = header ? partyName(header, parties) : undefined
+  // The register row carries the party's name; a bill opened from its link
+  // looks it up.
+  const party = header
+    ? partyName(
+        { party_id: header.party_id, party_name: listRow?.party_name },
+        parties
+      )
+    : undefined
   const shown = viewId && !openPage ? viewId : undefined
   return (
     <>
@@ -330,12 +343,14 @@ export function PurchaseHeaderActions({
                 />
               }
             >
+              <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
               {isReturn ? "Open return page" : "Open purchase page"}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem
             onClick={() => void copyRecordLink(`/documents/${header.id}`)}
           >
+            <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
             Copy link
           </DropdownMenuItem>
         </DropdownMenuGroup>
@@ -350,6 +365,7 @@ export function PurchaseHeaderActions({
                   />
                 }
               >
+                <HugeiconsIcon icon={UserIcon} aria-hidden="true" />
                 Open customer
               </DropdownMenuItem>
             ) : (
@@ -361,6 +377,7 @@ export function PurchaseHeaderActions({
                   />
                 }
               >
+                <HugeiconsIcon icon={Building03Icon} aria-hidden="true" />
                 Open supplier
               </DropdownMenuItem>
             )}
@@ -369,10 +386,14 @@ export function PurchaseHeaderActions({
                 render={
                   <Link
                     to="/money"
-                    search={{ task: "payment", party: header.party_id }}
+                    search={{
+                      task: "supplier-payment",
+                      party: header.party_id,
+                    }}
                   />
                 }
               >
+                <HugeiconsIcon icon={MoneySend01Icon} aria-hidden="true" />
                 Pay supplier
               </DropdownMenuItem>
             ) : null}
@@ -384,6 +405,7 @@ export function PurchaseHeaderActions({
               variant="destructive"
               onClick={() => setUndoOpen(true)}
             >
+              <HugeiconsIcon icon={UndoIcon} aria-hidden="true" />
               Undo
             </DropdownMenuItem>
           </DropdownMenuGroup>

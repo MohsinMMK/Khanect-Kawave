@@ -9,7 +9,8 @@ use tower_http::trace::TraceLayer;
 use crate::AppState;
 use crate::auth::require_write_origin;
 use crate::config::{
-    MAX_BODY_BYTES, MAX_BRAND_JSON_BYTES, MAX_LOGO_JSON_BYTES, MAX_VARIANT_IMAGE_JSON_BYTES,
+    MAX_BODY_BYTES, MAX_BRAND_JSON_BYTES, MAX_LOGO_JSON_BYTES, MAX_PARTY_IMPORT_JSON_BYTES,
+    MAX_VARIANT_IMAGE_JSON_BYTES,
 };
 
 mod account;
@@ -58,6 +59,10 @@ pub fn router(state: AppState) -> Router {
                 crate::document_delivery::snapshot_adapter::LedgerSnapshotSource,
             ),
             renderer: None,
+            // Test-only app (production uses `app_with_document_runtime`):
+            // requests are accepted so live tests can queue and drive
+            // `process_one` with their own renderer and transport.
+            delivery_enabled: true,
         },
     )
 }
@@ -447,9 +452,12 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/parties/suppliers", get(parties::supplier_register))
         .route(
             "/api/parties/imports/preview",
-            post(parties::preview_import),
+            post(parties::preview_import).layer(DefaultBodyLimit::max(MAX_PARTY_IMPORT_JSON_BYTES)),
         )
-        .route("/api/parties/imports/commit", post(parties::commit_import))
+        .route(
+            "/api/parties/imports/commit",
+            post(parties::commit_import).layer(DefaultBodyLimit::max(MAX_PARTY_IMPORT_JSON_BYTES)),
+        )
         .route(
             "/api/parties/{id}",
             get(parties::get).patch(parties::update),
@@ -676,10 +684,7 @@ pub(crate) fn router_with_document_dependencies(
                 .put(invoice_drafts::update)
                 .delete(invoice_drafts::discard),
         )
-        .route(
-            "/api/sales-work",
-            get(sales_work::list).post(sales_work::create),
-        )
+        .route("/api/sales-work", post(sales_work::create))
         .route("/api/sales-work/page", get(sales_work::page))
         .route("/api/sales-work/summary", get(sales_work::totals))
         .route(
@@ -997,6 +1002,7 @@ async fn reject_unmounted_transaction_dates(
         match path.as_slice() {
             ["", "api", "brands"] | ["", "api", "brands", _] => MAX_BRAND_JSON_BYTES,
             ["", "api", "settings", "logo"] => MAX_LOGO_JSON_BYTES,
+            ["", "api", "parties", "imports", _] => MAX_PARTY_IMPORT_JSON_BYTES,
             ["", "api", "variants", _, "images"] | ["", "api", "variants", _, "images", _] => {
                 MAX_VARIANT_IMAGE_JSON_BYTES
             }
@@ -1005,12 +1011,22 @@ async fn reject_unmounted_transaction_dates(
     } else {
         MAX_BODY_BYTES
     };
-    let (parts, body) = request.into_parts();
+    let (mut parts, body) = request.into_parts();
     let bytes = axum::body::to_bytes(body, body_limit).await.map_err(|_| {
         crate::error::AppError::validation(
             "This is too large to send. Reduce its size and try again.",
         )
     })?;
+    // Console writes carry a fingerprint so a replayed request key with a
+    // different body is refused (`console::audit::replay_tx`).
+    if parts.method != axum::http::Method::GET && parts.uri.path().starts_with("/api/console/") {
+        let fingerprint = crate::auth::console::session::RequestFingerprint::of(
+            parts.method.as_str(),
+            parts.uri.path(),
+            &bytes,
+        );
+        parts.extensions.insert(fingerprint);
+    }
     if names_transaction_date(&bytes) {
         return Err(crate::error::AppError::validation(
             "A back-dated entry is not available here.",

@@ -71,7 +71,7 @@ export const ACCOUNT_LAYOUT_STORAGE_KEY = "kawave.accounts.sheet-layout"
 export const PERIOD_LAYOUT_STORAGE_KEY = "kawave.periods.sheet-layout"
 
 /** Create sheets kept in the URL, so Back and links close or open them. */
-export type AccountingTask = "new-period" | "new-account"
+type AccountingTask = "new-period" | "new-account"
 
 /**
  * `/accounting`: `view` (left out for Reports), `q` (the Accounts or Periods

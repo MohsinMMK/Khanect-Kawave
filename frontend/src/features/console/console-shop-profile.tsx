@@ -115,7 +115,7 @@ export function ShopTile({ size }: { size: "row" | "header" | "hero" }) {
       </IconTile>
     )
   return (
-    <IconTile size="sm" className={size === "row" ? "size-6" : "size-8"}>
+    <IconTile size={size === "row" ? "xs" : "drawer"}>
       <HugeiconsIcon
         icon={Store01Icon}
         aria-hidden="true"

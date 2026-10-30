@@ -6,7 +6,10 @@ import {
   ArrowRight02Icon,
   ArrowUp01Icon,
   ArrowUpDownIcon,
+  Cancel01Icon,
   Package01Icon,
+  SortByDown02Icon,
+  SortByUp02Icon,
   ViewOffSlashIcon,
 } from "@hugeicons/core-free-icons"
 import { Link } from "@tanstack/react-router"
@@ -430,12 +433,15 @@ function ColumnMenu<T>({
                 }}
               >
                 <DropdownMenuRadioItem value="asc" closeOnClick>
+                  <HugeiconsIcon icon={SortByUp02Icon} aria-hidden="true" />
                   {t("table.ascending")}
                 </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="desc" closeOnClick>
+                  <HugeiconsIcon icon={SortByDown02Icon} aria-hidden="true" />
                   {t("table.descending")}
                 </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="none" closeOnClick>
+                  <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
                   {t("table.noSorting")}
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>

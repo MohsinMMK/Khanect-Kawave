@@ -16,6 +16,7 @@ import {
   hasValidSettlements,
   type SettlementDraft,
 } from "@/lib/settlement"
+import { shopCurrency } from "@/lib/shop-location"
 import type { TransactionDateInput } from "@/lib/transaction-date"
 import type {
   ResolvedPrice,
@@ -56,7 +57,7 @@ export function isCreditLimitRejection(error: unknown): boolean {
   )
 }
 
-export type SaleSettlements = ReturnType<typeof buildSettlements>
+type SaleSettlements = ReturnType<typeof buildSettlements>
 
 export type SaleCommand = TransactionDateInput & {
   idempotency_key: string
@@ -138,7 +139,7 @@ export function clearResolvedRepeats(lines: readonly CartLine[]): CartLine[] {
   })
 }
 
-/** Line gross in QAR, or null when the stored amount cannot be computed. */
+/** Line gross in the shop currency, or null when the stored amount cannot be computed. */
 export function lineAmount(line: CartLine): string | null {
   try {
     if (line.kind === "accessory") {
@@ -159,7 +160,8 @@ function lineDiscountFields(line: CartLine): CartLineDiscount {
 
 /**
  * Money value of the line's staff discount ("0.00" when there is none), with
- * a percent converted like the server (half away from zero, 2 decimals).
+ * a percent converted like the server (half away from zero, at the shop
+ * currency's decimals).
  * Null while the gross or discount cannot be computed.
  */
 export function lineDiscountAmount(line: CartLine): string | null {
@@ -169,18 +171,6 @@ export function lineDiscountAmount(line: CartLine): string | null {
   if (!gross) return null
   try {
     return percentOfMoney(gross, line.discount_percent)
-  } catch {
-    return null
-  }
-}
-
-/** Line amount after its staff discount, or null when not computable. */
-export function lineNetAmount(line: CartLine): string | null {
-  const gross = lineAmount(line)
-  const discount = lineDiscountAmount(line)
-  if (!gross || !discount) return null
-  try {
-    return subMoney(gross, discount)
   } catch {
     return null
   }
@@ -267,7 +257,7 @@ export function saleDraftNet({
   }
 }
 
-export type EditedLinePrice = Pick<
+type EditedLinePrice = Pick<
   CartLine,
   "unit_price" | "price_overridden" | "price_needs_confirmation"
 >
@@ -455,8 +445,8 @@ export function buildSaleCommand({
   return Object.freeze(command)
 }
 
-/** Review row; `money` values are rendered as formatted QAR by the caller. */
-export type SaleReviewItem = {
+/** Review row; `money` values are rendered in the shop currency by the caller. */
+type SaleReviewItem = {
   label: string
   value: string
   money?: boolean
@@ -474,7 +464,7 @@ function lineDiscountReview(line: CartLine): string {
   const percent = line.discount_percent
     ? ` (${plainPercent(line.discount_percent)}%)`
     : ""
-  return ` · line discount QAR ${amount ?? "—"}${percent}`
+  return ` · line discount ${shopCurrency()} ${amount ?? "—"}${percent}`
 }
 
 const settlementMethodLabels: Record<string, string> = {
@@ -502,7 +492,7 @@ function paymentDetailValue(
   const reference = entry.terminal_reference
     ? ` · ${entry.terminal_reference}`
     : ""
-  return `${method} QAR ${entry.amount}${till}${reference}`
+  return `${method} ${shopCurrency()} ${entry.amount}${till}${reference}`
 }
 
 /** Frozen review facts shown beside an attempted (possibly uncertain) sale. */
@@ -541,7 +531,7 @@ export function saleReviewItems(
     },
     ...context.lines.map((line, index) => ({
       label: `Line ${index + 1} · ${line.label}`,
-      value: `${line.kind === "device" ? `${line.identifier} · ` : ""}${line.kind === "accessory" ? line.quantity : "1"} × QAR ${line.unit_price}${line.kind === "accessory" && line.conversion ? ` · ${line.conversion.stock_quantity} ${line.base_unit_symbol ?? "stock"}` : ""}${lineDiscountReview(line)}`,
+      value: `${line.kind === "device" ? `${line.identifier} · ` : ""}${line.kind === "accessory" ? line.quantity : "1"} × ${shopCurrency()} ${line.unit_price}${line.kind === "accessory" && line.conversion ? ` · ${line.conversion.stock_quantity} ${line.base_unit_symbol ?? "stock"}` : ""}${lineDiscountReview(line)}`,
     })),
     { label: "Subtotal", value: context.draftGross, money: true },
     { label: "Total", value: context.draftNet, money: true },

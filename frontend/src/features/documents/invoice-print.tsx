@@ -39,7 +39,7 @@ const paperLabels: Record<InvoicePaper, string> = {
 }
 
 /** Verified PDF download offered beside browser print. */
-export type InvoicePrintPdf = {
+type InvoicePrintPdf = {
   canExport: boolean
   onReload: () => Promise<unknown>
 }
@@ -48,9 +48,9 @@ export type InvoicePrintPdf = {
  * Where the trigger sits: a page header (icon only on phones) or a sheet
  * footer beside other default-size actions (always labelled).
  */
-export type InvoicePrintTrigger = "header" | "footer"
+type InvoicePrintTrigger = "header" | "footer"
 
-export type InvoicePrintProps = CustomerInvoiceProps & {
+type InvoicePrintProps = CustomerInvoiceProps & {
   /** Adds "Download PDF" using the same template and paper. */
   pdf?: InvoicePrintPdf
   trigger?: InvoicePrintTrigger

@@ -1,9 +1,10 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { SalesWorkSummary, SalesWorkTotals } from "@/lib/types"
 import { json, plannedSale, renderQuotes, urlOf } from "./quotes-test-support"
+import { openToolbarSearch } from "@/test/toolbar-search"
 
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
@@ -248,7 +249,7 @@ describe("QuotesPage", () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Show QT-000001" })).toBeNull()
 
-    const search = screen.getByRole("textbox", { name: "Search quotes" })
+    const search = await openToolbarSearch(user, "Search quotes")
     await user.type(search, "QT-000001")
     expect(
       await screen.findByRole("button", { name: "Show QT-000001" })
@@ -277,19 +278,13 @@ describe("QuotesPage", () => {
       await screen.findByRole("button", { name: "Show QT-000001" })
     ).toBeInTheDocument()
     expect(pageRequests.at(-1)).toMatchObject({ offset: 50, limit: 25 })
-    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    )
   })
 
   it("holds search, type, stage and view in the URL and restores them from a shared one", async () => {
     const { pageRequests } = stubRegister()
     const { router } = renderQuotes()
     const user = userEvent.setup()
-    const search = await screen.findByRole("textbox", {
-      name: "Search quotes",
-    })
+    const search = await openToolbarSearch(user, "Search quotes")
     expect(
       await screen.findByRole("button", { name: "Show HC-000001" })
     ).toBeInTheDocument()
@@ -337,25 +332,14 @@ describe("QuotesPage", () => {
     expect(pageRequests.at(-1)?.stage).toBe("fulfilled")
 
     await openFilters(user)
-    await user.click(screen.getByRole("combobox", { name: "Type" }))
-    await user.click(
-      await screen.findByRole("option", { name: "Sales orders" })
-    )
+    await user.click(screen.getByRole("button", { name: "Sales orders" }))
     await waitFor(() =>
       expect(router.state.location.search).toEqual({
         stage: "closed",
         type: "sales_order",
       })
     )
-    expect(
-      screen.getByRole("button", { name: "Filters (2 applied)" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Clear stage filter: Invoiced" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Clear type filter: Sales orders" })
-    ).toBeInTheDocument()
+    // Filter count and chips: filter-fields.test.tsx.
     cleanup()
 
     // A shared URL restores every filter, and Clear filters drops them together.
@@ -384,14 +368,6 @@ describe("QuotesPage", () => {
     )
     await waitFor(() =>
       expect(shared.router.state.location.search).toEqual({ view: "cards" })
-    )
-    await act(async () => {
-      await shared.router.navigate({ to: "/quotes", search: {} })
-    })
-    await waitFor(() =>
-      expect(
-        screen.getByRole("textbox", { name: "Search quotes" })
-      ).toHaveValue("")
     )
   })
 

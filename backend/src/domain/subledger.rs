@@ -124,6 +124,30 @@ pub async fn lock_subledger_party(
     Ok(())
 }
 
+/// Take the party read guard for several parties at once, in id order, before
+/// the period lock (money lock order: documents, parties, period). Missing ids
+/// are skipped so each caller keeps its own not-found message.
+pub async fn lock_parties_sorted(
+    tx: &mut Transaction<'_, Postgres>,
+    party_ids: &[&str],
+) -> Result<(), AppError> {
+    let mut sorted: Vec<&str> = party_ids
+        .iter()
+        .copied()
+        .filter(|id| !id.is_empty())
+        .collect();
+    sorted.sort_unstable();
+    sorted.dedup();
+    if sorted.is_empty() {
+        return Ok(());
+    }
+    sqlx::query("SELECT id FROM parties WHERE id = ANY($1) ORDER BY id FOR SHARE")
+        .bind(&sorted)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 pub async fn insert_entry(
     tx: &mut Transaction<'_, Postgres>,
     party_id: &str,

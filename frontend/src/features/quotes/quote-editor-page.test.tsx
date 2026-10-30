@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -126,66 +120,8 @@ async function addItem(
 }
 
 describe("QuoteEditorPage", () => {
-  it("starts a new quote with its placeholder, / and Ctrl+S, the memo behind More details and two types", async () => {
-    vi.stubGlobal("innerWidth", 390)
-    const writes: string[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = urlOf(input)
-        if (init?.method === "POST" || init?.method === "PUT") writes.push(url)
-        if (url.endsWith("/api/parties")) return json(customers)
-        if (url.endsWith("/api/variants")) return json([cableVariant()])
-        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
-        return json([])
-      })
-    )
-    const user = userEvent.setup()
-    renderQuotes("/quotes/new?customer=customer-1")
-    expect(
-      await screen.findByRole("heading", { level: 3, name: "No items yet" })
-    ).toBeInTheDocument()
-    await user.keyboard("/")
-    expect(screen.getByRole("combobox", { name: "Add item" })).toHaveFocus()
-    // Ctrl+S never opens the browser's save dialog; with no lines there is
-    // nothing complete to save yet.
-    expect(
-      fireEvent.keyDown(document.activeElement ?? document.body, {
-        key: "s",
-        ctrlKey: true,
-      })
-    ).toBe(false)
-
-    const toggle = screen.getByRole("button", { name: "More details" })
-    expect(toggle).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByLabelText("Internal memo")).not.toBeInTheDocument()
-    await user.click(screen.getByRole("tab", { name: "Preview" }))
-    expect(
-      await screen.findByText("Add a customer and an item to see the quote.")
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("tab", { name: "Edit" }))
-    await user.click(screen.getByRole("button", { name: "More details" }))
-    await user.type(await screen.findByLabelText("Internal memo"), "Call first")
-    // A held value keeps the section open: collapsing would hide it.
-    await user.click(screen.getByRole("button", { name: "More details" }))
-    expect(
-      screen.getByRole("button", { name: "More details" })
-    ).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByLabelText("Internal memo")).toHaveAccessibleDescription(
-      "Not printed."
-    )
-
-    await user.click(screen.getByRole("combobox", { name: "Type" }))
-    expect(
-      await screen.findByRole("option", { name: "Quote" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("option", { name: "Sales order" })
-    ).toBeInTheDocument()
-    expect(screen.getAllByRole("option")).toHaveLength(2)
-    expect(writes).toHaveLength(0)
-  })
-
+  // Editor shortcuts: use-editor-shortcuts.test.ts; More details:
+  // invoice-editor-page.test.tsx.
   it("quotes a quantity item without a unit, like a sale, and creates once", async () => {
     const writes: unknown[] = []
     vi.stubGlobal(
@@ -227,6 +163,11 @@ describe("QuoteEditorPage", () => {
     expect(
       await screen.findByRole("heading", { name: "New quote" })
     ).toBeInTheDocument()
+    await user.click(screen.getByRole("combobox", { name: "Type" }))
+    expect(
+      (await screen.findAllByRole("option")).map((option) => option.textContent)
+    ).toEqual(["Quote", "Sales order"])
+    await user.keyboard("{Escape}")
     await addItem(user, "Legacy", /Legacy cable/)
     await waitFor(() => expect(writes).toHaveLength(1))
     expect(screen.queryByText(/no longer for sale/)).toBeNull()
@@ -513,7 +454,7 @@ describe("QuoteEditorPage", () => {
     )
   })
 
-  it("hides and clears the warranty when the last device line is removed", async () => {
+  it("hides and clears the warranty once no device line is left", async () => {
     const item = {
       ...draftQuote(),
       warranty_policy_id: "warranty-6m",
@@ -575,25 +516,6 @@ describe("QuoteEditorPage", () => {
         lines: [{ id: draftQuote().lines[0].id }],
       })
     )
-  })
-
-  it("hides warranty terms when the quote has no device", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = urlOf(input)
-        if (url.endsWith("/api/sales-work/work-1")) return json(draftQuote())
-        if (url.endsWith("/api/variants")) return json([cableVariant()])
-        if (url.endsWith("/api/catalog/base-units")) return json(baseUnits)
-        if (url.includes("/api/sales-work/page")) return page([])
-        return json([])
-      })
-    )
-    renderQuotes("/quotes/work-1")
-    expect(await screen.findByLabelText("Quantity")).toBeInTheDocument()
-    expect(
-      screen.queryByRole("combobox", { name: "Warranty terms" })
-    ).not.toBeInTheDocument()
   })
 
   it("reviews a conflicting save, retries on the reloaded version or discards local edits", async () => {

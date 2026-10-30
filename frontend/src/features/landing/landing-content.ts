@@ -20,7 +20,7 @@ import {
  * are left out until the owner has real prices and real, consented quotes.
  */
 
-export type LandingFeature = {
+type LandingFeature = {
   icon: typeof ShoppingCart01Icon
   title: string
   description: string
@@ -71,7 +71,7 @@ export const LANDING_FEATURES: readonly LandingFeature[] = [
   },
 ]
 
-export type LandingQuestion = {
+type LandingQuestion = {
   question: string
   answer: string
 }

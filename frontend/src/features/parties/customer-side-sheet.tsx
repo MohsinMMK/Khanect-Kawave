@@ -8,20 +8,16 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  Book02Icon,
   FileDollarIcon,
   Files01Icon,
   Invoice01Icon,
-  Note01Icon,
   ShoppingCart01Icon,
-  UserCircleIcon,
   Wallet01Icon,
 } from "@hugeicons/core-free-icons"
 
 import { InlineField } from "@/components/inline-field"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert } from "@/components/query-state"
-import { RecordPageTabs } from "@/components/record-page"
 import { RecordSection, RecordSections } from "@/components/record-profile"
 import {
   ACTION_CHIP_CLASS,
@@ -29,13 +25,11 @@ import {
 } from "@/components/record-sheet-model"
 import { ActionChipLabel } from "@/components/record-sheet-parts"
 import { type RegisterViewDefinition } from "@/components/register-view-tabs"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { TabsTrigger } from "@/components/ui/tabs"
 import { InvoiceSidePanel } from "@/features/invoices/invoice-side-panel"
-import { formatBusinessDate, shopToday } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/qatar"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 import { QuoteSidePanel } from "@/features/quotes/quote-side-panel"
 import { newQuoteLink } from "@/features/quotes/quote-links"
@@ -52,21 +46,24 @@ import type {
   SalesWorkSummary,
 } from "@/lib/types"
 import { CustomerDocuments } from "./customer-documents"
+import { MAX_PAYMENT_TERMS_DAYS, parseTermsDays } from "@/lib/payment-terms"
 import { PartyNotes } from "./customer-notes"
 import { usePartyDetailFields } from "./party-detail-fields"
-import { followUpState, openFollowUps, usePartyNotes } from "./party-notes"
 import { PartySideSheet } from "./party-record"
 import { PartyActionChips } from "./party-sheet-fields"
 import {
   PARTY_CONTACT_ACTIONS,
-  parseTermsDays,
   termsLabel,
   usePartyFieldSave,
   type PartyContactAction,
 } from "./party-sheet-model"
-import { PartyAccount } from "./party-statement"
-
-type CustomerSection = "details" | "notes" | "documents" | "balance" | "account"
+import {
+  PartyAccountTab,
+  PartyAccountTabTrigger,
+  PartyNotesTabTrigger,
+  PartySectionPanel,
+  PartySectionTabs,
+} from "./party-section-tabs"
 
 type CustomerAction = "sale" | "invoice" | "quote" | PartyContactAction
 
@@ -135,9 +132,8 @@ export function CustomerSideSheet({
 }
 
 /**
- * The customer's section tabs and the documents opened from them. The sheet
- * starts on Details; the full page keeps details in its left column, so its
- * tabs start at Notes and sit in a band level with the Back band.
+ * The customer's section tabs (`PartySectionTabs`) and the documents opened
+ * from them.
  */
 export function CustomerSections({
   party,
@@ -149,11 +145,9 @@ export function CustomerSections({
   row?: CustomerRegisterRow
   layout: "sheet" | "page"
 }) {
-  const fullPage = layout === "page"
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
   const canEdit = can(user, "party_write")
-  const [section, setSection] = useState<CustomerSection>("details")
   const [openDocument, setOpenDocument] = useState<OpenDocument | null>(null)
   // The register figures for this customer: what is owed, overdue and when
   // last seen. The opened row shows at once; the fetch keeps it current.
@@ -176,110 +170,61 @@ export function CustomerSections({
     enabled: party.is_customer,
   })
   const figures = summary.data?.rows[0]
-  const notes = usePartyNotes(party.id)
-  const today = shopToday()
-  const due = openFollowUps(notes.data?.rows ?? []).filter((note) => {
-    const state = followUpState(note, today)
-    return state === "overdue" || state === "today"
-  })
-  const shownSection: CustomerSection =
-    fullPage && section === "details" ? "notes" : section
-
-  const content = fullPage ? "mt-0" : "mt-2"
-  const list = (
-    <TabsList variant="bar" aria-label="Customer sections">
-      {fullPage ? null : (
-        <TabsTrigger value="details">
-          <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
-          Details
-        </TabsTrigger>
-      )}
-      <TabsTrigger value="notes">
-        <HugeiconsIcon icon={Note01Icon} aria-hidden="true" />
-        <span className="relative">
-          Notes
-          {/* A due or overdue follow-up: a red dot, read out with the tab. */}
-          {due.length ? (
-            <>
-              <Badge variant="dot" className="absolute -end-2.5 top-0" />
-              <span className="sr-only">, {due.length} due</span>
-            </>
-          ) : null}
-        </span>
-      </TabsTrigger>
-      <TabsTrigger value="documents">
-        <HugeiconsIcon icon={Files01Icon} aria-hidden="true" />
-        Documents
-      </TabsTrigger>
-      <TabsTrigger value="balance">
-        <HugeiconsIcon icon={Wallet01Icon} aria-hidden="true" />
-        Balance
-      </TabsTrigger>
-      <TabsTrigger value="account">
-        <HugeiconsIcon icon={Book02Icon} aria-hidden="true" />
-        Account
-      </TabsTrigger>
-    </TabsList>
-  )
-
-  const panels = (
-    <>
-      {fullPage ? null : (
-        <TabsContent value="details" className="mt-2">
-          <div className="flex min-w-0 flex-col gap-4">
-            <CustomerDetails party={party} canEdit={canEdit} />
-          </div>
-        </TabsContent>
-      )}
-      <TabsContent value="notes" className={content}>
-        <PartyNotes party={party} />
-      </TabsContent>
-      <TabsContent value="documents" className={content}>
-        <CustomerDocuments
-          partyId={party.id}
-          onOpenInvoice={(document) =>
-            setOpenDocument({ kind: "invoice", row: document })
-          }
-          onOpenQuote={(work) => setOpenDocument({ kind: "quote", row: work })}
-        />
-      </TabsContent>
-      <TabsContent value="balance" className={content}>
-        <CustomerBalance
-          party={party}
-          figures={figures}
-          pending={summary.isPending && party.is_customer}
-          summaryError={figures ? null : summary.error}
-          onRetrySummary={() => void summary.refetch()}
-          retryingSummary={summary.isFetching}
-          books={books}
-          canEdit={canEdit}
-        />
-      </TabsContent>
-      <TabsContent value="account" className={content}>
-        {books ? (
-          <PartyAccount party={party} />
-        ) : (
-          <Alert>
-            <AlertTitle>Account activity</AlertTitle>
-            <AlertDescription>
-              Account documents are for the owner and accountant.
-            </AlertDescription>
-          </Alert>
-        )}
-      </TabsContent>
-    </>
-  )
-
   const tabs = (
-    <Tabs
-      value={shownSection}
-      onValueChange={(value) => setSection(value as CustomerSection)}
-      className="min-w-0"
-    >
-      <RecordPageTabs layout={layout} list={list}>
-        {panels}
-      </RecordPageTabs>
-    </Tabs>
+    <PartySectionTabs
+      layout={layout}
+      label="Customer sections"
+      details={
+        <div className="flex min-w-0 flex-col gap-4">
+          <CustomerDetails party={party} canEdit={canEdit} />
+        </div>
+      }
+      tabs={
+        <>
+          <PartyNotesTabTrigger partyId={party.id} />
+          <TabsTrigger value="documents">
+            <HugeiconsIcon icon={Files01Icon} aria-hidden="true" />
+            Documents
+          </TabsTrigger>
+          <TabsTrigger value="balance">
+            <HugeiconsIcon icon={Wallet01Icon} aria-hidden="true" />
+            Balance
+          </TabsTrigger>
+          <PartyAccountTabTrigger />
+        </>
+      }
+      panels={
+        <>
+          <PartySectionPanel value="notes">
+            <PartyNotes party={party} />
+          </PartySectionPanel>
+          <PartySectionPanel value="documents">
+            <CustomerDocuments
+              partyId={party.id}
+              onOpenInvoice={(document) =>
+                setOpenDocument({ kind: "invoice", row: document })
+              }
+              onOpenQuote={(work) =>
+                setOpenDocument({ kind: "quote", row: work })
+              }
+            />
+          </PartySectionPanel>
+          <PartySectionPanel value="balance">
+            <CustomerBalance
+              party={party}
+              figures={figures}
+              pending={summary.isPending && party.is_customer}
+              summaryError={figures ? null : summary.error}
+              onRetrySummary={() => void summary.refetch()}
+              retryingSummary={summary.isFetching}
+              books={books}
+              canEdit={canEdit}
+            />
+          </PartySectionPanel>
+          <PartyAccountTab party={party} books={books} />
+        </>
+      }
+    />
   )
 
   return (
@@ -571,7 +516,7 @@ function CustomerTerms({
         editor={{ kind: "text", maxLength: 4, suffix: "days" }}
         validate={(value) =>
           parseTermsDays(value) === undefined
-            ? "Enter whole days from 0 to 3650, or leave it blank for the group default."
+            ? `Enter whole days from 0 to ${MAX_PAYMENT_TERMS_DAYS}, or leave it blank for the group default.`
             : undefined
         }
         onSave={(value) =>

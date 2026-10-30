@@ -21,6 +21,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { commitCatalogImport, previewCatalogImport } from "@/lib/api"
 import { newIdempotencyKey } from "@/lib/idempotency"
+import { shopCurrency } from "@/lib/shop-location"
 import type {
   CatalogImportPreview,
   CatalogImportRow,
@@ -395,7 +396,8 @@ export function CatalogImportSheet({
                     <span className="text-muted-foreground">
                       {(service.base_selling_price ?? "").trim() ? (
                         <bdi>
-                          {(service.base_selling_price ?? "").trim()} QAR
+                          {(service.base_selling_price ?? "").trim()}{" "}
+                          {shopCurrency()}
                         </bdi>
                       ) : (
                         "Manual"

@@ -11,6 +11,7 @@ import {
   CommandItem,
 } from "@/components/ui/command"
 import { useT } from "@/lib/i18n/i18n"
+import { STALE } from "@/lib/query-policy"
 
 import { consoleKeys, fetchConsoleShops, type ConsoleShop } from "./console-api"
 import { matchesShopSearch } from "./console-register"
@@ -51,7 +52,7 @@ export function ConsoleSearch({
     queryKey: consoleKeys.shops,
     queryFn: ({ signal }) => fetchConsoleShops(signal),
     enabled: open,
-    staleTime: 30_000,
+    staleTime: STALE.route,
     retry: false,
   })
   const needle = query.trim().toLocaleLowerCase()

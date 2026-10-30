@@ -65,7 +65,7 @@ export type MoneySearch = {
   kind?: PaymentKind
   /** Expenses only: one expense category id. */
   category?: string
-  /** Inclusive Qatar business dates, `YYYY-MM-DD`. */
+  /** Inclusive shop business dates, `YYYY-MM-DD`. */
   from?: string
   to?: string
   /** `<key>_<asc|desc>`; each register checks its own keys. */

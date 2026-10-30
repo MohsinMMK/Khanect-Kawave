@@ -739,3 +739,116 @@ async fn legacy_po_receipt_keeps_null_precision_after_first_whole_configuration(
     .unwrap_err();
     assert_eq!(direct.code, "validation_failed");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn three_decimal_shop_receives_a_legacy_order_line() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "kwd_po_owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    let actor_id: String =
+        sqlx::query_scalar("SELECT id FROM users WHERE username = 'kwd_po_owner'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    // The scale trigger aligns every money column to three places.
+    sqlx::query(
+        "UPDATE shop_settings SET country_code = 'KW', time_zone = 'Asia/Kuwait',
+                base_currency = 'KWD', money_scale = 3 WHERE id = 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO accounting_periods (id, name, starts_on, ends_on, status, created_by_user_id)
+         VALUES ('kwd-po-period', 'KWD PO', '1900-01-01','2200-12-31', 'open', $1)",
+    )
+    .bind(&actor_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO parties (id, display_name, is_customer, is_supplier, is_active)
+         VALUES ('kwd-po-supplier', 'KWD PO supplier', FALSE, TRUE, TRUE);
+         INSERT INTO products (id, name, is_active) VALUES ('kwd-po-product', 'KWD PO product', TRUE);
+         INSERT INTO catalog_base_units (id, name, symbol) VALUES ('kwd-po-unit', 'Piece', 'pc');
+         INSERT INTO variants (id, product_id, sku, name, tracking_mode, condition_default, base_unit_id, is_active)
+         VALUES ('kwd-po-variant', 'kwd-po-product', 'KWD-PO', 'KWD PO variant', 'quantity', 'new', 'kwd-po-unit', TRUE);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    crate::money::with_book(crate::money::Book::new("KWD", 3), async {
+        let draft = create_purchase_order(
+            &pool,
+            &actor_id,
+            PurchaseOrderCreate {
+                idempotency_key: "kwd-po-order".into(),
+                supplier_id: "kwd-po-supplier".into(),
+                supplier_reference: None,
+                memo: None,
+                lines: vec![PurchaseOrderLineWrite {
+                    id: None,
+                    variant_id: "kwd-po-variant".into(),
+                    quantity: "2".into(),
+                    unit_cost: "1.234".into(),
+                    pack_version_id: None,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+        let confirmed = confirm_purchase_order(
+            &pool,
+            &actor_id,
+            &draft.id,
+            PurchaseOrderTransition {
+                expected_version: draft.version,
+            },
+        )
+        .await
+        .unwrap();
+        // Configuring the unit after confirming leaves a legacy line, which
+        // receives through the stored order amount at the shop's scale.
+        configure_variant_unit(
+            &pool,
+            &actor_id,
+            "kwd-po-variant",
+            ConfigureVariantUnitRequest {
+                idempotency_key: "kwd-po-whole".into(),
+                expected_version: 0,
+                base_unit_id: "kwd-po-unit".into(),
+                stock_precision_class: "whole".into(),
+            },
+        )
+        .await
+        .unwrap();
+        let received = receive_purchase_order(
+            &pool,
+            &actor_id,
+            &confirmed.id,
+            receipt_request(
+                "kwd-po-receipt",
+                confirmed.version,
+                "kwd-po-period",
+                &confirmed.lines[0].id,
+                "2",
+                None,
+                "2.468",
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(received.order.receipt_status, "fully_received");
+        let posted: Decimal = sqlx::query_scalar("SELECT SUM(debit_amount) FROM journal_lines")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(posted, Decimal::new(2468, 3));
+    })
+    .await;
+}

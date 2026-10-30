@@ -7,7 +7,7 @@ import { lookupPhotoUrl } from "@/lib/api"
 import { joinWords, sourceAtStart, type SourcedValue } from "./add-item-scan"
 
 /** A form field Scan to fill set from outside sources. */
-export type ScanFillField =
+type ScanFillField =
   | "brand"
   | "product"
   | "name"

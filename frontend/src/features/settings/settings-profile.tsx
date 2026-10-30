@@ -348,7 +348,6 @@ function ProfileShops({
             title={t("settings.profile.shopsUnavailable")}
             onRetry={() => void businesses.refetch()}
             isRetrying={businesses.isFetching}
-            retryLabel={t("settings.profile.retry")}
           />
         </div>
       ) : (

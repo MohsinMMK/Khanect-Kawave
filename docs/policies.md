@@ -30,7 +30,7 @@ These are binding approved rules, not a feature wish list or production certific
 
 Owner decision of 12 October 2026:
 
-- Roles keep their defaults. The owner may narrow the listed permissions for one accountant or cashier (price changes, earlier-date posting, sale returns, customer payments and deposit refunds, sending documents, corrections, reversals, purchases and trade-ins, supplier payments and expenses, catalog and pricing writes, stock transfers and counts, customer/supplier edits) as set out in the [platform spec](specs/platform.md#roles-and-capabilities).
+- Roles keep their defaults. The owner may narrow the listed permissions for one accountant or cashier (price changes, earlier-date posting, sale returns, customer payments and deposit refunds, sending documents, corrections, reversals, purchases and trade-ins, supplier payments and expenses, catalog and pricing writes, stock transfers, counts, locations and lot settings/attribution, customer/supplier edits) as set out in the [platform spec](specs/platform.md#roles-and-capabilities).
 - A cashier may change an item's price on a sale or post on an earlier date only when the owner grants it to that cashier. Nothing else can be granted above a role's default.
 - Per-person permissions never widen what a person can see: cost, profit, statements and document-kind visibility follow the role. Owners/admins always have every permission.
 - Every change is owner-only, needs the owner's current password (or a Google confirmation, see the [platform spec](specs/platform.md#sign-in-with-google)), is audited and takes effect on the person's next request. A role change clears the person's adjustments.
@@ -138,7 +138,7 @@ Owner decision of 18 October 2026:
 - Partial receipt adds carried value to destination average. Undelivered remainder may return to source at carried value.
 - Received legs cannot be generically cancelled/reversed; use a new reverse-direction transfer.
 - Owner/accountant may dispatch/receive. Only owner may approve reasoned transit loss to dedicated inventory-loss expense.
-- No negative stock. Locations bearing stock or in-transit inventory cannot be deactivated.
+- No negative stock. Locations bearing stock or in-transit inventory cannot be deactivated. An item with stock on hand or in transit cannot be deactivated either; a transfer already dispatched can still be received, returned or written off if the item was deactivated earlier.
 - Transit is an explicit inventory location/subpool under existing inventory control accounts. Normal transfer legs create no revenue or automatic P&L; no separate transit-control-account policy is introduced.
 - Location selection belongs to transfers; ordinary sales/receipts remain current-shop operations.
 

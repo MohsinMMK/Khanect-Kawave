@@ -30,7 +30,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { IdentifierCameraScanner } from "@/features/sell/identifier-camera-scanner"
-import { fetchSettings, fetchVariantByBarcode } from "@/lib/api"
+import { fetchVariantByBarcode } from "@/lib/api"
 import { useOptionalAuthUser } from "@/lib/auth"
 import {
   documentPrintPreferenceScope,
@@ -46,10 +46,9 @@ import {
   writeKeyboardWedgeConfig,
   type KeyboardWedgeSuffix,
 } from "@/lib/keyboard-wedge"
-import { keys } from "@/lib/query-keys"
+import { settingsQueryOptions } from "@/lib/settings-query"
 
 import { SectionHeader } from "./settings-chrome"
-import { requireSettings } from "./settings-model"
 import { TestPrintPage } from "./settings-test-print"
 import {
   PRINT_PAPERS,
@@ -383,8 +382,7 @@ function PrinterGroup() {
   const scope = usePrintPreferenceScope()
   // Shared with the Settings page query; used only to prefill the paper.
   const shopSettings = useQuery({
-    queryKey: keys.settings,
-    queryFn: async () => requireSettings(await fetchSettings()),
+    ...settingsQueryOptions(),
     enabled: Boolean(scope),
   })
   const [saved, setSaved] = useState<DocumentPrintPreference | null>(() =>

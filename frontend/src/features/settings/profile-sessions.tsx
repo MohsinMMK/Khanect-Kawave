@@ -200,7 +200,6 @@ export function SessionsGroup<Data>({
             title={t("settings.profile.sessionsUnavailable")}
             onRetry={() => void sessions.refetch()}
             isRetrying={sessions.isFetching}
-            retryLabel={t("settings.profile.retry")}
           />
         </div>
       ) : (

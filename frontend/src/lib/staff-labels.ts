@@ -48,6 +48,18 @@ export function staffLabel(value: string): string {
   return STAFF_STATUS_LABELS[value] ?? value
 }
 
+/**
+ * A stored code such as `in_repair` as words ("In Repair"), for a value the
+ * screen has no wording for. Use it only after the catalog lookup.
+ */
+export function readableCode(value: string): string {
+  return value
+    .split("_")
+    .filter(Boolean)
+    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .join(" ")
+}
+
 const DEVICE_STATUS_PHRASES: Record<string, string> = {
   available: "available",
   return_hold: "awaiting inspection",

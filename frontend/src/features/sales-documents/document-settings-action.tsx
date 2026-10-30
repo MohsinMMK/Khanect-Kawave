@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router"
+import { Settings01Icon } from "@hugeicons/core-free-icons"
 
 import { useAuth } from "@/lib/auth"
 import type { DocumentActionGroup } from "@/lib/document-actions"
@@ -22,6 +23,7 @@ export function useDocumentSettingsActionGroup(): DocumentActionGroup | null {
       {
         id: "document-settings",
         label: DOCUMENT_SETTINGS_LABEL,
+        icon: Settings01Icon,
         link: (
           <Link to="/settings/$section" params={{ section: "documents" }} />
         ),

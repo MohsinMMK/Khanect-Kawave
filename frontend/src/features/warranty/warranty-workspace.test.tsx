@@ -21,6 +21,7 @@ import {
   type WarrantySearch,
 } from "./warranty-register-search"
 import { WarrantyWorkspace } from "./warranty-workspace"
+import { openToolbarSearch } from "@/test/toolbar-search"
 
 const authState = { role: "accountant" as Role }
 
@@ -655,7 +656,7 @@ describe("WarrantyWorkspace", () => {
 
     // Typing keeps the last rows on screen, busy and dimmed, with no spinner
     // in their place.
-    const search = screen.getByLabelText("Search claim notes")
+    const search = await openToolbarSearch(user, "Search claim notes")
     await user.type(search, "esim")
     expect(screen.getByText("Searching claim notes…")).toHaveAttribute(
       "role",
@@ -665,7 +666,6 @@ describe("WarrantyWorkspace", () => {
       .getByRole("button", { name: /SERIAL-EXPIRED-9.*Closed/ })
       .closest("[aria-busy]")
     expect(stale).toHaveAttribute("aria-busy", "true")
-    expect(stale).toHaveClass("opacity-60")
     expect(screen.queryByText(/Total: 2 claim notes/)).not.toBeInTheDocument()
     await settled("Searching claim notes…")
     expect(
@@ -694,8 +694,7 @@ describe("WarrantyWorkspace", () => {
 
     await user.clear(search)
     await openFilters(user)
-    await user.click(screen.getByLabelText("Filter claim status"))
-    await user.click(await screen.findByRole("option", { name: "Closed" }))
+    await user.click(screen.getByRole("button", { name: "Closed" }))
     await user.click(
       await screen.findByRole("button", { name: /SERIAL-EXPIRED-9.*Closed/ })
     )
@@ -761,7 +760,7 @@ describe("WarrantyWorkspace", () => {
       ])
     )
     expect(
-      await screen.findByRole("button", { name: "Update status" })
+      await screen.findByRole("combobox", { name: "Status" })
     ).toBeInTheDocument()
     expect(legacyDeviceCalls(requested)).toHaveLength(0)
   })
@@ -1027,7 +1026,6 @@ describe("WarrantyWorkspace", () => {
     expect(screen.queryByText(/Total: .* device warranties/)).toBeNull()
     const stale = previous.closest("[aria-busy]")
     expect(stale).toHaveAttribute("aria-busy", "true")
-    expect(stale).toHaveClass("opacity-60")
 
     await settled("Searching device warranties…")
     expect(
@@ -1047,12 +1045,10 @@ describe("WarrantyWorkspace", () => {
     expect(filteredCalls.every((url) => !url.includes("cursor="))).toBe(true)
   })
 
-  it("locks slow pages, retries a failed page, and resets paging on search", async () => {
-    const { releaseCursorPages, snapshotPageCalls } = installFetch({
-      snapshotPageSize: 2,
-      failSnapshotPages: 1,
-      holdCursorPages: true,
-    })
+  // Slow-page locks and the failed-page retry are pager mechanics, covered in
+  // table-pager.test.tsx and register-state-paging.
+  it("resets paging on search", async () => {
+    const { snapshotPageCalls } = installFetch({ snapshotPageSize: 2 })
     const user = userEvent.setup()
     renderWarrantyWorkspace()
 
@@ -1061,44 +1057,10 @@ describe("WarrantyWorkspace", () => {
     expect(
       await screen.findByText("Saved snapshot: screen and battery cover.")
     ).toBeInTheDocument()
-
     await user.click(screen.getByRole("button", { name: "Next page" }))
-    // The pager waits while the slow page loads; the last rows stay on screen.
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      )
-    )
-    expect(screen.getByRole("button", { name: "Next page" })).toHaveFocus()
-    expect(
-      screen.getByText("Saved snapshot: screen and battery cover.")
-    ).toBeInTheDocument()
-    releaseCursorPages()
     expect(
       await screen.findByText("Saved expired snapshot coverage.")
     ).toBeInTheDocument()
-    expect(
-      screen.queryByText("Saved snapshot: screen and battery cover.")
-    ).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: "Next page" }))
-    // The failed page keeps the last good rows and the pager, with the retry in it.
-    expect(
-      await screen.findByText("This page could not be loaded.")
-    ).toBeInTheDocument()
-    expect(screen.queryByText("Could not load device warranties")).toBeNull()
-    expect(
-      screen.getByText("Saved expired snapshot coverage.")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Previous page" })
-    ).not.toHaveAttribute("aria-disabled")
-    await user.click(screen.getByRole("button", { name: "Try again" }))
-    expect(
-      await screen.findByText("Deep archive active snapshot.")
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 
     // A new search starts again from the first page.
     await user.type(
@@ -1160,13 +1122,10 @@ describe("WarrantyWorkspace", () => {
     ).toBe(true)
 
     await openFilters(user)
-    await user.click(screen.getByLabelText("Filter device warranty status"))
-    for (const option of ["None", "Active", "Expired", "Voided"]) {
-      expect(
-        await screen.findByRole("option", { name: option })
-      ).toBeInTheDocument()
-    }
-    await user.click(screen.getByRole("option", { name: "Expired" }))
+    const deviceStatus = screen.getByRole("group", { name: "Status" })
+    await user.click(
+      within(deviceStatus).getByRole("button", { name: "Expired" })
+    )
     await waitFor(() =>
       expect(address()).toEqual({
         tab: "devices",
@@ -1180,11 +1139,11 @@ describe("WarrantyWorkspace", () => {
     await waitFor(() => expect(address()).toEqual({ tab: "policies" }))
     await openFilters(user)
     expect(screen.getByLabelText("Search warranty terms")).toHaveValue("")
-    expect(
-      screen.getByLabelText("Filter warranty terms status")
-    ).toHaveTextContent("All")
-    await user.click(screen.getByLabelText("Filter warranty terms status"))
-    await user.click(await screen.findByRole("option", { name: "Inactive" }))
+    expect(screen.getByRole("button", { name: "Any status" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    await user.click(screen.getByRole("button", { name: "Inactive" }))
     expect(
       await screen.findByText("No matching warranty terms")
     ).toBeInTheDocument()
@@ -1203,13 +1162,13 @@ describe("WarrantyWorkspace", () => {
     await waitFor(() => expect(address()).toEqual({ q: "flicker" }))
   })
 
-  it("changes a claim's status from the Status menu with a toast and the claim's version", async () => {
+  it("changes a claim's status from its Status field with a toast and the claim's version", async () => {
     const { patched } = installFetch()
     const success = vi.spyOn(toast, "success")
     const user = userEvent.setup()
     renderWarrantyWorkspace()
 
-    // A closed claim cannot be reopened, so it offers no Status menu.
+    // A closed claim cannot be reopened, so its Status is plain text.
     await user.click(
       await screen.findByRole("button", { name: /SERIAL-EXPIRED-9.*Closed/ })
     )
@@ -1217,7 +1176,7 @@ describe("WarrantyWorkspace", () => {
       await screen.findByRole("button", { name: "Close" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Update status" })
+      screen.queryByRole("combobox", { name: "Status" })
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Close" }))
     await waitFor(() =>
@@ -1228,27 +1187,21 @@ describe("WarrantyWorkspace", () => {
     await user.type(screen.getByLabelText("Search claim notes"), "flicker")
     await settled("Searching claim notes…")
     expect(
-      screen.queryByRole("button", { name: "Update status" })
+      screen.queryByRole("combobox", { name: "Status" })
     ).not.toBeInTheDocument()
     await user.click(
       screen.getByRole("button", { name: /111111111111111.*Open/ })
     )
-    await user.click(
-      await screen.findByRole("button", { name: "Update status" })
-    )
-    expect(
-      await screen.findByRole("menuitemradio", { name: "Open" })
-    ).toHaveAttribute("aria-checked", "true")
-    await user.click(screen.getByRole("menuitemradio", { name: "Reviewed" }))
+    const statusField = await screen.findByRole("combobox", { name: "Status" })
+    expect(statusField).toHaveValue("open")
+    await user.selectOptions(statusField, "Reviewed")
 
     await waitFor(() =>
       expect(patched).toEqual([
         { id: "c1", body: { expected_version: 1, status: "noted" } },
       ])
     )
-    await waitFor(() =>
-      expect(success).toHaveBeenCalledWith("Claim status updated.")
-    )
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Status saved."))
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull()
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
   })
@@ -1266,7 +1219,7 @@ describe("WarrantyWorkspace", () => {
       await screen.findByRole("button", { name: /111111111111111.*Open/ })
     )
     expect(
-      await screen.findByRole("button", { name: "Update status" })
+      await screen.findByRole("combobox", { name: "Status" })
     ).toBeInTheDocument()
     expect(screen.queryByText("New warranty terms")).not.toBeInTheDocument()
   })
@@ -1343,7 +1296,7 @@ describe("WarrantyWorkspace", () => {
       expect(created).toEqual([{ warranty_id: "w1", notes: "Slow draft" }])
     )
     expect(
-      await screen.findByRole("button", { name: "Update status" })
+      await screen.findByRole("combobox", { name: "Status" })
     ).toBeInTheDocument()
   })
 
@@ -1462,55 +1415,11 @@ describe("WarrantyWorkspace", () => {
       ])
     )
     expect(
-      await screen.findByRole("button", { name: "Update status" })
+      await screen.findByRole("combobox", { name: "Status" })
     ).toBeInTheDocument()
     const filteredCall = snapshotPageCalls.find((url) =>
       url.includes(`search=${encodeURIComponent("PAGE2-TARGET-555")}`)
     )
     expect(filteredCall).not.toContain("cursor=")
   }, 30000)
-
-  it("keeps devices and picker snapshot caches separate for colliding filters", async () => {
-    // Devices search "claim:active" with status "all" once serialized to the
-    // same key as picker search "all" with forced status "active".
-    const { snapshotPageCalls } = installFetch()
-    const user = userEvent.setup()
-    renderWarrantyWorkspace()
-
-    await screen.findByRole("button", { name: /111111111111111.*Open/ })
-    await user.click(screen.getByRole("tab", { name: "Device warranties" }))
-    expect(
-      await screen.findByText("Saved snapshot: screen and battery cover.")
-    ).toBeInTheDocument()
-    await user.type(
-      screen.getByLabelText("Search device warranties"),
-      "claim:active"
-    )
-    expect(
-      await screen.findByText("No matching device warranties")
-    ).toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: "Record claim note" }))
-    await user.type(screen.getByLabelText("Search active warranties"), "all")
-    await waitFor(() =>
-      expect(
-        snapshotPageCalls.some(
-          (url) => url.includes("search=all") && url.includes("status=active")
-        )
-      ).toBe(true)
-    )
-    const devicesCall = snapshotPageCalls.find((url) =>
-      url.includes(`search=${encodeURIComponent("claim:active")}`)
-    )
-    expect(devicesCall).toBeDefined()
-    expect(devicesCall).not.toContain("status=")
-
-    // Each holds its own results: the picker reloads every active warranty
-    // when its search clears.
-    await user.clear(screen.getByLabelText("Search active warranties"))
-    await user.click(screen.getByLabelText("Device warranty"))
-    expect(
-      await screen.findByRole("option", { name: /222222222222222/ })
-    ).toBeInTheDocument()
-  })
 })

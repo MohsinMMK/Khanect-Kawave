@@ -12,8 +12,6 @@ import {
 } from "@/components/record-page"
 import { useRecordPageBack } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
 import { useLeaveGuard } from "@/hooks/use-leave-guard"
 import type { DocumentView } from "@/lib/types"
 import {
@@ -32,6 +30,7 @@ import {
   InvoiceHeaderActions,
   InvoiceSections,
 } from "./invoice-side-panel"
+import { PrintSettingsNotice } from "./print-settings-notice"
 
 /**
  * A posted sales invoice on its full page (`/documents/<id>`), the Full page
@@ -112,28 +111,7 @@ export function InvoicePage({ document }: { document: DocumentView }) {
           />
         </RecordPageIdentity>
         <RecordPageDetails>
-          {print.settings.isError ? (
-            // Print stays available on the default style; the notice says
-            // so and offers another try.
-            <Alert variant="warning">
-              <AlertTitle>Print settings unavailable</AlertTitle>
-              <AlertDescription layout="inline-action">
-                <span>
-                  The shop&apos;s print settings could not load, so the default
-                  style is used.
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={print.settings.isFetching}
-                  onClick={() => void print.settings.refetch()}
-                >
-                  {print.settings.isFetching ? "Working" : "Try again"}
-                </Button>
-              </AlertDescription>
-            </Alert>
-          ) : null}
+          <PrintSettingsNotice settings={print.settings} />
           <StaleRecordAlert query={query} noun="invoice" />
           <InvoiceDetails
             documentId={document.id}

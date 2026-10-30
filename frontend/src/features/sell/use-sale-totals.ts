@@ -13,7 +13,7 @@ import {
 } from "./sale-lines"
 
 /** Delay before a changed cart asks the server for a promotion preview. */
-export const PROMOTION_PREVIEW_DEBOUNCE_MS = 300
+const PROMOTION_PREVIEW_DEBOUNCE_MS = 300
 
 /** Query-key root of every promotion preview, for targeted invalidation. */
 export function promotionPreviewQueryRoot() {

@@ -28,7 +28,7 @@ const RECORD_PAGE_RULE = "border-sidebar dark:border-border"
  */
 export function RecordPage({
   label,
-  backLabel = "Back",
+  backLabel,
   onBack,
   backDisabled = false,
   headerActions,
@@ -37,7 +37,7 @@ export function RecordPage({
 }: {
   /** What is open, for example "Customer". Names the left column too. */
   label: string
-  /** Back in the page's language; translated pages (the Console) pass it. */
+  /** Back's words; the interface language's "Back" when left out. */
   backLabel?: string
   onBack: () => void
   /**
@@ -51,6 +51,7 @@ export function RecordPage({
   aside?: ReactNode
   children: ReactNode
 }) {
+  const t = useT()
   return (
     <div className="-mx-4 -mt-6 sm:-mx-6 sm:-mt-8 xl:-mx-10 @4xl/page-frame:-mb-8 @4xl/page-frame:grid @4xl/page-frame:min-h-svh @4xl/page-frame:grid-cols-[minmax(28rem,34rem)_minmax(0,1fr)]">
       <section
@@ -66,7 +67,7 @@ export function RecordPage({
             disabled={backDisabled}
             onClick={onBack}
           >
-            {backLabel}
+            {backLabel ?? t("shell.back")}
           </Button>
           <p className="font-heading text-lg font-medium">{label}</p>
           {headerActions ? (

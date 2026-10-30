@@ -1,4 +1,9 @@
-import { parseStaffMoney } from "@/lib/money"
+import {
+  moneyEqual,
+  moneyPositive,
+  parseStaffMoney,
+  zeroMoney,
+} from "@/lib/money"
 import { isRecord } from "@/lib/utils"
 import type {
   AccountBalance,
@@ -10,17 +15,25 @@ import type {
   TrialBalance,
 } from "@/lib/types"
 
+/** Staff input above zero at the shop currency's minor units. */
 export function positiveAmount(value: string) {
   const amount = parseStaffMoney(value)
-  return amount !== null && amount !== "0.00" && !amount.startsWith("-")
+  return amount !== null && moneyPositive(amount)
 }
 
+/** A typed debit or credit as a canonical amount; blank reads as zero. */
+export function journalAmount(value: string): string | null {
+  return parseStaffMoney(value.trim() || zeroMoney())
+}
+
+/** One side above zero and the other zero, at any currency's minor units. */
 export function validJournalSide(debit: string, credit: string) {
-  const debitAmount = parseStaffMoney(debit)
-  const creditAmount = parseStaffMoney(credit)
+  const debitAmount = journalAmount(debit)
+  const creditAmount = journalAmount(credit)
+  if (debitAmount === null || creditAmount === null) return false
   return (
-    (positiveAmount(debit) && creditAmount === "0.00") ||
-    (positiveAmount(credit) && debitAmount === "0.00")
+    (moneyPositive(debitAmount) && moneyEqual(creditAmount, zeroMoney())) ||
+    (moneyPositive(creditAmount) && moneyEqual(debitAmount, zeroMoney()))
   )
 }
 

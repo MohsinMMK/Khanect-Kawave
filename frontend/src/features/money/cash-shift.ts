@@ -1,24 +1,182 @@
 import {
   addMoney,
   isMoneyString,
+  moneyEqual,
   multiplyMoneyByQuantity,
   parseStaffMoney,
   sumMoney,
+  zeroMoney,
 } from "@/lib/money"
+import { shopCurrency } from "@/lib/shop-location"
 import type { ReconciliationSource } from "@/lib/types"
 
-/** Qatar notes and coins. Counts stay local and only fill the counted amount. */
-export const TILL_NOTE_VALUES = [
-  "0.25",
-  "0.50",
-  "1.00",
-  "5.00",
-  "10.00",
-  "50.00",
-  "100.00",
-  "200.00",
-  "500.00",
-] as const
+/**
+ * Common notes and coins per shop currency (owner decision N5, 30 Oct 2026),
+ * each written at that currency's minor units. Counts stay local and only
+ * fill the counted amount. A currency without a list has no note counter.
+ */
+const TILL_NOTES: Readonly<Record<string, readonly string[]>> = {
+  QAR: [
+    "0.25",
+    "0.50",
+    "1.00",
+    "5.00",
+    "10.00",
+    "50.00",
+    "100.00",
+    "200.00",
+    "500.00",
+  ],
+  SAR: [
+    "0.25",
+    "0.50",
+    "1.00",
+    "2.00",
+    "5.00",
+    "10.00",
+    "50.00",
+    "100.00",
+    "200.00",
+    "500.00",
+  ],
+  AED: [
+    "0.25",
+    "0.50",
+    "1.00",
+    "5.00",
+    "10.00",
+    "20.00",
+    "50.00",
+    "100.00",
+    "200.00",
+    "500.00",
+    "1000.00",
+  ],
+  KWD: [
+    "0.005",
+    "0.010",
+    "0.020",
+    "0.050",
+    "0.100",
+    "0.250",
+    "0.500",
+    "1.000",
+    "5.000",
+    "10.000",
+    "20.000",
+  ],
+  BHD: [
+    "0.005",
+    "0.010",
+    "0.025",
+    "0.050",
+    "0.100",
+    "0.500",
+    "1.000",
+    "5.000",
+    "10.000",
+    "20.000",
+  ],
+  OMR: [
+    "0.005",
+    "0.010",
+    "0.025",
+    "0.050",
+    "0.100",
+    "0.500",
+    "1.000",
+    "5.000",
+    "10.000",
+    "20.000",
+    "50.000",
+  ],
+  USD: [
+    "0.01",
+    "0.05",
+    "0.10",
+    "0.25",
+    "1.00",
+    "5.00",
+    "10.00",
+    "20.00",
+    "50.00",
+    "100.00",
+  ],
+  EUR: [
+    "0.01",
+    "0.02",
+    "0.05",
+    "0.10",
+    "0.20",
+    "0.50",
+    "1.00",
+    "2.00",
+    "5.00",
+    "10.00",
+    "20.00",
+    "50.00",
+    "100.00",
+    "200.00",
+  ],
+  GBP: [
+    "0.01",
+    "0.02",
+    "0.05",
+    "0.10",
+    "0.20",
+    "0.50",
+    "1.00",
+    "2.00",
+    "5.00",
+    "10.00",
+    "20.00",
+    "50.00",
+  ],
+  INR: [
+    "1.00",
+    "2.00",
+    "5.00",
+    "10.00",
+    "20.00",
+    "50.00",
+    "100.00",
+    "200.00",
+    "500.00",
+  ],
+  PKR: [
+    "1.00",
+    "2.00",
+    "5.00",
+    "10.00",
+    "20.00",
+    "50.00",
+    "100.00",
+    "500.00",
+    "1000.00",
+    "5000.00",
+  ],
+  JPY: ["1", "5", "10", "50", "100", "500", "1000", "5000", "10000"],
+}
+
+/**
+ * The shop currency's notes and coins, or null when it has no list or the
+ * list does not fit the shop's minor units; staff then type the total.
+ */
+export function tillNoteValues(): readonly string[] | null {
+  const values = TILL_NOTES[shopCurrency()]
+  if (!values || values.some((value) => parseStaffMoney(value) !== value)) {
+    return null
+  }
+  return values
+}
+
+/**
+ * The five largest notes of the shop currency for Sell's quick cash buttons
+ * (QAR 10, 50, 100, 200, 500), or none when the currency has no list.
+ */
+export function quickCashNotes(): readonly string[] {
+  return tillNoteValues()?.slice(-5) ?? []
+}
 
 const METHOD_LABELS: Record<string, string> = {
   cash: "Cash",
@@ -29,7 +187,7 @@ const METHOD_LABELS: Record<string, string> = {
   on_account: "On account",
 }
 
-/** Canonical QAR, zero or more. Empty, negative and partial amounts are rejected. */
+/** Canonical shop-currency amount, zero or more. Empty, negative and partial amounts are rejected. */
 export function nonnegativeMoney(value: string): string | null {
   const parsed = parseStaffMoney(value)
   if (!parsed || parsed.startsWith("-")) return null
@@ -97,7 +255,7 @@ export function plainAvailability(status: string): string {
 export function differenceKind(
   difference: string
 ): { tone: "none" } | { tone: "over" | "short"; amount: string } {
-  if (difference === "0.00") return { tone: "none" }
+  if (moneyEqual(difference, zeroMoney())) return { tone: "none" }
   if (difference.startsWith("-")) {
     return { tone: "short", amount: difference.slice(1) }
   }
@@ -106,7 +264,7 @@ export function differenceKind(
 
 /** True when a note or coin count is filled in but is not a whole number. */
 export function noteCountsInvalid(counts: Record<string, string>): boolean {
-  return TILL_NOTE_VALUES.some((value) => {
+  return (tillNoteValues() ?? []).some((value) => {
     const trimmed = (counts[value] ?? "").trim()
     return trimmed.length > 0 && !/^\d{1,6}$/.test(trimmed)
   })
@@ -119,7 +277,7 @@ export function noteCountsInvalid(counts: Record<string, string>): boolean {
 export function noteTotal(counts: Record<string, string>): string | null {
   let touched = false
   const parts: string[] = []
-  for (const value of TILL_NOTE_VALUES) {
+  for (const value of tillNoteValues() ?? []) {
     const trimmed = (counts[value] ?? "").trim()
     if (!trimmed) continue
     if (!/^\d{1,6}$/.test(trimmed)) return null
@@ -128,7 +286,7 @@ export function noteTotal(counts: Record<string, string>): string | null {
     parts.push(multiplyMoneyByQuantity(value, trimmed))
   }
   if (!touched) return null
-  return parts.length === 0 ? "0.00" : sumMoney(parts)
+  return parts.length === 0 ? zeroMoney() : sumMoney(parts)
 }
 
 export function totalsByMethod(
@@ -143,8 +301,8 @@ export function totalsByMethod(
     const label = plainMethod(source.method)
     const current = groups.get(label) ?? {
       shopWide: false,
-      cashIn: "0.00",
-      cashOut: "0.00",
+      cashIn: zeroMoney(),
+      cashOut: zeroMoney(),
     }
     current.shopWide = current.shopWide || methodIsShopWide(source.method)
     if (source.direction === "in") {

@@ -800,8 +800,10 @@ pub async fn receive_transfer(
         }
     }
     let stored = load_stored_lines(&mut tx, id).await?;
+    // Ordering lock only: stock already dispatched must be able to land,
+    // come back or be written off even if the item was made inactive since.
     for leg in &legs {
-        super::stock::lock_variant(&mut tx, &leg.variant_id).await?;
+        super::stock::lock_variant_any_status(&mut tx, &leg.variant_id).await?;
     }
     let occurred_at = Utc::now();
     for leg in &legs {
@@ -1037,8 +1039,10 @@ pub async fn return_transfer(
         }
     }
     let stored = load_stored_lines(&mut tx, id).await?;
+    // Ordering lock only: stock already dispatched must be able to land,
+    // come back or be written off even if the item was made inactive since.
     for leg in &legs {
-        super::stock::lock_variant(&mut tx, &leg.variant_id).await?;
+        super::stock::lock_variant_any_status(&mut tx, &leg.variant_id).await?;
     }
     let occurred_at = Utc::now();
     for leg in &legs {
@@ -1255,8 +1259,10 @@ pub async fn loss_transfer(
         }
     }
     let stored = load_stored_lines(&mut tx, id).await?;
+    // Ordering lock only: stock already dispatched must be able to land,
+    // come back or be written off even if the item was made inactive since.
     for leg in &legs {
-        super::stock::lock_variant(&mut tx, &leg.variant_id).await?;
+        super::stock::lock_variant_any_status(&mut tx, &leg.variant_id).await?;
     }
     let loss_account = account_by_purpose(&mut tx, "inventory_loss").await?;
     let inv_qty = account_by_purpose(&mut tx, "inventory_accessory").await?;

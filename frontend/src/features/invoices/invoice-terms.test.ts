@@ -8,12 +8,11 @@ import {
   formatDueDate,
   invoiceDueText,
   invoiceReceivable,
+  invoiceTermsDays,
   invoiceTermsError,
-  parseTermsDays,
   plannedInvoiceTerms,
   plannedTermsText,
 } from "./invoice-terms"
-import { shopToday } from "@/lib/qatar"
 
 function receivable(original: string, open: string): DocumentBalance {
   return {
@@ -55,19 +54,6 @@ describe("due date and terms", () => {
     expect(formatDueDate("2026-13-01")).toBeNull()
     expect(formatDueDate("14/10/2026")).toBeNull()
     expect(formatDueDate(null)).toBeNull()
-  })
-
-  it("reads today's date in Asia/Qatar", () => {
-    // 22:30 UTC is already the next day in Qatar (UTC+3).
-    expect(shopToday(new Date("2026-10-13T22:30:00Z"))).toBe("2026-10-14")
-    expect(shopToday(new Date("2026-10-13T20:59:00Z"))).toBe("2026-10-13")
-    expect(
-      invoiceDueText({
-        due_on: "2026-11-22",
-        payment_terms_days: 45,
-        provenance: "invoice_override",
-      })
-    ).toBe("Due 22 Nov 2026 · 45-day terms (changed for this invoice)")
   })
 })
 
@@ -210,13 +196,13 @@ describe("planned invoice terms (0081 override)", () => {
         "2026-10-08"
       )
     ).toBeNull()
-    expect(parseTermsDays("0")).toBe(0)
-    expect(parseTermsDays(" 45 ")).toBe(45)
-    expect(parseTermsDays("3650")).toBe(3650)
-    expect(parseTermsDays("3651")).toBeNull()
-    expect(parseTermsDays("4.5")).toBeNull()
-    expect(parseTermsDays("-1")).toBeNull()
-    expect(parseTermsDays("")).toBeNull()
+    expect(invoiceTermsDays("0")).toBe(0)
+    expect(invoiceTermsDays(" 45 ")).toBe(45)
+    expect(invoiceTermsDays("3650")).toBe(3650)
+    expect(invoiceTermsDays("3651")).toBeNull()
+    expect(invoiceTermsDays("4.5")).toBeNull()
+    expect(invoiceTermsDays("-1")).toBeNull()
+    expect(invoiceTermsDays("")).toBeNull()
   })
 
   it("describes customer, days and date terms for the planned invoice date", () => {

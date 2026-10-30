@@ -19,7 +19,11 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { AppSelect } from "@/components/app-select"
 import { MoneyText } from "@/components/money-text"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { ErrorAlert, QueryGate } from "@/components/query-state"
+import {
+  ErrorAlert,
+  PermissionAlert,
+  QueryGate,
+} from "@/components/query-state"
 import {
   RecordFieldRow,
   RecordFieldSection,
@@ -33,7 +37,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { FieldDescription, FieldError, FieldGroup } from "@/components/ui/field"
+import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
@@ -41,7 +45,6 @@ import {
   cancelPurchaseOrder,
   confirmPurchaseOrder,
   createPurchaseOrder,
-  deleteReorderPolicy,
   fetchParties,
   fetchPurchaseOrder,
   fetchPurchaseOrderPage,
@@ -49,7 +52,6 @@ import {
   fetchVariantUnitProfiles,
   validateCatalogConversion,
   fetchVariants,
-  upsertReorderPolicy,
   updatePurchaseOrder,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -87,7 +89,8 @@ import {
 } from "./purchase-order-draft"
 import { PurchaseOrderReceiptSheet } from "./purchase-order-receipt-sheet"
 import { PurchaseOrderLinesTable } from "./purchase-order-lines"
-import { useVariantTitle, variantOptionLabel } from "./use-variant-title"
+import { useVariantTitle } from "./use-variant-title"
+import { ReorderRulePanel } from "./reorder-rule-panel"
 import {
   DEFAULT_ORDER_SORT,
   type PurchaseOrdersSearch,
@@ -210,13 +213,7 @@ export function PurchaseOrdersWorkspace({
     sort: search.sort ?? DEFAULT_ORDER_SORT,
   }
   const orderSize = useTablePageSize("kawave.purchase-orders.page-size")
-  const {
-    query: orders,
-    error: ordersError,
-    rows: orderRows,
-    settling: ordersSettling,
-    pager: orderPager,
-  } = useRegisterPage({
+  const orderPages = useRegisterPage({
     queryKey: keys.purchaseOrderPages(JSON.stringify(orderFilter)),
     enabled: canWrite,
     page: search.page ?? 1,
@@ -425,18 +422,12 @@ export function PurchaseOrdersWorkspace({
     return (
       <div className="flex min-w-0 flex-col gap-6">
         <WorkspaceToolbar
+          titleBand
           title="Purchase orders"
           phoneTitle="Orders"
           titleIcon={Task01Icon}
         />
-        <Empty variant="page" kind="read-only">
-          <EmptyHeader>
-            <EmptyTitle>Purchase orders are restricted</EmptyTitle>
-            <EmptyDescription>
-              An owner or accountant can view or manage orders from suppliers.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <PermissionAlert action="view purchase orders" />
       </div>
     )
   }
@@ -515,7 +506,7 @@ export function PurchaseOrdersWorkspace({
     : null
 
   const shownRow = search.order
-    ? orderRows.find((order) => order.id === search.order)
+    ? orderPages.rows.find((order) => order.id === search.order)
     : undefined
   const receivedLabels =
     search.order && receiptLabels?.orderId === search.order ? (
@@ -561,20 +552,13 @@ export function PurchaseOrdersWorkspace({
       <div hidden={pageOpen} className="flex min-w-0 flex-col gap-6">
         {mode === "list" ? (
           <PurchaseOrderRegister
-            orders={orderRows}
+            register={{ ...orderPages, area: orderSize.area }}
             parties={parties.data ?? []}
             search={search}
             onSearchChange={onSearchChange}
             onOpenOrder={openOrder}
             onNew={canRecord ? beginNew : undefined}
             onPlanning={() => setMode("planning")}
-            pending={orders.isPending}
-            error={ordersError}
-            onRetry={() => void orders.refetch()}
-            retrying={orders.isFetching}
-            settling={ordersSettling}
-            pager={orderPager}
-            tableArea={orderSize.area}
             loadAll={(limit) =>
               collectRegisterRows(
                 (offset, pageSize) =>
@@ -590,9 +574,9 @@ export function PurchaseOrdersWorkspace({
         ) : (
           <>
             <WorkspaceToolbar
+              titleBand
               title="Reorder planning"
               titleIcon={Task01Icon}
-              description="Set stock thresholds and turn suggestions into draft supplier orders."
               leading={
                 <Button
                   type="button"
@@ -905,60 +889,20 @@ function ReorderPlanning({
   /** Absent when the person may not record purchases. */
   onPlan?: (suggestion: ReorderSuggestion) => void
 }) {
-  const queryClient = useQueryClient()
-  const [variantId, setVariantId] = useState("")
-  const [reorderPoint, setReorderPoint] = useState("")
-  const [targetQuantity, setTargetQuantity] = useState("")
-  const [preferredSupplierId, setPreferredSupplierId] = useState("")
-  const [configuring, setConfiguring] = useState(false)
-  const quantityVariants = variants.filter(
-    (variant) => variant.tracking_mode === "quantity" && variant.base_unit_id
+  // The rule open beside the planner: a variant's saved rule, or a new one.
+  const [openRule, setOpenRule] = useState<{ variantId: string } | null>(null)
+  const savedRule = openRule?.variantId
+    ? (suggestions.find((item) => item.variant_id === openRule.variantId) ??
+      null)
+    : null
+  const unruledAccessories = variants.filter(
+    (variant) =>
+      variant.tracking_mode === "quantity" &&
+      variant.base_unit_id &&
+      !suggestions.some((item) => item.variant_id === variant.id)
   )
-  const quantityPattern = /^\d+(?:\.\d{1,4})?$/
-  const formValid = Boolean(
-    variantId &&
-    quantityPattern.test(reorderPoint.trim()) &&
-    quantityPattern.test(targetQuantity.trim()) &&
-    Number(targetQuantity) >= Number(reorderPoint)
-  )
-
-  const resetForm = () => {
-    setVariantId("")
-    setReorderPoint("")
-    setTargetQuantity("")
-    setPreferredSupplierId("")
-    setConfiguring(false)
-  }
-  const editPolicy = (suggestion: ReorderSuggestion) => {
-    setVariantId(suggestion.variant_id)
-    setReorderPoint(suggestion.reorder_point)
-    setTargetQuantity(suggestion.target_quantity)
-    setPreferredSupplierId(
-      suggestion.preferred_supplier_eligible
-        ? (suggestion.preferred_supplier_id ?? "")
-        : ""
-    )
-    setConfiguring(true)
-  }
-  const savePolicy = useMutation({
-    mutationFn: () =>
-      upsertReorderPolicy(variantId, {
-        reorder_point: reorderPoint,
-        target_quantity: targetQuantity,
-        preferred_supplier_id: preferredSupplierId || null,
-      }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: keys.reorderPlanning })
-      resetForm()
-    },
-  })
-  const removePolicy = useMutation({
-    mutationFn: deleteReorderPolicy,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: keys.reorderPlanning })
-      resetForm()
-    },
-  })
+  const editPolicy = (suggestion: ReorderSuggestion) =>
+    setOpenRule({ variantId: suggestion.variant_id })
 
   return (
     <section className="flex flex-col gap-6" aria-label="Reorder suggestions">
@@ -971,121 +915,23 @@ function ReorderPlanning({
         <Button
           type="button"
           variant="outline"
-          onClick={() => {
-            resetForm()
-            setConfiguring(true)
-          }}
+          onClick={() => setOpenRule({ variantId: "" })}
         >
           <HugeiconsIcon icon={Settings02Icon} data-icon="inline-start" />
           Configure item
         </Button>
       </div>
 
-      {configuring ? (
-        <RecordPanel
-          padding="default"
-          className="flex flex-col"
-          spacing="default"
-        >
-          <div>
-            <h3 className="font-medium">Reorder rule</h3>
-            <p className="text-sm text-muted-foreground">
-              Limits are counted in units and can have up to four decimals. A
-              plan uses a pack only when its exact size is known.
-            </p>
-          </div>
-          {savePolicy.error || removePolicy.error ? (
-            <ErrorAlert
-              error={savePolicy.error ?? removePolicy.error}
-              title="Could not save reorder rule"
-              recovery="Review the threshold and active supplier, then try again."
-            />
-          ) : null}
-          <FieldGroup layout="rows" className="min-w-0">
-            <RecordFieldRow label="Accessory" htmlFor="reorder-variant">
-              <AppSelect
-                id="reorder-variant"
-                value={variantId}
-                onChange={setVariantId}
-                placeholder="Select accessory"
-                options={quantityVariants.map((variant) => ({
-                  value: variant.id,
-                  label: variantOptionLabel(itemTitle(variant), variant),
-                }))}
-                disabled={
-                  savePolicy.isPending ||
-                  Boolean(
-                    suggestions.find((item) => item.variant_id === variantId)
-                  )
-                }
-              />
-            </RecordFieldRow>
-            <RecordFieldRow label="Reorder point" htmlFor="reorder-point">
-              <Input
-                id="reorder-point"
-                inputMode="decimal"
-                value={reorderPoint}
-                onChange={(event) => setReorderPoint(event.target.value)}
-                placeholder="0.0000"
-              />
-            </RecordFieldRow>
-            <RecordFieldRow label="Target quantity" htmlFor="reorder-target">
-              <Input
-                id="reorder-target"
-                inputMode="decimal"
-                value={targetQuantity}
-                onChange={(event) => setTargetQuantity(event.target.value)}
-                placeholder="0.0000"
-              />
-              <FieldDescription>
-                Must be at least the reorder point.
-              </FieldDescription>
-            </RecordFieldRow>
-            <RecordFieldRow
-              label="Preferred supplier"
-              htmlFor="reorder-supplier"
-            >
-              <AppSelect
-                id="reorder-supplier"
-                value={preferredSupplierId}
-                onChange={setPreferredSupplierId}
-                placeholder="No preferred supplier"
-                options={[
-                  { value: "", label: "No preferred supplier" },
-                  ...suppliers.map((supplier) => ({
-                    value: supplier.id,
-                    label: supplier.display_name,
-                  })),
-                ]}
-              />
-              <FieldDescription>
-                Optional. Cost is never copied into a draft.
-              </FieldDescription>
-            </RecordFieldRow>
-          </FieldGroup>
-          <div className="flex flex-wrap justify-end gap-2">
-            {suggestions.some((item) => item.variant_id === variantId) ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => removePolicy.mutate(variantId)}
-                disabled={removePolicy.isPending}
-              >
-                Remove rule
-              </Button>
-            ) : null}
-            <Button type="button" variant="outline" onClick={resetForm}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={() => savePolicy.mutate()}
-              disabled={!formValid || savePolicy.isPending}
-            >
-              Save rule
-            </Button>
-          </div>
-        </RecordPanel>
+      {openRule && (savedRule || !openRule.variantId) ? (
+        <ReorderRulePanel
+          // A different rule starts its fields afresh.
+          key={openRule.variantId || "new"}
+          rule={savedRule}
+          accessories={unruledAccessories}
+          itemTitle={itemTitle}
+          suppliers={suppliers}
+          onClose={() => setOpenRule(null)}
+        />
       ) : null}
 
       <QueryGate

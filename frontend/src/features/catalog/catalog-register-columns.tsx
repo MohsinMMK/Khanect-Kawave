@@ -5,6 +5,7 @@ import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import type { RecordsTableColumn } from "@/components/records-table"
 import { TextCell } from "@/components/register-cells"
+import { formatCount } from "@/lib/money"
 import { staffLabel } from "@/lib/staff-labels"
 import type { Service } from "@/lib/types"
 
@@ -73,7 +74,7 @@ export function productColumns(
       sortKey: "items",
       hideable: true,
       numeric: true,
-      cell: (row) => row.items.length.toLocaleString("en"),
+      cell: (row) => formatCount(row.items.length),
     },
     price: {
       id: "price",
@@ -218,7 +219,7 @@ export function brandColumns(
       sortKey: "products",
       hideable: true,
       numeric: true,
-      cell: (row) => row.products.toLocaleString("en"),
+      cell: (row) => formatCount(row.products),
     },
     items: {
       id: "items",
@@ -227,7 +228,7 @@ export function brandColumns(
       hideable: true,
       numeric: true,
       hideOnMobile: true,
-      cell: (row) => row.items.toLocaleString("en"),
+      cell: (row) => formatCount(row.items),
     },
     status: {
       id: "status",
@@ -268,7 +269,7 @@ export function categoryColumns(
       sortKey: "products",
       hideable: true,
       numeric: true,
-      cell: (row) => row.products.toLocaleString("en"),
+      cell: (row) => formatCount(row.products),
     },
     items: {
       id: "items",
@@ -276,7 +277,7 @@ export function categoryColumns(
       hideable: true,
       numeric: true,
       hideOnMobile: true,
-      cell: (row) => row.items.toLocaleString("en"),
+      cell: (row) => formatCount(row.items),
     },
     status: {
       id: "status",

@@ -75,6 +75,30 @@ pub struct ConsoleSession {
     pub key: [u8; 32],
     pub device: Option<String>,
     pub ip: Option<IpAddr>,
+    /// Fingerprint of this request's JSON body and path
+    /// (`RequestFingerprint`), when it is a Console write. An idempotent
+    /// replay with the same key must carry the same fingerprint.
+    pub request_hash: Option<String>,
+}
+
+/// SHA-256 of a Console write's method, path and JSON body, set by the
+/// body-reading middleware in `crate::http` and read into
+/// `ConsoleSession::request_hash`. Same key with another body is refused
+/// (`409 idempotency_mismatch`) instead of replaying the first answer.
+#[derive(Debug, Clone)]
+pub struct RequestFingerprint(pub String);
+
+impl RequestFingerprint {
+    pub fn of(method: &str, path: &str, body: &[u8]) -> Self {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new();
+        digest.update(method.as_bytes());
+        digest.update(b"\n");
+        digest.update(path.as_bytes());
+        digest.update(b"\n");
+        digest.update(body);
+        Self(hex::encode(digest.finalize()))
+    }
 }
 
 impl ConsoleSession {
@@ -199,6 +223,10 @@ async fn lookup(parts: &Parts, state: &AppState) -> Result<Option<ConsoleSession
         key,
         device: session_device(&parts.headers),
         ip: client_ip(parts, state),
+        request_hash: parts
+            .extensions
+            .get::<RequestFingerprint>()
+            .map(|fingerprint| fingerprint.0.clone()),
     }))
 }
 

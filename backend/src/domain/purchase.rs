@@ -185,6 +185,24 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
             .map(|accessory| accessory.variant_id.as_str()),
         "variant_id",
     )?;
+    // Lock order: location state, then every variant once in sorted order,
+    // like transfers and stock counts, so two purchases naming the same items
+    // in a different order cannot deadlock. The per-line `lock_variant` below
+    // re-enters the held lock and still checks the item is active.
+    let mut variant_ids: Vec<&str> = devices
+        .iter()
+        .map(|device| device.variant_id.as_str())
+        .chain(
+            accessories
+                .iter()
+                .map(|accessory| accessory.variant_id.as_str()),
+        )
+        .collect();
+    variant_ids.sort_unstable();
+    variant_ids.dedup();
+    for variant_id in variant_ids {
+        super::stock::lock_variant_any_status(tx, variant_id).await?;
+    }
 
     let mut gl = Vec::new();
     let mut total = Decimal::ZERO;
@@ -244,7 +262,8 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
                     .map(|pack| pack.pack_version_id.as_str())
                 || override_value.stock_quantity <= Decimal::ZERO
                 || override_value.line_amount <= Decimal::ZERO
-                || override_value.line_amount.scale() > 2
+                || crate::money::round_money(override_value.line_amount)
+                    != override_value.line_amount
                 || (override_value.quantity_semantics
                     == ReceiptQuantitySemantics::LegacyUnconfigured
                     && override_value.pack.is_some())

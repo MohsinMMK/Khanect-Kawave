@@ -23,7 +23,7 @@ export type CorrectionDraft = {
 }
 
 /** What the owner may change on this posted invoice from the side panel. */
-export type CorrectionAccess = {
+type CorrectionAccess = {
   /** Any field; false hides every edit affordance. */
   any: boolean
   customer: boolean

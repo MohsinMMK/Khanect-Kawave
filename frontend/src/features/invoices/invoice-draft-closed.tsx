@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+import { ArrowLeft01Icon, Invoice01Icon } from "@hugeicons/core-free-icons"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { buttonVariants } from "@/components/ui/button"
@@ -9,7 +9,8 @@ import type { InvoiceDraftView } from "@/lib/invoice-drafts"
 import { cn } from "@/lib/utils"
 import { invoiceDraftsLink, newInvoiceLink } from "./invoice-links"
 
-export function DraftHeader({ title }: { title: string }) {
+/** The header of a saved draft that is loading, failed or closed. */
+export function DraftHeader() {
   return (
     <WorkspaceToolbar
       leading={
@@ -28,7 +29,9 @@ export function DraftHeader({ title }: { title: string }) {
           />
         </Link>
       }
-      title={title}
+      titleBand
+      title="Invoice draft"
+      titleIcon={Invoice01Icon}
       titleProps={{ compact: true }}
     />
   )
@@ -47,7 +50,7 @@ export function InvoiceDraftClosed({
   const consumed = draft?.status === "consumed"
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <DraftHeader title="Invoice draft" />
+      <DraftHeader />
       <Alert variant={consumed ? "default" : "warning"}>
         <AlertTitle>
           {consumed

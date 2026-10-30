@@ -1,5 +1,5 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
-import { act, fireEvent, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 import { previewPromotions } from "@/lib/api"
@@ -12,6 +12,7 @@ import {
   json,
   openCart,
   openMoreDetails,
+  pickAccessory,
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
 } from "./sell-workspace.test-support"
@@ -127,8 +128,7 @@ function validateCableConversion(
 
 async function chooseCase(user: User) {
   await user.click(await screen.findByRole("tab", { name: "Accessory" }))
-  await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-  await user.click(await screen.findByRole("option", { name: /^Case .*CASE$/ }))
+  await pickAccessory(user, "CASE")
   await waitFor(() =>
     expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
   )
@@ -141,31 +141,30 @@ async function addCase(user: User) {
 
 async function addCableBox(user: User) {
   await user.click(await screen.findByRole("tab", { name: "Accessory" }))
-  await user.click(screen.getByRole("combobox", { name: "Accessory" }))
-  await user.click(
-    await screen.findByRole("option", { name: /^Cable .*CAB-1$/ })
-  )
+  await pickAccessory(user, "CAB-1")
   await user.click(await screen.findByRole("combobox", { name: "Unit" }))
   await user.click(await screen.findByRole("option", { name: /Box \(box\)/ }))
   await user.type(screen.getByLabelText("Unit price (QAR) per box"), "100")
   await user.click(screen.getByRole("button", { name: "Add accessory" }))
 }
 
-// Pack lines add their unit to the button and field names, so match the
-// start of each name.
+// The add form names its quantity the same way, so look inside the cart.
+function cartField(name: string) {
+  return within(
+    screen.getByRole("list", { name: "Cart items" })
+  ).getByLabelText(name, { selector: "input" })
+}
+
+// Cart lines are edited in place: type over the field and press Enter.
 async function editLine(
   user: User,
   line: string,
   field: "Quantity" | "Unit price",
   value: string
 ) {
-  await user.click(
-    screen.getByRole("button", { name: new RegExp(`^Edit ${line}`) })
-  )
-  const input = screen.getByLabelText(new RegExp(`^${field} for ${line}`))
+  const input = cartField(`${field} for ${line}`)
   await user.clear(input)
-  await user.type(input, value)
-  await user.click(screen.getByRole("button", { name: "Save changes" }))
+  await user.type(input, `${value}{Enter}`)
 }
 
 function expectLastPreviewGross(gross: string) {
@@ -205,15 +204,14 @@ describe("sale cart", () => {
 
     await chooseCase(user)
     await openCart(user, 1)
-    await user.click(screen.getByRole("button", { name: "Edit Case" }))
-    const quantity = screen.getByLabelText("Quantity for Case")
+    const quantity = cartField("Quantity for Case")
     expect(quantity).toHaveValue("2")
     // Save a new quantity in the cart while its price check is slow.
     await user.clear(quantity)
     await user.type(quantity, "5")
     const slowPrice = deferred<void>()
     gate = slowPrice.promise
-    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await user.keyboard("{Enter}")
     // The add cannot start from the old quantity while the save runs.
     await waitFor(() =>
       expect(
@@ -235,15 +233,12 @@ describe("sale cart", () => {
     const slowAdd = deferred<void>()
     gate = slowAdd.promise
     await user.click(screen.getByRole("button", { name: "Add accessory" }))
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Edit Case" })).toBeDisabled()
-    )
+    await waitFor(() => expect(cartField("Quantity for Case")).toBeDisabled())
     expect(screen.getByRole("button", { name: "Remove Case" })).toBeDisabled()
     gate = undefined
     slowAdd.resolve()
     await waitFor(() => expectLastPreviewGross("120.00"))
-    await user.click(await screen.findByRole("button", { name: "Edit Case" }))
-    expect(screen.getByLabelText("Quantity for Case")).toHaveValue("6")
+    await waitFor(() => expect(cartField("Quantity for Case")).toHaveValue("6"))
   })
 
   it("blocks cashier price overrides on edit", async () => {
@@ -386,7 +381,11 @@ describe("sale cart", () => {
         await screen.findByRole("button", { name: confirm })
       ).toBeInTheDocument()
     }
-    await user.click(screen.getByRole("button", { name: "Confirm QAR 25.00" }))
+    const confirmCase = screen.getByRole("button", {
+      name: "Confirm QAR 25.00",
+    })
+    await waitFor(() => expect(confirmCase).toBeEnabled())
+    await user.click(confirmCase)
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: "Confirm QAR 25.00" })
@@ -413,9 +412,7 @@ describe("sale cart", () => {
     await addCase(user)
     await openCart(user, 1)
     await editLine(user, "Case", "Quantity", "2")
-    expect(
-      await screen.findByRole("button", { name: "Saving…" })
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Saving…")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Continue to payment" })
     ).toBeDisabled()
@@ -429,9 +426,7 @@ describe("sale cart", () => {
       expect.objectContaining({ method: "POST" })
     )
     await user.keyboard("{Escape}")
-    expect(
-      await screen.findByRole("button", { name: "Saving…" })
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Saving…")).toBeInTheDocument()
     await act(async () => {
       editPricing.resolve(basePrice())
     })
@@ -623,12 +618,10 @@ describe("sale cart", () => {
     )
     await user.click(screen.getByRole("button", { name: "Back" }))
     await openCart(user, 1)
-    expect(screen.getByRole("button", { name: "Edit Setup" })).toBeDisabled()
+    expect(cartField("Unit price for Setup")).toBeDisabled()
     await user.click(
       screen.getByRole("button", { name: "Review renewed promotion" })
     )
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Edit Setup" })).toBeEnabled()
-    )
+    await waitFor(() => expect(cartField("Unit price for Setup")).toBeEnabled())
   })
 })

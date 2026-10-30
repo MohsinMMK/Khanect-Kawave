@@ -3,6 +3,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 
 use crate::AppState;
+use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::locations::{
     CreateLocation, InventoryLocation, UpdateLocation, create_location as create_location_record,
@@ -26,6 +27,7 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<InventoryLocation>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
+    user.require_capability(Capability::StockManage)?;
     Ok((
         StatusCode::CREATED,
         Json(create_location_record(&__tenant_pool, &user.id, body).await?),
@@ -40,6 +42,7 @@ pub async fn update(
 ) -> Result<Json<InventoryLocation>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
+    user.require_capability(Capability::StockManage)?;
     Ok(Json(
         update_location_record(&__tenant_pool, &user.id, &id, body).await?,
     ))

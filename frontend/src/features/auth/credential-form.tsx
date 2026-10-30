@@ -37,6 +37,7 @@ import {
   googleStartError,
 } from "@/lib/google-sign-in"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
+import { keys } from "@/lib/query-keys"
 import { notifySessionChanged } from "@/lib/session-notice"
 
 /** Invalid, expired and already-used links share one definite rejection. */
@@ -114,7 +115,7 @@ export function CredentialForm({
     message: string
   } | null>(null)
   const lifecycle = useQuery({
-    queryKey: ["public", "lifecycle-status"],
+    queryKey: keys.publicLifecycleStatus,
     queryFn: ({ signal }) => fetchLifecycleStatus(signal),
     enabled: purpose === "invite",
     retry: false,

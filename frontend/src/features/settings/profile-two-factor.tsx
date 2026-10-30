@@ -32,6 +32,7 @@ import {
   type TwoFactorSetup,
 } from "@/lib/account-api"
 import { useT } from "@/lib/i18n/i18n"
+import { keys } from "@/lib/query-keys"
 
 import { codeProblem } from "./two-factor-code"
 
@@ -80,7 +81,6 @@ export function ProfileTwoFactor() {
           title={t("settings.twoFactor.unavailable")}
           error={status.error}
           onRetry={() => void status.refetch()}
-          retryLabel={t("settings.profile.retry")}
         />
       ) : (
         <>
@@ -327,7 +327,7 @@ function SetupSteps({
   const codeId = useId()
   const setup = useQuery<TwoFactorSetup>({
     // A new secret each opening; never cached or retried.
-    queryKey: ["two-factor-setup", codeId],
+    queryKey: keys.twoFactorSetup(codeId),
     queryFn: () => beginTwoFactorSetup(),
     retry: false,
     gcTime: 0,
@@ -398,7 +398,6 @@ function SetupSteps({
           title={t("settings.twoFactor.failed")}
           error={setup.error}
           onRetry={() => void setup.refetch()}
-          retryLabel={t("settings.profile.retry")}
         />
       ) : (
         <div className="flex flex-col gap-4">

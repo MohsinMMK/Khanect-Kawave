@@ -68,6 +68,18 @@ pub fn validate_subject(raw: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// One-line subject that always passes [`validate_subject`]'s length bound:
+/// line breaks become spaces and the text is cut on a character boundary, so
+/// long Arabic or other multi-byte names never push it over 200 bytes.
+pub fn fit_subject(raw: &str) -> String {
+    let line = raw.replace(['\r', '\n'], " ");
+    let mut end = line.len().min(200);
+    while !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    line[..end].to_string()
+}
+
 /// Trusted app URL: `http` only on loopback hosts, else `https`.
 /// Parsed with a real URL parser (never string splits): userinfo,
 /// query, fragment and non-root paths are rejected.
@@ -217,6 +229,11 @@ mod tests {
         assert!(validate_from_header("N\nX <a@b.com>").is_err());
         assert!(validate_email_address("a@b.com").is_ok());
         assert!(validate_subject("Setup your account").is_ok());
+        let arabic = format!("{}: {}", "متجر".repeat(40), "فاتورة\r\nمتأخرة");
+        let fitted = fit_subject(&arabic);
+        assert!(validate_subject(&fitted).is_ok());
+        assert!(fitted.len() <= 200 && arabic.starts_with(&fitted));
+        assert_eq!(fit_subject("Shop: paid\r\nnow"), "Shop: paid  now");
     }
 
     #[test]

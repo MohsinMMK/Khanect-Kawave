@@ -3,6 +3,20 @@
  * entries. Pure: the pages decide how each action runs. Unavailable actions
  * keep a visible reason instead of disappearing (see DocumentActionsMenu).
  */
+import {
+  Cancel01Icon,
+  FileDownloadIcon,
+  FileValidationIcon,
+  Invoice01Icon,
+  Invoice02Icon,
+  PencilEdit01Icon,
+  RefreshIcon,
+  SentIcon,
+  ShoppingCartCheck01Icon,
+  ThumbsUpIcon,
+} from "@hugeicons/core-free-icons"
+import type { IconSvgElement } from "@hugeicons/react"
+
 import type { SalesWorkItem } from "@/lib/types"
 
 /**
@@ -11,7 +25,7 @@ import type { SalesWorkItem } from "@/lib/types"
  * - `legacy`: the original issue/accept endpoints, no frozen revision.
  * - `unknown`: the revision could not be read; act only after Reload.
  */
-export type QuotePath = "detailed" | "legacy" | "unknown"
+type QuotePath = "detailed" | "legacy" | "unknown"
 
 /** Result of reading the current quote revision. */
 export type RevisionRead =
@@ -30,6 +44,8 @@ export type QuoteCapabilities = {
   issueRevision: boolean
   /** `delivery_request`: sends approval links and reads delivery history. */
   send: boolean
+  /** The server cannot email documents now: Send approval link is hidden. */
+  deliveryOff?: boolean
   /** `document_export`: downloads verified PDFs. */
   exportPdf: boolean
 }
@@ -54,8 +70,22 @@ export type QuoteAction = {
   destructive?: boolean
 }
 
+/** Each action's icon in the Actions and More menus. */
+export const QUOTE_ACTION_ICONS: Record<QuoteActionId, IconSvgElement> = {
+  issue: FileValidationIcon,
+  send: SentIcon,
+  "record-acceptance": ThumbsUpIcon,
+  "accept-order": ShoppingCartCheck01Icon,
+  convert: Invoice01Icon,
+  "invoice-remaining": Invoice02Icon,
+  revise: PencilEdit01Icon,
+  "download-pdf": FileDownloadIcon,
+  reload: RefreshIcon,
+  cancel: Cancel01Icon,
+}
+
 /** Editor save state that blocks issuing or accepting a draft. */
-export type DraftSaveBlock = "incomplete" | "conflict" | "failed" | null
+type DraftSaveBlock = "incomplete" | "conflict" | "failed" | null
 
 type WorkFacts = Pick<
   SalesWorkItem,
@@ -127,7 +157,8 @@ export function quotePrimaryAction({
         return caps.books ? { id: "revise", label: "Edit quote" } : null
       if (revision.status !== "loaded" || revision.state !== "pending")
         return null
-      if (caps.send) return { id: "send", label: "Send approval link" }
+      if (caps.send && !caps.deliveryOff)
+        return { id: "send", label: "Send approval link" }
       return caps.books
         ? { id: "record-acceptance", label: "Mark as accepted" }
         : null

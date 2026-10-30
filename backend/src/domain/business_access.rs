@@ -1,9 +1,7 @@
 //! Canonical managed membership commands. Every authority mutation acquires
 //! sorted credential locks then the business row; projection, revocation,
 //! command receipt and audit commit in one lease-pinned schema transaction.
-use crate::auth::credentials::{
-    acquire_credential_lock_tx, normalize_email, verify_managed_bounded,
-};
+use crate::auth::credentials::{acquire_credential_lock_tx, normalize_email};
 use crate::auth::extract::AuthUser;
 use crate::auth::session::hash_token;
 use crate::error::AppError;
@@ -177,7 +175,13 @@ pub(crate) async fn step_up(
         return Err(AppError::unauthenticated());
     };
     if !crate::auth::credentials::has_usable_password_hash(&hash)
-        || !verify_managed_bounded(password.into(), Some(hash.clone())).await?
+        || !crate::auth::credentials::verify_reentry_bounded(
+            pool,
+            &format!("identity:{identity}"),
+            password.into(),
+            hash.clone(),
+        )
+        .await?
     {
         return Err(AppError::unauthenticated());
     }
@@ -1129,9 +1133,11 @@ async fn accept_invitation_core(
         } => {
             if password_ready {
                 if new.is_some()
-                    || !verify_managed_bounded(
+                    || !crate::auth::credentials::verify_reentry_bounded(
+                        control,
+                        &format!("identity:{recipient}"),
                         current.clone().unwrap_or_default(),
-                        Some(hash.clone()),
+                        hash.clone(),
                     )
                     .await?
                 {

@@ -894,12 +894,6 @@ pub struct SalesWorkSummary {
     pub expires_at: Option<String>,
 }
 
-pub async fn list_sales_work(pool: &PgPool) -> Result<Vec<SalesWorkSummary>, AppError> {
-    Ok(list_sales_work_page(pool, None, None, None, None, 200)
-        .await?
-        .items)
-}
-
 #[derive(Debug, Serialize)]
 pub struct SalesWorkPage {
     pub items: Vec<SalesWorkSummary>,
@@ -1310,6 +1304,16 @@ pub async fn create_sales_work(
     };
     let payload_hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
     let mut tx = pool.begin().await?;
+    // Serialize same-key retries so the second one replays instead of
+    // hitting the unique key and reporting a false conflict.
+    super::business_lock::lock_business_key(
+        &mut tx,
+        &format!(
+            "sales-work-key:{actor_id}:{}",
+            request.idempotency_key.trim()
+        ),
+    )
+    .await?;
     if let Some(row) = sqlx::query("SELECT id,payload_hash FROM sales_work_items WHERE created_by_user_id=$1 AND idempotency_key=$2")
         .bind(actor_id).bind(request.idempotency_key.trim()).fetch_optional(&mut *tx).await? {
         let existing_hash: String = row.try_get("payload_hash")?;

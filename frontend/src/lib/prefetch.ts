@@ -14,16 +14,19 @@ import {
   fetchSellBootstrap,
   fetchProducts,
   fetchServices,
-  fetchSettings,
   fetchVariants,
   fetchWarrantyPolicies,
 } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { STALE } from "@/lib/query-policy"
+import { isShopSettings, settingsQueryOptions } from "@/lib/settings-query"
 import type { PosBootstrap } from "@/lib/types"
 
 function hydratePosBootstrap(queryClient: QueryClient, boot: PosBootstrap) {
-  queryClient.setQueryData(keys.settings, boot.settings)
+  // A malformed settings answer is left out, so screens fetch and fail closed.
+  if (isShopSettings(boot.settings)) {
+    queryClient.setQueryData(keys.settings, boot.settings)
+  }
   queryClient.setQueryData(keys.openPeriods, boot.open_periods)
   queryClient.setQueryData(keys.parties, boot.parties)
   queryClient.setQueryData(keys.variants, boot.variants)
@@ -54,11 +57,7 @@ const POS_KEYS = [
 
 async function prefetchPosPieces(queryClient: QueryClient) {
   await Promise.all([
-    queryClient.ensureQueryData({
-      queryKey: keys.settings,
-      queryFn: fetchSettings,
-      staleTime: STALE.reference,
-    }),
+    queryClient.ensureQueryData(settingsQueryOptions()),
     queryClient.ensureQueryData({
       queryKey: keys.openPeriods,
       queryFn: fetchOpenPeriods,
@@ -138,11 +137,7 @@ export async function prefetchPosWorkspace(queryClient: QueryClient) {
 /** Home reads only the shop settings, open periods and cash sessions. */
 export async function prefetchHome(queryClient: QueryClient) {
   await Promise.allSettled([
-    queryClient.ensureQueryData({
-      queryKey: keys.settings,
-      queryFn: fetchSettings,
-      staleTime: STALE.reference,
-    }),
+    queryClient.ensureQueryData(settingsQueryOptions()),
     queryClient.ensureQueryData({
       queryKey: keys.openPeriods,
       queryFn: fetchOpenPeriods,
@@ -213,11 +208,7 @@ export async function prefetchAccounting(queryClient: QueryClient) {
 
 export async function prefetchSettings(queryClient: QueryClient) {
   await Promise.allSettled([
-    queryClient.ensureQueryData({
-      queryKey: keys.settings,
-      queryFn: fetchSettings,
-      staleTime: STALE.reference,
-    }),
+    queryClient.ensureQueryData(settingsQueryOptions()),
     // The staff list is owner-only (GET /api/users answers 403 to everyone
     // else); the Settings Team section loads it when an owner opens it.
     queryClient.ensureQueryData({

@@ -12,7 +12,7 @@ import { useEffect, useRef, type RefObject } from "react"
  * behind an overlay. They avoid the shell's own shortcuts: Alt+N (New sale),
  * Ctrl/Cmd+B (sidebar) and D (theme) are left untouched.
  */
-export type EditorShortcutHandlers = {
+type EditorShortcutHandlers = {
   /** Element containing the item search input. */
   searchRegion: RefObject<HTMLElement | null>
   /** Primary action; called only when `primaryEnabled`. */

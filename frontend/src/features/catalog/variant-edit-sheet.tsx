@@ -26,7 +26,11 @@ import {
 } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { Variant } from "@/lib/types"
-import { changedVariantFields, variantWrite } from "./catalog-utils"
+import {
+  changedVariantFields,
+  itemSaveError,
+  variantWrite,
+} from "./catalog-utils"
 import { splitStorageName, storageOptions } from "./storage-capacity"
 
 /** The item name Color and Storage make: "256 GB · Black". */
@@ -93,7 +97,7 @@ export function VariantEditSheet({
       toast.success("Item saved.")
       onClose()
     },
-    onError: (cause) => setError(errorMessage(cause)),
+    onError: (cause) => setError(errorMessage(itemSaveError(cause))),
   })
   const canSave =
     dirty && Boolean(draft.name.trim()) && Boolean(draft.sku.trim())

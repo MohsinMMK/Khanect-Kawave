@@ -101,14 +101,11 @@ describe("Sale till labels", () => {
     opening_cash: "200.00",
   } as CashSessionView
 
-  it("names a till by when it opened, never its starting cash", () => {
+  it("names a till by when it opened, adding starting cash only to tell apart tills opened in the same minute", () => {
     expect(saleTillLabel(till)).toBe("Till opened 15 Sept 2026, 11:00")
     expect(saleTillOptionLabel(till, [till])).toBe(
       "Till opened 15 Sept 2026, 11:00"
     )
-  })
-
-  it("adds starting cash only to tell apart tills opened in the same minute", () => {
     const twin = { ...till, id: "till-2", opening_cash: "300.00" }
     expect(saleTillOptionLabel(twin, [till, twin])).toBe(
       "Till opened 15 Sept 2026, 11:00 · starting cash QAR 300.00"

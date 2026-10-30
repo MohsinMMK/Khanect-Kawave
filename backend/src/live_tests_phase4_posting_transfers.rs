@@ -2685,3 +2685,181 @@ async fn variant_stock_reads_quantity_per_location_for_every_role() {
     );
     pool.close().await;
 }
+
+async fn set_variant_active(
+    router: axum::Router,
+    variant: &str,
+    sku: &str,
+    is_active: bool,
+    owner: &SessionCookies,
+) -> (StatusCode, serde_json::Value) {
+    let response = send(
+        router,
+        json_request(
+            Method::PATCH,
+            &format!("/api/variants/{variant}"),
+            serde_json::json!({
+                "sku": sku,
+                "name": "Phase4 item",
+                "tracking_mode": "quantity",
+                "condition_default": "new",
+                "is_active": is_active
+            }),
+            Some(owner),
+            true,
+        ),
+    )
+    .await;
+    let status = response.status();
+    (status, json_body(response).await)
+}
+
+/// BE-4: an item with stock on hand or in transit cannot be made inactive,
+/// and stock already dispatched for an item made inactive (legacy data)
+/// can still be received, returned or written off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn inactive_item_finishes_transfer_and_stocked_item_stays_active() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "owner", "correct-horse-battery")
+        .await
+        .expect("bootstrap");
+    let owner = login(router.clone(), "owner", "correct-horse-battery").await;
+
+    let supplier = make_party(router.clone(), &owner, true).await;
+    let product = make_product(router.clone(), &owner).await;
+    let variant = make_qty_variant(router.clone(), &owner, &product, "P4-INACTIVE").await;
+    let period = make_period(router.clone(), &owner, "2026-10-inactive").await;
+    let main = location_id(&locations(router.clone(), &owner).await, "MAIN");
+    let branch = json_body(
+        post(
+            router.clone(),
+            "/api/inventory/locations",
+            serde_json::json!({"code": "DOHA-IN", "name": "Inactive branch"}),
+            &owner,
+        )
+        .await,
+    )
+    .await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let transit = location_id(&locations(router.clone(), &owner).await, "TRANSIT");
+
+    purchase_qty(
+        router.clone(),
+        "inactive-po",
+        &period,
+        &supplier,
+        &variant,
+        "6",
+        "10.00",
+        "60.00",
+        &owner,
+    )
+    .await;
+    // Stock on hand blocks deactivation.
+    let (status, body) =
+        set_variant_active(router.clone(), &variant, "P4-INACTIVE", false, &owner).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], "validation_failed");
+    assert_eq!(body["error"]["details"]["fields"]["is_active"], "has_stock");
+
+    let draft = json_body(
+        post(
+            router.clone(),
+            "/api/inventory/transfers",
+            serde_json::json!({
+                "source_location_id": main,
+                "dest_location_id": branch,
+                "idempotency_key": "inactive-tr",
+                "lines": [{"variant_id": variant, "quantity": "6"}]
+            }),
+            &owner,
+        )
+        .await,
+    )
+    .await;
+    let transfer_id = draft["id"].as_str().unwrap().to_string();
+    let dispatched = post(
+        router.clone(),
+        &format!("/api/inventory/transfers/{transfer_id}/dispatch"),
+        serde_json::json!({"idempotency_key": "inactive-dispatch"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(dispatched.status(), StatusCode::OK);
+    assert_eq!(pool_qty(&pool, &variant, &main).await.0, Decimal::ZERO);
+
+    // Stock only in transit still blocks deactivation.
+    let (status, body) =
+        set_variant_active(router.clone(), &variant, "P4-INACTIVE", false, &owner).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["details"]["fields"]["is_active"], "has_stock");
+    let still_active: bool = sqlx::query_scalar("SELECT is_active FROM variants WHERE id = $1")
+        .bind(&variant)
+        .fetch_one(&pool)
+        .await
+        .expect("variant active flag");
+    assert!(still_active);
+
+    // Legacy data: the item was made inactive while stock was on the road.
+    sqlx::query("UPDATE variants SET is_active = FALSE WHERE id = $1")
+        .bind(&variant)
+        .execute(&pool)
+        .await
+        .expect("legacy inactive item in transit");
+    let returned = post(
+        router.clone(),
+        &format!("/api/inventory/transfers/{transfer_id}/return"),
+        serde_json::json!({
+            "idempotency_key": "inactive-return",
+            "lines": [{"variant_id": variant, "quantity": "1"}]
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(returned.status(), StatusCode::OK);
+    let received = post(
+        router.clone(),
+        &format!("/api/inventory/transfers/{transfer_id}/receive"),
+        serde_json::json!({
+            "idempotency_key": "inactive-receive",
+            "lines": [{"variant_id": variant, "quantity": "4"}]
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(received.status(), StatusCode::OK);
+    let lost = post(
+        router.clone(),
+        &format!("/api/inventory/transfers/{transfer_id}/loss"),
+        serde_json::json!({
+            "idempotency_key": "inactive-loss",
+            "period_id": period,
+            "reason_code": "loss",
+            "note": "lost on the road",
+            "lines": [{"variant_id": variant, "quantity": "1"}]
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(lost.status(), StatusCode::OK);
+    assert_eq!(json_body(lost).await["status"], "closed");
+    assert_eq!(pool_qty(&pool, &variant, &transit).await.0, Decimal::ZERO);
+    assert_eq!(
+        pool_qty(&pool, &variant, &branch).await.0,
+        Decimal::new(4, 0)
+    );
+    assert_eq!(pool_qty(&pool, &variant, &main).await.0, Decimal::new(1, 0));
+
+    // An item with no stock anywhere can be made inactive.
+    let empty = make_qty_variant(router.clone(), &owner, &product, "P4-EMPTY").await;
+    let (status, body) =
+        set_variant_active(router.clone(), &empty, "P4-EMPTY", false, &owner).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["is_active"], false);
+}

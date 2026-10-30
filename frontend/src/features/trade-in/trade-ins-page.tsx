@@ -6,10 +6,13 @@ import {
   Cancel01Icon,
   CardExchange01Icon,
   LeftToRightListBulletIcon,
+  CheckmarkCircle02Icon,
+  SmartPhone01Icon,
+  UserAdd01Icon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice, FilterDateRange } from "@/components/filter-fields"
 import { PermissionAlert } from "@/components/query-state"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
@@ -18,7 +21,7 @@ import {
   RegisterViewTabs,
   type RegisterViewDefinition,
 } from "@/components/register-view-tabs"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { PartyCreateSheet } from "@/features/parties/party-create-sheet"
@@ -31,7 +34,6 @@ import { RegisterEmpty } from "@/components/register-empty"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { collectRegisterRows, exportColumnsFromTable } from "@/lib/export-table"
 import { RegisterList } from "@/components/register-list"
-import { DateRangeFields } from "@/features/money/register-parts"
 import {
   fetchTradeInRegister,
   type TradeInRegisterRow,
@@ -260,7 +262,11 @@ export function TradeInsPage({
   if (!books) {
     return (
       <div className="flex flex-col gap-6">
-        <WorkspaceToolbar title="Trade-ins" titleIcon={CardExchange01Icon} />
+        <WorkspaceToolbar
+          titleBand
+          title="Trade-ins"
+          titleIcon={CardExchange01Icon}
+        />
         <PermissionAlert action="view trade-ins" />
       </div>
     )
@@ -360,27 +366,23 @@ export function TradeInsPage({
             children: (
               <FieldGroup>
                 {cancelledView ? null : (
-                  <Field>
-                    <FieldLabel htmlFor="trade-in-status-filter">
-                      Status
-                    </FieldLabel>
-                    <AppSelect
-                      id="trade-in-status-filter"
-                      placeholder="Any status"
-                      clearLabel="Any status"
-                      value={search.status ?? ""}
-                      onChange={(value) =>
-                        onSearchChange({
-                          status: RECORD_STATUS_OPTIONS.find(
-                            (option) => option.value === value
-                          )?.value,
-                        })
-                      }
-                      options={RECORD_STATUS_OPTIONS}
-                    />
-                  </Field>
+                  <FilterChoice
+                    id="trade-in-status-filter"
+                    icon={CheckmarkCircle02Icon}
+                    label="Status"
+                    anyLabel="Any status"
+                    value={search.status ?? ""}
+                    onChange={(value) =>
+                      onSearchChange({
+                        status: RECORD_STATUS_OPTIONS.find(
+                          (option) => option.value === value
+                        )?.value,
+                      })
+                    }
+                    options={RECORD_STATUS_OPTIONS}
+                  />
                 )}
-                <DateRangeFields
+                <FilterDateRange
                   idPrefix="trade-in-date"
                   from={search.from}
                   to={search.to}
@@ -397,6 +399,7 @@ export function TradeInsPage({
               ? [
                   {
                     label: "Add trade-in customer",
+                    icon: UserAdd01Icon,
                     onSelect: () =>
                       setCustomerSheet((current) => ({
                         open: true,
@@ -405,7 +408,11 @@ export function TradeInsPage({
                   },
                 ]
               : []),
-            { label: "Devices in stock", render: <Link to="/devices" /> },
+            {
+              label: "Devices in stock",
+              icon: SmartPhone01Icon,
+              render: <Link to="/devices" />,
+            },
           ]}
           primaryAction={
             canWrite

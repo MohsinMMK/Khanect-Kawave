@@ -19,6 +19,15 @@ function renderLayout() {
 describe("DocumentEditorLayout", () => {
   it("splits form and preview from 1280px", () => {
     vi.stubGlobal("innerWidth", 1280)
+    // jsdom has no layout; the resizable panes only need the observer to exist.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
     const { container } = renderLayout()
     expect(
       container.querySelector('[data-slot="document-editor"]')
@@ -30,6 +39,9 @@ describe("DocumentEditorLayout", () => {
     expect(screen.getByRole("region", { name: "Preview" })).toHaveTextContent(
       "Paper preview"
     )
+    expect(
+      screen.getByRole("separator", { name: "Resize editor and preview" })
+    ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Review quote" })
     ).toBeInTheDocument()

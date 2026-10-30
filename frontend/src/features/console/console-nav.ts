@@ -29,7 +29,7 @@ export const CONSOLE_NAV_GROUPS = [
   { id: "watch", label: "console.nav.watch" },
   { id: "you", label: "console.nav.you" },
 ] as const satisfies readonly { id: string; label: MessageKey }[]
-export type ConsoleNavGroup = (typeof CONSOLE_NAV_GROUPS)[number]["id"]
+type ConsoleNavGroup = (typeof CONSOLE_NAV_GROUPS)[number]["id"]
 
 type ConsolePath =
   | "/console"

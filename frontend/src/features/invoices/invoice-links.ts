@@ -1,9 +1,9 @@
 import { linkOptions } from "@tanstack/react-router"
 
 /**
- * Route targets used by the invoice detail page. Each destination lives in
- * one helper so a route move (for example the planned Invoices register)
- * changes a single line.
+ * Invoice route targets shared by the Invoices register, the record sheet and
+ * page, the editor and drafts, and links from other workspaces. Each
+ * destination lives in one helper so a route move changes a single line.
  */
 
 /** Opens the guided return for this invoice in the Invoices register. */

@@ -140,7 +140,6 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.shop.openPage": "فتح صفحة المتجر",
   "console.shop.sections": "أقسام المتجر",
   "console.shop.details": "التفاصيل",
-  "console.shop.back": "رجوع",
 
   // Sign in, setup links
   "console.signIn.title": "تسجيل الدخول إلى وحدة التحكم",
@@ -587,6 +586,7 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.activity.filter.allKinds": "كل الأنواع",
   "console.activity.filter.operator": "من",
   "console.activity.filter.everyone": "الجميع",
+  "console.activity.filter.date": "التاريخ",
   "console.activity.filter.from": "من تاريخ",
   "console.activity.filter.to": "إلى تاريخ",
   "console.activity.filter.anyDate": "أي تاريخ",
@@ -657,6 +657,7 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.activity.action.sign_in.failed": "فشل تسجيل الدخول",
   "console.activity.action.sign_out": "سجّل الخروج",
   "console.activity.action.step_up": "أُكّد الرمز",
+  "console.activity.action.step_up.failed": "رمز خاطئ",
   "console.signIns.more": "إجراءات تسجيلات الدخول",
   "console.signIns.refresh": "تحديث",
   "console.signIns.loading": "جارٍ تحميل تسجيلات الدخول",

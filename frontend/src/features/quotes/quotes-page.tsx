@@ -3,9 +3,14 @@ import { useCallback, useMemo, useState } from "react"
 import type { ReactNode } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { InboxIcon, FileDollarIcon } from "@hugeicons/core-free-icons"
+import {
+  InboxIcon,
+  FileDollarIcon,
+  Activity01Icon,
+  Tag01Icon,
+} from "@hugeicons/core-free-icons"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { useSheetLayout } from "@/components/record-sheet-model"
@@ -19,7 +24,7 @@ import { RegisterList } from "@/components/register-list"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import {
   WorkspaceToolbar,
@@ -51,7 +56,7 @@ import {
 } from "./quote-register-query"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { exportColumnsFromTable, numberCell } from "@/lib/export-table"
-import { useTablePageSize } from "@/lib/register-state"
+import { splitSort, useTablePageSize } from "@/lib/register-state"
 import {
   QuoteBoardView,
   QuoteCardsView,
@@ -65,7 +70,6 @@ import {
   type QuoteView,
   type QuotesSearch,
 } from "./quote-search"
-import { QUOTE_LAYOUT_STORAGE_KEY } from "./quote-sheet-model"
 import { QuoteSidePanel } from "./quote-side-panel"
 import {
   DEFAULT_QUOTE_TABS,
@@ -74,6 +78,8 @@ import {
   QUOTE_COLUMN_IDS,
   QUOTE_COLUMN_ORDER_STORAGE_KEY,
   QUOTE_COLUMNS_STORAGE_KEY,
+  QUOTE_LAYOUT_STORAGE_KEY,
+  QUOTE_PAGE_SIZE_STORAGE_KEY,
   QUOTE_SORT_OPTIONS,
   QUOTE_TABS_STORAGE_KEY,
   QUOTE_VIEWS,
@@ -184,10 +190,7 @@ export function QuotesPage({
   function setSort(next: SalesWorkSort) {
     onSearchChange({ sort: next === DEFAULT_QUOTE_SORT ? undefined : next })
   }
-  const [sortKey, sortDirection] = sort.split("_") as [
-    SalesWorkSortKey,
-    "asc" | "desc",
-  ]
+  const { key: sortKey, direction: sortDirection } = splitSort(sort)
 
   const shownIds = useMemo(
     () =>
@@ -315,39 +318,35 @@ export function QuotesPage({
             children: (
               <FieldGroup>
                 {view === "overview" ? null : (
-                  <Field>
-                    <FieldLabel htmlFor="quotes-stage-filter">Stage</FieldLabel>
-                    <AppSelect
-                      id="quotes-stage-filter"
-                      placeholder="All stages"
-                      clearLabel="All stages"
-                      value={stage ?? ""}
-                      onChange={(value) => {
-                        const next = STAGE_OPTIONS.find(
-                          (option) => option.value === value
-                        )
-                        onSearchChange({ stage: next ? next.value : undefined })
-                      }}
-                      options={[...STAGE_OPTIONS]}
-                    />
-                  </Field>
-                )}
-                <Field>
-                  <FieldLabel htmlFor="quotes-type-filter">Type</FieldLabel>
-                  <AppSelect
-                    id="quotes-type-filter"
-                    placeholder="All types"
-                    clearLabel="All types"
-                    value={kind ?? ""}
+                  <FilterChoice
+                    id="quotes-stage-filter"
+                    icon={Activity01Icon}
+                    label="Stage"
+                    anyLabel="All stages"
+                    value={stage ?? ""}
                     onChange={(value) => {
-                      const next = TYPE_OPTIONS.find(
+                      const next = STAGE_OPTIONS.find(
                         (option) => option.value === value
                       )
-                      onSearchChange({ type: next ? next.value : undefined })
+                      onSearchChange({ stage: next ? next.value : undefined })
                     }}
-                    options={[...TYPE_OPTIONS]}
+                    options={STAGE_OPTIONS}
                   />
-                </Field>
+                )}
+                <FilterChoice
+                  id="quotes-type-filter"
+                  icon={Tag01Icon}
+                  label="Type"
+                  anyLabel="All types"
+                  value={kind ?? ""}
+                  onChange={(value) => {
+                    const next = TYPE_OPTIONS.find(
+                      (option) => option.value === value
+                    )
+                    onSearchChange({ type: next ? next.value : undefined })
+                  }}
+                  options={TYPE_OPTIONS}
+                />
               </FieldGroup>
             ),
           }}
@@ -478,7 +477,7 @@ function QuoteList({
   columnMenu: RecordsTableColumnMenu
   empty: ReactNode
 }) {
-  const size = useTablePageSize("kawave.quotes.page-size")
+  const size = useTablePageSize(QUOTE_PAGE_SIZE_STORAGE_KEY)
   const register = useQuotePage(
     {
       ...query,
@@ -494,7 +493,7 @@ function QuoteList({
       empty={empty}
       selectedId={selectedId}
       onOpen={onOpen}
-      sort={quoteTableSort(query.sort)}
+      sort={splitSort(query.sort)}
       columnMenu={columnMenu}
       recovery="Quotes could not be loaded. Check the connection and try again."
     />
@@ -504,12 +503,6 @@ function QuoteList({
 /** The rows of one cached quote register page. */
 function quoteRowsOf(page: SalesWorkPage): readonly SalesWorkSummary[] {
   return page.items
-}
-
-/** The register order as `RecordsTable` reads it. */
-function quoteTableSort(sort: SalesWorkSort) {
-  const [key, direction] = sort.split("_") as [string, "asc" | "desc"]
-  return { key, direction }
 }
 
 /** Every List column by id; the viewer's order and hidden set pick from it. */
@@ -527,7 +520,7 @@ function quoteColumns(
       sortKey: "number",
       cell: (row) => (
         <span className="flex min-w-0 items-center gap-2">
-          <IconTile size="sm" className="size-6">
+          <IconTile size="xs">
             <HugeiconsIcon
               icon={FileDollarIcon}
               aria-hidden="true"

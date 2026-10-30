@@ -3,6 +3,7 @@ import {
   apiImage,
   apiRequest,
   apiText,
+  apiTextResponse,
   ApiRequestError,
 } from "@/lib/http"
 import { stepUpBody, type StepUpProof } from "@/lib/google-sign-in"
@@ -593,8 +594,15 @@ export function fetchStockMovements(filters: StockMovementFilters = {}) {
   return apiRequest<StockMovementPage>("GET", stockMovementSearch(filters))
 }
 
-export function fetchStockMovementsCsv(filters: StockMovementFilters = {}) {
-  return apiText("GET", stockMovementSearch(filters, true))
+/** One CSV page; `next_cursor` comes from the `x-next-cursor` header. */
+export async function fetchStockMovementsCsv(
+  filters: StockMovementFilters = {}
+): Promise<{ csv: string; next_cursor: string | null }> {
+  const { text, headers } = await apiTextResponse(
+    "GET",
+    stockMovementSearch(filters, true)
+  )
+  return { csv: text, next_cursor: headers.get("x-next-cursor") || null }
 }
 
 export function fetchStocktakes() {

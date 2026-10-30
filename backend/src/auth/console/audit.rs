@@ -52,6 +52,9 @@ pub struct Entry<'a> {
     pub device: Option<&'a str>,
     pub ip: Option<IpAddr>,
     pub idempotency_key: Option<&'a str>,
+    /// The request's fingerprint (`ConsoleSession::request_hash`), kept with
+    /// a keyed change so a replay can be checked against it.
+    pub request_hash: Option<&'a str>,
 }
 
 impl<'a> Entry<'a> {
@@ -70,6 +73,7 @@ impl<'a> Entry<'a> {
             device: None,
             ip: None,
             idempotency_key: None,
+            request_hash: None,
         }
     }
 
@@ -80,6 +84,7 @@ impl<'a> Entry<'a> {
         entry.session_id = Some(&session.session_id);
         entry.device = session.device.as_deref();
         entry.ip = session.ip;
+        entry.request_hash = session.request_hash.as_deref();
         entry
     }
 
@@ -132,6 +137,16 @@ impl<'a> Entry<'a> {
             .device
             .map(|name| name.chars().take(512).collect::<String>())
             .filter(|name| !name.is_empty());
+        // A keyed change keeps its request fingerprint beside the answer it
+        // replays (`REQUEST_HASH_FIELD`); `replay_tx` strips it again.
+        let response = match (&self.response, self.idempotency_key, self.request_hash) {
+            (Some(Value::Object(fields)), Some(_), Some(hash)) => {
+                let mut fields = fields.clone();
+                fields.insert(REQUEST_HASH_FIELD.into(), Value::String(hash.into()));
+                Some(Value::Object(fields))
+            }
+            (response, _, _) => response.clone(),
+        };
         sqlx::query(
             "INSERT INTO kawave_control.console_audit
                  (audit_id, actor_kind, actor_id, action, target_kind, target_id, business_id,
@@ -150,7 +165,7 @@ impl<'a> Entry<'a> {
         .bind(self.reason)
         .bind(&self.before)
         .bind(&self.after)
-        .bind(&self.response)
+        .bind(&response)
         .bind(self.session_id)
         .bind(device)
         .bind(self.ip.map(|ip| ip.to_string()))
@@ -200,6 +215,10 @@ pub fn parse_idempotency_key(raw: &str) -> Result<String, AppError> {
     Ok(raw.to_string())
 }
 
+/// Key under which a keyed change's stored `response` keeps the request
+/// fingerprint. Only `replay_tx` reads `response`, and it removes this key.
+const REQUEST_HASH_FIELD: &str = "_request_hash";
+
 /// The stored outcome of an earlier change with this operator's key, if
 /// any. Read inside the change's transaction, after the operator lock, so a
 /// replay racing the first request waits for it and then sees its row.
@@ -207,6 +226,7 @@ pub fn parse_idempotency_key(raw: &str) -> Result<String, AppError> {
 pub async fn replay_tx(
     tx: &mut Transaction<'_, Postgres>,
     operator_id: &str,
+    request_hash: Option<&str>,
     idempotency_key: &str,
     action: &str,
     target_id: &str,
@@ -224,7 +244,19 @@ pub async fn replay_tx(
         Some((stored_action, stored_target, response))
             if stored_action == action && stored_target.as_deref() == Some(target_id) =>
         {
-            Ok(Some(response.unwrap_or(Value::Null)))
+            let mut response = response.unwrap_or(Value::Null);
+            let stored_hash = match &mut response {
+                Value::Object(fields) => fields.remove(REQUEST_HASH_FIELD),
+                _ => None,
+            };
+            // Rows written before fingerprints, and writes without a JSON
+            // body, keep the action-and-target check alone.
+            if let (Some(Value::String(stored)), Some(given)) = (&stored_hash, request_hash)
+                && stored != given
+            {
+                return Err(AppError::idempotency_mismatch());
+            }
+            Ok(Some(response))
         }
         Some(_) => Err(AppError::conflict(
             "This request key was already used for something else.",

@@ -45,7 +45,7 @@ describe("shop time outside Qatar", () => {
     money_scale: 2,
   }
 
-  it("uses the shop zone's own offset, daylight saving included", () => {
+  it("uses the shop zone's own offset, daylight saving included, and reads skipped and repeated wall times as PostgreSQL does", () => {
     setShopLocation(newYork)
     // Summer (UTC−4) and winter (UTC−5).
     expect(shopWallToUtc("2026-07-01T09:00")).toBe("2026-07-01T13:00:00.000Z")
@@ -57,9 +57,7 @@ describe("shop time outside Qatar", () => {
     expect(shopToday(new Date("2026-12-01T23:30:00Z"))).toBe("2026-12-01")
     expect(shopDay("2026-12-02T03:00:00Z")).toBe("2026-12-01")
     expect(formatShop("2026-12-01T14:00:00Z")).toContain("09:00")
-  })
 
-  it("reads skipped and repeated wall times as PostgreSQL does", () => {
     // 02:30 on 8 Mar 2026 does not exist in New York: the offset from before
     // the change (UTC−5) applies.
     expect(shopWallToUtc("2026-03-08T02:30", newYork.time_zone)).toBe(

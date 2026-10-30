@@ -5,9 +5,13 @@
  */
 import {
   optionalSearchChoice,
+  optionalSearchList,
   optionalSearchPage,
   optionalSearchText,
+  searchList,
+  searchListValue,
 } from "@/lib/route-search"
+import { sortValues } from "@/lib/register-state"
 import type {
   CustomerBalance,
   CustomerSort,
@@ -22,8 +26,8 @@ import type {
  * `CustomersPage` (customers-page.tsx), which renders `CustomerBoard` or
  * `CustomerList`.
  */
-export const CUSTOMER_URL_VIEWS = ["board", "archived"] as const
-export type CustomerUrlView = (typeof CUSTOMER_URL_VIEWS)[number]
+const CUSTOMER_URL_VIEWS = ["board", "archived"] as const
+type CustomerUrlView = (typeof CUSTOMER_URL_VIEWS)[number]
 export type CustomerView = "list" | CustomerUrlView
 
 /**
@@ -39,7 +43,7 @@ export const CUSTOMER_BALANCES = ["overdue", "owing", "settled"] as const
  */
 export const CUSTOMER_TYPES = ["person", "company"] as const
 
-export const CUSTOMER_SORT_KEYS: readonly CustomerSortKey[] = [
+const CUSTOMER_SORT_KEYS: readonly CustomerSortKey[] = [
   "name",
   "owed",
   "activity",
@@ -65,22 +69,11 @@ export type CustomersSearch = {
   create?: boolean
 }
 
-function parseBalance(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined
-  const chosen = new Set(value.split(",").map((part) => part.trim()))
-  return balanceSearchValue(
-    CUSTOMER_BALANCES.filter((state) => chosen.has(state))
-  )
-}
-
 /** Every order the register knows: exactly `<key>_<asc|desc>`. */
-const CUSTOMER_SORTS: readonly CustomerSort[] = CUSTOMER_SORT_KEYS.flatMap(
-  (key) => [`${key}_asc`, `${key}_desc`] as const
-)
+const CUSTOMER_SORTS: readonly CustomerSort[] = sortValues(CUSTOMER_SORT_KEYS)
 
 function parseSort(value: unknown): CustomerSort | undefined {
-  if (typeof value !== "string") return undefined
-  const sort = CUSTOMER_SORTS.find((known) => known === value)
+  const sort = optionalSearchChoice(value, CUSTOMER_SORTS)
   return sort === DEFAULT_CUSTOMER_SORT ? undefined : sort
 }
 
@@ -90,7 +83,7 @@ export function validateCustomersSearch(
   return {
     view: optionalSearchChoice(search.view, CUSTOMER_URL_VIEWS),
     q: optionalSearchText(search.q),
-    balance: parseBalance(search.balance),
+    balance: optionalSearchList(search.balance, CUSTOMER_BALANCES),
     type: optionalSearchChoice(search.type, CUSTOMER_TYPES),
     group: optionalSearchText(search.group),
     sort: parseSort(search.sort),
@@ -109,16 +102,14 @@ export function customerView(search: CustomersSearch): CustomerView {
 export function customerBalanceFilters(
   search: Pick<CustomersSearch, "balance">
 ): CustomerBalance[] {
-  const chosen = new Set(search.balance?.split(",") ?? [])
-  return CUSTOMER_BALANCES.filter((state) => chosen.has(state))
+  return searchList(search.balance, CUSTOMER_BALANCES)
 }
 
 /** Canonical URL value for chosen balances; undefined for all. */
 export function balanceSearchValue(
   states: readonly CustomerBalance[]
 ): string | undefined {
-  const ordered = CUSTOMER_BALANCES.filter((state) => states.includes(state))
-  return ordered.length ? ordered.join(",") : undefined
+  return searchListValue(states, CUSTOMER_BALANCES)
 }
 
 export function customerSort(search: Pick<CustomersSearch, "sort">) {

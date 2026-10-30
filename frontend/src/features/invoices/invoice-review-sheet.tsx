@@ -32,6 +32,7 @@ import { useAuth } from "@/lib/auth"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { INVOICE_DRAFT_POSTING_REJECTIONS } from "@/lib/invoice-drafts"
 import { moneyEqual, moneyPositive } from "@/lib/money"
+import { shopCurrency } from "@/lib/shop-location"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import {
@@ -55,7 +56,7 @@ import {
 } from "./invoice-terms"
 
 /** Live totals from the editor's shared sale totals hook. */
-export type InvoiceReviewTotals = {
+type InvoiceReviewTotals = {
   draftGross: string | null
   draftNet: string | null
   /** Total staff line discounts ("0.00" for none). */
@@ -211,7 +212,7 @@ export function InvoiceReviewSheet({
       : !zeroNet &&
           totals.draftNet &&
           !(tenderTotal && moneyEqual(totals.draftNet, tenderTotal))
-        ? `Payment must equal QAR ${totals.draftNet}.`
+        ? `Payment must equal ${shopCurrency()} ${totals.draftNet}.`
         : null
   const otherError = lines.some((line) => line.price_needs_confirmation)
     ? "Confirm changed prices in the editor first."

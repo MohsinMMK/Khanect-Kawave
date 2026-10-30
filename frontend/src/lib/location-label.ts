@@ -1,5 +1,5 @@
 /** The location every shop starts with (migration 0017). */
-export const SEEDED_LOCATION_ID = "loc_current_shop"
+const SEEDED_LOCATION_ID = "loc_current_shop"
 const SEEDED_LOCATION_CODE = "MAIN"
 const SEEDED_LOCATION_NAME = "Current shop"
 

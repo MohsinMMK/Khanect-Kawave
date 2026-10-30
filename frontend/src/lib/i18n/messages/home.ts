@@ -77,7 +77,6 @@ export const homeEn = {
   "home.details.currency": "Currency",
   "home.details.tax": "Tax",
   "home.details.checkingStatus": "Checking status",
-  "home.details.taxNotConfigured": "not configured",
 
   // Setup checklist
   "home.setup.title": "Get ready to sell",
@@ -168,7 +167,6 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.details.currency": "العملة",
   "home.details.tax": "الضريبة",
   "home.details.checkingStatus": "جارٍ التحقق من الحالة",
-  "home.details.taxNotConfigured": "غير مُعدّة",
 
   // Setup checklist
   "home.setup.title": "استعد للبيع",

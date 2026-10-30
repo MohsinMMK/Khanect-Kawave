@@ -101,12 +101,9 @@ beforeEach(() => {
 })
 
 describe("isValidImei", () => {
-  it("accepts 15 digits whose last digit checks out", () => {
+  it("accepts 15 digits whose last digit checks out and rejects a wrong check digit, other lengths and letters", () => {
     expect(isValidImei("490154203237518")).toBe(true)
     expect(isValidImei("356938035643809")).toBe(true)
-  })
-
-  it("rejects a wrong check digit, other lengths and letters", () => {
     expect(isValidImei("490154203237519")).toBe(false)
     expect(isValidImei("49015420323751")).toBe(false)
     expect(isValidImei("4901542032375180")).toBe(false)
@@ -121,30 +118,22 @@ describe("findCatalogItem", () => {
     variant({ id: "case", sku: "CASE-CLEAR", barcode: "Case-Bar" }),
   ]
 
-  it("matches a barcode exactly, leading zeros kept", () => {
+  it("matches a barcode exactly, an item code or barcode ignoring case, and nothing for an unknown or empty code", () => {
+    // Leading zeros are kept.
     expect(findCatalogItem(" 0194253000000 ", items)?.id).toBe("box")
     expect(findCatalogItem("194253000000", items)).toBeUndefined()
-  })
-
-  it("matches an item code or barcode ignoring case", () => {
     expect(findCatalogItem("ip16-256-blc", items)?.id).toBe("box")
     expect(findCatalogItem("case-bar", items)?.id).toBe("case")
-  })
-
-  it("finds nothing for an unknown or empty code", () => {
     expect(findCatalogItem("UNKNOWN", items)).toBeUndefined()
     expect(findCatalogItem("  ", items)).toBeUndefined()
   })
 })
 
 describe("priceForField", () => {
-  it("writes a stored price the way staff type it", () => {
+  it("writes a stored price the way staff type it and leaves the field empty for no price or one it cannot hold", () => {
     expect(priceForField("3499.00")).toBe("3499")
     expect(priceForField("12.5000")).toBe("12.50")
     expect(priceForField("12.25")).toBe("12.25")
-  })
-
-  it("leaves the field empty for no price or one it cannot hold", () => {
     expect(priceForField(null)).toBe("")
     expect(priceForField("12.125")).toBe("")
     expect(priceForField("-5")).toBe("")
@@ -211,16 +200,15 @@ describe("findImeiMatch", () => {
     })
   })
 
-  it("finds nothing when no source knows the model", async () => {
+  it("finds nothing when no source knows the model, and looks up only the exact number for a code without a valid check digit", async () => {
     api.fetchDevices.mockResolvedValueOnce([])
     api.lookupCatalogCode.mockResolvedValueOnce(lookup({}))
 
     await expect(
       findImeiMatch("490154203237518", { sameModel: true })
     ).resolves.toBeNull()
-  })
 
-  it("looks up only the exact number for a code without a valid check digit", async () => {
+    api.lookupCatalogCode.mockClear()
     api.fetchDevices.mockResolvedValueOnce([])
 
     await expect(
@@ -231,14 +219,11 @@ describe("findImeiMatch", () => {
 })
 
 describe("isRetailBarcode", () => {
-  it("takes GTIN-8, UPC-A and EAN-13 with a valid check digit", () => {
+  it("takes GTIN-8, UPC-A and EAN-13 with a valid check digit and leaves a wrong check digit, other lengths and shop codes alone", () => {
     expect(isRetailBarcode("96385074")).toBe(true)
     expect(isRetailBarcode("036000291452")).toBe(true)
     expect(isRetailBarcode("4006381333931")).toBe(true)
     expect(isRetailBarcode("8806095299525")).toBe(true)
-  })
-
-  it("leaves a wrong check digit, other lengths and shop codes alone", () => {
     // A valid GTIN-14 check digit, but 14 digits may be an IMEI without its own.
     expect(isRetailBarcode("10012345678902")).toBe(false)
     expect(isImeiLike("10012345678902")).toBe(true)
@@ -260,7 +245,7 @@ describe("joinWords", () => {
 })
 
 describe("outsideMatch", () => {
-  it("names the source that answered", () => {
+  it("names the source that answered and is empty when no source had details", () => {
     expect(
       outsideMatch(
         lookup({
@@ -279,6 +264,15 @@ describe("outsideMatch", () => {
     expect(outsideMatch(lookup({ product: galaxy }))?.sourceName).toBe(
       "an outside source"
     )
+    expect(
+      outsideMatch(
+        lookup({
+          source: "shop",
+          source_name: "shop records",
+          variant_ids: ["v"],
+        })
+      )
+    ).toBeNull()
   })
 
   it("names each field's source, groups other values and keeps photos", () => {
@@ -331,35 +325,17 @@ describe("outsideMatch", () => {
       { url: "https://images.icecat.biz/a.jpg", sourceName: "Open Icecat" },
     ])
   })
-
-  it("is empty when no source had details", () => {
-    expect(
-      outsideMatch(
-        lookup({
-          source: "shop",
-          source_name: "shop records",
-          variant_ids: ["v"],
-        })
-      )
-    ).toBeNull()
-  })
 })
 
 describe("listedName", () => {
-  it("keeps a title that already names the brand", () => {
+  it("keeps a title that names the brand, puts the brand in front of one without it and falls back to what the source gave", () => {
     expect(listedName(galaxy)).toBe("Samsung Galaxy S25")
-  })
-
-  it("puts the brand in front of a title or name without it", () => {
     expect(listedName({ ...galaxy, brand: "Apple", title: "iPhone 15" })).toBe(
       "Apple iPhone 15"
     )
     expect(
       listedName({ ...galaxy, brand: "Apple", name: "iPhone 15", title: null })
     ).toBe("Apple iPhone 15")
-  })
-
-  it("falls back to what the source gave", () => {
     expect(listedName({ ...galaxy, brand: null, title: "Galaxy S25" })).toBe(
       "Galaxy S25"
     )
@@ -378,13 +354,10 @@ describe("sourceAtStart", () => {
 })
 
 describe("isImeiLike", () => {
-  it("takes 14 to 16 digits with or without a check digit", () => {
+  it("takes 14 to 16 digits with or without a check digit and leaves shorter barcodes and other codes alone", () => {
     expect(isImeiLike("49015420323751")).toBe(true)
     expect(isImeiLike("490154203237519")).toBe(true)
     expect(isImeiLike("4901542032375180")).toBe(true)
-  })
-
-  it("leaves shorter barcodes and other codes alone", () => {
     expect(isImeiLike("6291041500213")).toBe(false)
     expect(isImeiLike("49015420323751800")).toBe(false)
     expect(isImeiLike("IP16-256-BLC")).toBe(false)

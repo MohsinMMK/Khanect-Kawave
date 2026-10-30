@@ -11,6 +11,7 @@ import type { PaperItemRow } from "@/features/sales-documents/paper-parts"
 import {
   addMoney,
   addQuantity,
+  displayQuantity,
   isQuantityString,
   moneyEqual,
   multiplyMoneyByQuantity,
@@ -32,7 +33,7 @@ import {
 } from "./quote-lines"
 
 /** Catalog item whose customer price a line follows. */
-export type PriceRef = { kind: "variant" | "service"; id: string }
+type PriceRef = { kind: "variant" | "service"; id: string }
 
 export type EditorLine = DraftLine & {
   title: string
@@ -82,7 +83,7 @@ export type QuoteDraftPayload = {
   lines: SalesWorkLineWrite[]
 }
 
-export const KIND_TITLES: Record<SalesWorkKind, string> = {
+const KIND_TITLES: Record<SalesWorkKind, string> = {
   quotation: "quote",
   sales_order: "sales order",
   held_cart: "held sale",
@@ -173,7 +174,7 @@ export function quoteDraftPayload(draft: QuoteEditorDraft): QuoteDraftPayload {
   }
 }
 
-export function editorLineFromResolved(item: ResolvedItem): EditorLine {
+function editorLineFromResolved(item: ResolvedItem): EditorLine {
   const base = {
     local_id: crypto.randomUUID(),
     quantity: "1",
@@ -237,7 +238,7 @@ export function addResolvedLine(
       const next = addQuantity((line.quantity ?? "0").trim(), "1")
       return lines.map((current, position) =>
         position === index
-          ? { ...current, quantity: next.replace(/\.?0+$/, "") }
+          ? { ...current, quantity: displayQuantity(next) }
           : current
       )
     }

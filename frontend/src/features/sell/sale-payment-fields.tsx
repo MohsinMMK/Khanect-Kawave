@@ -4,13 +4,17 @@ import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
 import { Button } from "@/components/ui/button"
 import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { quickCashNotes } from "@/features/money/cash-shift"
 import {
+  displayQuantity,
   moneyAtLeast,
+  moneyDecimalsRule,
   moneyEqual,
   moneyPositive,
   parseStaffMoney,
 } from "@/lib/money"
 import type { SettlementDraft } from "@/lib/settlement"
+import { shopCurrency } from "@/lib/shop-location"
 import type { CashSessionView } from "@/lib/types"
 import {
   saleCashChange,
@@ -58,6 +62,7 @@ export function SalePaymentFields({
   sessions: readonly CashSessionView[]
 }) {
   const nextCash = method === "cash" && moneyPositive(amount) ? amount : "0.00"
+  const cashNotes = quickCashNotes()
   const change = saleCashChange(received, nextCash)
   const invalidAmount =
     !moneyEqual(amount, "0.00") &&
@@ -90,7 +95,7 @@ export function SalePaymentFields({
                   variant="outline"
                   size="sm"
                   onClick={() => onRemove(payment)}
-                  aria-label={`Remove ${salePaymentLabels[payment.method]} payment of QAR ${payment.amount}`}
+                  aria-label={`Remove ${salePaymentLabels[payment.method]} payment of ${shopCurrency()} ${payment.amount}`}
                 >
                   Remove
                 </Button>
@@ -141,8 +146,8 @@ export function SalePaymentFields({
             autoComplete="off"
           />
           <FieldDescription>
-            In QAR, by {salePaymentLabels[method].toLowerCase()}. Starts with
-            the balance due. Lower it to split the payment.
+            In {shopCurrency()}, by {salePaymentLabels[method].toLowerCase()}.
+            Starts with the balance due. Lower it to split the payment.
           </FieldDescription>
           {invalidAmount ? (
             <FieldError>
@@ -187,25 +192,27 @@ export function SalePaymentFields({
                 placeholder="Optional"
                 aria-describedby="sell-cash-received-hint"
               />
-              <div className="flex flex-wrap gap-2" aria-label="Quick cash">
-                {[10, 50, 100, 200, 500].map((note) => (
-                  <Button
-                    key={note}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={!moneyPositive(amount)}
-                    onClick={() => onReceivedChange(`${note}.00`)}
-                  >
-                    QAR {note}
-                  </Button>
-                ))}
-              </div>
+              {cashNotes.length > 0 ? (
+                <div className="flex flex-wrap gap-2" aria-label="Quick cash">
+                  {cashNotes.map((note) => (
+                    <Button
+                      key={note}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!moneyPositive(amount)}
+                      onClick={() => onReceivedChange(note)}
+                    >
+                      {shopCurrency()} {displayQuantity(note)}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
               <FieldDescription id="sell-cash-received-hint" aria-live="polite">
                 {!received ? (
-                  "Optional, in QAR. Enter it to see the change to give back."
+                  `Optional, in ${shopCurrency()}. Enter it to see the change to give back.`
                 ) : change === null ? (
-                  "Enter the cash handed over with up to 2 decimals."
+                  `Enter the cash handed over ${moneyDecimalsRule()}.`
                 ) : change.startsWith("-") ? (
                   <>
                     Still needed · <MoneyText value={change.slice(1)} />

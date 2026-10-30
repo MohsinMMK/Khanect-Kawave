@@ -1,4 +1,20 @@
 import { useId, useState, type ReactNode } from "react"
+import { HugeiconsIcon } from "@hugeicons/react"
+import {
+  Cancel01Icon,
+  CrownIcon,
+  Key01Icon,
+  Logout01Icon,
+  Mail01Icon,
+  MailSend01Icon,
+  Shield01Icon,
+  SquareUnlock02Icon,
+  TwoFactorAccessIcon,
+  UserBlock01Icon,
+  UserCheck01Icon,
+  UserEdit01Icon,
+  UserRemove01Icon,
+} from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { StatusDot } from "@/components/register-cells"
@@ -313,6 +329,7 @@ export function ShopPeople({
                         setChosen({ kind: "resendInvitation", invitation })
                       }
                     >
+                      <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
                       {t("console.invitation.resend.action")}
                     </DropdownMenuItem>
                     <DropdownMenuItem
@@ -321,6 +338,7 @@ export function ShopPeople({
                         setChosen({ kind: "revokeInvitation", invitation })
                       }
                     >
+                      <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
                       {t("console.invitation.revoke.action")}
                     </DropdownMenuItem>
                   </DropdownMenuGroup>
@@ -390,15 +408,18 @@ function PersonRow({
         {inShop ? (
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => onChoose("changeRole")}>
+              <HugeiconsIcon icon={UserEdit01Icon} aria-hidden="true" />
               {t("console.person.changeRole.action")}
             </DropdownMenuItem>
             {member.role !== "admin" && member.permissions ? (
               <DropdownMenuItem onClick={() => onChoose("permissions")}>
+                <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
                 {t("console.person.permissions.action")}
               </DropdownMenuItem>
             ) : null}
             {member.role !== "admin" ? (
               <DropdownMenuItem onClick={() => onChoose("makeOwner")}>
+                <HugeiconsIcon icon={CrownIcon} aria-hidden="true" />
                 {t("console.person.makeOwner.action")}
               </DropdownMenuItem>
             ) : null}
@@ -407,24 +428,29 @@ function PersonRow({
         <DropdownMenuGroup>
           {member.setup_pending ? (
             <DropdownMenuItem onClick={() => onChoose("resendSetup")}>
+              <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
               {t("console.person.resendSetup.action")}
             </DropdownMenuItem>
           ) : (
             <DropdownMenuItem onClick={() => onChoose("resetPassword")}>
+              <HugeiconsIcon icon={Key01Icon} aria-hidden="true" />
               {t("console.person.resetPassword.action")}
             </DropdownMenuItem>
           )}
           {locked ? (
             <DropdownMenuItem onClick={() => onChoose("unlock")}>
+              <HugeiconsIcon icon={SquareUnlock02Icon} aria-hidden="true" />
               {t("console.person.unlock.action")}
             </DropdownMenuItem>
           ) : null}
           {member.sessions_open > 0 ? (
             <DropdownMenuItem onClick={() => onChoose("signOut")}>
+              <HugeiconsIcon icon={Logout01Icon} aria-hidden="true" />
               {t("console.person.signOut.action")}
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem onClick={() => onChoose("changeEmail")}>
+            <HugeiconsIcon icon={Mail01Icon} aria-hidden="true" />
             {t("console.person.changeEmail.action")}
           </DropdownMenuItem>
         </DropdownMenuGroup>
@@ -434,6 +460,7 @@ function PersonRow({
               variant="destructive"
               onClick={() => onChoose("resetAuthenticator")}
             >
+              <HugeiconsIcon icon={TwoFactorAccessIcon} aria-hidden="true" />
               {t("console.person.resetAuthenticator.action")}
             </DropdownMenuItem>
           ) : null}
@@ -442,10 +469,12 @@ function PersonRow({
               variant="destructive"
               onClick={() => onChoose("suspendAccount")}
             >
+              <HugeiconsIcon icon={UserBlock01Icon} aria-hidden="true" />
               {t("console.person.suspendAccount.action")}
             </DropdownMenuItem>
           ) : (
             <DropdownMenuItem onClick={() => onChoose("reactivateAccount")}>
+              <HugeiconsIcon icon={UserCheck01Icon} aria-hidden="true" />
               {t("console.person.reactivateAccount.action")}
             </DropdownMenuItem>
           )}
@@ -454,6 +483,7 @@ function PersonRow({
               variant="destructive"
               onClick={() => onChoose("remove")}
             >
+              <HugeiconsIcon icon={UserRemove01Icon} aria-hidden="true" />
               {t("console.person.remove.action")}
             </DropdownMenuItem>
           ) : null}

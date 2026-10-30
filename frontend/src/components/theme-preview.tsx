@@ -49,11 +49,7 @@ function MiniWindow({ scheme }: { scheme: keyof typeof SCHEMES }) {
 }
 
 /** The drawing for one theme; System shows light and dark side by side. */
-export function ThemePreview({
-  theme,
-}: {
-  theme: "light" | "dark" | "system"
-}) {
+function ThemePreview({ theme }: { theme: "light" | "dark" | "system" }) {
   return (
     <div
       aria-hidden="true"

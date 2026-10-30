@@ -1,5 +1,5 @@
 import { formatBusinessDate } from "@/lib/qatar"
-import { formatIdentifier, staffLabel } from "@/lib/staff-labels"
+import { formatIdentifier, readableCode, staffLabel } from "@/lib/staff-labels"
 import type { DeviceView, DeviceWarrantyView, WarrantyClaim } from "@/lib/types"
 
 export type WarrantyTab = "claims" | "devices" | "policies"
@@ -32,12 +32,7 @@ export function isClaimStatus(value: string): value is ClaimStatus {
 }
 
 export function warrantyStatusLabel(value: string): string {
-  const label = value
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part[0]?.toUpperCase() + part.slice(1))
-    .join(" ")
-  return label || "Unknown"
+  return readableCode(value) || "Unknown"
 }
 
 export function formatDate(value: string | null): string {

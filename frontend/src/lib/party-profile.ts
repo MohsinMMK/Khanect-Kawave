@@ -50,7 +50,7 @@ export function partyProfile(
   }
 }
 /** Form order: who they are, where they are, then the person we deal with. */
-export const partyProfileFields = [
+const partyProfileFields = [
   { name: "legal_name", label: "Legal name", limit: 200 },
   { name: "address", label: "Address", limit: 2000 },
   { name: "map_url", label: "Map link", limit: 2000 },

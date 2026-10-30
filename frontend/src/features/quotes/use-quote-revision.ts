@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
+import { documentDeliveryOn } from "@/features/documents/document-delivery-on"
 import { ApiRequestError } from "@/lib/http"
 import { fetchQuoteRevision, type QuoteRevision } from "@/lib/quote-approval"
 import { businessQueryKey } from "@/lib/session-runtime"
@@ -21,6 +22,7 @@ export function quoteCapabilities(
     readRevision: capabilities.includes("sales_document_read"),
     issueRevision: capabilities.includes("sales_document_issue"),
     send: capabilities.includes("delivery_request"),
+    deliveryOff: !documentDeliveryOn(user),
     exportPdf: capabilities.includes("document_export"),
   }
 }

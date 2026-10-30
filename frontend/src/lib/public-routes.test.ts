@@ -6,7 +6,7 @@ import {
 } from "./public-routes"
 
 describe("isPublicEntry", () => {
-  it("admits the explicit pre-auth entry paths", () => {
+  it("admits the explicit pre-auth entry paths and rejects other private and look-alike paths", () => {
     for (const path of [
       "/login",
       "/signup",
@@ -22,6 +22,15 @@ describe("isPublicEntry", () => {
       "/confirm-email",
     ])
       expect(isPublicEntry(path)).toBe(true)
+    for (const path of [
+      "/",
+      "/documents/a",
+      "/onboarding",
+      "/settings",
+      "/sales-planning",
+      "/signup-other",
+    ])
+      expect(isPublicEntry(path)).toBe(false)
   })
 
   it("admits only the two-segment customer quotation link and keeps staff quote routes in the shell", () => {
@@ -60,18 +69,6 @@ describe("isPublicEntry", () => {
       "/invoices/drafts/draft-1",
       "/invoices/drafts/draft-1/",
       "/invoices/business-1/invoice-1",
-    ])
-      expect(isPublicEntry(path)).toBe(false)
-  })
-
-  it("rejects other private and look-alike paths", () => {
-    for (const path of [
-      "/",
-      "/documents/a",
-      "/onboarding",
-      "/settings",
-      "/sales-planning",
-      "/signup-other",
     ])
       expect(isPublicEntry(path)).toBe(false)
   })

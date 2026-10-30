@@ -83,7 +83,7 @@ Related: [documents](documents.md), [quotes](quotes.md), [API](../api.md), [poli
 - Create takes an `idempotency_key` (one per attempt, reused on a retry; 0089 stores it with a hash of the note, unique per author and never changed). A retry with the same key and note returns the saved note; the same key with another note is `409 idempotency_mismatch`.
 - An archived party's notes and picture are read-only: every note write and setting or removing the picture is `409 party_archived` until it is restored.
 - Each create, done, reopen, edit and remove writes an audit event (`party_note.create|done|reopen|edit|remove`, entity `party`) in the same transaction.
-- The party's single `notes` field stays the "General note" edited with the profile. The customer sheet's Notes tab shows it above the dated notes. Open follow-ups come first, soonest due first, marked Overdue, Due today or Due <date> against the Qatar business date. Overdue and due-today follow-ups also show on top of the sheet.
+- The party's single `notes` field stays the "General note" edited with the profile. The customer sheet's Notes tab shows it above the dated notes. Open follow-ups come first, soonest due first, marked Overdue, Due today or Due <date> against the shop's business date. Overdue and due-today follow-ups also show on top of the sheet.
 
 ## Permissions and audit
 

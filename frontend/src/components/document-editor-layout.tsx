@@ -1,18 +1,46 @@
 import { useState, type ReactNode } from "react"
+import { useDefaultLayout, type LayoutStorage } from "react-resizable-panels"
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useMinWidth } from "@/hooks/use-min-width"
 
 /** Width from which the editor shows form and preview side by side. */
-export const DOCUMENT_EDITOR_SPLIT_MIN_WIDTH = 1280
+const DOCUMENT_EDITOR_SPLIT_MIN_WIDTH = 1280
 
 type EditorView = "edit" | "preview"
+
+/**
+ * Remembers this viewer's split in the browser. Storage can be missing or
+ * blocked (private windows, previews); the editor then opens at 40/60.
+ */
+const splitStorage: LayoutStorage = {
+  getItem(key) {
+    try {
+      return window.localStorage.getItem(key)
+    } catch {
+      return null
+    }
+  },
+  setItem(key, value) {
+    try {
+      window.localStorage.setItem(key, value)
+    } catch {
+      // The split still works; it just is not remembered.
+    }
+  },
+}
 
 /**
  * Document editor page family: header, then the form beside a live paper
  * preview, then the action bar.
  *
- * - From 1280px: a two-column grid (about 40/60) whose panes scroll
- *   independently within the viewport.
+ * - From 1280px: form and preview in resizable panes (40/60 to start), split
+ *   by a draggable handle. Each pane scrolls on its own within the viewport,
+ *   without a visible scrollbar. The chosen split is remembered per browser.
  * - Below 1280px: Edit / Preview tabs. The Edit panel stays mounted while the
  *   preview is shown, so focus targets and uncontrolled input survive.
  *
@@ -40,20 +68,7 @@ export function DocumentEditorLayout({
     >
       {header}
       {split ? (
-        <div className="grid min-w-0 grid-cols-5 items-start gap-6">
-          <section
-            aria-label="Edit"
-            className="sticky top-0 col-span-2 max-h-dvh min-w-0 overflow-y-auto"
-          >
-            {form}
-          </section>
-          <section
-            aria-label="Preview"
-            className="sticky top-0 col-span-3 max-h-dvh min-w-0 overflow-y-auto"
-          >
-            {preview}
-          </section>
-        </div>
+        <DocumentEditorSplit form={form} preview={preview} />
       ) : (
         <Tabs
           value={view}
@@ -74,5 +89,48 @@ export function DocumentEditorLayout({
       )}
       {actionBar}
     </div>
+  )
+}
+
+function DocumentEditorSplit({
+  form,
+  preview,
+}: {
+  form: ReactNode
+  preview: ReactNode
+}) {
+  const layout = useDefaultLayout({
+    id: "document-editor-split",
+    onlySaveAfterUserInteractions: true,
+    storage: splitStorage,
+  })
+  return (
+    <ResizablePanelGroup
+      orientation="horizontal"
+      defaultLayout={layout.defaultLayout}
+      onLayoutChanged={layout.onLayoutChanged}
+      className="sticky top-0 max-h-dvh min-w-0"
+    >
+      <ResizablePanel id="edit" defaultSize="40" minSize={360} scroll="quiet">
+        <section aria-label="Edit" className="min-w-0">
+          {form}
+        </section>
+      </ResizablePanel>
+      <ResizableHandle
+        withHandle
+        aria-label="Resize editor and preview"
+        className="mx-3"
+      />
+      <ResizablePanel
+        id="preview"
+        defaultSize="60"
+        minSize={320}
+        scroll="quiet"
+      >
+        <section aria-label="Preview" className="min-w-0">
+          {preview}
+        </section>
+      </ResizablePanel>
+    </ResizablePanelGroup>
   )
 }

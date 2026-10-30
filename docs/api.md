@@ -41,7 +41,7 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | --- | --- | --- |
 | `validation_failed` | 400 | Shape or business-rule validation |
 | `password_mismatch` | 400 | Email confirmation with a password other than the one chosen at signup; the link stays usable |
-| `unbalanced_journal` | 400 | Journal lines do not balance |
+| `unbalanced_journal` | 400 | Journal lines do not balance (checked before posting and again at commit) |
 | `transaction_date_invalid`, `transaction_date_future`, `transaction_date_unsupported`, `transaction_date_reason_invalid`, `transaction_date_outside_period`, `transaction_date_before_source` | 400 | Transaction-date admission ([spec](specs/transaction-dates.md)) |
 | `invoice_draft_link_invalid`, `invoice_draft_amount_too_large`, `pos_held_cart_link_invalid`, `pos_held_cart_amount_too_large`, `pos_held_cart_service_quantity_invalid` | 400 | Draft/held-cart content or linkage |
 | `unauthenticated` | 401 | No valid session |
@@ -81,8 +81,9 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 | `internal` | 500 | Unexpected failure |
 | `database_unavailable` | 503 | Database not ready, or lifecycle mail not configured |
 | `maintenance` | 503 | A change during the Console's maintenance window ([scope](#maintenance)): "Kawave is being updated. You can look at your records, but changes wait until it is done." |
-| `pool_saturated` | 503 | Connection pool busy; retry |
-| `statement_timeout` | 503 | Report took too long; narrow the range |
+| `pool_saturated` | 503 | Connection pool or password checker busy; retry (a busy sign-in is not counted as a failed attempt) |
+| `delivery_off` | 503 | Sending documents by email is turned off; nothing was queued |
+| `statement_timeout` | 503 | A database statement ran past its limit (30 s on every request connection; 10 s for financial reports); for reports, narrow the range |
 | `try_again` | 503 | A database deadlock or serialization conflict rolled the change back; nothing was saved, resend the same request |
 | `document_delivery_unavailable` | 503 | Renderer/storage/transport unavailable |
 | `google_unavailable` | 503 | Google sign-in is not configured on this server |
@@ -94,7 +95,7 @@ Every failed business/auth response uses one envelope (no stack traces, SQL or s
 - Google binding cookie `khanect_oauth`: HttpOnly, SameSite=Lax, Path=`/api/auth/google`, max-age 1 hour, Secure only if `COOKIE_SECURE=true`. A random value that ties a Google sign-in to the browser that started it; an existing value is reused so two tabs can both finish. Only its hash is stored ([platform spec](specs/platform.md#sign-in-with-google)).
 - Every non-GET request on staff and pre-auth routes needs an `Origin` (or `Referer` origin) listed in `ALLOWED_ORIGINS`. Public bearer routes (quote/invoice links) are mounted outside this check.
 - Passwords are Argon2id hashes; no default owner password. Legacy staff passwords are 12–200 characters; managed passwords (and every self-service password change) are 15–256 characters without control characters.
-- Login throttle: 8 attempts per 15 minutes per client IP + case-insensitive username in `login_throttle`, on the legacy and the managed path. Each attempt is counted atomically before the password is checked, so a parallel burst cannot exceed the cap. The 8th attempt in the window returns `429 rate_limited` without checking the password and blocks the key until 15 minutes after that attempt; a successful login clears the count. An attempt that cannot be recorded fails closed (`500 internal`). The client IP is the TCP peer; with `KHANECT_TRUST_LOOPBACK_PROXY` on and a loopback peer it is the right-most `X-Forwarded-For` entry (see [development](development.md#environment-variables)). Password checks run on the bounded KDF pool, so a login flood cannot stall other requests. The API's minute sweep deletes throttle rows whose window and block have both expired, in bounded batches.
+- Login throttle: 8 attempts per 15 minutes per client IP + case-insensitive username in `login_throttle`, on the legacy and the managed path. Each attempt is counted atomically before the password is checked, so a parallel burst cannot exceed the cap. The 8th attempt in the window returns `429 rate_limited` without checking the password and blocks the key until 15 minutes after that attempt; a successful login clears the count. An attempt that cannot be recorded fails closed (`500 internal`). The client IP is the TCP peer; with `KHANECT_TRUST_LOOPBACK_PROXY` on and a loopback peer it is the right-most `X-Forwarded-For` entry (see [development](development.md#environment-variables)). Password checks run on the bounded KDF pool, so a login flood cannot stall other requests. The API's minute sweep deletes throttle rows whose window and block have both expired, in bounded batches. When the password checker is busy, sign-in answers `503 pool_saturated` and the attempt is not counted. Each real client address (not unknown or loopback; IPv6 per /64) may also fail 30 sign-ins per 15 minutes across all usernames, then `429 rate_limited`. Entering the current password on a signed-in route (password change, team or invitation step-up, leave, staff permissions, Google link or unlink) counts against the same 8 per 15 minutes per person and answers `429 rate_limited` past it.
 - Public route throttle: the public quote/invoice routes (`/api/public/businesses/…`), `POST /api/auth/signup`, `POST /api/auth/setup/approve`, `POST /api/auth/password/reset`, `POST /api/auth/google/start`, `GET /api/auth/google/callback`, `POST /api/access/inspect`, `POST /api/access/approve` and `POST /api/auth/email-change/confirm` allow 120 requests per minute per client IP, then return `429 rate_limited` ("Too many requests. Try again in a minute."). A repeated invoice PDF download counts once per link per 60 seconds.
 - Body limit 256 KiB (brand JSON 730,000 bytes, variant image JSON 1,400,000 bytes, settings logo JSON 360,000 bytes; public quote commands 16 KiB, public invoice requests 4 KiB).
 
@@ -188,7 +189,8 @@ In the action table below, a Y can be narrowed per person by the capability name
 | Transfers create/cancel/dispatch/receive/return [`stock_manage`] | Y | Y | N |
 | `POST /api/inventory/transfers/{id}/loss` | Y | N | N |
 | `GET /api/inventory/locations` | Y | Y | Y |
-| Location writes, lots, lot alerts, reorder planning and policies | Y | Y | N |
+| Location create/edit, lot settings PUT, lot attribution [`stock_manage`] | Y | Y | N |
+| Lot reads, lot alerts, reorder planning and policies | Y | Y | N |
 | Reasoned credit-limit override (`credit_override_reason`) | Y | N | N |
 
 ## Endpoints
@@ -232,7 +234,7 @@ Two-factor sign-in (legacy and managed; managed identities keep one factor for e
 | POST | `/api/auth/two-factor/disable` | `{code}` (app or recovery code) → 204; audited as `user.two_factor_disable`. A wrong code `400 two_factor_invalid`; the fifth in a row `429 two_factor_locked` |
 | POST | `/api/auth/two-factor/recovery-codes` | `{code}` → `{recovery_codes}`; replaces every earlier recovery code; audited as `user.two_factor_recovery_codes`. Wrong codes count toward the same lock |
 
-`MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name, sign_in: {password, google}}, current_business: {business_id, display_name, access_pending, location: {country_code, time_zone, base_currency, money_scale}}, onboarding: {complete, managed}}`. `onboarding.complete` reports saved business configuration only (always false for legacy sessions). `identity.sign_in` says how the person signs in today (legacy sessions: `{password: true, google: false}`). A managed `sign_in.password: false` holds the app on the required create-password step until `password-set` succeeds; the server enforces the same hold, answering every other authenticated route with `403 password_required`. `current_business.access_pending: true` means the shop waits for approval or was declined ([shop access](#shop-access)); the app holds it on `/access`. `current_business.access_declined` is `{reason, declined_at, can_ask_again}` for a declined shop, else null.
+`MeResponse`: `{id, username, role, capabilities: string[] (effective, see [staff permissions](#staff-permissions)), business_context, identity: {kind: "legacy"|"managed", email, email_verified, display_name, sign_in: {password, google}}, current_business: {business_id, display_name, access_pending, location: {country_code, time_zone, base_currency, money_scale}}, onboarding: {complete, managed}, document_delivery_enabled}`. `document_delivery_enabled` is false when email delivery is off (renderer or email transport disabled); screens then hide email send, reminders and quote send. `onboarding.complete` reports saved business configuration only (always false for legacy sessions). `identity.sign_in` says how the person signs in today (legacy sessions: `{password: true, google: false}`). A managed `sign_in.password: false` holds the app on the required create-password step until `password-set` succeeds; the server enforces the same hold, answering every other authenticated route with `403 password_required`. `current_business.access_pending: true` means the shop waits for approval or was declined ([shop access](#shop-access)); the app holds it on `/access`. `current_business.access_declined` is `{reason, declined_at, can_ask_again}` for a declined shop, else null.
 
 Google link, confirm, unlink and password-set are managed-only (legacy sessions `403`) and need CSRF; link and confirm return `503 google_unavailable` when Google is not configured. Google sign-in, sign-up and invite acceptance start from the [pre-auth routes](#account-lifecycle-pre-auth).
 
@@ -312,7 +314,7 @@ Khanect's own staff area ([approved Console contract](specs/platform.md#approved
 
 **Code again.** Rows marked *code again* need an authenticator code within the last 10 minutes (`POST /api/console/auth/step-up`), else `403 step_up_required` ("Enter the code from your authenticator app to continue.").
 
-**Writes.** Unless a row says otherwise, a write's body is `{reason, idempotency_key}`. `reason` is trimmed, 1–500 characters ("Say why."), with no control characters other than line breaks; it is written to `console_audit` with the change. `idempotency_key` is 8–128 characters of letters, digits and `-_.:`. A key the same operator already used for the same action on the same target returns the stored answer and changes nothing; the same key for another action or target is `409 conflict` "This request key was already used for something else." Unknown shop, person, plan, note, invitation or request `404`. Some actions answer `false` when there was nothing to change (for example `{approved: false}` for a shop that was not waiting).
+**Writes.** Unless a row says otherwise, a write's body is `{reason, idempotency_key}`. `reason` is trimmed, 1–500 characters ("Say why."), with no control characters other than line breaks; it is written to `console_audit` with the change. `idempotency_key` is 8–128 characters of letters, digits and `-_.:`. A key the same operator already used for the same action on the same target, with the same body, returns the stored answer and changes nothing; the same key with a different body is `409 idempotency_mismatch`; the same key for another action or target is `409 conflict` "This request key was already used for something else." Unknown shop, person, plan, note, invitation or request `404`. Some actions answer `false` when there was nothing to change (for example `{approved: false}` for a shop that was not waiting).
 
 Sign-in and own account:
 
@@ -321,7 +323,7 @@ Sign-in and own account:
 | POST | `/api/console/auth/sign-in` | `{email, password, code?}` → `204` and the cookies. Wrong email or password `401 unauthenticated`; right password without `code` `two_factor_required`; a wrong code is refused like the shop sign-in's code |
 | POST | `/api/console/auth/sign-out` | CSRF → `204`, ends this session and clears the cookies |
 | GET | `/api/console/auth/me` | `{operator: Me}` |
-| POST | `/api/console/auth/step-up` | CSRF; `{code}` → `{stepped_up_until}` |
+| POST | `/api/console/auth/step-up` | CSRF; `{code}` → `{stepped_up_until}`. A wrong or locked code is audited as `step_up.failed` |
 | POST | `/api/console/auth/setup/inspect` | `{token}` → `{email, display_name, password_set}`; an unknown, used or expired link `404 console_link_invalid` |
 | POST | `/api/console/auth/setup/password` | `{token, password}` for a new account, or `{token, current_password}` after an authenticator reset → `{secret, otpauth_uri}` |
 | POST | `/api/console/auth/setup/finish` | `{token, code}` → `{recovery_codes}`; the account is ready to sign in |
@@ -364,7 +366,7 @@ Shops:
 | POST | `/api/console/shops/{business_id}/resend-approver` | → `{sent}`; a new approval code and link to the approver for a waiting shop. No approver email or mail `409 mail_off` |
 | POST | `/api/console/shops/{business_id}/suspend` | Code again → `{suspended, sessions_ended}`; every session in the shop ends and nobody can sign in to it |
 | POST | `/api/console/shops/{business_id}/reactivate` | Code again → `{reactivated}`; a closed shop `409 conflict` |
-| POST | `/api/console/shops/{business_id}/close` | Code again; `{confirm_name, reason, idempotency_key}` → `{closed, sessions_ended}`. Only a suspended shop; `confirm_name` must equal the shop name ("Type the shop's name exactly to close it."). Nothing is deleted |
+| POST | `/api/console/shops/{business_id}/close` | Code again; `{confirm_name, reason, idempotency_key}` → `{closed, sessions_ended}`. Only a suspended shop; `confirm_name` must equal the shop name ("Type the shop's name exactly to close it."); an active shop is `409 shop_not_suspended` ("Suspend the shop before closing it."). Nothing is deleted |
 | POST | `/api/console/shops/{business_id}/offer-export` | → `{sent, owners}`; emails the owners that they can download their records. Mail off `409 mail_off`; a closed shop `409 conflict` |
 | POST | `/api/console/shops/{business_id}/sign-out` | Code again → `{sessions_ended}` for everyone in the shop |
 | POST | `/api/console/shops/{business_id}/retry-creation` | `{idempotency_key}` (no reason) → `{retried, status, last_error}`; retries a shop whose creation failed |
@@ -589,7 +591,7 @@ Hierarchy: Brand › Product (model) › Trim (edition) › Variant (SKU). Reads
 | GET/POST | `/api/products/{id}/trims` | Trims; create `{name}` (case-insensitively unique per product) |
 | PATCH/DELETE | `/api/products/{product_id}/trims/{trim_id}` | Rename/activate or delete (variant links set to null) |
 | GET | `/api/variants?product_id=` | Variant list, optionally by product |
-| GET/PATCH | `/api/variants/{id}` | Variant detail (with `base_selling_price`) and partial update `{sku?, name?, barcode?, tracking_mode?, condition_default?, required_identifier_kind?, base_unit_id?, trim_id?, is_active?}`: a missing field keeps its value, `null` clears `barcode`, `base_unit_id` or `trim_id`; changing `tracking_mode` without a kind drops the old kind. A serialized item always has a kind: `null` or no kind on a serialized item (including a switch to serialized) stores `imei`. A switch to serialized must also send `base_unit_id: null` when the item has a unit, else `400`. Prices change through `PUT /api/pricing/items/variant/{id}` |
+| GET/PATCH | `/api/variants/{id}` | Variant detail (with `base_selling_price`) and partial update `{sku?, name?, barcode?, tracking_mode?, condition_default?, required_identifier_kind?, base_unit_id?, trim_id?, is_active?}`: a missing field keeps its value, `null` clears `barcode`, `base_unit_id` or `trim_id`; changing `tracking_mode` without a kind drops the old kind. A serialized item always has a kind: `null` or no kind on a serialized item (including a switch to serialized) stores `imei`. A switch to serialized must also send `base_unit_id: null` when the item has a unit, else `400`. Prices change through `PUT /api/pricing/items/variant/{id}`. Making an item inactive (`is_active: false`) while it has stock on hand or in transit is `400 validation_failed` with `details.fields.is_active = "has_stock"` |
 | GET | `/api/variants/{id}/suppliers` | Owner/accountant; `{supplier_id, supplier_name, receipt_count, last_received_at}[]` from non-reversed supplier purchases |
 | GET | `/api/variants/{id}/stock` | Staff; accessory quantity on hand `{variant_id, base_unit_symbol, total, in_transit, locations: [{location_id, location_name, is_current, quantity}]}`. Locations with stock only, the current location first; `total` sums them and stock moving between locations is `in_transit`. Quantities only, never cost or value. Expired or quarantined batches still count. Devices (`serialized`) are refused with `400 validation_failed` |
 | GET | `/api/catalog/barcodes/{barcode}` | Exact barcode lookup; 404 when missing |
@@ -759,7 +761,6 @@ Kinds: `held_cart`, `quotation`, `sales_order`. Staff unless noted.
 
 | Method | Route | Request → response |
 | --- | --- | --- |
-| GET | `/api/sales-work` | Legacy list, capped at 200 |
 | GET | `/api/sales-work/page?search=&kind=&stage=&party_id=&cursor=&limit=&sort=&offset=` | `{items, next_cursor, has_more}`; `party_id` narrows to one customer's work and always uses offset paging; default 50, max 200; each summary has nullable `quote_state` of the current frozen revision. `stage` is a status (`draft`, `issued`, `accepted`, `partially_fulfilled`, `fulfilled`, `cancelled`) or `closed` (fulfilled or cancelled), `declined` (sent, current revision declined), `expired` (sent, still pending, validity ended), `expiring` (sent, still pending, validity ends within 7 days: the same rule as the summary's `expiring_soon`) or `waiting` (sent, still pending and not expired, so declined quotes are left out). Without `sort` and `offset`, newest update first paged by `next_cursor`. With either, offset paging: `sort=<date\|expires\|total\|customer\|number>_<asc\|desc>` (default `date_desc`, last change; `number` orders QT-9 before QT-10; ties by newest update), `offset` 0–100000, `has_more` says another page exists and `next_cursor` is null; a `cursor` sent with `sort`, `offset` or `party_id` is `400 validation_failed` |
 | GET | `/api/sales-work/summary?search=&kind=` | Staff; `SalesWorkTotals`: `{count, total}` buckets for `draft`, `issued`, `accepted`, `partially_fulfilled`, `fulfilled`, `cancelled`, plus `declined`, `expiring_soon` (sent, pending, validity ends within seven days) and `expired`, which are also counted in `issued` |
 | POST | `/api/sales-work` | `{idempotency_key, kind, party_id?, memo?, warranty_policy_id?, valid_until?, terms?, customer_reference?, lines}` → 201 `SalesWorkView` (quote offer fields below) |
@@ -785,7 +786,7 @@ Frozen revisions, scoped customer links, approval and decline: [quotes spec](spe
 | --- | --- | --- |
 | GET | `/api/sales-work/{id}/quote-revision` | Current `QuoteRevisionView` `{render_document, render_document_sha256, quote_id, revision_id, revision_number, version, snapshot_hash, expires_at, issued_at, state, snapshot, non_reserving, decline?}` |
 | POST | `/api/sales-work/{id}/quote-revisions` | `{idempotency_key, expected_version, revalidation_token, price_action, expires_at?, terms?, customer_reference?}` → new frozen `QuoteRevisionView`; an omitted field uses the draft's offer (`expires_at` = 23:59 shop time on `valid_until`); with no expiry from either, `400 validation_failed` |
-| POST | `/api/sales-work/{id}/quote-revisions/{revision}/send` | Also `delivery_request`; `{idempotency_key, expected_version, snapshot_hash, recipient_email, recipient_name?, expires_at, selection}` → `{quote_id, revision_id, grant_id, delivery_id, delivery_status, version}`; queues only |
+| POST | `/api/sales-work/{id}/quote-revisions/{revision}/send` | Also `delivery_request`; `{idempotency_key, expected_version, snapshot_hash, recipient_email, recipient_name?, expires_at, selection}` → `{quote_id, revision_id, grant_id, delivery_id, delivery_status, version}`; queues only; `503 delivery_off` before anything changes when email delivery is off |
 | POST | `/api/sales-work/{id}/quote-revisions/{revision}/accept` | Staff acceptance `{idempotency_key, expected_version, revision_id, snapshot_hash, reason}` → `QuoteApprovalReceipt` |
 | POST | `/api/sales-work/{id}/quote-revisions/{revision}/revise` | `{idempotency_key, expected_version, revision_id, snapshot_hash, reason}` → `{quote_id, revision_id, version, status}`; returns the quote to draft |
 | POST | `/api/sales-work/{id}/quote-grants/{grant}/revoke` | Same body → mutation result; link invalidated |
@@ -973,7 +974,7 @@ PDF rendering and email delivery for commercial documents: [document delivery sp
 | GET | `/api/documents/{id}/artifacts/{artifact_id}` | `ArtifactView` |
 | GET | `/api/documents/{id}/artifacts/{artifact_id}/download` | `application/pdf`, `attachment; filename="document-{artifact_id}.pdf"`, `nosniff` |
 | GET | `/api/documents/{id}/deliveries` | `delivery_request`; `DeliveryView[]` |
-| POST | `/api/documents/{id}/deliveries` | `{expected_snapshot_version, selection, recipient: {email, display_name?}, idempotency_key}` → 201 queued delivery |
+| POST | `/api/documents/{id}/deliveries` | `{expected_snapshot_version, selection, recipient: {email, display_name?}, idempotency_key}` → 201 queued delivery; `503 delivery_off` before queueing when email delivery is off |
 | GET | `/api/documents/{id}/deliveries/{delivery_id}` | `DeliveryView` |
 | POST | `/api/documents/{id}/deliveries/{delivery_id}/retry` | `{expected_delivery_version, idempotency_key, reason}` → updated delivery |
 
@@ -984,7 +985,7 @@ PDF rendering and email delivery for commercial documents: [document delivery sp
 
 #### Payment reminders
 
-`POST /api/documents/{id}/reminders` `{idempotency_key, recipient_email, message?}` queues one reminder for a posted, unreversed sale with an open receivable → 201 `PaymentReminder` `{id, document_id, delivery_id, recipient_email, outstanding_amount, due_on, message, created_at, created_by_name, delivery_status, replayed}`; exact replay 200 with `replayed: true`. Recipient lower-cased; `message` trimmed, ≤1000 characters, newlines only. Refusals: `409 reminder_not_eligible` (paid, reversed, unposted, no receivable), `409 reminder_too_soon` (same recipient within the last hour). `GET /api/documents/{id}/reminders` lists the latest 100. Both need `sales_document_read` and `delivery_request`.
+`POST /api/documents/{id}/reminders` `{idempotency_key, recipient_email, message?}` queues one reminder for a posted, unreversed sale with an open receivable → 201 `PaymentReminder` `{id, document_id, delivery_id, recipient_email, outstanding_amount, due_on, message, created_at, created_by_name, delivery_status, replayed}`; exact replay 200 with `replayed: true`. Recipient lower-cased; `message` trimmed, ≤1000 characters, newlines only. Refusals: `409 reminder_not_eligible` (paid, reversed, unposted, no receivable), `409 reminder_too_soon` (same recipient within the last hour), `503 delivery_off` (email delivery is off; nothing queued). `GET /api/documents/{id}/reminders` lists the latest 100. Both need `sales_document_read` and `delivery_request`.
 
 The reminder is a document delivery with purpose `reminder` (invoice PDF at the business default template/paper, frozen plain-text body). Before the provider call the dispatch guard rechecks and suppresses with `invoice_paid`, `reminder_outdated` (outstanding changed) or `document_no_longer_eligible`.
 
@@ -1019,7 +1020,7 @@ The bearer routes are under [Public routes](#public-unauthenticated-routes).
 | GET | `/api/warranty-claims/page?search=&status=&cursor=&limit=` | Staff; `{items, next_cursor}` newest first with snapshot and identifiers; default 50, max 100 |
 | GET/PATCH | `/api/warranty-claims/{id}` | Staff; PATCH `{expected_version?, status?: open\|noted\|closed, notes?}` (notes ≤4000 characters; stale version 409) |
 
-Every `DeviceView` carries its current catalog names: `product_name`, `product_brand`, `variant_name` and `sku`. A closed warranty claim cannot be reopened (409); its notes stay editable.
+Every `DeviceView` carries its current catalog names: `product_name`, `product_brand`, `product_category` (the product's catalog category, or null), `variant_name` and `sku`. A closed warranty claim cannot be reopened (409); its notes stay editable.
 
 Warranties are configurable terms only: not a workshop and not legal guidance. Cursor routes: pass the returned cursor with unchanged filters and reset it when filters change; invalid status, cursor or limit is `400`.
 
@@ -1058,7 +1059,7 @@ Quantity opening/purchase cannot be reversed after inbound quantity was consumed
 
 ### Reports
 
-Financial reports (owner/accountant), from posted journals only; date filters are inclusive on `posted_at::date`:
+Financial reports (owner/accountant), from posted journals only; date filters are inclusive on `posted_at::date`. Every `format=csv` below, and the stock movements CSV, also needs `financial_export` (`403 forbidden` without it). Trial balance, general ledger, P&L, balance sheet and AR/AP run under a 10-second statement limit and answer `503 statement_timeout` past it:
 
 - `GET /api/reports/trial-balance?as_of=&format=csv`
 - `GET /api/reports/general-ledger?account_id=&from_date=&to_date=`
@@ -1066,7 +1067,7 @@ Financial reports (owner/accountant), from posted journals only; date filters ar
 - `GET /api/reports/balance-sheet?as_of=&format=csv` (`current_result` is unclosed P&L so the sheet balances)
 - `GET /api/reports/stock-valuation?format=csv` (available, return-hold and in-transit devices at current cost, in-transit rows on the TRANSIT location; accessory quantity/value plus an exact active-pack equivalent when exactly one active pack exists)
 - `GET /api/reports/ar?format=csv`, `GET /api/reports/ap?format=csv`
-- `GET /api/inventory/stock-movements` (filtered, cursor-paged, CSV). `search` (≤120 characters) keeps entries where every word appears in the item name, item code, source document number or the device's IMEI or serial number; the CSV takes the same search. `from_date`/`to_date` are shop business dates (inclusive). `occurred_at` stays a UTC instant in JSON (it is the paging cursor); the CSV prints it in shop time with its offset (`+03:00` in Qatar). Transfer legs carry `event_kind: adjustment` with `location_provenance` `transfer_dispatch`, `transfer_receipt`, `transfer_return` or `transfer_loss`.
+- `GET /api/inventory/stock-movements` (filtered, cursor-paged, CSV). `search` (≤120 characters) keeps entries where every word appears in the item name, item code, source document number or the device's IMEI or serial number; the CSV takes the same search. `from_date`/`to_date` are shop business dates (inclusive). `occurred_at` stays a UTC instant in JSON (it is the paging cursor); the CSV prints it in shop time with its offset (`+03:00` in Qatar). Transfer legs carry `event_kind: adjustment` with `location_provenance` `transfer_dispatch`, `transfer_receipt`, `transfer_return` or `transfer_loss`. Each CSV page returns the next cursor in the `x-next-cursor` response header, absent on the last page.
 
 Operational reports (staff, role-filtered): `GET /api/reports/operational/{kind}?from_date=&to_date=&location_id=&entry_kind=&cursor=&limit=&format=` with `kind` `sales`, `purchases`, `returns`, `dues`, `shifts`, `audit` or `stock_age`.
 
@@ -1092,16 +1093,16 @@ CSV uses RFC 4180 quoting and prefixes formula-like text (`=`, `+`, `-`, `@`, ta
 | GET | `/api/inventory/transfers/{id}` | Owner/accountant |
 | POST | `/api/inventory/transfers/{id}/cancel` | Owner/accountant; drafts only |
 | POST | `/api/inventory/transfers/{id}/dispatch` | Owner/accountant; `{idempotency_key, lines?}`. A device in `return_hold` is refused with `409`; release the hold first |
-| POST | `/api/inventory/transfers/{id}/receive` | Owner/accountant; `{idempotency_key, lines?}` |
+| POST | `/api/inventory/transfers/{id}/receive` | Owner/accountant; `{idempotency_key, lines?}`; finishes even if the item was made inactive after dispatch (also return and loss) |
 | POST | `/api/inventory/transfers/{id}/return` | Owner/accountant; `{idempotency_key, lines?}` |
 | POST | `/api/inventory/transfers/{id}/loss` | Owner; `{idempotency_key, period_id, reason_code, note?, lines?}` |
-| GET/PUT | `/api/variants/{id}/lot-settings` | Owner/accountant; `{lot_tracking, expiry_tracking, alert_window_days?}` |
+| GET/PUT | `/api/variants/{id}/lot-settings` | Owner/accountant; PUT needs `stock_manage`; `{lot_tracking, expiry_tracking, alert_window_days?}` |
 | GET | `/api/variants/{id}/lot-balances` | Owner/accountant; identified lots plus quarantined pools |
-| POST | `/api/variants/{id}/lot-attribution` | Owner/accountant; `{idempotency_key, location_id, supplier_id, supplier_lot_code, expiry_date?, quantity, reason}` |
+| POST | `/api/variants/{id}/lot-attribution` | Owner/accountant with `stock_manage`; `{idempotency_key, location_id, supplier_id, supplier_lot_code, expiry_date?, quantity, reason}` |
 | GET | `/api/inventory/lot-alerts` | Owner/accountant; expiring and expired lots (API only; the Batches & expiry register's `status` filter replaces it in the app) |
 | GET | `/api/inventory/lots` | Owner/accountant; Batches & expiry register: one page of identified batches `{rows, has_more, total}` paged like the other registers. Filters `location_id` (batches holding stock there; quantity and status count that location, and batches with none left there are listed only for `status=empty`), `variant_id`, `id`, `status` (`open`, `expiring` within the item's or shop's alert window, `expired` on the shop calendar, `empty` with nothing left), `in_stock=true` (leave out empty batches), `search` (≤120 characters; every word in the item name, SKU, batch number or supplier), `sort` `<expiry\|item\|batch\|quantity\|created>_<asc\|desc>` (default `expiry_asc`, no expiry last). Rows: `id`, `variant_id`, `product_name`, `variant_name`, `sku`, `supplier_id`, `supplier_name`, `supplier_lot_code`, `expiry_date`, `created_at`, `quantity`, `status`, `alert_window_days`, `locations` [`location_id`, `location_code`, `location_name`, `in_transit`, `quantity`] (non-zero balances, transit last) |
-| GET/POST | `/api/inventory/locations` | Staff read; owner/accountant create |
-| PATCH | `/api/inventory/locations/{id}` | Owner/accountant |
+| GET/POST | `/api/inventory/locations` | Staff read; owner/accountant with `stock_manage` create |
+| PATCH | `/api/inventory/locations/{id}` | Owner/accountant with `stock_manage` |
 | GET | `/api/reorder-planning` | Owner/accountant; suggestions |
 | PUT/DELETE | `/api/reorder-policies/{variant_id}` | Owner/accountant; per-variant policy |
 

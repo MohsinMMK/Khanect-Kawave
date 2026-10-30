@@ -7,7 +7,10 @@ import { describe, expect, it } from "vite-plus/test"
  * DESIGN.md guard for feature code (`src/features`, `src/routes`): visual
  * decisions belong to `components/ui/` primitives and shared compositions in
  * `components/`, so feature class names may set layout but not typography,
- * radius, shadow, off-scale spacing or raw colors.
+ * radius, shadow, off-scale spacing or raw colors. Rules marked `shared` also
+ * hold in `components/` outside `components/ui` (preset-drift owns the
+ * primitives): every screen reads right to left in Arabic, so no class names
+ * a physical side.
  *
  * Every string literal is split into class tokens; variant prefixes
  * (`md:`, `hover:`, `data-[x=y]:`) and `!`/`-` are removed before matching.
@@ -15,7 +18,22 @@ import { describe, expect, it } from "vite-plus/test"
  * reason; an exception that no longer matches fails, so the list stays true.
  */
 
-const RULES: readonly { name: string; test: (utility: string) => boolean }[] = [
+const RULES: readonly {
+  name: string
+  test: (utility: string) => boolean
+  shared?: boolean
+}[] = [
+  {
+    name: "physical direction (use ms/me/ps/pe, start/end, text-start/end)",
+    shared: true,
+    test: (u) =>
+      // A value is required so ids such as `pr-origin` are not read as classes.
+      /^(ml|mr|pl|pr|scroll-m[lr]|scroll-p[lr]|left|right)-(\d+(\.\d+)?|\d+\/\d+|px|auto|full|\[.+\]|\(.+\))$/.test(
+        u
+      ) ||
+      /^(text|float|clear)-(left|right)$/.test(u) ||
+      /^(rounded|border)-([lr]|[tb][lr])(-|$)/.test(u),
+  },
   {
     name: "weight (DESIGN.md: 400 and 500 only)",
     test: (u) => /^font-(semibold|bold|extrabold|black)$/.test(u),
@@ -159,15 +177,19 @@ function classTokens(source: string): string[] {
 }
 
 describe("DESIGN.md rules in feature code", () => {
-  const files = ["features", "routes"].flatMap((directory) =>
+  const files = ["features", "routes", "components"].flatMap((directory) =>
     sourceFiles(path.join(SOURCE_ROOT, directory))
   )
   const violations: { file: string; utility: string; rule: string }[] = []
   for (const fullPath of files) {
     const file = path.relative(SOURCE_ROOT, fullPath).split(path.sep).join("/")
+    if (file.startsWith("components/ui/")) continue
+    const rules = file.startsWith("components/")
+      ? RULES.filter((rule) => rule.shared)
+      : RULES
     for (const token of classTokens(fs.readFileSync(fullPath, "utf8"))) {
       const utility = baseUtility(token)
-      const rule = RULES.find((candidate) => candidate.test(utility))
+      const rule = rules.find((candidate) => candidate.test(utility))
       if (rule) violations.push({ file, utility, rule: rule.name })
     }
   }
@@ -179,7 +201,7 @@ describe("DESIGN.md rules in feature code", () => {
         exception.utility === violation.utility
     )
 
-  it("uses only design-system typography, radius, spacing and color", () => {
+  it("uses only design-system typography, radius, spacing, color and logical sides", () => {
     const unexpected = violations
       .filter((violation) => !isExcepted(violation))
       .map(({ file, utility, rule }) => `${file}: ${utility} — ${rule}`)

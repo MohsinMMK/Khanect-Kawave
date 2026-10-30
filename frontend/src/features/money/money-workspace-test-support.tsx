@@ -40,9 +40,7 @@ export const utilitiesAccount = {
   is_active: true,
 }
 
-export type MoneyWorkspaceProps = NonNullable<
-  ComponentProps<typeof MoneyWorkspace>
->
+type MoneyWorkspaceProps = NonNullable<ComponentProps<typeof MoneyWorkspace>>
 
 export function renderMoney(
   initialTab?: MoneyWorkspaceProps["initialTab"],

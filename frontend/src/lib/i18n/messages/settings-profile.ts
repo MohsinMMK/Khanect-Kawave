@@ -19,8 +19,6 @@ export const settingsProfileEn = {
   "settings.profile.password": "Password",
   "settings.profile.passwordHelp": "Changing it signs you out on every device.",
   "settings.profile.changePassword": "Change password",
-  "settings.profile.setPassword": "Set a password",
-  "settings.profile.passwordNoneHelp": "You sign in with Google only.",
 
   // Google
   "settings.profile.google": "Google",
@@ -118,7 +116,6 @@ export const settingsProfileEn = {
   "settings.profile.sessionsUnavailable":
     "Signed-in devices could not be loaded",
   "settings.profile.sessionsEmpty": "No other signed-in devices.",
-  "settings.profile.retry": "Try again",
   "settings.profile.signedIn": "Signed in {date}",
   "settings.profile.active": "Active {time}",
   "settings.profile.activeWithShop": "Active {time} · {shop}",

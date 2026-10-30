@@ -7,6 +7,7 @@ import {
   fetchProductTrims,
   updateVariant,
 } from "@/lib/api"
+import { ApiRequestError } from "@/lib/http"
 import type { Variant } from "@/lib/types"
 import { VariantEditSheet } from "./variant-edit-sheet"
 
@@ -141,20 +142,23 @@ describe("VariantEditSheet", () => {
     )
   })
 
-  it("protects unsaved changes when returning to the profile", async () => {
+  it("says to clear the stock first when the server refuses to archive an item with stock", async () => {
     const user = userEvent.setup()
-    const onClose = renderEditor()
-    await user.type(
-      await screen.findByRole("textbox", { name: "Item code" }),
-      "-EDIT"
+    vi.mocked(updateVariant).mockRejectedValue(
+      new ApiRequestError("validation failed", 400, "validation_failed", {
+        fieldErrors: { is_active: "has_stock" },
+      })
     )
-    await user.click(screen.getByRole("button", { name: "Close" }))
-    expect(
-      await screen.findByText("Discard unsaved changes?")
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Keep editing" }))
-    expect(screen.getByRole("textbox", { name: "Item code" })).toHaveValue(
-      "PHONE-BLACK-128-EDIT"
+    const onClose = renderEditor()
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Available in Catalog" })
+    )
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+    expect(updateVariant).toHaveBeenCalledWith("option-1", {
+      is_active: false,
+    })
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This item still has stock. Sell it, move it or correct its stock to zero before you archive it."
     )
     expect(onClose).not.toHaveBeenCalled()
   })

@@ -25,10 +25,10 @@
 //!   Origin + CSRF enforced, revokes every own session and clears cookies
 //!   so the caller signs in again.
 
-use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use axum_extra::extract::CookieJar;
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +41,10 @@ use crate::auth::managed::{
     is_authorized_business, list_authorized_businesses, list_own_sessions, managed_login,
     managed_session_cookies, managed_throttle_key, revoke_other_own_sessions, revoke_own_session,
 };
-use crate::auth::rate_limit::{clear_login_failures, reserve_login_attempt, throttle_key};
+use crate::auth::rate_limit::{
+    clear_login_failures, give_back_if_busy, login_address_key, release_login_attempt,
+    reserve_login_address, reserve_login_attempt, server_was_busy, throttle_key,
+};
 use crate::auth::session::{
     clear_session_cookies, create_session, csrf_cookie, revoke_session, session_cookie,
 };
@@ -49,6 +52,7 @@ use crate::db::require_pool;
 use crate::domain::settings::ShopLocation;
 use crate::domain::users::find_user_by_username;
 use crate::error::AppError;
+use crate::http::document_delivery::DocumentDeliveryDependencies;
 
 #[derive(Debug, Deserialize)]
 pub struct LoginRequest {
@@ -156,11 +160,15 @@ pub struct MeResponse {
     pub identity: IdentityMeta,
     pub current_business: CurrentBusinessMeta,
     pub onboarding: OnboardingMeta,
+    /// False when this deployment has document email off: screens hide
+    /// "send by email", payment reminders and quote sending (BE-19).
+    pub document_delivery_enabled: bool,
 }
 
 pub async fn login(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
+    Extension(delivery): Extension<DocumentDeliveryDependencies>,
     jar: CookieJar,
     Json(body): Json<LoginRequest>,
 ) -> Result<Response, AppError> {
@@ -168,12 +176,41 @@ pub async fn login(
     if identifier.is_empty() || body.password.is_empty() {
         return Err(AppError::validation("Enter your username and password."));
     }
+    // Per-address limit across every username (BE-10), on the control pool
+    // so all shops share one bucket per address. Only a real visitor's
+    // address has a key (`login_address_key`).
+    let address = match (&state.control, login_address_key(ip)) {
+        (crate::db::DatabaseState::Configured(control), Some(key)) => Some((control.clone(), key)),
+        _ => None,
+    };
+    if let Some((control, key)) = &address {
+        reserve_login_address(control, key).await?;
+    }
     // Canonical email identifiers take the managed path exclusively and
     // never consult the legacy user table.
-    if is_email_identifier(identifier) {
-        return managed_login_response(state, ip, jar, body).await;
+    let result = if is_email_identifier(identifier) {
+        managed_login_response(state, ip, jar, body, delivery.delivery_enabled).await
+    } else {
+        legacy_login_response(state, ip, jar, &body, delivery.delivery_enabled).await
+    };
+    // Only a judged wrong guess counts against the address: a sign-in that
+    // works, a right password waiting for its code, an account already
+    // locked by its own limit (no password judged) or a busy server gives
+    // the attempt back.
+    if let Some((control, key)) = &address {
+        let judged_miss = match &result {
+            Ok(_) => false,
+            Err(error) => {
+                !server_was_busy(error)
+                    && error.code != "two_factor_required"
+                    && error.code != "rate_limited"
+            }
+        };
+        if !judged_miss && let Err(error) = release_login_attempt(control, key).await {
+            tracing::warn!(code = error.code, "login address give-back failed");
+        }
     }
-    legacy_login_response(state, ip, jar, &body).await
+    result
 }
 
 async fn legacy_login_response(
@@ -181,6 +218,7 @@ async fn legacy_login_response(
     ip: Option<std::net::IpAddr>,
     jar: CookieJar,
     body: &LoginRequest,
+    document_delivery_enabled: bool,
 ) -> Result<Response, AppError> {
     let pool = require_pool(&state.database)?;
     let username = body.username.trim();
@@ -195,8 +233,13 @@ async fn legacy_login_response(
         _ => (None, None),
     };
     // Argon2 runs on the blocking pool behind the shared KDF permit so a
-    // login flood cannot stall the async runtime. Saturation reads as a miss.
-    let ok = verify_managed_or_dummy_async(body.password.clone(), hash.map(str::to_owned)).await;
+    // login flood cannot stall the async runtime. Saturation answers 503
+    // and gives the attempt back: a busy checker judged nothing.
+    let ok =
+        match verify_managed_or_dummy_async(body.password.clone(), hash.map(str::to_owned)).await {
+            Ok(ok) => ok,
+            Err(error) => return Err(give_back_if_busy(pool, &[&key], error).await),
+        };
     if !ok {
         tracing::info!("login failed");
         return Err(AppError::unauthenticated());
@@ -224,6 +267,7 @@ async fn legacy_login_response(
             state.cookie_secure,
         ));
     let body = Json(MeResponse {
+        document_delivery_enabled,
         id: user.id.clone(),
         username: user.username.clone(),
         role: user.role,
@@ -266,6 +310,7 @@ async fn managed_login_response(
     ip: Option<std::net::IpAddr>,
     jar: CookieJar,
     body: LoginRequest,
+    document_delivery_enabled: bool,
 ) -> Result<Response, AppError> {
     let control = require_pool(&state.control)?.clone();
     let base = state
@@ -307,6 +352,7 @@ async fn managed_login_response(
     let current_business = current_business_meta(&control, &target.business_id, &settings).await?;
     let setup_complete = settings.onboarding_completed_at.is_some();
     let body = Json(MeResponse {
+        document_delivery_enabled,
         id: target.actor_user_id.clone(),
         username: target.email_normalized.clone(),
         business_context: crate::auth::business_context::BusinessContext::managed(
@@ -370,15 +416,22 @@ pub async fn logout(
 
 pub async fn me(
     State(state): State<AppState>,
+    Extension(delivery): Extension<DocumentDeliveryDependencies>,
     AllowPasswordPending(user): AllowPasswordPending,
 ) -> Result<Json<MeResponse>, AppError> {
-    Ok(Json(me_response(&state, user).await?))
+    Ok(Json(
+        me_response(&state, user, delivery.delivery_enabled).await?,
+    ))
 }
 
 /// Session view shared by `GET /api/auth/me` and `PATCH /api/auth/profile`.
 /// Capabilities are the effective set: role defaults adjusted by the
 /// person's stored permission adjustments, read with this request's session.
-async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, AppError> {
+async fn me_response(
+    state: &AppState,
+    user: AuthUser,
+    document_delivery_enabled: bool,
+) -> Result<MeResponse, AppError> {
     let business_context = crate::auth::business_context::BusinessContext::from_user(&user)?;
     let capabilities = user.capabilities();
     match &user.tenant {
@@ -387,6 +440,7 @@ async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, App
                 &crate::domain::settings::get_settings(&user.tenant_pool(state)?).await?,
             );
             Ok(MeResponse {
+                document_delivery_enabled,
                 id: user.id,
                 username: user.username,
                 business_context,
@@ -438,6 +492,7 @@ async fn me_response(state: &AppState, user: AuthUser) -> Result<MeResponse, App
             let current_business = current_business_meta(control, &business_id, &settings).await?;
             let setup_complete = settings.onboarding_completed_at.is_some();
             Ok(MeResponse {
+                document_delivery_enabled,
                 id: user.id,
                 username: email.clone(),
                 business_context,
@@ -489,6 +544,7 @@ pub(crate) fn validate_profile_name(raw: &str) -> Result<String, AppError> {
 /// Origin + CSRF enforced before this handler; returns the `/me` shape.
 pub async fn profile_update(
     State(state): State<AppState>,
+    Extension(delivery): Extension<DocumentDeliveryDependencies>,
     AllowAccessPending(user): AllowAccessPending,
     Json(body): Json<ProfileUpdateRequest>,
 ) -> Result<Json<MeResponse>, AppError> {
@@ -540,7 +596,9 @@ pub async fn profile_update(
         .await?;
     }
     tx.commit().await?;
-    Ok(Json(me_response(&state, user).await?))
+    Ok(Json(
+        me_response(&state, user, delivery.delivery_enabled).await?,
+    ))
 }
 
 #[derive(Debug, Serialize)]
@@ -839,6 +897,7 @@ pub struct SwitchRequest {
 /// `AuthUser` extractor before this handler runs.
 pub async fn switch_business_route(
     State(state): State<AppState>,
+    Extension(delivery): Extension<DocumentDeliveryDependencies>,
     AllowAccessPending(user): AllowAccessPending,
     jar: CookieJar,
     Json(body): Json<SwitchRequest>,
@@ -892,6 +951,7 @@ pub async fn switch_business_route(
         current_business_meta(&control, &switched.meta.business_id, &settings).await?;
     let setup_complete = settings.onboarding_completed_at.is_some();
     let body = Json(MeResponse {
+        document_delivery_enabled: delivery.delivery_enabled,
         id: switched.meta.actor_user_id.clone(),
         username: email.clone(),
         business_context: crate::auth::business_context::BusinessContext::managed(&switched.meta),
@@ -1237,7 +1297,7 @@ async fn change_legacy_password(
     current_password: &str,
     new_password: &str,
 ) -> Result<(), AppError> {
-    use crate::auth::credentials::{hash_managed_password_async, verify_managed_bounded};
+    use crate::auth::credentials::{hash_managed_password_async, verify_reentry_bounded};
     let pool = require_pool(&state.database)?;
     // Both Argon2id runs happen on the bounded blocking pool before any lock
     // is taken, so waiting for a KDF slot never holds the user row.
@@ -1249,7 +1309,14 @@ async fn change_legacy_password(
     let Some((verified_hash, true)) = row else {
         return Err(AppError::unauthenticated());
     };
-    if !verify_managed_bounded(current_password.to_owned(), Some(verified_hash.clone())).await? {
+    if !verify_reentry_bounded(
+        pool,
+        &format!("user:{}", user.id),
+        current_password.to_owned(),
+        verified_hash.clone(),
+    )
+    .await?
+    {
         return Err(AppError::unauthenticated());
     }
     let new_hash = hash_managed_password_async(new_password.to_owned()).await?;

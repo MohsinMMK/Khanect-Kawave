@@ -13,7 +13,6 @@ import {
   isStalePromotionPreview,
   lineAmount,
   lineDiscountAmount,
-  lineNetAmount,
   promotionPreviewLines,
   saleCanPost,
   saleDraftGross,
@@ -90,7 +89,7 @@ describe("line amounts and totals", () => {
     expect(saleDraftGross([device, accessory, service])).toBe("1051.00")
   })
 
-  it("prefers a manual discount over the promotion net without stacking", () => {
+  it("prefers a manual discount over the promotion net without stacking, and withholds net while the preview is unsettled or input is invalid", () => {
     const base = {
       gross: "100.00",
       promotionNet: "90.00",
@@ -102,20 +101,11 @@ describe("line amounts and totals", () => {
     expect(
       saleDraftNet({ ...base, discount: "0.00", promotionNet: undefined })
     ).toBe("100.00")
-  })
-
-  it("withholds net while the preview is unsettled or input is invalid", () => {
-    const base = {
-      gross: "100.00",
-      discount: "0.00",
-      promotionNet: "90.00",
-      promotionPending: false,
-      promotionError: false,
-    }
-    expect(saleDraftNet({ ...base, promotionPending: true })).toBeNull()
-    expect(saleDraftNet({ ...base, promotionError: true })).toBeNull()
-    expect(saleDraftNet({ ...base, gross: null })).toBeNull()
-    expect(saleDraftNet({ ...base, discount: "1.234" })).toBeNull()
+    const settled = { ...base, discount: "0.00" }
+    expect(saleDraftNet({ ...settled, promotionPending: true })).toBeNull()
+    expect(saleDraftNet({ ...settled, promotionError: true })).toBeNull()
+    expect(saleDraftNet({ ...settled, gross: null })).toBeNull()
+    expect(saleDraftNet({ ...settled, discount: "1.234" })).toBeNull()
   })
 
   it("keys previews by kind, item and amount", () => {
@@ -195,7 +185,7 @@ describe("sale command", () => {
     settlements: [{ method: "cash", amount: "995.00", cash_session_id: null }],
   }
 
-  it("builds a frozen command with canonical money and optional reasons", () => {
+  it("builds a frozen command with canonical money and optional reasons, keeping an unparseable discount verbatim for server rejection", () => {
     const command = buildSaleCommand(commandInput)
     expect(command).toMatchObject({
       idempotency_key: "si-1",
@@ -212,6 +202,9 @@ describe("sale command", () => {
     expect(Object.isFrozen(command.lines)).toBe(true)
     expect(Object.isFrozen(command.lines[0])).toBe(true)
     expect(Object.isFrozen(command.settlements[0])).toBe(true)
+    expect(
+      buildSaleCommand({ ...commandInput, discount: "1.234" }).discount_amount
+    ).toBe("1.234")
   })
 
   it("adds held/draft links, reference and notes only when supplied and preserves unlinked serialization", () => {
@@ -260,12 +253,6 @@ describe("sale command", () => {
       draft_id: "draft-1",
       draft_version: 4,
     })
-  })
-
-  it("keeps an unparseable discount verbatim for server rejection", () => {
-    expect(
-      buildSaleCommand({ ...commandInput, discount: "1.234" }).discount_amount
-    ).toBe("1.234")
   })
 
   it("lists frozen review facts with money values flagged", () => {
@@ -439,11 +426,9 @@ describe("editor line discounts and terms", () => {
     discount_amount: "1.00",
   }
 
-  it("converts percents like the server and nets each line", () => {
+  it("converts percents like the server", () => {
     expect(lineDiscountAmount(discountedService)).toBe("2.00")
-    expect(lineNetAmount(discountedService)).toBe("18.00")
     expect(lineDiscountAmount(discountedAccessory)).toBe("1.00")
-    expect(lineNetAmount(discountedAccessory)).toBe("30.00")
     expect(lineDiscountAmount(device)).toBe("0.00")
     expect(
       saleLineDiscountTotal([device, discountedAccessory, discountedService])
@@ -557,12 +542,9 @@ describe("saleCanPost", () => {
     pendingPartyId: null,
   }
 
-  it("accepts a complete matched sale and requires tender to match net", () => {
+  it("accepts a complete matched sale, requires tender to match net, a customer for on-account settlement and no tender for a zero net sale", () => {
     expect(saleCanPost(ready)).toBe(true)
     expect(saleCanPost({ ...ready, tenderTotal: "19.00" })).toBe(false)
-  })
-
-  it("requires a customer for on-account settlement and no tender for a zero net sale", () => {
     const onAccount = {
       ...ready,
       settlement: { ...EMPTY_SETTLEMENT, on_account: "20" },
@@ -624,7 +606,7 @@ describe("isStalePromotionPreview", () => {
 })
 
 describe("repeated items in a restored cart", () => {
-  it("flags every repeat after the first and leaves unique lines alone", () => {
+  it("flags every repeat after the first, leaves unique lines alone and clears the flag once the other line is removed, keeping unrelated attention", () => {
     const repeat: CartLine = { ...accessory, key: "a-repeat" }
     const repeatedService: CartLine = { ...service, key: "s-repeat" }
     const flagged = flagRepeatedLines([
@@ -646,21 +628,19 @@ describe("repeated items in a restored cart", () => {
       key: "s-repeat",
       repeated_attention: true,
     })
-  })
 
-  it("clears the flag once the other line is removed and keeps unrelated attention", () => {
-    const flagged = flagRepeatedLines([
+    const pair = flagRepeatedLines([
       accessory,
       { ...accessory, key: "a-repeat" },
     ])
-    const afterRemoval = clearResolvedRepeats([flagged[1]])
+    const afterRemoval = clearResolvedRepeats([pair[1]])
     expect(afterRemoval[0]).toMatchObject({
       key: "a-repeat",
       attention: null,
       repeated_attention: false,
     })
     // Still repeated: the flag stays.
-    expect(clearResolvedRepeats(flagged)[1]).toMatchObject({
+    expect(clearResolvedRepeats(pair)[1]).toMatchObject({
       repeated_attention: true,
     })
     // An unrelated attention message survives clearing.

@@ -15,6 +15,11 @@ use crate::auth::console::session::{lock_operator_tx, revoke_all_tx};
 use crate::auth::credentials::normalize_email;
 use crate::error::AppError;
 
+/// The Console time zone of an account made by the command. Shops come from
+/// any country (O17), so there is no country default; the person picks
+/// their zone in Console settings.
+pub const COMMAND_OPERATOR_TIME_ZONE: &str = "UTC";
+
 /// A sign-in email as stored: trimmed, lowercase and a sound address.
 pub fn parse_email(raw: &str) -> Result<String, AppError> {
     let email = normalize_email(raw);
@@ -61,13 +66,15 @@ pub async fn create(control: &PgPool, raw_email: &str, raw_name: &str) -> Result
     let mut tx = control.begin().await?;
     let inserted = sqlx::query(
         "INSERT INTO kawave_control.console_operators
-             (operator_id, email_normalized, display_name, created_by, setup_mail_due_at)
-         VALUES ($1, $2, $3, 'command', now())
+             (operator_id, email_normalized, display_name, time_zone, created_by,
+              setup_mail_due_at)
+         VALUES ($1, $2, $3, $4, 'command', now())
          ON CONFLICT (email_normalized) DO NOTHING",
     )
     .bind(&operator_id)
     .bind(&email)
     .bind(&name)
+    .bind(COMMAND_OPERATOR_TIME_ZONE)
     .execute(&mut *tx)
     .await?
     .rows_affected();

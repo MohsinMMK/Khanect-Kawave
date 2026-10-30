@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test"
-import { optionalSearchPage, optionalSearchText } from "./route-search"
+import {
+  optionalSearchList,
+  optionalSearchPage,
+  optionalSearchText,
+  searchList,
+  searchListValue,
+} from "./route-search"
 
 describe("optionalSearchText", () => {
   it("keeps text, reads a number typed in the address as its digits and drops blanks", () => {
@@ -30,5 +36,19 @@ describe("optionalSearchPage", () => {
     expect(optionalSearchPage(1e21)).toBeUndefined()
     expect(optionalSearchPage(Number.MAX_SAFE_INTEGER + 1)).toBeUndefined()
     expect(optionalSearchPage(Number.POSITIVE_INFINITY)).toBeUndefined()
+  })
+})
+
+describe("comma-list filters", () => {
+  const STATES = ["open", "overdue", "paid"] as const
+
+  it("keeps known values in the listed order and leaves none out of the URL", () => {
+    expect(optionalSearchList("paid, nope,open", STATES)).toBe("open,paid")
+    expect(optionalSearchList("nope", STATES)).toBeUndefined()
+    expect(optionalSearchList(3, STATES)).toBeUndefined()
+    expect(searchList("paid,overdue", STATES)).toEqual(["overdue", "paid"])
+    expect(searchList(undefined, STATES)).toEqual([])
+    expect(searchListValue(["paid", "open"], STATES)).toBe("open,paid")
+    expect(searchListValue([], STATES)).toBeUndefined()
   })
 })

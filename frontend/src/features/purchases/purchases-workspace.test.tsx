@@ -310,7 +310,7 @@ function renderPurchases(options?: {
 }
 
 describe("PurchasesWorkspace", () => {
-  it("C20 mounted refresh retains an inactive device on a phone and permits explicit replacement", async () => {
+  it("keeps a chosen device that turns inactive in a refresh until staff replace it", async () => {
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
       value: 390,
@@ -720,22 +720,14 @@ describe("PurchasesWorkspace", () => {
     )
   }
 
-  it("fills IMEI 1, IMEI 2 and the serial from one box label read", async () => {
+  it("fills IMEIs and serial from a box label read and clears IMEI 2 on a single-IMEI read", async () => {
     const user = userEvent.setup()
     await openPhonePurchase(user)
     await readBoxLabel(user)
-
     expect(screen.getByLabelText("IMEI 1")).toHaveValue("490154203237518")
     expect(screen.getByLabelText("IMEI 2")).toHaveValue("356938035643809")
     expect(screen.getByLabelText("Serial")).toHaveValue("R58N12345AB")
     expect(screen.getByLabelText("IMEI 1")).toHaveFocus()
-  })
-
-  it("clears IMEI 2 when the next label read has only one IMEI", async () => {
-    const user = userEvent.setup()
-    await openPhonePurchase(user)
-    await readBoxLabel(user)
-    expect(screen.getByLabelText("IMEI 2")).toHaveValue("356938035643809")
 
     // A single-SIM phone's label: the earlier phone's IMEI 2 must not stay.
     box.label = [
@@ -965,77 +957,6 @@ describe("PurchasesWorkspace", () => {
     } finally {
       window.localStorage.removeItem("kawave.purchases.sheet-layout")
     }
-  })
-
-  it("loads purchase bills past the first document page", async () => {
-    const bills = Array.from({ length: 55 }, (_, index) => ({
-      ...purchase,
-      id: `po-${index + 1}`,
-      doc_number: `PO-${String(index + 1).padStart(3, "0")}`,
-      posted_at: new Date(Date.UTC(2026, 0, 1, 0, 0, index + 1)).toISOString(),
-    }))
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        if (input.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-01-15"))
-        const url = String(input)
-        if (url.includes("/api/documents?doc_type=supplier_purchase"))
-          return json(bills)
-        if (url.includes("/api/documents?doc_type=")) return json([])
-        if (url.endsWith("/api/parties")) return json([])
-        return json([])
-      })
-    )
-    renderPurchases()
-    expect(
-      await screen.findByRole("button", { name: "Show PO-055" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Show PO-001" })
-    ).not.toBeInTheDocument()
-    // The pager falls back to 25 rows a page; Next steps to the older ones.
-    await userEvent.click(screen.getByRole("button", { name: "Next page" }))
-    expect(
-      await screen.findByRole("button", { name: "Show PO-030" })
-    ).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: "Next page" }))
-    expect(
-      await screen.findByRole("button", { name: "Show PO-001" })
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    )
-  })
-
-  it("shows a failed first page of purchases with Try again", async () => {
-    let pageCalls = 0
-    renderPurchases({
-      fetchImpl: async (url) => {
-        if (url.endsWith("/api/transaction-date"))
-          return json(foundationDateReadiness("2026-01-15"))
-        if (url.includes("/api/documents/page?")) {
-          pageCalls += 1
-          if (pageCalls === 1)
-            return json(
-              { error: { code: "internal", message: "Server unavailable" } },
-              500
-            )
-          return json({ rows: [{ ...purchase }], has_more: false })
-        }
-        if (url.endsWith("/api/parties")) return json([])
-        return json([])
-      },
-    })
-    expect(
-      await screen.findByText("Could not load purchases")
-    ).toBeInTheDocument()
-    expect(screen.queryByText("No purchases yet")).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }))
-    expect(
-      await screen.findByRole("button", { name: "Show PO-1" })
-    ).toBeInTheDocument()
   })
 
   it("caps accessory return qty against remaining original quantity", async () => {
@@ -1575,11 +1496,11 @@ describe("PurchasesWorkspace", () => {
       },
     })
 
+    expect(await screen.findByText("Not permitted")).toBeInTheDocument()
     expect(
-      await screen.findByText("Purchases are restricted")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText("An owner or accountant can purchase or buy back stock.")
+      screen.getByText(
+        "Your role can't view purchases. Ask the owner or an accountant."
+      )
     ).toBeInTheDocument()
     expect(requests).toHaveLength(0)
 

@@ -75,7 +75,7 @@ import { followUpState, openFollowUps, usePartyNotes } from "./party-notes"
 
 const MAX_NOTE_CHARS = 2000
 
-export function FollowUpBadge({
+function FollowUpBadge({
   note,
   today,
 }: {

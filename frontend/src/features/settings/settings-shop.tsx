@@ -21,16 +21,17 @@ import {
 } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { fetchSettings, patchSettings } from "@/lib/api"
+import { patchSettings } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
+import { settingsQueryOptions } from "@/lib/settings-query"
 import type { ShopSettings } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 import { useReportSettingsDirty } from "./settings-dirty"
-import { shopNameError } from "./settings-model"
+import { SHOP_NAME_MESSAGES, shopNameError } from "./settings-model"
 import { ShopLogoRow } from "./shop-logo-card"
 
 export type ProfileFieldKey =
@@ -177,12 +178,8 @@ export function ShopProfile({
   useReportSettingsDirty("shop-profile", count > 0)
 
   // The model owns the name rule; only its message is chosen here.
-  const nameError =
-    shopNameError(draft.shop_name) !== undefined
-      ? draft.shop_name.trim()
-        ? t("settings.shop.name.tooLong")
-        : t("settings.shop.name.required")
-      : undefined
+  const nameProblem = shopNameError(draft.shop_name)
+  const nameError = nameProblem ? t(SHOP_NAME_MESSAGES[nameProblem]) : undefined
   const errors: Record<string, string | undefined> = {
     ...submitErrors,
     ...(nameError ? { shop_name: nameError } : {}),
@@ -586,8 +583,7 @@ export function ShopSection({
       onLogoSaved={publish}
       reload={async () => {
         const latest = await client.fetchQuery({
-          queryKey: keys.settings,
-          queryFn: fetchSettings,
+          ...settingsQueryOptions(),
           staleTime: 0,
         })
         setSaved(latest)

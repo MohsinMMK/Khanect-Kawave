@@ -47,7 +47,7 @@ import {
 import { useAuth } from "@/lib/auth"
 import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { labelCodeOf, type LabelCode } from "@/lib/label-codes"
+import type { LabelCode } from "@/lib/label-codes"
 import {
   addMoney,
   moneyEqual,
@@ -75,6 +75,7 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 
+import { readBoxLabel } from "./box-label"
 import { buildPurchaseRequest } from "./purchase-request"
 import { useVariantTitle, variantOptionLabel } from "./use-variant-title"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
@@ -517,21 +518,12 @@ export function NewPurchaseSheet({
 
   /** A box label fills IMEI 1, IMEI 2 and the serial it carries at once. */
   function fillFromLabel(codes: LabelCode[]) {
-    const first = labelCodeOf(codes, "imei", 0)
-    const second = labelCodeOf(codes, "imei", 1)
-    const labelSerial = labelCodeOf(codes, "serial")
-    if (!first && !labelSerial) {
-      toast.error(
-        "No IMEI or serial number was read. Scan the IMEI barcode on its own."
-      )
-      return
+    const read = readBoxLabel(codes, "both")
+    if (read?.imeis) {
+      setImei1(read.imeis.first)
+      setImei2(read.imeis.second)
     }
-    if (first) {
-      setImei1(first)
-      // A one-IMEI label must not keep the earlier phone's IMEI 2.
-      setImei2(second ?? "")
-    }
-    if (labelSerial) setSerial(labelSerial)
+    if (read?.serial) setSerial(read.serial)
   }
 
   function addDevice() {

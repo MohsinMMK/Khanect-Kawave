@@ -406,10 +406,7 @@ async fn enqueue_approver_email_tx(
         owner = escape_html(owner),
         link = escape_html(&link),
     );
-    let mut subject = format!("New shop waiting: {shop_plain}");
-    if subject.chars().count() > 150 {
-        subject = subject.chars().take(150).collect();
-    }
+    let subject = crate::email::fit_subject(&format!("New shop waiting: {shop_plain}"));
     let id = crate::ids::new_id();
     let message = EnqueueMessage {
         id: id.clone(),

@@ -1,8 +1,22 @@
 import {
+  Activity01Icon,
   Call02Icon,
+  Cancel01Icon,
   CheckmarkBadge01Icon,
+  CheckmarkCircle02Icon,
+  Download01Icon,
+  Flag02Icon,
+  FullScreenIcon,
+  Logout01Icon,
   Mail01Icon,
+  MailSend01Icon,
+  MessageQuestionIcon,
+  PauseIcon,
+  PlayIcon,
+  RefreshIcon,
+  StoreRemove01Icon,
 } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useEffect, useState, type ReactNode } from "react"
@@ -90,9 +104,10 @@ function shopActions({
  * One shop over the Console list, as a record sheet: the shop's icon, name
  * and status in the header, one-tap actions (Approve while it waits, Email
  * the owner, Call the shop), the Drawer or Full page switch and More, then
- * Details and Users. With `presentation="page"` (the viewer chose Full page,
- * or `/console/$businessId` was opened) the shop fills the page instead:
- * chips and details on the left, Users on the right. The row's facts show
+ * the Details, Users, Plan and Notes tabs. With `presentation="page"` (the
+ * viewer chose Full page, or `/console/$businessId` was opened) the shop
+ * fills the page instead: chips and details on the left, Users, Plan and
+ * Notes on the right. The row's facts show
  * at once; the shop's detail is reread every 30 seconds while it is open.
  */
 export function ConsoleShopSheet({
@@ -217,6 +232,7 @@ export function ConsoleShopSheet({
                 />
               }
             >
+              <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
               {t("console.shop.activity")}
             </DropdownMenuItem>
             {/* The full page is the shop page. */}
@@ -229,6 +245,7 @@ export function ConsoleShopSheet({
                   />
                 }
               >
+                <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
                 {t("console.shop.openPage")}
               </DropdownMenuItem>
             )}
@@ -248,7 +265,6 @@ export function ConsoleShopSheet({
     return (
       <RecordPage
         label={t("console.detail.shop")}
-        backLabel={t("console.shop.back")}
         onBack={onBack ?? onClose}
         headerActions={headerActions}
         aside={
@@ -352,18 +368,22 @@ function ShopMenuActions({
       {waiting ? (
         <DropdownMenuGroup>
           <DropdownMenuItem onClick={() => onChoose("approve")}>
+            <HugeiconsIcon icon={CheckmarkCircle02Icon} aria-hidden="true" />
             {t("console.approveShop")}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => onChoose("askDetails")}>
+            <HugeiconsIcon icon={MessageQuestionIcon} aria-hidden="true" />
             {t("console.shop.askDetails")}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => onChoose("resendApprover")}>
+            <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
             {t("console.shop.resendApprover")}
           </DropdownMenuItem>
           <DropdownMenuItem
             variant="destructive"
             onClick={() => onChoose("decline")}
           >
+            <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
             {t("console.shop.decline")}
           </DropdownMenuItem>
         </DropdownMenuGroup>
@@ -371,11 +391,13 @@ function ShopMenuActions({
       <DropdownMenuGroup>
         {shop.status === "failed" ? (
           <DropdownMenuItem disabled={retrying} onClick={onRetry}>
+            <HugeiconsIcon icon={RefreshIcon} aria-hidden="true" />
             {t("console.retry.action")}
           </DropdownMenuItem>
         ) : null}
         {shop.closed_at ? null : shop.suspended_at ? (
           <DropdownMenuItem onClick={() => onChoose("reactivate")}>
+            <HugeiconsIcon icon={PlayIcon} aria-hidden="true" />
             {t("console.shop.reactivate")}
           </DropdownMenuItem>
         ) : (
@@ -383,6 +405,7 @@ function ShopMenuActions({
             variant="destructive"
             onClick={() => onChoose("suspend")}
           >
+            <HugeiconsIcon icon={PauseIcon} aria-hidden="true" />
             {t("console.shop.suspend")}
           </DropdownMenuItem>
         )}
@@ -391,11 +414,13 @@ function ShopMenuActions({
             variant="destructive"
             onClick={() => onChoose("signOutAll")}
           >
+            <HugeiconsIcon icon={Logout01Icon} aria-hidden="true" />
             {t("console.shop.signOutAll")}
           </DropdownMenuItem>
         ) : null}
         {shop.status === "ready" && !shop.closed_at ? (
           <DropdownMenuItem onClick={() => onChoose("offerExport")}>
+            <HugeiconsIcon icon={Download01Icon} aria-hidden="true" />
             {t("console.shop.offerExport")}
           </DropdownMenuItem>
         ) : null}
@@ -404,20 +429,23 @@ function ShopMenuActions({
             onChoose(shop.internal ? "unmarkInternal" : "markInternal")
           }
         >
+          <HugeiconsIcon icon={Flag02Icon} aria-hidden="true" />
           {t(
             shop.internal
               ? "console.shop.unmarkInternal"
               : "console.shop.markInternal"
           )}
         </DropdownMenuItem>
-        {shop.closed_at ? null : (
+        {/* Closing is the step after a suspension (the server refuses it otherwise). */}
+        {shop.suspended_at && !shop.closed_at ? (
           <DropdownMenuItem
             variant="destructive"
             onClick={() => onChoose("close")}
           >
+            <HugeiconsIcon icon={StoreRemove01Icon} aria-hidden="true" />
             {t("console.shop.close")}
           </DropdownMenuItem>
-        )}
+        ) : null}
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
     </>

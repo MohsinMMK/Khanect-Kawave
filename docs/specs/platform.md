@@ -33,7 +33,7 @@ Canonical membership roles are `admin`, `accountant`, `cashier`. `admin` maps to
 | `purchase_record` (purchases, supplier returns, purchase orders, trade-ins) | yes | yes | no | accountant off |
 | `supplier_payment_record` (supplier payments, advances, advance refunds, expenses) | yes | yes | no | accountant off |
 | `catalog_write` (add and edit items, brands, images and prices) | yes | yes | no | accountant off |
-| `stock_manage` (stock counts and transfers) | yes | yes | no | accountant off |
+| `stock_manage` (stock counts, transfers, location create/edit, lot settings and lot attribution) | yes | yes | no | accountant off |
 
 - Role defaults are `Capability::allowed`; `Capability::adjustable` and `Capability::effective` apply per-person adjustments (owner decision 12 Oct 2026). Handlers call `user.require_capability(..)` or `user.can(..)`; document-kind checks and redaction still apply after the coarse gate (for example cashiers never see purchase, cost or financial data through export or delivery, even with a price-change grant).
 - Per-person adjustments: the owner (admin) may turn a default-on permission off for an accountant or cashier, and turn `price_override` or `backdate` on for a cashier. Nothing else is per-person: member management, configuration, credit override, stock count approval, stock corrections, transit loss, periods/journals, cost and profit visibility and reading/writing/issuing sales documents stay role-only. Owners/admins always keep every permission and ignore stored rows.
@@ -82,6 +82,8 @@ Public pre-auth routes enforce Origin (no CSRF; no session yet). Responses never
 | `PATCH /api/auth/profile` | `{display_name}` (trimmed, 1-80 characters, no control characters); managed identities only (legacy `403 profile_not_editable`); the name belongs to the identity and shows in every business; returns the `/me` shape |
 
 Login requires a credential-ready, active identity with an active membership in a ready business. Credential-ready (`credential_ready_sql!` in `auth/credentials.rs`, the one shared rule) means the email is verified and the identity has either a usable password (hash set, not the `'!'` placeholder, `password_set_at` recorded) or a linked Google account. Password login also needs a usable password and a verified email. The same rule decides the step-up actor, the last-admin count and the invitation issuer recheck.
+
+Ended sign-ins (expired or signed out) are deleted by the API's minute sweep 30 days after they end (`SESSION_RETENTION_DAYS`), in bounded batches. The newest row per shop and person, and per Console operator and device, stays, so last seen and the new-device alert keep working. Ended legacy sessions are deleted outright.
 
 The first signed-in request of each session saves the browser's `User-Agent` (trimmed, at most 512 characters) on it, alongside the once-a-minute last-seen update. Settings › Security lists the person's sessions as devices (for example "Chrome on macOS", "Safari on iPhone") with when each was last active, marks this device, and lets the person sign out one device or all other devices. The name is read from the saved text only and is never trusted for anything else.
 
@@ -205,7 +207,7 @@ Owner decision 24 Oct 2026. CON-1 to CON-9 are [built](#built-so-far) and releas
 | Resend or revoke invitation | CON-4 | Super admin, Support | No | Shop-side rules and plan limits apply |
 | Change plan, allowance or trial | CON-5 | Super admin | Yes | See [plans and limits](#plans-and-limits); several shops may move at once |
 | Offer data export | CON-9 | Super admin | No | Emails the shop's owners that they can download their records from Settings › Help › Your data; not for a closed shop |
-| Close shop | CON-9 | Super admin | Yes | Only a suspended shop, after typing its name; a suspension the Console cannot undo (`closed_at`). Nothing is deleted. Deleting the data needs its own owner decision on a retention period |
+| Close shop | CON-9 | Super admin | Yes | Only a suspended shop, after typing its name (an active shop is `409 shop_not_suspended`, "Suspend the shop before closing it."); a suspension the Console cannot undo (`closed_at`). Nothing is deleted. Deleting the data needs its own owner decision on a retention period |
 | Mark support request done | CON-9 | Super admin, Support | No | No reason; a request already done answers `done: false` |
 
 #### Shop states
@@ -249,7 +251,7 @@ Owner decision 24 Oct 2026. CON-1 to CON-9 are [built](#built-so-far) and releas
 | CON-3 | `businesses` gains `access_status` `declined`, decline time, reason and re-request count, `access_info_requested_at`, `suspended_at`, `suspended_reason`, `closed_at` and `internal`. `console_shop_notes` (shop, author, text, pinned, created) |
 | CON-4 | No new table: people actions use `identities`, `identity_two_factor`, `memberships`, `sessions`, `login_throttle`, the membership command path and new outbox purposes |
 | CON-5 | `console_plans` (name, limits, features, default for new shops, version). `business_plans` (shop, plan, trial ends at). `business_allowances` (shop, limit, extra, ends at) |
-| CON-6 | `console_daily_totals` (day, metric, value), collected each night. Operator notification choices |
+| CON-6 | `console_daily_totals` (day, metric, value), collected each night; days are UTC days, since shops may be in any country (O17). Operator notification choices |
 | CON-7 | No table: the backup job writes a small status file the API reads (`KHANECT_BACKUP_STATUS_FILE`); expiring credentials are a reviewed list in code. Built with one column it did not plan: control migration 0018 adds nullable `email_outbox.business_id`, so each shop gets its own share of the staff notice budget |
 | CON-8 | `console_settings` (sign-up open, Google sign-up, approval required, allowed countries, blocked email domains, maintenance window; the server environment is the default). `console_announcements` (English and Arabic text, kind, audience, start and end, dismissible) and their dismissals |
 | CON-9 | `support_requests` (shop, sender, topic, message, page, done at and by) and `shop_exports` (shop, owner, tables, rows, size, time) |

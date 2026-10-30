@@ -8,6 +8,7 @@ import {
   optionalSearchPage,
   optionalSearchText,
 } from "@/lib/route-search"
+import { sortValues } from "@/lib/register-state"
 import type {
   SalesWorkKind,
   SalesWorkSort,
@@ -15,7 +16,7 @@ import type {
 } from "@/lib/types"
 import { QUOTE_STAGE_VALUES, type QuoteStage } from "./quotes-filters"
 
-export const SALES_WORK_KINDS = [
+const SALES_WORK_KINDS = [
   "quotation",
   "sales_order",
   "held_cart",
@@ -26,11 +27,11 @@ export const SALES_WORK_KINDS = [
  * a new view adds its value here, an entry in `QUOTE_VIEWS`
  * (quote-views.ts) and a case in `QuoteViewContent` (quotes-page.tsx).
  */
-export const QUOTE_URL_VIEWS = ["board", "cards", "overview"] as const
-export type QuoteUrlView = (typeof QUOTE_URL_VIEWS)[number]
+const QUOTE_URL_VIEWS = ["board", "cards", "overview"] as const
+type QuoteUrlView = (typeof QUOTE_URL_VIEWS)[number]
 export type QuoteView = "list" | QuoteUrlView
 
-export const QUOTE_SORT_KEYS: readonly SalesWorkSortKey[] = [
+const QUOTE_SORT_KEYS: readonly SalesWorkSortKey[] = [
   "date",
   "expires",
   "total",
@@ -53,13 +54,10 @@ export type QuotesSearch = {
 }
 
 /** Only an exact `<key>_<asc|desc>`; extra segments are dropped. */
-const QUOTE_SORTS: readonly SalesWorkSort[] = QUOTE_SORT_KEYS.flatMap(
-  (key) => [`${key}_asc`, `${key}_desc`] as const
-)
+const QUOTE_SORTS: readonly SalesWorkSort[] = sortValues(QUOTE_SORT_KEYS)
 
 function parseSort(value: unknown): SalesWorkSort | undefined {
-  if (typeof value !== "string") return undefined
-  const sort = QUOTE_SORTS.find((known) => known === value)
+  const sort = optionalSearchChoice(value, QUOTE_SORTS)
   return sort === DEFAULT_QUOTE_SORT ? undefined : sort
 }
 

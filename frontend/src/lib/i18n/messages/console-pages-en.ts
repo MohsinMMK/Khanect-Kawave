@@ -142,7 +142,6 @@ export const consolePagesEn = {
   "console.shop.openPage": "Open shop page",
   "console.shop.sections": "Shop sections",
   "console.shop.details": "Details",
-  "console.shop.back": "Back",
 
   // Sign in, setup links
   "console.signIn.title": "Sign in to the Console",
@@ -597,6 +596,7 @@ export const consolePagesEn = {
   "console.activity.filter.allKinds": "All kinds",
   "console.activity.filter.operator": "Who",
   "console.activity.filter.everyone": "Everyone",
+  "console.activity.filter.date": "Date",
   "console.activity.filter.from": "From",
   "console.activity.filter.to": "To",
   "console.activity.filter.anyDate": "Any date",
@@ -665,6 +665,7 @@ export const consolePagesEn = {
   "console.activity.action.sign_in.failed": "Sign-in failed",
   "console.activity.action.sign_out": "Signed out",
   "console.activity.action.step_up": "Code confirmed",
+  "console.activity.action.step_up.failed": "Wrong code",
   "console.signIns.more": "Sign-ins actions",
   "console.signIns.refresh": "Refresh",
   "console.signIns.loading": "Loading sign-ins",

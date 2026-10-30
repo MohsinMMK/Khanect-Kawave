@@ -1,4 +1,4 @@
-import { useRef } from "react"
+import { useRef, type ReactNode } from "react"
 import { Add01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -31,7 +31,8 @@ export function AppSelect({
   value: string
   onChange: (value: string) => void
   placeholder: string
-  options: { value: string; label: string }[]
+  /** `media` is a small picture shown before the label, such as a logo. */
+  options: { value: string; label: string; media?: ReactNode }[]
   disabled?: boolean
   "aria-invalid"?: boolean
   "aria-describedby"?: string
@@ -45,9 +46,12 @@ export function AppSelect({
 }) {
   const emptyValue = "__app_select_empty__"
   const actionChosen = useRef(false)
-  const selectableOptions = clearLabel
+  const selectableOptions: typeof options = clearLabel
     ? [{ value: emptyValue, label: clearLabel }, ...options]
     : options
+  const selectedMedia = value
+    ? options.find((option) => option.value === value)?.media
+    : null
   return (
     <Select
       value={value || null}
@@ -79,12 +83,14 @@ export function AppSelect({
         aria-invalid={ariaInvalid}
         aria-describedby={ariaDescribedBy}
       >
+        {selectedMedia}
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false} align="start">
         <SelectGroup>
           {selectableOptions.map((option) => (
             <SelectItem key={option.value} value={option.value}>
+              {option.media}
               {option.label}
             </SelectItem>
           ))}

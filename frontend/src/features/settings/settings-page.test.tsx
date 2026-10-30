@@ -45,7 +45,12 @@ import { readinessTarget } from "./settings-model"
 import type { SettingsSection } from "./settings-model"
 import { SettingsIndexPage, SettingsPage } from "./settings-page"
 
-const authState = { role: "owner" as Role, managed: false, runtime: false }
+const authState = {
+  role: "owner" as Role,
+  managed: false,
+  runtime: false,
+  capabilities: undefined as string[] | undefined,
+}
 
 vi.mock("@/lib/auth", () => {
   const currentUser = () =>
@@ -55,6 +60,9 @@ vi.mock("@/lib/auth", () => {
           id: "u-owner",
           username: "owner",
           role: authState.role,
+          ...(authState.capabilities
+            ? { capabilities: authState.capabilities }
+            : {}),
           ...(authState.managed
             ? {
                 identity: {
@@ -96,6 +104,7 @@ beforeEach(() => {
   authState.role = "owner"
   authState.managed = false
   authState.runtime = false
+  authState.capabilities = undefined
 })
 
 function json(data: unknown, status = 200) {
@@ -1187,6 +1196,21 @@ describe("Settings page sections", () => {
 })
 
 describe("Settings visibility and guards", () => {
+  it("lists locations without Add location when stock changes are turned off", async () => {
+    authState.role = "accountant"
+    authState.capabilities = ["catalog_write"]
+    mockSettingsApi()
+    renderSettings({ path: "/settings/locations" })
+    expect(
+      await screen.findByRole("heading", { name: "Locations" })
+    ).toBeVisible()
+    expect(await screen.findAllByText("Main shop")).not.toHaveLength(0)
+    expect(screen.queryByRole("button", { name: "Add location" })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Actions for Main shop" })
+    ).toBeNull()
+  })
+
   it("shows accountants the books sections they can change", async () => {
     authState.role = "accountant"
     mockSettingsApi()

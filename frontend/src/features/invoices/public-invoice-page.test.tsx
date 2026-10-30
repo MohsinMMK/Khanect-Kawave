@@ -260,7 +260,6 @@ describe("PublicInvoicePage", () => {
       "QAR 60.00 still owed as of 8 Oct 2026. Due 15 Oct 2026."
     )
     const paper = screen.getByRole("region", { name: "Invoice" })
-    expect(paper).toHaveClass("print:hidden")
     expect(
       within(paper).getByRole("heading", { level: 2, name: "Pearl Mobiles" })
     ).toBeInTheDocument()

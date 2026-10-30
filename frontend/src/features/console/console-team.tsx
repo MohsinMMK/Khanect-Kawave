@@ -1,4 +1,10 @@
-import { UserGroupIcon } from "@hugeicons/core-free-icons"
+import {
+  UserBlock01Icon,
+  UserCheck01Icon,
+  UserEdit01Icon,
+  UserGroupIcon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useId, useState } from "react"
 import { toast } from "sonner"
@@ -179,6 +185,7 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
+        titleBand
         title={t("console.nav.team")}
         titleIcon={UserGroupIcon}
         moreLabel={t("console.team.more")}
@@ -230,6 +237,10 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
                           <DropdownMenuItem
                             onClick={() => setChosen({ kind: "role", member })}
                           >
+                            <HugeiconsIcon
+                              icon={UserEdit01Icon}
+                              aria-hidden="true"
+                            />
                             {t("console.team.role.action")}
                           </DropdownMenuItem>
                         </DropdownMenuGroup>
@@ -240,6 +251,10 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
                                 setChosen({ kind: "enable", member })
                               }
                             >
+                              <HugeiconsIcon
+                                icon={UserCheck01Icon}
+                                aria-hidden="true"
+                              />
                               {t("console.team.enable.action")}
                             </DropdownMenuItem>
                           ) : (
@@ -249,6 +264,10 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
                                 setChosen({ kind: "disable", member })
                               }
                             >
+                              <HugeiconsIcon
+                                icon={UserBlock01Icon}
+                                aria-hidden="true"
+                              />
                               {t("console.team.disable.action")}
                             </DropdownMenuItem>
                           )}

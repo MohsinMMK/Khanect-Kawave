@@ -9,12 +9,7 @@ import type {
   RegisterSortOption,
 } from "@/components/register-display-menu"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
-import type {
-  CustomerBalance,
-  CustomerSortKey,
-  PartyEntityType,
-} from "@/lib/types"
-import { entityTypeLabel } from "./party-sheet-model"
+import type { CustomerBalance, CustomerSortKey } from "@/lib/types"
 import {
   initialCustomerDirection,
   type CustomerView,
@@ -142,11 +137,6 @@ export function customerBalanceLabel(state: CustomerBalance): string {
   if (state === "overdue") return "Overdue"
   if (state === "owing") return "Owes"
   return "Settled"
-}
-
-/** The customer's Type, worded as on the customer sheet. */
-export function customerTypeLabel(type: PartyEntityType): string {
-  return entityTypeLabel(type)
 }
 
 /** Up to two letters for the identity tile: first letters of the first two words. */

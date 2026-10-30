@@ -36,10 +36,9 @@ import {
 } from "@/lib/api"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import type { WorkspaceToolbarMoreAction } from "@/components/workspace-toolbar"
-import type { ExportCell, ExportColumn } from "@/lib/export-table"
+import type { ExportColumn } from "@/lib/export-table"
 import { keys } from "@/lib/query-keys"
-import { formatMoney, moneyEqual } from "@/lib/money"
-import { shopMoneyScale } from "@/lib/shop-location"
+import { moneyEqual } from "@/lib/money"
 import {
   REPORTS,
   isBalanceSheet,
@@ -51,7 +50,12 @@ import {
   type ReportKind,
 } from "./accounting-model"
 import { InvalidReport, StatementTable } from "./accounting-ui"
-import { accountingReportSheet } from "./accounting-report-export"
+import {
+  accountingReportSheet,
+  reportCellText,
+  reportCellValue,
+  type ReportCell,
+} from "./accounting-report-export"
 import { TablePager } from "@/components/table-pager"
 import { useTablePaging } from "@/lib/register-state"
 
@@ -269,17 +273,11 @@ export function ReportsPanel({
   // CSV is the server's own export where it has one; Excel and PDF are built
   // from the rows the report shows.
   const sheet = accountingReportSheet(report, reportQuery.data, partySearch)
-  const sheetColumns: ExportColumn<ExportCell[]>[] = (sheet?.headers ?? []).map(
+  const sheetColumns: ExportColumn<ReportCell[]>[] = (sheet?.headers ?? []).map(
     (header, index) => ({
       header,
-      value: (row) => row[index] ?? "",
-      // Every number in an accounting report is an amount.
-      text: (row) => {
-        const cell = row[index] ?? ""
-        return typeof cell === "number"
-          ? formatMoney(cell.toFixed(shopMoneyScale()))
-          : cell
-      },
+      value: (row) => reportCellValue(row[index]),
+      text: (row) => reportCellText(row[index]),
     })
   )
   // The server's CSV has no party search, so a searched list is built here.

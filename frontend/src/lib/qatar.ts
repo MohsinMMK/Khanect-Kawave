@@ -109,7 +109,7 @@ export type DateFormat = "medium" | "dmy" | "iso"
 export type ClockFormat = "24h" | "12h"
 export type DateDisplay = { dateFormat: DateFormat; clock: ClockFormat }
 
-export const DEFAULT_DATE_DISPLAY: DateDisplay = {
+const DEFAULT_DATE_DISPLAY: DateDisplay = {
   dateFormat: "medium",
   clock: "24h",
 }

@@ -34,6 +34,15 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Drawer,
+  DrawerClose,
+  DrawerContent,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@/components/ui/drawer"
 import { FieldGroup } from "@/components/ui/field"
 import { Kbd } from "@/components/ui/kbd"
 import {
@@ -95,7 +104,11 @@ type WorkspaceToolbarSearch = {
 type WorkspaceToolbarFilters = {
   /** Number of filters applied: the count badge and the Filters button's name. */
   appliedCount: number
-  /** Fields inside the Filters popover (`Field` + `FieldLabel` + a select or input). */
+  /**
+   * The Filters popover's filters: `FilterChoice`, `FilterChecks`,
+   * `FilterDateRange` or a `FilterSection` around other fields
+   * (components/filter-fields.tsx).
+   */
   children: ReactNode
   /** Clears every filter in the popover; the button shows while any applies. */
   onClear?: () => void
@@ -204,9 +217,11 @@ export type WorkspaceToolbarProps = Omit<
    */
   viewRow?: boolean
   /**
-   * The register's title band without a view row, for pages that have no
-   * views (Settings): the same 56px header and full-width rule, More beside
-   * the title and the actions at the end.
+   * The register's title band without a view row, for every page that has
+   * no views (Home, Settings, editors, Console pages; owner direction, 30 Oct
+   * 2026): the same 56px header and full-width rule, More beside the title,
+   * then Filters, the actions and the primary action at the end. No
+   * `description`: the band holds one line.
    */
   titleBand?: boolean
   search?: WorkspaceToolbarSearch
@@ -279,6 +294,135 @@ export function MoreActionItems({
         )
       )}
     </>
+  )
+}
+
+/**
+ * The tablet and desktop header search (owner direction, 30 Oct 2026): a
+ * search icon with a tooltip until it is clicked or `/` is pressed, then the
+ * field grows out of it at the moderate step and takes the typing. An empty
+ * field folds back to the icon when it loses focus or on Escape; a field with
+ * a query stays open so the query is always in view.
+ */
+function ToolbarSearch({
+  search,
+  onClear,
+  placeholder,
+  className,
+}: {
+  search: WorkspaceToolbarSearch
+  onClear?: () => void
+  placeholder: string
+  /** The open field's width, e.g. `w-56`. */
+  className: string
+}) {
+  const t = useT()
+  const [expanded, setExpanded] = useState(false)
+  const fallbackInputRef = useRef<HTMLInputElement>(null)
+  const inputRef = search.inputRef ?? fallbackInputRef
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const wrapperRef = useRef<HTMLDivElement>(null)
+  // Focus follows the user's own open or close, never a re-render.
+  const focusAfter = useRef<"input" | "trigger" | null>(null)
+  const open = expanded || search.value.length > 0
+
+  useEffect(() => {
+    if (focusAfter.current === "input" && open) {
+      inputRef.current?.focus({ preventScroll: true })
+    } else if (focusAfter.current === "trigger" && !open) {
+      triggerRef.current?.focus({ preventScroll: true })
+    }
+    focusAfter.current = null
+  }, [open, inputRef])
+
+  function fold(returnFocus: boolean) {
+    focusAfter.current = returnFocus ? "trigger" : null
+    setExpanded(false)
+  }
+
+  return (
+    <div
+      ref={wrapperRef}
+      data-slot="toolbar-search"
+      data-state={open ? "open" : "closed"}
+      // The view row's label fitting would otherwise end the growth at once.
+      data-fit-motion
+      className={cn(
+        // Width and minimum move together, so the field grows smoothly
+        // from the icon instead of jumping to its minimum first. It opens at
+        // the moderate step and folds back quicker (DESIGN.md Motion).
+        "flex shrink justify-end transition-all",
+        open
+          ? cn(
+              className,
+              "min-w-28 duration-(--duration-moderate) ease-(--ease-enter) in-data-[labels=icons]:min-w-20"
+            )
+          : "w-9 min-w-9 shrink-0 duration-(--duration-quick) ease-(--ease-exit) in-data-[slot=workspace-toolbar-row]:w-8 in-data-[slot=workspace-toolbar-row]:min-w-8"
+      )}
+    >
+      {open ? (
+        <SearchField
+          id={search.id}
+          aria-label={search.label}
+          className="w-full min-w-0"
+          inputRef={inputRef}
+          value={search.value}
+          onValueChange={search.onValueChange}
+          onClear={onClear}
+          clearLabel={search.clearLabel}
+          type={search.type}
+          disabled={search.disabled}
+          placeholder={placeholder}
+          shortcut="/"
+          // Once the user is in the field it stays open until they leave it
+          // empty, so clearing a query does not drop the focus.
+          onFocus={() => setExpanded(true)}
+          onBlur={(event) => {
+            if (search.value.trim()) return
+            if (
+              wrapperRef.current?.contains(event.relatedTarget as Node | null)
+            )
+              return
+            fold(false)
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return
+            event.preventDefault()
+            if (search.value) {
+              ;(onClear ?? (() => search.onValueChange("")))()
+              return
+            }
+            fold(true)
+          }}
+        />
+      ) : (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                ref={triggerRef}
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={search.label}
+                aria-keyshortcuts="/"
+                disabled={search.disabled}
+                onClick={() => {
+                  focusAfter.current = "input"
+                  setExpanded(true)
+                }}
+              />
+            }
+          >
+            <HugeiconsIcon icon={Search01Icon} aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent>
+            {t("toolbar.search")}
+            <Kbd>/</Kbd>
+          </TooltipContent>
+        </Tooltip>
+      )}
+    </div>
   )
 }
 
@@ -411,11 +555,11 @@ export function WorkspaceToolbar({
       {...titleProps}
       className={cn(
         oneLine || band
-          ? titleProps?.compact
-            ? "min-w-0"
-            : band
-              ? "shrink-0 whitespace-nowrap md:text-lg"
-              : "shrink-0 whitespace-nowrap"
+          ? cn(
+              titleProps?.compact ? "min-w-0" : "shrink-0 whitespace-nowrap",
+              // The band's title is one size for every page, record titles included.
+              band && "md:text-lg"
+            )
           : titleProps?.wrapOnPhone
             ? "min-w-0 flex-1"
             : moreBesideTitle
@@ -466,62 +610,92 @@ export function WorkspaceToolbar({
     </div>
   ) : null
 
-  // The view row has room for the label beside the search.
-  const filtersLabelled = roomy || tabsRow
-  const filtersNode = filters ? (
-    <Popover open={filters.open} onOpenChange={filters.onOpenChange}>
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            size={tabsRow ? "fit-label" : filtersLabelled ? "default" : "icon"}
-            className="relative"
-            aria-label={
-              appliedFilterCount
-                ? t("toolbar.filtersApplied", { count: appliedFilterCount })
-                : t("toolbar.filters")
-            }
-          />
-        }
-      >
-        <HugeiconsIcon
-          icon={FilterHorizontalIcon}
-          data-icon={filtersLabelled ? "inline-start" : undefined}
+  // Filters is an icon with a tooltip on every layout (owner direction, 30
+  // Oct 2026); the count badge says how many apply.
+  const filtersLabel = appliedFilterCount
+    ? t("toolbar.filtersApplied", { count: appliedFilterCount })
+    : t("toolbar.filters")
+  const filtersButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="icon"
+      className="relative"
+      aria-label={filtersLabel}
+    />
+  )
+  const filtersMark = (
+    <>
+      <HugeiconsIcon icon={FilterHorizontalIcon} aria-hidden="true" />
+      {appliedFilterCount ? (
+        <Badge
+          key={appliedFilterCount}
+          variant="count"
           aria-hidden="true"
-        />
-        {filtersLabelled ? (
-          <span
-            aria-hidden="true"
-            className={tabsRow ? "in-data-[labels=icons]:hidden" : undefined}
-          >
-            {t("toolbar.filters")}
-          </span>
-        ) : null}
-        {appliedFilterCount ? (
-          <Badge
-            key={appliedFilterCount}
-            variant="count"
-            aria-hidden="true"
-            className="absolute -end-1.5 -top-1.5"
-          >
-            {appliedFilterCount}
-          </Badge>
-        ) : null}
-      </PopoverTrigger>
-      <PopoverContent align="end">
-        <PopoverHeader>
-          <PopoverTitle>{t("toolbar.filters")}</PopoverTitle>
-        </PopoverHeader>
+          className="absolute -end-1.5 -top-1.5"
+        >
+          {appliedFilterCount}
+        </Badge>
+      ) : null}
+    </>
+  )
+  const clearFilters =
+    appliedFilterCount && filters?.onClear ? (
+      <Button
+        type="button"
+        variant="link"
+        size="text-link"
+        onClick={filters.onClear}
+      >
+        {t("toolbar.clearFilters")}
+      </Button>
+    ) : null
+  // Each filter is a `FilterSection` (components/filter-fields.tsx): its icon
+  // and name, then chips for a few choices or a dropdown for many, so the
+  // panel reads at a glance. Clear sits by the title. A phone opens the same
+  // filters in a floating bottom drawer with Done at the foot, within thumb
+  // reach (owner direction, 30 Oct 2026).
+  const filtersNode = !filters ? null : phone ? (
+    <Drawer
+      open={filters.open}
+      onOpenChange={filters.onOpenChange}
+      showSwipeHandle
+    >
+      <DrawerTrigger render={filtersButton}>{filtersMark}</DrawerTrigger>
+      <DrawerContent size="tall">
+        <DrawerHeader variant="toolbar">
+          <DrawerTitle variant="toolbar">{t("toolbar.filters")}</DrawerTitle>
+          {clearFilters}
+        </DrawerHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          <FieldGroup density="compact">{filters.children}</FieldGroup>
+        </div>
+        <DrawerFooter>
+          <DrawerClose render={<Button type="button" size="lg" />}>
+            {t("toolbar.filtersDone")}
+          </DrawerClose>
+        </DrawerFooter>
+      </DrawerContent>
+    </Drawer>
+  ) : (
+    <Popover open={filters.open} onOpenChange={filters.onOpenChange}>
+      <Tooltip>
+        <TooltipTrigger render={<PopoverTrigger render={filtersButton} />}>
+          {filtersMark}
+        </TooltipTrigger>
+        <TooltipContent>{t("toolbar.filters")}</TooltipContent>
+      </Tooltip>
+      <PopoverContent align="end" className="w-80">
+        <div className="flex min-h-6 items-center justify-between gap-3">
+          <PopoverHeader>
+            <PopoverTitle>{t("toolbar.filters")}</PopoverTitle>
+          </PopoverHeader>
+          {clearFilters}
+        </div>
         <FieldGroup density="compact">{filters.children}</FieldGroup>
-        {appliedFilterCount && filters.onClear ? (
-          <Button type="button" variant="outline" onClick={filters.onClear}>
-            {t("toolbar.clearFilters")}
-          </Button>
-        ) : null}
       </PopoverContent>
     </Popover>
-  ) : null
+  )
 
   const moreNode =
     moreActions.length > 0 ? (
@@ -608,7 +782,12 @@ export function WorkspaceToolbar({
         data-slot="workspace-toolbar-title"
         className={cn(
           "flex min-w-0 items-center gap-2",
-          oneLine || band ? "shrink-0" : "flex-1"
+          // A record title (compact) shrinks so the actions are never covered.
+          oneLine || band
+            ? titleProps?.compact
+              ? "shrink"
+              : "shrink-0"
+            : "flex-1"
         )}
       >
         {titleIconNode}
@@ -664,7 +843,12 @@ export function WorkspaceToolbar({
               </div>
             ) : null}
             <div className="flex flex-1 items-center justify-end gap-2">
-              {tabsRow ? null : actions}
+              {tabsRow ? null : (
+                <>
+                  {filtersNode}
+                  {actions}
+                </>
+              )}
               {primaryNode}
             </div>
           </WorkspaceHeader>
@@ -689,20 +873,12 @@ export function WorkspaceToolbar({
               </div>
               <div className="ms-auto flex min-w-0 shrink items-center gap-2">
                 {search ? (
-                  <SearchField
-                    id={search.id}
-                    aria-label={search.label}
-                    // A row short of room narrows the search before a tab hides.
-                    className="w-56 min-w-28 shrink in-data-[labels=icons]:min-w-20"
-                    inputRef={search.inputRef}
-                    value={search.value}
-                    onValueChange={search.onValueChange}
+                  <ToolbarSearch
+                    search={search}
                     onClear={clearSearch}
-                    clearLabel={search.clearLabel}
-                    type={search.type}
-                    disabled={search.disabled}
+                    // A row short of room narrows the open search before a tab hides.
+                    className="w-56"
                     placeholder={search.shortPlaceholder ?? t("toolbar.search")}
-                    shortcut="/"
                   />
                 ) : null}
                 {filtersNode}
@@ -730,23 +906,15 @@ export function WorkspaceToolbar({
               minimum) and a long title truncates instead of being covered. */}
           <div className="flex flex-1 items-center justify-end gap-2">
             {search ? (
-              <SearchField
-                id={search.id}
-                aria-label={search.label}
-                className="max-w-80 min-w-36 flex-1"
-                inputRef={search.inputRef}
-                value={search.value}
-                onValueChange={search.onValueChange}
+              <ToolbarSearch
+                search={search}
                 onClear={clearSearch}
-                clearLabel={search.clearLabel}
-                type={search.type}
-                disabled={search.disabled}
+                className={roomy ? "w-80" : "w-56"}
                 placeholder={
                   roomy
                     ? search.placeholder
                     : (search.shortPlaceholder ?? t("toolbar.search"))
                 }
-                shortcut="/"
               />
             ) : null}
             {filtersNode}
@@ -858,8 +1026,11 @@ export function WorkspaceToolbar({
               data-slot="workspace-toolbar-row"
               className={cn(
                 "mb-2 flex min-w-0 items-center gap-2",
-                // The phone view row keeps the same two rules, edge to edge.
-                viewRow && cn(REGISTER_RULE, "-mx-4 px-4 py-2 sm:-mx-6 sm:px-6")
+                // The phone view row keeps the same two rules, edge to edge,
+                // and the header's spacing: its 44px controls sit 10px clear
+                // of each rule (-mt-2 takes back the Tabs root's gap).
+                viewRow &&
+                  cn(REGISTER_RULE, "-mx-4 -mt-2 px-4 py-2.5 sm:-mx-6 sm:px-6")
               )}
             >
               {viewNode}

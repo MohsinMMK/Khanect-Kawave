@@ -82,8 +82,8 @@ export function ConsoleSupport({ operator }: { operator: ConsoleOperator }) {
       if (result.done) toast.success(t("console.support.marked"))
       else toast.info(t("console.support.alreadyDone"))
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["console", "support"] }),
-        queryClient.invalidateQueries({ queryKey: ["console", "overview"] }),
+        queryClient.invalidateQueries({ queryKey: consoleKeys.supportAll }),
+        queryClient.invalidateQueries({ queryKey: consoleKeys.overviewAll }),
       ])
     } catch (error) {
       if (consoleGone(error)) ended()
@@ -201,6 +201,7 @@ export function ConsoleSupport({ operator }: { operator: ConsoleOperator }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
+        titleBand
         title={t("console.nav.support")}
         titleIcon={CustomerSupportIcon}
         moreLabel={t("console.support.more")}

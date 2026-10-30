@@ -27,7 +27,7 @@ async function readBack(rows: Row[]) {
 }
 
 describe("xlsx writer", () => {
-  it("round-trips headers, text, numbers and Arabic and unicode text", async () => {
+  it("round-trips headers, text, numbers and Arabic and unicode text, writing numbers as numbers and digit text as text", async () => {
     const sheets = await readBack([
       { name: "آيفون ١٥", qty: 3, note: "Café — naïve ✓" },
       { name: "Plain", qty: 12.5, note: "" },
@@ -38,19 +38,16 @@ describe("xlsx writer", () => {
     expect(sheets[0].data[1]).toEqual(["آيفون ١٥", 3, "Café — naïve ✓"])
     expect(sheets[0].data[2][0]).toBe("Plain")
     expect(sheets[0].data[2][1]).toBe(12.5)
-  })
 
-  it("writes numbers as numbers and digit text as text", async () => {
-    const sheets = await readBack([
-      { name: "356938035643809", qty: 7, note: "007" },
-    ])
-    const [, row] = sheets[0].data
+    const [, row] = (
+      await readBack([{ name: "356938035643809", qty: 7, note: "007" }])
+    )[0].data
     expect(typeof row[1]).toBe("number")
     expect(row[0]).toBe("356938035643809")
     expect(row[2]).toBe("007")
   })
 
-  it("keeps formula-like text as plain text, never a formula", async () => {
+  it("keeps formula-like text as plain text, never a formula, escapes XML characters and drops control characters", async () => {
     const bytes = buildXlsx(columns, [
       { name: "=SUM(A1:A9)", qty: 1, note: '+cmd|" /C calc"!A0' },
       { name: "@HYPERLINK(1)", qty: 2, note: "-2+3" },
@@ -62,14 +59,12 @@ describe("xlsx writer", () => {
     expect(sheets[0].data[1][2]).toBe('+cmd|" /C calc"!A0')
     expect(sheets[0].data[2][0]).toBe("@HYPERLINK(1)")
     expect(sheets[0].data[2][2]).toBe("-2+3")
-  })
 
-  it("escapes XML characters and drops control characters", async () => {
-    const sheets = await readBack([
+    const escaped = await readBack([
       { name: 'A & B <tag> "q"', qty: 1, note: "bad\u0001char" },
     ])
-    expect(sheets[0].data[1][0]).toBe('A & B <tag> "q"')
-    expect(sheets[0].data[1][2]).toBe("badchar")
+    expect(escaped[0].data[1][0]).toBe('A & B <tag> "q"')
+    expect(escaped[0].data[1][2]).toBe("badchar")
   })
 
   it("starts with a ZIP signature and carries a bold header style", () => {
@@ -79,24 +74,11 @@ describe("xlsx writer", () => {
     expect(text).toContain("<b/>")
     expect(text).toContain('state="frozen"')
   })
-
-  it("names the sheet safely", () => {
-    const bytes = buildXlsx(
-      columns,
-      [],
-      "Stock / history: [all] with a very long name indeed"
-    )
-    const text = new TextDecoder().decode(bytes)
-    expect(text).toContain('name="Stock history all with a very l"')
-  })
 })
 
 describe("zip and helpers", () => {
-  it("computes the standard CRC32", () => {
+  it("computes the standard CRC32 and builds a readable end-of-central-directory record", () => {
     expect(crc32(new TextEncoder().encode("123456789"))).toBe(0xcbf43926)
-  })
-
-  it("builds a readable end-of-central-directory record", () => {
     const zip = buildStoredZip([
       { name: "a.txt", data: new TextEncoder().encode("hello") },
     ])
@@ -120,5 +102,14 @@ describe("zip and helpers", () => {
     expect(sheetName("??")).toBe("Sheet1")
     const long = `${"a".repeat(30)}😀b`
     expect(sheetName(long)).toBe(`${"a".repeat(30)}😀`)
+    // The workbook carries the cleaned name.
+    const bytes = buildXlsx(
+      columns,
+      [],
+      "Stock / history: [all] with a very long name indeed"
+    )
+    expect(new TextDecoder().decode(bytes)).toContain(
+      'name="Stock history all with a very l"'
+    )
   })
 })

@@ -26,7 +26,7 @@ export const QUOTE_STAGE_VALUES = [
 export type QuoteStage = (typeof QUOTE_STAGE_VALUES)[number]
 
 /** Stage label and the server stage it asks for. */
-export const QUOTE_STAGES: readonly {
+const QUOTE_STAGES: readonly {
   value: QuoteStage
   label: string
   server: SalesWorkStage

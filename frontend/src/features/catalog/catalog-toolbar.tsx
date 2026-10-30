@@ -1,17 +1,14 @@
 import type { ReactNode } from "react"
-import { useId } from "react"
-import { GridViewIcon } from "@hugeicons/core-free-icons"
-
-import { AppSelect } from "@/components/app-select"
-import { RegisterViewTabs } from "@/components/register-view-tabs"
-import { Checkbox } from "@/components/ui/checkbox"
 import {
-  Field,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "@/components/ui/field"
+  GridViewIcon,
+  CheckmarkCircle02Icon,
+  Folder01Icon,
+  Store01Icon,
+} from "@hugeicons/core-free-icons"
+
+import { FilterChoice, FilterChecks } from "@/components/filter-fields"
+import { RegisterViewTabs } from "@/components/register-view-tabs"
+import { FieldGroup } from "@/components/ui/field"
 import {
   WorkspaceToolbar,
   type WorkspaceToolbarChip,
@@ -82,7 +79,6 @@ export function CatalogToolbar({
   /** Add item, or Add brand on the Brands view; null without permission. */
   primaryAction: { label: string; onClick: () => void } | null
 }) {
-  const brandFieldId = useId()
   const tabs = useRegisterTabs(
     "kawave.catalog.tabs",
     CATALOG_VIEWS,
@@ -163,62 +159,36 @@ export function CatalogToolbar({
               children: (
                 <FieldGroup>
                   {brand && brand.options.length ? (
-                    <FieldSet>
-                      <FieldLegend variant="label">Brand</FieldLegend>
-                      {brand.options.map((option, index) => (
-                        <Field key={option.value} orientation="horizontal">
-                          <Checkbox
-                            id={`${brandFieldId}-${index}`}
-                            checked={brand.value.includes(option.value)}
-                            onCheckedChange={(next) =>
-                              brand.onChange(
-                                next === true
-                                  ? [...brand.value, option.value]
-                                  : brand.value.filter(
-                                      (item) => item !== option.value
-                                    )
-                              )
-                            }
-                          />
-                          <FieldLabel
-                            htmlFor={`${brandFieldId}-${index}`}
-                            className="flex-1"
-                          >
-                            {option.label}
-                          </FieldLabel>
-                        </Field>
-                      ))}
-                    </FieldSet>
+                    <FilterChecks
+                      id="catalog-brand-filter"
+                      icon={Store01Icon}
+                      label="Brand"
+                      value={brand.value}
+                      onChange={brand.onChange}
+                      options={brand.options}
+                    />
                   ) : null}
                   {category ? (
-                    <Field>
-                      <FieldLabel htmlFor="catalog-category-filter">
-                        Category
-                      </FieldLabel>
-                      <AppSelect
-                        id="catalog-category-filter"
-                        value={category.value}
-                        onChange={category.onChange}
-                        placeholder="All categories"
-                        clearLabel="All categories"
-                        options={category.options}
-                      />
-                    </Field>
+                    <FilterChoice
+                      id="catalog-category-filter"
+                      icon={Folder01Icon}
+                      label="Category"
+                      anyLabel="All categories"
+                      value={category.value}
+                      onChange={category.onChange}
+                      options={category.options}
+                    />
                   ) : null}
                   {status ? (
-                    <Field>
-                      <FieldLabel htmlFor="catalog-status-filter">
-                        Status
-                      </FieldLabel>
-                      <AppSelect
-                        id="catalog-status-filter"
-                        value={status.value}
-                        onChange={status.onChange}
-                        placeholder="Active and archived"
-                        clearLabel="Active and archived"
-                        options={status.options}
-                      />
-                    </Field>
+                    <FilterChoice
+                      id="catalog-status-filter"
+                      icon={CheckmarkCircle02Icon}
+                      label="Status"
+                      anyLabel="Active and archived"
+                      value={status.value}
+                      onChange={status.onChange}
+                      options={status.options}
+                    />
                   ) : null}
                 </FieldGroup>
               ),

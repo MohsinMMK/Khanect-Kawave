@@ -325,8 +325,7 @@ async fn inventory_location_concurrency_preserves_single_shop_truth() {
     .await
     .expect("selection-first location");
     let mut blocker = pool.begin().await.expect("selection blocker");
-    sqlx::query("SELECT pg_advisory_xact_lock(740017)")
-        .execute(&mut *blocker)
+    crate::domain::locations::lock_location_state(&mut blocker)
         .await
         .expect("block location-state changes");
     let (select_pool, select_pid) = single_backend_pool(&postgres.url).await;
@@ -391,8 +390,7 @@ async fn inventory_location_concurrency_preserves_single_shop_truth() {
     .await
     .expect("deactivation-first location");
     let mut blocker = pool.begin().await.expect("deactivation blocker");
-    sqlx::query("SELECT pg_advisory_xact_lock(740017)")
-        .execute(&mut *blocker)
+    crate::domain::locations::lock_location_state(&mut blocker)
         .await
         .expect("block location-state changes");
     let (deactivate_pool, deactivate_pid) = single_backend_pool(&postgres.url).await;
@@ -457,8 +455,7 @@ async fn inventory_location_concurrency_preserves_single_shop_truth() {
     .await
     .expect("direct selection-first location");
     let mut blocker = pool.begin().await.expect("direct selection blocker");
-    sqlx::query("SELECT pg_advisory_xact_lock(740017)")
-        .execute(&mut *blocker)
+    crate::domain::locations::lock_location_state(&mut blocker)
         .await
         .expect("block direct location-state changes");
     let (direct_select_pool, direct_select_pid) = single_backend_pool(&postgres.url).await;
@@ -514,8 +511,7 @@ async fn inventory_location_concurrency_preserves_single_shop_truth() {
     .await
     .expect("direct deactivation-first location");
     let mut blocker = pool.begin().await.expect("direct deactivation blocker");
-    sqlx::query("SELECT pg_advisory_xact_lock(740017)")
-        .execute(&mut *blocker)
+    crate::domain::locations::lock_location_state(&mut blocker)
         .await
         .expect("block direct location-state changes");
     let (direct_deactivate_pool, direct_deactivate_pid) = single_backend_pool(&postgres.url).await;
@@ -1136,12 +1132,25 @@ async fn stock_movement_history_is_permissioned_filtered_and_stably_paginated() 
     .await;
     assert_eq!(invalid_range.status(), StatusCode::BAD_REQUEST);
     let csv = get_authed(
-        router,
+        router.clone(),
         "/api/inventory/stock-movements?format=csv&limit=2",
         &owner,
     )
     .await;
     assert_eq!(csv.status(), StatusCode::OK);
+    let (json_page, json_cursor) = ids_and_cursor(
+        &router,
+        "/api/inventory/stock-movements?limit=2".to_string(),
+        &owner,
+    )
+    .await;
+    assert_eq!(json_page.len(), 2);
+    let csv_cursor = csv
+        .headers()
+        .get("x-next-cursor")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    assert_eq!(csv_cursor, json_cursor, "CSV page carries the next cursor");
     let csv_body = String::from_utf8(
         axum::body::to_bytes(csv.into_body(), usize::MAX)
             .await
@@ -1150,6 +1159,17 @@ async fn stock_movement_history_is_permissioned_filtered_and_stably_paginated() 
     )
     .unwrap();
     assert_eq!(csv_body.lines().count(), 3, "CSV stays page bounded");
+    let last_csv = get_authed(
+        router,
+        "/api/inventory/stock-movements?format=csv&limit=100",
+        &owner,
+    )
+    .await;
+    assert_eq!(last_csv.status(), StatusCode::OK);
+    assert!(
+        last_csv.headers().get("x-next-cursor").is_none(),
+        "the last CSV page has no next cursor"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -4366,4 +4386,445 @@ async fn opening_on_account_memo_does_not_fabricate_credit() {
     assert_eq!(rev_po_status, StatusCode::CREATED, "{purchase_reversal}");
     assert_eq!(purchase_reversal["doc_type"], "reversal");
     assert_eq!(purchase_reversal["original_on_account"], "-40.00");
+}
+
+async fn insert_lock_scope_stock(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO stock_cost_events (
+            id, occurred_at, variant_id, quantity, unit_cost, value_amount, event_kind,
+            location_id, location_provenance
+         ) SELECT $1, now(), 'lock-scope-variant', 1, 5, 5,
+                  'opening', current_location_id, 'captured_current_shop'
+           FROM shop_settings WHERE id = 1",
+    )
+    .bind(id)
+    .execute(&mut **tx)
+    .await
+    .map(|_| ())
+}
+
+/// REV-2: the location-state lock taken by the stock-location triggers
+/// (migration 0094) and by `lock_location_state` is one business-scoped key,
+/// so one shop's stock writes no longer queue behind another shop's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn location_state_lock_is_scoped_to_one_business() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    bootstrap_owner(&pool, "lock_scope_owner", "correct-horse-battery")
+        .await
+        .expect("bootstrap owner");
+    let actor_id: String =
+        sqlx::query_scalar("SELECT id FROM users WHERE username = 'lock_scope_owner'")
+            .fetch_one(&pool)
+            .await
+            .expect("owner id");
+    sqlx::raw_sql(
+        "INSERT INTO products (id, name) VALUES ('lock-scope-product', 'Lock scope');
+         INSERT INTO variants (id, product_id, sku, name, tracking_mode, condition_default)
+         VALUES ('lock-scope-variant', 'lock-scope-product', 'LOCK-SCOPE-1', 'Lock scope',
+                 'quantity', 'new');
+         CREATE SCHEMA lock_scope_other_shop;
+         -- Each business has its own date cursor in its own schema.
+         CREATE TABLE lock_scope_other_shop.transaction_date_cursor
+             (LIKE public.transaction_date_cursor INCLUDING ALL);
+         INSERT INTO lock_scope_other_shop.transaction_date_cursor
+             SELECT * FROM public.transaction_date_cursor;",
+    )
+    .execute(&pool)
+    .await
+    .expect("lock scope fixture");
+
+    // The trigger takes the business-scoped key, never the old global one,
+    // and it is the same key the Rust lock takes.
+    let mut first = crate::test_support::fixture_transaction(&pool).await;
+    insert_lock_scope_stock(&mut first, "lock-scope-stock-1")
+        .await
+        .expect("first stock write");
+    let (scoped, global): (bool, bool) = sqlx::query_as(
+        "SELECT
+            EXISTS (SELECT 1 FROM pg_locks
+                    WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted
+                      AND objsubid = 2
+                      AND classid = hashtext(current_schema())::oid
+                      AND objid = hashtext('location_state')::oid),
+            EXISTS (SELECT 1 FROM pg_locks
+                    WHERE locktype = 'advisory' AND pid = pg_backend_pid()
+                      AND objsubid = 1 AND classid = 0 AND objid = 740017)",
+    )
+    .fetch_one(&mut *first)
+    .await
+    .expect("held advisory locks");
+    assert!(
+        scoped,
+        "stock write must hold the business-scoped location lock"
+    );
+    assert!(
+        !global,
+        "stock write must not take the old database-wide key"
+    );
+    crate::domain::locations::lock_location_state(&mut first)
+        .await
+        .expect("Rust lock re-enters the trigger's lock");
+    let held: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_locks
+         WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objsubid = 2
+           AND classid = hashtext(current_schema())::oid
+           AND objid = hashtext('location_state')::oid",
+    )
+    .fetch_one(&mut *first)
+    .await
+    .expect("location lock count");
+    assert_eq!(held, 1, "trigger and Rust lock are one lock");
+
+    // Another business (its own schema) is not held up by this one.
+    let mut other = pool.begin().await.expect("other business transaction");
+    sqlx::query("SET LOCAL search_path TO lock_scope_other_shop, public")
+        .execute(&mut *other)
+        .await
+        .expect("other business schema");
+    sqlx::query("SET LOCAL lock_timeout = '5s'")
+        .execute(&mut *other)
+        .await
+        .expect("other business lock timeout");
+    crate::domain::transaction_date::admit_today(&mut other, &actor_id)
+        .await
+        .expect("other business date");
+    let other_schema: String = sqlx::query_scalar("SELECT current_schema()")
+        .fetch_one(&mut *other)
+        .await
+        .expect("other business current schema");
+    assert_eq!(other_schema, "lock_scope_other_shop");
+    insert_lock_scope_stock(&mut other, "lock-scope-stock-2")
+        .await
+        .expect("another business does not wait on this business's location lock");
+    other
+        .rollback()
+        .await
+        .expect("discard other business write");
+
+    // The same business still serializes on the location lock. (A second
+    // stock write here would first queue on the shared date cursor row, so
+    // probe the lock key the trigger and `lock_location_state` share.)
+    let mut same = pool.begin().await.expect("same business transaction");
+    sqlx::query("SET LOCAL lock_timeout = '300ms'")
+        .execute(&mut *same)
+        .await
+        .expect("same business lock timeout");
+    let blocked = sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext('location_state'))",
+    )
+    .execute(&mut *same)
+    .await
+    .expect_err("same business waits for the location lock");
+    assert_eq!(
+        blocked
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref(),
+        Some("55P03")
+    );
+    same.rollback().await.expect("discard blocked write");
+    first.commit().await.expect("commit first stock write");
+    let stocked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM stock_cost_events WHERE variant_id = 'lock-scope-variant'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("stock rows");
+    assert_eq!(stocked, 1);
+}
+
+/// BE-1: the deferred balance trigger (migration 0095) lets balanced
+/// postings through and refuses an unbalanced journal at commit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn unbalanced_journal_is_refused_at_commit() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    bootstrap_owner(&pool, "balance_owner", "correct-horse-battery")
+        .await
+        .expect("bootstrap owner");
+    let actor_id: String =
+        sqlx::query_scalar("SELECT id FROM users WHERE username = 'balance_owner'")
+            .fetch_one(&pool)
+            .await
+            .expect("owner id");
+    sqlx::raw_sql(
+        "INSERT INTO accounting_periods(id,name,starts_on,ends_on,status)
+         VALUES('balance-period','Balance','1900-01-01','2200-12-31','open');
+         INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active)
+         VALUES('balance-party','Balance party',TRUE,FALSE,TRUE);",
+    )
+    .execute(&pool)
+    .await
+    .expect("balance fixture");
+    let account = |purpose: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT id FROM accounts WHERE account_purpose = $1")
+                .bind(purpose)
+                .fetch_one(&pool)
+                .await
+                .expect("seeded account")
+        }
+    };
+    let opex = account("opex").await;
+    let cash = account("cash").await;
+
+    // A balanced manual journal with a party line still posts: parties are
+    // locked before the period and the deferred check passes at commit.
+    let posted = crate::domain::posting::post_accountant_journal(
+        &pool,
+        &actor_id,
+        crate::domain::posting::PostJournalRequest {
+            idempotency_key: "balanced-1".into(),
+            period_id: "balance-period".into(),
+            memo: None,
+            lines: vec![
+                crate::domain::posting::JournalLineInput {
+                    account_id: opex.clone(),
+                    debit: "12.50".into(),
+                    credit: "0.00".into(),
+                    party_id: Some("balance-party".into()),
+                    memo: None,
+                },
+                crate::domain::posting::JournalLineInput {
+                    account_id: cash.clone(),
+                    debit: "0.00".into(),
+                    credit: "12.50".into(),
+                    party_id: None,
+                    memo: None,
+                },
+            ],
+        },
+    )
+    .await
+    .expect("balanced journal posts");
+    assert_eq!(posted.lines.len(), 2);
+
+    // A path that skips the Rust check cannot commit an unbalanced journal.
+    let mut tx = crate::test_support::fixture_transaction(&pool).await;
+    sqlx::query(
+        "INSERT INTO documents (
+            id, doc_type, status, doc_number, period_id, memo, posted_at, posted_by_user_id,
+            created_by_user_id
+         ) VALUES ('unbalanced-doc','accountant_journal','posted','AJ-UNBALANCED',
+                   'balance-period','',now(),$1,$1)",
+    )
+    .bind(&actor_id)
+    .execute(&mut *tx)
+    .await
+    .expect("unbalanced document");
+    sqlx::query(
+        "INSERT INTO journals (id, document_id, period_id, source, memo, posted_at, posted_by_user_id)
+         VALUES ('unbalanced-journal','unbalanced-doc','balance-period','accountant_journal','',now(),$1)",
+    )
+    .bind(&actor_id)
+    .execute(&mut *tx)
+    .await
+    .expect("unbalanced journal");
+    for (line_no, account_id, debit, credit) in [
+        (1, &opex, Decimal::new(1000, 2), Decimal::ZERO),
+        (2, &cash, Decimal::ZERO, Decimal::new(900, 2)),
+    ] {
+        sqlx::query(
+            "INSERT INTO journal_lines (id, journal_id, line_no, account_id, debit_amount, credit_amount)
+             VALUES ($1,'unbalanced-journal',$2,$3,$4,$5)",
+        )
+        .bind(format!("unbalanced-line-{line_no}"))
+        .bind(line_no)
+        .bind(account_id)
+        .bind(debit)
+        .bind(credit)
+        .execute(&mut *tx)
+        .await
+        .expect("each line passes its own checks");
+    }
+    let error = tx
+        .commit()
+        .await
+        .expect_err("unbalanced journal must fail at commit");
+    assert_eq!(
+        error.as_database_error().and_then(|db| db.constraint()),
+        Some("journal_lines_balanced")
+    );
+    let mapped = crate::error::AppError::from(error);
+    assert_eq!(mapped.status, StatusCode::BAD_REQUEST);
+    assert_eq!(mapped.code, "unbalanced_journal");
+    let committed: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM journals WHERE id = 'unbalanced-journal')")
+            .fetch_one(&pool)
+            .await
+            .expect("unbalanced journal lookup");
+    assert!(!committed);
+}
+
+async fn patch_json(
+    router: axum::Router,
+    path: &str,
+    body: serde_json::Value,
+    cookies: &SessionCookies,
+) -> (StatusCode, serde_json::Value) {
+    let response = send(
+        router,
+        json_request(Method::PATCH, path, body, Some(cookies), true),
+    )
+    .await;
+    let status = response.status();
+    (status, json_body(response).await)
+}
+
+/// BE-5: the per-person `stock_manage` permission also covers location
+/// writes, lot settings and lot attribution. Reads stay role-based.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn stock_manage_permission_covers_locations_and_lots() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "owner", "correct-horse-battery")
+        .await
+        .expect("bootstrap owner");
+    let owner = login(router.clone(), "owner", "correct-horse-battery").await;
+    let (status, body) = post(
+        router.clone(),
+        "/api/users",
+        serde_json::json!({"username": "stock_books", "password": "stock-books-1", "role": "accountant"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let accountant_id: String =
+        sqlx::query_scalar("SELECT id FROM users WHERE username = 'stock_books'")
+            .fetch_one(&pool)
+            .await
+            .expect("accountant id");
+    let accountant = login(router.clone(), "stock_books", "stock-books-1").await;
+    let (status, product) = post(
+        router.clone(),
+        "/api/products",
+        serde_json::json!({"name": "Lot goods", "brand": "Acme"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{product}");
+    let (status, variant) = post(
+        router.clone(),
+        &format!("/api/products/{}/variants", product["id"].as_str().unwrap()),
+        serde_json::json!({
+            "sku": "LOT-PERM-1",
+            "name": "Lot item",
+            "tracking_mode": "quantity",
+            "condition_default": "new"
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{variant}");
+    let variant_id = variant["id"].as_str().unwrap().to_string();
+    let lot_settings = serde_json::json!({"lot_tracking": true, "expiry_tracking": false});
+    let attribution = serde_json::json!({
+        "idempotency_key": "lot-perm-attr",
+        "location_id": "loc_current_shop",
+        "supplier_id": "no-such-supplier",
+        "supplier_lot_code": "LOT-1",
+        "quantity": "1",
+        "reason": "checked"
+    });
+
+    // By default an accountant manages stock places.
+    let (status, branch) = post(
+        router.clone(),
+        "/api/inventory/locations",
+        serde_json::json!({"code": "PERM-1", "name": "Permitted branch"}),
+        &accountant,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{branch}");
+    let branch_id = branch["id"].as_str().unwrap().to_string();
+
+    // The owner turns stock_manage off for this accountant.
+    let (status, body) = put(
+        router.clone(),
+        &format!("/api/business/staff/{accountant_id}/permissions"),
+        serde_json::json!({"overrides": {"stock_manage": false},
+            "expected_permissions_version": 1, "current_password": "correct-horse-battery"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _) = post(
+        router.clone(),
+        "/api/inventory/locations",
+        serde_json::json!({"code": "PERM-2", "name": "Refused branch"}),
+        &accountant,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = patch_json(
+        router.clone(),
+        &format!("/api/inventory/locations/{branch_id}"),
+        serde_json::json!({"name": "Renamed branch"}),
+        &accountant,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = put(
+        router.clone(),
+        &format!("/api/variants/{variant_id}/lot-settings"),
+        lot_settings.clone(),
+        &accountant,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = post(
+        router.clone(),
+        &format!("/api/variants/{variant_id}/lot-attribution"),
+        attribution.clone(),
+        &accountant,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Reads stay role-based.
+    let listed = get_authed(router.clone(), "/api/inventory/locations", &accountant).await;
+    assert_eq!(listed.status(), StatusCode::OK);
+    let settings = get_authed(
+        router.clone(),
+        &format!("/api/variants/{variant_id}/lot-settings"),
+        &accountant,
+    )
+    .await;
+    assert_eq!(settings.status(), StatusCode::OK);
+    let unchanged: String =
+        sqlx::query_scalar("SELECT name FROM inventory_locations WHERE id = $1")
+            .bind(&branch_id)
+            .fetch_one(&pool)
+            .await
+            .expect("branch name");
+    assert_eq!(unchanged, "Permitted branch");
+
+    // The owner keeps every stock write.
+    let (status, body) = patch_json(
+        router.clone(),
+        &format!("/api/inventory/locations/{branch_id}"),
+        serde_json::json!({"name": "Renamed branch"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = put(
+        router.clone(),
+        &format!("/api/variants/{variant_id}/lot-settings"),
+        lot_settings,
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }

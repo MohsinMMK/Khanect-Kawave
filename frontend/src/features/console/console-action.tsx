@@ -32,6 +32,7 @@ import {
   CONSOLE_REASON_MAX_CHARS,
   consoleGone,
   consoleKeys,
+  keyReused,
   needsStepUp,
   stepUpConsole,
   type ConsoleShop,
@@ -274,7 +275,11 @@ function useConsoleAction({
         setAskCode(true)
         setCode("")
       } else if (consoleGone(error)) ended()
-      else setFailure(error)
+      else {
+        // A reused key with a changed body ran nothing: the retry gets a new key.
+        if (keyReused(error)) attempt.current = null
+        setFailure(error)
+      }
     } finally {
       lock.current = false
       setPending(false)

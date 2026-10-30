@@ -10,7 +10,7 @@ import { keys } from "@/lib/query-keys"
 import type { SalesWorkItem } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
-export type QuoteTransition =
+type QuoteTransition =
   | { action: "issue" }
   | { action: "cancel" }
   | { action: "accept"; priceAction: "keep" | "refresh" }

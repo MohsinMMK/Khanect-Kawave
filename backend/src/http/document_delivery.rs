@@ -18,6 +18,11 @@ use std::sync::Arc;
 pub struct DocumentDeliveryDependencies {
     pub snapshot_source: Arc<dyn SnapshotSource>,
     pub renderer: Option<Arc<dyn PdfRenderer>>,
+    /// False when this deployment has document email off (no renderer or
+    /// transport). Email requests (delivery, reminder, quote send) then
+    /// answer 503 `delivery_off` before anything is queued, and
+    /// `/api/auth/me` reports it as `document_delivery_enabled`.
+    pub delivery_enabled: bool,
 }
 
 pub struct DeliveryHttpError(AppError);
@@ -183,6 +188,9 @@ pub async fn request_delivery(
 ) -> Result<Response, DeliveryHttpError> {
     let (pool, access) =
         authorized_document(&state, &user, &id, Capability::DeliveryRequest).await?;
+    if !dependencies.delivery_enabled {
+        return Err(AppError::document_delivery_off().into());
+    }
     let result = service::enqueue_document(
         &pool,
         &access,

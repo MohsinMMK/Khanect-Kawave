@@ -32,7 +32,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { fetchOpenPeriods, receivePurchaseOrder } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { labelCodeOf, type LabelCode } from "@/lib/label-codes"
+import type { LabelCode } from "@/lib/label-codes"
 import {
   addMoney,
   allocateRemainingReceiptValue,
@@ -58,6 +58,7 @@ import { useDefaultPeriod } from "@/lib/use-default-period"
 import { shopToday } from "@/lib/qatar"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 
+import { readBoxLabel } from "./box-label"
 import type { ReceivedCount } from "./purchase-order-draft"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
 
@@ -299,25 +300,14 @@ export function PurchaseOrderReceiptSheet({
     kind: "imei" | "serial",
     codes: LabelCode[]
   ) => {
-    if (kind === "serial") {
-      const serial = labelCodeOf(codes, "serial")
-      if (!serial) {
-        toast.error(
-          "No serial number was read. Scan the serial barcode on its own."
-        )
-        return
-      }
-      updateDevice(lineId, deviceId, { identifier: serial })
-      return
-    }
-    const first = labelCodeOf(codes, "imei", 0)
-    if (!first) {
-      toast.error("No IMEI was read. Scan the IMEI barcode on its own.")
-      return
-    }
-    // A one-IMEI label must not keep the earlier read's IMEI 2.
-    const second = labelCodeOf(codes, "imei", 1) ?? ""
-    updateDevice(lineId, deviceId, { identifier: first, second_imei: second })
+    const read = readBoxLabel(codes, kind)
+    if (read?.serial)
+      updateDevice(lineId, deviceId, { identifier: read.serial })
+    if (read?.imeis)
+      updateDevice(lineId, deviceId, {
+        identifier: read.imeis.first,
+        second_imei: read.imeis.second,
+      })
   }
 
   const mutation = useMutation({

@@ -10,11 +10,11 @@ import { ConsoleShopSheet } from "./console-shop-sheet"
  * `/console/$businessId`: one shop as its own page, for links and
  * bookmarks. It is the Full page layout of the shop's sheet (the same
  * `RecordPage` as the customer's): the shop, its one-tap actions and
- * details on the left, Users on the right. Back returns to where the page
- * was opened from, or to the shops register when it was opened directly;
- * choosing Drawer goes back to the register with the sheet open. The shop
- * is reread every 30 seconds and on window focus; approving refreshes the
- * list and the shell's waiting count.
+ * details on the left, Users, Plan and Notes on the right. Back returns to
+ * where the page was opened from, or to the shops register when it was
+ * opened directly; choosing Drawer goes back to the register with the sheet
+ * open. The shop is reread every 30 seconds and on window focus; approving
+ * refreshes the list and the sidebar's waiting count.
  */
 export function ConsoleShopDetailPage({ businessId }: { businessId: string }) {
   const navigate = useNavigate()

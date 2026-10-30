@@ -118,6 +118,7 @@ use axum::Router;
 pub use auth::console::operators as console_operators;
 pub use auth::lifecycle;
 pub use auth::rate_limit::sweep_expired_login_throttle;
+pub use auth::session::{sweep_ended_control_sessions, sweep_ended_legacy_sessions};
 pub use auth::shop_access;
 pub use domain::cost::{device_specific_cost, moving_weighted_average};
 pub use domain::posting::journal_is_immutable;

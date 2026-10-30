@@ -13,10 +13,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { DevicePage } from "./device-page"
 import { DevicesListPage } from "./devices-workspace"
-import { DEVICE_VIEWS, type DevicesSearch } from "./device-register-search"
+import type { DevicesSearch } from "./device-register-search"
 import { keys } from "@/lib/query-keys"
-import { deviceStatusLabel, deviceStatusPhrase } from "@/lib/staff-labels"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
+import { openToolbarSearch } from "@/test/toolbar-search"
 
 const auth = { role: "cashier" }
 const router = vi.hoisted(() => ({ navigate: vi.fn() }))
@@ -177,17 +177,6 @@ const rowName = /Show Apple iPhone 15 128GB Black, IMEI 111111111111111/
 const sheetName = "Apple iPhone 15 128GB Black"
 
 describe("DevicesWorkspace", () => {
-  it("names each status with the same words as its view tab", () => {
-    for (const view of DEVICE_VIEWS) {
-      if (view.value === "all") continue
-      expect(deviceStatusLabel(view.value)).toBe(view.label)
-    }
-    // Only the sentence phrase adds "the".
-    expect(deviceStatusPhrase("returned_to_supplier")).toBe(
-      "returned to the supplier"
-    )
-  })
-
   it("copies a saved IMEI exactly without exposing cashier costs", async () => {
     vi.stubGlobal(
       "fetch",
@@ -527,7 +516,7 @@ describe("DevicesWorkspace", () => {
     expect(searches.at(-1)?.status).toBeUndefined()
 
     await user.type(
-      screen.getByRole("textbox", { name: "Search by IMEI or serial number" }),
+      await openToolbarSearch(user, "Search by IMEI or serial number"),
       "999999999999999"
     )
     expect(await screen.findByText("No matching devices")).toBeInTheDocument()
@@ -544,10 +533,9 @@ describe("DevicesWorkspace", () => {
     // Search by (IMEI / Serial) lives in the header's Filters popover.
     await user.click(screen.getByRole("button", { name: /^Filters/ }))
     await screen.findByRole("dialog", { name: "Filters" })
-    await user.click(screen.getByRole("combobox", { name: "Search by" }))
-    await user.click(await screen.findByRole("option", { name: "Serial" }))
+    await user.click(screen.getByRole("button", { name: "Serial" }))
     await user.type(
-      screen.getByRole("textbox", { name: "Search by IMEI or serial number" }),
+      await openToolbarSearch(user, "Search by IMEI or serial number"),
       "SERIAL-ONE"
     )
     await waitFor(() =>

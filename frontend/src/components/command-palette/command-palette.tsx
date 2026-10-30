@@ -273,22 +273,25 @@ export function CommandPalette({
         if (open || overlayOpen()) return
         if (inEditableField(event.target)) return
         if (isDocumentEditorPath(pathname)) return
-        const input = document.querySelector(
-          'main [data-slot="input-group"] input:not([disabled])'
+        // The page header's search comes first: its open field, or the
+        // icon that declares the same shortcut and opens it with focus.
+        // Any other page search is the fallback.
+        const shortcutTarget = document.querySelector(
+          'main input[aria-keyshortcuts="/"]:not([disabled]), main button[aria-keyshortcuts="/"]:not([disabled])'
         )
+        if (shortcutTarget instanceof HTMLButtonElement) {
+          event.preventDefault()
+          shortcutTarget.click()
+          return
+        }
+        const input =
+          shortcutTarget ??
+          document.querySelector(
+            'main [data-slot="input-group"] input:not([disabled])'
+          )
         if (input instanceof HTMLInputElement) {
           event.preventDefault()
           input.focus()
-          return
-        }
-        // A compact page header keeps its search behind a button that
-        // declares the same shortcut; opening it focuses the field.
-        const searchButton = document.querySelector(
-          'main button[aria-keyshortcuts="/"]:not([disabled])'
-        )
-        if (searchButton instanceof HTMLButtonElement) {
-          event.preventDefault()
-          searchButton.click()
         }
       }
     }

@@ -133,7 +133,7 @@ function EmailMenuItems({ email }: { email: string }) {
  * The header's Email chip: the email choices for the one saved address, or a
  * short menu that asks which when there are several. Nothing without one.
  */
-export function EmailChip({ choices }: { choices: readonly ContactChoice[] }) {
+function EmailChip({ choices }: { choices: readonly ContactChoice[] }) {
   const only = choices.length === 1 ? choices[0] : undefined
   if (only)
     return (
@@ -188,7 +188,7 @@ export function EmailChip({ choices }: { choices: readonly ContactChoice[] }) {
  * A header chip that dials or chats: straight to the one saved number, or a
  * short menu that asks which when there are several.
  */
-export function ContactChip({
+function ContactChip({
   choices,
   icon,
   label,
@@ -519,10 +519,10 @@ function contactKey(value: string, phone: boolean): string {
 
 /**
  * The more mobiles or emails saved beside a main one, as "Mobile 2",
- * "Mobile 3"…, each edited in place; the trash beside Save (or clearing it)
- * removes one, while the main value never offers it. `adding` opens
- * a new empty row at the end (the + beside the main one or the last saved
- * one), which goes away again on Cancel or when left blank.
+ * "Mobile 3"…, each an open field that saves on leave or Enter; its trash
+ * (or clearing it) removes one, while the main value never offers it.
+ * `adding` opens a new empty row at the end (the + beside the main one or
+ * the last saved one), which goes away again on Escape or when left blank.
  */
 export function ExtraContacts({
   party,

@@ -40,7 +40,7 @@ export function writeKeyboardWedgeConfig(config: KeyboardWedgeConfig): void {
   }
 }
 
-export function isKeyboardWedgeSuffix(
+function isKeyboardWedgeSuffix(
   key: string,
   suffix: KeyboardWedgeSuffix
 ): boolean {

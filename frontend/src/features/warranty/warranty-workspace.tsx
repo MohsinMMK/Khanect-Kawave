@@ -4,12 +4,13 @@ import {
   Package01Icon,
   Shield01Icon,
   SmartPhone01Icon,
+  CheckmarkCircle02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { IconTile } from "@/components/icon-tile"
 import { QueryGate } from "@/components/query-state"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
@@ -20,7 +21,11 @@ import {
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
 import { announceHiddenColumn } from "@/components/records-table-notices"
-import { StatusDot, TextCell } from "@/components/register-cells"
+import {
+  RecordLinkCell,
+  StatusDot,
+  TextCell,
+} from "@/components/register-cells"
 import {
   RegisterDisplayMenu,
   type SortDirection,
@@ -34,7 +39,6 @@ import {
   useTablePaging,
 } from "@/lib/register-state"
 import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import {
   WorkspaceToolbar,
@@ -132,21 +136,15 @@ function NameCell({
 }) {
   return (
     <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-      <IconTile size="sm" className="size-6">
+      <IconTile size="xs">
         <HugeiconsIcon icon={icon} aria-hidden="true" className="size-4" />
       </IconTile>
       {onOpen ? (
-        <Button
-          type="button"
-          variant="link"
-          size="text-link"
-          className="max-w-full min-w-0 shrink whitespace-nowrap"
-          aria-label={accessibleLabel}
-          title={label}
-          onClick={onOpen}
-        >
-          <bdi className="min-w-0 truncate">{label}</bdi>
-        </Button>
+        <RecordLinkCell
+          label={label}
+          accessibleLabel={accessibleLabel}
+          onOpen={onOpen}
+        />
       ) : (
         <bdi className="min-w-0 truncate" title={label}>
           {label}
@@ -340,6 +338,74 @@ function policyColumns(): Record<
 }
 
 /** The device warranties in the order the table shows them. */
+type RegisterFilter = {
+  search: string | undefined
+  status: string | undefined
+}
+
+/** One page of claim notes as register rows, for the table and Download. */
+function fetchClaimRows(
+  filter: RegisterFilter,
+  cursor: string | null | undefined,
+  limit: number,
+  signal?: AbortSignal
+) {
+  return fetchWarrantyClaimPage(
+    { ...filter, cursor: cursor ?? undefined, limit },
+    signal
+  ).then((page) => ({
+    ...page,
+    rows: page.items.map((record): ClaimRow => ({
+      ...record,
+      id: record.claim.id,
+    })),
+  }))
+}
+
+/** One page of device warranties as register rows, for the table and Download. */
+function fetchDeviceRows(
+  filter: RegisterFilter,
+  cursor: string | null | undefined,
+  limit: number,
+  signal?: AbortSignal
+) {
+  return fetchWarrantySnapshotPage(
+    { ...filter, cursor: cursor ?? undefined, limit },
+    signal
+  ).then((page) => ({
+    ...page,
+    rows: page.items.map((record): DeviceRow => ({
+      ...record,
+      id: record.snapshot.id,
+    })),
+  }))
+}
+
+/**
+ * A column menu's Move and Hide for one view: moving swaps with the shown
+ * neighbour, hiding toasts with Show again.
+ */
+function moveAndHide<Column extends string, Optional extends Column>(
+  order: {
+    move: (id: Column, offset: -1 | 1, shown: readonly Column[]) => void
+  },
+  hidden: { toggle: (id: Optional, shown: boolean) => void },
+  shownIds: readonly Column[],
+  optional: readonly { id: Optional; label: string }[]
+): Pick<RecordsTableColumnMenu, "onMove" | "onHide"> {
+  return {
+    onMove: (id, offset) => order.move(id as Column, offset, shownIds),
+    onHide: (id) => {
+      const column = id as Optional
+      hidden.toggle(column, false)
+      announceHiddenColumn(
+        optional.find((item) => item.id === column)?.label ?? "Column",
+        () => hidden.toggle(column, true)
+      )
+    },
+  }
+}
+
 function orderDevices(
   deviceRows: DeviceRow[],
   deviceSort: { key: string; direction: "asc" | "desc" }
@@ -469,6 +535,10 @@ export function WarrantyWorkspace({
     queryFn: fetchWarrantyPolicies,
   })
   const claimFilter = `${settledSearch}|${status}`
+  const registerFilter: RegisterFilter = {
+    search: settledSearch || undefined,
+    status: status === "all" ? undefined : status,
+  }
   const claimSize = useTablePageSize("kawave.warranty-claims.page-size")
   const { area: claimSizeArea } = claimSize
   const {
@@ -483,18 +553,7 @@ export function WarrantyWorkspace({
     enabled: activeTab === "claims",
     label: "Claim note pages",
     fetchPage: (cursor, limit, signal) =>
-      fetchWarrantyClaimPage(
-        {
-          search: settledSearch || undefined,
-          status: status === "all" ? undefined : status,
-          cursor,
-          limit,
-        },
-        signal
-      ).then((page) => ({
-        ...page,
-        rows: page.items.map((record) => ({ ...record, id: record.claim.id })),
-      })),
+      fetchClaimRows(registerFilter, cursor, limit, signal),
   })
   const deviceSize = useTablePageSize("kawave.device-warranties.page-size")
   const { area: deviceSizeArea } = deviceSize
@@ -514,21 +573,7 @@ export function WarrantyWorkspace({
     enabled: activeTab === "devices",
     label: "Device warranty pages",
     fetchPage: (cursor, limit, signal) =>
-      fetchWarrantySnapshotPage(
-        {
-          search: settledSearch || undefined,
-          status: status === "all" ? undefined : status,
-          cursor,
-          limit,
-        },
-        signal
-      ).then((page) => ({
-        ...page,
-        rows: page.items.map((record) => ({
-          ...record,
-          id: record.snapshot.id,
-        })),
-      })),
+      fetchDeviceRows(registerFilter, cursor, limit, signal),
   })
   // The server finds matching claims and lists them newest first; Oldest
   // first turns the loaded rows.
@@ -540,8 +585,10 @@ export function WarrantyWorkspace({
     () => orderDevices(deviceRows, deviceSort),
     [deviceRows, deviceSort]
   )
+  // Terms filter in the browser, but on the settled search like the other
+  // views, so every view changes at the same moment.
   const visiblePolicies = useMemo(() => {
-    const query = searchText.trim().toLocaleLowerCase()
+    const query = (search.q ?? "").trim().toLocaleLowerCase()
     const rows = (policies.data ?? []).filter(
       (policy) =>
         (status === "all" ||
@@ -565,12 +612,12 @@ export function WarrantyWorkspace({
           ((left.duration_days ?? Number.POSITIVE_INFINITY) -
             (right.duration_days ?? Number.POSITIVE_INFINITY) || 0)
     )
-  }, [policies.data, searchText, status, policySort])
+  }, [policies.data, search.q, status, policySort])
 
   const policyPaging = useTablePaging({
     rows: visiblePolicies,
     storageKey: "kawave.warranty-terms",
-    resetKey: `${searchText}|${status}`,
+    resetKey: `${settledSearch}|${status}`,
   })
   const { area: policyPagingArea } = policyPaging
 
@@ -629,13 +676,12 @@ export function WarrantyWorkspace({
       ),
     [policyOrder.order, policyHidden.hidden]
   )
-  const claimTableColumns = claimShownIds.map(
-    (id) => claimColumns(openClaim)[id]
-  )
-  const deviceTableColumns = deviceShownIds.map(
-    (id) => deviceColumns(openSnapshot)[id]
-  )
-  const policyTableColumns = policyShownIds.map((id) => policyColumns()[id])
+  const claimColumnById = claimColumns(openClaim)
+  const claimTableColumns = claimShownIds.map((id) => claimColumnById[id])
+  const deviceColumnById = deviceColumns(openSnapshot)
+  const deviceTableColumns = deviceShownIds.map((id) => deviceColumnById[id])
+  const policyColumnById = policyColumns()
+  const policyTableColumns = policyShownIds.map((id) => policyColumnById[id])
 
   // Download takes the open tab: claim notes and device warranties page
   // through the server with the screen's filters, terms are already loaded.
@@ -646,19 +692,8 @@ export function WarrantyWorkspace({
       const collected = await collectPages<ClaimRow, string>({
         limit,
         fetchPage: async (cursor, pageSize) => {
-          const page = await fetchWarrantyClaimPage({
-            search: settledSearch || undefined,
-            status: status === "all" ? undefined : status,
-            cursor: cursor ?? undefined,
-            limit: pageSize,
-          })
-          return {
-            rows: page.items.map((record) => ({
-              ...record,
-              id: record.claim.id,
-            })),
-            next: page.next_cursor,
-          }
+          const page = await fetchClaimRows(registerFilter, cursor, pageSize)
+          return { rows: page.rows, next: page.next_cursor }
         },
       })
       return claimDirection === "asc"
@@ -673,19 +708,8 @@ export function WarrantyWorkspace({
       const collected = await collectPages<DeviceRow, string>({
         limit,
         fetchPage: async (cursor, pageSize) => {
-          const page = await fetchWarrantySnapshotPage({
-            search: settledSearch || undefined,
-            status: status === "all" ? undefined : status,
-            cursor: cursor ?? undefined,
-            limit: pageSize,
-          })
-          return {
-            rows: page.items.map((record) => ({
-              ...record,
-              id: record.snapshot.id,
-            })),
-            next: page.next_cursor,
-          }
+          const page = await fetchDeviceRows(registerFilter, cursor, pageSize)
+          return { rows: page.rows, next: page.next_cursor }
         },
       })
       return { ...collected, rows: orderDevices(collected.rows, deviceSort) }
@@ -705,17 +729,12 @@ export function WarrantyWorkspace({
 
   const claimColumnMenu: RecordsTableColumnMenu = {
     onSort: (_key, next) => setClaimDirection(next ?? "desc"),
-    onMove: (id, offset) =>
-      claimOrder.move(id as ClaimColumn, offset, claimShownIds),
-    onHide: (id) => {
-      const column = id as OptionalClaimColumn
-      claimHidden.toggle(column, false)
-      announceHiddenColumn(
-        OPTIONAL_CLAIM_COLUMNS.find((item) => item.id === column)?.label ??
-          "Column",
-        () => claimHidden.toggle(column, true)
-      )
-    },
+    ...moveAndHide(
+      claimOrder,
+      claimHidden,
+      claimShownIds,
+      OPTIONAL_CLAIM_COLUMNS
+    ),
   }
   const deviceColumnMenu: RecordsTableColumnMenu = {
     onSort: (key, next) =>
@@ -724,17 +743,12 @@ export function WarrantyWorkspace({
           ? { key: key as DeviceSortKey, direction: next }
           : { key: "added", direction: "desc" }
       ),
-    onMove: (id, offset) =>
-      deviceOrder.move(id as DeviceColumn, offset, deviceShownIds),
-    onHide: (id) => {
-      const column = id as OptionalDeviceColumn
-      deviceHidden.toggle(column, false)
-      announceHiddenColumn(
-        OPTIONAL_DEVICE_COLUMNS.find((item) => item.id === column)?.label ??
-          "Column",
-        () => deviceHidden.toggle(column, true)
-      )
-    },
+    ...moveAndHide(
+      deviceOrder,
+      deviceHidden,
+      deviceShownIds,
+      OPTIONAL_DEVICE_COLUMNS
+    ),
   }
   const policyColumnMenu: RecordsTableColumnMenu = {
     onSort: (key, next) =>
@@ -743,17 +757,12 @@ export function WarrantyWorkspace({
           ? { key: key as PolicySortKey, direction: next }
           : { key: "name", direction: "asc" }
       ),
-    onMove: (id, offset) =>
-      policyOrder.move(id as PolicyColumn, offset, policyShownIds),
-    onHide: (id) => {
-      const column = id as OptionalPolicyColumn
-      policyHidden.toggle(column, false)
-      announceHiddenColumn(
-        OPTIONAL_POLICY_COLUMNS.find((item) => item.id === column)?.label ??
-          "Column",
-        () => policyHidden.toggle(column, true)
-      )
-    },
+    ...moveAndHide(
+      policyOrder,
+      policyHidden,
+      policyShownIds,
+      OPTIONAL_POLICY_COLUMNS
+    ),
   }
 
   const searchConfig =
@@ -775,12 +784,6 @@ export function WarrantyWorkspace({
             placeholder: "Search name, coverage or status…",
           }
   const statusOptions = warrantyStatusOptions(activeTab)
-  const statusLabel =
-    activeTab === "claims"
-      ? "Filter claim status"
-      : activeTab === "devices"
-        ? "Filter device warranty status"
-        : "Filter warranty terms status"
   const clearFilters = () => {
     setSearchText("")
     onSearchChange({ q: undefined, status: undefined })
@@ -939,18 +942,16 @@ export function WarrantyWorkspace({
             appliedCount: status !== "all" ? 1 : 0,
             onClear: () => setStatus("all"),
             children: (
-              <Field key={activeTab}>
-                <FieldLabel htmlFor={`${activeTab}-status`}>
-                  {statusLabel}
-                </FieldLabel>
-                <AppSelect
-                  id={`${activeTab}-status`}
-                  value={status}
-                  onChange={setStatus}
-                  placeholder="Status"
-                  options={[{ value: "all", label: "All" }, ...statusOptions]}
-                />
-              </Field>
+              <FilterChoice
+                key={activeTab}
+                id={`${activeTab}-status`}
+                icon={CheckmarkCircle02Icon}
+                label="Status"
+                anyLabel="Any status"
+                value={status === "all" ? "" : status}
+                onChange={(next) => setStatus(next || "all")}
+                options={statusOptions}
+              />
             ),
           }}
           chips={chips}

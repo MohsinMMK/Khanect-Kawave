@@ -43,6 +43,8 @@ export const settingsEn = {
   "settings.saveBar.saving": "Saving…",
   "settings.saveBar.discard": "Discard",
   "settings.characterCount": "{count} of {limit} characters",
+  "settings.taxStatus.applied": "Applied",
+  "settings.taxStatus.notSetUp": "Not set up",
 } satisfies Record<string, string>
 
 export const settingsAr: Record<keyof typeof settingsEn, string> = {
@@ -87,4 +89,6 @@ export const settingsAr: Record<keyof typeof settingsEn, string> = {
   "settings.saveBar.saving": "جارٍ الحفظ…",
   "settings.saveBar.discard": "تجاهل",
   "settings.characterCount": "{count} من {limit} حرف",
+  "settings.taxStatus.applied": "مطبّقة",
+  "settings.taxStatus.notSetUp": "غير مُعدّة",
 }

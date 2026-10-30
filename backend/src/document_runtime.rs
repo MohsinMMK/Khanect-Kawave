@@ -91,6 +91,7 @@ impl DocumentRuntime {
                 crate::document_delivery::snapshot_adapter::LedgerSnapshotSource,
             ),
             renderer: self.renderer.clone(),
+            delivery_enabled: self.worker_enabled(),
         }
     }
     pub fn worker_enabled(&self) -> bool {
@@ -149,17 +150,10 @@ impl DocumentRuntime {
                         Ok(lease) => lease,
                         Err(_) => continue,
                     };
-                // Crash-after-dispatch recovery never reserves quota or resends.
-                if crate::document_delivery::repository::recover_uncertain(lease.pool(), &business)
-                    .await
-                    .is_err()
-                {
-                    continue;
-                }
-                let due:bool=match sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM document_deliveries WHERE business_id=$1 AND attempts<max_attempts AND ((status IN ('queued','retry','ready') AND retry_at<=clock_timestamp() AND (lease_until IS NULL OR lease_until<=clock_timestamp())) OR (status='rendering' AND lease_until<=clock_timestamp())))").bind(&business).fetch_one(lease.pool()).await {Ok(due)=>due,Err(_)=>continue};
-                if !due {
-                    continue;
-                }
+                // `process_one` recovers expired dispatch leases (never
+                // reserving quota or resending) and returns early when nothing
+                // is due, so each shop costs one recovery and one due check
+                // per tick.
                 // S5 provider bridge owns the existing shared quota reservation.
                 // Admission precedes the fresh guard; source locks and the
                 // reserved delivery connection survive bounded send and ack.
@@ -193,6 +187,7 @@ mod tests {
         let runtime = DocumentRuntime::from_map(&state, &|_| None).unwrap();
         assert!(!runtime.worker_enabled());
         assert!(runtime.dependencies().renderer.is_none());
+        assert!(!runtime.dependencies().delivery_enabled);
         assert!(
             DocumentRuntime::from_map(&state, &|name| (name
                 == "KHANECT_DOCUMENT_DELIVERY_ENABLED")

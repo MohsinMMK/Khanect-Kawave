@@ -16,7 +16,7 @@ const ORDER_STATUS_FILTERS = [
   "received",
   "cancelled",
 ] as const
-export type OrderStatusFilter = (typeof ORDER_STATUS_FILTERS)[number]
+type OrderStatusFilter = (typeof ORDER_STATUS_FILTERS)[number]
 
 /** The register's views: every order, then one per natural status. */
 export type OrderRegisterView = "all" | OrderStatusFilter

@@ -1,20 +1,10 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  BarCode01Icon,
-  Building03Icon,
-  CalendarCheckIn01Icon,
-  CardExchange01Icon,
-  Money03Icon,
-  MoneyExchange01Icon,
-  Note01Icon,
-  SmartPhone01Icon,
-  Tag01Icon,
-  UserIcon,
-} from "@hugeicons/core-free-icons"
+import { CardExchange01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
+import { DeviceIdentifierInput } from "@/components/device-identifier-input"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert } from "@/components/query-state"
 import { RecordAddFooter } from "@/components/record-add-sheet"
@@ -54,6 +44,7 @@ import {
   settlementsDraftTotal,
   type SettlementDraft,
 } from "@/lib/settlement"
+import type { LabelCode } from "@/lib/label-codes"
 import type { TradeInView } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
@@ -63,6 +54,8 @@ import {
   useVariantTitle,
   variantOptionLabel,
 } from "@/features/purchases/use-variant-title"
+import { readBoxLabel } from "@/features/purchases/box-label"
+
 import { TradeInCustomerPicker, TradeInDevicePicker } from "./trade-in-pickers"
 
 function settlementTyped(draft: SettlementDraft) {
@@ -387,7 +380,6 @@ export function useTradeInAdd({
   /** One row with its error under the field once Save was pressed. */
   const row = (props: {
     id: string
-    icon: typeof UserIcon
     label: string
     problem?: string
     children: (field: FieldProps) => ReactNode
@@ -436,6 +428,41 @@ export function useTradeInAdd({
       />
     )
 
+  /** IMEI or serial entry with Scan, Paste and Copy, as purchases have. */
+  const identifierInput =
+    (
+      label: string,
+      kind: "imei" | "serial",
+      value: string,
+      onChange: (value: string) => void,
+      onLabel?: (codes: LabelCode[]) => void
+    ) =>
+    (field: FieldProps) => (
+      <DeviceIdentifierInput
+        id={field.id}
+        label={label}
+        kind={kind}
+        value={value}
+        onChange={onChange}
+        invalid={Boolean(field["aria-invalid"])}
+        describedBy={field["aria-describedby"]}
+        disabled={field.disabled}
+        onLabel={onLabel}
+      />
+    )
+  /** A box label fills IMEI 1 and IMEI 2, or the serial, at once. */
+  function fillFromLabel(codes: LabelCode[]) {
+    const read = readBoxLabel(
+      codes,
+      identifierKind === "serial" ? "serial" : "imei"
+    )
+    if (read?.serial) setBuyImei(read.serial)
+    if (read?.imeis) {
+      setBuyImei(read.imeis.first)
+      setBuyImei2(read.imeis.second)
+    }
+  }
+
   const showPeriod = !periodId || !periodDefault.isDefault
   const purchaseProblem = shown(problems.purchasePayment)
   const saleProblem = shown(problems.salePayment)
@@ -455,7 +482,6 @@ export function useTradeInAdd({
           ) : (
             row({
               id: "trade-in-customer",
-              icon: UserIcon,
               label: "Customer",
               problem: problems.party,
               children: (field) => (
@@ -484,7 +510,6 @@ export function useTradeInAdd({
           ) : showPeriod && !periods.isPending ? (
             row({
               id: "trade-in-period",
-              icon: CalendarCheckIn01Icon,
               label: "Accounting period",
               problem: problems.period,
               children: (field) => (
@@ -522,7 +547,6 @@ export function useTradeInAdd({
             <>
               {row({
                 id: "trade-in-model",
-                icon: SmartPhone01Icon,
                 label: "Model",
                 problem: problems.model,
                 children: (field) => (
@@ -551,29 +575,36 @@ export function useTradeInAdd({
               })}
               {row({
                 id: "trade-in-identifier",
-                icon: BarCode01Icon,
                 label: identifierKind === "serial" ? "Serial number" : "IMEI 1",
                 problem: problems.identifier,
-                children: textInput(buyImei, setBuyImei),
+                children: identifierInput(
+                  identifierKind === "serial" ? "Serial number" : "IMEI 1",
+                  identifierKind === "serial" ? "serial" : "imei",
+                  buyImei,
+                  setBuyImei,
+                  fillFromLabel
+                ),
               })}
               {identifierKind === "serial"
                 ? row({
                     id: "trade-in-brand",
-                    icon: Building03Icon,
                     label: "Brand",
                     problem: problems.brand,
                     children: textInput(buySerialScope, setBuySerialScope),
                   })
                 : row({
                     id: "trade-in-imei-2",
-                    icon: BarCode01Icon,
                     label: "IMEI 2",
                     problem: problems.secondImei,
-                    children: textInput(buyImei2, setBuyImei2),
+                    children: identifierInput(
+                      "IMEI 2",
+                      "imei",
+                      buyImei2,
+                      setBuyImei2
+                    ),
                   })}
               {row({
                 id: "trade-in-buy-value",
-                icon: Money03Icon,
                 label: "Agreed value",
                 problem: problems.buyCost,
                 children: moneyInput(buyCost, setBuyCost),
@@ -605,7 +636,6 @@ export function useTradeInAdd({
           ) : (
             row({
               id: "trade-in-sale-device",
-              icon: SmartPhone01Icon,
               label: "Device",
               problem: problems.saleDevice,
               children: (field) => (
@@ -627,7 +657,6 @@ export function useTradeInAdd({
           )}
           {row({
             id: "trade-in-sale-price",
-            icon: Tag01Icon,
             label: "Sale price",
             problem: problems.salePrice,
             children: moneyInput(salePrice, setSalePrice),
@@ -648,7 +677,6 @@ export function useTradeInAdd({
         <RecordFieldSection title="Applied between them">
           {row({
             id: "trade-in-offset",
-            icon: MoneyExchange01Icon,
             label: "Applied amount",
             problem: problems.offset,
             children: (field) => (
@@ -664,7 +692,6 @@ export function useTradeInAdd({
           })}
           {row({
             id: "trade-in-memo",
-            icon: Note01Icon,
             label: "Note",
             children: textInput(memo, setMemo, 500),
           })}

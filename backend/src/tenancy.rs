@@ -291,7 +291,10 @@ pub fn validate_tenant_schema(schema: &str) -> Result<(), AppError> {
 /// no public/control fallback in the path.
 pub fn connect_tenant_pool(base: &PgConnectOptions, schema: &str) -> Result<PgPool, AppError> {
     validate_tenant_schema(schema)?;
-    let options = base.clone().options([("search_path", schema)]);
+    let options = base
+        .clone()
+        .options([("search_path", schema)])
+        .options(crate::config::request_pool_session_limits());
     Ok(PgPoolOptions::new()
         .max_connections(TENANT_POOL_MAX)
         .min_connections(0)
@@ -309,7 +312,9 @@ pub const POOL_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 /// connect time to `kawave_control`. Immutable: no caller can retarget it.
 pub fn connect_control_pool(url: &str) -> Result<PgPool, crate::db::DbUrlError> {
     let options: PgConnectOptions = url.parse().map_err(|_| crate::db::DbUrlError)?;
-    let pinned = options.options([("search_path", crate::db::CONTROL_SCHEMA)]);
+    let pinned = options
+        .options([("search_path", crate::db::CONTROL_SCHEMA)])
+        .options(crate::config::request_pool_session_limits());
     Ok(PgPoolOptions::new()
         .max_connections(CONTROL_POOL_MAX)
         .min_connections(0)
@@ -1584,7 +1589,8 @@ pub async fn revoke_managed_sessions_for_member(
 
 /// Human-readable budget record for docs/tests. Single source of truth for
 /// the <=20 connection allocation asserted by the budget test: actual worst
-/// case 3+5+8+2 = 18 with headroom 2. Test fixtures (<=2) stay outside.
+/// case 3+5+8+1 = 17 with headroom 3 (control, legacy, four cached shop
+/// pools of two, one provision connection). Test fixtures (<=2) stay outside.
 pub fn pool_budget_doc() -> &'static str {
     "budget total<=20 actual=17: control=3, legacy=5, tenant-cache=4x2=8, provision-dedicated=1, headroom=3, test-fixtures<=2 (outside budget)"
 }

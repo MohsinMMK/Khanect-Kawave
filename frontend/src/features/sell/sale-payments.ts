@@ -2,10 +2,13 @@ import {
   addMoney,
   formatMoney,
   moneyAtLeast,
+  moneyDecimalsRule,
   moneyPositive,
   parseStaffMoney,
   subMoney,
+  zeroMoney,
 } from "@/lib/money"
+import { shopCurrency } from "@/lib/shop-location"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import type { CashSessionView } from "@/lib/types"
 import { settlementsDraftTotal, type SettlementDraft } from "@/lib/settlement"
@@ -45,11 +48,11 @@ export function saleDiscountError(
   gross: string | null
 ): string | null {
   const amount = parseStaffMoney(discount.trim() || "0.00")
-  if (!amount) return "Enter a discount amount with up to 2 decimals."
+  if (!amount) return `Enter a discount amount ${moneyDecimalsRule()}.`
   if (amount.startsWith("-") || (gross && !moneyAtLeast(gross, amount)))
     return gross
-      ? `Enter a discount from QAR 0.00 to QAR ${gross}.`
-      : "Enter a discount of QAR 0.00 or more."
+      ? `Enter a discount from ${formatMoney(zeroMoney())} to ${shopCurrency()} ${gross}.`
+      : `Enter a discount of ${formatMoney(zeroMoney())} or more.`
   return null
 }
 

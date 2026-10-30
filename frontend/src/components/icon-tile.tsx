@@ -2,6 +2,8 @@ import type { ComponentProps } from "react"
 import { cn } from "cn"
 
 const iconTileSizes = {
+  /** The 24px kind tile beside a register row's name or number. */
+  xs: "size-6",
   /** The 32px kind tile beside a drawer's record title. */
   drawer: "size-8",
   /** The 32px shop mark in the sidebar's shop menu. */

@@ -5,6 +5,11 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   CheckmarkCircle02Icon,
   Copy01Icon,
+  FullScreenIcon,
+  Link01Icon,
+  PackageRemoveIcon,
+  PencilEdit01Icon,
+  PinIcon,
   Shield01Icon,
   SmartPhone01Icon,
 } from "@hugeicons/core-free-icons"
@@ -63,6 +68,7 @@ import {
   deviceStatusLabel,
 } from "@/lib/staff-labels"
 import type { DeviceView, IdentifierView } from "@/lib/types"
+import { useBusinessAction } from "@/lib/use-business-action"
 
 import {
   CorrectIdentifierSheet,
@@ -418,10 +424,12 @@ export function DeviceHeaderActions({
                 />
               }
             >
+              <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
               Open device page
             </DropdownMenuItem>
           )}
           <DropdownMenuItem onClick={() => void copyRecordLink(navEntry.href)}>
+            <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
             Copy link
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -429,6 +437,7 @@ export function DeviceHeaderActions({
               pinned ? navMemory.unpin(navEntry.href) : navMemory.pin(navEntry)
             }
           >
+            <HugeiconsIcon icon={PinIcon} aria-hidden="true" />
             {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
           </DropdownMenuItem>
         </DropdownMenuGroup>
@@ -438,11 +447,13 @@ export function DeviceHeaderActions({
             <DropdownMenuGroup>
               {canCorrect ? (
                 <DropdownMenuItem onClick={onCorrect}>
+                  <HugeiconsIcon icon={PencilEdit01Icon} aria-hidden="true" />
                   Correct IMEI or serial number
                 </DropdownMenuItem>
               ) : null}
               {canWriteOff ? (
                 <DropdownMenuItem variant="destructive" onClick={onWriteOff}>
+                  <HugeiconsIcon icon={PackageRemoveIcon} aria-hidden="true" />
                   Write off
                 </DropdownMenuItem>
               ) : null}
@@ -605,9 +616,10 @@ export function DeviceDetails({
   canBooks: boolean
 }) {
   const queryClient = useQueryClient()
+  const businessAction = useBusinessAction()
   const labels = identifierLabels(device.identifiers)
   async function saveNotes(notes: string) {
-    const saved = await updateDevice(device.id, { notes })
+    const saved = await businessAction(() => updateDevice(device.id, { notes }))
     queryClient.setQueryData(keys.device(device.id), saved)
     await queryClient.invalidateQueries({ queryKey: keys.devices("pages") })
   }

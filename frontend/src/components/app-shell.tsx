@@ -118,8 +118,7 @@ import { useAuth } from "@/lib/auth"
 import { useAppearance } from "@/lib/appearance-context"
 import type { AppearanceLanguage } from "@/lib/appearance"
 import { useDirectionSetting } from "@/lib/direction-context"
-import { fetchSettings } from "@/lib/api"
-import { keys } from "@/lib/query-keys"
+import { settingsQueryOptions } from "@/lib/settings-query"
 import { can } from "@/lib/permissions"
 import { canRole } from "@/lib/roles"
 import type { RetailCapabilities, Role } from "@/lib/types"
@@ -992,7 +991,6 @@ function AppSidebar({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className="max-md:size-11"
                   aria-label={t("shell.searchWithShortcut", {
                     shortcut: commandKey,
                   })}
@@ -1704,8 +1702,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // A shop waiting for approval, or a person who still has to create their
   // first password, has no settings to read yet.
   const settings = useQuery({
-    queryKey: keys.settings,
-    queryFn: fetchSettings,
+    ...settingsQueryOptions(),
     enabled:
       Boolean(user) && !waitingForAccess(user) && !needsFirstPassword(user),
   })

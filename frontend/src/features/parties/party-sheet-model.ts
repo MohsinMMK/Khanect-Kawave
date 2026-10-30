@@ -22,7 +22,7 @@ import { buildPartyFieldPatch, type PartyFieldEdit } from "./party-request"
 export type PartyRecordKind = "customer" | "supplier"
 
 /** Shown when someone else saved the record after this screen loaded it. */
-export function partyChangedMessage(kind: PartyRecordKind) {
+function partyChangedMessage(kind: PartyRecordKind) {
   return `Someone else changed this ${kind}. Check and try again.`
 }
 
@@ -140,16 +140,4 @@ export function entityTypeValue(type: PartyEntityType): string {
 /** Payment terms as shop words. */
 export function termsLabel(days: number): string {
   return days === 0 ? "Due immediately" : `${days} days`
-}
-
-/**
- * Typed payment terms: whole days up to ten years, `null` for blank (the
- * default applies), `undefined` when it cannot be saved.
- */
-export function parseTermsDays(value: string): number | null | undefined {
-  const trimmed = value.trim()
-  if (!trimmed) return null
-  if (!/^\d+$/.test(trimmed)) return undefined
-  const days = Number(trimmed)
-  return days <= 3650 ? days : undefined
 }

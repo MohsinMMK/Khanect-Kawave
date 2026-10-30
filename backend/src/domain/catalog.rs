@@ -909,6 +909,10 @@ pub async fn update_variant(
     // Read, merge and write inside one transaction holding the item row, so
     // two partial edits cannot overwrite each other's fields.
     let mut tx = pool.begin().await?;
+    // Postings read the tracking mode under this lock, not the row lock, so
+    // take it first; a first posting cannot then land between the history
+    // check below and the tracking or unit change.
+    super::stock::lock_variant_any_status(&mut tx, id).await?;
     let locked =
         sqlx::query_scalar::<_, String>("SELECT id FROM variants WHERE id = $1 FOR UPDATE")
             .bind(id)
@@ -918,12 +922,24 @@ pub async fn update_variant(
         return Err(AppError::not_found("Item not found."));
     }
     let stored = get_variant(&mut *tx, id).await?;
+    let was_active = stored.is_active;
     let current_tracking_mode = stored.tracking_mode.clone();
     let current_base_unit_id = stored.base_unit_id.clone();
     let current_trim_id = stored.trim_id.clone();
     let product_id = stored.product_id.clone();
     let write = merge_variant_patch(stored, patch);
     let (tracking_mode, required_kind) = validate_variant(&write)?;
+    let is_active = write.is_active.unwrap_or(true);
+    // An inactive item cannot be sold, counted or moved, so stock left on it
+    // would be stranded. The variant lock above makes this check race-free
+    // against postings, which take the same lock before writing stock.
+    if was_active && !is_active && variant_has_stock(&mut *tx, id).await? {
+        let mut error = AppError::validation(
+            "This item still has stock. Sell it, move it or correct its stock to zero before you archive it.",
+        );
+        error.details = Some(json!({ "fields": { "is_active": "has_stock" } }));
+        return Err(error);
+    }
     let desired_base_unit_id = write
         .base_unit_id
         .as_ref()
@@ -977,13 +993,36 @@ pub async fn update_variant(
     .bind(write.condition_default.as_str())
     .bind(required_kind)
     .bind(desired_base_unit_id)
-    .bind(write.is_active.unwrap_or(true))
+    .bind(is_active)
     .bind(desired_trim_id)
     .execute(&mut *tx)
     .await?;
     let updated = get_variant(&mut *tx, id).await?;
     tx.commit().await?;
     Ok(updated)
+}
+
+/// Stock on hand or in transit: any location (transit included) where the
+/// item's quantity events do not net to zero, or any device still in stock.
+async fn variant_has_stock<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    id: &str,
+) -> Result<bool, AppError> {
+    let has_stock = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (
+             SELECT 1 FROM stock_cost_events
+             WHERE variant_id = $1 AND device_id IS NULL
+             GROUP BY location_id
+             HAVING SUM(quantity) <> 0
+         ) OR EXISTS (
+             SELECT 1 FROM devices
+             WHERE variant_id = $1 AND status IN ('available', 'return_hold', 'in_transit')
+         )",
+    )
+    .bind(id)
+    .fetch_one(executor)
+    .await?;
+    Ok(has_stock)
 }
 
 /// Fill every field the patch leaves out from the stored item. A missing

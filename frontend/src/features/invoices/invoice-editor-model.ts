@@ -21,10 +21,13 @@ import type {
   InvoiceDraftLineKind,
 } from "@/lib/invoice-drafts"
 import {
+  displayQuantity,
   addQuantity,
+  formatMoney,
   isQuantityString,
   isWholeQuantity,
   moneyAtLeast,
+  moneyDecimalsRule,
   moneyEqual,
   moneyPositive,
   parsePercent,
@@ -32,11 +35,13 @@ import {
   percentOfMoney,
   quantityPositive,
   subMoney,
+  zeroMoney,
 } from "@/lib/money"
+import { shopCurrency } from "@/lib/shop-location"
 import type { ResolvedPrice, SalePaymentTermsOverride } from "@/lib/types"
 import {
+  invoiceTermsDays,
   isCalendarDate,
-  parseTermsDays,
   type InvoiceTermsChoice,
 } from "./invoice-terms"
 
@@ -100,7 +105,7 @@ export const CUSTOMER_TERMS: InvoiceTermsChoice = {
 }
 
 /** Price source used when the saved price could not be read. */
-export const UNKNOWN_PRICE_SOURCE: ResolvedPrice = {
+const UNKNOWN_PRICE_SOURCE: ResolvedPrice = {
   price: null,
   source_type: "manual",
   source_label: "Saved price unavailable",
@@ -129,7 +134,7 @@ export function emptyInvoiceEditorState(
  * Only a new invoice starts with them; a reloaded or duplicated draft keeps
  * whatever it saved. Trimmed and bounded like the field itself.
  */
-export function defaultInvoiceNotes(value: string | null | undefined): string {
+function defaultInvoiceNotes(value: string | null | undefined): string {
   const trimmed = value?.trim() ?? ""
   return Array.from(trimmed).length <= CUSTOMER_NOTES_MAX_LENGTH ? trimmed : ""
 }
@@ -162,9 +167,7 @@ function draftLineDiscount(line: InvoiceEditorLine): CartLineDiscount {
 }
 
 /** Saved form of one line; text that does not parse is saved as missing. */
-export function invoiceDraftLine(
-  line: InvoiceEditorLine
-): InvoiceDraftLineContent {
+function invoiceDraftLine(line: InvoiceEditorLine): InvoiceDraftLineContent {
   const unitPrice = parseStaffMoney(line.unit_price)
   const discount = draftLineDiscount(line)
   if (line.kind === "device")
@@ -205,7 +208,7 @@ export function invoiceTermsOverride(
 ): SalePaymentTermsOverride | null {
   if (!state.party_id) return null
   if (state.terms.mode === "days") {
-    const days = parseTermsDays(state.terms.days)
+    const days = invoiceTermsDays(state.terms.days)
     return days === null ? null : { payment_terms_days: days }
   }
   if (state.terms.mode === "date")
@@ -353,7 +356,7 @@ export function addInvoiceLine(
           lines: [...lines],
           message: `${item.title} is already on this invoice. Correct its quantity.`,
         }
-      const next = addQuantity(line.quantity.trim(), "1").replace(/\.?0+$/, "")
+      const next = displayQuantity(addQuantity(line.quantity.trim(), "1"))
       return {
         lines: lines.map((current, position) =>
           position === index ? { ...current, quantity: next } : current
@@ -517,9 +520,9 @@ export function invoiceLineBaseError(line: InvoiceEditorLine): string | null {
   if (!line.unit_price.trim())
     return line.pack_version_id
       ? "Enter the price for this unit."
-      : "No saved price. Enter a QAR price with at most 2 decimals."
+      : `No saved price. Enter a ${shopCurrency()} price ${moneyDecimalsRule()}.`
   if (!parseStaffMoney(line.unit_price))
-    return "Enter a QAR price with no more than 2 decimal places."
+    return `Enter a ${shopCurrency()} price ${moneyDecimalsRule()}.`
   return null
 }
 
@@ -529,7 +532,7 @@ function invoiceLineGross(line: InvoiceEditorLine): string | null {
 }
 
 /** True when staff typed a non-zero line discount. */
-export function invoiceLineHasDiscount(line: InvoiceEditorLine): boolean {
+function invoiceLineHasDiscount(line: InvoiceEditorLine): boolean {
   const text = line.discount_value.trim()
   if (!text) return false
   const parsed = parseStaffMoney(text)
@@ -554,27 +557,25 @@ export function invoiceLineDiscountError(
       return "Enter a discount percent above 0 and at most 100, with up to 2 decimals."
     if (!gross) return null
     if (!moneyPositive(percentOfMoney(gross, percent)))
-      return "This percent rounds to QAR 0.00 on this line. Enter a larger discount."
+      return `This percent rounds to ${formatMoney(zeroMoney())} on this line. Enter a larger discount.`
     return null
   }
   const amount = parseStaffMoney(text)
   if (!amount || !moneyPositive(amount))
-    return "Enter a discount in QAR above zero with up to 2 decimals."
+    return `Enter a discount in ${shopCurrency()} above zero ${moneyDecimalsRule()}.`
   if (gross && !moneyAtLeast(gross, amount))
-    return `The discount cannot be more than the line amount (QAR ${gross}).`
+    return `The discount cannot be more than the line amount (${shopCurrency()} ${gross}).`
   return null
 }
 
 /** The valid, positive discount sent for the line (none when empty or zero). */
-export function invoiceLineDiscount(line: InvoiceEditorLine): CartLineDiscount {
+function invoiceLineDiscount(line: InvoiceEditorLine): CartLineDiscount {
   if (!invoiceLineHasDiscount(line) || invoiceLineDiscountError(line)) return {}
   return draftLineDiscount(line)
 }
 
 /** Money value of a valid line discount, or null when there is none. */
-export function invoiceLineDiscountAmount(
-  line: InvoiceEditorLine
-): string | null {
+function invoiceLineDiscountAmount(line: InvoiceEditorLine): string | null {
   const discount = invoiceLineDiscount(line)
   const gross = invoiceLineGross(line)
   if (discount.discount_amount) return discount.discount_amount
@@ -590,7 +591,7 @@ export function invoiceLineDiscountLabel(
   const amount = invoiceLineDiscountAmount(line)
   if (!amount) return null
   const percent = invoiceLineDiscount(line).discount_percent
-  return `−QAR ${amount}${percent ? ` (${plainPercent(percent)}%)` : ""}`
+  return `−${shopCurrency()} ${amount}${percent ? ` (${plainPercent(percent)}%)` : ""}`
 }
 
 function cartLineShape(line: InvoiceEditorLine): CartLine {
@@ -636,7 +637,7 @@ function cartLineShape(line: InvoiceEditorLine): CartLine {
  * The cart line posted for an editor line (with its valid line discount, if
  * any), or null while it is incomplete.
  */
-export function invoiceCartLine(line: InvoiceEditorLine): CartLine | null {
+function invoiceCartLine(line: InvoiceEditorLine): CartLine | null {
   if (invoiceLineError(line)) return null
   if (
     (line.kind === "device" && !line.device_id) ||

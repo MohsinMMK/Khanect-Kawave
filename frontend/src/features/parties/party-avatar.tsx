@@ -1,14 +1,14 @@
-import { useId, useRef, useState, type FormEvent } from "react"
+import { useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Camera01Icon, Delete02Icon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { errorMessage } from "@/components/form-utils"
+import { InlineField } from "@/components/inline-field"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { FieldError } from "@/components/ui/field"
 import {
   Popover,
   PopoverContent,
@@ -49,7 +49,8 @@ export function PartyAvatar({
 /**
  * The header picture. With the contacts permission it opens the profile:
  * change or remove the picture (shrunk and compressed here before upload)
- * and rename. Without it, it is only the picture.
+ * and rename in an open field (leaving it or Enter saves, Escape undoes).
+ * Without it, it is only the picture.
  */
 export function PartyProfileButton({
   party,
@@ -81,30 +82,15 @@ export function PartyProfileButton({
         <PopoverHeader>
           <PopoverTitle>Profile</PopoverTitle>
         </PopoverHeader>
-        {/* Keyed so reopening starts from the saved name. */}
-        {open ? (
-          <PartyProfileForm
-            key={party.display_name}
-            party={party}
-            onDone={() => setOpen(false)}
-          />
-        ) : null}
+        {open ? <PartyProfileForm party={party} /> : null}
       </PopoverContent>
     </Popover>
   )
 }
 
-function PartyProfileForm({
-  party,
-  onDone,
-}: {
-  party: Party
-  onDone: () => void
-}) {
+function PartyProfileForm({ party }: { party: Party }) {
   const queryClient = useQueryClient()
   const fileRef = useRef<HTMLInputElement>(null)
-  const nameId = useId()
-  const [name, setName] = useState(party.display_name)
   const [problem, setProblem] = useState<string | null>(null)
 
   async function saved(next: Party) {
@@ -131,35 +117,10 @@ function PartyProfileForm({
     },
     onError: (error) => setProblem(errorMessage(error)),
   })
-  const rename = useMutation({
-    // Sends the loaded version back; a newer save elsewhere reloads the
-    // record and explains instead of overwriting it.
-    mutationFn: (value: string) =>
-      savePartyField(queryClient, party, { field: "display_name", value }),
-    onSuccess: () => {
-      toast.success("Name saved.")
-      onDone()
-    },
-    onError: (error) => setProblem(errorMessage(error)),
-  })
-  const busy = picture.isPending || removal.isPending || rename.isPending
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const value = name.trim()
-    if (!value) {
-      setProblem("Enter a name.")
-      return
-    }
-    if (value === party.display_name) {
-      onDone()
-      return
-    }
-    rename.mutate(value)
-  }
+  const busy = picture.isPending || removal.isPending
 
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+    <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
         <PartyAvatar party={party} size="profile" />
         <div className="flex flex-wrap gap-2">
@@ -212,32 +173,22 @@ function PartyProfileForm({
           }}
         />
       </div>
-      <Field data-invalid={problem ? true : undefined}>
-        <FieldLabel htmlFor={nameId}>Name</FieldLabel>
-        <Input
-          id={nameId}
-          dir="auto"
-          value={name}
-          maxLength={200}
-          disabled={busy}
-          aria-invalid={problem ? true : undefined}
-          onChange={(event) => setName(event.target.value)}
-        />
-        {problem ? <FieldError>{problem}</FieldError> : null}
-      </Field>
-      <div className="flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy}
-          onClick={onDone}
-        >
-          Cancel
-        </Button>
-        <Button type="submit" disabled={busy}>
-          Save
-        </Button>
-      </div>
-    </form>
+      {problem ? <FieldError>{problem}</FieldError> : null}
+      <InlineField
+        label="Name"
+        value={party.display_name}
+        canEdit
+        editor={{ kind: "text", maxLength: 200 }}
+        validate={(value) => (value.trim() ? undefined : "Enter a name.")}
+        // Sends the loaded version back; a newer save elsewhere reloads the
+        // record and explains instead of overwriting it.
+        onSave={(value) =>
+          savePartyField(queryClient, party, {
+            field: "display_name",
+            value: value.trim(),
+          })
+        }
+      />
+    </div>
   )
 }

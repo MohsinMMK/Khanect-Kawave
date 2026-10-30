@@ -28,6 +28,7 @@ import {
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { formatShop } from "@/lib/qatar"
 import { keys } from "@/lib/query-keys"
+import { readableCode } from "@/lib/staff-labels"
 import { fulfillmentCreateReason } from "@/features/invoices/invoice-actions"
 import type {
   FulfillmentEligibleLine,
@@ -35,13 +36,6 @@ import type {
   FulfillmentRecord,
   LineIdentityView,
 } from "@/lib/types"
-
-function titleCase(value: string) {
-  return value
-    .split("_")
-    .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
-    .join(" ")
-}
 
 function lineLabel(line: {
   line_kind: string
@@ -387,8 +381,8 @@ export function AfterSalesPanel({
           <Card key={record.id}>
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle>{titleCase(record.mode)}</CardTitle>
-                <Badge variant="outline">{titleCase(record.status)}</Badge>
+                <CardTitle>{readableCode(record.mode)}</CardTitle>
+                <Badge variant="outline">{readableCode(record.status)}</Badge>
               </div>
               <p className="text-sm text-muted-foreground">
                 Version {record.version}
@@ -412,7 +406,7 @@ export function AfterSalesPanel({
                   {record.events.map((event, index) => (
                     <li key={`${event.created_at}-${index}`}>
                       <span className="font-medium">
-                        {titleCase(event.to_status)}
+                        {readableCode(event.to_status)}
                       </span>
                       <span className="text-muted-foreground">
                         {" "}
@@ -437,7 +431,7 @@ export function AfterSalesPanel({
                         disabled={transition.isPending}
                         onClick={() => transition.mutate({ record, status })}
                       >
-                        Mark {titleCase(status)}
+                        Mark {readableCode(status)}
                       </Button>
                     ))}
                   <Button

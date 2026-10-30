@@ -25,7 +25,7 @@ const GOODS_DOCUMENTS = new Set([
   "purchase_return",
 ])
 
-export type PartyActivityDocument = DocumentSummary
+type PartyActivityDocument = DocumentSummary
 
 /** Sales and sale returns open in the invoice panel; others open their page. */
 const PANEL_DOCUMENTS = new Set(["sale", "sale_return"])

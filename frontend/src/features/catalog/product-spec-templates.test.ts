@@ -7,7 +7,7 @@ import {
 } from "./product-spec-templates"
 
 describe("productSpecKind", () => {
-  it("reads a device's kind from its name, then its category", () => {
+  it("reads a device's kind from its name, then its category, and has no specifications for services or before a type is chosen", () => {
     expect(
       productSpecKind({
         kind: "device",
@@ -36,6 +36,12 @@ describe("productSpecKind", () => {
         categoryName: "",
       })
     ).toBe("device")
+    expect(
+      productSpecKind({ kind: "service", productName: "", categoryName: "" })
+    ).toBeNull()
+    expect(
+      productSpecKind({ kind: null, productName: "", categoryName: "" })
+    ).toBeNull()
   })
 
   it("lets the product name win over its category for accessories", () => {
@@ -75,26 +81,14 @@ describe("productSpecKind", () => {
       })
     ).toBe("accessory")
   })
-
-  it("has no specifications for services or before a type is chosen", () => {
-    expect(
-      productSpecKind({ kind: "service", productName: "", categoryName: "" })
-    ).toBeNull()
-    expect(
-      productSpecKind({ kind: null, productName: "", categoryName: "" })
-    ).toBeNull()
-  })
 })
 
 describe("spec templates", () => {
-  it("records laptops and watches by serial, others by IMEI", () => {
+  it("records laptops and watches by serial, others by IMEI, and keeps every template within the 20 specification limit", () => {
     expect(suggestedIdentifier("laptop")).toBe("serial")
     expect(suggestedIdentifier("watch")).toBe("serial")
     expect(suggestedIdentifier("phone")).toBe("imei")
     expect(suggestedIdentifier(null)).toBe("imei")
-  })
-
-  it("keeps every template within the 20 specification limit", () => {
     for (const names of Object.values(SPEC_NAMES)) {
       expect(names.length).toBeLessThanOrEqual(20)
       expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(

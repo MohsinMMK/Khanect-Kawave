@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
+import {
+  ArrowLeft01Icon,
+  Copy01Icon,
+  Delete02Icon,
+  Invoice01Icon,
+} from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
 import { AppSelect } from "@/components/app-select"
@@ -37,14 +42,6 @@ import {
 } from "@/components/ui/empty"
 import { Kbd } from "@/components/ui/kbd"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
   Field,
   FieldDescription,
   FieldGroup,
@@ -56,6 +53,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { DocumentTotals } from "@/features/sales-documents/document-totals"
+import { DraftConflictDialog } from "@/features/sales-documents/draft-conflict-dialog"
+import { DUPLICATE_ONLY_DEVICES } from "@/features/sales-documents/duplicate-lines"
 import { partyContact } from "@/features/sales-documents/customer-contact"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
 import { currentPaperPresentation } from "@/features/sales-documents/document-branding"
@@ -100,6 +99,7 @@ import {
   type InvoiceDraftView,
 } from "@/lib/invoice-drafts"
 import { moneyEqual, parseStaffMoney, subMoney } from "@/lib/money"
+import { shopCurrency } from "@/lib/shop-location"
 import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
 import { businessQueryKey } from "@/lib/session-runtime"
@@ -812,7 +812,7 @@ export function InvoiceEditorPage({
       leading={
         <Link
           {...(draft ? invoiceDraftsLink() : { to: "/invoices" as const })}
-          aria-label="Back to invoices"
+          aria-label={draft ? "Back to invoice drafts" : "Back to invoices"}
           className={cn(
             buttonVariants({ variant: "ghost", size: "icon" }),
             "shrink-0"
@@ -825,7 +825,9 @@ export function InvoiceEditorPage({
           />
         </Link>
       }
+      titleBand
       title={draft ? "Invoice draft" : "New invoice"}
+      titleIcon={Invoice01Icon}
       titleProps={{ compact: true }}
       metaOnPhone
       meta={
@@ -860,11 +862,12 @@ export function InvoiceEditorPage({
                         {
                           id: "duplicate",
                           label: "Duplicate draft",
+                          icon: Copy01Icon,
                           onSelect: () => void duplicateDraft(),
                           disabledReason: !state.lines.some(
                             (line) => line.kind !== "device"
                           )
-                            ? "Only device lines — a device is sold once"
+                            ? DUPLICATE_ONLY_DEVICES
                             : duplicate.pending || duplicatePreparing
                               ? "Creating the new draft…"
                               : undefined,
@@ -872,6 +875,7 @@ export function InvoiceEditorPage({
                         {
                           id: "discard",
                           label: "Discard draft",
+                          icon: Delete02Icon,
                           variant: "destructive",
                           onSelect: () => setDialog("discard"),
                         },
@@ -1009,7 +1013,7 @@ export function InvoiceEditorPage({
         <p role="status" className="text-sm text-muted-foreground">
           Your discounts replace promotions
           {replacedPromotion && !moneyEqual(replacedPromotion, "0.00")
-            ? ` (QAR ${replacedPromotion})`
+            ? ` (${shopCurrency()} ${replacedPromotion})`
             : ""}
           .
         </p>
@@ -1031,7 +1035,7 @@ export function InvoiceEditorPage({
           <FieldGroup density="form-compact">
             <Field>
               <FieldLabel htmlFor="invoice-discount">
-                Manual discount (QAR)
+                Manual discount ({shopCurrency()})
               </FieldLabel>
               <Input
                 id="invoice-discount"
@@ -1228,14 +1232,11 @@ export function InvoiceEditorPage({
                     }
                   : current
             )
-            void Promise.all([
-              queryClient.invalidateQueries({
-                queryKey: keys.invoiceDraftPages,
-              }),
-              queryClient.invalidateQueries({
-                queryKey: businessQueryKey(["documents"]),
-              }),
-            ])
+            // Posting already refreshes documents (refreshAfterPosting);
+            // only the draft register is this screen's own.
+            void queryClient.invalidateQueries({
+              queryKey: keys.invoiceDraftPages,
+            })
             // The draft is now the invoice: nothing is left to lose, and the
             // leave guard still holds this render's open sheet.
             void navigate({
@@ -1279,33 +1280,11 @@ export function InvoiceEditorPage({
           }}
         />
       ) : null}
-      <Dialog
+      <DraftConflictDialog
         open={dialog === "conflict"}
-        onOpenChange={(open) => {
-          if (!open) setDialog(null)
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>This draft changed elsewhere</DialogTitle>
-            <DialogDescription>
-              Someone saved a newer version. Reload it and keep your edits on
-              top, or discard your edits and use the saved version.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => void resolveConflict(false)}
-            >
-              Discard mine
-            </Button>
-            <Button onClick={() => void resolveConflict(true)}>
-              Reload and keep my edits
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        onClose={() => setDialog(null)}
+        onResolve={(keepMine) => void resolveConflict(keepMine)}
+      />
       <AlertDialog
         open={dialog === "discard"}
         onOpenChange={(open) => {

@@ -30,10 +30,11 @@ import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useElementWidth } from "@/hooks/use-element-width"
 import { useMinWidth } from "@/hooks/use-min-width"
-import { fetchSettings, patchDocumentSettings } from "@/lib/api"
+import { patchDocumentSettings } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
+import { settingsQueryOptions } from "@/lib/settings-query"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { characterCount } from "@/lib/profile-api"
 import type { ShopSettings } from "@/lib/types"
@@ -207,8 +208,7 @@ export function DocumentSettingsSection({
     setReloading(true)
     try {
       const latest = await client.fetchQuery({
-        queryKey: keys.settings,
-        queryFn: fetchSettings,
+        ...settingsQueryOptions(),
         staleTime: 0,
       })
       // Untouched fields take the latest values; only real edits are kept.

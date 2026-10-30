@@ -43,11 +43,12 @@ import {
   fetchOperationalAlerts,
   fetchOpenPeriods,
   fetchPeriods,
-  fetchSettings,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { useT } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
+import { settingsQueryOptions } from "@/lib/settings-query"
+import { taxStatusLabel } from "@/lib/tax-status"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import { formatMoney } from "@/lib/money"
@@ -119,8 +120,6 @@ function TaskLink({
   onAction?: () => void
   link?: HomeTaskLink
 }) {
-  const className =
-    "group flex min-h-20 flex-col items-center justify-center text-center md:min-h-22 md:flex-row md:justify-start md:text-start"
   const content = (
     <>
       <HugeiconsIcon
@@ -144,25 +143,16 @@ function TaskLink({
       />
     </>
   )
-  return link ? (
+  return (
     <RecordPanel
       variant="muted"
+      layout="task"
       padding="tile"
       spacing="tile"
       interactive="tile"
-      render={<Link {...link} />}
-      className={className}
-    >
-      {content}
-    </RecordPanel>
-  ) : (
-    <RecordPanel
-      variant="muted"
-      padding="tile"
-      spacing="tile"
-      interactive="tile"
-      render={<button type="button" onClick={onAction} />}
-      className={className}
+      render={
+        link ? <Link {...link} /> : <button type="button" onClick={onAction} />
+      }
     >
       {content}
     </RecordPanel>
@@ -175,7 +165,7 @@ export function HomePage() {
   const { user } = useAuth()
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [alertsOpen, setAlertsOpen] = useState(false)
-  const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
+  const settings = useQuery(settingsQueryOptions())
   const periods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
@@ -234,11 +224,7 @@ export function HomePage() {
       : openTill
         ? t("home.till.open")
         : t("home.till.closed")
-  const taxStatus = settings.data?.tax_status
-  const taxLabel =
-    taxStatus === "not_configured"
-      ? t("home.details.taxNotConfigured")
-      : taxStatus?.replaceAll("_", " ")
+  const taxLabel = settings.data ? taxStatusLabel(settings.data, t) : undefined
   const alertCount = operationalAlerts.data?.reduce(
     (total, alert) => total + alert.count,
     0
@@ -322,7 +308,7 @@ export function HomePage() {
                       render: (
                         <Link
                           to="/money"
-                          search={{ task: "cash", party: undefined }}
+                          search={{ task: "cash-shift", party: undefined }}
                         />
                       ),
                     }

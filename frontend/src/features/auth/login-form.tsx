@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input"
 import { shopHome } from "@/features/auth/shop-choices"
 import { fetchLifecycleStatus } from "@/lib/account-lifecycle"
 import { useAuth } from "@/lib/auth"
+import { keys } from "@/lib/query-keys"
 import {
   continueWithGoogle,
   googleResultMessage,
@@ -61,7 +62,7 @@ export function LoginForm({
       : null
   )
   const status = useQuery({
-    queryKey: ["public", "lifecycle-status"],
+    queryKey: keys.publicLifecycleStatus,
     queryFn: ({ signal }) => fetchLifecycleStatus(signal),
   })
   async function signInWithGoogle() {
@@ -180,12 +181,21 @@ export function LoginForm({
         return
       }
       if (error instanceof ApiRequestError && error.status === 429) {
-        // The sign-in limit; an immediate retry would be refused again.
+        // The sign-in limit (30 failed tries in 15 minutes per address); an
+        // immediate retry would be refused again.
         setServerError({
           title: "Sign-in paused",
-          message:
-            "Too many sign-in attempts. Wait a few minutes and try again.",
+          message: "Too many tries. Wait a few minutes and try again.",
           retryable: false,
+        })
+        return
+      }
+      if (error instanceof ApiRequestError && error.code === "pool_saturated") {
+        // Every sign-in slot is in use; nothing is wrong with the details.
+        setServerError({
+          title: "Sign-in busy",
+          message: "Sign-in is busy. Try again in a moment.",
+          retryable: true,
         })
         return
       }

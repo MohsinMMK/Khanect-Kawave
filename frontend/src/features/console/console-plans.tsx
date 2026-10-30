@@ -146,6 +146,7 @@ export function ConsolePlans({ operator }: { operator: ConsoleOperator }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
+        titleBand
         title={t("console.nav.plans")}
         titleIcon={Layers01Icon}
         moreLabel={t("console.plans.more")}

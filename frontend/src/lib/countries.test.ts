@@ -61,7 +61,7 @@ describe("country list", () => {
     ).toEqual({ date: "23 Oct 2026", time: "04:05", price: "USD 1,250.50" })
   })
 
-  it("names currencies and orders a country's zones west to east", () => {
+  it("names currencies, orders a country's zones west to east and finds a country by name, code or currency", () => {
     expect(currencyLabel(countryByCode("QA")!)).toMatch(
       /^Qatari riyal \(QAR\)$/i
     )
@@ -76,9 +76,7 @@ describe("country list", () => {
       zone: "America/Los_Angeles",
       label: "Los Angeles (UTC−8)",
     })
-  })
 
-  it("finds a country by name, code or currency", () => {
     const india = countryByCode("IN")!
     expect(countryMatches(india, "ind")).toBe(true)
     expect(countryMatches(india, "IN")).toBe(true)

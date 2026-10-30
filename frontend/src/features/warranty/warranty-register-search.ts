@@ -11,10 +11,10 @@ import {
 } from "./warranty-shared-model"
 
 /** Views that appear in the URL; Claim notes is the default and is left out. */
-export const WARRANTY_URL_TABS = ["devices", "policies"] as const
-export type WarrantyUrlTab = (typeof WARRANTY_URL_TABS)[number]
+const WARRANTY_URL_TABS = ["devices", "policies"] as const
+type WarrantyUrlTab = (typeof WARRANTY_URL_TABS)[number]
 
-export const POLICY_STATUSES: { value: string; label: string }[] = [
+const POLICY_STATUSES: { value: string; label: string }[] = [
   { value: "active", label: "Active" },
   { value: "inactive", label: "Inactive" },
 ]

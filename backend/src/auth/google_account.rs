@@ -12,7 +12,6 @@ use sqlx::{PgPool, Postgres, Transaction};
 use crate::auth::credentials::{
     PasswordNotice, acquire_credential_lock_tx, enqueue_password_notice_tx,
     has_usable_password_hash, hash_managed_password_async, revoke_all_identity_sessions_tx,
-    verify_managed_bounded,
 };
 use crate::auth::google::{
     ConsumedFlow, Failure, GoogleIdentity, consume_confirmation_tx, consume_fresh_sign_in_tx,
@@ -160,7 +159,14 @@ pub async fn verify_password_for_link(
     let Some(hash) = hash.filter(|hash| has_usable_password_hash(hash)) else {
         return Err(AppError::unauthenticated());
     };
-    if !verify_managed_bounded(current_password.to_string(), Some(hash)).await? {
+    if !crate::auth::credentials::verify_reentry_bounded(
+        pool,
+        &format!("identity:{identity_id}"),
+        current_password.to_string(),
+        hash,
+    )
+    .await?
+    {
         return Err(AppError::unauthenticated());
     }
     Ok(())
@@ -246,7 +252,14 @@ pub async fn unlink_google(
             let Some(hash) = hash.filter(|hash| has_usable_password_hash(hash)) else {
                 return Err(no_password_conflict());
             };
-            if !verify_managed_bounded(password.clone(), Some(hash.clone())).await? {
+            if !crate::auth::credentials::verify_reentry_bounded(
+                pool,
+                &format!("identity:{identity_id}"),
+                password.clone(),
+                hash.clone(),
+            )
+            .await?
+            {
                 return Err(AppError::unauthenticated());
             }
             Some(hash)

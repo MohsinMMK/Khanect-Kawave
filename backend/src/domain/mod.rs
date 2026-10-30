@@ -66,3 +66,4 @@ pub mod transaction_date;
 pub mod transfers;
 pub mod users;
 pub mod warranty;
+pub(crate) mod working_state;

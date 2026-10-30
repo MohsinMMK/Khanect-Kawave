@@ -133,6 +133,22 @@ async fn device_pages_batch_related_rows_and_preserve_role_redaction() {
         json_body(get_authed(router.clone(), "/api/devices/page-device-0001", &cookies).await)
             .await;
     assert_eq!(branded["product_brand"], "Acme Renamed");
+    // The product category comes from the linked catalog category; none is null.
+    assert!(page_body["items"][0]["product_category"].is_null());
+    sqlx::raw_sql(
+        "INSERT INTO catalog_categories (id, name) VALUES ('page-category', 'Phones');
+         UPDATE products SET category_id = 'page-category' WHERE id = 'page-product';",
+    )
+    .execute(&pool)
+    .await
+    .expect("link category");
+    let categorized =
+        json_body(get_authed(router.clone(), "/api/devices/page-device-0001", &cookies).await)
+            .await;
+    assert_eq!(categorized["product_category"], "Phones");
+    let categorized_page =
+        json_body(get_authed(router.clone(), "/api/devices/page?limit=1", &cookies).await).await;
+    assert_eq!(categorized_page["items"][0]["product_category"], "Phones");
 
     let noted = send(
         router.clone(),

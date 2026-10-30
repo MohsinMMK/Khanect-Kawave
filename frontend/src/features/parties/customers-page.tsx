@@ -10,10 +10,10 @@ import {
 } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { UserGroupIcon } from "@hugeicons/core-free-icons"
+import { UserGroupIcon, UserIcon } from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
-import { AppSelect } from "@/components/app-select"
+import { FilterChoice } from "@/components/filter-fields"
 import { MoneyText } from "@/components/money-text"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import {
@@ -21,19 +21,13 @@ import {
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
 import { announceHiddenColumn } from "@/components/records-table-notices"
-import {
-  ContactListCell,
-  StatusDot,
-  TextCell,
-} from "@/components/register-cells"
+import { StatusDot } from "@/components/register-cells"
 import type { StatusTone } from "@/lib/status-tones"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterEmpty } from "@/components/register-empty"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { RegisterList } from "@/components/register-list"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { formatBusinessDate } from "@/lib/qatar"
@@ -41,8 +35,6 @@ import { NewSaleContext } from "@/features/sell/use-new-sale"
 import { fetchCustomerGroups } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
-import { formatPhone } from "@/lib/phone-number"
-import { formatPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import {
   useRegisterTabs,
@@ -66,11 +58,7 @@ import {
   type CustomerRegisterQuery,
 } from "./customer-register-query"
 import { useRegisterDownload } from "@/hooks/use-register-download"
-import {
-  contactList,
-  exportColumnsFromTable,
-  numberCell,
-} from "@/lib/export-table"
+import { exportColumnsFromTable, numberCell } from "@/lib/export-table"
 import { splitSort, useTablePageSize } from "@/lib/register-state"
 import {
   CUSTOMER_TYPES,
@@ -95,20 +83,20 @@ import {
   OPTIONAL_CUSTOMER_COLUMNS,
   OPTIONAL_CUSTOMER_COLUMN_IDS,
   customerBalanceLabel,
-  customerTypeLabel,
   type CustomerColumn,
   type OptionalCustomerColumn,
 } from "./customer-register-views"
 import { CustomerSideSheet } from "./customer-side-sheet"
-import { CUSTOMER_LAYOUT_STORAGE_KEY } from "./party-sheet-model"
-import { PartyAvatar } from "./party-avatar"
-import { mapLinkLabel } from "./party-contact-links"
+import {
+  CUSTOMER_LAYOUT_STORAGE_KEY,
+  ENTITY_OPTIONS,
+  entityTypeLabel,
+} from "./party-sheet-model"
+import {
+  PARTY_SEARCH_PLACEHOLDER,
+  partyRegisterColumns,
+} from "./party-register-columns"
 import { PartyImportSheet } from "./party-import-sheet"
-
-const TYPE_OPTIONS = CUSTOMER_TYPES.map((type) => ({
-  value: type,
-  label: customerTypeLabel(type),
-}))
 
 /** Overdue is recoverable, so it takes the warning tone as invoices do. */
 const BALANCE_TONE: Record<CustomerBalance, StatusTone> = {
@@ -297,7 +285,7 @@ export function CustomersPage({
           {
             key: "type",
             kind: "Type",
-            label: customerTypeLabel(search.type),
+            label: entityTypeLabel(search.type),
             clearLabel: "Clear type filter",
             onClear: () => onSearchChange({ type: undefined }),
           },
@@ -380,7 +368,7 @@ export function CustomersPage({
           search={{
             id: "customer-search",
             label: "Search customers",
-            placeholder: "Find name, phone, email or contact",
+            placeholder: PARTY_SEARCH_PLACEHOLDER,
             shortPlaceholder: "Search",
             value: text,
             onValueChange: setText,
@@ -408,40 +396,34 @@ export function CustomersPage({
             children: (
               <FieldGroup>
                 <CustomerBalanceFilter value={balance} onChange={setBalance} />
-                <Field>
-                  <FieldLabel htmlFor="customer-type-filter">Type</FieldLabel>
-                  <AppSelect
-                    id="customer-type-filter"
-                    placeholder="Any type"
-                    clearLabel="Any type"
-                    value={search.type ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({
-                        type: CUSTOMER_TYPES.find((type) => type === value) as
-                          | PartyEntityType
-                          | undefined,
-                      })
-                    }
-                    options={TYPE_OPTIONS}
-                  />
-                </Field>
+                <FilterChoice
+                  id="customer-type-filter"
+                  icon={UserIcon}
+                  label="Type"
+                  anyLabel="Any type"
+                  value={search.type ?? ""}
+                  onChange={(value) =>
+                    onSearchChange({
+                      type: CUSTOMER_TYPES.find((type) => type === value) as
+                        | PartyEntityType
+                        | undefined,
+                    })
+                  }
+                  options={ENTITY_OPTIONS}
+                />
                 {books ? (
-                  <Field>
-                    <FieldLabel htmlFor="customer-group-filter">
-                      Group
-                    </FieldLabel>
-                    <AppSelect
-                      id="customer-group-filter"
-                      placeholder="Any group"
-                      clearLabel="Any group"
-                      value={group ?? ""}
-                      onChange={(value) =>
-                        onSearchChange({ group: value || undefined })
-                      }
-                      options={groupOptions}
-                      disabled={!groupOptions.length}
-                    />
-                  </Field>
+                  <FilterChoice
+                    id="customer-group-filter"
+                    icon={UserGroupIcon}
+                    label="Group"
+                    anyLabel="Any group"
+                    value={group ?? ""}
+                    onChange={(value) =>
+                      onSearchChange({ group: value || undefined })
+                    }
+                    options={groupOptions}
+                    disabled={!groupOptions.length}
+                  />
                 ) : null}
               </FieldGroup>
             ),
@@ -624,142 +606,7 @@ function customerColumns(
   // table scrolls sideways; phones drop to a few columns and the side sheet
   // holds the rest.
   return {
-    name: {
-      id: "name",
-      header: "Customer",
-      sortKey: "name",
-      // A long name truncates within the cell, so phones keep Balance and
-      // Still owed in view; the full name stays in the title and the sheet.
-      cell: (row) => (
-        <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-          <PartyAvatar party={row} size="sm" />
-          <Button
-            type="button"
-            variant="link"
-            size="text-link"
-            className="max-w-full min-w-0 shrink whitespace-nowrap"
-            aria-label={`Show ${row.display_name}`}
-            title={row.display_name}
-            onClick={() => onOpen(row)}
-          >
-            <bdi className="min-w-0 truncate">{row.display_name}</bdi>
-          </Button>
-          {row.is_supplier ? (
-            <Badge variant="outline" className="max-xl:hidden">
-              Also a supplier
-            </Badge>
-          ) : null}
-        </span>
-      ),
-    },
-    type: {
-      id: "type",
-      header: "Type",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => customerTypeLabel(row.entity_type ?? "unknown"),
-    },
-    phone: {
-      id: "phone",
-      header: "Mobile",
-      hideable: true,
-      hideOnMobile: true,
-      exportValue: (row) =>
-        contactList(row.phone, row.extra_phones, formatPhone),
-      cell: (row) => (
-        <ContactListCell
-          main={row.phone}
-          extras={row.extra_phones}
-          format={formatPhone}
-        />
-      ),
-    },
-    email: {
-      id: "email",
-      header: "Email",
-      hideable: true,
-      hideOnMobile: true,
-      exportValue: (row) => contactList(row.email, row.extra_emails),
-      cell: (row) => (
-        <ContactListCell main={row.email} extras={row.extra_emails} />
-      ),
-    },
-    legal: {
-      id: "legal",
-      header: "Legal name",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => <TextCell value={row.legal_name} />,
-    },
-    contact: {
-      id: "contact",
-      header: "Contact person",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => <TextCell value={row.contact_name} />,
-    },
-    role: {
-      id: "role",
-      header: "Job title",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => <TextCell value={row.contact_role} />,
-    },
-    contactPhone: {
-      id: "contactPhone",
-      header: "Contact mobile",
-      hideable: true,
-      hideOnMobile: true,
-      exportValue: (row) =>
-        contactList(row.contact_phone, row.contact_extra_phones, formatPhone),
-      cell: (row) => (
-        <ContactListCell
-          main={row.contact_phone}
-          extras={row.contact_extra_phones}
-          format={formatPhone}
-        />
-      ),
-    },
-    contactEmail: {
-      id: "contactEmail",
-      header: "Contact email",
-      hideable: true,
-      hideOnMobile: true,
-      exportValue: (row) =>
-        contactList(row.contact_email, row.contact_extra_emails),
-      cell: (row) => (
-        <ContactListCell
-          main={row.contact_email}
-          extras={row.contact_extra_emails}
-        />
-      ),
-    },
-    location: {
-      id: "location",
-      header: "Location",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) =>
-        row.map_url ? (
-          <TextCell value={mapLinkLabel(row.map_url, row.address).label} />
-        ) : (
-          "—"
-        ),
-    },
-    address: {
-      id: "address",
-      header: "Address",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => <TextCell value={row.address} />,
-    },
-    about: {
-      id: "about",
-      header: "About",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => <TextCell value={row.notes} />,
-    },
+    ...partyRegisterColumns<CustomerRegisterRow>("customer", onOpen),
     group: {
       id: "group",
       header: "Group",
@@ -804,14 +651,6 @@ function customerColumns(
       hideable: true,
       hideOnMobile: true,
       cell: (row) => formatBusinessDate(row.last_activity_on),
-    },
-    added: {
-      id: "added",
-      header: "Added",
-      sortKey: "added",
-      hideable: true,
-      hideOnMobile: true,
-      cell: (row) => formatPostedOn(row.created_at),
     },
   }
 }

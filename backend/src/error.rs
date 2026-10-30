@@ -182,6 +182,16 @@ impl AppError {
         )
     }
 
+    /// Document email (PDF delivery, reminders, quote sends) is switched off
+    /// for this deployment; refused before anything is queued.
+    pub fn document_delivery_off() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "delivery_off",
+            "Sending documents by email is turned off for now.",
+        )
+    }
+
     pub fn internal() -> Self {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -270,6 +280,15 @@ impl From<sqlx::Error> for AppError {
             {
                 Self::conflict("This document is not in the shop's currency.")
             }
+            sqlx::Error::Database(db) if db.constraint() == Some("journal_lines_balanced") => {
+                // The deferred balance trigger (migration 0095) is a backstop: every
+                // posting path checks balance first, so reaching it is a server bug.
+                tracing::error!(
+                    constraint = "journal_lines_balanced",
+                    "an unbalanced journal reached commit"
+                );
+                Self::unbalanced_journal()
+            }
             sqlx::Error::Database(db) if db.code().as_deref() == Some("23514") => {
                 Self::validation("A value is not valid. Check what you entered and try again.")
             }
@@ -296,7 +315,7 @@ impl From<sqlx::Error> for AppError {
             sqlx::Error::Database(db) if db.code().as_deref() == Some("57014") => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "statement_timeout",
-                "The report took too long. Choose a shorter date range.",
+                "This took too long to finish. Try again; for a report, choose a shorter date range.",
             ),
             sqlx::Error::RowNotFound => Self::not_found("Not found."),
             sqlx::Error::PoolTimedOut => Self::saturated(),

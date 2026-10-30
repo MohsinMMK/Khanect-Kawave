@@ -312,10 +312,12 @@ describe("suggestedPeriod", () => {
 })
 
 describe("PeriodsRegister", () => {
-  it("lists each period's name, dates and status, filters by search and opens a row", async () => {
+  // The search box, pager reset and no-match state are shared register parts
+  // with their own tests.
+  it("lists each period's name, dates and status and opens a row", async () => {
     const user = userEvent.setup()
     setupApi({ periods: basePeriods() })
-    const view = renderPeriods()
+    renderPeriods()
     const table = await screen.findByRole("table", { name: "Periods" })
     for (const header of ["Name", "Dates", "Status"]) {
       expect(
@@ -332,20 +334,6 @@ describe("PeriodsRegister", () => {
     await user.click(within(january).getByRole("cell", { name: "January" }))
     const sheet = await screen.findByRole("dialog", { name: "January" })
     expect(within(sheet).getByText("Details")).toBeInTheDocument()
-    view.unmount()
-
-    setupApi({ periods: basePeriods() })
-    const filtered = renderPeriods({ search: "  dec " })
-    expect(await screen.findByRole("cell", { name: "December" })).toBeVisible()
-    expect(
-      screen.queryByRole("cell", { name: "January" })
-    ).not.toBeInTheDocument()
-    expect(screen.getByText("1–1 of 1")).toBeInTheDocument()
-    filtered.unmount()
-
-    setupApi({ periods: basePeriods() })
-    renderPeriods({ search: "march" })
-    expect(await screen.findByText("No matching periods")).toBeInTheDocument()
   })
 })
 

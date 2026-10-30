@@ -10,7 +10,7 @@ import { PAYMENT_METHODS, RECORD_STATUSES } from "./money-search"
 
 /**
  * Register words shared by the Payments, Expenses and Trade-ins registers:
- * the date range filter and the status and payment method words. Search,
+ * the date range chips and the status and payment method words. Search,
  * pages, columns and URL sort values are shared (`@/lib/use-url-search-text`,
  * `@/lib/register-state`).
  */
@@ -77,7 +77,7 @@ export function methodsText(methods: readonly RegisterPaymentMethod[]) {
   return methods.length ? methods.map(paymentMethodLabel).join(", ") : "—"
 }
 
-/** One settlement line for a record sheet: "Card QAR 50.00 · Ref 1234". */
+/** One settlement line for a record sheet: "Card 50.00 · Ref 1234" (amount in the shop currency). */
 export function settlementText(settlement: RegisterSettlement) {
   const reference = settlement.terminal_reference?.trim()
   return [

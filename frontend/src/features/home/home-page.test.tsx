@@ -11,6 +11,7 @@ import {
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 import { HomePage } from "./home-page"
 
 const saleAction = vi.hoisted(() => ({ open: vi.fn() }))
@@ -160,8 +161,7 @@ describe("HomePage", () => {
             },
           ])
         }
-        if (url.includes("/api/settings"))
-          return json({ shop_name: "Khanect Shop" })
+        if (url.includes("/api/settings")) return json(shopSettingsFixture())
         return json([])
       })
     )
@@ -203,8 +203,7 @@ describe("HomePage", () => {
             503
           )
         }
-        if (url.includes("/api/settings"))
-          return json({ shop_name: "Khanect Shop" })
+        if (url.includes("/api/settings")) return json(shopSettingsFixture())
         return json([])
       })
     )
@@ -236,11 +235,7 @@ describe("HomePage", () => {
         vi.fn(async (input: string) => {
           const url = String(input)
           if (url.includes("/api/settings")) {
-            return json({
-              shop_name: "Khanect Shop",
-              tax_status: "not_configured",
-              tax_applied: false,
-            })
+            return json(shopSettingsFixture())
           }
           if (url.includes("/api/periods")) return json([])
           if (url.includes("/api/cash-sessions")) return json([])
@@ -304,10 +299,7 @@ describe("HomePage", () => {
       "fetch",
       vi.fn(async (input: string) => {
         if (String(input).includes("/api/settings"))
-          return json({
-            shop_name: "Khanect Shop",
-            tax_status: "not_configured",
-          })
+          return json(shopSettingsFixture())
         if (String(input).includes("/api/home-summary"))
           return json(zeroSummary)
         return json([])
@@ -345,8 +337,7 @@ describe("HomePage", () => {
         const url = String(input)
         if (url.includes("/api/periods/open"))
           return new Promise<Response>(() => undefined)
-        if (url.includes("/api/settings"))
-          return json({ shop_name: "Khanect Shop" })
+        if (url.includes("/api/settings")) return json(shopSettingsFixture())
         if (url.includes("/api/home-summary")) return json(zeroSummary)
         return json([])
       })
@@ -375,8 +366,7 @@ describe("HomePage", () => {
             503
           )
         }
-        if (url.includes("/api/settings"))
-          return json({ shop_name: "Khanect Shop" })
+        if (url.includes("/api/settings")) return json(shopSettingsFixture())
         if (url.includes("/api/home-summary")) return json(zeroSummary)
         return json([])
       })
@@ -424,11 +414,7 @@ describe("HomePage", () => {
                 ends_on: "2999-12-31",
               },
             ])
-          if (url.includes("/api/settings"))
-            return json({
-              shop_name: "Khanect Shop",
-              tax_status: "not_configured",
-            })
+          if (url.includes("/api/settings")) return json(shopSettingsFixture())
           if (url.includes("/api/home-summary")) return json(zeroSummary)
           if (url.includes("/api/cash-sessions")) {
             if (state === "pending")
@@ -474,7 +460,7 @@ describe("HomePage", () => {
       } else {
         expect(nextAction.getByRole("link", { name: action })).toHaveAttribute(
           "href",
-          "/money?task=cash"
+          "/money?task=cash-shift"
         )
         expect(nextAction.getAllByRole("link")).toHaveLength(1)
         expect(nextAction.getAllByRole("button")).toHaveLength(1)
@@ -501,8 +487,7 @@ describe("HomePage", () => {
               ends_on: "2020-12-31",
             },
           ])
-        if (url.includes("/api/settings"))
-          return json({ shop_name: "Khanect Shop" })
+        if (url.includes("/api/settings")) return json(shopSettingsFixture())
         if (url.includes("/api/home-summary")) return json(zeroSummary)
         return json([])
       })
@@ -533,8 +518,7 @@ describe("HomePage", () => {
               status: "closed",
             },
           ])
-        if (url.includes("/api/settings"))
-          return json({ shop_name: "Khanect Shop" })
+        if (url.includes("/api/settings")) return json(shopSettingsFixture())
         if (url.includes("/api/home-summary")) return json(zeroSummary)
         return json([])
       })

@@ -20,7 +20,12 @@ import {
 
 export type { DocumentAction, DocumentActionGroup }
 
-function DocumentActionItem({ action }: { action: DocumentAction }) {
+/**
+ * One document action as a menu item: its icon and label, or, when it is
+ * unavailable, the label with its reason under it. Shared by the Actions menu
+ * and a record sheet's More menu.
+ */
+export function DocumentActionItem({ action }: { action: DocumentAction }) {
   const reasonId = useId()
   const disabled = Boolean(action.disabledReason)
   return (
@@ -31,6 +36,14 @@ function DocumentActionItem({ action }: { action: DocumentAction }) {
       render={!disabled && action.link ? action.link : undefined}
       onClick={!disabled && !action.link ? action.onSelect : undefined}
     >
+      {action.icon ? (
+        <HugeiconsIcon
+          icon={action.icon}
+          aria-hidden="true"
+          // With a reason under the label, the icon stays beside the label.
+          className={disabled ? "mt-0.5 self-start" : undefined}
+        />
+      ) : null}
       {disabled ? (
         <span className="flex min-w-0 flex-col gap-0.5">
           <span>{action.label}</span>

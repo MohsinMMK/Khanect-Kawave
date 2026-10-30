@@ -7,11 +7,12 @@ import {
   RouterProvider,
   useNavigate,
 } from "@tanstack/react-router"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
+import { setShopLocation } from "@/lib/shop-location"
 import type { OperationalReport } from "@/lib/types"
 
 import { OperationalReportsWorkspace } from "./operational-reports-workspace"
@@ -196,8 +197,14 @@ async function chooseFilter(user: User, field: string, option: string) {
     await user.click(screen.getByRole("button", { name: /^Filters/ }))
     await screen.findByRole("dialog", { name: "Filters" })
   }
-  await user.click(screen.getByRole("combobox", { name: field }))
-  await user.click(await screen.findByRole("option", { name: option }))
+  // A few choices are chips in a group named by the filter; more are a list.
+  const chips = screen.queryByRole("group", { name: field })
+  if (chips) {
+    await user.click(within(chips).getByRole("button", { name: option }))
+  } else {
+    await user.click(screen.getByRole("combobox", { name: field }))
+    await user.click(await screen.findByRole("option", { name: option }))
+  }
   await user.keyboard("{Escape}")
   await waitFor(() =>
     expect(screen.queryByRole("dialog", { name: "Filters" })).toBeNull()
@@ -300,6 +307,38 @@ describe("OperationalReportsWorkspace", () => {
     expect(
       screen.queryByRole("tab", { name: "Activity log" })
     ).not.toBeInTheDocument()
+  })
+
+  it("totals a KWD page when a row has no amount", async () => {
+    setShopLocation({
+      country_code: "KW",
+      time_zone: "Asia/Kuwait",
+      base_currency: "KWD",
+      money_scale: 3,
+    })
+    const page = report(null)
+    const [line] = page.rows
+    const { net_sales: _missing, ...withoutAmount } = line
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/inventory/locations")) return json([])
+        return json({
+          ...page,
+          rows: [
+            { ...line, net_sales: "1.250" },
+            { ...withoutAmount, id: "line-2" },
+          ],
+        })
+      })
+    )
+    try {
+      renderWorkspace()
+      const total = await screen.findByText(/^Total:/)
+      expect(total).toHaveTextContent("Total: KWD 1.250")
+    } finally {
+      setShopLocation(null)
+    }
   })
 
   it("updates results and the URL as soon as a filter changes, from the first page, and exports that scope", async () => {
@@ -559,7 +598,8 @@ describe("OperationalReportsWorkspace", () => {
     expect(screen.queryByText("QAR 12.50")).not.toBeInTheDocument()
   })
 
-  it("shows a first-use empty state, and Clear filters when filters hide every row", async () => {
+  // The empty states themselves are covered in register-empty.test.tsx.
+  it("clears the URL filters from an empty filtered report", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -570,13 +610,6 @@ describe("OperationalReportsWorkspace", () => {
     )
     const user = userEvent.setup()
     const router = renderWorkspace("/")
-
-    expect(
-      await screen.findByRole("heading", { name: "No sale lines yet" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Clear filters" })
-    ).not.toBeInTheDocument()
 
     await router.navigate({
       to: "/",

@@ -5,6 +5,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
   ArrowTurnBackwardIcon,
+  FullScreenIcon,
   Invoice01Icon,
   Link01Icon,
   Mail01Icon,
@@ -12,6 +13,7 @@ import {
   Note01Icon,
   Notification01Icon,
   PackageIcon,
+  UserIcon,
   ViewIcon,
 } from "@hugeicons/core-free-icons"
 
@@ -56,6 +58,7 @@ import { AfterSalesPanel } from "@/features/documents/after-sales-panel"
 import { CreditNotesPanel } from "@/features/documents/credit-notes-panel"
 import { CustomerInvoice } from "@/features/documents/customer-invoice"
 import { DeliveryHistory } from "@/features/documents/delivery-history"
+import { documentDeliveryOn } from "@/features/documents/document-delivery-on"
 import {
   creditNotesQueryKey,
   documentBalancesQueryKey,
@@ -177,6 +180,14 @@ const INVOICE_ACTIONS: readonly RegisterViewDefinition<InvoiceAction>[] = [
 const DEFAULT_INVOICE_ACTIONS: readonly InvoiceAction[] = INVOICE_ACTIONS.map(
   (action) => action.value
 )
+
+/** The chips while the server cannot email documents: no Email or Remind. */
+const SHARE_ONLY_INVOICE_ACTIONS = INVOICE_ACTIONS.filter(
+  (action) => action.value !== "email" && action.value !== "remind"
+)
+
+const SHARE_ONLY_DEFAULT_ACTIONS: readonly InvoiceAction[] =
+  SHARE_ONLY_INVOICE_ACTIONS.map((action) => action.value)
 
 const ACTIONS_STORAGE_KEY = "kawave.invoices.sheet-actions"
 
@@ -440,6 +451,7 @@ function returnActions(subject: PanelActionSubject): DocumentActionGroup[] {
               {
                 id: "view-original",
                 label: "View original invoice",
+                icon: Invoice01Icon,
                 link: (
                   <Link
                     to="/documents/$documentId"
@@ -452,6 +464,7 @@ function returnActions(subject: PanelActionSubject): DocumentActionGroup[] {
         {
           id: "view-customer",
           label: "View customer",
+          icon: UserIcon,
           link: subject.party_id ? (
             <Link {...viewCustomerLink(subject.party_id)} />
           ) : undefined,
@@ -510,12 +523,14 @@ export function InvoiceHeaderActions({
                 <Link to="/documents/$documentId" params={{ documentId }} />
               }
             >
+              <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
               {sale ? "Open invoice page" : "Open return page"}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem
             onClick={() => void copyRecordLink(`/documents/${documentId}`)}
           >
+            <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
             Copy link
           </DropdownMenuItem>
         </DropdownMenuGroup>
@@ -560,6 +575,7 @@ function SaleMenuGroups({
     ...facts,
     duplicating: duplicate.pending,
     settingsSettled: !print.settings.isPending,
+    deliveryOn: documentDeliveryOn(user),
     handlers: {
       takePayment: () => panel.update({ dialog: "payment" }),
       startReturn: onStartReturn ? () => onStartReturn(view.id) : undefined,
@@ -687,12 +703,15 @@ export function InvoiceActionChips({
   }
   const canPay =
     owed && Boolean(partyId) && can(user, "customer_payment_record")
+  const deliveryOn = documentDeliveryOn(user)
   const canEmail =
     sale &&
+    deliveryOn &&
     can(user, "delivery_request") &&
     Boolean(view?.render_document && view.render_document_sha256) &&
     !print.settings.isPending
-  const canRemind = sale && view ? !reminderReason(view, context) : false
+  const canRemind =
+    sale && deliveryOn && view ? !reminderReason(view, context) : false
   const canShare = sale && view ? !shareLinkReason(view, context) : false
 
   function chip(action: InvoiceAction): ReactNode {
@@ -755,8 +774,10 @@ export function InvoiceActionChips({
   return (
     <RecordActionChips
       label={sale ? "Invoice actions" : "Return actions"}
-      actions={INVOICE_ACTIONS}
-      defaults={DEFAULT_INVOICE_ACTIONS}
+      actions={deliveryOn ? INVOICE_ACTIONS : SHARE_ONLY_INVOICE_ACTIONS}
+      defaults={
+        deliveryOn ? DEFAULT_INVOICE_ACTIONS : SHARE_ONLY_DEFAULT_ACTIONS
+      }
       storageKey={ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
       chip={chip}
@@ -788,6 +809,7 @@ export function InvoiceDialogs({
   const print = usePrintSetup()
   if (!view || view.doc_type !== "sale") return null
   const canSend = can(user, "delivery_request")
+  const canEmail = canSend && documentDeliveryOn(user)
   const partyId = row?.party_id ?? view.party_id
   const payable: PayableInvoice | null =
     partyId && payment.outstanding !== null && Number(payment.outstanding) > 0
@@ -807,7 +829,7 @@ export function InvoiceDialogs({
   }
   return (
     <>
-      {canSend &&
+      {canEmail &&
       view.render_document &&
       view.render_document_sha256 &&
       !print.settings.isPending ? (
@@ -820,22 +842,22 @@ export function InvoiceDialogs({
           onReload={() => document.refetch({ throwOnError: true })}
         />
       ) : null}
+      {canEmail ? (
+        <SendReminderDialog
+          key={`reminder:${view.id}`}
+          document={view}
+          open={dialog === "remind"}
+          onOpenChange={closeWith}
+          outstanding={payment.outstanding}
+        />
+      ) : null}
       {canSend ? (
-        <>
-          <SendReminderDialog
-            key={`reminder:${view.id}`}
-            document={view}
-            open={dialog === "remind"}
-            onOpenChange={closeWith}
-            outstanding={payment.outstanding}
-          />
-          <ShareLinkDialog
-            key={`share:${view.id}`}
-            document={view}
-            open={dialog === "share"}
-            onOpenChange={closeWith}
-          />
-        </>
+        <ShareLinkDialog
+          key={`share:${view.id}`}
+          document={view}
+          open={dialog === "share"}
+          onOpenChange={closeWith}
+        />
       ) : null}
       <InvoicePaymentSheet
         invoice={dialog === "payment" ? payable : null}

@@ -16,7 +16,6 @@ import {
   Invoice01Icon,
   Shield01Icon,
   SmartPhone01Icon,
-  StatusIcon,
   Task01Icon,
   WorkHistoryIcon,
 } from "@hugeicons/core-free-icons"
@@ -60,14 +59,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { FieldError } from "@/components/ui/field"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -108,15 +101,9 @@ import {
 import { formatShopDay, formatShop } from "@/lib/qatar"
 
 type ClaimSection = "details" | "history"
-type ClaimAction = "status" | "sale" | "device"
+type ClaimAction = "sale" | "device"
 
 const CLAIM_ACTIONS: readonly RegisterViewDefinition<ClaimAction>[] = [
-  {
-    value: "status",
-    label: "Status",
-    description: "Mark the claim open, reviewed or closed",
-    icon: StatusIcon,
-  },
   {
     value: "sale",
     label: "Sale",
@@ -131,11 +118,7 @@ const CLAIM_ACTIONS: readonly RegisterViewDefinition<ClaimAction>[] = [
   },
 ]
 
-const DEFAULT_CLAIM_ACTIONS: readonly ClaimAction[] = [
-  "status",
-  "sale",
-  "device",
-]
+const DEFAULT_CLAIM_ACTIONS: readonly ClaimAction[] = ["sale", "device"]
 
 /**
  * Recording a claim note inside the claim sheet itself: choose the active
@@ -492,11 +475,6 @@ export function WarrantyClaimSheet({
         rows={rows}
         chip={(action) => {
           switch (action) {
-            case "status":
-              // A closed claim cannot be reopened.
-              return claim.status === "closed" ? null : (
-                <ClaimStatusMenu claim={claim} />
-              )
             case "sale":
               return saleId ? (
                 <Link
@@ -673,12 +651,29 @@ function ClaimDetails({
     )
     await queryClient.invalidateQueries({ queryKey: keys.claims })
   }
+  async function saveStatus(next: string) {
+    if (!isClaimStatus(next)) return false
+    await businessAction(() =>
+      patchWarrantyClaim(claim.id, {
+        expected_version: claim.version ?? 1,
+        status: next,
+      })
+    )
+    await queryClient.invalidateQueries({ queryKey: keys.claims })
+  }
   return (
     <RecordSections>
       <RecordSection title="Claim">
-        <RecordRow label="Status">
-          <ClaimStatusDot value={claim.status} />
-        </RecordRow>
+        {/* Saves on choice. It changes the claim note only, never the
+            warranty, and a closed claim cannot be reopened. */}
+        <InlineField
+          label="Status"
+          value={claim.status}
+          display={<ClaimStatusDot value={claim.status} />}
+          canEdit={claim.status !== "closed"}
+          editor={{ kind: "select", options: CLAIM_STATUSES }}
+          onSave={saveStatus}
+        />
         <InlineField
           label="Note"
           value={claim.notes}
@@ -805,67 +800,5 @@ function ClaimSections({
         </TabsContent>
       </RecordPageTabs>
     </Tabs>
-  )
-}
-
-/**
- * The Status chip: pick open, reviewed or closed. It changes the claim note
- * only, never the warranty, and a toast confirms the change.
- */
-function ClaimStatusMenu({ claim }: { claim: WarrantyClaim }) {
-  const businessAction = useBusinessAction()
-  const queryClient = useQueryClient()
-  const [pending, setPending] = useState(false)
-  async function change(next: string) {
-    if (pending || !isClaimStatus(next) || next === claim.status) return
-    setPending(true)
-    try {
-      await businessAction(() =>
-        patchWarrantyClaim(claim.id, {
-          expected_version: claim.version ?? 1,
-          status: next,
-        })
-      )
-      void queryClient.invalidateQueries({ queryKey: keys.claims })
-      toast.success("Claim status updated.")
-    } catch (caught) {
-      toast.error("Claim status not changed.", {
-        description: errorMessage(caught),
-      })
-    } finally {
-      setPending(false)
-    }
-  }
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            variant="view-chip"
-            size="view-chip"
-            aria-label="Update status"
-            disabled={pending}
-          />
-        }
-      >
-        <ActionChipLabel icon={StatusIcon} label="Status" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Claim status</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={claim.status}
-            onValueChange={(value) => void change(String(value))}
-          >
-            {CLAIM_STATUSES.map((option) => (
-              <DropdownMenuRadioItem key={option.value} value={option.value}>
-                {option.label}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }

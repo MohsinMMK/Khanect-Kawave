@@ -355,7 +355,10 @@ export function RegisterItemPicker<V extends string>({
                     </TooltipContent>
                   </Tooltip>
                 ) : (
-                  <span aria-hidden="true" className="size-8 shrink-0" />
+                  <span
+                    aria-hidden="true"
+                    className="size-8 shrink-0 max-md:size-11"
+                  />
                 )}
               </li>
             )

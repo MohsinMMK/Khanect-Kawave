@@ -1,13 +1,54 @@
-import type { ReactNode } from "react"
+import type { MouseEvent, ReactNode } from "react"
 
+import { Button } from "@/components/ui/button"
 import type { StatusTone } from "@/lib/status-tones"
 import { cn } from "@/lib/utils"
 
 /**
  * Register cell contents shared by every `RecordsTable` register, from the
  * Customers list: one-line text, a contact with "+N", and a status as a dot
- * and a word (registers show no status chips).
+ * and a word (registers show no status chips), and the record-name link.
  */
+
+/**
+ * The record's name, which opens the record. A long name truncates; the
+ * hover text defaults to the name (`null` for none).
+ */
+export function RecordLinkCell({
+  label,
+  accessibleLabel,
+  title = label,
+  disabled,
+  stopPropagation = false,
+  onOpen,
+}: {
+  label: string
+  accessibleLabel: string | undefined
+  title?: string | null
+  disabled?: boolean
+  /** Set when the row also opens the record, so one click opens it once. */
+  stopPropagation?: boolean
+  onOpen: () => void
+}) {
+  function handleClick(event: MouseEvent<HTMLButtonElement>) {
+    if (stopPropagation) event.stopPropagation()
+    onOpen()
+  }
+  return (
+    <Button
+      type="button"
+      variant="link"
+      size="text-link"
+      className="max-w-full min-w-0 shrink whitespace-nowrap"
+      aria-label={accessibleLabel}
+      title={title ?? undefined}
+      disabled={disabled}
+      onClick={handleClick}
+    >
+      <bdi className="min-w-0 truncate">{label}</bdi>
+    </Button>
+  )
+}
 
 /** One line of free text; a long value truncates and shows whole on hover. */
 export function TextCell({ value }: { value: string | null | undefined }) {

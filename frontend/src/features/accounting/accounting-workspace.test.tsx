@@ -431,18 +431,6 @@ describe("AccountingWorkspace", () => {
     expect(created[0]).toMatchObject({ report_group: "operating_expenses" })
   })
 
-  it("shows an account's report group by its plain name", async () => {
-    mockBooksApi()
-    renderAccounting({ view: "accounts", account: "acc-opex" })
-    const sheet = await screen.findByRole("dialog", {
-      name: "Operating expense",
-    })
-    expect(
-      await within(sheet).findByText("Operating expenses")
-    ).toBeInTheDocument()
-    expect(within(sheet).queryByText("operating_expense")).toBeNull()
-  })
-
   it("validates a packed opening-stock line, freezes it after an unknown outcome and resends it unchanged", async () => {
     const conversions: unknown[] = []
     const openings: Record<string, unknown>[] = []

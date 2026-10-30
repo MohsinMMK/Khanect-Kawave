@@ -1,4 +1,9 @@
-import { Layers01Icon } from "@hugeicons/core-free-icons"
+import {
+  Add01Icon,
+  Delete02Icon,
+  Layers01Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useId, useState } from "react"
 import { toast } from "sonner"
@@ -130,6 +135,7 @@ export function ShopLimits({
                     <DropdownMenuItem
                       onClick={() => setChosen({ kind: "allowance", use })}
                     >
+                      <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
                       {t("console.limits.allowance.action")}
                     </DropdownMenuItem>
                     {use.extra !== null ? (
@@ -139,6 +145,7 @@ export function ShopLimits({
                           setChosen({ kind: "removeAllowance", use })
                         }
                       >
+                        <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
                         {t("console.limits.removeAllowance.action")}
                       </DropdownMenuItem>
                     ) : null}

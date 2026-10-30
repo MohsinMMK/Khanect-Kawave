@@ -35,6 +35,7 @@ import {
 } from "@/components/record-sheet-model"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import type { AdjustmentSummary } from "@/lib/types"
+import { stockReasonName } from "./stock-reasons"
 
 /**
  * The Stock corrections register's record sheet. A saved
@@ -70,7 +71,6 @@ export function AdjustmentSheet({
   adjustmentId,
   row,
   list,
-  reasonName,
   locationName,
   onClose,
   sheetLayout,
@@ -87,7 +87,6 @@ export function AdjustmentSheet({
     error: unknown
     refetch: () => unknown
   }
-  reasonName: (code: string) => string
   locationName: (id: string) => string
   onClose: () => void
   /** The viewer's Drawer or Full page choice, held by the register. */
@@ -104,7 +103,7 @@ export function AdjustmentSheet({
   // last one shown.
   const view = row ?? (adjustmentId ? undefined : shown)
   const page = presentation === "page"
-  const title = view ? reasonName(view.reason_code) : "Stock correction"
+  const title = view ? stockReasonName(view.reason_code) : "Stock correction"
   const chips = (rows: boolean) =>
     view?.document_id ? (
       <RecordActionChips
@@ -178,11 +177,7 @@ export function AdjustmentSheet({
             </RecordPageIdentity>
             <RecordPageDetails>
               <RecordSections>
-                <AdjustmentDetails
-                  row={view}
-                  reasonName={reasonName}
-                  locationName={locationName}
-                />
+                <AdjustmentDetails row={view} locationName={locationName} />
               </RecordSections>
             </RecordPageDetails>
           </>
@@ -221,11 +216,7 @@ export function AdjustmentSheet({
     >
       {view ? (
         <RecordSections>
-          <AdjustmentDetails
-            row={view}
-            reasonName={reasonName}
-            locationName={locationName}
-          />
+          <AdjustmentDetails row={view} locationName={locationName} />
           <AdjustmentLines row={view} />
         </RecordSections>
       ) : (
@@ -237,16 +228,14 @@ export function AdjustmentSheet({
 
 function AdjustmentDetails({
   row,
-  reasonName,
   locationName,
 }: {
   row: AdjustmentSummary
-  reasonName: (code: string) => string
   locationName: (id: string) => string
 }) {
   return (
     <RecordSection title="Details">
-      <RecordRow label="Reason">{reasonName(row.reason_code)}</RecordRow>
+      <RecordRow label="Reason">{stockReasonName(row.reason_code)}</RecordRow>
       <RecordRow label="Location">{locationName(row.location_id)}</RecordRow>
       <RecordRow label="Note">
         {row.note.trim() ? row.note : <NotAdded />}

@@ -17,7 +17,6 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 
 import { AccountField } from "@/components/account-field"
@@ -32,7 +31,12 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import { RecordsTable } from "@/components/records-table"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { StatusDot } from "@/components/register-cells"
 import type { StatusTone } from "@/lib/status-tones"
 import { SettlementFields } from "@/components/settlement-fields"
@@ -49,7 +53,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import {
   Collapsible,
   CollapsibleContent,
@@ -91,8 +95,15 @@ import {
 import { useAuth } from "@/lib/auth"
 import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { addMoney, formatMoney, parseStaffMoney, subMoney } from "@/lib/money"
-import { can } from "@/lib/permissions"
+import {
+  addMoney,
+  formatMoney,
+  moneyEqual,
+  moneyPositive,
+  parseStaffMoney,
+  subMoney,
+  zeroMoney,
+} from "@/lib/money"
 import {
   GENERIC_FAILURE_MESSAGE,
   UNCERTAIN_OUTCOME_MESSAGE,
@@ -141,8 +152,8 @@ import {
   type MoneyFormProps,
 } from "./money-form"
 import {
+  availableMoneyActions,
   initialActionFor,
-  MONEY_ACTIONS,
   type MoneyActionId,
   type MoneyCompletion,
   type MoneyTask,
@@ -274,7 +285,7 @@ export function MoneyWorkspace({
     enabled:
       selectedActionId === "due-queue" && (dueKind === "receivable" || books),
   })
-  const [opening, setOpening] = useState("0.00")
+  const [opening, setOpening] = useState(zeroMoney)
   const [moveKind, setMoveKind] = useState("in")
   const [moveAmount, setMoveAmount] = useState("")
   const [moveReason, setMoveReason] = useState("")
@@ -287,7 +298,7 @@ export function MoneyWorkspace({
   const [expenseSettle, setExpenseSettle] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
   const [cardClear, setCardClear] = useState("")
-  const [cardFee, setCardFee] = useState("0.00")
+  const [cardFee, setCardFee] = useState(zeroMoney)
   const [cardBank, setCardBank] = useState("")
   const [cardRef, setCardRef] = useState("")
   const [cardPeriod, setCardPeriod] = useState("")
@@ -345,7 +356,7 @@ export function MoneyWorkspace({
       setSelectedSessionId("")
     }
   }, [selectedSessionRemoved, lifecycleLocked, movePending, closePending])
-  // Till, expense and card tasks use today's Qatar business date: preselect
+  // Till, expense and card tasks use today's shop business date: preselect
   // the only open period that contains it; the row shows when it can't.
   const periodTaskOpen =
     selectedActionId === "cash-movement" ||
@@ -426,9 +437,7 @@ export function MoneyWorkspace({
   const canMove =
     selectedSessionVerified &&
     Boolean(movePeriod) &&
-    Boolean(validMoveAmount) &&
-    validMoveAmount !== "0.00" &&
-    !validMoveAmount?.startsWith("-")
+    moneyPositive(validMoveAmount ?? "")
   const canClose =
     selectedSessionVerified && Boolean(closePeriod) && countedValid
   // The close also waits for the expected cash, so the difference is seen.
@@ -612,9 +621,7 @@ export function MoneyWorkspace({
     mutationFn: () => {
       const openingCash = nonnegativeMoney(opening)
       if (!openingCash) {
-        return Promise.reject(
-          new Error("Enter the starting cash in QAR, 0 or more.")
-        )
+        return Promise.reject(new Error("Enter the starting cash, 0 or more."))
       }
       return openCashSession({ opening_cash: openingCash })
     },
@@ -626,7 +633,7 @@ export function MoneyWorkspace({
         setSelectedSessionId(session.id)
         setHasSelectedSession(true)
       }
-      setOpening("0.00")
+      setOpening(zeroMoney())
       setCounted("")
       setClosePeriod("")
       resetClosePeriodDefault()
@@ -652,25 +659,27 @@ export function MoneyWorkspace({
     cardClearing &&
     cardBankAmount &&
     cardFeeAmount &&
-    cardClearing !== "0.00" &&
-    cardBankAmount !== "0.00" &&
+    moneyPositive(cardClearing) &&
+    moneyPositive(cardBankAmount) &&
     ![cardClearing, cardBankAmount, cardFeeAmount].some((value) =>
       value?.startsWith("-")
     )
   )
   const cardBalanced =
     cardAmountsValid &&
-    addMoney(cardBankAmount!, cardFeeAmount!) === cardClearing
+    moneyEqual(addMoney(cardBankAmount!, cardFeeAmount!), cardClearing!)
   const validCardSettlement = Boolean(cardPeriod) && cardBalanced
 
   const expenseTender = settlementsDraftTotal(expenseSettle, false)
-  const expenseMoney = parseStaffMoney(expenseAmount.trim() || "0.00")
+  const expenseMoney = parseStaffMoney(expenseAmount.trim() || zeroMoney())
   const expenseAmountValid = Boolean(
-    expenseMoney && expenseMoney !== "0.00" && !expenseMoney.startsWith("-")
+    expenseMoney && moneyPositive(expenseMoney)
   )
   const expensePaymentValid = hasValidSettlements(expenseSettle, false)
   const expensePaymentMatches =
-    expensePaymentValid && expenseMoney === expenseTender
+    expensePaymentValid &&
+    Boolean(expenseMoney && expenseTender) &&
+    moneyEqual(expenseMoney!, expenseTender!)
   const expenseValid = Boolean(
     expensePeriod &&
     expenseAccount &&
@@ -678,11 +687,7 @@ export function MoneyWorkspace({
     expensePaymentMatches
   )
 
-  const availableActions = MONEY_ACTIONS.filter(
-    (action) =>
-      (!action.requiresBooks || books) &&
-      (!action.permission || can(user, action.permission))
-  )
+  const availableActions = availableMoneyActions(user)
   const selectedAction = availableActions.find(
     (action) => action.id === selectedActionId
   )
@@ -693,7 +698,7 @@ export function MoneyWorkspace({
     ((selectedActionId === "expense-categories" && categoryDirty) ||
       (selectedActionId === "cash-shift" &&
         Boolean(
-          opening !== "0.00" ||
+          opening !== zeroMoney() ||
           counted ||
           (closePeriod && !closePeriodIsDefault) ||
           Object.values(noteCounts).some((count) => count.trim())
@@ -720,7 +725,7 @@ export function MoneyWorkspace({
           cardBank ||
           cardRef ||
           (cardPeriod && !cardPeriodIsDefault) ||
-          cardFee !== "0.00"
+          cardFee !== zeroMoney()
         )))
   const workspaceBusy =
     lifecycleLocked ||
@@ -763,7 +768,7 @@ export function MoneyWorkspace({
     setSubmittedAction(null)
     switch (selectedAction.id) {
       case "cash-shift":
-        setOpening("0.00")
+        setOpening(zeroMoney())
         setCounted("")
         setNoteCounts({})
         setClosePeriod("")
@@ -794,7 +799,7 @@ export function MoneyWorkspace({
       case "card-settlement":
         setCardError(null)
         setCardClear("")
-        setCardFee("0.00")
+        setCardFee(zeroMoney())
         setCardBank("")
         setCardRef("")
         setCardPeriod("")
@@ -879,7 +884,7 @@ export function MoneyWorkspace({
       clearing_amount: parseStaffMoney(cardClear) ?? cardClear,
       fee_amount: parseStaffMoney(cardFee) ?? cardFee,
       bank_amount: parseStaffMoney(cardBank) ?? cardBank,
-      terminal_reference: cardRef || null,
+      terminal_reference: cardRef.trim() || null,
     }
     cardCommand.current = command
     setCardError(null)
@@ -893,7 +898,7 @@ export function MoneyWorkspace({
       cardKey.rotate()
       setSubmittedAction(null)
       setCardClear("")
-      setCardFee("0.00")
+      setCardFee(zeroMoney())
       setCardBank("")
       setCardRef("")
       setCardPeriod("")
@@ -1363,7 +1368,7 @@ export function MoneyWorkspace({
                 />
                 {openingInvalid ? (
                   <FieldError id="till-open-error">
-                    Enter the starting cash in QAR, 0 or more.
+                    Enter the starting cash, 0 or more.
                   </FieldError>
                 ) : null}
               </RecordFieldRow>
@@ -1402,9 +1407,7 @@ export function MoneyWorkspace({
         submits = true
         const moveHint = !selectedSessionVerified
           ? "Choose an open till first."
-          : !validMoveAmount ||
-              validMoveAmount === "0.00" ||
-              validMoveAmount.startsWith("-")
+          : !validMoveAmount || !moneyPositive(validMoveAmount)
             ? "Enter an amount above zero."
             : !movePeriod
               ? "Choose an open accounting period."
@@ -1442,7 +1445,7 @@ export function MoneyWorkspace({
                   }}
                   inputMode="decimal"
                   autoComplete="off"
-                  placeholder="0.00"
+                  placeholder={zeroMoney()}
                 />
               </RecordFieldRow>
               <RecordFieldRow label="Reason" htmlFor="move-reason">
@@ -1824,8 +1827,9 @@ export function MoneyWorkspace({
             ) : (
               <Empty variant="compact" kind="nothing-yet">
                 <EmptyHeader>
+                  <EmptyTitle>No expense categories yet</EmptyTitle>
                   <EmptyDescription>
-                    No expense categories yet.
+                    Add a category to group your expenses.
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
@@ -1960,11 +1964,7 @@ export function MoneyWorkspace({
                   setExpenseCategory("")
                 }
               }}
-              filter={(account) =>
-                account.nature === "expense" &&
-                EXPENSE_ACCOUNT_GROUPS.includes(account.report_group) &&
-                !account.is_control
-              }
+              filter={isCategoryAccount}
               error={accountError}
             />
             <RecordFieldRow
@@ -1978,7 +1978,7 @@ export function MoneyWorkspace({
                 onChange={(event) => setExpenseAmount(event.target.value)}
                 inputMode="decimal"
                 autoComplete="off"
-                placeholder="0.00"
+                placeholder={zeroMoney()}
                 aria-invalid={Boolean(amountError)}
                 aria-describedby={amountError ? "ex-amt-error" : undefined}
               />
@@ -2025,7 +2025,7 @@ export function MoneyWorkspace({
       <RecordAddFooter
         summary={
           expenseAmountValid
-            ? `Paid ${formatMoney(expenseTender ?? "0.00")} of ${formatMoney(expenseMoney!)}`
+            ? `Paid ${formatMoney(expenseTender ?? zeroMoney())} of ${formatMoney(expenseMoney!)}`
             : null
         }
       >
@@ -2040,19 +2040,16 @@ export function MoneyWorkspace({
     submits = true
     const cardLocked = cardPending || cardUncertain
     const clearError =
-      showErrors &&
-      (!cardClearing || cardClearing === "0.00" || cardClearing.startsWith("-"))
+      showErrors && (!cardClearing || !moneyPositive(cardClearing))
         ? "Enter the card total above zero."
         : null
     const feeError =
       showErrors && (!cardFeeAmount || cardFeeAmount.startsWith("-"))
-        ? "Enter the fees in QAR, 0 or more."
+        ? "Enter the fees, 0 or more."
         : null
     const bankError = !showErrors
       ? null
-      : !cardBankAmount ||
-          cardBankAmount === "0.00" ||
-          cardBankAmount.startsWith("-")
+      : !cardBankAmount || !moneyPositive(cardBankAmount)
         ? "Enter the amount that reached the bank."
         : cardAmountsValid && !cardBalanced
           ? "Bank plus fees must equal the card total."
@@ -2233,7 +2230,7 @@ function CardAmountRow({
         onChange={(event) => onChange(event.target.value)}
         inputMode="decimal"
         autoComplete="off"
-        placeholder="0.00"
+        placeholder={zeroMoney()}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined}
       />
@@ -2241,8 +2238,6 @@ function CardAmountRow({
     </RecordFieldRow>
   )
 }
-
-const DOCUMENT_LINK = buttonVariants({ variant: "link", size: "text-link" })
 
 /** What should be in the till, the shop-wide card totals and their records. */
 function TillReconciliation({
@@ -2319,20 +2314,15 @@ function TillReconciliation({
               ...row,
               id: `${row.document_id}-${row.method}-${row.direction}-${index}`,
             }))}
+            rowLink={(row) => ({
+              to: "/documents/$documentId" as const,
+              params: { documentId: row.document_id },
+            })}
+            rowLinkColumn={{
+              header: "Document",
+              label: (row) => row.doc_number,
+            }}
             columns={[
-              {
-                id: "document",
-                header: "Document",
-                cell: (row) => (
-                  <Link
-                    to="/documents/$documentId"
-                    params={{ documentId: row.document_id }}
-                    className={DOCUMENT_LINK}
-                  >
-                    {row.doc_number}
-                  </Link>
-                ),
-              },
               {
                 id: "method",
                 header: "Method",
@@ -2365,20 +2355,15 @@ function TillReconciliation({
               ...row,
               id: `${row.document_id}-${row.direction}-${index}`,
             }))}
+            rowLink={(row) => ({
+              to: "/documents/$documentId" as const,
+              params: { documentId: row.document_id },
+            })}
+            rowLinkColumn={{
+              header: "Document",
+              label: (row) => row.doc_number,
+            }}
             columns={[
-              {
-                id: "document",
-                header: "Document",
-                cell: (row) => (
-                  <Link
-                    to="/documents/$documentId"
-                    params={{ documentId: row.document_id }}
-                    className={DOCUMENT_LINK}
-                  >
-                    {row.doc_number}
-                  </Link>
-                ),
-              },
               {
                 id: "direction",
                 header: "Direction",

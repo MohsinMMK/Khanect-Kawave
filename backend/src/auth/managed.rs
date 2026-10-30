@@ -15,7 +15,7 @@ use crate::auth::credentials::{
     PasswordNotice, acquire_credential_lock_tx, change_managed_credential_tx, is_email_identifier,
     normalize_email, validate_email_shape, verify_managed_or_dummy_async,
 };
-use crate::auth::rate_limit::{clear_login_failures, reserve_login_attempt};
+use crate::auth::rate_limit::{clear_login_failures, give_back_if_busy, reserve_login_attempt};
 use crate::auth::session::{NewSession, csrf_cookie, hash_token, random_token, session_cookie};
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -272,7 +272,8 @@ pub async fn confirmed_signup_session(
 /// password check, the two-factor code when it is on, then version-bound session issuance under the canonical
 /// credential lock. Every failure path returns generic `unauthenticated`
 /// (or `rate_limited`); nothing distinguishes unknown / ineligible /
-/// wrong-password / wrong-business.
+/// wrong-password / wrong-business. A busy password checker answers
+/// `503 pool_saturated` and the attempt does not count.
 pub async fn managed_login(
     control: &PgPool,
     tenant_registry: &std::sync::Arc<crate::tenancy::TenantRegistry>,
@@ -290,27 +291,60 @@ pub async fn managed_login(
     // Persistence failures surface instead of being masked as misses. A
     // failed attempt needs no further bookkeeping; success clears the key.
     reserve_login_attempt(control, throttle_key).await?;
+    // A busy server (`503`: every password-check slot taken) judged nothing,
+    // so the attempt is given back and never counts toward the limit.
+    match checked_managed_login(
+        control,
+        tenant_registry,
+        base,
+        identifier,
+        password,
+        code,
+        business_id,
+        ttl,
+    )
+    .await
+    {
+        Ok(signed_in) => {
+            clear_login_failures(control, throttle_key).await?;
+            Ok(signed_in)
+        }
+        Err(error) => Err(give_back_if_busy(control, &[throttle_key], error).await),
+    }
+}
+
+/// `managed_login` after the attempt is reserved.
+async fn checked_managed_login(
+    control: &PgPool,
+    tenant_registry: &std::sync::Arc<crate::tenancy::TenantRegistry>,
+    base: &sqlx::postgres::PgConnectOptions,
+    identifier: &str,
+    password: &str,
+    code: Option<&str>,
+    business_id: Option<&str>,
+    ttl: std::time::Duration,
+) -> Result<(NewSession, ManagedLoginTarget, String), AppError> {
     if !is_email_identifier(identifier) {
-        verify_managed_or_dummy_async(password.to_string(), None).await;
+        verify_managed_or_dummy_async(password.to_string(), None).await?;
         return Err(AppError::unauthenticated());
     }
     let email = normalize_email(identifier);
     if validate_email_shape(&email).is_err() {
-        verify_managed_or_dummy_async(password.to_string(), None).await;
+        verify_managed_or_dummy_async(password.to_string(), None).await?;
         return Err(AppError::unauthenticated());
     }
     let target = find_managed_login_target(control, &email, business_id).await?;
     let Some(target) = target else {
-        verify_managed_or_dummy_async(password.to_string(), None).await;
+        verify_managed_or_dummy_async(password.to_string(), None).await?;
         return Err(AppError::unauthenticated());
     };
     if !verify_managed_or_dummy_async(password.to_string(), Some(target.password_hash.clone()))
-        .await
+        .await?
     {
         return Err(AppError::unauthenticated());
     }
     if !projection_matches(control, tenant_registry, base, &target).await? {
-        verify_managed_or_dummy_async(password.to_string(), None).await;
+        verify_managed_or_dummy_async(password.to_string(), None).await?;
         return Err(AppError::unauthenticated());
     }
     // Only a correct password reaches the code step, so its answers
@@ -336,7 +370,6 @@ pub async fn managed_login(
                 error
             }
         })?;
-    clear_login_failures(control, throttle_key).await?;
     Ok((issued.session, target, issued.csrf))
 }
 

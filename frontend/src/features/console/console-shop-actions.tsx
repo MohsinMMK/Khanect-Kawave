@@ -13,6 +13,7 @@ import {
   reactivateConsoleShop,
   resendConsoleApprover,
   setConsoleShopInternal,
+  shopNotSuspended,
   signOutConsoleShop,
   suspendConsoleShop,
   type ConsoleShop,
@@ -107,7 +108,14 @@ export function ShopActionFlow({
         break
       }
       case "close": {
-        const result = await closeConsoleShop(id, confirmName, action)
+        const result = await closeConsoleShop(id, confirmName, action).catch(
+          (error: unknown) => {
+            // The shop was reactivated meanwhile: say so and reread it, so
+            // the sheet offers Suspend again.
+            if (shopNotSuspended(error)) void refresh()
+            throw error
+          }
+        )
         if (result.closed) toast.success(t("console.close.done", { name }))
         else toast.info(t("console.close.already", { name }))
         break

@@ -14,8 +14,6 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.appearance.storageUnavailableHelp":
     "تُطبَّق التغييرات الآن لكنها تضيع عند إغلاق الصفحة.",
   "settings.appearance.theme": "السمة",
-  "settings.appearance.themeHelp":
-    "يتبع النظام إعداد الفاتح أو الداكن في هذا الجهاز.",
   "settings.appearance.theme.light": "فاتح",
   "settings.appearance.theme.dark": "داكن",
   "settings.appearance.theme.system": "النظام",
@@ -97,8 +95,6 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
 
   // About & checks
   "settings.system.tax": "الضريبة",
-  "settings.system.taxApplied": "مطبّقة",
-  "settings.system.taxNotApplied": "غير مطبّقة",
   "settings.system.taxAppliedHelp": "تستخدم المبيعات حاليًا إعداد الضريبة.",
   "settings.system.taxConfiguredHelp":
     "الضريبة مُعدّة، لكن المبيعات تُحفظ دون ضريبة.",

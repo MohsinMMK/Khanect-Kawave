@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  Add01Icon,
   InformationCircleIcon,
   Layers01Icon,
   PackageAddIcon,
@@ -35,7 +36,7 @@ import {
 } from "@/components/record-sheet-model"
 import { RecordsTable } from "@/components/records-table"
 import { RecordStatusField } from "@/components/record-status-field"
-import { StatusDot } from "@/components/register-cells"
+import { RecordLinkCell, StatusDot } from "@/components/register-cells"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
 import {
@@ -44,6 +45,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { updateProduct } from "@/lib/api"
+import { formatCount } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 import type { Variant } from "@/lib/types"
@@ -199,11 +201,13 @@ export function CatalogProductSheet({
         <DropdownMenuGroup>
           {summary?.items.length ? (
             <DropdownMenuItem onClick={() => onPrintLabels(product.id)}>
+              <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
               Print labels
             </DropdownMenuItem>
           ) : null}
           {canWrite && product.is_active ? (
             <DropdownMenuItem onClick={() => onAddItem(product.id)}>
+              <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
               Add item
             </DropdownMenuItem>
           ) : null}
@@ -347,7 +351,7 @@ function ProductDetails({
         <ProductBrandField product={product} canEdit={canWrite} half />
         <ProductCategoryField product={product} canEdit={canWrite} half />
         <RecordRow label="Items" half>
-          {summary.items.length.toLocaleString("en")}
+          {formatCount(summary.items.length)}
         </RecordRow>
         <RecordStatusField
           active={product.is_active}
@@ -416,19 +420,13 @@ function ProductSections({
           cell: (row) => (
             <span className="flex min-w-0 items-center gap-2">
               <CatalogItemTile variant={row} product={product} />
-              <Button
-                type="button"
-                variant="link"
-                size="text-link"
-                className="max-w-full min-w-0 shrink whitespace-nowrap"
-                aria-label={`Show ${row.name}`}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onOpenItem(row.id)
-                }}
-              >
-                <bdi className="min-w-0 truncate">{row.name}</bdi>
-              </Button>
+              <RecordLinkCell
+                label={row.name}
+                accessibleLabel={`Show ${row.name}`}
+                title={null}
+                stopPropagation
+                onOpen={() => onOpenItem(row.id)}
+              />
             </span>
           ),
         },

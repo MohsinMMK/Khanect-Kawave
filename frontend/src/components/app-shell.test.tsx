@@ -88,8 +88,11 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     open_periods: [],
     cash_sessions: [],
   }),
-  fetchSettings: () =>
-    Promise.resolve({ capabilities: capabilitiesMock.value }),
+  fetchSettings: async () => {
+    const { shopSettingsFixture } =
+      await import("@/test/shop-settings-fixtures")
+    return shopSettingsFixture({ capabilities: capabilitiesMock.value })
+  },
 }))
 
 const managedIdentity: NonNullable<AuthUser["identity"]> = {

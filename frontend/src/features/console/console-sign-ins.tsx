@@ -9,10 +9,12 @@ import {
   type RecordsTableColumn,
 } from "@/components/records-table"
 import { TextCell } from "@/components/register-cells"
+import { TablePager } from "@/components/table-pager"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SectionTitle } from "@/components/workspace-heading"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { useTablePaging } from "@/lib/register-state"
 
 import {
   consoleGone,
@@ -81,6 +83,23 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
   const [signingOut, setSigningOut] = useState<ConsoleSignedInShop | null>(null)
   const lockedId = useId()
   const signedInId = useId()
+  // Both lists grow with the shops, so they page like every Console register.
+  const lockedPaging = useTablePaging({
+    rows: (watch.data?.locked ?? []).map((person) => ({
+      ...person,
+      id: person.identity_id,
+    })),
+    storageKey: "kawave.console.sign-ins.locked",
+  })
+  const { area: lockedArea } = lockedPaging
+  const signedInPaging = useTablePaging({
+    rows: (watch.data?.signed_in ?? []).map((shop) => ({
+      ...shop,
+      id: shop.business_id,
+    })),
+    storageKey: "kawave.console.sign-ins.signed-in",
+  })
+  const { area: signedInArea } = signedInPaging
 
   async function reread() {
     await Promise.all([
@@ -201,6 +220,7 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
+        titleBand
         title={t("console.nav.signIns")}
         titleIcon={UserLock01Icon}
         moreLabel={t("console.signIns.more")}
@@ -247,17 +267,17 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
                 {t("console.signIns.locked.none")}
               </p>
             ) : (
-              <RecordsTable
-                fit={false}
-                density="register"
-                rows={watch.data.locked.map((person) => ({
-                  ...person,
-                  id: person.identity_id,
-                }))}
-                columns={lockedColumns}
-                caption={t("console.signIns.locked.caption")}
-                pinFirstColumn
-              />
+              <div ref={lockedArea} className="flex flex-col">
+                <RecordsTable
+                  fit={false}
+                  density="register"
+                  rows={lockedPaging.rows}
+                  columns={lockedColumns}
+                  caption={t("console.signIns.locked.caption")}
+                  pinFirstColumn
+                  pager={<TablePager {...lockedPaging.pager} />}
+                />
+              </div>
             )}
           </section>
           <section
@@ -272,17 +292,17 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
                 {t("console.signIns.signedIn.none")}
               </p>
             ) : (
-              <RecordsTable
-                fit={false}
-                density="register"
-                rows={watch.data.signed_in.map((shop) => ({
-                  ...shop,
-                  id: shop.business_id,
-                }))}
-                columns={signedInColumns}
-                caption={t("console.signIns.signedIn.caption")}
-                pinFirstColumn
-              />
+              <div ref={signedInArea} className="flex flex-col">
+                <RecordsTable
+                  fit={false}
+                  density="register"
+                  rows={signedInPaging.rows}
+                  columns={signedInColumns}
+                  caption={t("console.signIns.signedIn.caption")}
+                  pinFirstColumn
+                  pager={<TablePager {...signedInPaging.pager} />}
+                />
+              </div>
             )}
           </section>
         </>

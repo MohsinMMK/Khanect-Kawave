@@ -927,9 +927,7 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
     let sale_race_order =
         accessory_order(&pool, &actor_id, "sales-work-stock-race", "3", "12.00").await;
     let mut location_blocker = pool.begin().await.expect("location blocker");
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(crate::domain::locations::LOCATION_STATE_LOCK_KEY)
-        .execute(&mut *location_blocker)
+    crate::domain::locations::lock_location_state(&mut location_blocker)
         .await
         .unwrap();
     let (race_sale_pool, race_sale_pid) = single_backend_pool(&postgres.url).await;

@@ -1,0 +1,78 @@
+import { queryOptions } from "@tanstack/react-query"
+
+import { fetchSettings } from "@/lib/api"
+import { keys } from "@/lib/query-keys"
+import { STALE } from "@/lib/query-policy"
+import type { RetailCapabilities, ShopSettings } from "@/lib/types"
+import { isRecord } from "@/lib/utils"
+
+/** Largest warranty length the server stores (a 32-bit day count). */
+export const MAX_WARRANTY_DAYS = 2_147_483_647
+
+function isRetailCapabilities(value: unknown): value is RetailCapabilities {
+  return (
+    isRecord(value) &&
+    typeof value.device_identity === "boolean" &&
+    typeof value.trade_ins === "boolean" &&
+    typeof value.warranties === "boolean" &&
+    typeof value.immediate_services === "boolean"
+  )
+}
+
+/**
+ * Fails closed on a malformed `GET /api/settings` answer, so no screen saves
+ * or shows a half-loaded shop policy.
+ */
+export function requireSettings(value: ShopSettings): ShopSettings {
+  const candidate: unknown = value
+  if (
+    !isRecord(candidate) ||
+    typeof candidate.shop_name !== "string" ||
+    typeof candidate.warranty_terms_text !== "string" ||
+    !(
+      candidate.warranty_duration_days === null ||
+      (typeof candidate.warranty_duration_days === "number" &&
+        Number.isInteger(candidate.warranty_duration_days) &&
+        candidate.warranty_duration_days >= 0 &&
+        candidate.warranty_duration_days <= MAX_WARRANTY_DAYS)
+    ) ||
+    typeof candidate.tax_configured !== "boolean" ||
+    typeof candidate.tax_applied !== "boolean" ||
+    typeof candidate.tax_status !== "string" ||
+    typeof candidate.compliance_certified !== "boolean" ||
+    typeof candidate.not_legal_guidance !== "boolean" ||
+    typeof candidate.accessory_cost_method !== "string" ||
+    typeof candidate.accessory_cost_policy_status !== "string" ||
+    !["electronics", "general_retail"].includes(
+      String(candidate.business_profile)
+    ) ||
+    !isRetailCapabilities(candidate.capabilities)
+  ) {
+    throw new Error(
+      "Some shop settings did not load. Reload and try again; nothing was changed."
+    )
+  }
+  return value
+}
+
+/** True when a settings answer passes `requireSettings`. */
+export function isShopSettings(value: ShopSettings): boolean {
+  try {
+    requireSettings(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The one way to read shop settings. Every reader of `keys.settings` uses
+ * it, so the cache never holds an unchecked answer.
+ */
+export function settingsQueryOptions() {
+  return queryOptions({
+    queryKey: keys.settings,
+    queryFn: async () => requireSettings(await fetchSettings()),
+    staleTime: STALE.reference,
+  })
+}

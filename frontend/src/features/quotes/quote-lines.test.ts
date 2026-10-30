@@ -1,23 +1,13 @@
 import { describe, expect, it } from "vite-plus/test"
 import { EMPTY_SETTLEMENT } from "@/lib/settlement"
-import type {
-  DeviceView,
-  SalesWorkItem,
-  SalesWorkLine,
-  Variant,
-} from "@/lib/types"
+import type { SalesWorkItem, SalesWorkLine, Variant } from "@/lib/types"
 import {
-  blankLine,
-  deviceLabel,
-  draftLinesFromWork,
-  draftLinesPayload,
   draftValid,
   fulfillmentSettlementMatches,
   fulfillmentTotal,
   fulfillmentValid,
   kindLabel,
   quotableVariantsById,
-  statusLabel,
   stockItemPrerequisite,
   type DraftLine,
   type StockItemCatalog,
@@ -71,47 +61,14 @@ function work(lines: SalesWorkLine[], partyId: string | null = null) {
 }
 
 describe("labels", () => {
-  it("names kinds, detail statuses and devices", () => {
+  it("names kinds", () => {
     expect(kindLabel("held_cart")).toBe("Held sale")
     expect(kindLabel("quotation")).toBe("Quote")
     expect(kindLabel("sales_order")).toBe("Sales order")
-    expect(statusLabel("partially_fulfilled")).toBe("Partly invoiced")
-    expect(statusLabel("draft")).toBe("Draft")
-    // A device shows its variant and first identifier.
-    const device = {
-      id: "abcdef123456",
-      variant_id: "variant-1",
-      identifiers: [{ value: "356000000000001" }],
-    } as DeviceView
-    expect(deviceLabel(device, new Map([["variant-1", "Phone"]]))).toBe(
-      "Phone · 356000000000001"
-    )
-    expect(deviceLabel({ ...device, identifiers: [] }, new Map())).toBe(
-      "Device · No IMEI or serial number"
-    )
   })
 })
 
 describe("draft lines", () => {
-  it("starts blank and round-trips saved lines without the client key", () => {
-    expect(blankLine()).toMatchObject({
-      kind: "accessory",
-      variant_id: "",
-      quantity: "1",
-      unit_price: "",
-    })
-    const lines = draftLinesFromWork(
-      work([workLine({ transaction_quantity: "2", pack_version_id: "pack" })])
-    )
-    expect(lines[0]).toMatchObject({
-      local_id: "line-1",
-      id: "line-1",
-      quantity: "2",
-      pack_version_id: "pack",
-    })
-    expect(draftLinesPayload(lines)[0]).not.toHaveProperty("local_id")
-  })
-
   it("offers only items the server accepts on a quote", () => {
     const product = {
       ...variant,

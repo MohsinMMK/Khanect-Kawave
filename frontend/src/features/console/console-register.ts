@@ -8,6 +8,7 @@ import { HourglassIcon, Store01Icon } from "@hugeicons/core-free-icons"
 
 import type { MessageKey } from "@/lib/i18n/i18n"
 import type { StatusTone } from "@/lib/status-tones"
+import { sortValues, splitSort } from "@/lib/register-state"
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 
 import { isWaitingForApproval, type ConsoleShop } from "./console-api"
@@ -65,9 +66,7 @@ export function consoleViewSearch(view: ConsoleView): ConsoleSearch {
 const CONSOLE_SORT_KEYS = ["created", "name", "active"] as const
 export type ConsoleSortKey = (typeof CONSOLE_SORT_KEYS)[number]
 export type ConsoleSort = `${ConsoleSortKey}_${"asc" | "desc"}`
-const CONSOLE_SORTS: readonly ConsoleSort[] = CONSOLE_SORT_KEYS.flatMap(
-  (key) => [`${key}_asc`, `${key}_desc`] as const
-)
+const CONSOLE_SORTS: readonly ConsoleSort[] = sortValues(CONSOLE_SORT_KEYS)
 /** Newest shops first, kept out of the URL. */
 export const DEFAULT_CONSOLE_SORT: ConsoleSort = "created_desc"
 
@@ -101,11 +100,7 @@ export function consoleSort(search: ConsoleSearch): {
   key: ConsoleSortKey
   direction: "asc" | "desc"
 } {
-  const [key, direction] = (search.sort ?? DEFAULT_CONSOLE_SORT).split("_") as [
-    ConsoleSortKey,
-    "asc" | "desc",
-  ]
-  return { key, direction }
+  return splitSort(search.sort ?? DEFAULT_CONSOLE_SORT)
 }
 
 /** Names read A to Z first; dates start newest first. */

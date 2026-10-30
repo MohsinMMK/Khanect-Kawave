@@ -251,6 +251,21 @@ export function moneyEqual(left: string, right: string): boolean {
 }
 
 /**
+ * How many decimals a typed amount may have in the shop currency, for
+ * messages: "with up to 2 decimals" (QAR), "with up to 3 decimals" (KWD),
+ * "with no decimals" (JPY).
+ */
+export function moneyDecimalsRule(scale = shopMoneyScale()): string {
+  if (scale === 0) return "with no decimals"
+  return `with up to ${scale} ${scale === 1 ? "decimal" : "decimals"}`
+}
+
+/** A count with Latin digits and thousands separators, such as "1,250". */
+export function formatCount(value: number): string {
+  return value.toLocaleString("en")
+}
+
+/**
  * An amount in the shop currency, such as "QAR 3,200.00", "KWD 1,250.500" or
  * "JPY 12,000". Anything else comes back unchanged.
  */

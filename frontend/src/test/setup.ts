@@ -57,6 +57,15 @@ if (!window.matchMedia) {
     }) as MediaQueryList
 }
 
+// jsdom has no Web Animations; Base UI's Scroll Area (register tables) asks
+// an element for its running animations after a scroll settles. With the stub
+// in place, Base UI's own flag keeps popups closing at once, as they did when
+// jsdom had no `getAnimations` at all.
+if (typeof Element.prototype.getAnimations !== "function") {
+  Element.prototype.getAnimations = () => []
+}
+Object.assign(globalThis, { BASE_UI_ANIMATIONS_DISABLED: true })
+
 // jsdom has no layout and logs "Not implemented" for every scrollTo call; the
 // router's scroll restoration calls it on each navigation.
 window.scrollTo = (() => undefined) as typeof window.scrollTo

@@ -1,6 +1,7 @@
 import type { PaperItemRow } from "@/features/sales-documents/paper-parts"
 import { plainPercent } from "@/features/sell/sale-lines"
 import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
+import { shopCurrency } from "@/lib/shop-location"
 import { staffLabel } from "@/lib/staff-labels"
 import {
   unrecordedLineIdentity,
@@ -9,9 +10,7 @@ import {
 } from "@/lib/types"
 
 /** Canonical snapshot lines win; compatibility fallback only uses existing posted line snapshots. */
-export function invoiceDisplayLines(
-  document: DocumentView
-): DocumentLineView[] {
+function invoiceDisplayLines(document: DocumentView): DocumentLineView[] {
   if (!document.render_document)
     return document.lines.filter((line) => line.line_kind !== "account")
   return document.render_document.lines.map((line) => ({
@@ -44,7 +43,7 @@ function frozenLineDiscountNote(
   const percent = line.line_discount_percent
     ? ` (${plainPercent(line.line_discount_percent)}%)`
     : ""
-  return `Line discount −QAR ${line.line_discount_amount}${percent}`
+  return `Line discount −${shopCurrency()} ${line.line_discount_amount}${percent}`
 }
 
 /** Paper item rows for a posted document's display lines. */

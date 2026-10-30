@@ -136,6 +136,31 @@ pub async fn post_opening_dated(
             }
         }
     }
+    // Lock order: location state, parties sorted, variants sorted, then the
+    // period inside `post_ledger`. Without this the parties were only locked
+    // by the journal line foreign key after the period, the reverse of the
+    // money lock order every other posting uses.
+    let party_ids: Vec<&str> = gl
+        .iter()
+        .filter_map(|line| line.party_id.as_deref())
+        .collect();
+    super::subledger::lock_parties_sorted(&mut tx, &party_ids).await?;
+    let opening_devices = request.devices.clone().unwrap_or_default();
+    let opening_accessories = request.accessories.clone().unwrap_or_default();
+    let mut variant_ids: Vec<&str> = opening_devices
+        .iter()
+        .map(|device| device.variant_id.as_str())
+        .chain(
+            opening_accessories
+                .iter()
+                .map(|accessory| accessory.variant_id.as_str()),
+        )
+        .collect();
+    variant_ids.sort_unstable();
+    variant_ids.dedup();
+    for variant_id in variant_ids {
+        super::stock::lock_variant_any_status(&mut tx, variant_id).await?;
+    }
 
     let mut line_no = 0i32;
     let mut device_rows = Vec::new();
@@ -143,7 +168,7 @@ pub async fn post_opening_dated(
     let mut device_total = Decimal::ZERO;
     let mut accessory_total = Decimal::ZERO;
 
-    for device in request.devices.clone().unwrap_or_default() {
+    for device in opening_devices {
         let (tracking, required_kind, _) = lock_variant(&mut tx, &device.variant_id).await?;
         super::transaction_date::reject_historical_lot(&mut tx, &device.variant_id).await?;
         if tracking != "serialized" {
@@ -155,7 +180,7 @@ pub async fn post_opening_dated(
         device_total += cost;
         device_rows.push((new_id(), device.variant_id, cost, identifiers, condition));
     }
-    for accessory in request.accessories.clone().unwrap_or_default() {
+    for accessory in opening_accessories {
         let (tracking, _, _) = lock_variant(&mut tx, &accessory.variant_id).await?;
         super::transaction_date::reject_historical_lot(&mut tx, &accessory.variant_id).await?;
         if super::transaction_date::require(&mut tx)

@@ -17,11 +17,11 @@ import {
 } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 
+import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
-import { fetchSettings } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import type { MessageKey } from "@/lib/i18n/i18n"
-import { keys } from "@/lib/query-keys"
+import { settingsQueryOptions } from "@/lib/settings-query"
 
 import { settingsSectionVisible, type SettingsSection } from "./settings-model"
 
@@ -144,17 +144,13 @@ export function isSettingsSection(value: unknown): value is SettingsSection {
  */
 export function useSettingsSections() {
   const { user } = useAuth()
-  // Like the shell: a shop waiting for approval reads nothing yet.
-  const open = Boolean(user) && !waitingForAccess(user)
-  const settings = useQuery({
-    queryKey: keys.settings,
-    // Like the shell: only capabilities are read here.
-    queryFn: fetchSettings,
-    enabled: open,
-  })
-  // Other queries share this cache unchecked, so capabilities may be absent.
+  // Like the shell: a shop waiting for approval, or a person who still has
+  // to create a first password, reads nothing yet.
+  const open =
+    Boolean(user) && !waitingForAccess(user) && !needsFirstPassword(user)
+  const settings = useQuery({ ...settingsQueryOptions(), enabled: open })
   const warrantiesEnabled = settings.data
-    ? settings.data.capabilities?.warranties !== false
+    ? settings.data.capabilities.warranties
     : undefined
   const visible = SECTION_OPTIONS.filter((section) => {
     if (!user) {

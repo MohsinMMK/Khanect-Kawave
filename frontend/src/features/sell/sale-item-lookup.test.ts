@@ -6,6 +6,7 @@ import {
   validateCatalogConversion,
 } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
+import { setShopLocation } from "@/lib/shop-location"
 import type { DeviceView, ResolvedPrice, Variant } from "@/lib/types"
 import {
   cartDeviceIds,
@@ -99,7 +100,7 @@ afterEach(() => {
 })
 
 describe("resolveLinePrice", () => {
-  it("uses the saved price when none is entered and marks an authorized override", async () => {
+  it("uses the saved price when none is entered, marks an authorized override and rejects an override without permission and a missing price", async () => {
     vi.mocked(resolvePrice).mockResolvedValue(saved("50.00"))
     await expect(
       resolveLinePrice({
@@ -124,10 +125,6 @@ describe("resolveLinePrice", () => {
         canOverridePrice: true,
       })
     ).resolves.toMatchObject({ unitPrice: "45.00", overridden: true })
-  })
-
-  it("rejects an override without permission and a missing price", async () => {
-    vi.mocked(resolvePrice).mockResolvedValue(saved("50.00"))
     await expect(
       resolveLinePrice({
         kind: "service",
@@ -164,7 +161,7 @@ describe("lookupSellableDevice", () => {
     expect(fetchDevices).toHaveBeenNthCalledWith(2, { serial: "SN1" })
   })
 
-  it("rejects ambiguous, missing, sold and repeated devices", async () => {
+  it("rejects ambiguous, missing, sold and repeated devices and throws API failures for the caller", async () => {
     for (const [matches, existing, message] of [
       [
         [device(), device({ id: "device-2" })],
@@ -187,9 +184,6 @@ describe("lookupSellableDevice", () => {
         message,
       })
     }
-  })
-
-  it("throws API failures for the caller", async () => {
     vi.mocked(fetchDevices).mockRejectedValue(
       new ApiRequestError("Forbidden", 403, "forbidden")
     )
@@ -240,7 +234,7 @@ describe("lookupVariantByBarcode", () => {
 })
 
 describe("repriceLinesForCustomer", () => {
-  it("keeps pack prices, keeps overrides and follows saved prices", async () => {
+  it("keeps pack prices, keeps overrides, follows saved prices and requires confirmation when the customer has no saved price", async () => {
     vi.mocked(resolvePrice).mockResolvedValue(saved("18.00"))
     const pack = { ...accessoryLine, key: "p", pack_version_id: "pack-1" }
     const overridden = { ...serviceLine, key: "o", price_overridden: true }
@@ -261,9 +255,7 @@ describe("repriceLinesForCustomer", () => {
     })
     expect(resolvePrice).toHaveBeenCalledTimes(2)
     expect(resolvePrice).toHaveBeenCalledWith("service", "service-1", "party-1")
-  })
 
-  it("requires confirmation when the customer has no saved price", async () => {
     vi.mocked(resolvePrice).mockResolvedValue(saved(null))
     const [line] = await repriceLinesForCustomer([serviceLine], "")
     expect(line).toMatchObject({
@@ -312,12 +304,51 @@ describe("draft validation", () => {
     ).toEqual({ ok: true, value: { quantity: "2", unitPrice: "3.00" } })
     expect(validateServiceDraft("1.001")).toMatchObject({
       ok: false,
-      message: "Enter a QAR fee with no more than 2 decimal places",
+      message: "Enter a QAR fee with up to 2 decimals",
     })
     expect(validateServiceDraft("5")).toEqual({
       ok: true,
       value: { unitPrice: "5.00" },
     })
+  })
+})
+
+describe("price messages in the shop currency", () => {
+  afterEach(() => setShopLocation(null))
+
+  it("names the currency and its decimals when a price has too many", () => {
+    for (const [currency, scale, country, zone, price, message] of [
+      [
+        "KWD",
+        3,
+        "KW",
+        "Asia/Kuwait",
+        "1.2345",
+        "Enter a KWD price with up to 3 decimals",
+      ],
+      [
+        "JPY",
+        0,
+        "JP",
+        "Asia/Tokyo",
+        "1.5",
+        "Enter a JPY price with no decimals",
+      ],
+    ] as const) {
+      setShopLocation({
+        country_code: country,
+        time_zone: zone,
+        base_currency: currency,
+        money_scale: scale,
+      })
+      expect(
+        validateAccessoryDraft({
+          variantId: "v",
+          quantity: "1",
+          enteredPrice: price,
+        })
+      ).toEqual({ ok: false, field: "price", message })
+    }
   })
 })
 
@@ -546,14 +577,11 @@ describe("repeated accessories and services", () => {
       ...overrides,
     })
 
-  it("treats an accessory not in the cart as new", () => {
+  it("treats an accessory not in the cart as new and merges the same unit and price into the existing line quantity", () => {
     expect(plan([])).toEqual({ kind: "new" })
     expect(plan([existing], { variantId: "variant-other" })).toEqual({
       kind: "new",
     })
-  })
-
-  it("merges the same unit and price into the existing line quantity", () => {
     expect(plan([existing])).toEqual({
       kind: "merge",
       line: existing,

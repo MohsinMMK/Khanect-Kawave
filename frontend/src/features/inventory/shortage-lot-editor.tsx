@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { fetchLotBalances } from "@/lib/api"
-import { displayQuantity } from "@/features/sales-documents/display-quantity"
+import { quantityPositive } from "@/lib/money"
+import { displayQuantity } from "@/lib/money"
 
 export type ShortageLotRow = {
   /** Identified lot id; empty string names legacy unattributed stock. */
@@ -62,7 +63,8 @@ export function ShortageLotEditor({
     enabled: trimmedVariant !== "",
   })
   const options = (balances.data ?? []).filter(
-    (row) => row.lot_id !== null && !row.in_transit && Number(row.quantity) > 0
+    (row) =>
+      row.lot_id !== null && !row.in_transit && quantityPositive(row.quantity)
   )
   return (
     <Field>

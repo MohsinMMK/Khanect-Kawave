@@ -1,4 +1,4 @@
-import { displayQuantity } from "@/features/sales-documents/display-quantity"
+import { displayQuantity } from "@/lib/money"
 import { locationLabel } from "@/lib/location-label"
 import type { StockMovement } from "@/lib/types"
 

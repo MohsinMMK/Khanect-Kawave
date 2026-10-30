@@ -1,11 +1,15 @@
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Analytics01Icon, Calendar03Icon } from "@hugeicons/core-free-icons"
+import {
+  Analytics01Icon,
+  Calendar03Icon,
+  Location01Icon,
+  Wallet01Icon,
+} from "@hugeicons/core-free-icons"
 import { toast } from "sonner"
 
-import { AppSelect } from "@/components/app-select"
-import { DatePickerField } from "@/components/date-picker-field"
+import { FilterChoice, FilterDateRange } from "@/components/filter-fields"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
@@ -25,7 +29,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import {
@@ -38,7 +42,7 @@ import { useAuth } from "@/lib/auth"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { collectPages, exportColumnsFromTable } from "@/lib/export-table"
 import { locationLabel } from "@/lib/location-label"
-import { sumMoney } from "@/lib/money"
+import { sumMoney, zeroMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import {
   useRegisterTabs,
@@ -327,7 +331,7 @@ export function OperationalReportsWorkspace({
           value={sumMoney(
             data.rows.map((row) => {
               const value = row[totalField]
-              return typeof value === "string" ? value : "0"
+              return typeof value === "string" ? value : zeroMoney()
             })
           )}
         />
@@ -389,49 +393,33 @@ export function OperationalReportsWorkspace({
             onClear: clearFilters,
             children: (
               <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="operational-location">
-                    Location
-                  </FieldLabel>
-                  <AppSelect
-                    id="operational-location"
-                    value={location}
-                    onChange={chooseLocation}
-                    placeholder="All locations"
-                    clearLabel="All locations"
-                    options={(locations.data ?? []).map((item) => ({
-                      value: item.id,
-                      label: locationLabel(item),
-                    }))}
-                  />
-                </Field>
-                {kind === "dues" && books ? (
-                  <Field>
-                    <FieldLabel htmlFor="operational-entry-kind">
-                      Balance
-                    </FieldLabel>
-                    <AppSelect
-                      id="operational-entry-kind"
-                      value={entryKind ?? "receivable"}
-                      onChange={chooseBalance}
-                      placeholder="Balance"
-                      options={BALANCE_OPTIONS}
-                    />
-                  </Field>
-                ) : null}
-                <DatePickerField
-                  id="operational-from"
-                  label="From"
-                  value={dates.from}
-                  maxDate={dates.to || undefined}
-                  onChange={(from) => chooseDates({ ...dates, from })}
+                <FilterChoice
+                  id="operational-location"
+                  icon={Location01Icon}
+                  label="Location"
+                  anyLabel="All locations"
+                  value={location}
+                  onChange={chooseLocation}
+                  options={(locations.data ?? []).map((item) => ({
+                    value: item.id,
+                    label: locationLabel(item),
+                  }))}
                 />
-                <DatePickerField
-                  id="operational-to"
-                  label="To"
-                  value={dates.to}
-                  minDate={dates.from || undefined}
-                  onChange={(to) => chooseDates({ ...dates, to })}
+                {kind === "dues" && books ? (
+                  <FilterChoice
+                    id="operational-entry-kind"
+                    icon={Wallet01Icon}
+                    label="Balance"
+                    value={entryKind ?? "receivable"}
+                    onChange={chooseBalance}
+                    options={BALANCE_OPTIONS}
+                  />
+                ) : null}
+                <FilterDateRange
+                  idPrefix="operational"
+                  from={dates.from || undefined}
+                  to={dates.to || undefined}
+                  onChange={(patch) => chooseDates({ ...dates, ...patch })}
                 />
               </FieldGroup>
             ),

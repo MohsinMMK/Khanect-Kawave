@@ -3,8 +3,11 @@ import { Tag01Icon } from "@hugeicons/core-free-icons"
 
 import { IconTile } from "@/components/icon-tile"
 import type { RecordsTableColumn } from "@/components/records-table"
-import { StatusDot, TextCell } from "@/components/register-cells"
-import { Button } from "@/components/ui/button"
+import {
+  RecordLinkCell,
+  StatusDot,
+  TextCell,
+} from "@/components/register-cells"
 import { formatBusinessDate, formatShop } from "@/lib/qatar"
 import { displayQuantity } from "@/lib/money"
 import type { LotRegisterRow } from "@/lib/types"
@@ -29,17 +32,11 @@ export function lotColumns(
           <IconTile size="sm">
             <HugeiconsIcon icon={Tag01Icon} aria-hidden="true" />
           </IconTile>
-          <Button
-            type="button"
-            variant="link"
-            size="text-link"
-            className="max-w-full min-w-0 shrink whitespace-nowrap"
-            aria-label={`Show batch ${row.supplier_lot_code}`}
-            title={row.supplier_lot_code}
-            onClick={() => onOpen(row)}
-          >
-            <bdi className="min-w-0 truncate">{row.supplier_lot_code}</bdi>
-          </Button>
+          <RecordLinkCell
+            label={row.supplier_lot_code}
+            accessibleLabel={`Show batch ${row.supplier_lot_code}`}
+            onOpen={() => onOpen(row)}
+          />
         </span>
       ),
     },

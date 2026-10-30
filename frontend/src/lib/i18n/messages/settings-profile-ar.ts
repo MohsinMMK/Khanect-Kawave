@@ -19,8 +19,6 @@ export const settingsProfileAr: Record<keyof typeof settingsProfileEn, string> =
     "settings.profile.password": "كلمة المرور",
     "settings.profile.passwordHelp": "تغييرها يسجّل خروجك من كل الأجهزة.",
     "settings.profile.changePassword": "تغيير كلمة المرور",
-    "settings.profile.setPassword": "تعيين كلمة مرور",
-    "settings.profile.passwordNoneHelp": "تسجّل الدخول عبر Google فقط.",
 
     "settings.profile.google": "Google",
     "settings.profile.googleConnected": "مربوط",
@@ -114,7 +112,6 @@ export const settingsProfileAr: Record<keyof typeof settingsProfileEn, string> =
     "settings.profile.sessionsLoading": "جارٍ تحميل الأجهزة المسجّل دخولها",
     "settings.profile.sessionsUnavailable": "تعذّر تحميل الأجهزة المسجّل دخولها",
     "settings.profile.sessionsEmpty": "لا توجد أجهزة أخرى مسجّل دخولها.",
-    "settings.profile.retry": "حاول مرة أخرى",
     "settings.profile.signedIn": "سجّل الدخول {date}",
     "settings.profile.active": "نشط {time}",
     "settings.profile.activeWithShop": "نشط {time} · {shop}",

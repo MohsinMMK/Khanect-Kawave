@@ -17,7 +17,7 @@ use crate::AppState;
 use crate::auth::console::audit::{Entry, TableAction};
 use crate::auth::console::operators::{parse_email, parse_name};
 use crate::auth::console::session::{ConsoleSession, lock_operator_tx, revoke_all_tx};
-use crate::auth::console::shop_actions::{Begun, begin};
+use crate::auth::console::shop_actions::{Begun, begin, begin_operator_change};
 use crate::db::require_pool;
 use crate::error::AppError;
 
@@ -127,14 +127,18 @@ pub async fn invite(
     let operator_id = crate::ids::new_id();
     let inserted = sqlx::query(
         "INSERT INTO kawave_control.console_operators
-             (operator_id, email_normalized, display_name, role, created_by, setup_mail_due_at)
-         VALUES ($1, $2, $3, $4, $5, now())
+             (operator_id, email_normalized, display_name, role, time_zone, created_by,
+              setup_mail_due_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now())
          ON CONFLICT (email_normalized) DO NOTHING",
     )
     .bind(&operator_id)
     .bind(&email)
     .bind(&name)
     .bind(role)
+    // There is no country default (O17): the new account starts in the
+    // inviting operator's zone and can change it in Console settings.
+    .bind(&session.operator.time_zone)
     .bind(&session.operator.operator_id)
     .execute(&mut *tx)
     .await?
@@ -171,13 +175,12 @@ pub async fn set_role(
     if operator_id == session.operator.operator_id {
         return Err(not_yourself());
     }
-    let mut tx = match begin(
+    let mut tx = match begin_operator_change(
         state,
         session,
         operator_id,
         &action.idempotency_key,
         "team.role",
-        true,
     )
     .await?
     {
@@ -224,13 +227,12 @@ pub async fn disable(
     if operator_id == session.operator.operator_id {
         return Err(not_yourself());
     }
-    let mut tx = match begin(
+    let mut tx = match begin_operator_change(
         state,
         session,
         operator_id,
         &action.idempotency_key,
         "team.disable",
-        true,
     )
     .await?
     {
@@ -286,13 +288,12 @@ pub async fn enable(
     operator_id: &str,
     action: &TableAction,
 ) -> Result<Value, AppError> {
-    let mut tx = match begin(
+    let mut tx = match begin_operator_change(
         state,
         session,
         operator_id,
         &action.idempotency_key,
         "team.enable",
-        true,
     )
     .await?
     {

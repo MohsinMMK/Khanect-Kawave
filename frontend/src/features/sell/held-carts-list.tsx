@@ -2,6 +2,7 @@ import { useHeldCartPages } from "./use-held-cart-pages"
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { discardPosHeldCart } from "@/lib/api"
+import { formatCount } from "@/lib/money"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import type { PosHeldCartSummary } from "@/lib/types"
@@ -278,6 +279,6 @@ export function HeldCartsList({
 
 /** The table's total line; more pages make the count a lower bound. */
 function heldTotal(count: number, more: boolean) {
-  const shown = `${count.toLocaleString("en")}${more ? "+" : ""}`
+  const shown = `${formatCount(count)}${more ? "+" : ""}`
   return `Total: ${shown} held ${count === 1 && !more ? "sale" : "sales"}`
 }

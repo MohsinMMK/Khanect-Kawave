@@ -12,9 +12,11 @@ import {
   type RecordsTableColumn,
 } from "@/components/records-table"
 import { TextCell } from "@/components/register-cells"
+import { TablePager } from "@/components/table-pager"
 import { Badge } from "@/components/ui/badge"
 import { SectionTitle } from "@/components/workspace-heading"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { useTablePaging } from "@/lib/register-state"
 
 import {
   consoleGone,
@@ -209,10 +211,25 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
   ]
 
   const mailOff = email.data?.mail === "off"
+  // The two lists that grow with the shops page like every Console register.
+  const failedPaging = useTablePaging({
+    rows: email.data?.failed ?? [],
+    storageKey: "kawave.console.email.failed",
+  })
+  const { area: failedArea } = failedPaging
+  const shopsPaging = useTablePaging({
+    rows: (email.data?.staff_shops ?? []).map((row) => ({
+      ...row,
+      id: row.business_id,
+    })),
+    storageKey: "kawave.console.email.shops",
+  })
+  const { area: shopsArea } = shopsPaging
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <WorkspaceToolbar
+        titleBand
         title={t("console.nav.email")}
         titleIcon={Mail01Icon}
         moreLabel={t("console.email.more")}
@@ -294,14 +311,17 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
                 {t("console.email.notSent.none")}
               </p>
             ) : (
-              <RecordsTable
-                fit={false}
-                density="register"
-                rows={email.data.failed}
-                columns={failedColumns}
-                caption={t("console.email.notSent.caption")}
-                pinFirstColumn
-              />
+              <div ref={failedArea} className="flex flex-col">
+                <RecordsTable
+                  fit={false}
+                  density="register"
+                  rows={failedPaging.rows}
+                  columns={failedColumns}
+                  caption={t("console.email.notSent.caption")}
+                  pinFirstColumn
+                  pager={<TablePager {...failedPaging.pager} />}
+                />
+              </div>
             )}
           </section>
           <section
@@ -341,17 +361,17 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
                 {t("console.email.shops.none")}
               </p>
             ) : (
-              <RecordsTable
-                fit={false}
-                density="register"
-                rows={email.data.staff_shops.map((row) => ({
-                  ...row,
-                  id: row.business_id,
-                }))}
-                columns={shopColumns}
-                caption={t("console.email.shops.caption")}
-                pinFirstColumn
-              />
+              <div ref={shopsArea} className="flex flex-col">
+                <RecordsTable
+                  fit={false}
+                  density="register"
+                  rows={shopsPaging.rows}
+                  columns={shopColumns}
+                  caption={t("console.email.shops.caption")}
+                  pinFirstColumn
+                  pager={<TablePager {...shopsPaging.pager} />}
+                />
+              </div>
             )}
           </section>
         </>

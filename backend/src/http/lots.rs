@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 
 use crate::AppState;
+use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::lot_register::{
     LOT_SORT_KEYS, LotRegisterFilter, LotRegisterPage, LotStatus, default_lot_sort,
@@ -51,6 +52,7 @@ pub async fn put_settings_route(
 ) -> Result<Json<serde_json::Value>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::StockManage)?;
     let pool = &__tenant_pool;
     let mut tx = pool.begin().await?;
     let settings = upsert_settings(&mut tx, &user.id, &variant_id, body).await?;
@@ -115,6 +117,7 @@ pub async fn attribute_route(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    user.require_capability(Capability::StockManage)?;
     crate::domain::ledger::require_idempotency_key(&body.idempotency_key)?;
     // Reject >4-decimal quantities before posting: NUMERIC(20,4) columns
     // would otherwise round (releasing more quarantine than requested) or

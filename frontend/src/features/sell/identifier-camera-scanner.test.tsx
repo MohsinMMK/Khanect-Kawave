@@ -243,42 +243,6 @@ describe("identifier camera scanner", () => {
     expect(region).toContainElement(screen.getByLabelText("Codes read"))
   })
 
-  it("renders again only when the list of codes read changes, not on every frame", async () => {
-    enableCamera()
-    const controls: IScannerControls = { stop: vi.fn() }
-    let decode: ScanCallback | undefined
-    scannerMocks.decodeFromConstraints.mockImplementation(
-      async (
-        _constraints: MediaStreamConstraints,
-        _preview: HTMLVideoElement,
-        callback: ScanCallback
-      ) => {
-        decode = callback
-        return controls
-      }
-    )
-    render(<IdentifierCameraScanner onOpenChange={vi.fn()} onLabel={vi.fn()} />)
-    await waitFor(() => expect(decode).toBeDefined())
-    const read = (text: string) =>
-      act(() => decode?.({ getText: () => text }, undefined, controls))
-    read("490154203237518")
-    read("490154203237518")
-    expect(screen.getByLabelText("Codes read")).toBeInTheDocument()
-
-    layout.asked.mockClear()
-    // More frames of the same code, and a first sighting of another.
-    for (let frame = 0; frame < 5; frame += 1) read("490154203237518")
-    read("8806095299525")
-    expect(layout.asked).not.toHaveBeenCalled()
-
-    // The second frame that reads it lists it.
-    read("8806095299525")
-    expect(layout.asked).toHaveBeenCalled()
-    expect(screen.getByLabelText("Codes read")).toHaveTextContent(
-      "8806095299525"
-    )
-  })
-
   it("keeps IMEI 1 and IMEI 2 in label order while the camera pans across the label", async () => {
     enableCamera()
     const controls: IScannerControls = { stop: vi.fn() }

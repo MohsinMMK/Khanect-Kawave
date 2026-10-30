@@ -48,6 +48,9 @@ export const QUOTE_TABS_STORAGE_KEY = "kawave.quotes.tabs"
 export const QUOTE_COLUMNS_STORAGE_KEY = "kawave.quotes.hidden-columns"
 
 export const QUOTE_COLUMN_ORDER_STORAGE_KEY = "kawave.quotes.column-order"
+export const QUOTE_PAGE_SIZE_STORAGE_KEY = "kawave.quotes.page-size"
+/** Where this browser keeps the quote record's Drawer or Full page choice. */
+export const QUOTE_LAYOUT_STORAGE_KEY = "kawave.quotes.sheet-layout"
 
 /** Display menu sort choices; Last change starts newest first. */
 export const QUOTE_SORT_OPTIONS: readonly RegisterSortOption<SalesWorkSortKey>[] =

@@ -2,16 +2,20 @@ import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import {
+  BarCode01Icon,
   Copy01Icon,
+  Image01Icon,
   InformationCircleIcon,
   Layers01Icon,
   Money03Icon,
   Package01Icon,
   PackageAddIcon,
   PackageReceiveIcon,
+  PencilEdit01Icon,
   PrinterIcon,
   SmartPhone01Icon,
   Store01Icon,
+  Tag01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -24,7 +28,6 @@ import { RecordPhotoHero } from "@/components/record-photo-hero"
 import {
   RecordPage,
   RecordPageDetails,
-  RecordPageIdentity,
   RecordPageTabs,
 } from "@/components/record-page"
 import {
@@ -69,7 +72,11 @@ import { useBusinessAction } from "@/lib/use-business-action"
 
 import { type AddItemRequest, type SavedItem } from "./add-item-model"
 import { useAddItem } from "./use-add-item"
-import { copyCatalogText, shownVariantPhotos } from "./catalog-utils"
+import {
+  copyCatalogText,
+  itemSaveError,
+  shownVariantPhotos,
+} from "./catalog-utils"
 import { CatalogVariantStock } from "./catalog-variant-stock"
 import {
   ProductCategoryField,
@@ -317,6 +324,7 @@ export function CatalogItemSheet({
       <SheetMoreMenu label="More item actions">
         <DropdownMenuGroup>
           <DropdownMenuItem onClick={() => void copyCatalogText(variant.sku)}>
+            <HugeiconsIcon icon={Copy01Icon} aria-hidden="true" />
             Copy item code
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -325,12 +333,14 @@ export function CatalogItemSheet({
               variant.barcode && void copyCatalogText(variant.barcode)
             }
           >
+            <HugeiconsIcon icon={BarCode01Icon} aria-hidden="true" />
             Copy barcode
           </DropdownMenuItem>
           {product ? (
             <DropdownMenuItem
               onClick={() => onPrintLabels(product.id, variant.id)}
             >
+              <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
               Print labels
             </DropdownMenuItem>
           ) : null}
@@ -340,12 +350,15 @@ export function CatalogItemSheet({
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => setEditor("variant")}>
+                <HugeiconsIcon icon={PencilEdit01Icon} aria-hidden="true" />
                 Edit item
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setEditor("images")}>
+                <HugeiconsIcon icon={Image01Icon} aria-hidden="true" />
                 Manage photos
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onManagePricing(variant.id)}>
+                <HugeiconsIcon icon={Tag01Icon} aria-hidden="true" />
                 Manage pricing
               </DropdownMenuItem>
             </DropdownMenuGroup>
@@ -372,7 +385,6 @@ export function CatalogItemSheet({
       status={images.isPending ? "pending" : images.isError ? "error" : "ready"}
       onRetry={() => void images.refetch()}
       alt={`${[brand, product?.name ?? "product"].filter(Boolean).join(" ")} — ${variant.name}`}
-      caption="Model reference · color may differ"
       brand={
         brand
           ? {
@@ -421,21 +433,15 @@ export function CatalogItemSheet({
         aside={sections("page") ?? undefined}
       >
         {variant ? (
+          // The photo hero names the item, so no name band repeats it above
+          // (owner decision N8); the chips keep their place under Back and
+          // the page heading stays for screen readers.
           <>
-            <RecordPageIdentity
-              leading={
-                <CatalogItemTile
-                  variant={variant}
-                  product={product}
-                  size="hero"
-                />
-              }
-              title={<bdi dir="auto">{variant.name}</bdi>}
-              description={description}
-            >
-              {chips(true)}
-            </RecordPageIdentity>
+            <h1 className="sr-only">
+              <bdi dir="auto">{variant.name}</bdi>
+            </h1>
             <RecordPageDetails>
+              {chips(true)}
               <ItemDetails
                 variant={variant}
                 product={product}
@@ -712,7 +718,7 @@ function SheetBody({
           onOpenChange={(next) => {
             if (!next) onEditorChange(null)
           }}
-          title="Product photos"
+          title="Item photos"
           size="lg"
           mobileClosePlacement="header"
           footer={(requestClose) => (
@@ -737,7 +743,11 @@ function useItemFieldSave(variant: Variant) {
   const client = useQueryClient()
   const businessAction = useBusinessAction()
   return async (patch: Parameters<typeof updateVariant>[1]) => {
-    await businessAction(() => updateVariant(variant.id, patch))
+    try {
+      await businessAction(() => updateVariant(variant.id, patch))
+    } catch (error) {
+      throw itemSaveError(error)
+    }
     await client.invalidateQueries({ queryKey: keys.variants })
   }
 }
@@ -807,7 +817,7 @@ function ItemDetails({
           active={variant.is_active}
           canEdit={canWrite}
           name={variant.name}
-          archiveEffect="It leaves Sell and the catalog lists. Its stock and history stay."
+          archiveEffect="It leaves Sell and the catalog lists. Its history stays."
           onChange={(active) => save({ is_active: active })}
           third
         />

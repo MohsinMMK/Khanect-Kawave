@@ -10,7 +10,7 @@ import type { DocumentView } from "@/lib/types"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
 import type { SaleCommand } from "./sale-lines"
 
-export type SaleReviewEntry = { label: string; value: ReactNode }
+type SaleReviewEntry = { label: string; value: ReactNode }
 
 type DefiniteRejectionCodes = Parameters<typeof isDefiniteRejection>[1]
 

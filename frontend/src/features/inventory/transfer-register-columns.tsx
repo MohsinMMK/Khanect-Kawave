@@ -3,8 +3,7 @@ import { DeliveryReturn01Icon } from "@hugeicons/core-free-icons"
 
 import { IconTile } from "@/components/icon-tile"
 import type { RecordsTableColumn } from "@/components/records-table"
-import { TextCell } from "@/components/register-cells"
-import { Button } from "@/components/ui/button"
+import { RecordLinkCell, TextCell } from "@/components/register-cells"
 import type { TransferSummary } from "@/lib/types"
 import { formatShop } from "@/lib/qatar"
 import { TransferStatus } from "./transfer-register"
@@ -35,18 +34,12 @@ export function transferColumns({
             <IconTile size="sm">
               <HugeiconsIcon icon={DeliveryReturn01Icon} aria-hidden="true" />
             </IconTile>
-            <Button
-              type="button"
-              variant="link"
-              size="text-link"
-              className="max-w-full min-w-0 shrink whitespace-nowrap"
-              aria-label={`Open transfer ${from} to ${to}`}
-              title={route}
+            <RecordLinkCell
+              label={route}
+              accessibleLabel={`Open transfer ${from} to ${to}`}
               disabled={openDisabled}
-              onClick={() => onOpen(row)}
-            >
-              <bdi className="min-w-0 truncate">{route}</bdi>
-            </Button>
+              onOpen={() => onOpen(row)}
+            />
           </span>
         )
       },

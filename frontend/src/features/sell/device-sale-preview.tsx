@@ -22,9 +22,12 @@ import { staffLabel } from "@/lib/staff-labels"
 export function DeviceSalePreview({
   identifier,
   canViewSuppliers,
+  onChange,
 }: {
   identifier: string
   canViewSuppliers: boolean
+  /** Clears the found device so the seller can choose another. */
+  onChange?: () => void
 }) {
   const code = identifier.trim()
   const [settledCode, setSettledCode] = useState("")
@@ -141,6 +144,17 @@ export function DeviceSalePreview({
             <StatusBadge value={device.status} />
           </div>
         </div>
+        {onChange ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-label="Change device"
+            onClick={onChange}
+          >
+            Change
+          </Button>
+        ) : null}
       </div>
       <dl className="flex flex-col gap-2">
         {[

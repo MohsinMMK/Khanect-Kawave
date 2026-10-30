@@ -25,7 +25,11 @@ import type { RetailCapabilities, ShopSettings } from "@/lib/types"
 
 import { useReportSettingsDirty } from "./settings-dirty"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
-import { capabilitiesError, errorMessage } from "./settings-model"
+import {
+  capabilitiesError,
+  errorMessage,
+  type CapabilitiesProblem,
+} from "./settings-model"
 import {
   CAPABILITY_ROWS,
   SHOP_TYPES,
@@ -35,12 +39,9 @@ import {
   type ShopType,
 } from "./shop-types"
 
-/** `capabilitiesError` returns English; these are its known messages. */
-const validationMessageKeys: Record<string, MessageKey> = {
-  "Electronics requires device identity tracking.":
-    "settings.capabilities.electronicsNeedsIdentity",
-  "Trade-ins and warranties require device identity tracking.":
-    "settings.capabilities.needsIdentity",
+const validationMessageKeys: Record<CapabilitiesProblem, MessageKey> = {
+  electronicsNeedsIdentity: "settings.capabilities.electronicsNeedsIdentity",
+  needsIdentity: "settings.capabilities.needsIdentity",
 }
 
 /**
@@ -93,10 +94,9 @@ export function CapabilitiesSection({
   const receiptRef = useRef<HTMLParagraphElement>(null)
   const queryClient = useQueryClient()
   const validationError = capabilitiesError(profile, capabilities)
-  const validationKey = validationError
-    ? validationMessageKeys[validationError]
+  const validationMessage = validationError
+    ? t(validationMessageKeys[validationError])
     : undefined
-  const validationMessage = validationKey ? t(validationKey) : validationError
   const changeCount =
     (profile !== settings.business_profile ? 1 : 0) +
     CAPABILITY_ROWS.filter(

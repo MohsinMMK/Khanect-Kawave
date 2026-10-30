@@ -27,7 +27,7 @@ import {
 import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { locationLabel } from "@/lib/location-label"
-import { isQuantityString } from "@/lib/money"
+import { quantityPositive } from "@/lib/money"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
@@ -307,7 +307,7 @@ function assignProblems(
   if (!draft.supplierId) problems.supplierId = "Choose the supplier."
   if (!draft.batchNumber.trim())
     problems.batchNumber = "Enter the batch number."
-  if (!isQuantityString(draft.quantity) || Number(draft.quantity) <= 0)
+  if (!quantityPositive(draft.quantity))
     problems.quantity = "Enter a quantity above 0."
   if (!draft.reason.trim()) problems.reason = "Enter the reason."
   return problems

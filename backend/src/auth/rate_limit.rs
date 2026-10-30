@@ -86,6 +86,88 @@ pub async fn reserve_login_attempt(pool: &PgPool, key: &str) -> Result<(), AppEr
     }
 }
 
+/// Give back one reserved login attempt. Used when the server, not the
+/// person, stopped the check: a `503` (every password-check slot busy, the
+/// database pool full) means no guess was judged, so it must not count
+/// toward that person's limit. A blocked key stays blocked, and the count
+/// never goes below zero.
+pub async fn release_login_attempt(pool: &PgPool, key: &str) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE login_throttle SET failure_count = failure_count - 1
+         WHERE throttle_key = $1 AND failure_count > 0 AND blocked_until IS NULL",
+    )
+    .bind(key)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// True when the server could not do the work (`503`), so the attempt was
+/// not judged and is given back (`release_login_attempt`).
+pub fn server_was_busy(error: &AppError) -> bool {
+    error.status == axum::http::StatusCode::SERVICE_UNAVAILABLE
+}
+
+/// Return `error` after giving back the attempt reserved under each of
+/// `keys` when the server was busy (`server_was_busy`). A failed give-back
+/// is logged and the original error still answers.
+pub async fn give_back_if_busy(pool: &PgPool, keys: &[&str], error: AppError) -> AppError {
+    if server_was_busy(&error) {
+        for key in keys {
+            if let Err(release) = release_login_attempt(pool, key).await {
+                tracing::warn!(code = release.code, "login attempt give-back failed");
+            }
+        }
+    }
+    error
+}
+
+/// Failed sign-ins one client address may make per login window
+/// (`LOGIN_WINDOW_SECS`), across every username. Generous for a shop of
+/// people behind one connection; a wall for a script spraying usernames to
+/// keep the password checker busy.
+pub const LOGIN_ADDRESS_MAX_FAILURES: i32 = 30;
+
+/// The per-address sign-in key, or `None` when the address is not a real
+/// visitor's: unknown, or loopback (behind Caddy without
+/// `KHANECT_TRUST_LOOPBACK_PROXY`, every visitor is 127.0.0.1, so one bucket
+/// would lock everyone out). IPv6 addresses count per /64, the block one
+/// home or phone gets.
+pub fn login_address_key(ip: Option<IpAddr>) -> Option<String> {
+    let ip = ip.filter(|ip| !ip.is_loopback() && !ip.is_unspecified())?;
+    let address = match ip {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.to_string(),
+            None => {
+                let s = v6.segments();
+                format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+            }
+        },
+    };
+    Some(format!("login-address\n{address}"))
+}
+
+/// Count one sign-in attempt for this client address; `rate_limited` past
+/// `LOGIN_ADDRESS_MAX_FAILURES`. The caller gives the attempt back when the
+/// sign-in works or the server was busy, so only failed checks count.
+/// `pool` is the control pool, so every shop shares one bucket per address.
+pub async fn reserve_login_address(pool: &PgPool, key: &str) -> Result<(), AppError> {
+    if reserve_attempt(
+        pool,
+        key,
+        LOGIN_ADDRESS_MAX_FAILURES,
+        LOGIN_WINDOW_SECS,
+        LOGIN_WINDOW_SECS,
+    )
+    .await?
+    {
+        Ok(())
+    } else {
+        Err(AppError::rate_limited())
+    }
+}
+
 /// Small per-IP flood guard for unauthenticated bearer routes. Shares the
 /// throttle table with login under a distinct key prefix; `pool` must be the
 /// control pool so every business shares one bucket per address.
@@ -187,6 +269,16 @@ pub async fn sweep_expired_login_throttle(pool: &PgPool) -> Result<u64, AppError
         }
     }
     Ok(deleted)
+}
+
+/// Throttle key for a signed-in person re-entering their password (password
+/// change, confirm-password before a team, leave, invitation, staff
+/// permission or Google change). Same table and limits as sign-in
+/// (`LOGIN_MAX_FAILURES` per `LOGIN_WINDOW_SECS`), one key per person, so a
+/// stolen session cannot guess the password through these routes.
+/// `subject` names the person: `identity:{id}` or `user:{id}`.
+pub fn reentry_key(subject: &str) -> String {
+    format!("reentry\n{subject}")
 }
 
 pub async fn clear_login_failures(pool: &PgPool, key: &str) -> Result<(), AppError> {

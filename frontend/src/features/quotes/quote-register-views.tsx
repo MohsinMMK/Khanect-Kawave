@@ -54,7 +54,7 @@ function cardDate(row: SalesWorkSummary, expired: boolean): string {
 }
 
 /** One quote as a card: board columns and the Cards view. */
-export function QuoteCard({
+function QuoteCard({
   row,
   onOpen,
   selected,

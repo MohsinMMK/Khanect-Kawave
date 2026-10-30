@@ -70,18 +70,18 @@ export type ItemResolution =
   | { status: "found"; item: ResolvedItem }
   | { status: "choose_unit"; model: DeviceModel }
 
-export type ExactLookupOutcome =
+type ExactLookupOutcome =
   | ItemResolution
   | { status: "rejected"; message: string }
   /** No exact identifier, barcode or SKU; the caller may offer suggestions. */
   | { status: "not_found" }
 
-export const DUPLICATE_DEVICE_MESSAGE = "This device is already on the document"
+const DUPLICATE_DEVICE_MESSAGE = "This device is already on the document"
 
-export const SUGGESTION_LIMIT = 20
+const SUGGESTION_LIMIT = 20
 
 /** Product names by product ID, from the cached catalog products. */
-export type ProductNames = ReadonlyMap<string, string>
+type ProductNames = ReadonlyMap<string, string>
 
 const NO_PRODUCTS: ProductNames = new Map()
 

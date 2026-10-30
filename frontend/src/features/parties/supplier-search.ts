@@ -8,15 +8,15 @@ import {
 /* URL search contract                                                       */
 /* ------------------------------------------------------------------------ */
 
-export const SUPPLIER_URL_VIEWS = ["archived"] as const
-export type SupplierUrlView = (typeof SUPPLIER_URL_VIEWS)[number]
+const SUPPLIER_URL_VIEWS = ["archived"] as const
+type SupplierUrlView = (typeof SUPPLIER_URL_VIEWS)[number]
 export type SupplierView = "list" | SupplierUrlView
 
 export const SUPPLIER_TYPES = ["person", "company"] as const
 export type SupplierType = (typeof SUPPLIER_TYPES)[number]
 
 export type SupplierSortKey = "name" | "added"
-export const SUPPLIER_SORTS = [
+const SUPPLIER_SORTS = [
   "name_asc",
   "name_desc",
   "added_asc",

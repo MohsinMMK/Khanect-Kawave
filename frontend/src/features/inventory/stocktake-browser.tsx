@@ -44,7 +44,7 @@ import {
 import { Progress } from "@/components/ui/progress"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { SectionTitle } from "@/components/workspace-heading"
-import { displayQuantity } from "@/features/sales-documents/display-quantity"
+import { displayQuantity } from "@/lib/money"
 import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
 import { formatShop } from "@/lib/qatar"
 import { StocktakeStatus } from "./stocktake-register"
@@ -267,7 +267,6 @@ function StocktakeDetails({ session }: { session: StocktakeSession }) {
   const countedPercent = totalLines
     ? Math.round((countedLines / totalLines) * 100)
     : 0
-  const posted = isStocktakeApproved(session)
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -301,8 +300,8 @@ function StocktakeDetails({ session }: { session: StocktakeSession }) {
       </RecordSections>
 
       {/* The Status row names the state; only an out-of-date count needs
-          action. */}
-      {session.stale && !posted ? (
+          action. The server never marks an applied or cancelled count stale. */}
+      {session.stale ? (
         <Alert variant="destructive">
           <AlertDescription>
             Stock changed after the count started. Refresh the count and count
