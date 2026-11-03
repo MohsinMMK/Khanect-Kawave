@@ -244,7 +244,13 @@ export function quoteMenuActions({
         : "Your role cannot export documents.",
     })
   actions.push({ id: "reload", label: "Reload" })
-  if (work.status !== "fulfilled" && work.status !== "cancelled")
+  // Once part of an order is invoiced the server refuses to cancel it, so
+  // Cancel is only offered before the first invoice.
+  if (
+    work.status !== "fulfilled" &&
+    work.status !== "partially_fulfilled" &&
+    work.status !== "cancelled"
+  )
     actions.push({
       id: "cancel",
       label: `Cancel ${cancelNoun(work.kind)}`,

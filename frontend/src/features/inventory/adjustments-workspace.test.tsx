@@ -606,6 +606,7 @@ describe("AdjustmentsWorkspace", () => {
 
   it("sends the device and the extra stock's cost and batch with their lines", async () => {
     const posts: { body: string }[] = []
+    const deviceReads: string[] = []
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
@@ -633,7 +634,36 @@ describe("AdjustmentsWorkspace", () => {
         }
         if (input.endsWith("/api/inventory/locations")) {
           return json([
-            { id: "loc-main", code: "MAIN", name: "Current location" },
+            {
+              id: "loc-main",
+              code: "MAIN",
+              name: "Current location",
+              is_current: true,
+            },
+          ])
+        }
+        if (input.includes("/api/devices?")) {
+          deviceReads.push(input)
+          return json([
+            {
+              id: "dev-9",
+              variant_id: "variant-s",
+              status: "available",
+              location_id: "loc-main",
+              identifiers: [
+                {
+                  id: "i-9",
+                  identifier_type: "imei",
+                  value: "490154203237518",
+                },
+              ],
+            },
+          ])
+        }
+        if (input.endsWith("/api/parties")) {
+          return json([
+            { id: "sup-1", display_name: "Gulf Parts", is_supplier: true },
+            { id: "cust-1", display_name: "Walk-in", is_supplier: false },
           ])
         }
         if (
@@ -666,13 +696,28 @@ describe("AdjustmentsWorkspace", () => {
     await choosePeriod(user)
     await chooseItem(user, 1, "Phone · PHONE")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-1")
-    await user.type(screen.getByLabelText("Device row 1"), "dev-9")
+    // The device is chosen by IMEI from the item's devices at the location.
+    expect(await screen.findByText("Choose device")).toBeInTheDocument()
+    await user.click(screen.getByRole("combobox", { name: "Device row 1" }))
+    await user.click(
+      await screen.findByRole("option", { name: "490154203237518" })
+    )
+    expect(deviceReads[0]).toContain("variant_id=variant-s")
+    expect(deviceReads[0]).toContain("location_id=loc-main")
     await user.click(screen.getByRole("button", { name: "Add another line" }))
     await chooseItem(user, 2, "Cable · CAB")
     await user.type(screen.getByLabelText("Quantity change row 2"), "2")
     await user.type(screen.getByLabelText("Unit cost row 2"), "5")
     await user.type(screen.getByLabelText("Supplier batch row 2"), "B-9")
-    await user.type(screen.getByLabelText("Batch supplier row 2"), "sup-1")
+    expect(screen.getByLabelText("Expiry row 2")).toHaveAttribute(
+      "type",
+      "date"
+    )
+    await user.click(screen.getByRole("combobox", { name: "Batch supplier" }))
+    expect(
+      screen.queryByRole("option", { name: "Walk-in" })
+    ).not.toBeInTheDocument()
+    await user.click(await screen.findByRole("option", { name: "Gulf Parts" }))
     await user.click(screen.getByRole("button", { name: "Save correction" }))
     await waitFor(() => expect(posts).toHaveLength(1))
     const body = JSON.parse(posts[0].body)

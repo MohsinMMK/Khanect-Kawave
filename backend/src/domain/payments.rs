@@ -234,6 +234,257 @@ pub async fn post_advance_refund(
     .await
 }
 
+/// Spend credit the customer or supplier already holds: open customer deposits
+/// and store credit (credit notes given as customer credit), or open supplier
+/// advances, against their own open invoices or bills. Posts today only.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreditApplyRequest {
+    pub idempotency_key: String,
+    pub period_id: String,
+    pub party_id: String,
+    pub allocations: Vec<AllocationInput>,
+}
+
+pub async fn apply_customer_credit(
+    pool: &PgPool,
+    actor_id: &str,
+    request: CreditApplyRequest,
+) -> Result<DocumentView, AppError> {
+    apply_open_credit(pool, actor_id, request, CreditSide::Customer).await
+}
+
+pub async fn apply_supplier_advance(
+    pool: &PgPool,
+    actor_id: &str,
+    request: CreditApplyRequest,
+) -> Result<DocumentView, AppError> {
+    apply_open_credit(pool, actor_id, request, CreditSide::Supplier).await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CreditSide {
+    Customer,
+    Supplier,
+}
+
+impl CreditSide {
+    fn credit_kind(self) -> &'static str {
+        match self {
+            Self::Customer => "customer_deposit",
+            Self::Supplier => "supplier_advance",
+        }
+    }
+
+    fn target_kind(self) -> &'static str {
+        match self {
+            Self::Customer => "receivable",
+            Self::Supplier => "payable",
+        }
+    }
+}
+
+/// Same lock order as a deposit or advance refund: idempotency, the party's
+/// credit lock, every credit and target document, the party, then the open
+/// credit rows. Credit is used oldest first; each piece posts its own apply
+/// journal (Dr deposit Cr AR, or Dr AP Cr advance) and allocation, dated by
+/// that apply document. The first apply document answers the request.
+async fn apply_open_credit(
+    pool: &PgPool,
+    actor_id: &str,
+    request: CreditApplyRequest,
+    side: CreditSide,
+) -> Result<DocumentView, AppError> {
+    require_idempotency_key(&request.idempotency_key)?;
+    let hash = hash_payload(&super::transaction_date::dated_payload(
+        serde_json::to_value(&request).map_err(|_| AppError::internal())?,
+        &super::transaction_date::DateInput::default(),
+    )?);
+    let mut tx = pool.begin().await?;
+    if let Some((document_id, _)) =
+        lock_idempotency(&mut tx, actor_id, &request.idempotency_key, &hash).await?
+    {
+        let view = load_document(&mut tx, &document_id).await?;
+        tx.commit().await?;
+        return Ok(view);
+    }
+    super::transaction_date::admit_today(&mut tx, actor_id).await?;
+
+    if request.allocations.is_empty() {
+        return Err(AppError::validation(match side {
+            CreditSide::Customer => "Choose the invoice to pay with the customer's credit.",
+            CreditSide::Supplier => "Choose the bill to pay with the supplier's advance.",
+        }));
+    }
+    let mut requested = Vec::with_capacity(request.allocations.len());
+    for item in &request.allocations {
+        let amount = parse_money_field(&item.amount, "allocation amount")?;
+        if amount <= Decimal::ZERO {
+            return Err(AppError::validation(
+                "Enter an amount above zero for each document.",
+            ));
+        }
+        if requested
+            .iter()
+            .any(|(document_id, _): &(String, Decimal)| *document_id == item.document_id)
+        {
+            return Err(AppError::validation("Choose each document only once."));
+        }
+        requested.push((item.document_id.clone(), amount));
+    }
+    let requested_documents = requested
+        .iter()
+        .map(|(document_id, _)| document_id.clone())
+        .collect::<Vec<_>>();
+    super::transaction_date::validate_sources(&mut tx, &requested_documents).await?;
+
+    let credit_kind = side.credit_kind();
+    let target_kind = side.target_kind();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("party-sub:{}:{}", request.party_id, credit_kind))
+        .execute(&mut *tx)
+        .await?;
+    let candidate_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT document_id FROM subledger_entries
+         WHERE party_id=$1 AND entry_kind=$2 AND open_amount>0 ORDER BY document_id",
+    )
+    .bind(&request.party_id)
+    .bind(credit_kind)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut locked_documents = candidate_ids.clone();
+    locked_documents.extend(requested_documents);
+    lock_allocation_documents(&mut tx, &locked_documents).await?;
+    lock_subledger_party(&mut tx, &request.party_id).await?;
+    let (is_customer, is_supplier, _) = load_party_flags(&mut tx, &request.party_id).await?;
+    match side {
+        CreditSide::Customer if !is_customer => {
+            return Err(AppError::validation("Choose a customer."));
+        }
+        CreditSide::Supplier if !is_supplier => {
+            return Err(AppError::validation("Choose a supplier."));
+        }
+        _ => {}
+    }
+    let open_rows = sqlx::query(
+        "SELECT id, document_id, open_amount FROM subledger_entries
+         WHERE party_id = $1 AND entry_kind = $2 AND open_amount > 0
+           AND document_id = ANY($3)
+         ORDER BY created_at, id
+         FOR UPDATE",
+    )
+    .bind(&request.party_id)
+    .bind(credit_kind)
+    .bind(&candidate_ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut credits = open_rows
+        .iter()
+        .map(|row| {
+            Ok::<_, AppError>((
+                row.try_get::<String, _>("id")?,
+                row.try_get::<String, _>("document_id")?,
+                row.try_get::<Decimal, _>("open_amount")?,
+            ))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let available: Decimal = credits.iter().map(|(_, _, open)| *open).sum();
+    let total: Decimal = requested.iter().map(|(_, amount)| *amount).sum();
+    if total > available {
+        let held = match side {
+            CreditSide::Customer => "The customer has",
+            CreditSide::Supplier => "The supplier has",
+        };
+        return Err(AppError::conflict(format!(
+            "{held} only {} of credit to use.",
+            money_string(available)
+        )));
+    }
+
+    let mut first_apply: Option<(String, String)> = None;
+    for (document_id, amount) in requested {
+        let (target_id, target_open) =
+            entry_for_document(&mut tx, &document_id, target_kind, &request.party_id).await?;
+        if target_open <= Decimal::ZERO {
+            return Err(AppError::conflict("Nothing is still owed on this."));
+        }
+        if amount > target_open {
+            return Err(AppError::conflict(format!(
+                "That is more than the {} still owed.",
+                money_string(target_open)
+            )));
+        }
+        let mut remain = amount;
+        for (credit_entry, credit_document, credit_open) in credits.iter_mut() {
+            if remain <= Decimal::ZERO {
+                break;
+            }
+            if *credit_open <= Decimal::ZERO {
+                continue;
+            }
+            let take = remain.min(*credit_open);
+            let posted = match side {
+                CreditSide::Customer => {
+                    apply_deposit_to_invoice(
+                        &mut tx,
+                        actor_id,
+                        &request.period_id,
+                        &request.party_id,
+                        take,
+                        credit_document,
+                    )
+                    .await?
+                }
+                CreditSide::Supplier => {
+                    apply_advance_to_bill(
+                        &mut tx,
+                        actor_id,
+                        &request.period_id,
+                        &request.party_id,
+                        take,
+                        credit_document,
+                    )
+                    .await?
+                }
+            };
+            allocate(
+                &mut tx,
+                credit_entry,
+                &target_id,
+                take,
+                &posted.document_id,
+                actor_id,
+                credit_kind,
+                target_kind,
+            )
+            .await?;
+            *credit_open -= take;
+            remain -= take;
+            if first_apply.is_none() {
+                first_apply = Some((posted.document_id, posted.journal_id));
+            }
+        }
+        if remain > Decimal::ZERO {
+            return Err(AppError::conflict(
+                "The credit changed. Reload and try again.",
+            ));
+        }
+    }
+    let (document_id, journal_id) = first_apply.ok_or_else(AppError::internal)?;
+    record_idempotency(
+        &mut tx,
+        actor_id,
+        &request.idempotency_key,
+        &hash,
+        &document_id,
+        Some(&journal_id),
+    )
+    .await?;
+    let view = load_document(&mut tx, &document_id).await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
 struct MoneyKind {
     doc_type: &'static str,
     prefix: &'static str,
@@ -505,7 +756,7 @@ async fn apply_deposit_to_invoice(
     party_id: &str,
     amount: Decimal,
     source_document_id: &str,
-) -> Result<(), AppError> {
+) -> Result<super::ledger::PostedLedger, AppError> {
     let deposit = account_by_purpose(tx, "customer_deposit").await?;
     let ar = account_by_purpose(tx, "ar").await?;
     post_ledger(
@@ -529,8 +780,7 @@ async fn apply_deposit_to_invoice(
             source: "deposit_apply",
         },
     )
-    .await?;
-    Ok(())
+    .await
 }
 
 async fn apply_advance_to_bill(
@@ -540,7 +790,7 @@ async fn apply_advance_to_bill(
     party_id: &str,
     amount: Decimal,
     source_document_id: &str,
-) -> Result<(), AppError> {
+) -> Result<super::ledger::PostedLedger, AppError> {
     let advance = account_by_purpose(tx, "supplier_advance").await?;
     let ap = account_by_purpose(tx, "ap").await?;
     post_ledger(
@@ -564,8 +814,7 @@ async fn apply_advance_to_bill(
             source: "advance_apply",
         },
     )
-    .await?;
-    Ok(())
+    .await
 }
 
 pub async fn post_expense(

@@ -201,7 +201,7 @@ describe("MoneyPage", () => {
       "Pay supplier",
       "Record expense",
       "Till",
-      "Cash in or out",
+      "Bank deposit or withdrawal",
       "Record card payout",
     ])
       expect(

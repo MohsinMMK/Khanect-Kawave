@@ -20,7 +20,7 @@ import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import {
-  fetchDevices,
+  fetchDevicesByIds,
   fetchDocument,
   fetchOpenPeriods,
   fetchServices,
@@ -136,11 +136,6 @@ export function SaleReturnSheet({
     queryFn: fetchServices,
     enabled: open,
   })
-  const devices = useQuery({
-    queryKey: keys.devices("all"),
-    queryFn: () => fetchDevices(),
-    enabled: open,
-  })
   const periods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
@@ -184,6 +179,26 @@ export function SaleReturnSheet({
     queryKey: keys.document(originalId),
     queryFn: () => fetchDocument(originalId),
     enabled: Boolean(originalId),
+  })
+  // Only this sale's devices are looked up for their labels, so each is
+  // named however many devices the shop holds.
+  const saleDeviceIds = useMemo(
+    () =>
+      [
+        ...new Set(
+          (original.data?.lines ?? []).flatMap((line) =>
+            line.line_kind === "device" && line.device_id
+              ? [line.device_id]
+              : []
+          )
+        ),
+      ].sort(),
+    [original.data]
+  )
+  const devices = useQuery({
+    queryKey: keys.devices(`sale-return:${saleDeviceIds.join(",")}`),
+    queryFn: ({ signal }) => fetchDevicesByIds(saleDeviceIds, signal),
+    enabled: open && saleDeviceIds.length > 0,
   })
   const priorReturnsQuery = useOriginReturnDocuments(originalId)
   const priorReturns = useMemo(

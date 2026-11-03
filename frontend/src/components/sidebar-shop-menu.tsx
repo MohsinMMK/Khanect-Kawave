@@ -285,6 +285,7 @@ export function SidebarShopMenu({
             error={auth.switchError}
             title={t("shell.switchShop.failed")}
             recovery={t("shell.switchShop.failedHelp")}
+            onDismiss={auth.dismissSwitchError}
           />
         ) : null}
         <SwitchShopDialog

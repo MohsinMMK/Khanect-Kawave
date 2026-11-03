@@ -19,7 +19,6 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog"
-import { refreshAfterPosting } from "@/lib/query-keys"
 import {
   createCreditDraft,
   listCreditNotes,
@@ -32,7 +31,12 @@ import { newIdempotencyKey } from "@/lib/idempotency"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import type { DocumentView } from "@/lib/types"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
-import { allowanceEligibilityReason } from "@/features/invoices/invoice-actions"
+import {
+  allowanceEligibilityReason,
+  NO_CREDIT_AMOUNTS,
+} from "@/features/invoices/invoice-actions"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
+import { isCancelledDocument } from "@/lib/document-status"
 import { creditNotesQueryKey } from "./document-query-keys"
 /**
  * Credit notes for items the customer keeps for a sale. The page's Actions menu opens
@@ -68,7 +72,10 @@ export function CreditNotesPanel({
     document.render_document?.lines.filter(
       (line) => line.net_amount !== null
     ) ?? []
-  const ineligibleReason = allowanceEligibilityReason(document, reversed)
+  // The loaded document's own flag counts too, so a cancel seen on reload
+  // closes the proposal even before the caller's row catches up.
+  const cancelled = reversed || isCancelledDocument(document)
+  const ineligibleReason = allowanceEligibilityReason(document, cancelled)
   const eligible = ineligibleReason === null
   const [open, setOpen] = useState(false)
   // Opening needs the current credit list; an open proposal stays open
@@ -143,6 +150,10 @@ export function CreditNotesPanel({
     if (await command.run(request)) {
       setCreating(false)
       await refresh().catch(() => undefined)
+    } else {
+      // A refusal can mean the invoice was cancelled meanwhile: reloading it
+      // closes the form and the card gives that reason.
+      void client.invalidateQueries({ queryKey: keys.document(document.id) })
     }
   }
   return (
@@ -180,6 +191,7 @@ export function CreditNotesPanel({
               <CreditRecord
                 key={`${note.id}:${note.version}`}
                 note={note}
+                canGive={!cancelled}
                 onChanged={refresh}
               />
             ))
@@ -327,10 +339,11 @@ export function CreditNotesPanel({
               </FieldGroup>
             </form>
           ) : null}
-          {!eligible ? (
+          {ineligibleReason ? (
             <p className="text-sm text-muted-foreground">
-              Needs a saved customer invoice with item amounts. For older
-              invoices, use a return instead.
+              {ineligibleReason === NO_CREDIT_AMOUNTS
+                ? "Needs a saved customer invoice with item amounts. For older invoices, use a return instead."
+                : sentence(ineligibleReason)}
             </p>
           ) : null}
         </div>
@@ -338,11 +351,19 @@ export function CreditNotesPanel({
     </Card>
   )
 }
+/** A reason as a sentence, ending in a full stop. */
+function sentence(text: string) {
+  return /[.!?…]$/.test(text) ? text : `${text}.`
+}
+
 function CreditRecord({
   note,
+  canGive,
   onChanged,
 }: {
   note: CreditNote
+  /** False on a cancelled invoice: a draft can only be discarded. */
+  canGive: boolean
   onChanged: () => Promise<void>
 }) {
   const [action, setAction] = useState<"issue" | "cancel" | null>(null)
@@ -386,9 +407,11 @@ function CreditRecord({
       ) : null}
       {note.status === "draft" ? (
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setAction("issue")}>
-            Review and give
-          </Button>
+          {canGive ? (
+            <Button variant="outline" onClick={() => setAction("issue")}>
+              Review and give
+            </Button>
+          ) : null}
           <Button variant="outline" onClick={() => setAction("cancel")}>
             Discard draft
           </Button>

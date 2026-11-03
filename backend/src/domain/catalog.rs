@@ -334,13 +334,16 @@ pub struct SellService {
     pub is_active: bool,
 }
 
+/// Items the till may offer: active items of active products. Archiving a
+/// product takes its items out of Sell without changing each item's own flag.
 pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppError> {
     let rows = sqlx::query(
         "SELECT v.id, v.sku, v.barcode, v.name, v.tracking_mode, v.base_selling_price,
                 u.symbol AS base_unit_symbol
          FROM variants v
+         JOIN products p ON p.id = v.product_id
          LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
-         WHERE v.is_active
+         WHERE v.is_active AND p.is_active
          ORDER BY v.sku",
     )
     .fetch_all(pool)

@@ -118,6 +118,19 @@ describe("DocumentPage reverse action", () => {
     expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
   })
 
+  it("shows a cancelled record as Cancelled and does not offer Undo again", async () => {
+    // A cancel keeps the record posted; the server's `reversed` flag marks it.
+    const user = userEvent.setup()
+    renderDocument({ ...payment, reversed: true })
+    await screen.findByRole("heading", { name: "SPAY-1" })
+    expect(screen.getByText("Cancelled")).toBeInTheDocument()
+    await user.click(
+      await screen.findByRole("button", { name: "More document actions" })
+    )
+    await screen.findByRole("menuitem", { name: "Copy link" })
+    expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
+  })
+
   it("follows the per-person reverse permission: opens the Undo sheet with it and hides Undo without it", async () => {
     const user = userEvent.setup()
     authMock.user = {

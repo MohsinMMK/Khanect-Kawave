@@ -30,6 +30,8 @@ const MONEY_TASKS: readonly MoneyTask[] = [
   "supplier-payment",
   "supplier-advance",
   "supplier-advance-refund",
+  "customer-credit-apply",
+  "supplier-advance-apply",
   "cash-shift",
   "cash-movement",
   "expense",

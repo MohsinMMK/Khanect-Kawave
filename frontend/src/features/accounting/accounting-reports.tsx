@@ -39,6 +39,7 @@ import type { WorkspaceToolbarMoreAction } from "@/components/workspace-toolbar"
 import type { ExportColumn } from "@/lib/export-table"
 import { keys } from "@/lib/query-keys"
 import { moneyEqual } from "@/lib/money"
+import { formatBusinessDate } from "@/lib/qatar"
 import {
   REPORTS,
   isBalanceSheet,
@@ -125,7 +126,8 @@ function PartyBalancesTable({
 
 type LedgerRow = {
   id: string
-  posted_at: string
+  /** The business date, not the UTC instant it was recorded. */
+  transaction_date: string
   debit: string
   credit: string
   memo: string
@@ -155,7 +157,11 @@ function LedgerTable({
         emptyTitle="No entries"
         emptyDescription="No entries match this account and date range."
         columns={[
-          { id: "at", header: "Date", cell: (row) => row.posted_at },
+          {
+            id: "at",
+            header: "Date",
+            cell: (row) => formatBusinessDate(row.transaction_date),
+          },
           {
             id: "debit",
             header: "Debit",
@@ -729,11 +735,11 @@ export function ReportsPanel({
             <p className="mt-1 text-sm text-muted-foreground">
               {usesAsOf
                 ? appliedAsOf
-                  ? `As of ${appliedAsOf}`
+                  ? `As of ${formatBusinessDate(appliedAsOf)}`
                   : "As of today"
                 : usesRange
                   ? appliedFrom || appliedTo
-                    ? `${appliedFrom || "Beginning"} to ${appliedTo || "Today"}`
+                    ? `${formatBusinessDate(appliedFrom, "Beginning")} to ${formatBusinessDate(appliedTo, "Today")}`
                     : "All dates"
                   : "As of today"}
             </p>

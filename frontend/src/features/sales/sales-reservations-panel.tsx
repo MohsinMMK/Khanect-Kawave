@@ -240,14 +240,17 @@ export function SalesReservationsPanel({
     onError: setActionError,
   })
 
+  // Extend always sends the new deadline the staff member chose: the server
+  // reads a missing one as "no expiry", which would hold the stock forever.
   const extend = useMutation({
     mutationFn: (id: string) =>
       extendOrderReservation(id, {
         reason,
-        expires_at: expiresAt ? shopWallToUtc(expiresAt) : null,
+        expires_at: shopWallToUtc(expiresAt),
       }),
     onSuccess: async () => {
       setReason("")
+      setExpiresAt("")
       setActionError(null)
       await invalidate()
     },
@@ -399,7 +402,7 @@ export function SalesReservationsPanel({
                   onChange={(event) => setExpiresAt(event.target.value)}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Optional · Qatar time
+                  Optional to reserve · needed to extend · Qatar time
                 </p>
               </RecordFieldRow>
               <RecordFieldRow label="Reason" htmlFor="reserve-reason">
@@ -418,8 +421,8 @@ export function SalesReservationsPanel({
             </RecordFieldSection>
             {activeHolds.length > 0 ? (
               <RecordFieldSection title="Reserved now">
-                {/* A task list: each active hold can be released or extended
-                    with the reason (and expiry) above. */}
+                {/* A task list: each active hold can be released with the
+                    reason above, or extended with the reason and new expiry. */}
                 <HoldsTable
                   holds={activeHolds}
                   lines={work.lines}
@@ -439,7 +442,9 @@ export function SalesReservationsPanel({
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={pending || reason.trim() === ""}
+                        disabled={
+                          pending || reason.trim() === "" || expiresAt === ""
+                        }
                         onClick={() => extend.mutate(hold.id)}
                       >
                         Extend

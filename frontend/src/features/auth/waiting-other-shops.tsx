@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/item"
 import { Spinner } from "@/components/ui/spinner"
 import { useAuth } from "@/lib/auth"
+import { serverRefusalReason } from "@/lib/http"
 import { fetchMyBusinesses, type MyBusiness } from "@/lib/profile-api"
 import { businessQueryKey } from "@/lib/session-runtime"
 
@@ -22,8 +23,8 @@ import { SHOP_ROLE_LABEL } from "./shop-choices"
 
 /**
  * While one shop waits for approval or setup, the person can still open the
- * other shops they belong to that are already open. Nothing shows when there
- * are none.
+ * other shops they belong to that are already open: not waiting and not
+ * paused. Nothing shows when there are none.
  */
 export function WaitingOtherShops() {
   const auth = useAuth()
@@ -38,7 +39,10 @@ export function WaitingOtherShops() {
     retry: false,
   })
   const others = (shops.data?.businesses ?? []).filter(
-    (shop) => shop.business_id !== currentId && shop.access_pending !== true
+    (shop) =>
+      shop.business_id !== currentId &&
+      shop.access_pending !== true &&
+      shop.suspended !== true
   )
   if (others.length === 0) return null
 
@@ -91,7 +95,13 @@ export function WaitingOtherShops() {
         <ErrorAlert
           error={auth.switchError}
           title="We couldn’t open that shop"
-          recovery="Access was checked again. Try again, or wait here for approval."
+          recovery={
+            // A refusal names its reason first; trying the same shop again
+            // would only repeat it.
+            serverRefusalReason(auth.switchError)
+              ? "Access was checked again. Open another shop, or wait here for approval."
+              : "Access was checked again. Try again, or wait here for approval."
+          }
         />
       ) : null}
     </div>

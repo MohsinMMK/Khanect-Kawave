@@ -686,6 +686,12 @@ async fn stocktake_review_regressions() {
         .clone();
     assert_eq!(ser_line["counted_quantity"].as_str().unwrap(), "1.0000");
     assert_eq!(ser_line["variance_quantity"].as_str().unwrap(), "0.0000");
+    // The count row names the phone by its own IMEI, not a device lookup.
+    assert_eq!(
+        ser_line["device_identifiers"],
+        serde_json::json!(["490154203237518"])
+    );
+    assert_eq!(qty_line["device_identifiers"], serde_json::json!([]));
     let untouched = counted_view["lines"]
         .as_array()
         .unwrap()

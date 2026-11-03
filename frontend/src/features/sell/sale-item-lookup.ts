@@ -21,7 +21,7 @@ import {
 } from "@/lib/money"
 import { shopCurrency } from "@/lib/shop-location"
 import { deviceStatusPhrase } from "@/lib/staff-labels"
-import type { DeviceView, ResolvedPrice, Variant } from "@/lib/types"
+import type { DeviceView, Product, ResolvedPrice, Variant } from "@/lib/types"
 import {
   editedLinePrice,
   REPEATED_LINE_ATTENTION,
@@ -85,6 +85,35 @@ export async function resolveLinePrice({
     throw new Error(PRICE_OVERRIDE_DENIED_MESSAGE)
   }
   return { resolved, unitPrice: entered, overridden }
+}
+
+export const ARCHIVED_PRODUCT_ITEM_MESSAGE =
+  "This item's product is archived, so it can't be sold."
+
+/**
+ * Items whose product is archived. Archiving a product takes its items out
+ * of Sell although each item stays active; until products load, none are
+ * known and nothing is left out.
+ */
+export function archivedProductVariantIds(
+  products: readonly Pick<Product, "id" | "is_active">[] | undefined,
+  variants: readonly { id: string; product_id?: string }[]
+): ReadonlySet<string> {
+  const archivedProducts = new Set(
+    (products ?? [])
+      .filter((product) => !product.is_active)
+      .map((product) => product.id)
+  )
+  if (archivedProducts.size === 0) return new Set()
+  return new Set(
+    variants
+      .filter(
+        (variant) =>
+          variant.product_id !== undefined &&
+          archivedProducts.has(variant.product_id)
+      )
+      .map((variant) => variant.id)
+  )
 }
 
 type LookupRejection =

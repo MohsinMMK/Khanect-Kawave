@@ -251,7 +251,16 @@ describe("SendReminderDialog", () => {
     const calls = stubFetch((call, all) => {
       if (call.method === "POST")
         return reminderPosts(all).length === 1
-          ? failure(409, "reminder_too_soon")
+          ? json(
+              {
+                error: {
+                  code: "reminder_too_soon",
+                  message:
+                    "A reminder was already sent to this address in the last hour.",
+                },
+              },
+              409
+            )
           : json(reminderResult, 201)
       return json([])
     })
@@ -265,10 +274,14 @@ describe("SendReminderDialog", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "Send reminder" })
     )
+    // The server's reason first, then the next step once.
     expect(
       await within(dialog).findByText(
-        /A reminder was already sent to this recipient in the last hour/
+        "A reminder was already sent to this address in the last hour."
       )
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText("Try again later or choose another recipient.")
     ).toBeInTheDocument()
     const send = within(dialog).getByRole("button", { name: "Send reminder" })
     expect(send).toBeDisabled()

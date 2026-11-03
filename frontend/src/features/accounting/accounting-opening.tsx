@@ -38,6 +38,18 @@ import {
   validJournalSide,
 } from "./accounting-model"
 
+type DeviceCondition = "new" | "used" | "refurbished"
+
+const DEVICE_CONDITIONS: { value: DeviceCondition; label: string }[] = [
+  { value: "new", label: "New" },
+  { value: "used", label: "Used" },
+  { value: "refurbished", label: "Refurbished" },
+]
+
+function isDeviceCondition(value: string): value is DeviceCondition {
+  return DEVICE_CONDITIONS.some((option) => option.value === value)
+}
+
 type OpeningAttempt = Readonly<{
   command: Readonly<Record<string, unknown>>
   uncertain: boolean
@@ -69,8 +81,11 @@ export function OpeningPanel({
   const [c2, setC2] = useState(zeroMoney)
   const [p2, setP2] = useState("")
   const [deviceVariant, setDeviceVariant] = useState("")
-  const [imei, setImei] = useState("")
+  const [deviceCondition, setDeviceCondition] = useState<DeviceCondition>("new")
+  // IMEI 1, or the serial number when the device is tracked by serial.
+  const [identifier, setIdentifier] = useState("")
   const [imei2, setImei2] = useState("")
+  const [serialMaker, setSerialMaker] = useState("")
   const [deviceCost, setDeviceCost] = useState("")
   const [accVariant, setAccVariant] = useState("")
   const [accPackId, setAccPackId] = useState("")
@@ -97,10 +112,23 @@ export function OpeningPanel({
     null
   )
 
+  // The server requires the identifier kind the device is set up with.
+  const identifierKind: "imei" | "serial" =
+    variants.data?.find((variant) => variant.id === deviceVariant)
+      ?.required_identifier_kind === "serial"
+      ? "serial"
+      : "imei"
+  const sameImeiTwice =
+    identifierKind === "imei" &&
+    identifier.trim() !== "" &&
+    imei2.trim() === identifier.trim()
+  const deviceIdentified =
+    identifier.trim() !== "" &&
+    (identifierKind === "serial" ? serialMaker.trim() !== "" : !sameImeiTwice)
   const stockSummary =
     deviceVariant || accVariant
       ? [
-          deviceVariant ? "1 device" : null,
+          deviceVariant ? `1 ${deviceCondition} device` : null,
           accVariant ? "1 accessory line" : null,
         ]
           .filter(Boolean)
@@ -147,16 +175,28 @@ export function OpeningPanel({
             idempotency_key: openingKey.key,
             period_id: periodId,
             devices:
-              deviceVariant && imei && deviceCost
+              deviceVariant && identifier.trim() && deviceCost
                 ? [
                     {
                       variant_id: deviceVariant,
-                      condition: "new",
+                      condition: deviceCondition,
                       unit_cost: parseStaffMoney(deviceCost) ?? deviceCost,
-                      identifiers: [imei, imei2]
-                        .map((value) => value.trim())
-                        .filter(Boolean)
-                        .map((value) => ({ identifier_type: "imei", value })),
+                      identifiers:
+                        identifierKind === "serial"
+                          ? [
+                              {
+                                identifier_type: "serial",
+                                value: identifier.trim(),
+                                manufacturer_scope: serialMaker.trim(),
+                              },
+                            ]
+                          : [identifier, imei2]
+                              .map((value) => value.trim())
+                              .filter(Boolean)
+                              .map((value) => ({
+                                identifier_type: "imei",
+                                value,
+                              })),
                     },
                   ]
                 : [],
@@ -272,19 +312,21 @@ export function OpeningPanel({
               "Choose the period and enter any opening inventory. Leave stock fields empty if there is none.",
             valid: Boolean(
               periodId &&
-              (!(deviceVariant || imei || imei2 || deviceCost) ||
+              (!(deviceVariant || identifier || imei2 || deviceCost) ||
                 (deviceVariant &&
-                  imei.trim() &&
-                  imei2.trim() !== imei.trim() &&
+                  deviceIdentified &&
                   positiveAmount(deviceCost))) &&
               (!(accVariant || accQty || accCost) ||
                 (accVariant &&
                   quantityPositive(accQty) &&
                   positiveAmount(accCost)))
             ),
-            hint:
-              imei.trim() && imei2.trim() === imei.trim()
-                ? "IMEI 1 and IMEI 2 are the same. Enter the second IMEI."
+            hint: sameImeiTwice
+              ? "IMEI 1 and IMEI 2 are the same. Enter the second IMEI."
+              : identifierKind === "serial" &&
+                  identifier.trim() &&
+                  !serialMaker.trim()
+                ? "A serial number needs the make or brand it belongs to."
                 : "Choose an accounting period and complete each selected stock item with a quantity and cost above zero.",
           },
           {
@@ -318,7 +360,14 @@ export function OpeningPanel({
               <AppSelect
                 id="ob-device"
                 value={deviceVariant}
-                onChange={setDeviceVariant}
+                onChange={(value) => {
+                  setDeviceVariant(value)
+                  const preset = variants.data?.find(
+                    (variant) => variant.id === value
+                  )?.condition_default
+                  if (preset && isDeviceCondition(preset))
+                    setDeviceCondition(preset)
+                }}
                 placeholder="Device"
                 options={(variants.data ?? [])
                   .filter((row) => row.tracking_mode === "serialized")
@@ -326,21 +375,58 @@ export function OpeningPanel({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="ob-imei">IMEI 1</FieldLabel>
-              <Input
-                id="ob-imei"
-                value={imei}
-                onChange={(event) => setImei(event.target.value)}
+              <FieldLabel htmlFor="ob-condition">Device condition</FieldLabel>
+              <AppSelect
+                id="ob-condition"
+                value={deviceCondition}
+                onChange={(value) => {
+                  if (isDeviceCondition(value)) setDeviceCondition(value)
+                }}
+                placeholder="Condition"
+                options={DEVICE_CONDITIONS}
               />
             </Field>
-            <Field>
-              <FieldLabel htmlFor="ob-imei2">IMEI 2</FieldLabel>
-              <Input
-                id="ob-imei2"
-                value={imei2}
-                onChange={(event) => setImei2(event.target.value)}
-              />
-            </Field>
+            {identifierKind === "serial" ? (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="ob-serial">Serial number</FieldLabel>
+                  <Input
+                    id="ob-serial"
+                    value={identifier}
+                    onChange={(event) => setIdentifier(event.target.value)}
+                    autoComplete="off"
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="ob-maker">Manufacturer</FieldLabel>
+                  <Input
+                    id="ob-maker"
+                    value={serialMaker}
+                    onChange={(event) => setSerialMaker(event.target.value)}
+                    autoComplete="off"
+                  />
+                </Field>
+              </>
+            ) : (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="ob-imei">IMEI 1</FieldLabel>
+                  <Input
+                    id="ob-imei"
+                    value={identifier}
+                    onChange={(event) => setIdentifier(event.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="ob-imei2">IMEI 2</FieldLabel>
+                  <Input
+                    id="ob-imei2"
+                    value={imei2}
+                    onChange={(event) => setImei2(event.target.value)}
+                  />
+                </Field>
+              </>
+            )}
             <Field>
               <FieldLabel htmlFor="ob-dcost">Device cost</FieldLabel>
               <Input

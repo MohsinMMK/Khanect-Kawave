@@ -446,9 +446,11 @@ pub async fn list_payment_register_page(
 }
 
 /// Fills `applied_to` for one page from the allocations the payment made.
-/// Every allocation carries the posting document's own id (`payments.rs`
-/// records a deposit or advance applied at posting under the deposit or
-/// advance, not its internal apply document), so no other path is joined.
+/// A deposit or advance applied when it is taken records the allocation
+/// under its own id. Credit used later records it under an internal apply
+/// document (`deposit_apply` / `advance_apply` journal) whose originating
+/// document is the deposit or advance, so that allocation is shown on the
+/// deposit or advance too.
 async fn attach_applied_documents(
     pool: &PgPool,
     page: &mut [PaymentRegisterRow],
@@ -458,18 +460,33 @@ async fn attach_applied_documents(
     }
     let ids: Vec<&str> = page.iter().map(|row| row.id.as_str()).collect();
     let rows = sqlx::query(
-        "SELECT a.document_id AS payment_id, od.id, od.doc_type, od.doc_number,
-                SUM(a.amount) AS amount
-         FROM allocations a
-         JOIN subledger_entries src ON src.id = a.source_entry_id
-         JOIN subledger_entries tgt ON tgt.id = a.target_entry_id
+        "WITH applied AS (
+             SELECT a.document_id AS payment_id, a.amount, a.source_entry_id,
+                    a.target_entry_id
+             FROM allocations a
+             WHERE a.document_id = ANY($1)
+             UNION ALL
+             SELECT ad.originating_document_id, a.amount, a.source_entry_id,
+                    a.target_entry_id
+             FROM documents ad
+             JOIN allocations a ON a.document_id = ad.id
+             WHERE ad.originating_document_id = ANY($1)
+               AND EXISTS (
+                   SELECT 1 FROM journals j
+                   WHERE j.document_id = ad.id
+                     AND j.source IN ('deposit_apply', 'advance_apply'))
+         )
+         SELECT applied.payment_id, od.id, od.doc_type, od.doc_number,
+                SUM(applied.amount) AS amount
+         FROM applied
+         JOIN subledger_entries src ON src.id = applied.source_entry_id
+         JOIN subledger_entries tgt ON tgt.id = applied.target_entry_id
          JOIN documents od ON od.id = CASE
-             WHEN src.document_id = a.document_id THEN tgt.document_id
+             WHEN src.document_id = applied.payment_id THEN tgt.document_id
              ELSE src.document_id END
-         WHERE a.document_id = ANY($1)
-           AND od.id <> a.document_id
-         GROUP BY a.document_id, od.id, od.doc_type, od.doc_number
-         ORDER BY a.document_id, od.doc_number, od.id",
+         WHERE od.id <> applied.payment_id
+         GROUP BY applied.payment_id, od.id, od.doc_type, od.doc_number
+         ORDER BY applied.payment_id, od.doc_number, od.id",
     )
     .bind(&ids)
     .fetch_all(pool)

@@ -14,10 +14,15 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import type { DocumentActionGroup } from "@/lib/document-actions"
-import type { PaymentState } from "@/lib/document-status"
+import { isCancelledDocument, type PaymentState } from "@/lib/document-status"
 import { can, type PermissionKey } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
-import type { DocumentView, FulfillmentWorkspace, Role } from "@/lib/types"
+import type {
+  DocumentSummary,
+  DocumentView,
+  FulfillmentWorkspace,
+  Role,
+} from "@/lib/types"
 import { DUPLICATE_ONLY_DEVICES } from "@/features/sales-documents/duplicate-lines"
 import { invoiceHasDuplicableLines } from "./invoice-duplicate"
 import {
@@ -89,6 +94,8 @@ export type InvoiceActionContext = {
 }
 
 const NO_CUSTOMER_ACCOUNT = "No customer account on this invoice"
+/** The allowance reason for an invoice saved without item amounts. */
+export const NO_CREDIT_AMOUNTS = "This invoice has no item amounts to credit"
 
 /** Whether the person has a per-person permission (role default or owner change). */
 function allows(
@@ -107,13 +114,20 @@ function allows(
   )
 }
 
-/** True when the invoice is reversed by status or by its after-sales record. */
+/**
+ * True when the invoice is cancelled. A cancel keeps the sale `posted` beside
+ * a posted reversal, so the server's `reversed` flag on the document or its
+ * register row decides; a reversed status or after-sales record agrees.
+ */
 export function invoiceIsReversed(
-  document: Pick<DocumentView, "status">,
-  fulfillment?: Pick<FulfillmentWorkspace, "sale_status"> | null
+  document: Pick<DocumentView, "status" | "reversed"> | null | undefined,
+  fulfillment?: Pick<FulfillmentWorkspace, "sale_status"> | null,
+  row?: Pick<DocumentSummary, "status" | "reversed"> | null
 ): boolean {
   return (
-    document.status === "reversed" || fulfillment?.sale_status === "reversed"
+    isCancelledDocument(document) ||
+    isCancelledDocument(row) ||
+    fulfillment?.sale_status === "reversed"
   )
 }
 
@@ -154,7 +168,7 @@ export function allowanceEligibilityReason(
     snapshot.snapshot_version <= 0 ||
     !snapshot.lines.some((line) => line.net_amount !== null)
   )
-    return "This invoice has no item amounts to credit"
+    return NO_CREDIT_AMOUNTS
   return null
 }
 

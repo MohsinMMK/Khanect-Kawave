@@ -1,9 +1,10 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 
 import { fetchSalesWorkItem } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { keys } from "@/lib/query-keys"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import type { SalesWorkFulfillmentResult, SalesWorkItem } from "@/lib/types"
 import {
@@ -106,9 +107,15 @@ export function useQuoteRecordActions(
     }
   }
 
+  /**
+   * The conversion posted a sale, so everything a posting changes refreshes
+   * (stock, invoices, till, customer balance, Home), not only the orders.
+   */
   async function posted(result: SalesWorkFulfillmentResult) {
     queryClient.setQueryData(keys.salesWorkItem(workId), result.work_item)
-    await queryClient.invalidateQueries({ queryKey: keys.salesWork })
+    const refreshed = await refreshAfterPosting(queryClient)
+    if (!refreshed)
+      toast.warning("Invoice saved. Reload the page to see the latest details.")
   }
 
   async function changed() {

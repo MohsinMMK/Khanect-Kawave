@@ -1,9 +1,16 @@
 import type { ReactNode } from "react"
+import { Cancel01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ApiRequestError } from "@/lib/http"
+import { ApiRequestError, serverRefusalReason } from "@/lib/http"
 import { useT } from "@/lib/i18n/i18n"
 import { GENERIC_FAILURE_MESSAGE } from "@/lib/plain-messages"
 
@@ -23,6 +30,12 @@ export function LoadingBlock({ label }: { label?: string }) {
   )
 }
 
+/**
+ * A failed load or action. A server refusal shows its own reason first, with
+ * `recovery` under it as the next step; any other failure shows `recovery`
+ * in place of the raw message. `onDismiss` adds a Hide button for a notice
+ * that would otherwise stay until the next attempt.
+ */
 export function ErrorAlert({
   error,
   title,
@@ -30,6 +43,7 @@ export function ErrorAlert({
   isRetrying = false,
   recovery,
   retryLabel,
+  onDismiss,
 }: {
   error: unknown
   title?: string
@@ -37,6 +51,7 @@ export function ErrorAlert({
   isRetrying?: boolean
   recovery?: string
   retryLabel?: string
+  onDismiss?: () => void
 }) {
   const message =
     error instanceof ApiRequestError
@@ -45,12 +60,21 @@ export function ErrorAlert({
         ? error.message
         : GENERIC_FAILURE_MESSAGE
   const code = error instanceof ApiRequestError ? error.code : undefined
+  const reason = serverRefusalReason(error)
+  const hint = reason && recovery && recovery !== reason ? recovery : null
   const t = useT()
   return (
     <Alert variant="destructive">
       <AlertTitle>{title ?? t("shell.state.failed")}</AlertTitle>
       <AlertDescription layout="inline-action">
-        <span data-error-code={code}>{recovery ?? message}</span>
+        {hint ? (
+          <span data-error-code={code} className="flex min-w-0 flex-col gap-1">
+            <span>{reason}</span>
+            <span>{hint}</span>
+          </span>
+        ) : (
+          <span data-error-code={code}>{reason ?? recovery ?? message}</span>
+        )}
         {onRetry ? (
           <Button
             type="button"
@@ -65,6 +89,19 @@ export function ErrorAlert({
           </Button>
         ) : null}
       </AlertDescription>
+      {onDismiss ? (
+        <AlertAction>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t("shell.state.dismiss")}
+            onClick={onDismiss}
+          >
+            <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+          </Button>
+        </AlertAction>
+      ) : null}
     </Alert>
   )
 }

@@ -38,7 +38,8 @@ use crate::domain::operational_reports::{
 };
 use crate::domain::party::get_party;
 use crate::domain::payments::{
-    ExpenseRequest, MoneyRequest, post_advance_refund, post_customer_deposit_dated,
+    CreditApplyRequest, ExpenseRequest, MoneyRequest, apply_customer_credit,
+    apply_supplier_advance, post_advance_refund, post_customer_deposit_dated,
     post_customer_receipt_dated, post_deposit_refund, post_expense, post_supplier_advance_dated,
     post_supplier_payment_dated,
 };
@@ -156,6 +157,9 @@ pub struct DeviceQuery {
     pub serial: Option<String>,
     pub status: Option<String>,
     pub variant_id: Option<String>,
+    pub location_id: Option<String>,
+    /// Comma-separated device ids, at most [`DEVICE_IDS_MAX`].
+    pub ids: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -164,8 +168,81 @@ pub struct DevicePageQuery {
     pub serial: Option<String>,
     pub status: Option<String>,
     pub variant_id: Option<String>,
+    pub location_id: Option<String>,
+    /// Comma-separated device ids, at most [`DEVICE_IDS_MAX`].
+    pub ids: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<i64>,
+}
+
+/// Most device ids one `ids` lookup may name; screens ask in chunks.
+const DEVICE_IDS_MAX: usize = 100;
+
+/// Optional exact location filter for the transfer picker.
+fn device_location_filter(value: Option<&str>) -> Result<Option<&str>, AppError> {
+    match value {
+        Some(id) if id.is_empty() || id.len() > 128 || id.chars().any(char::is_control) => {
+            Err(AppError::validation("Choose a valid location."))
+        }
+        other => Ok(other),
+    }
+}
+
+/// The `ids` list as separate device ids: blanks dropped, duplicates kept
+/// once, at most [`DEVICE_IDS_MAX`].
+fn device_ids_filter(value: Option<&str>) -> Result<Option<Vec<String>>, AppError> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let mut ids: Vec<String> = Vec::new();
+    for id in raw.split(',').map(str::trim).filter(|id| !id.is_empty()) {
+        if id.len() > 128 || id.chars().any(char::is_control) {
+            return Err(AppError::validation("Choose valid devices."));
+        }
+        if !ids.iter().any(|known| known == id) {
+            ids.push(id.to_string());
+        }
+    }
+    if ids.is_empty() {
+        return Err(AppError::validation("Choose valid devices."));
+    }
+    if ids.len() > DEVICE_IDS_MAX {
+        return Err(AppError::validation(format!(
+            "Look up at most {DEVICE_IDS_MAX} devices at a time."
+        )));
+    }
+    Ok(Some(ids))
+}
+
+#[cfg(test)]
+mod device_filter_tests {
+    use super::{DEVICE_IDS_MAX, device_ids_filter, device_location_filter};
+
+    #[test]
+    fn device_ids_are_split_trimmed_and_kept_once() {
+        assert_eq!(device_ids_filter(None).unwrap(), None);
+        assert_eq!(
+            device_ids_filter(Some(" dev-1, dev-2,,dev-1 ")).unwrap(),
+            Some(vec!["dev-1".to_string(), "dev-2".to_string()])
+        );
+        assert!(device_ids_filter(Some(" , ")).is_err());
+        assert!(device_ids_filter(Some("dev-1,\u{7}")).is_err());
+        let too_many = (0..=DEVICE_IDS_MAX)
+            .map(|n| format!("dev-{n}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(device_ids_filter(Some(&too_many)).is_err());
+    }
+
+    #[test]
+    fn device_location_must_be_a_plain_id() {
+        assert_eq!(device_location_filter(None).unwrap(), None);
+        assert_eq!(
+            device_location_filter(Some("loc-main")).unwrap(),
+            Some("loc-main")
+        );
+        assert!(device_location_filter(Some("")).is_err());
+    }
 }
 
 /// Optional exact model filter for the editors' unit picker.
@@ -447,6 +524,40 @@ pub async fn refund_advance(
     ))
 }
 
+/// Spend a customer's open deposits and store credit on their open invoices.
+/// Same permission as taking a deposit; posts today only.
+pub async fn apply_deposit(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<CreditApplyRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    staff(&user)?;
+    user.require_capability(Capability::CustomerPaymentRecord)?;
+    let pool = &__tenant_pool;
+    Ok(created_document(
+        apply_customer_credit(pool, &user.id, body).await?,
+        user.role,
+    ))
+}
+
+/// Spend a supplier's open advances on their open bills. Same permission as
+/// sending an advance; posts today only.
+pub async fn apply_advance(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<CreditApplyRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    books(&user)?;
+    user.require_capability(Capability::SupplierPaymentRecord)?;
+    let pool = &__tenant_pool;
+    Ok(created_document(
+        apply_supplier_advance(pool, &user.id, body).await?,
+        user.role,
+    ))
+}
+
 pub async fn create_expense(
     State(state): State<AppState>,
     user: AuthUser,
@@ -653,6 +764,7 @@ pub async fn devices(
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     let pool = &__tenant_pool;
+    let ids = device_ids_filter(query.ids.as_deref())?;
     let rows = list_devices_filtered(
         pool,
         DeviceFilter {
@@ -660,6 +772,8 @@ pub async fn devices(
             serial: query.serial.as_deref(),
             status: query.status.as_deref(),
             variant_id: device_variant_filter(query.variant_id.as_deref())?,
+            location_id: device_location_filter(query.location_id.as_deref())?,
+            ids: ids.as_deref(),
         },
     )
     .await?;
@@ -692,6 +806,7 @@ pub async fn devices_page(
             "The list could not be loaded further. Reload and try again.",
         ));
     }
+    let ids = device_ids_filter(query.ids.as_deref())?;
     let mut page = list_device_page_filtered(
         &__tenant_pool,
         DeviceFilter {
@@ -699,6 +814,8 @@ pub async fn devices_page(
             serial: query.serial.as_deref(),
             status: query.status.as_deref(),
             variant_id: device_variant_filter(query.variant_id.as_deref())?,
+            location_id: device_location_filter(query.location_id.as_deref())?,
+            ids: ids.as_deref(),
         },
         query.cursor.as_deref(),
         limit,

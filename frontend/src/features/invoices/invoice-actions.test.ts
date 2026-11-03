@@ -258,6 +258,17 @@ describe("invoiceActions", () => {
   it("blocks payment, return, fulfillment, allowance and reversal on a reversed invoice", () => {
     expect(invoiceIsReversed({ status: "posted" })).toBe(false)
     expect(invoiceIsReversed({ status: "reversed" })).toBe(true)
+    // A cancel keeps the invoice posted; the server flag or the row marks it.
+    expect(invoiceIsReversed({ status: "posted", reversed: true })).toBe(true)
+    expect(
+      invoiceIsReversed({ status: "posted", reversed: false }, null, {
+        status: "posted",
+        reversed: true,
+      })
+    ).toBe(true)
+    expect(
+      invoiceIsReversed(null, null, { status: "posted", reversed: false })
+    ).toBe(false)
     expect(
       invoiceIsReversed({ status: "posted" }, { sale_status: "reversed" })
     ).toBe(true)

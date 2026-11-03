@@ -178,6 +178,7 @@ export function isLedgerLines(value: unknown): value is LedgerLine[] {
       (row) =>
         isRecord(row) &&
         typeof row.journal_id === "string" &&
+        typeof row.transaction_date === "string" &&
         typeof row.posted_at === "string" &&
         hasMoney(row.debit) &&
         hasMoney(row.credit)

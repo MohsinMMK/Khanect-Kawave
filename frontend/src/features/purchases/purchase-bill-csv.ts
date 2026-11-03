@@ -1,7 +1,14 @@
 import { numberCell, type ExportColumn } from "@/lib/export-table"
+import { staffLabel } from "@/lib/staff-labels"
 import type { DocumentListRow } from "@/lib/types"
 
-import { billTypeLabel, documentTotal, partyName } from "./purchase-bill-search"
+import {
+  billStatus,
+  billTypeLabel,
+  documentTotal,
+  partyName,
+  purchaseDate,
+} from "./purchase-bill-search"
 
 function historicalIdentifiers(document: DocumentListRow) {
   if (!document.lines) return document.search_text ? [document.search_text] : []
@@ -17,9 +24,11 @@ function historicalIdentifiers(document: DocumentListRow) {
 /**
  * The purchases download: one row per saved purchase or return, with the
  * IMEI or serial numbers recorded at posting. CSV, Excel and PDF share it.
+ * Date is the purchase's own business date; `formatSavedAt` writes when it
+ * was typed in.
  */
 export function purchaseExportColumns(
-  formatDate: (value: string | null) => string
+  formatSavedAt: (value: string | null) => string
 ): ExportColumn<DocumentListRow>[] {
   return [
     { header: "Purchase number", value: (document) => document.doc_number },
@@ -31,9 +40,14 @@ export function purchaseExportColumns(
       header: "Supplier or seller",
       value: (document) => partyName(document),
     },
+    { header: "Date", value: (document) => purchaseDate(document) },
     {
-      header: "Date (Qatar time)",
-      value: (document) => formatDate(document.posted_at),
+      header: "Saved at",
+      value: (document) => formatSavedAt(document.posted_at),
+    },
+    {
+      header: "Status",
+      value: (document) => staffLabel(billStatus(document)),
     },
     {
       header: "Items",

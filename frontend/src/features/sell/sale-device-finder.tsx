@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { AppSelect } from "@/components/app-select"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { CatalogBrandTile } from "@/features/catalog/catalog-registers"
-import { fetchDevices } from "@/lib/api"
+import { fetchAllDevices } from "@/lib/api"
 import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
@@ -107,11 +107,14 @@ export function SaleDeviceFinder({
   const brandLogo = useBrandLogos()
   const available = useQuery({
     queryKey: keys.devices("available"),
-    queryFn: () => fetchDevices({ status: "available" }),
+    // Read past the old 200-device cap; a list still cut says so in the
+    // summary, and a typed full IMEI or serial is looked up exactly.
+    queryFn: ({ signal }) =>
+      fetchAllDevices({ status: "available" }, { signal }),
   })
   const choices = useMemo(
     () =>
-      (available.data ?? []).filter(
+      (available.data?.devices ?? []).filter(
         (device) => !existingDeviceIds.includes(device.id)
       ),
     [available.data, existingDeviceIds]
@@ -209,6 +212,8 @@ export function SaleDeviceFinder({
       noun: ["device", "devices"],
       where: " in stock",
     })
+  if (available.data && !available.data.complete)
+    summary += ` Only the first ${available.data.devices.length} devices in stock are loaded; type the full IMEI or serial number to find another.`
 
   return (
     <section

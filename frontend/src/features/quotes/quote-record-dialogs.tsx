@@ -31,7 +31,7 @@ export function QuoteRecordDialogs({
         open={dialog === "cancel"}
         onOpenChange={(open) => setDialog(open ? "cancel" : null)}
         title={`Cancel ${work.work_number}?`}
-        description={`Cancelling closes this ${cancelNoun(work.kind)}. It can't be accepted or invoiced afterwards; invoices already made stay unchanged.`}
+        description={`Cancelling closes this ${cancelNoun(work.kind)}. It can't be accepted or invoiced afterwards, and any stock reserved for it is released.`}
         confirmLabel={`Cancel ${cancelNoun(work.kind)}`}
         destructive
         transition={transition}

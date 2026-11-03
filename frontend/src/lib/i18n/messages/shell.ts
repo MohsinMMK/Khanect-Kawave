@@ -71,6 +71,7 @@ export const shellEn = {
   "shell.switchShop.none": "No active shops are available.",
   "shell.switchShop.shop": "Shop",
   "shell.switchShop.unnamed": "Unnamed shop",
+  "shell.switchShop.paused": "This shop is paused. Contact Kawave.",
   "shell.switchShop.cancel": "Cancel",
   "shell.switchShop.switching": "Switching…",
   "shell.switchShop.confirm": "Open selected shop",
@@ -188,6 +189,7 @@ export const shellEn = {
   "shell.state.loading": "Loading",
   "shell.state.failed": "Request failed",
   "shell.state.working": "Working",
+  "shell.state.dismiss": "Hide message",
   "shell.permission.title": "Not permitted",
   "shell.permission.role":
     "Your role can't {action}. Ask the owner or an accountant.",
@@ -273,6 +275,7 @@ export const shellAr: Record<keyof typeof shellEn, string> = {
   "shell.switchShop.none": "لا توجد متاجر نشطة متاحة.",
   "shell.switchShop.shop": "المتجر",
   "shell.switchShop.unnamed": "متجر بلا اسم",
+  "shell.switchShop.paused": "هذا المتجر متوقف مؤقتًا. تواصل مع Kawave.",
   "shell.switchShop.cancel": "إلغاء",
   "shell.switchShop.switching": "جارٍ التبديل…",
   "shell.switchShop.confirm": "فتح المتجر المحدد",
@@ -389,6 +392,7 @@ export const shellAr: Record<keyof typeof shellEn, string> = {
   "shell.state.loading": "جارٍ التحميل",
   "shell.state.failed": "تعذّر تنفيذ الطلب",
   "shell.state.working": "جارٍ التنفيذ",
+  "shell.state.dismiss": "إخفاء الرسالة",
   "shell.permission.title": "غير مسموح",
   "shell.permission.role":
     "لا يسمح دورك بما يلي: {action}. اطلب ذلك من المالك أو المحاسب.",

@@ -60,7 +60,6 @@ import { displayQuantity } from "@/lib/money"
 import {
   approveStocktake,
   createStocktake,
-  fetchDevices,
   fetchInventoryLocations,
   fetchOpenPeriods,
   fetchStocktake,
@@ -76,7 +75,6 @@ import { can } from "@/lib/permissions"
 import { formatShop, shopToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { useRegisterTabs } from "@/lib/register-preferences"
-import { businessQueryKey } from "@/lib/session-runtime"
 import type {
   StocktakeLine,
   StocktakeSession,
@@ -381,20 +379,14 @@ export function StocktakesWorkspace({
     queryFn: () => fetchStocktake(previewId ?? ""),
     enabled: user?.role !== "cashier" && previewId !== null,
   })
-  const hasDeviceLines =
-    detail.data?.lines.some((line) => line.device_id !== null) ?? false
-  const devices = useQuery({
-    queryKey: businessQueryKey(["devices", "stocktake-lines"]),
-    queryFn: () => fetchDevices(),
-    enabled: user?.role !== "cashier" && hasDeviceLines,
-  })
+  // Count lines carry their device's IMEI and serial values, so a counted
+  // device is named however many devices the shop holds.
   const deviceLabel = (deviceId: string) => {
-    const device = devices.data?.find((candidate) => candidate.id === deviceId)
-    if (!device) return "Device"
-    return (
-      device.identifiers.map((identifier) => identifier.value).join(" · ") ||
-      "No IMEI or serial number"
+    const line = detail.data?.lines.find(
+      (candidate) => candidate.device_id === deviceId
     )
+    if (!line) return "Device"
+    return line.device_identifiers.join(" · ") || "No IMEI or serial number"
   }
 
   /** Names a count line for screen readers: item, item code and unit. */

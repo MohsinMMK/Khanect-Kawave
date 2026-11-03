@@ -1,4 +1,7 @@
+import { registerBusinessDay } from "@/features/invoices/invoice-register"
+import { isCancelledDocument } from "@/lib/document-status"
 import { sumMoney } from "@/lib/money"
+import { formatBusinessDate } from "@/lib/qatar"
 import {
   optionalSearchChoice,
   optionalSearchPage,
@@ -108,4 +111,24 @@ export function documentTotal(
   if (document.lines)
     return sumMoney(document.lines.map((line) => line.line_amount))
   return "0.00"
+}
+
+/**
+ * The purchase's own business date, such as "28 Oct 2026": a backdated
+ * purchase shows the day it is booked on, not the day it was typed in.
+ */
+export function purchaseDate(
+  document: Pick<DocumentListRow, "transaction_date" | "posted_at">
+) {
+  return formatBusinessDate(registerBusinessDay(document))
+}
+
+/**
+ * The status a purchase or return shows. A cancel keeps the original
+ * `posted` beside a posted reversal, so the server's `reversed` flag wins.
+ */
+export function billStatus(
+  document: Pick<DocumentListRow, "status" | "reversed">
+) {
+  return isCancelledDocument(document) ? "reversed" : document.status
 }

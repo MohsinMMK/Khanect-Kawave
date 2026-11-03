@@ -60,6 +60,7 @@ import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { fetchDocument } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { useOriginReturnDocuments } from "@/lib/document-list"
+import { isCancelledDocument } from "@/lib/document-status"
 import {
   lineCatalogDetailLines,
   lineIdentityLines,
@@ -78,13 +79,14 @@ import type {
 } from "@/lib/types"
 
 import {
+  billStatus,
   billTypeLabel,
   documentTotal,
   isPurchaseBill,
   partyName,
+  purchaseDate,
 } from "./purchase-bill-search"
 import { statusTone } from "@/lib/status-tones"
-import { formatShopDay } from "@/lib/qatar"
 
 type BillSection = "details" | "items" | "serials" | "returns" | "activity"
 
@@ -318,7 +320,7 @@ export function PurchaseHeaderActions({
   const canUndo = Boolean(
     bill &&
     can(user, "document_reverse") &&
-    bill.status !== "reversed" &&
+    !isCancelledDocument(bill) &&
     !bill.sales_work_item_id &&
     bill.source !== "deposit_apply" &&
     bill.source !== "advance_apply"
@@ -442,7 +444,7 @@ export function PurchaseActionChips({
       case "return":
         return onReturn &&
           isPurchaseBill(bill.doc_type) &&
-          bill.status === "posted" ? (
+          billStatus(bill) === "posted" ? (
           <Button
             type="button"
             variant="view-chip"
@@ -646,6 +648,7 @@ export function PurchaseDetails({
 }) {
   const isReturn = bill.doc_type === "purchase_return"
   const credit = bill.original_on_account
+  const status = billStatus(bill)
   return (
     <RecordSections>
       <RecordSection title={isReturn ? "Return" : "Purchase"}>
@@ -658,11 +661,14 @@ export function PurchaseDetails({
         </RecordRow>
         <RecordRow label="Type">{billTypeLabel(bill.doc_type)}</RecordRow>
         <RecordRow label="Status">
-          <StatusDot tone={statusTone("bill", bill.status)}>
-            {staffLabel(bill.status)}
+          <StatusDot tone={statusTone("bill", status)}>
+            {staffLabel(status)}
           </StatusDot>
         </RecordRow>
         <RecordRow label="Date">
+          <span dir="auto">{purchaseDate(bill)}</span>
+        </RecordRow>
+        <RecordRow label="Saved">
           <span dir="auto">{formatQatarPostedOn(bill.posted_at)}</span>
         </RecordRow>
         <RecordRow label="Net total">
@@ -879,10 +885,7 @@ function BillReturns({
         >
           {returns.length ? (
             returns.map((returned) => (
-              <RecordRow
-                key={returned.id}
-                label={formatShopDay(returned.posted_at)}
-              >
+              <RecordRow key={returned.id} label={purchaseDate(returned)}>
                 <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
                   {returned.id === bill.id ? (
                     <bdi className="truncate">{returned.doc_number}</bdi>

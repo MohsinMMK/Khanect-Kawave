@@ -439,6 +439,20 @@ describe("InvoicePage", () => {
       expect(screen.queryByText(label)).not.toBeInTheDocument()
   })
 
+  it("treats a posted invoice with the server's cancelled flag as cancelled, credit-note card included", async () => {
+    // A cancel keeps the invoice `posted`; only `reversed` marks it.
+    stubApi([receivable("100.00")])
+    const user = userEvent.setup()
+    show({ document: sale({ status: "posted", reversed: true }) })
+    expect(await screen.findByText("Cancelled")).toBeInTheDocument()
+    for (const label of ["Paid", "Partly paid", "Unpaid", "Overdue"])
+      expect(screen.queryByText(label)).not.toBeInTheDocument()
+    await openActivity(user)
+    expect(
+      await screen.findByText("Cancelled invoices cannot take credit notes.")
+    ).toBeInTheDocument()
+  })
+
   it("retries failed activity in place and shows it newest first with actors and links", async () => {
     activityEvents = Array.from({ length: 7 }, (_, index) => ({
       at: `2026-10-0${index + 1}T09:00:00Z`,

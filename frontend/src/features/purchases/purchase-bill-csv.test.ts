@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test"
 
 import type { DocumentListRow } from "@/lib/types"
 import { buildCsv } from "@/lib/export-table"
+import { formatBusinessDate } from "@/lib/qatar"
 import { purchaseExportColumns } from "./purchase-bill-csv"
 
 describe("purchaseExportColumns", () => {
@@ -60,5 +61,37 @@ describe("purchaseExportColumns", () => {
     expect(posted).toContain('"-900"')
     // Identifiers not recorded at posting stay out of the download.
     expect(notPosted).not.toContain("111111111111111")
+  })
+
+  it("dates a backdated purchase by its own day and marks a cancelled one", () => {
+    const document = {
+      id: "pur-1",
+      doc_type: "supplier_purchase",
+      status: "posted",
+      doc_number: "PU-000001",
+      party_id: null,
+      originating_document_id: null,
+      party_name: null,
+      posted_at: "2026-11-03T06:00:00Z",
+      transaction_date: "2026-10-28",
+      reversed: true,
+      total: "500.00",
+      item_count: 1,
+    } satisfies DocumentListRow
+
+    const csv = buildCsv(
+      purchaseExportColumns(() => "saved-at-stub"),
+      [document, { ...document, id: "pur-2", reversed: false }]
+    )
+    const [header, cancelled, live] = csv.trim().split(/\r?\n/)
+
+    expect(header).toContain("Date")
+    expect(header).toContain("Saved at")
+    expect(cancelled).toContain(formatBusinessDate("2026-10-28"))
+    expect(cancelled).not.toContain(formatBusinessDate("2026-11-03"))
+    expect(cancelled).toContain("saved-at-stub")
+    expect(cancelled).toContain("Cancelled")
+    expect(live).toContain("Saved")
+    expect(live).not.toContain("Cancelled")
   })
 })

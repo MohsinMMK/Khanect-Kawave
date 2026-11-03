@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
+import { ApiRequestError } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
 import type { SalesWorkItem } from "@/lib/types"
 import { QuoteCommandDialog } from "./quote-command-dialog"
@@ -18,7 +19,8 @@ const offer: QuoteOffer = {
 
 function renderIssue(
   workPatch: Partial<SalesWorkItem> = {},
-  issueOffer: QuoteOffer | undefined = offer
+  issueOffer: QuoteOffer | undefined = offer,
+  commandPatch: Partial<QuoteRevisionCommandState> = {}
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -34,6 +36,7 @@ function renderIssue(
     run,
     retry: vi.fn(),
     reviewed: vi.fn(),
+    ...commandPatch,
   } as unknown as QuoteRevisionCommandState
   render(
     <QueryClientProvider client={client}>
@@ -109,5 +112,44 @@ describe("Send quote", () => {
       /Choose a future Valid until date/
     )
     expect(run).not.toHaveBeenCalled()
+  })
+})
+
+describe("Refused quote action", () => {
+  it("shows the server's reason with the reload step under it", () => {
+    const reason =
+      "Some items are no longer available. Approving does not reserve stock."
+    renderIssue(equalTotals, offer, {
+      needsReview: true,
+      error: new ApiRequestError(reason, 409, "conflict"),
+    })
+    const alert = screen.getByText(reason).closest('[role="alert"]')
+    expect(alert).toHaveTextContent(
+      "Reload the quote and check the latest details before another action."
+    )
+    expect(
+      screen.getByRole("button", { name: "Reload for review" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps only the reload step for a version conflict", () => {
+    renderIssue(equalTotals, offer, {
+      needsReview: true,
+      error: new ApiRequestError(
+        "This changed since you opened it. Reload and try again.",
+        409,
+        "version_conflict"
+      ),
+    })
+    expect(
+      screen.getByText(
+        "Reload the quote and check the latest details before another action."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        "This changed since you opened it. Reload and try again."
+      )
+    ).not.toBeInTheDocument()
   })
 })

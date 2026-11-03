@@ -440,7 +440,57 @@ describe("Quote record page", () => {
     expect(screen.getByText(/Only owners and accountants/)).toBeInTheDocument()
   })
 
-  it("values the remainder by legacy movement or net entitlement and saves a zero total without payment", async () => {
+  it("extends a hold only with a new Qatar expiry and clears the date afterwards", async () => {
+    const hold = {
+      id: "hold-1",
+      work_item_id: "work-1",
+      work_line_id: "line-1",
+      variant_id: "variant-1",
+      device_id: null,
+      location_id: "loc-1",
+      location_code: "MAIN",
+      quantity: "1.0000",
+      status: "active",
+      expires_at: "2026-10-01T20:00:00Z",
+      release_reason: "",
+      created_at: "2026-09-20T10:00:00Z",
+      updated_at: "2026-09-20T10:00:00Z",
+    }
+    const { posts } = stubRecord(salesOrder(), (url, init) => {
+      if (init?.method === "POST" && url.endsWith("/extend"))
+        return json({ ...hold, expires_at: "2026-10-02T20:00:00Z" })
+      return url.endsWith("/reservations") ? json([hold]) : null
+    })
+    renderQuotes("/quotes/work-1")
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("tab", { name: /^Items/ }))
+    await user.click(
+      await screen.findByRole("button", { name: "Reserve stock…" })
+    )
+    const sheet = await screen.findByRole("dialog", { name: "Reserve stock" })
+    await user.type(within(sheet).getByLabelText("Reason"), "Customer delayed")
+    // A reason alone would clear the deadline on the server, so Extend waits
+    // for the new date.
+    const extend = await within(sheet).findByRole("button", { name: "Extend" })
+    expect(extend).toBeDisabled()
+    const expiry = within(sheet).getByLabelText(
+      /Expiry \(optional, Qatar time\)/
+    )
+    await user.type(expiry, "2026-10-02T23:00")
+    expect(extend).toBeEnabled()
+    await user.click(extend)
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(posts()[0]).toMatchObject({
+      url: expect.stringMatching(/\/reservations\/hold-1\/extend$/),
+      body: {
+        reason: "Customer delayed",
+        expires_at: "2026-10-02T20:00:00.000Z",
+      },
+    })
+    await waitFor(() => expect(expiry).toHaveValue(""))
+  })
+
+  it("values the remainder by legacy movement or net entitlement, saves a zero total without payment and refreshes what the sale changed", async () => {
     const legacy = salesOrder({
       work_number: "SO-LEGACY-1",
       status: "partially_fulfilled",
@@ -507,7 +557,9 @@ describe("Quote record page", () => {
           })
         : null
     )
-    renderQuotes("/quotes/work-1")
+    const { queryClient } = renderQuotes("/quotes/work-1")
+    // A view outside the order (Home) that the posted sale changes.
+    queryClient.setQueryData(keys.homeSummary, { sales_today: "0.00" })
     await screen.findByRole("heading", { name: "SO-000001" })
     await user.click(
       screen.getAllByRole("button", { name: "Convert to invoice" })[0]
@@ -529,6 +581,11 @@ describe("Quote record page", () => {
       lines: [{ work_line_id: "line-1", quantity: "1.0000" }],
       settlements: [],
     })
+    await waitFor(() =>
+      expect(queryClient.getQueryState(keys.homeSummary)?.isInvalidated).toBe(
+        true
+      )
+    )
   })
 
   it("keeps a device quantity raw, never posts on Enter, locks while posting and retries a rejection with the same key", async () => {

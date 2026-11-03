@@ -358,6 +358,18 @@
         {
           "name": "live_tests_period_rollover::next_period_opens_once_near_the_end_of_the_latest",
           "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_credit_apply::customer_deposit_pays_a_later_invoice_oldest_first",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_credit_apply::store_credit_from_a_credit_note_pays_a_later_invoice",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_credit_apply::supplier_advance_pays_a_later_bill",
+          "estimated_seconds": 3.0
         }
       ]
     },
@@ -906,6 +918,10 @@
         {
           "name": "live_tests_receiving::purchase_order_partial_receiving_is_atomic_idempotent_and_concurrency_safe",
           "estimated_seconds": 2.84
+        },
+        {
+          "name": "live_tests_reservations::device_write_off_respects_order_hold",
+          "estimated_seconds": 3.0
         },
         {
           "name": "live_tests_reservations::extend_revalidates_deadline_after_lock_wait",

@@ -52,16 +52,19 @@ type ReminderCommand = {
   message?: string
 }
 
-/** Plain-language recovery for the reminder refusals. */
+/**
+ * Next step for the reminder refusals. The alert shows the server's reason
+ * above it, so a step does not repeat what the reason already says.
+ */
 function refusalText(error: unknown): string | undefined {
   if (!(error instanceof ApiRequestError)) return undefined
   switch (error.code) {
     case "reminder_too_soon":
-      return "A reminder was already sent to this recipient in the last hour. Try again later or choose another recipient."
+      return "Try again later or choose another recipient."
     case "reminder_not_eligible":
       return "Nothing is still owed on this invoice (it may be paid or cancelled). Close and check the current balance."
     case "idempotency_mismatch":
-      return "This reminder was already sent with different details. Close and start again."
+      return "Close and start again."
     default:
       return undefined
   }

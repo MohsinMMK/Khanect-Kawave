@@ -42,6 +42,9 @@ pub struct StocktakeLine {
     pub tracking_mode: String,
     pub device_id: Option<String>,
     pub device_status: Option<String>,
+    /// The device's IMEI and serial values (empty for quantity lines), so a
+    /// count row names the phone in hand without a separate device lookup.
+    pub device_identifiers: Vec<String>,
     pub expected_quantity: String,
     pub expected_unit_cost: String,
     pub expected_value: String,
@@ -1318,6 +1321,9 @@ async fn load_session(pool: &PgPool, id: &str) -> Result<StocktakeSession, AppEr
     let rows = sqlx::query(
         "SELECT e.variant_id, v.sku, v.name AS variant_name, p.name AS product_name,
                 v.tracking_mode, e.device_id, d.status AS device_status,
+                COALESCE((SELECT array_agg(i.value ORDER BY i.identifier_type, i.value)
+                          FROM device_identifiers i WHERE i.device_id = e.device_id),
+                         '{}') AS device_identifiers,
                 e.expected_quantity, e.expected_unit_cost, e.expected_value,
                 c.counted_quantity, COALESCE(c.recount_confirmed, FALSE) AS recount_confirmed
          FROM stocktake_expected_lines e
@@ -1368,6 +1374,7 @@ async fn load_session(pool: &PgPool, id: &str) -> Result<StocktakeSession, AppEr
             tracking_mode: row.try_get("tracking_mode")?,
             device_id: line_device_id,
             device_status: row.try_get("device_status")?,
+            device_identifiers: row.try_get("device_identifiers")?,
             expected_quantity: quantity_string(expected_qty),
             expected_unit_cost: money_string(expected_cost),
             expected_value: money_string(expected_value),
@@ -1383,6 +1390,9 @@ async fn load_session(pool: &PgPool, id: &str) -> Result<StocktakeSession, AppEr
     let extra = sqlx::query(
         "SELECT c.variant_id, c.device_id, v.sku, v.name AS variant_name,
                 p.name AS product_name, v.tracking_mode, d.status AS device_status,
+                COALESCE((SELECT array_agg(i.value ORDER BY i.identifier_type, i.value)
+                          FROM device_identifiers i WHERE i.device_id = c.device_id),
+                         '{}') AS device_identifiers,
                 c.counted_quantity,
                 COALESCE(c.recount_confirmed, FALSE) AS recount_confirmed
          FROM stocktake_count_lines c
@@ -1419,6 +1429,7 @@ async fn load_session(pool: &PgPool, id: &str) -> Result<StocktakeSession, AppEr
             tracking_mode: row.try_get("tracking_mode")?,
             device_id: extra_device_id,
             device_status: row.try_get("device_status")?,
+            device_identifiers: row.try_get("device_identifiers")?,
             expected_quantity: quantity_string(Decimal::ZERO),
             expected_unit_cost: money_string(Decimal::ZERO),
             expected_value: money_string(Decimal::ZERO),

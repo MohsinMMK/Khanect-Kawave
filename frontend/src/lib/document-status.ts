@@ -59,6 +59,21 @@ const UNAVAILABLE: StatusPresentation = {
   variant: "outline",
 }
 
+/**
+ * A cancel keeps the original `posted` and adds a posted reversal, so the
+ * server's `reversed` flag (register row or full document) is what marks a
+ * cancelled document; a `reversed` status is honoured too.
+ */
+export function isCancelledDocument(
+  document:
+    | { status?: string | null; reversed?: boolean | null }
+    | null
+    | undefined
+): boolean {
+  if (!document) return false
+  return document.reversed === true || document.status === "reversed"
+}
+
 export function documentStatusPresentation(
   state: DocumentState
 ): StatusPresentation {

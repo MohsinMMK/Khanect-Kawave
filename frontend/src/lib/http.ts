@@ -38,6 +38,37 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof ApiRequestError && error.status === 404
 }
 
+/** Refusals whose message is the server's own reason for the person. */
+const REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 403, 409, 422])
+/**
+ * Refusal codes whose message is generic, so the screen's recovery says
+ * more. `internal` is also what an answer without the error envelope gets;
+ * `business_switch_not_confirmed` is the shop switch's own unconfirmed
+ * answer (`lib/auth.tsx`).
+ */
+const GENERIC_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "internal",
+  "version_conflict",
+  "business_switch_not_confirmed",
+])
+
+/**
+ * The server's reason when it refused a request by a business rule, for
+ * example a cancelled invoice, a paused shop or a phone already in stock.
+ * Null for network, timeout, 5xx, 404 and version conflicts, where the
+ * screen's own recovery text explains better.
+ */
+export function serverRefusalReason(error: unknown): string | null {
+  if (
+    !(error instanceof ApiRequestError) ||
+    !REFUSAL_STATUSES.has(error.status) ||
+    GENERIC_REFUSAL_CODES.has(error.code)
+  )
+    return null
+  const reason = error.message.trim()
+  return reason ? reason : null
+}
+
 /** Exact application rejection pairs prove an initial command did not commit.
  * Callers must retain any earlier uncertainty even after a definite rejection.
  * Domain additions opt in by status; key mismatches always stay uncertain.

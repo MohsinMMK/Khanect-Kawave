@@ -9,6 +9,7 @@ import { ApiRequestError } from "@/lib/http"
 import { setShopLocation } from "@/lib/shop-location"
 import type { DeviceView, ResolvedPrice, Variant } from "@/lib/types"
 import {
+  archivedProductVariantIds,
   cartDeviceIds,
   deviceCartLine,
   editAccessoryLine,
@@ -614,5 +615,31 @@ describe("repeated accessories and services", () => {
     expect(repeatedServiceMessage("Setup")).toBe(
       "Setup is already in the cart. A service can be sold once per sale."
     )
+  })
+})
+
+describe("archivedProductVariantIds", () => {
+  it("lists the items of archived products only", () => {
+    const ids = archivedProductVariantIds(
+      [
+        { id: "kept", is_active: true },
+        { id: "archived", is_active: false },
+      ],
+      [
+        { id: "case", product_id: "kept" },
+        { id: "phone", product_id: "archived" },
+        { id: "phone", product_id: "archived" },
+        // A bootstrap item carries no product and is never left out.
+        { id: "cable" },
+      ]
+    )
+    expect([...ids]).toEqual(["phone"])
+  })
+
+  it("leaves nothing out until products load", () => {
+    expect(
+      archivedProductVariantIds(undefined, [{ id: "phone", product_id: "p" }])
+        .size
+    ).toBe(0)
   })
 })

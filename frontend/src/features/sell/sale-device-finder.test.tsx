@@ -4,13 +4,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { SaleDeviceFinder } from "./sale-device-finder"
 import { deviceLookupCode } from "./sale-item-lookup"
-import { fetchBrands, fetchDevices } from "@/lib/api"
+import { fetchAllDevices, fetchBrands } from "@/lib/api"
 import type { DeviceView } from "@/lib/types"
 
 vi.mock("@/lib/api", () => ({
   brandLogoUrl: (id: string) => `/api/brands/${id}/logo`,
+  fetchAllDevices: vi.fn(),
   fetchBrands: vi.fn(),
-  fetchDevices: vi.fn(),
 }))
 
 function device(
@@ -105,9 +105,12 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.mocked(fetchBrands).mockReset().mockResolvedValue([])
-  vi.mocked(fetchDevices)
+  vi.mocked(fetchAllDevices)
     .mockReset()
-    .mockResolvedValue([iphone, usedIphone, galaxy, laptop, untyped, inCart])
+    .mockResolvedValue({
+      devices: [iphone, usedIphone, galaxy, laptop, untyped, inCart],
+      complete: true,
+    })
 })
 
 // By label: an open list hides the rest of the page from role queries.
@@ -158,6 +161,19 @@ describe("SaleDeviceFinder", () => {
     const matches = await screen.findAllByRole("option")
     expect(matches).toHaveLength(1)
     expect(matches[0]).toHaveTextContent("990000000000036")
+  })
+
+  it("says when the devices in stock were cut and points to an exact search", async () => {
+    vi.mocked(fetchAllDevices).mockResolvedValue({
+      devices: [iphone, galaxy],
+      complete: false,
+    })
+    renderFinder("")
+    expect(
+      await screen.findByText(
+        /Only the first 2 devices in stock are loaded; type the full IMEI or serial number to find another\./
+      )
+    ).toBeInTheDocument()
   })
 
   it("gives way to the device preview once an identifier matches", async () => {

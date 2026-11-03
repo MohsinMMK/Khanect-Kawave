@@ -7,8 +7,13 @@ import {
 import { buildSaleCommand } from "./sale-lines"
 import {
   applySalePayment,
+  MANUAL_DISCOUNT_REPLACEMENT_DENIED_MESSAGE,
+  manualDiscountReasonNeeded,
+  manualDiscountReplacementError,
   remainingSaleBalance,
   saleCashChange,
+  salePromotionRunning,
+  saleSentReasons,
   saleTillLabel,
   saleTillOptionLabel,
 } from "./sale-payments"
@@ -110,5 +115,120 @@ describe("Sale till labels", () => {
     expect(saleTillOptionLabel(twin, [till, twin])).toBe(
       "Till opened 15 Sept 2026, 11:00 · starting cash QAR 300.00"
     )
+  })
+})
+
+describe("Manual discount against a running promotion", () => {
+  it("knows a promotion runs only from a positive preview discount", () => {
+    expect(salePromotionRunning(undefined)).toBe(false)
+    expect(salePromotionRunning({ discount: "0.00" })).toBe(false)
+    expect(salePromotionRunning({ discount: "2.35" })).toBe(true)
+  })
+
+  it("refuses a replacing manual discount only for staff without price override", () => {
+    const base = { discount: "5", promotionRunning: true }
+    expect(
+      manualDiscountReplacementError({ ...base, canOverridePrice: false })
+    ).toBe(MANUAL_DISCOUNT_REPLACEMENT_DENIED_MESSAGE)
+    expect(
+      manualDiscountReplacementError({ ...base, canOverridePrice: true })
+    ).toBeNull()
+    // Without a promotion any staff member may give a manual discount.
+    expect(
+      manualDiscountReplacementError({
+        discount: "5",
+        promotionRunning: false,
+        canOverridePrice: false,
+      })
+    ).toBeNull()
+    expect(
+      manualDiscountReplacementError({
+        discount: "0.00",
+        promotionRunning: true,
+        canOverridePrice: false,
+      })
+    ).toBeNull()
+  })
+
+  it("asks for a reason only when a positive manual discount replaces a promotion", () => {
+    expect(
+      manualDiscountReasonNeeded({
+        discount: "5",
+        promotionRunning: true,
+        canOverridePrice: true,
+      })
+    ).toBe(true)
+    for (const state of [
+      { discount: "0.00", promotionRunning: true, canOverridePrice: true },
+      { discount: "", promotionRunning: true, canOverridePrice: true },
+      { discount: "5", promotionRunning: false, canOverridePrice: true },
+      { discount: "5", promotionRunning: true, canOverridePrice: false },
+    ]) {
+      expect(manualDiscountReasonNeeded(state)).toBe(false)
+    }
+  })
+
+  it("sends a reason only while its field applies", () => {
+    const typed = {
+      manualDiscountReason: "price match",
+      creditOverrideReason: "owner approved",
+    }
+    expect(
+      saleSentReasons({
+        ...typed,
+        manualReasonNeeded: true,
+        onAccount: "20.00",
+        canGiveCreditReason: true,
+      })
+    ).toEqual(typed)
+    expect(
+      saleSentReasons({
+        ...typed,
+        manualReasonNeeded: false,
+        onAccount: "",
+        canGiveCreditReason: true,
+      })
+    ).toEqual({ manualDiscountReason: "", creditOverrideReason: "" })
+    expect(
+      saleSentReasons({
+        ...typed,
+        manualReasonNeeded: false,
+        onAccount: "0.00",
+        canGiveCreditReason: true,
+      }).creditOverrideReason
+    ).toBe("")
+    expect(
+      saleSentReasons({
+        ...typed,
+        manualReasonNeeded: false,
+        onAccount: "20.00",
+        canGiveCreditReason: false,
+      }).creditOverrideReason
+    ).toBe("")
+  })
+
+  it("leaves a hidden reason out of the sale command", () => {
+    const hidden = saleSentReasons({
+      manualDiscountReason: "price match",
+      manualReasonNeeded: false,
+      creditOverrideReason: "owner approved",
+      onAccount: "",
+      canGiveCreditReason: true,
+    })
+    const sent = buildSaleCommand({
+      transactionDate: {},
+      idempotencyKey: "si-hidden",
+      periodId: "period",
+      partyId: "",
+      memo: "",
+      discount: "0.00",
+      warrantyPolicyId: "",
+      promotionPreviewToken: null,
+      ...hidden,
+      lines: [],
+      settlements: buildSettlements(EMPTY_SETTLEMENT, true),
+    })
+    expect(sent).not.toHaveProperty("manual_discount_reason")
+    expect(sent).not.toHaveProperty("credit_override_reason")
   })
 })

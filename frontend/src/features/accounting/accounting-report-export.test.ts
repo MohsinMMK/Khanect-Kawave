@@ -72,3 +72,25 @@ describe("accounting report export amounts", () => {
     expect(reportCellText(debit)).toBe("QAR 12,345,678,901,234,567,890.55")
   })
 })
+
+describe("general ledger export", () => {
+  it("prints the business date, not the UTC instant it was recorded", () => {
+    // Recorded late on 31 Oct UTC, which is 1 Nov in Qatar.
+    const sheet = accountingReportSheet("general_ledger", [
+      {
+        transaction_date: "2026-11-01",
+        transaction_sequence: 1,
+        transaction_date_source: "explicit",
+        posted_at: "2026-10-31T21:40:00Z",
+        journal_id: "j1",
+        document_id: "d1",
+        account_id: "a1",
+        debit: "10.00",
+        credit: "0.00",
+        memo: "Late sale",
+      },
+    ])
+    expect(sheet?.headers[0]).toBe("Date")
+    expect(sheet?.rows[0]?.[0]).toBe("1 Nov 2026")
+  })
+})

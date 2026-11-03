@@ -230,10 +230,12 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     return task === "cash-movement" ? "Amount" : "Counted cash"
   }
   function postLabel(task: TillTask) {
-    return task === "cash-movement" ? "Save cash in or out" : "Close and print"
+    return task === "cash-movement"
+      ? "Save deposit or withdrawal"
+      : "Close and print"
   }
   function sheetName(task: TillTask) {
-    return task === "cash-movement" ? "Cash in or out" : "Till"
+    return task === "cash-movement" ? "Bank deposit or withdrawal" : "Till"
   }
   function reconciliationReads(ledger: TillLedger) {
     return ledger.reads.filter((path) => path.endsWith("/reconciliation"))
@@ -283,7 +285,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(screen.getByLabelText(tillLabel)).toBeDisabled()
     expect(screen.getByLabelText(amountLabel(task))).toBeDisabled()
     if (task === "cash-movement")
-      expect(screen.getByLabelText("Reason")).toBeDisabled()
+      expect(screen.getByLabelText("Note")).toBeDisabled()
     expect(
       screen.queryByRole("button", { name: "Close" })
     ).not.toBeInTheDocument()
@@ -330,7 +332,9 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
   }
   async function expectMovementSaved() {
     await waitFor(() =>
-      expect(toasts.success).toHaveBeenCalledWith("Cash in or out saved.")
+      expect(toasts.success).toHaveBeenCalledWith(
+        "Bank deposit or withdrawal saved."
+      )
     )
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -412,7 +416,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expectDraftAmount("cash-movement", "123.45")
     expectPeriodAutomatic()
     expect(
-      screen.getByRole("button", { name: "Save cash in or out" })
+      screen.getByRole("button", { name: "Save deposit or withdrawal" })
     ).toBeDisabled()
     expect(reconciliationReads(ledger)).not.toContain(
       "/api/cash-sessions/till-b/reconciliation"
@@ -427,7 +431,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expectDraftAmount("cash-movement", "123.45")
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Save cash in or out" })
+        screen.getByRole("button", { name: "Save deposit or withdrawal" })
       ).toBeEnabled()
     )
     expect(ledger.posts).toEqual([])
@@ -766,15 +770,15 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
         target: { value: amount },
       })
       expect(
-        screen.getByRole("button", { name: "Save cash in or out" })
+        screen.getByRole("button", { name: "Save deposit or withdrawal" })
       ).toBeDisabled()
     }
     // A large decimal is kept exact, without Number rounding.
     fireEvent.change(screen.getByLabelText("Amount"), {
       target: { value: "9007199254740993.01" },
     })
-    await user.click(screen.getByRole("button", { name: "Cash out" }))
-    await user.type(screen.getByLabelText("Reason"), "Bank drop")
+    await user.click(screen.getByRole("button", { name: "Take to the bank" }))
+    await user.type(screen.getByLabelText("Note"), "Bank drop")
     await dispatchTill(user, "cash-movement")
     await waitFor(() => expect(ledger.posts).toHaveLength(1))
     expect(ledger.posts[0].body).toEqual({
@@ -790,10 +794,10 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(
       await screen.findByText("We couldn’t confirm the till action")
     ).toBeVisible()
-    expect(screen.getByLabelText("Reason")).toHaveValue("Bank drop")
-    expect(screen.getByLabelText("Reason")).toBeDisabled()
+    expect(screen.getByLabelText("Note")).toHaveValue("Bank drop")
+    expect(screen.getByLabelText("Note")).toBeDisabled()
     await user.click(
-      screen.getByRole("button", { name: "Save cash in or out" })
+      screen.getByRole("button", { name: "Save deposit or withdrawal" })
     )
     await waitFor(() => expect(ledger.posts).toHaveLength(2))
     expect(ledger.posts[1]).toEqual(ledger.posts[0])
@@ -870,7 +874,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
       [409, "conflict"],
     ] as const) {
       await user.click(
-        screen.getByRole("button", { name: "Save cash in or out" })
+        screen.getByRole("button", { name: "Save deposit or withdrawal" })
       )
       const postIndex = ledger.posts.length - 1
       expect(ledger.posts[postIndex]).toEqual(ledger.posts[0])
@@ -897,7 +901,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
       expect(ledger.posts).toHaveLength(postIndex + 1)
     }
     await user.click(
-      screen.getByRole("button", { name: "Save cash in or out" })
+      screen.getByRole("button", { name: "Save deposit or withdrawal" })
     )
     expect(ledger.posts[3]).toEqual(ledger.posts[0])
     expect(ledger.posts[0].body).toMatchObject({

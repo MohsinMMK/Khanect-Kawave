@@ -40,7 +40,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import {
-  fetchDevices,
+  fetchDevicesByIds,
   fetchDocument,
   fetchDocuments,
   fetchOpenPeriods,
@@ -150,9 +150,25 @@ export function SupplierReturnSheet({
     queryKey: keys.variants,
     queryFn: () => fetchVariants(),
   })
+  // Only this purchase's devices are looked up, so one still in stock is
+  // offered however many devices the shop holds.
+  const purchaseDeviceIds = useMemo(
+    () =>
+      [
+        ...new Set(
+          (original.data?.lines ?? []).flatMap((line) =>
+            line.line_kind === "device" && line.device_id
+              ? [line.device_id]
+              : []
+          )
+        ),
+      ].sort(),
+    [original.data]
+  )
   const devices = useQuery({
-    queryKey: keys.devices("available"),
-    queryFn: () => fetchDevices({ status: "available" }),
+    queryKey: keys.devices(`purchase-return:${purchaseDeviceIds.join(",")}`),
+    queryFn: ({ signal }) => fetchDevicesByIds(purchaseDeviceIds, signal),
+    enabled: Boolean(original.data),
   })
   const remaining = useMemo(() => {
     if (!original.data || !priorReturnsQuery.isSuccess) {
@@ -167,9 +183,15 @@ export function SupplierReturnSheet({
     return remainingPurchaseDevices(
       original.data,
       priorReturns,
-      (devices.data ?? []).map((row) => row.id)
+      (devices.data ?? [])
+        .filter((row) => row.status === "available")
+        .map((row) => row.id)
     )
   }, [original.data, priorReturns, devices.data, priorReturnsQuery.isSuccess])
+  // The purchase lists hold the latest 200 of each kind; an older purchase
+  // is returned from its own page.
+  const originListCut =
+    (purchases.data?.length ?? 0) >= 200 || (buybacks.data?.length ?? 0) >= 200
   const originOptions = [
     ...(purchases.data ?? []),
     ...(buybacks.data ?? []),
@@ -393,6 +415,12 @@ export function SupplierReturnSheet({
             />
             {problems.origin ? (
               <FieldError id="pr-origin-error">{problems.origin}</FieldError>
+            ) : null}
+            {originListCut ? (
+              <p className="text-xs text-muted-foreground">
+                Only the latest purchases are listed. To return an older one,
+                open it and choose Return.
+              </p>
             ) : null}
           </RecordFieldRow>
         </RecordFieldSection>
@@ -641,6 +669,13 @@ export function SupplierReturnSheet({
                   </TableBody>
                 </Table>
               </div>
+            ) : null}
+            {devices.isError ? (
+              <ErrorAlert
+                error={devices.error}
+                title="Could not load the purchase's devices"
+                onRetry={() => void devices.refetch()}
+              />
             ) : null}
             {showLines &&
             devices.isSuccess &&

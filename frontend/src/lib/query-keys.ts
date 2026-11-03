@@ -253,7 +253,7 @@ export const keys = {
 /**
  * Registers, stock, lots, till, balances and Home totals to refresh after any
  * posting (sale, return, purchase, payment, credit note, cancelled invoice,
- * expense, card payout, cash in/out, trade-in, journal, opening balances,
+ * expense, card payout, bank deposit or withdrawal, trade-in, journal, opening balances,
  * stocktake approval, stock correction, transfer movement). Read at call time
  * so each key belongs to the current business. TanStack Query matches keys by
  * prefix, so each entry covers every cached query beneath it (`inventory`

@@ -98,6 +98,7 @@ function detail(overrides: Partial<StocktakeSession> = {}): StocktakeSession {
         tracking_mode: "quantity",
         device_id: null,
         device_status: null,
+        device_identifiers: [],
         expected_quantity: "10.0000",
         expected_unit_cost: "5.00",
         expected_value: "50.00",
@@ -658,6 +659,42 @@ describe("StocktakesWorkspace", () => {
         supplier_id: "supplier-1",
       },
     ])
+  })
+
+  it("names a counted device by the IMEI its count line carries", async () => {
+    authMock.user = { id: "u1", username: "owner", role: "owner" }
+    const urls: string[] = []
+    const withDevice = detail({
+      lines: [
+        {
+          ...detail().lines[0],
+          id: "variant-phone~device-1",
+          variant_id: "variant-phone",
+          tracking_mode: "serialized",
+          device_id: "device-1",
+          device_status: "available",
+          device_identifiers: ["490154203237518"],
+          expected_quantity: "1.0000",
+        },
+      ],
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        urls.push(input)
+        if (input.endsWith("/api/stocktakes")) return json([summary()])
+        if (input.endsWith("/api/stocktakes/stocktake-1"))
+          return json(withDevice)
+        return json([])
+      })
+    )
+    renderWorkspace()
+    await openCount(userEvent.setup())
+
+    expect(
+      (await screen.findAllByText(/490154203237518/)).length
+    ).toBeGreaterThan(0)
+    expect(urls.some((url) => url.includes("/api/devices"))).toBe(false)
   })
 
   it("asks for extra stock costs only for extra quantity stock, before sending batch facts", async () => {

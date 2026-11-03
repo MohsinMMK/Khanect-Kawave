@@ -45,6 +45,7 @@ import {
   fetchAdjustments,
   fetchInventoryLocations,
   fetchOpenPeriods,
+  fetchParties,
   fetchVariants,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -73,6 +74,7 @@ import {
 } from "./adjustment-register"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
+import { AdjustmentDevicePicker } from "./adjustment-device-picker"
 import { adjustmentColumns } from "./adjustment-register-columns"
 import {
   ADJUSTMENT_COLUMN_IDS,
@@ -295,6 +297,14 @@ export function AdjustmentsWorkspace({
     enabled: isOwner && open,
   })
   const itemTitle = useVariantTitle(isOwner && open)
+  const parties = useQuery({
+    queryKey: keys.parties,
+    queryFn: fetchParties,
+    enabled: isOwner && open,
+  })
+  const supplierOptions = (parties.data ?? [])
+    .filter((party) => party.is_supplier)
+    .map((party) => ({ value: party.id, label: party.display_name }))
   const periods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
@@ -468,6 +478,7 @@ export function AdjustmentsWorkspace({
   const currentLocationName = currentLocation
     ? locationLabel(currentLocation)
     : "This shop"
+  const correctionLocationId = locationId || currentLocation?.id || ""
 
   const locationName = (id: string) => {
     const found = locations.data?.find((item) => item.id === id)
@@ -800,10 +811,12 @@ export function AdjustmentsWorkspace({
                   value={locationId}
                   onChange={(value) => {
                     setLocationId(value)
-                    // Batches belong to a location: pick them again.
+                    // Batches and devices belong to a location: pick them
+                    // again.
                     setLines((current) =>
                       current.map((line) => ({
                         ...line,
+                        device_id: "",
                         shortage_lots: [],
                       }))
                     )
@@ -995,16 +1008,17 @@ export function AdjustmentsWorkspace({
                     header: "Cost or device",
                     cell: (row) =>
                       isSerialized(row) ? (
-                        <Input
-                          aria-label={`Device row ${row.index + 1}`}
-                          placeholder="IMEI or serial"
-                          className="min-w-36"
+                        <AdjustmentDevicePicker
+                          id={`device-${row.index}`}
+                          label={`Device row ${row.index + 1}`}
+                          variantId={row.variant_id}
+                          locationId={correctionLocationId}
                           disabled={busy}
                           value={row.device_id}
-                          onChange={(event) =>
+                          onChange={(device_id) =>
                             updateLine(row.index, (line) => ({
                               ...line,
-                              device_id: event.target.value,
+                              device_id,
                             }))
                           }
                         />
@@ -1099,8 +1113,8 @@ export function AdjustmentsWorkspace({
                   >
                     <Input
                       id={`adjust-expiry-${index}`}
+                      type="date"
                       aria-label={`Expiry row ${index + 1}`}
-                      placeholder="YYYY-MM-DD"
                       disabled={busy}
                       value={line.expiry_date}
                       onChange={(event) =>
@@ -1115,18 +1129,28 @@ export function AdjustmentsWorkspace({
                     label="Batch supplier"
                     htmlFor={`adjust-supplier-${index}`}
                   >
-                    <Input
+                    <AppSelect
                       id={`adjust-supplier-${index}`}
-                      aria-label={`Batch supplier row ${index + 1}`}
                       disabled={busy}
                       value={line.supplier_id}
-                      onChange={(event) =>
+                      onChange={(supplier_id) =>
                         updateLine(index, (row) => ({
                           ...row,
-                          supplier_id: event.target.value,
+                          supplier_id,
                         }))
                       }
+                      placeholder={
+                        parties.isPending ? "Loading suppliers…" : "No supplier"
+                      }
+                      clearLabel="No supplier"
+                      options={supplierOptions}
                     />
+                    {parties.isError ? (
+                      <p className="text-xs text-muted-foreground">
+                        Suppliers could not be loaded. Reload the page to choose
+                        one.
+                      </p>
+                    ) : null}
                   </RecordFieldRow>
                 </RecordFieldSection>
               ) : line.quantity_change.trim().startsWith("-") ? (

@@ -303,7 +303,10 @@ describe("sequential sale", () => {
     expect(posts[1].idempotency_key).toBe(posts[0].idempotency_key)
     expect(posts[1].settlements[0].amount).toBe("45.00")
     expect(posts[1].discount_amount).toBe("5.00")
-    expect(posts[1].manual_discount_reason).toBe("staff replacement")
+    expect(posts[0].manual_discount_reason).toBe("staff replacement")
+    // The renewed preview has no promotion to replace, so the reason the
+    // server would refuse is no longer sent.
+    expect(posts[1]).not.toHaveProperty("manual_discount_reason")
     expect(posts[1].promotion_preview_token).toBe("reviewed-promotion-token")
   })
 

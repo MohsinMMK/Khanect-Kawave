@@ -368,7 +368,7 @@ describe("a declined shop", () => {
 })
 
 describe("other shops while waiting", () => {
-  it("lists only the person's other open shops and opens one, and shows nothing when there is none", async () => {
+  it("lists only the person's other open shops (not waiting, not paused) and opens one, and shows nothing when there is none", async () => {
     signedIn.user = owner(true)
     mockFetch(
       json({
@@ -391,6 +391,13 @@ describe("other shops while waiting", () => {
             role: "cashier",
             access_pending: true,
           },
+          {
+            business_id: "b4",
+            display_name: "Paused Shop",
+            role: "admin",
+            access_pending: false,
+            suspended: true,
+          },
         ],
       })
     )
@@ -398,6 +405,8 @@ describe("other shops while waiting", () => {
     const open = await screen.findByRole("button", { name: "Open Second Shop" })
     expect(screen.queryByText("Corner Shop")).toBeNull()
     expect(screen.queryByText("Third Shop")).toBeNull()
+    // A paused shop is not open, so it is not offered while waiting.
+    expect(screen.queryByText("Paused Shop")).toBeNull()
     await userEvent.setup().click(open)
     expect(switchBusiness).toHaveBeenCalledWith("b2")
     await waitFor(() => expect(router.state.location.pathname).toBe("/"))

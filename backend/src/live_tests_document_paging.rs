@@ -473,6 +473,18 @@ async fn document_register_reports_live_payment_state() {
     );
     assert!(register_row(&page, &reversed.id).reversed);
     assert!(!register_row(&page, &unpaid.id).reversed);
+    // The full document carries the same cancelled flag; its status stays posted.
+    let reversed_view = crate::domain::ledger::load_document_pool(&pool, &reversed.id)
+        .await
+        .expect("reversed sale view");
+    assert_eq!(reversed_view.status, "posted");
+    assert!(reversed_view.reversed);
+    assert!(
+        !crate::domain::ledger::load_document_pool(&pool, &unpaid.id)
+            .await
+            .expect("unpaid sale view")
+            .reversed
+    );
     assert!(register_row(&page, &returned.id).has_returns);
     assert!(!register_row(&page, &paid.id).has_returns);
 

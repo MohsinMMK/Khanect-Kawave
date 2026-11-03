@@ -543,7 +543,10 @@ describe("New trade-in sheet", () => {
     expect(screen.queryByText("Choose the model.")).toBeNull()
     fixture.gone.devices = true
     await act(async () => {
-      router.queryClient.setQueryData(keys.devices("available"), [])
+      router.queryClient.setQueryData(keys.devices("available"), {
+        devices: [],
+        complete: true,
+      })
       // Query updates reach the sheet on the next macrotask.
       await new Promise((resolve) => setTimeout(resolve, 0))
     })

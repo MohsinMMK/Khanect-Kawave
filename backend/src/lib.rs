@@ -39,6 +39,8 @@ mod live_tests_conversion_posting;
 #[cfg(test)]
 mod live_tests_credentials;
 #[cfg(test)]
+mod live_tests_credit_apply;
+#[cfg(test)]
 mod live_tests_customer_register;
 #[cfg(test)]
 mod live_tests_daily_money;

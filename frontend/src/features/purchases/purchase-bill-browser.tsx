@@ -62,9 +62,10 @@ import {
   billTypeLabel,
   isPurchaseBill,
   documentTotal,
+  billStatus,
+  purchaseDate,
 } from "./purchase-bill-search"
 import { statusTone } from "@/lib/status-tones"
-import { formatShopDay } from "@/lib/qatar"
 
 function itemCount(document: DocumentListRow) {
   return (
@@ -520,7 +521,7 @@ function billColumns(
       sortKey: "date",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => formatShopDay(row.posted_at),
+      cell: (row) => purchaseDate(row),
     },
     status: {
       id: "status",
@@ -528,11 +529,14 @@ function billColumns(
       kind: "status",
       hideable: true,
       hideOnMobile: true,
-      cell: (row) => (
-        <StatusDot tone={statusTone("bill", row.status)}>
-          {staffLabel(row.status)}
-        </StatusDot>
-      ),
+      cell: (row) => {
+        const status = billStatus(row)
+        return (
+          <StatusDot tone={statusTone("bill", status)}>
+            {staffLabel(status)}
+          </StatusDot>
+        )
+      },
     },
     // The one fact a phone keeps beside the number.
     total: {

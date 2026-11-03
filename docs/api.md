@@ -162,7 +162,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | Pricing writes (`POST/PATCH` pricing groups, customer groups, promotions; `PUT /api/pricing/items/{kind}/{id}`) [`catalog_write`] | Y | Y | N |
 | `POST /api/sales` (a changed price needs `price_override`, an earlier date needs `backdate`) | Y | Y | Y |
 | `POST /api/sales/returns`, `/api/sales/returns/preview` [`sale_return`] | Y | Y | Y |
-| `POST /api/receipts`, `/api/deposits` [`customer_payment_record`] | Y | Y | Y |
+| `POST /api/receipts`, `/api/deposits`, `/api/deposits/applications` [`customer_payment_record`] | Y | Y | Y |
 | Invoice drafts and POS held carts: all open items | Y | Y | N (own only) |
 | Sales work (`/api/sales-work…` reads, create, update, issue, cancel, fulfill, quote revisions; a changed price on create/update needs `price_override`) | Y | Y | Y |
 | `POST /api/sales-work/{id}/accept`; reserve, release, extend, sweep reservations | Y | Y | N |
@@ -170,7 +170,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | Reminders, share links, deliveries and quote sends [`delivery_request`] | Y | Y | Y |
 | Credit notes (`/api/credit-notes…`, `GET /api/sales/{sale_id}/credit-notes`) [`correction_issue`] | Y | Y | N |
 | `POST /api/purchases`, `/api/purchases/returns`; purchase order create, update, confirm, cancel and receive [`purchase_record`] | Y | Y | N |
-| `POST /api/payments`, `/api/advances`, `/api/advances/refunds` [`supplier_payment_record`] | Y | Y | N |
+| `POST /api/payments`, `/api/advances`, `/api/advances/applications`, `/api/advances/refunds` [`supplier_payment_record`] | Y | Y | N |
 | `GET /api/payments`, `/api/payments/{id}` (cashiers: customer receipts, deposits and deposit refunds only) | Y | Y | Y |
 | `GET /api/trade-ins`, `/api/trade-ins/{id}`, `GET /api/expenses`, `/api/expenses/{id}` | Y | Y | N |
 | `POST /api/trade-ins` [`purchase_record`; a changed sale price also needs `price_override`] | Y | Y | N |
@@ -502,7 +502,7 @@ Onboarding `settings` uses the `PATCH /api/settings` fields plus optional busine
 
 Shop location ([policy](policies.md#shop-location)): `PATCH /api/settings` and onboarding take optional `country_code` (ISO 3166-1 alpha-2), `time_zone` (IANA) and `base_currency` (ISO 4217); the server sets `money_scale` from the currency. Leaving all three out keeps the location. `time_zone` may be left out when the country has one zone, or when the country does not change. `base_currency`, when sent, must be the country's currency. Errors: `400 country_unknown` (not in the country list), `400 time_zone_required` (the country has several zones), `400 time_zone_invalid` (not one of the country's zones), `400 currency_mismatch`, and `409 currency_locked` when any value would change after the first posting (journal, posted document, stock cost, settlement, nonzero till opening or admitted transaction date); sending the same values is accepted. The location is in `GET /api/business/onboarding` `settings`, `GET /api/settings` and `/api/auth/me` `current_business.location`.
 
-Owner `PATCH /api/settings` may change shop name (trimmed, 1–120 UTF-8 bytes; longer → "Use a shorter name: up to 120 English letters or about 60 Arabic letters."), `business_website` (saved as a bare lowercase host with an optional path such as `shop.qa/menu`; any `http(s)://` and trailing `/` dropped; 4–253 characters), `commercial_registration` and `tax_number` (trimmed, 1–40 letters, digits, spaces, `-` or `/`), tax treatment flags, warranty text/days and the retail profile. Electronics requires device identity; trade-ins and warranties require device identity in either profile. Profile changes affect future workflow visibility only; they never rewrite posted documents, stock, devices, balances, warranty snapshots or accounting policy. The write is a locked read/merge/write/audit. For the website, CR and tax number an omitted field keeps its value and an empty one clears it; they are kept for the shop's records and do not print on documents.
+Owner `PATCH /api/settings` may change shop name (trimmed, 1–120 UTF-8 bytes; longer → "Use a shorter name: up to 120 English letters or about 60 Arabic letters."), `business_website` (saved as a bare lowercase host with an optional path such as `shop.qa/menu`; any `http(s)://` and trailing `/` dropped; 4–253 characters), `commercial_registration` and `tax_number` (trimmed, 1–40 letters, digits, spaces, `-` or `/`), tax treatment flags, warranty text, `warranty_duration_days` (whole days ≥ 0; omitted keeps it, `null` clears the default) and the retail profile. Electronics requires device identity; trade-ins and warranties require device identity in either profile. Profile changes affect future workflow visibility only; they never rewrite posted documents, stock, devices, balances, warranty snapshots or accounting policy. The write is a locked read/merge/write/audit. For the website, CR and tax number an omitted field keeps its value and an empty one clears it; they are kept for the shop's records and do not print on documents.
 
 Document fields: `quote_validity_days` (1–365 or null), `invoice_default_notes` (≤2000), `quote_default_terms` (≤4000), `payment_details_text` (≤2000), `receipt_footer_text` (≤500), `return_policy_text` (≤2000), `receipt_shows_reference_notes` (bool), `invoice_number_prefix` / `quote_number_prefix` (null or `^[A-Z0-9]([A-Z0-9-]{0,10}[A-Z0-9])?$` without `--`), `document_template_default`, `document_paper_default` and `logo` (`null` or `{asset_id, sha256, mime, byte_size, width, height, uploaded_at}`). Limits count Unicode characters; line breaks and tabs are allowed, other control characters are not. Validity days, default notes and default terms are UI prefills only.
 
@@ -524,7 +524,7 @@ Freezing: a new sale snapshot captures payment details, footer, return policy, t
 ### POS bootstrap, home, alerts and dates
 
 - `GET /api/pos/bootstrap` → `{settings, open_periods, parties, variants, services, cash_sessions, warranty_policies, products}` (same shapes as the list GETs). Cashiers receive every open till plus their own past tills; owners/accountants the shop-wide list.
-- `GET /api/pos/sell-bootstrap` → `{open_periods, customers, variants, services, cash_sessions}` with every open till for all roles.
+- `GET /api/pos/sell-bootstrap` → `{open_periods, customers, variants, services, cash_sessions}` with every open till for all roles. `variants` holds only active items of active products; an archived product's items leave Sell.
 - `GET /api/home-summary` → `{sales_total, transactions, available_devices, catalog_empty, parties_empty}` for the current shop day (posted sales after line discounts; reversed documents, sales with a posted reversal and returns excluded; devices `available` only). `catalog_empty` is true while the shop has no product and `parties_empty` while it has no customer or supplier, active or not.
 - `GET /api/operational-alerts` → current snapshot of persisted conditions with links to till, due, reorder, sales/fulfillment or warranty workspaces. "Till is closed" appears only when no till is open in the shop. No state changes or notifications.
 - `GET /api/transaction-date` → `{timezone (the shop's IANA zone, such as "Asia/Qatar"), today, earliest_transaction_date, can_post_historical, historical_posting_enabled, reason_max_length: 500, reason_length_unit: "unicode_scalar_values", historical_money_operations: ["customer_receipt", "supplier_payment", "customer_deposit", "supplier_advance"]}`. `can_post_historical` is true for owner/accountant.
@@ -958,7 +958,9 @@ Rules (dispositions, lock order, cashier redaction): [payments and credits spec]
 | POST | `/api/payments` | Owner/accountant | Dr AP, Cr cash/bank/card |
 | POST | `/api/deposits` | Staff | Dr cash, Cr customer deposits (liability); optional allocations apply to a receivable |
 | POST | `/api/deposits/refunds` | Owner/accountant | Capped at the locked unallocated deposit; allocations equal the refund or auto-apply FIFO; concurrent refunds: one posts, others `conflict` |
+| POST | `/api/deposits/applications` | Staff | Pays the customer's open invoices with credit they already hold: open deposits and store credit (credit notes given as customer credit). Body `{period_id, party_id, allocations: [{document_id, amount}], idempotency_key}`; posts today (`transaction_date` and `backdate_reason` are refused). Credit is used oldest first and may split across several deposits; each split posts its own apply document (Dr customer deposits, Cr AR, journal source `deposit_apply`, originating document = the deposit or credit note). Each target must be an open receivable of the same customer (`404` otherwise). Amounts at or below zero, empty or repeated allocations are `400`; more than a target's open amount, a settled target or more than the available credit (the message names how much is available) are `409`. Same locks as deposit refunds. Returns the first apply document; apply documents cannot be cancelled |
 | POST | `/api/advances` | Owner/accountant | Supplier advance asset; allocate to payables without double expense |
+| POST | `/api/advances/applications` | Owner/accountant | Same body and rules as deposit applications, for a supplier: open advances pay the supplier's open payables (Dr AP, Cr supplier advances, journal source `advance_apply`) |
 | POST | `/api/advances/refunds` | Owner/accountant | Same cap, allocation and concurrency rules as deposit refunds |
 
 Money documents cannot use `on_account`. Allocations cannot exceed open amounts (`conflict`).
@@ -989,14 +991,14 @@ Every `DocumentSummary` (page, legacy list, party activity) carries live receiva
 | `outstanding_amount` | Sum of open receivable `open_amount` for a sale (`"0.00"` when settled or never on account); `null` for other types |
 | `due_on` | Earliest receivable due date of an on-account sale; otherwise `null` |
 | `payment_state` | `paid`, `partially_paid`, `unpaid`, `overdue` or `not_applicable` |
-| `reversed` | A posted reversal references this document |
+| `reversed` | Cancelled: status `reversed`, or a posted reversal references this document (a cancelled document otherwise stays `posted`) |
 | `has_returns` | At least one posted sale return references this sale |
 
 `payment_state` order: non-sale, reversed or zero-total → `not_applicable`; no receivable or fully settled → `paid`; open past `due_on` → `overdue`; open ≥ total → `unpaid`; otherwise `partially_paid`. "Paid" means settled by receipts, deposits, credit notes, returns or trade-in offsets, not proof of cash.
 
 Sales summary (`sales_document_read`): `{business_date, currency (the shop currency), date_from, date_to, open: {count, amount}, overdue: {count, amount}, paid: {count, amount}}`; `amount` is outstanding for open/overdue and invoice totals for paid; reversed and zero-total sales excluded; search not applied.
 
-Detail: lines, `journal_lines`, `source` (journal origin, e.g. `deposit_apply`), `settlements`, `original_on_account`, `tax_status`, `tax_applied`. `original_on_account` is the original posted on-account subledger amount (negative for returns/reversals; `"0.00"` when none); it is not the current open amount. `settlements` omit `on_account`. Each line's `identity` `{recorded_at_posting, product_name, variant_name, sku, imeis, serial, serial_manufacturer_scope, service_name, stock_precision_class?}` is frozen at posting; returns and reversals copy the source snapshot verbatim (`recorded_at_posting=false` means none). Never backfill identity from the current catalog. Contract: [documents spec](specs/documents.md).
+Detail: lines, `journal_lines`, `source` (journal origin, e.g. `deposit_apply`), `settlements`, `original_on_account`, `tax_status`, `tax_applied`, `transaction_date` (the business date, `YYYY-MM-DD`; screens date the document by it, falling back to the shop-time day of `posted_at`), `transaction_date_source`, `transaction_sequence` and `reversed` (cancelled, the same rule as the register row's `reversed`; screens read it, not `status`, to decide whether a document is cancelled). `original_on_account` is the original posted on-account subledger amount (negative for returns/reversals; `"0.00"` when none); it is not the current open amount. `settlements` omit `on_account`. Each line's `identity` `{recorded_at_posting, product_name, variant_name, sku, imeis, serial, serial_manufacturer_scope, service_name, stock_precision_class?}` is frozen at posting; returns and reversals copy the source snapshot verbatim (`recorded_at_posting=false` means none). Never backfill identity from the current catalog. Contract: [documents spec](specs/documents.md).
 
 Cashiers may list/get only `sale`, `sale_return`, `customer_receipt`, `customer_deposit`, `customer_deposit_refund`, `cash_movement`, `warranty_claim`; other types (and such `doc_type` filters) are `forbidden`. Cashier document JSON (including create responses and replays) has `unit_cost: null` and empty `journal_lines`.
 
@@ -1016,7 +1018,7 @@ Invoice corrections (owner decision 18 Oct 2026, migration 0084): `POST /api/doc
 | `pdf_generated`, `emailed` | Artifact requests; deliveries with purpose `document` |
 | `reminder_sent` | Payment reminders |
 | `public_link_created`, `public_link_viewed`, `public_pdf_downloaded`, `public_link_revoked` | Share links and counters |
-| `payment_received`, `deposit_applied`, `credit_applied` | Allocations against the receivable |
+| `payment_received`, `deposit_applied`, `credit_applied` | Allocations against the receivable; credit used later names and links the deposit or credit note it came from |
 | `return_posted`, `credit_note_issued`, `reversed` | Linked returns, credit notes and reversal |
 
 Quote kinds: `created`, `issued`, `sent`, `accepted`, `declined` (staff see recipient and reason), `revised`, `link_revoked`, `cancelled`, `converted`, `pdf_generated`. Customer link views are not recorded. No cost, journal, memo or audit payload is returned; `document_id` appears only when the viewer may open it.
@@ -1062,13 +1064,13 @@ The bearer routes are under [Public routes](#public-unauthenticated-routes).
 
 | Method | Route | Notes |
 | --- | --- | --- |
-| GET | `/api/devices?imei=&serial=&status=&variant_id=` | Staff; legacy list capped at 200 |
-| GET | `/api/devices/page?imei=&serial=&status=&variant_id=&cursor=&limit=` | Staff; `{items: DeviceView[], next_cursor}` by device ID; limit 1–100 (default 50); `variant_id` ≤128 bytes |
+| GET | `/api/devices?imei=&serial=&status=&variant_id=&location_id=&ids=` | Staff; legacy list capped at 200 (callers that need more read `/page` and say when a list stops at their own limit). `location_id` keeps devices in stock there (`available`/`return_hold`); an empty value, one over 128 bytes or one with control characters is `400` "Choose a valid location.". `ids` is comma-separated device IDs, blanks dropped and duplicates kept once, at most 100 (`400` "Look up at most 100 devices at a time."); an empty list or a bad ID is `400` "Choose valid devices." |
+| GET | `/api/devices/page?imei=&serial=&status=&variant_id=&location_id=&ids=&cursor=&limit=` | Staff; `{items: DeviceView[], next_cursor}` by device ID; limit 1–100 (default 50); `variant_id` ≤128 bytes; `location_id` and `ids` as on the legacy list |
 | GET | `/api/devices/{id}` | Staff; includes `warranties[]` (`not_legal_guidance=true`); cashiers get null `acquisition_cost`/`current_cost` |
 | PATCH | `/api/devices/{id}` | Owner/accountant (cashiers get `403` before the body is read); `{notes}` only (trimmed, ≤2000 characters); an unknown field or an unreadable body is `400 validation_failed` → `DeviceView`; a change is audited `device.notes_update`. Status, cost and identifiers never change here |
 | POST | `/api/devices/{id}/identifier-corrections` | Owner/accountant; `{identifier_id, new_value, manufacturer_scope, reason}`; audited; uniqueness enforced; the same value and scope as stored is `400` "Nothing to correct." |
 | POST | `/api/devices/{id}/release-hold` | Owner/accountant; `return_hold` → `available`, no GL |
-| POST | `/api/devices/{id}/write-off` | Owner/accountant; `{idempotency_key, period_id, memo?}` (memo ≤500 characters) from `available`/`return_hold`; Dr opex Cr inventory |
+| POST | `/api/devices/{id}/write-off` | Owner/accountant; `{idempotency_key, period_id, memo?}` (memo ≤500 characters) from `available`/`return_hold`; Dr opex Cr inventory; a device held for an order is `409 conflict` ("This device is reserved for another order.") until the hold is released |
 | GET | `/api/device-warranties` | Staff; legacy snapshot list capped at 200 |
 | GET | `/api/device-warranties/page?search=&status=&cursor=&limit=` | Staff; `{items: [{snapshot, device: {id, identifiers}}], next_cursor}`; `status` `none\|active\|expired\|voided`; literal case-insensitive search ≤200 bytes; no costs |
 | GET | `/api/device-warranties/{id}` | Staff; one saved warranty in the page row shape `{snapshot, device: {id, identifiers}}`; `404 not_found` when it is not in the business |
@@ -1091,7 +1093,7 @@ One open till at a time.
 | POST | `/api/cash-sessions` | `{opening_cash}`; operational, no GL |
 | GET | `/api/cash-sessions/{id}` | Cashiers: own tills only (others `404`) |
 | GET | `/api/cash-sessions/{id}/reconciliation` | Opening cash, movements, signed cash settlements, expected/count/variance and source documents |
-| POST | `/api/cash-sessions/{id}/movements` | `{idempotency_key, period_id, kind: "in"\|"out", amount}`; in Dr cash Cr bank |
+| POST | `/api/cash-sessions/{id}/movements` | `{idempotency_key, period_id, kind: "in"\|"out", amount, memo?}`; a till–bank move only: `in` (cash brought from the bank) Dr cash Cr bank, `out` (cash taken to the bank) Dr bank Cr cash; expenses go through `/api/expenses` |
 | POST | `/api/cash-sessions/{id}/close` | `{idempotency_key, period_id, counted_cash, notes?}` |
 | POST | `/api/card-settlements` | Owner/accountant; `{clearing_amount, fee_amount, bank_amount, terminal_reference}` |
 
@@ -1119,7 +1121,7 @@ Quantity opening/purchase cannot be reversed after inbound quantity was consumed
 Financial reports (owner/accountant), from posted journals only; date filters are inclusive on `posted_at::date`. Every `format=csv` below, and the stock movements CSV, also needs `financial_export` (`403 forbidden` without it). Trial balance, general ledger, P&L, balance sheet and AR/AP run under a 10-second statement limit and answer `503 statement_timeout` past it:
 
 - `GET /api/reports/trial-balance?as_of=&format=csv`
-- `GET /api/reports/general-ledger?account_id=&from_date=&to_date=`
+- `GET /api/reports/general-ledger?account_id=&from_date=&to_date=` (at most 2,000 lines). Each line has `transaction_date` (the business date, `YYYY-MM-DD`), `transaction_sequence`, `transaction_date_source`, `posted_at` (UTC instant recorded), `journal_id`, `document_id`, `account_id`, `debit`, `credit` and `memo`. `from_date`/`to_date` and the order use `transaction_date` (legacy journals fall back to the shop-time day of `posted_at`), so screens and exports show `transaction_date`.
 - `GET /api/reports/profit-and-loss?from_date=&to_date=&format=csv`
 - `GET /api/reports/balance-sheet?as_of=&format=csv` (`current_result` is unclosed P&L so the sheet balances)
 - `GET /api/reports/stock-valuation?format=csv` (available, return-hold and in-transit devices at current cost, in-transit rows on the TRANSIT location; accessory quantity/value plus an exact active-pack equivalent when exactly one active pack exists)
@@ -1140,7 +1142,7 @@ CSV uses RFC 4180 quoting and prefixes formula-like text (`=`, `+`, `-`, `@`, ta
 | Method | Route | Notes |
 | --- | --- | --- |
 | GET/POST | `/api/stocktakes` | Owner/accountant; drafts never post |
-| GET | `/api/stocktakes/{id}` | Owner/accountant |
+| GET | `/api/stocktakes/{id}` | Owner/accountant; each line carries `device_identifiers[]` (the device's IMEI and serial values; empty for a quantity line) |
 | PUT | `/api/stocktakes/{id}/counts` | Owner/accountant |
 | POST | `/api/stocktakes/{id}/rebase` | Owner/accountant |
 | POST | `/api/stocktakes/{id}/approve` | Owner; `{expected_version, period_id, reason_code, note?, idempotency_key, surplus_costs?}` |

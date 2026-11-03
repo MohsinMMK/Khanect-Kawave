@@ -2971,3 +2971,168 @@ async fn lot_identity_distinguishes_missing_and_maximum_expiry() {
         );
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn device_write_off_respects_order_hold() {
+    use crate::domain::devices::{WriteOffRequest, write_off};
+
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter("error")
+        .with_test_writer()
+        .try_init();
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "rsv_owner", "correct-horse-battery")
+        .await
+        .expect("bootstrap owner");
+    let actor_id: String = sqlx::query_scalar("SELECT id FROM users WHERE username='rsv_owner'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let main = multi_location_fixture(&pool, &actor_id).await;
+    sqlx::raw_sql(
+        "INSERT INTO variants (
+             id,product_id,sku,name,tracking_mode,condition_default,
+             required_identifier_kind,is_active,base_unit_id,base_selling_price
+         ) VALUES ('rsv-device-variant','rsv-product','RSV-DEVICE-1',
+                   'Reserve Device','serialized','new','imei',TRUE,NULL,100.00);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    post_purchase(
+        &pool,
+        &actor_id,
+        PurchaseRequest {
+            idempotency_key: "rsv-wo-device-stock".into(),
+            period_id: "rsv-period".into(),
+            party_id: "rsv-supplier".into(),
+            source: "supplier".into(),
+            memo: None,
+            devices: Some(vec![DeviceIntake {
+                variant_id: "rsv-device-variant".into(),
+                condition: "new".into(),
+                unit_cost: "3.00".into(),
+                identifiers: vec![IdentifierInput {
+                    identifier_type: "imei".into(),
+                    value: "999990000000002".into(),
+                    manufacturer_scope: None,
+                }],
+                notes: None,
+            }]),
+            accessories: None,
+            settlements: on_account("3.00"),
+        },
+    )
+    .await
+    .expect("device stock purchase");
+    let device_id: String = sqlx::query_scalar("SELECT id FROM devices WHERE location_id = $1")
+        .bind(&main)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    // Promise the phone to an accepted order.
+    let order = accept_order(
+        &pool,
+        &actor_id,
+        "rsv-wo-order",
+        vec![SalesWorkLineWrite {
+            id: None,
+            kind: "device".into(),
+            device_id: Some(device_id.clone()),
+            variant_id: None,
+            service_id: None,
+            quantity: None,
+            unit_price: "100.00".into(),
+            pack_version_id: None,
+        }],
+    )
+    .await;
+    let holds = reservations::reserve(
+        &pool,
+        &actor_id,
+        &order.id,
+        ReserveRequest {
+            idempotency_key: "rsv-wo-hold".into(),
+            location_id: None,
+            expires_at: None,
+            lines: vec![ReserveLineRequest {
+                work_line_id: order.lines[0].id.clone(),
+                quantity: None,
+                device_id: Some(device_id.clone()),
+            }],
+        },
+    )
+    .await
+    .expect("device hold");
+    assert_eq!(holds.len(), 1);
+
+    // A held phone cannot be written off.
+    let blocked = write_off(
+        &pool,
+        &actor_id,
+        &device_id,
+        WriteOffRequest {
+            idempotency_key: "rsv-wo-blocked".into(),
+            period_id: "rsv-period".into(),
+            memo: Some("cracked screen".into()),
+        },
+    )
+    .await
+    .expect_err("held device must not be written off");
+    assert_eq!(blocked.status, StatusCode::CONFLICT);
+    assert_eq!(blocked.code, "conflict");
+    assert_eq!(
+        blocked.message,
+        "This device is reserved for another order."
+    );
+    let status: String = sqlx::query_scalar("SELECT status FROM devices WHERE id = $1")
+        .bind(&device_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "available");
+    let write_offs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM documents WHERE doc_type = 'inventory_adjustment'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(write_offs, 0);
+
+    // Once the hold is released, the write-off goes through.
+    let released = reservations::release_reservation(
+        &pool,
+        &actor_id,
+        &holds[0].id,
+        ReleaseRequest {
+            reason: "phone damaged in store".into(),
+        },
+    )
+    .await
+    .expect("release device hold");
+    assert_eq!(released.status, "released");
+    let document = write_off(
+        &pool,
+        &actor_id,
+        &device_id,
+        WriteOffRequest {
+            idempotency_key: "rsv-wo-after-release".into(),
+            period_id: "rsv-period".into(),
+            memo: Some("cracked screen".into()),
+        },
+    )
+    .await
+    .expect("write-off after release");
+    assert_eq!(document.doc_type, "inventory_adjustment");
+    let status: String = sqlx::query_scalar("SELECT status FROM devices WHERE id = $1")
+        .bind(&device_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(status, "written_off");
+}

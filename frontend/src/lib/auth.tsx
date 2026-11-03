@@ -36,6 +36,8 @@ type AuthState = {
   switchBusiness: (businessId: string) => Promise<AuthUser>
   refreshSession: () => Promise<AuthUser | null>
   switchError: unknown
+  /** Hides the last failed switch's notice; the next switch clears it too. */
+  dismissSwitchError: () => void
 }
 const AuthContext = createContext<AuthState | undefined>(undefined)
 
@@ -183,8 +185,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           throw error
         return currentUser
       }
-      // Not shown as written: every switch-error alert gives its own
-      // recovery text in place of the message.
+      // Not shown as written: `serverRefusalReason` treats this code as
+      // generic, so every switch-error alert gives its own recovery text.
       if (!confirmsBusinessSwitch(user, previousUser, businessId))
         throw new ApiRequestError(
           "We couldn’t confirm the shop you chose.",
@@ -217,6 +219,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       switchBusiness: (businessId) => switchAsync(businessId),
       refreshSession,
       switchError,
+      dismissSwitchError: () => setSwitchError(null),
     }),
     [
       snapshot,

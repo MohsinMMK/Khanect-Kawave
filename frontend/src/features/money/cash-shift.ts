@@ -180,7 +180,7 @@ export function quickCashNotes(): readonly string[] {
 
 const METHOD_LABELS: Record<string, string> = {
   cash: "Cash",
-  cash_movement: "Cash in or out",
+  cash_movement: "Bank deposit or withdrawal",
   card: "Card",
   card_terminal: "Card",
   bank: "Bank transfer",

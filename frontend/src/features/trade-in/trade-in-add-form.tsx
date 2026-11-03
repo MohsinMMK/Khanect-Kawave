@@ -19,7 +19,7 @@ import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import {
-  fetchDevices,
+  fetchAllDevices,
   fetchOpenPeriods,
   fetchParties,
   fetchVariants,
@@ -107,7 +107,9 @@ export function useTradeInAdd({
   const itemTitle = useVariantTitle(active)
   const devices = useQuery({
     queryKey: keys.devices("available"),
-    queryFn: () => fetchDevices({ status: "available" }),
+    // Read past the old 200-device cap; a list still cut says so below.
+    queryFn: ({ signal }) =>
+      fetchAllDevices({ status: "available" }, { signal }),
     enabled: active,
   })
   const [submitted, setSubmitted] = useState(false)
@@ -158,7 +160,9 @@ export function useTradeInAdd({
   )
   const availableDevices = useMemo(
     () =>
-      (devices.data ?? []).filter((device) => device.status === "available"),
+      (devices.data?.devices ?? []).filter(
+        (device) => device.status === "available"
+      ),
     [devices.data]
   )
 
@@ -639,19 +643,27 @@ export function useTradeInAdd({
               label: "Device",
               problem: problems.saleDevice,
               children: (field) => (
-                <TradeInDevicePicker
-                  id={field.id}
-                  value={saleDeviceId}
-                  onChange={setSaleDeviceId}
-                  devices={availableDevices}
-                  variants={serializedVariants}
-                  itemTitle={itemTitle}
-                  disabled={
-                    field.disabled || devices.isPending || variants.isPending
-                  }
-                  invalid={Boolean(field["aria-invalid"])}
-                  describedBy={field["aria-describedby"]}
-                />
+                <>
+                  <TradeInDevicePicker
+                    id={field.id}
+                    value={saleDeviceId}
+                    onChange={setSaleDeviceId}
+                    devices={availableDevices}
+                    variants={serializedVariants}
+                    itemTitle={itemTitle}
+                    disabled={
+                      field.disabled || devices.isPending || variants.isPending
+                    }
+                    invalid={Boolean(field["aria-invalid"])}
+                    describedBy={field["aria-describedby"]}
+                  />
+                  {devices.data && !devices.data.complete ? (
+                    <FieldDescription>
+                      Only the first {availableDevices.length} devices in stock
+                      are listed.
+                    </FieldDescription>
+                  ) : null}
+                </>
               ),
             })
           )}

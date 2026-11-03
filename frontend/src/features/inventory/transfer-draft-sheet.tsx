@@ -1,7 +1,7 @@
 import { useId, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Add01Icon, DeliveryReturn01Icon } from "@hugeicons/core-free-icons"
-import { useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery } from "@tanstack/react-query"
 
 import { AppSelect } from "@/components/app-select"
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
@@ -15,12 +15,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { fetchDevices, fetchVariants } from "@/lib/api"
+import { fetchAllDevices, fetchVariants } from "@/lib/api"
 import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
-import { businessQueryKey } from "@/lib/session-runtime"
 import type { InventoryLocation } from "@/lib/types"
-import { TransferDraftLinesTable } from "./transfer-draft-lines"
+import {
+  TransferDraftLinesTable,
+  type TransferDeviceChoices,
+} from "./transfer-draft-lines"
 import {
   buildTransferCommand,
   emptyTransferLine,
@@ -74,11 +76,40 @@ export function TransferDraftSheet({
     queryFn: () => fetchVariants(),
     enabled: open,
   })
-  const devices = useQuery({
-    queryKey: businessQueryKey(["devices", "transfer-choices"]),
-    queryFn: () => fetchDevices(),
-    enabled: open,
+  // Each serialized item's devices at the From location, filtered by the
+  // server and read page by page, so the old 200-device list cap no longer
+  // hides any; a list that still stops at its limit says so on the line.
+  const deviceVariantIds = sourceId
+    ? [
+        ...new Set(
+          lines
+            .filter(
+              (line) =>
+                variants.data?.find((variant) => variant.id === line.variant_id)
+                  ?.tracking_mode === "serialized"
+            )
+            .map((line) => line.variant_id)
+        ),
+      ]
+    : []
+  const deviceQueries = useQueries({
+    queries: deviceVariantIds.map((variantId) => ({
+      queryKey: keys.devices(`transfer:${sourceId}:${variantId}`),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        fetchAllDevices(
+          { variant_id: variantId, location_id: sourceId },
+          { signal }
+        ),
+      enabled: open,
+    })),
   })
+  const deviceChoices: TransferDeviceChoices = new Map(
+    deviceVariantIds.flatMap((variantId, index) => {
+      const data = deviceQueries[index]?.data
+      return data ? [[variantId, data] as const] : []
+    })
+  )
+  const devicesError = deviceQueries.find((query) => query.isError)?.error
   const draft = { sourceId, destId, note, lines }
   const problems = submitted
     ? transferDraftProblems(draft)
@@ -210,23 +241,23 @@ export function TransferDraftSheet({
           </RecordFieldSection>
           <RecordFieldSection title="Items">
             <div className="flex min-w-0 flex-col gap-3">
-              {variants.isError || devices.isError ? (
+              {variants.isError || devicesError ? (
                 <ErrorAlert
                   title="Transfer items unavailable"
-                  error={variants.error ?? devices.error}
+                  error={variants.error ?? devicesError}
                   onRetry={() => {
                     void variants.refetch()
-                    void devices.refetch()
+                    for (const query of deviceQueries)
+                      if (query.isError) void query.refetch()
                   }}
                 />
               ) : null}
               <TransferDraftLinesTable
                 lines={lines}
                 variants={variants.data ?? []}
-                devices={devices.data ?? []}
+                deviceChoices={deviceChoices}
                 sourceId={sourceId}
                 itemsDisabled={variants.isPending || variants.isError}
-                devicesDisabled={devices.isPending || devices.isError}
                 problems={problems.byLine}
                 onChange={changeLine}
                 onRemove={(localId) =>

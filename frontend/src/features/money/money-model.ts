@@ -18,6 +18,8 @@ export type MoneyActionId =
   | "supplier-payment"
   | "supplier-advance"
   | "supplier-advance-refund"
+  | "customer-credit-apply"
+  | "supplier-advance-apply"
   | "cash-shift"
   | "cash-movement"
   | "expense"
@@ -87,6 +89,13 @@ export const MONEY_ACTIONS: MoneyAction[] = [
     requiresBooks: true,
   },
   {
+    id: "customer-credit-apply",
+    tab: "deposit",
+    label: "Use customer credit",
+    icon: MoneyReceive01Icon,
+    permission: "customer_payment_record",
+  },
+  {
     id: "customer-deposit-refund",
     tab: "deposit",
     label: "Refund customer deposit",
@@ -107,6 +116,14 @@ export const MONEY_ACTIONS: MoneyAction[] = [
     id: "supplier-advance",
     tab: "advance",
     label: "Send supplier advance",
+    icon: MoneySend01Icon,
+    permission: "supplier_payment_record",
+    requiresBooks: true,
+  },
+  {
+    id: "supplier-advance-apply",
+    tab: "advance",
+    label: "Use supplier advance",
     icon: MoneySend01Icon,
     permission: "supplier_payment_record",
     requiresBooks: true,
@@ -141,7 +158,7 @@ export const MONEY_ACTIONS: MoneyAction[] = [
   {
     id: "cash-movement",
     tab: "cash",
-    label: "Cash in or out",
+    label: "Bank deposit or withdrawal",
     icon: MoneyAdd01Icon,
   },
   {

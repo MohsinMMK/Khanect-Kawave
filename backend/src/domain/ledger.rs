@@ -60,6 +60,9 @@ pub struct DocumentView {
     pub transaction_date: Option<chrono::NaiveDate>,
     pub transaction_date_source: Option<String>,
     pub transaction_sequence: Option<i64>,
+    /// Cancelled: status `reversed`, or a posted reversal exists. Same rule as
+    /// the register row; a cancelled document otherwise stays `posted`.
+    pub reversed: bool,
     pub journal_id: Option<String>,
     /// Posting origin of the journal, e.g. `deposit_apply`. Lets the UI hide Reverse for
     /// generated apply documents.
@@ -985,6 +988,11 @@ pub async fn load_document(
                 CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source WHEN d.posted_at IS NOT NULL THEN 'legacy_recorded' END AS transaction_date_source,d.transaction_sequence,
                 (SELECT swf.work_item_id FROM sales_work_fulfillments swf
                  WHERE swf.sale_document_id = d.id LIMIT 1) AS sales_work_item_id,
+                (d.status = 'reversed' OR EXISTS (
+                    SELECT 1 FROM documents rev
+                    WHERE rev.originating_document_id = d.id
+                      AND rev.doc_type = 'reversal' AND rev.status = 'posted'
+                )) AS reversed,
                 d.created_at
          FROM documents d
          LEFT JOIN journals j ON j.document_id = d.id
@@ -1056,6 +1064,7 @@ pub async fn load_document(
         transaction_date: header.try_get("transaction_date")?,
         transaction_date_source: header.try_get("transaction_date_source")?,
         transaction_sequence: header.try_get("transaction_sequence")?,
+        reversed: header.try_get("reversed")?,
         posted_at: header
             .try_get::<Option<DateTime<Utc>>, _>("posted_at")?
             .map(|value| value.to_rfc3339()),

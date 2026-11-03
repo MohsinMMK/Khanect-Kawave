@@ -66,7 +66,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { FieldError } from "@/components/ui/field"
+import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { RecordPanel } from "@/components/ui/record-panel"
@@ -83,9 +83,11 @@ import {
   moveCash,
   openCashSession,
   postAdvance,
+  postAdvanceApplication,
   postAdvanceRefund,
   postCardSettlement,
   postDeposit,
+  postDepositApplication,
   postDepositRefund,
   postExpense,
   postPayment,
@@ -146,6 +148,7 @@ import {
   plainMethod,
 } from "./cash-shift"
 import { CashShiftSuccess, CloseTillBody } from "./cash-shift-flow"
+import { CreditApplyForm } from "./credit-apply-form"
 import {
   MoneyForm,
   type MoneyFormPayload,
@@ -196,7 +199,7 @@ export type MoneySaved = { kind: "payment" | "expense"; id: string }
 
 /**
  * One money task in one record sheet: payments (through `MoneyForm`), the
- * till, cash in or out, expenses, card payouts, due payments and expense
+ * till, bank deposits and withdrawals, expenses, card payouts, due payments and expense
  * categories. Each task has one save in the footer; there are no steps.
  * Every till, expense and card command keeps its frozen payload and key
  * until the outcome is known, so a retry never saves twice.
@@ -523,7 +526,7 @@ export function MoneyWorkspace({
         setMoveReason("")
         setMovePeriod("")
         resetMovePeriodDefault()
-        toast.success("Cash in or out saved.")
+        toast.success("Bank deposit or withdrawal saved.")
         finishTask()
       } else if (closedSummary) {
         closeKey.rotate()
@@ -688,6 +691,9 @@ export function MoneyWorkspace({
   )
 
   const availableActions = availableMoneyActions(user)
+  const expenseAvailable = availableActions.some(
+    (action) => action.id === "expense"
+  )
   const selectedAction = availableActions.find(
     (action) => action.id === selectedActionId
   )
@@ -1065,6 +1071,40 @@ export function MoneyWorkspace({
         return null
     }
   })()
+  if (
+    selectedAction.id === "customer-credit-apply" ||
+    selectedAction.id === "supplier-advance-apply"
+  ) {
+    const customer = selectedAction.id === "customer-credit-apply"
+    // The apply document is internal: it shows on the deposit, advance and
+    // invoice, so a save closes the task instead of opening a register row.
+    return (
+      <CreditApplyForm
+        key={selectedAction.id}
+        icon={selectedAction.icon}
+        title={selectedAction.label}
+        side={customer ? "customer" : "supplier"}
+        submitLabel={customer ? "Use credit" : "Use advance"}
+        savedMessage={customer ? "Credit used." : "Advance used."}
+        initialPartyId={initialPartyId}
+        open={open}
+        onSubmit={(payload) =>
+          businessAction(() =>
+            customer
+              ? postDepositApplication(payload)
+              : postAdvanceApplication(payload)
+          )
+        }
+        onClose={close}
+        onCloseComplete={handleCloseComplete}
+        onSaved={() => {
+          setLocalOpen(false)
+          onTaskClosed?.()
+        }}
+      />
+    )
+  }
+
   if (paymentTask) {
     return (
       <MoneyForm
@@ -1414,9 +1454,9 @@ export function MoneyWorkspace({
               : null
         task = (
           <fieldset disabled={lifecycleLocked} className="contents">
-            <RecordFieldSection title="Cash in or out">
+            <RecordFieldSection title="Bank deposit or withdrawal">
               <RecordFieldRow
-                label="Cash in or out"
+                label="Cash"
                 htmlFor="move-kind"
                 labelId="move-kind-label"
               >
@@ -1425,6 +1465,7 @@ export function MoneyWorkspace({
                   variant="outline"
                   disabled={lifecycleLocked}
                   aria-labelledby="move-kind-label"
+                  aria-describedby="move-kind-hint"
                   value={[moveKind]}
                   onValueChange={(next) => {
                     const selected =
@@ -1432,9 +1473,34 @@ export function MoneyWorkspace({
                     if (selected && !lifecycleGuarded()) setMoveKind(selected)
                   }}
                 >
-                  <ToggleGroupItem value="in">Cash in</ToggleGroupItem>
-                  <ToggleGroupItem value="out">Cash out</ToggleGroupItem>
+                  <ToggleGroupItem value="in">
+                    Bring from the bank
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="out">
+                    Take to the bank
+                  </ToggleGroupItem>
                 </ToggleGroup>
+                {/* The till's money only moves to or from the bank account
+                    here; an expense paid from the till must not land in it. */}
+                <FieldDescription id="move-kind-hint">
+                  Only for cash going to or from the bank, not expenses.
+                </FieldDescription>
+                {expenseAvailable ? (
+                  <div>
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="text-link"
+                      onClick={() =>
+                        onTaskChange
+                          ? onTaskChange("expense")
+                          : setSelectedActionId("expense")
+                      }
+                    >
+                      Record expense
+                    </Button>
+                  </div>
+                ) : null}
               </RecordFieldRow>
               <RecordFieldRow label="Amount" htmlFor="move-amt">
                 <Input
@@ -1448,7 +1514,7 @@ export function MoneyWorkspace({
                   placeholder={zeroMoney()}
                 />
               </RecordFieldRow>
-              <RecordFieldRow label="Reason" htmlFor="move-reason">
+              <RecordFieldRow label="Note" htmlFor="move-reason">
                 <Input
                   id="move-reason"
                   value={moveReason}
@@ -1481,12 +1547,12 @@ export function MoneyWorkspace({
             summary={
               lifecycleLocked || !moveHint
                 ? validMoveAmount
-                  ? `${moveKind === "out" ? "Cash out" : "Cash in"} ${formatMoney(validMoveAmount)}`
+                  ? `${moveKind === "out" ? "To the bank" : "From the bank"} ${formatMoney(validMoveAmount)}`
                   : null
                 : moveHint
             }
           >
-            {saveButton("Save cash in or out", movePending, moveBlocked)}
+            {saveButton("Save deposit or withdrawal", movePending, moveBlocked)}
           </RecordAddFooter>
         )
       } else if (cashMode === "close") {
@@ -2258,8 +2324,8 @@ function TillReconciliation({
         {(
           [
             ["Starting cash", reconciliation.opening_cash],
-            ["Cash put in", reconciliation.cash_movements_in],
-            ["Cash taken out", reconciliation.cash_movements_out],
+            ["Brought from the bank", reconciliation.cash_movements_in],
+            ["Taken to the bank", reconciliation.cash_movements_out],
             ["Cash received", reconciliation.cash_settlements_in],
             ["Cash paid out", reconciliation.cash_settlements_out],
             ["Should be in the till", reconciliation.expected_cash],

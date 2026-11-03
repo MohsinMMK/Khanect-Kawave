@@ -1,5 +1,6 @@
 import { numberCell, type ExportCell } from "@/lib/export-table"
 import { formatMoney } from "@/lib/money"
+import { formatBusinessDate } from "@/lib/qatar"
 import { staffLabel } from "@/lib/staff-labels"
 import {
   isBalanceSheet,
@@ -182,7 +183,7 @@ export function accountingReportSheet(
   return {
     headers: ["Date", "Debit", "Credit", "Memo"],
     rows: data.map<ReportCell[]>((row) => [
-      row.posted_at,
+      formatBusinessDate(row.transaction_date),
       amountCell(row.debit),
       amountCell(row.credit),
       row.memo,

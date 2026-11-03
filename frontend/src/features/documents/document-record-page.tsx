@@ -75,6 +75,7 @@ import { statusTone } from "@/lib/status-tones"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { fetchDocument, fetchParty } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { isCancelledDocument } from "@/lib/document-status"
 import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
 import { moneyEqual, sumMoney } from "@/lib/money"
 import { can } from "@/lib/permissions"
@@ -108,7 +109,7 @@ const KIND_LABELS: Record<string, string> = {
   supplier_advance_refund: "Advance refund",
   cash_expense: "Expense",
   card_settlement: "Card payout",
-  cash_movement: "Cash in or out",
+  cash_movement: "Bank deposit or withdrawal",
   cash_variance: "Cash difference",
   trade_in_offset: "Trade-in",
   opening_balance: "Opening balance",
@@ -271,6 +272,7 @@ export function DocumentRecordPage({ document }: { document: DocumentView }) {
   // where it was made.
   const canUndo = Boolean(
     can(user, "document_reverse") &&
+    !isCancelledDocument(document) &&
     !document.sales_work_item_id &&
     document.source !== "deposit_apply" &&
     document.source !== "advance_apply"
@@ -485,6 +487,8 @@ function DocumentFacts({
   originalWord: string
 }) {
   const dates = documentDateFacts(document)
+  // A cancel keeps the record posted beside a posted reversal.
+  const status = isCancelledDocument(document) ? "reversed" : document.status
   // Payments, deposits and advances have no item lines: their total is what
   // was paid. A record with neither shows no total.
   const paid = document.settlements.filter(
@@ -513,8 +517,8 @@ function DocumentFacts({
           )}
         </RecordRow>
         <RecordRow label="Status">
-          <StatusDot tone={statusTone("bill", document.status)}>
-            {staffLabel(document.status)}
+          <StatusDot tone={statusTone("bill", status)}>
+            {staffLabel(status)}
           </StatusDot>
         </RecordRow>
         <RecordRow label="Date">

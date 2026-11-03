@@ -7,7 +7,7 @@ import {
   APPEARANCE_STORAGE_KEY,
   DEFAULT_APPEARANCE_PREFERENCES,
 } from "@/lib/appearance"
-import { ApiRequestError } from "@/lib/http"
+import { ApiRequestError, serverRefusalReason } from "@/lib/http"
 
 import { ErrorAlert, PermissionAlert, QueryGate } from "./query-state"
 
@@ -63,6 +63,109 @@ describe("ErrorAlert", () => {
       />
     )
     expect(screen.getByRole("button", { name: "Working" })).toBeDisabled()
+  })
+
+  it("shows a server refusal's reason first and keeps the screen's recovery under it", () => {
+    const recovery = "Your entries are still here. Reload the order."
+    const { rerender } = render(
+      <ErrorAlert
+        error={
+          new ApiRequestError(
+            "This phone is already in stock (IMEI 356789012345678).",
+            400,
+            "validation_failed"
+          )
+        }
+        title="Not saved"
+        recovery={recovery}
+      />
+    )
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent(
+      "This phone is already in stock (IMEI 356789012345678)."
+    )
+    expect(alert).toHaveTextContent(recovery)
+
+    rerender(
+      <ErrorAlert
+        error={
+          new ApiRequestError(
+            "This shop is paused. Contact Kawave.",
+            403,
+            "shop_suspended"
+          )
+        }
+        recovery="This shop is paused. Contact Kawave."
+      />
+    )
+    expect(
+      screen.getAllByText("This shop is paused. Contact Kawave.")
+    ).toHaveLength(1)
+  })
+
+  it("keeps the screen's recovery for version conflicts, missing records and lost connections", () => {
+    const recovery = "Reload the quote and check the latest details."
+    const failures = [
+      new ApiRequestError(
+        "This changed since you opened it. Reload and try again.",
+        409,
+        "version_conflict"
+      ),
+      new ApiRequestError("Quote not found", 404, "not_found"),
+      new ApiRequestError(
+        "Service unavailable. Check connection and retry.",
+        0,
+        "service_unavailable"
+      ),
+      new ApiRequestError("Something went wrong. Try again.", 500, "internal"),
+      // An answer without the error envelope carries only a fallback sentence.
+      new ApiRequestError(
+        "This information changed. Reload and try again.",
+        409
+      ),
+    ]
+    for (const error of failures) {
+      render(<ErrorAlert error={error} recovery={recovery} />)
+      const alert = screen.getByRole("alert")
+      expect(alert).toHaveTextContent(recovery)
+      expect(alert).not.toHaveTextContent(error.message)
+      cleanup()
+    }
+  })
+})
+
+describe("serverRefusalReason", () => {
+  it("returns the server's sentence only for business refusals", () => {
+    expect(
+      serverRefusalReason(
+        new ApiRequestError(
+          "This invoice was cancelled, so it cannot get a credit note.",
+          409,
+          "conflict"
+        )
+      )
+    ).toBe("This invoice was cancelled, so it cannot get a credit note.")
+    expect(
+      serverRefusalReason(
+        new ApiRequestError(
+          "You do not have permission to do this.",
+          403,
+          "forbidden"
+        )
+      )
+    ).toBe("You do not have permission to do this.")
+    expect(
+      serverRefusalReason(
+        new ApiRequestError("Changed.", 409, "version_conflict")
+      )
+    ).toBeNull()
+    expect(
+      serverRefusalReason(new ApiRequestError("Missing", 404, "not_found"))
+    ).toBeNull()
+    expect(
+      serverRefusalReason(new ApiRequestError("   ", 400, "validation_failed"))
+    ).toBeNull()
+    expect(serverRefusalReason(new Error("Offline"))).toBeNull()
   })
 })
 

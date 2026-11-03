@@ -32,7 +32,7 @@ Implemented and covered by automated tests (backend unit + disposable-PostgreSQL
 | Invoices and quotes | Server-saved invoice drafts, quote revisions with public approve/decline links, PDF artifacts, public invoice link, reminders, credit notes. [Documents](specs/documents.md), [quotes](specs/quotes.md), [payments and credits](specs/payments-credits.md) |
 | Reservations | Accepted-order holds, available-to-promise, reasoned release/extension, expiry cleanup |
 | Inventory | Per-location stock and history, stock counts, owner stock corrections, transfers, batches and expiry (FEFO, quarantine) |
-| Money | Cash & payments: customer/supplier payments applied to invoices, deposits and advances, refunds, tills with guided close, cash in/out, card payouts |
+| Money | Cash & payments: customer/supplier payments applied to invoices, deposits and advances, refunds, tills with guided close, bank deposits and withdrawals, card payouts |
 | Shop location | Each shop has a country, one of its time zones and its currency at that currency's minor units (QAR 2, KWD 3, JPY 0), fixed after the first posting; existing shops are Qatar, `Asia/Qatar`, QAR. Business dates, periods, document dates, money and the shared frontend money and date helpers follow it. [Policy](policies.md#shop-location) |
 | Accounting | Balanced posting, chart, periods (the next one opens by itself 30 days before the latest ends), opening balances, journals, guarded reversals, AR/AP, financial reports, backdated posting with reasons. [Transaction dates](specs/transaction-dates.md) |
 | After-sales | Device warranty snapshots and claims (no repair workshop); warranties expire after their end date and are voided when the sale is cancelled or returned; a phone the shop sold can be bought back as the same device. [Policy](policies.md#devices-and-warranties) |
@@ -99,6 +99,7 @@ One list for all open work. Remove a row when it ships; add new rows here instea
 | CON-10 | Deleting a closed shop's data: closing only suspends for good and keeps everything; deleting needs an owner decision on the retention period, then a reviewed delete with a checked backup |
 | CON-11 | Plan limit for tills: plans have no tills limit because a shop has one open till; add it with the multi-till work (POS-1) |
 | FU-10 | Transfers draft: while a save is unconfirmed (`draftUncertain`) the sheet is held open with only "Try again", so a retry that keeps failing leaves no way out of the sheet; compare with the other uncertain-post flows |
+| MON-4 | Bank deposit or withdrawal, backend wording: the journal line memos in `backend/src/domain/cash.rs` still say "cash in" and "cash out" (shown in the general ledger) and the validation error says "Choose cash in or cash out."; reword them to match the Money task (posting unchanged) |
 | FU-09 | Plain-copy guard (`frontend/src/qa/plain-copy.test.ts`) uses `typescript/unstable/ast`; may move on a TypeScript upgrade |
 | INV-1 | Invoices/quotes deferred: full vs partial return state, draft retention/purge, staff alerts for declined quotes, customer reference in register search, recurring invoices |
 | QT-2 | Quotes: the Expired badge uses the browser clock while the `expired` stage uses the server clock, so a quote can disagree for a moment around its expiry; send an `expired` flag in the register row |

@@ -175,16 +175,16 @@ function mockDependencies(movementResponse: Response | (() => Response)) {
     vi.fn(async (input: string) => {
       if (input.endsWith("/api/inventory/locations")) return json([])
       if (input.endsWith("/api/variants")) return json([])
-      if (input.endsWith("/api/devices"))
-        return json([
-          {
-            id: "dev-7",
-            identifiers: [
-              { identifier_type: "imei", value: "490154203237518" },
-            ],
-          },
-        ])
-      // Exact lookups for numbers beyond the loaded device list.
+      const dev7 = {
+        id: "dev-7",
+        identifiers: [{ identifier_type: "imei", value: "490154203237518" }],
+      }
+      if (input.endsWith("/api/devices?imei=490154203237518"))
+        return json([dev7])
+      // Rows name only the devices on screen, looked up by id.
+      if (input.includes("/api/devices?ids="))
+        return json(decodeURIComponent(input).includes("dev-7") ? [dev7] : [])
+      // Exact lookups for numbers no row shows.
       if (input.endsWith("/api/devices?imei=356938035643809"))
         return json([
           {
@@ -695,5 +695,26 @@ describe("StockMovementsWorkspace", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Filters" })).toBeNull()
     )
+  })
+
+  it("names a row's device by its IMEI from an exact lookup of the devices on screen", async () => {
+    mockDependencies(
+      json({
+        rows: [movement("phone", false, { device_id: "dev-7" })],
+        next_cursor: null,
+        limit: 50,
+      })
+    )
+    renderWorkspace()
+
+    expect(
+      await screen.findByText(/MOVE-Q · 490154203237518/)
+    ).toBeInTheDocument()
+    const lookups = requestedUrls().filter((url) =>
+      url.includes("/api/devices")
+    )
+    // No capped full device list is read, only the ids shown.
+    expect(lookups.some((url) => url.endsWith("/api/devices"))).toBe(false)
+    expect(lookups.some((url) => url.includes("ids=dev-7"))).toBe(true)
   })
 })

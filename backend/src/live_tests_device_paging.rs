@@ -195,6 +195,60 @@ async fn device_pages_batch_related_rows_and_preserve_role_redaction() {
         get_authed(router.clone(), "/api/devices/page?limit=101", &cookies).await;
     assert_eq!(invalid_response.status(), StatusCode::BAD_REQUEST);
 
+    // `ids` names exactly the devices a screen shows, past the legacy cap.
+    let by_ids = json_body(
+        get_authed(
+            router.clone(),
+            "/api/devices?ids=page-device-0250,page-device-0001,page-device-0250,missing",
+            &cookies,
+        )
+        .await,
+    )
+    .await;
+    let by_ids: Vec<&str> = by_ids
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(by_ids, vec!["page-device-0001", "page-device-0250"]);
+    let blank_ids = get_authed(router.clone(), "/api/devices?ids=,", &cookies).await;
+    assert_eq!(blank_ids.status(), StatusCode::BAD_REQUEST);
+    // `location_id` narrows the list (and its pages) to one stock location.
+    sqlx::raw_sql(
+        "INSERT INTO inventory_locations (id, code, name) VALUES ('page-loc', 'PAGE', 'Page shelf');
+         UPDATE devices
+         SET status = 'available', location_id = 'page-loc',
+             location_provenance = 'captured_current_shop'
+         WHERE id IN ('page-device-0201', 'page-device-0249');",
+    )
+    .execute(&pool)
+    .await
+    .expect("place two devices");
+    let located = json_body(
+        get_authed(
+            router.clone(),
+            "/api/devices/page?location_id=page-loc&variant_id=page-variant&limit=1",
+            &cookies,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(located["items"][0]["id"], "page-device-0201");
+    assert_eq!(located["next_cursor"], "page-device-0201");
+    let located_rest = json_body(
+        get_authed(
+            router.clone(),
+            "/api/devices/page?location_id=page-loc&cursor=page-device-0201",
+            &cookies,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(located_rest["items"].as_array().unwrap().len(), 1);
+    assert_eq!(located_rest["items"][0]["id"], "page-device-0249");
+    assert!(located_rest["next_cursor"].is_null());
+
     let create_cashier = send(
         router.clone(),
         json_request(

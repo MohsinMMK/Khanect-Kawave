@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { fetchOpenPeriods, receivePurchaseOrder } from "@/lib/api"
+import { serverRefusalReason } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import type { LabelCode } from "@/lib/label-codes"
 import {
@@ -794,7 +795,12 @@ export function PurchaseOrderReceiptSheet({
           <ErrorAlert
             error={mutation.error}
             title="Not saved"
-            recovery="Your entries are still here. Fix the problem shown, or reload the order if the remaining quantity changed."
+            recovery={
+              // A refusal shows the server's reason above this line.
+              serverRefusalReason(mutation.error)
+                ? "Your entries are still here. Correct them and save again, or reload the order if the remaining quantity changed."
+                : "Your entries are still here. Try again, or reload the order if the remaining quantity changed."
+            }
           />
         ) : null}
       </RecordSections>

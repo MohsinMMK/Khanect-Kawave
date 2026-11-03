@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { documentBalancesQueryKey } from "@/features/documents/document-query-keys"
 import { fetchDocument, fetchSettings } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
+import { isCancelledDocument } from "@/lib/document-status"
 import { fetchDocumentBalances } from "@/lib/document-balances"
 import { documentPrintPreferenceScope } from "@/lib/document-print-preferences"
 import { keys } from "@/lib/query-keys"
@@ -197,22 +198,20 @@ export function usePanelPayment(
     retry: false,
     enabled: sale && !row,
   })
-  if (row && !(balances.data && document))
+  if (row && !(balances.data && document)) {
+    // A cancel seen on the loaded document wins over an older row.
+    const cancelled = isCancelledDocument(row) || isCancelledDocument(document)
     return {
-      state: row.payment_state,
-      outstanding:
-        row.reversed || row.status === "reversed"
-          ? null
-          : row.outstanding_amount,
+      state: cancelled ? ("not_applicable" as const) : row.payment_state,
+      outstanding: cancelled ? null : row.outstanding_amount,
       // A saved correction can move the due date before the row refreshes.
       dueOn: document?.render_document?.terms.due_on ?? row.due_on,
     }
+  }
   if (!document || !sale)
     return { state: undefined, outstanding: null, dueOn: null }
   const dueOn = document.render_document?.terms.due_on ?? row?.due_on ?? null
-  const reversed =
-    document.status === "reversed" ||
-    Boolean(row?.reversed || row?.status === "reversed")
+  const reversed = isCancelledDocument(document) || isCancelledDocument(row)
   const state = deriveInvoicePaymentState({
     reversed,
     total: document.render_document?.amounts.total ?? "0.00",

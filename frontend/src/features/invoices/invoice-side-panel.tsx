@@ -436,7 +436,7 @@ function panelSubject(
     status: view.status,
     party_id: view.party_id,
     originating_document_id: view.originating_document_id,
-    reversed: view.status === "reversed",
+    reversed: invoiceIsReversed(view),
   }
 }
 
@@ -686,9 +686,7 @@ export function InvoiceActionChips({
   const payment = usePanelPayment(documentId, row, view)
   const print = usePrintSetup()
   const sale = (row?.doc_type ?? view?.doc_type) === "sale"
-  const reversed = Boolean(
-    row?.reversed || (row?.status ?? view?.status) === "reversed"
-  )
+  const reversed = invoiceIsReversed(view, null, row)
   const partyId = row?.party_id ?? view?.party_id ?? null
   const number = row?.doc_number ?? view?.doc_number ?? "invoice"
   const owed =
@@ -933,7 +931,7 @@ export function InvoiceDetails({
   const view = document.data
   const render = view?.render_document
   const sale = (row?.doc_type ?? view?.doc_type) === "sale"
-  const reversed = row?.reversed || (row?.status ?? view?.status) === "reversed"
+  const reversed = invoiceIsReversed(view, null, row)
   const total = row?.total ?? render?.amounts.total
   // A saved correction can change these, so the loaded document wins over
   // the register row, which stands in until it loads.
@@ -944,7 +942,7 @@ export function InvoiceDetails({
     user,
     document: view,
     outstanding: payment.outstanding,
-    reversed: Boolean(reversed),
+    reversed,
   })
   const { draft, touched } = correction
   // The owner's fields read the draft once a change starts, the invoice
@@ -1121,7 +1119,7 @@ export function InvoiceSections({
   const document = usePanelDocument(documentId)
   const view = document.data
   const sale = (row?.doc_type ?? view?.doc_type) === "sale"
-  const reversed = row?.reversed || (row?.status ?? view?.status) === "reversed"
+  const reversed = invoiceIsReversed(view, null, row)
   const itemCount = view?.lines.length ?? row?.item_count
   const section = panel.ui.section
   const shownSection: InvoiceSection =
@@ -1215,7 +1213,7 @@ export function InvoiceSections({
             {gate((loaded) => (
               <PanelActivity
                 document={loaded}
-                reversed={Boolean(reversed)}
+                reversed={reversed}
                 panel={panel}
               />
             ))}

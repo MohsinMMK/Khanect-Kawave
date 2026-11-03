@@ -352,6 +352,9 @@ pub async fn invoice_activity(
     }
     // Allocations against this invoice's receivable. Credits from returns,
     // credit notes and reversals are reported on their own documents below.
+    // Credit used later is allocated under an internal apply document
+    // (`deposit_apply` journal); the event names and links the deposit or
+    // credit note the credit came from instead.
     for row in sqlx::query(concat!(
         "SELECT a.created_at, a.amount, src.id AS source_document_id, src.doc_type,
                 src.doc_number, se.entry_kind AS source_kind, ",
@@ -360,10 +363,16 @@ pub async fn invoice_activity(
          FROM allocations a
          JOIN subledger_entries target ON target.id = a.target_entry_id
          JOIN subledger_entries se ON se.id = a.source_entry_id
-         LEFT JOIN documents src ON src.id = a.document_id
+         LEFT JOIN documents ad ON ad.id = a.document_id
+         LEFT JOIN documents src ON src.id = CASE
+             WHEN ad.originating_document_id IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM journals j
+                 WHERE j.document_id = ad.id AND j.source = 'deposit_apply')
+             THEN ad.originating_document_id
+             ELSE ad.id END
          LEFT JOIN users u ON u.id = a.created_by_user_id
          WHERE target.document_id = $1 AND target.entry_kind = 'receivable'
-           AND COALESCE(src.doc_type, '') NOT IN ('sale_return', 'sale_credit_note', 'reversal')
+           AND COALESCE(ad.doc_type, '') NOT IN ('sale_return', 'sale_credit_note', 'reversal')
          ORDER BY a.created_at, a.id LIMIT 500"
     ))
     .bind(document_id)
@@ -374,10 +383,11 @@ pub async fn invoice_activity(
         let source_kind: String = row.try_get("source_kind")?;
         let source_document: Option<String> = row.try_get("source_document_id")?;
         let (kind, label) = match (doc_type.as_deref(), source_kind.as_str()) {
-            (Some("customer_receipt"), _) => ("payment_received", "Payment received"),
+            (Some("sale_credit_note"), _) => ("credit_applied", "Credit applied"),
             (Some("customer_deposit"), _) | (_, "customer_deposit") => {
                 ("deposit_applied", "Customer deposit applied")
             }
+            (Some("customer_receipt"), _) => ("payment_received", "Payment received"),
             _ => ("credit_applied", "Credit applied"),
         };
         let mut detail = book_amount(row.try_get("amount")?);

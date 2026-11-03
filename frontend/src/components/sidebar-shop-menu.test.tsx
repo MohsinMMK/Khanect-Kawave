@@ -9,16 +9,22 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
+import { ApiRequestError } from "@/lib/http"
 
 import { SidebarShopMenu } from "./sidebar-shop-menu"
 
+const switchState = vi.hoisted(() => ({
+  error: null as unknown,
+  dismiss: vi.fn(),
+}))
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
     user: {
       identity: { kind: "managed" },
       current_business: { business_id: "b-1", display_name: "Doha Mobile" },
     },
-    switchError: null,
+    switchError: switchState.error,
+    dismissSwitchError: switchState.dismiss,
   }),
 }))
 vi.mock("@/components/business-choices", async (importOriginal) => ({
@@ -53,7 +59,11 @@ vi.mock("@/components/create-shop-dialog", () => ({
 }))
 vi.mock("@tanstack/react-router", () => ({ Link: () => null }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  switchState.error = null
+  switchState.dismiss.mockReset()
+})
 
 describe("SidebarShopMenu", () => {
   it("shows each shop with its own logo, name and role", async () => {
@@ -89,5 +99,25 @@ describe("SidebarShopMenu", () => {
     expect(branch).toHaveTextContent("A")
     const waiting = within(menu).getByRole("button", { name: /Lusail/ })
     expect(waiting).toHaveTextContent("Owner · Waiting")
+  })
+
+  it("shows why a switch was refused, and the notice can be hidden", async () => {
+    switchState.error = new ApiRequestError(
+      "This shop is paused. Contact Kawave.",
+      403,
+      "shop_suspended"
+    )
+    const user = userEvent.setup()
+    render(
+      <SidebarProvider>
+        <SidebarShopMenu role="owner" onNavigate={vi.fn()} />
+      </SidebarProvider>
+    )
+    const alert = screen
+      .getByText("This shop is paused. Contact Kawave.")
+      .closest('[role="alert"]')
+    expect(alert).toHaveTextContent("We couldn’t confirm the switch")
+    await user.click(screen.getByRole("button", { name: "Hide message" }))
+    expect(switchState.dismiss).toHaveBeenCalledTimes(1)
   })
 })

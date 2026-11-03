@@ -1,6 +1,5 @@
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { FilterChoice } from "@/components/filter-fields"
-import { businessQueryKey } from "@/lib/session-runtime"
 import { useEffect, useRef, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useRegisterDownload } from "@/hooks/use-register-download"
@@ -47,7 +46,6 @@ import {
   fetchTransfer,
   fetchTransfers,
   fetchVariants,
-  fetchDevices,
   lossTransfer,
   receiveTransfer,
   returnTransfer,
@@ -64,6 +62,7 @@ import {
   useRegisterColumns,
   useTablePagingState,
 } from "@/lib/register-state"
+import { useDeviceLabels } from "@/lib/use-device-labels"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
@@ -258,16 +257,17 @@ export function TransfersWorkspace({
     enabled: canUse && shownId !== undefined,
   })
   const itemTitle = useVariantTitle(canUse && shownId !== undefined)
-  const devices = useQuery({
-    queryKey: businessQueryKey(["devices", "transfer-choices"]),
-    queryFn: () => fetchDevices(),
-    enabled: canUse && shownId !== undefined,
-  })
   const detail = useQuery({
     queryKey: keys.transfer(shownId ?? "none"),
     queryFn: () => fetchTransfer(shownId ?? ""),
     enabled: canUse && shownId !== undefined,
   })
+  // The open transfer's devices are named by IMEI or serial, looked up by
+  // id, so a line is named however many devices the shop has.
+  const { deviceLabel: deviceName } = useDeviceLabels(
+    detail.data?.lines.map((line) => line.device_id) ?? [],
+    canUse && shownId !== undefined
+  )
 
   const invalidate = async (id?: string) => {
     await queryClient.invalidateQueries({ queryKey: keys.transfers })
@@ -503,11 +503,6 @@ export function TransfersWorkspace({
     if (variant) return itemTitle(variant)
     return variants.isPending ? "Item" : "Unknown item"
   }
-  const deviceName = (deviceId: string) =>
-    devices.data
-      ?.find((device) => device.id === deviceId)
-      ?.identifiers.map((identifier) => identifier.value)
-      .join(" · ") || "Device"
   const selectable = (locations.data ?? []).filter(
     (location) => location.id !== "loc_transit"
   )

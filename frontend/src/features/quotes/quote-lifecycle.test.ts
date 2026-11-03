@@ -343,6 +343,31 @@ describe("quoteMenuActions", () => {
     ).toEqual(["download-pdf", "reload"])
   })
 
+  it("offers Cancel on an accepted order but not once part of it is invoiced", () => {
+    const skipped: RevisionRead = { status: "skipped" }
+    for (const [status, cancellable] of [
+      ["accepted", true],
+      ["partially_fulfilled", false],
+    ] as const) {
+      const order = work("sales_order", status)
+      const primary = quotePrimaryAction({
+        work: order,
+        path: "legacy",
+        revision: skipped,
+        caps: owner,
+      })
+      const ids = menuIds({
+        work: order,
+        path: "legacy",
+        revision: skipped,
+        caps: owner,
+        primary,
+      })
+      if (cancellable) expect(ids).toContain("cancel")
+      else expect(ids).not.toContain("cancel")
+    }
+  })
+
   it("keeps unavailable actions visible with their reason on both paths", () => {
     const issued = work("quotation", "issued")
     const actions = quoteMenuActions({

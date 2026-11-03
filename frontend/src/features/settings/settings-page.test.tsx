@@ -975,6 +975,31 @@ describe("Settings page sections", () => {
     expect(screen.queryByRole("button", { name: "Save terms" })).toBeNull()
   })
 
+  it("clears the default warranty days by sending null", async () => {
+    const patches: unknown[] = []
+    mockSettingsApi((url, init) => {
+      if (url.endsWith("/api/settings") && init?.method === "PATCH") {
+        patches.push(typeof init.body === "string" ? JSON.parse(init.body) : {})
+      }
+      return null
+    })
+    const user = userEvent.setup()
+    renderSettings({ path: "/settings/warranty" })
+
+    const days = await screen.findByLabelText("Default duration (days)")
+    expect(days).toHaveValue("30")
+    await user.clear(days)
+    await user.click(screen.getByRole("button", { name: "Save terms" }))
+
+    await waitFor(() =>
+      expect(patches).toContainEqual({ warranty_duration_days: null })
+    )
+    expect(
+      await screen.findByText(/Warranty terms saved. New sales will use/)
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Default duration (days)")).toHaveValue("")
+  })
+
   it("creates staff through review without echoing the password", async () => {
     const posts: unknown[] = []
     mockSettingsApi((url, init) => {

@@ -44,7 +44,7 @@ Issue always uses today's transaction date (`admit_today`) and posts through the
 | `disposition` | Journal | Subledger |
 | --- | --- | --- |
 | `reduce_receivable` | Dr contra revenue returns / Cr AR | Negative `receivable` entry allocated to the original AR entry. Amount must not exceed current residual, otherwise `conflict` ("choose customer credit disposition"). Inherits the original `payment_terms_days_snapshot`, `due_on` and terms source (including `legacy_unknown`). |
-| `customer_credit` | Dr contra revenue returns / Cr customer deposit | Positive `customer_deposit` liability. Does not reduce AR or net against supplier AP. Use for fully paid invoices; later apply or refund it through the deposit workflows. |
+| `customer_credit` | Dr contra revenue returns / Cr customer deposit | Positive `customer_deposit` liability. Does not reduce AR or net against supplier AP. Use for fully paid invoices; later use it on another invoice ([Using held credit](#using-held-credit)) or refund it through the deposit workflows. |
 
 - Issued document lines have zero quantity and unit price; `line_amount` and `pricing_snapshot.net_entitlement` hold the allowance. Renderers show stored facts without multiplying.
 - The view always reports `stock_effect: "none"` and `refund_status: "not_recorded_by_credit_issue"`. These describe issuance only; actual refunds are separate refund documents with settlements and allocations.
@@ -75,6 +75,16 @@ All require an authenticated staff session, `AuthUser::tenant_pool`, Origin and 
 - Request hash: SHA-256 over the connection's pinned schema (`current_schema()`), actor, operation and normalized command. Replay serializes on an advisory lock `sale-credit-command:{actor}:{operation}:{key}` and returns the stored response. Replays still require current authorization.
 - Same key, different command -> 409 `idempotency_mismatch`. Stale `expected_version` -> 409 `version_conflict`. Cap, residual, snapshot or state problems -> 409 `conflict`.
 - Command record, audit (`sale_credit_note.{create|issue|cancel}`), status change, journal, allocation and issue snapshot commit atomically.
+
+## Using held credit
+
+Credit a party already holds is spent through `POST /api/deposits/applications` (customer: open deposits and store credit from `customer_credit` notes, against their open invoices) and `POST /api/advances/applications` (supplier: open advances against their open payables). Money tasks **Use customer credit** and **Use supplier advance** call them.
+
+- Posts today only (`admit_today`); no `transaction_date` or `backdate_reason`.
+- Credit is used oldest first by `(created_at, id)` and may split across several credit documents. Each split posts its own apply document and journal (Dr customer deposits / Cr AR as `deposit_apply`, or Dr AP / Cr supplier advances as `advance_apply`) whose originating document is the deposit, advance or credit note, plus one allocation dated by that apply document.
+- Every target must be an open receivable or payable of the same party. Refused: empty or repeated allocations, amounts at or below zero, more than a target's open amount, cancelled or settled targets, and more than the available credit (`409`, the message names the amount available).
+- Lock order matches deposit and advance refunds (below). The first apply document answers the request and its idempotency replay.
+- The Payments register shows the use under the deposit or advance's `applied_to`; balances, statements, Customers owed and credit exposure read the reduced open amounts. Apply documents cannot be cancelled.
 
 ## Document balances
 

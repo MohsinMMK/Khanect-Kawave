@@ -79,6 +79,7 @@ import type {
   PosBootstrap,
   SellBootstrap,
   PartyBalance,
+  CreditApplicationRequest,
   OpenPartyDocument,
   OpenPeriod,
   OperationalAlert,
@@ -1919,6 +1920,20 @@ export function postAdvanceRefund(body: unknown) {
   return apiRequest<DocumentView>("POST", "/api/advances/refunds", { body })
 }
 
+/** Pay a customer's open invoice with their deposit or store credit. */
+export function postDepositApplication(body: CreditApplicationRequest) {
+  return apiRequest<DocumentView>("POST", "/api/deposits/applications", {
+    body,
+  })
+}
+
+/** Pay a supplier's open bill with an advance already sent to them. */
+export function postAdvanceApplication(body: CreditApplicationRequest) {
+  return apiRequest<DocumentView>("POST", "/api/advances/applications", {
+    body,
+  })
+}
+
 export function postExpense(body: unknown) {
   return apiRequest<DocumentView>("POST", "/api/expenses", { body })
 }
@@ -1962,22 +1977,34 @@ export function postJournal(body: unknown) {
   return apiRequest<JournalView>("POST", "/api/journals", { body })
 }
 
-export function fetchDevices(
-  params?: {
-    imei?: string
-    serial?: string
-    status?: string
-    /** Exact model filter (0081), e.g. the editors' unit picker. */
-    variant_id?: string
-  },
-  signal?: AbortSignal
-) {
+/** Exact device filters the list routes apply before any cap or page. */
+export type DeviceListFilter = {
+  imei?: string
+  serial?: string
+  status?: string
+  /** Exact model filter (0081), e.g. the editors' unit picker. */
+  variant_id?: string
+  /** One stock location, e.g. the transfer picker's From location. */
+  location_id?: string
+}
+
+function deviceListSearch(params: DeviceListFilter | undefined) {
   const search = new URLSearchParams()
   if (params?.imei) search.set("imei", params.imei)
   if (params?.serial) search.set("serial", params.serial)
   if (params?.status) search.set("status", params.status)
   if (params?.variant_id) search.set("variant_id", params.variant_id)
-  const query = search.toString()
+  if (params?.location_id) search.set("location_id", params.location_id)
+  return search
+}
+
+/**
+ * The legacy device list: at most 200 rows. Use it for exact IMEI or serial
+ * lookups; a picker reads `fetchAllDevices`, and a label reads
+ * `fetchDevicesByIds`.
+ */
+export function fetchDevices(params?: DeviceListFilter, signal?: AbortSignal) {
+  const query = deviceListSearch(params).toString()
   return apiRequest<DeviceView[]>(
     "GET",
     `/api/devices${query ? `?${query}` : ""}`,
@@ -1986,22 +2013,13 @@ export function fetchDevices(
 }
 
 export function fetchDevicePage(
-  params: {
-    imei?: string
-    serial?: string
-    status?: string
-    /** Exact model filter (0081), applied before paging. */
-    variant_id?: string
+  params: DeviceListFilter & {
     cursor?: string | null
     limit?: number
   },
   signal?: AbortSignal
 ) {
-  const search = new URLSearchParams()
-  if (params.imei) search.set("imei", params.imei)
-  if (params.serial) search.set("serial", params.serial)
-  if (params.status) search.set("status", params.status)
-  if (params.variant_id) search.set("variant_id", params.variant_id)
+  const search = deviceListSearch(params)
   if (params.cursor) search.set("cursor", params.cursor)
   if (params.limit) search.set("limit", String(params.limit))
   const query = search.toString()
@@ -2010,6 +2028,72 @@ export function fetchDevicePage(
     `/api/devices/page${query ? `?${query}` : ""}`,
     { signal }
   )
+}
+
+/** Most device ids one `ids` lookup may name (the server refuses more). */
+export const DEVICE_IDS_PER_REQUEST = 100
+
+/**
+ * Exactly the named devices, read in chunks of `DEVICE_IDS_PER_REQUEST`, so
+ * a screen can show each row's IMEI or serial however many devices the
+ * shop has. Unknown ids are simply missing from the result.
+ */
+export async function fetchDevicesByIds(
+  ids: readonly string[],
+  signal?: AbortSignal
+): Promise<DeviceView[]> {
+  const wanted = [...new Set(ids.filter(Boolean))]
+  const chunks: string[][] = []
+  for (let at = 0; at < wanted.length; at += DEVICE_IDS_PER_REQUEST)
+    chunks.push(wanted.slice(at, at + DEVICE_IDS_PER_REQUEST))
+  const pages = await Promise.all(
+    chunks.map((chunk) => {
+      const search = new URLSearchParams({ ids: chunk.join(",") })
+      return apiRequest<DeviceView[]>("GET", `/api/devices?${search}`, {
+        signal,
+      })
+    })
+  )
+  return pages.flat()
+}
+
+/** Most devices a picker loads before it says the list is cut. */
+export const DEVICE_LIST_MAX = 2000
+
+/** Rows the legacy `/api/devices` list returns at most. */
+export const DEVICE_LEGACY_LIMIT = 200
+
+/**
+ * Every device matching the filters. One legacy `/api/devices` request
+ * answers a list under its 200-row cap; a list at the cap is read page by
+ * page from `/api/devices/page` instead, so a picker never stops there.
+ * Reading stops at `maxRows`; `complete` is then false so the screen can say
+ * so and point to an exact IMEI or serial search.
+ */
+export async function fetchAllDevices(
+  params: DeviceListFilter,
+  {
+    maxRows = DEVICE_LIST_MAX,
+    signal,
+  }: { maxRows?: number; signal?: AbortSignal } = {}
+): Promise<{ devices: DeviceView[]; complete: boolean }> {
+  const first = await fetchDevices(params, signal)
+  if (first.length < DEVICE_LEGACY_LIMIT && first.length <= maxRows)
+    return { devices: first, complete: true }
+  const devices: DeviceView[] = []
+  let cursor: string | null = null
+  do {
+    const page: DevicePage = await fetchDevicePage(
+      { ...params, cursor, limit: 100 },
+      signal
+    )
+    devices.push(...page.items)
+    cursor = page.next_cursor
+  } while (cursor && devices.length < maxRows)
+  return {
+    devices: devices.slice(0, maxRows),
+    complete: !cursor && devices.length <= maxRows,
+  }
 }
 
 export function fetchDevice(id: string) {

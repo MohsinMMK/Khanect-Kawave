@@ -20,6 +20,7 @@ function line(
     tracking_mode: "quantity",
     device_id: null,
     device_status: null,
+    device_identifiers: [],
     expected_quantity: "10.0000",
     expected_unit_cost: "5.00",
     expected_value: "50.00",

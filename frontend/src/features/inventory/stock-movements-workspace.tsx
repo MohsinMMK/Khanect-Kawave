@@ -39,7 +39,6 @@ import {
 import { useAuth } from "@/lib/auth"
 import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
-import { businessQueryKey } from "@/lib/session-runtime"
 import type {
   InventoryLocation,
   StockMovement,
@@ -59,6 +58,7 @@ import {
   useRegisterColumns,
   useTablePageSize,
 } from "@/lib/register-state"
+import { useDeviceLabels } from "@/lib/use-device-labels"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 
 import { useInventorySearch } from "./inventory-register"
@@ -285,8 +285,7 @@ export function StockMovementsWorkspace({
     optional: OPTIONAL_MOVEMENT_COLUMNS,
   })
   // Staff filter by IMEI or serial number; the request still sends the
-  // matching device's record (device_id). The loaded device list holds at
-  // most 200 devices, so a number not found there is looked up exactly.
+  // matching device's record (device_id), looked up exactly.
   const [deviceQuery, setDeviceQuery] = useState("")
   const [deviceError, setDeviceError] = useState<string | null>(null)
   const [deviceLookupPending, setDeviceLookupPending] = useState(false)
@@ -320,28 +319,6 @@ export function StockMovementsWorkspace({
     queryFn: () => fetchVariants(),
     enabled: user?.role !== "cashier",
   })
-  const devices = useQuery({
-    queryKey: businessQueryKey(["devices", "stock-movement-history"]),
-    queryFn: () => fetchDevices(),
-    enabled: user?.role !== "cashier",
-  })
-  // Rows name the device (never its raw id); unknown ids fall back to a
-  // plain serialized-device label.
-  const deviceLabel = useMemo(
-    () => (deviceId: string) =>
-      devices.data
-        ?.find((device) => device.id === deviceId)
-        ?.identifiers.map((identifier) => identifier.value)
-        .join(" · ") || "Device",
-    [devices.data]
-  )
-  const columns = useMemo(() => {
-    const byId = movementColumns({
-      onOpen: (row) => setSelectedMovementId(row.id),
-      deviceLabel,
-    })
-    return registerColumns.shownIds.map((id) => byId[id])
-  }, [deviceLabel, registerColumns.shownIds, setSelectedMovementId])
   const eventKind = view === "all" ? undefined : view
   const requestFilters = {
     ...applied,
@@ -369,6 +346,19 @@ export function StockMovementsWorkspace({
         limit,
       }),
   })
+  // Rows name the device by its IMEI or serial (never its raw id): only the
+  // devices on this page and in the device filter are looked up.
+  const { deviceLabel } = useDeviceLabels(
+    [...rows.map((row) => row.device_id), applied.device_id],
+    user?.role !== "cashier"
+  )
+  const columns = useMemo(() => {
+    const byId = movementColumns({
+      onOpen: (row) => setSelectedMovementId(row.id),
+      deviceLabel,
+    })
+    return registerColumns.shownIds.map((id) => byId[id])
+  }, [deviceLabel, registerColumns.shownIds, setSelectedMovementId])
   // A download pages through every matching entry (100 at a time, up to the
   // bound), not just the page on screen. CSV keeps the server's own columns.
   const downloadFilters: StockMovementFilters = {
@@ -453,14 +443,6 @@ export function StockMovementsWorkspace({
   const findDeviceId = async (): Promise<string | undefined | null> => {
     const entered = deviceQuery.replace(/\s+/g, "")
     if (!entered) return undefined
-    const wanted = entered.toLowerCase()
-    const loaded = devices.data?.find((device) =>
-      device.identifiers.some(
-        (identifier) =>
-          identifier.value.replace(/\s+/g, "").toLowerCase() === wanted
-      )
-    )
-    if (loaded) return loaded.id
     const [byImei, bySerial] = await Promise.all([
       fetchDevices({ imei: entered }),
       fetchDevices({ serial: entered }),

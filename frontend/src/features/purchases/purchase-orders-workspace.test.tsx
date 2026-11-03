@@ -725,6 +725,52 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(receiptBodies[0]).toMatchObject({ period_id: "period-today" })
   })
 
+  it("shows the server's reason when it refuses a receipt, with the entries kept", async () => {
+    const receiptOrder = order("confirmed", 2)
+    receiptOrder.lines[0] = {
+      ...receiptOrder.lines[0],
+      tracking_mode: "quantity" as const,
+      required_identifier_kind: null,
+    }
+    const refusal = "That is more than is still to be received on this line."
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET"
+        if (isOrderPage(input, method))
+          return orderPage(input, [orderSummary(receiptOrder)])
+        if (input.endsWith(`/api/purchase-orders/${receiptOrder.id}`))
+          return json(receiptOrder)
+        if (input.endsWith("/api/periods/open")) return json([septemberPeriod])
+        if (
+          input.endsWith(`/api/purchase-orders/${receiptOrder.id}/receipts`) &&
+          method === "POST"
+        )
+          return json({ error: { code: "conflict", message: refusal } }, 409)
+        return (
+          choiceResponse(input, method) ??
+          json({ error: { code: "not_found", message: input } }, 404)
+        )
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+    await openOrder(user)
+    await user.click(
+      await screen.findByRole("button", { name: "Receive items" })
+    )
+    await user.type(screen.getByLabelText("Receive now"), "1")
+    await completeReceipt(user)
+    await user.click(screen.getByRole("button", { name: "Receive stock" }))
+
+    const alert = (await screen.findByText(refusal)).closest('[role="alert"]')
+    expect(alert).toHaveTextContent("Not saved")
+    expect(alert).toHaveTextContent(
+      "Your entries are still here. Correct them and save again"
+    )
+    expect(screen.getByLabelText("Receive now")).toHaveValue("1")
+  })
+
   it("blocks a nonblank invalid second quantity despite another valid line, then posts exact frozen amounts after correction", async () => {
     // Above what is left, and beyond float precision.
     const invalid = "9007199254740992.0001"

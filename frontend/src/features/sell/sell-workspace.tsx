@@ -149,6 +149,8 @@ import type {
 
 import { SellCart, type CartLine, type ConversionPreview } from "./sell-cart"
 import {
+  ARCHIVED_PRODUCT_ITEM_MESSAGE,
+  archivedProductVariantIds,
   cartDeviceIds,
   resolveLinePrice,
   deviceCartLine,
@@ -203,10 +205,14 @@ import {
 } from "./sale-sheet-parts"
 import {
   applySalePayment,
+  manualDiscountReasonNeeded,
+  manualDiscountReplacementError,
   remainingSaleBalance,
   saleCashChange,
   saleDiscountError,
   salePaymentLabels,
+  salePromotionRunning,
+  saleSentReasons,
   saleTillOptionLabel,
   type SalePaymentMethod,
   type SaleAppliedPayment,
@@ -310,6 +316,16 @@ export function SellWorkspace({
       ])
     )
   }, [catalogVariants.data, products.data])
+  // Archiving a product takes its items out of Sell: lists leave them out and
+  // a scan or typed IMEI of one is refused.
+  const archivedVariantIds = useMemo(
+    () =>
+      archivedProductVariantIds(products.data, [
+        ...(catalogVariants.data ?? []),
+        ...(variants.data ?? []),
+      ]),
+    [products.data, catalogVariants.data, variants.data]
+  )
   const unitProfiles = useQuery({
     queryKey: keys.catalogUnitProfiles,
     queryFn: fetchVariantUnitProfiles,
@@ -480,7 +496,10 @@ export function SellWorkspace({
     )
     return (variants.data ?? [])
       .filter(
-        (variant) => variant.tracking_mode === "quantity" && variant.is_active
+        (variant) =>
+          variant.tracking_mode === "quantity" &&
+          variant.is_active &&
+          !archivedVariantIds.has(variant.id)
       )
       .map((variant) => {
         const product = productsById.get(productIds.get(variant.id) ?? "")
@@ -498,7 +517,13 @@ export function SellWorkspace({
           specs: product?.attributes ?? [],
         }
       })
-  }, [variants.data, catalogVariants.data, products.data, itemTitles])
+  }, [
+    variants.data,
+    catalogVariants.data,
+    products.data,
+    itemTitles,
+    archivedVariantIds,
+  ])
   const selectedAccessoryProfile = (unitProfiles.data ?? []).find(
     (profile) => profile.variant_id === accessoryId
   )
@@ -764,7 +789,21 @@ export function SellWorkspace({
   const { draftGross, draftNet, cartSettled, promotionPreview } = useSaleTotals(
     { lines, partyId, discount }
   )
-  const discountError = saleDiscountError(discount, draftGross)
+  // The till does not send its manual discount to the preview, so the
+  // preview's discount is what the running promotions give.
+  const promotionRunning = salePromotionRunning(promotionPreview.data)
+  const discountError =
+    saleDiscountError(discount, draftGross) ??
+    manualDiscountReplacementError({
+      discount,
+      promotionRunning,
+      canOverridePrice,
+    })
+  const discountReasonShown = manualDiscountReasonNeeded({
+    discount,
+    promotionRunning,
+    canOverridePrice,
+  })
 
   const heldGuard = useRef(false)
   const postingGuard = useRef(false)
@@ -877,6 +916,10 @@ export function SellWorkspace({
         setBarcodeScanError(result.message)
         return
       }
+      if (archivedVariantIds.has(result.value.id)) {
+        setBarcodeScanError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
+        return
+      }
       setItemTab("accessory")
       selectAccessory(result.value.id)
       setBarcodeScan("")
@@ -905,6 +948,10 @@ export function SellWorkspace({
         return
       }
       const device = found.value
+      if (archivedVariantIds.has(device.variant_id)) {
+        setLookupError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
+        return
+      }
       const priced = await resolveLinePrice({
         kind: "variant",
         id: device.variant_id,
@@ -926,9 +973,9 @@ export function SellWorkspace({
       setPrice("")
       setAddedItemMessage(ADDED_ITEM_MESSAGE)
     } catch (error) {
-      setLookupError(
-        error instanceof ApiRequestError ? error.message : "Lookup failed"
-      )
+      // resolveLinePrice throws plain Errors with staff-facing text (no saved
+      // price, price change not allowed); API errors carry theirs too.
+      setLookupError(error instanceof Error ? error.message : "Lookup failed")
     } finally {
       deviceAddInFlight.current = false
       setDeviceAddPending(false)
@@ -959,6 +1006,11 @@ export function SellWorkspace({
       } else {
         setAccessoryPriceError(checked.message)
       }
+      return
+    }
+    // The product may have been archived after the accessory was chosen.
+    if (archivedVariantIds.has(accessoryId)) {
+      setAccessoryPriceError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
       return
     }
     const selectedPack = accessoryPackId || undefined
@@ -1145,6 +1197,13 @@ export function SellWorkspace({
         )
         return null
       }
+      const reasons = saleSentReasons({
+        manualDiscountReason,
+        manualReasonNeeded: discountReasonShown,
+        creditOverrideReason,
+        onAccount: fixed.tender.on_account,
+        canGiveCreditReason: user?.role === "owner",
+      })
       const command = buildSaleCommand({
         transactionDate: preparedDate,
         idempotencyKey,
@@ -1154,8 +1213,8 @@ export function SellWorkspace({
         discount,
         warrantyPolicyId: warrantyId,
         promotionPreviewToken: promotionPreview.data?.token ?? null,
-        manualDiscountReason,
-        creditOverrideReason,
+        manualDiscountReason: reasons.manualDiscountReason,
+        creditOverrideReason: reasons.creditOverrideReason,
         lines,
         settlements,
         heldCartLink: fixed.heldCartLink,
@@ -1343,7 +1402,7 @@ export function SellWorkspace({
     warrantyId !== "" ||
     discount.trim() !== "0.00" ||
     Boolean(discountError) ||
-    manualDiscountReason.trim() !== "" ||
+    (discountReasonShown && manualDiscountReason.trim() !== "") ||
     creditOverrideReason.trim() !== "" ||
     (creditReasonRequested && user?.role === "owner")
   const [moreDetailsOpen, setMoreDetailsOpen] = useState(false)
@@ -3145,7 +3204,11 @@ export function SellWorkspace({
                             autoComplete="off"
                           />
                           <FieldDescription>
-                            A manual discount replaces automatic promotions.
+                            {!promotionRunning
+                              ? "A manual discount replaces automatic promotions."
+                              : canOverridePrice
+                                ? "A promotion applies. A manual discount replaces it."
+                                : "A promotion applies, so you can't add a manual discount."}
                           </FieldDescription>
                           {discountError ? (
                             <FieldError id="sell-discount-error">
@@ -3153,7 +3216,7 @@ export function SellWorkspace({
                             </FieldError>
                           ) : null}
                         </RecordFieldRow>
-                        {canOverridePrice && discount !== "0.00" ? (
+                        {discountReasonShown ? (
                           <RecordFieldRow
                             label="Promotion replacement reason"
                             htmlFor="manual-discount-reason"
@@ -3168,8 +3231,7 @@ export function SellWorkspace({
                               autoComplete="off"
                             />
                             <FieldDescription>
-                              Required only when replacing an automatic
-                              promotion.
+                              Required to replace the promotion.
                             </FieldDescription>
                           </RecordFieldRow>
                         ) : null}

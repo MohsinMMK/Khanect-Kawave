@@ -302,6 +302,8 @@ export type StocktakeLine = {
   tracking_mode: string
   device_id: string | null
   device_status: string | null
+  /** The device's IMEI and serial values; empty for a quantity line. */
+  device_identifiers: string[]
   expected_quantity: string
   expected_unit_cost: string
   expected_value: string
@@ -1331,6 +1333,10 @@ export type DocumentListRow = {
   party_id: string | null
   originating_document_id: string | null
   posted_at: string | null
+  /** Effective business date (`YYYY-MM-DD`), recorded or legacy. */
+  transaction_date?: string | null
+  /** A posted reversal references this document (or its status is reversed). */
+  reversed?: boolean
   party_name?: string | null
   total?: string
   item_count?: number
@@ -1356,6 +1362,15 @@ export type DocumentView = {
   memo: string
   offset_amount: string | null
   posted_at: string | null
+  /** Effective business date (`YYYY-MM-DD`), recorded or legacy. */
+  transaction_date?: string | null
+  transaction_date_source?: string | null
+  transaction_sequence?: number | null
+  /**
+   * Cancelled: a posted reversal references this document (or its status is
+   * reversed). A cancelled document otherwise stays `posted`.
+   */
+  reversed?: boolean
   journal_id: string | null
   /** Journal origin, e.g. `deposit_apply`. Generated apply documents cannot be reversed. */
   source?: string | null
@@ -1769,6 +1784,11 @@ export type PartyBalance = {
 }
 
 export type LedgerLine = {
+  /** The business date (`YYYY-MM-DD`) the ledger filters and sorts by. */
+  transaction_date: string
+  transaction_sequence: number | null
+  transaction_date_source: string
+  /** When the entry was recorded, a UTC instant. */
   posted_at: string
   journal_id: string
   document_id: string
@@ -1939,6 +1959,17 @@ export type OpenPartyDocument = {
   doc_type: string
   entry_kind: string
   open_amount: string
+}
+
+/**
+ * Spend a party's own credit on their open invoices or bills: customer
+ * deposits and store credit, or supplier advances. Posts today only.
+ */
+export type CreditApplicationRequest = {
+  period_id: string
+  party_id: string
+  allocations: { document_id: string; amount: string }[]
+  idempotency_key: string
 }
 
 export type TradeInView = {

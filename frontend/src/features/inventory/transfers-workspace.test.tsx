@@ -592,16 +592,29 @@ describe("TransfersWorkspace", () => {
     )
   })
 
-  it("refreshes the device picker, stock and reports after a receive", async () => {
+  it("names a line's device by IMEI and refreshes it, stock and reports after a receive", async () => {
     let deviceReads = 0
-    const current = { ...draftTransfer(), status: "dispatched" }
+    const base = draftTransfer()
+    const current = {
+      ...base,
+      status: "dispatched",
+      lines: [{ ...base.lines[0], device_id: "dev-1" }],
+    }
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
         if (input.endsWith("/api/variants")) return json(VARIANTS)
-        if (input.endsWith("/api/devices")) {
+        // Only the open transfer's devices are looked up, by id.
+        if (input.includes("/api/devices?ids=dev-1")) {
           deviceReads += 1
-          return json([])
+          return json([
+            {
+              id: "dev-1",
+              identifiers: [
+                { identifier_type: "imei", value: "490154203237518" },
+              ],
+            },
+          ])
         }
         if (input.endsWith("/api/inventory/locations")) return json(LOCATIONS)
         if (input.endsWith("/api/inventory/transfers")) return json([current])
@@ -619,6 +632,9 @@ describe("TransfersWorkspace", () => {
       await screen.findByRole("button", { name: /^Open transfer/ })
     )
     await waitFor(() => expect(deviceReads).toBe(1))
+    expect(
+      await screen.findByText(/Cable · 490154203237518/)
+    ).toBeInTheDocument()
     await user.type(
       await screen.findByLabelText("Quantity to move for Cable"),
       "1"

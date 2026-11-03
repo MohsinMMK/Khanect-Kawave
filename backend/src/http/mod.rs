@@ -737,8 +737,10 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/payments/{id}", get(money_registers::payment_detail))
         .route("/api/deposits", post(business::create_deposit))
         .route("/api/deposits/refunds", post(business::refund_deposit))
+        .route("/api/deposits/applications", post(business::apply_deposit))
         .route("/api/advances", post(business::create_advance))
         .route("/api/advances/refunds", post(business::refund_advance))
+        .route("/api/advances/applications", post(business::apply_advance))
         .route(
             "/api/expenses",
             get(money_registers::expense_register).post(business::create_expense),

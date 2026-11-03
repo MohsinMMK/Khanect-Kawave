@@ -288,12 +288,24 @@ describe("MoneyWorkspace", () => {
 
     renderMoney("cash-movement")
     expect(
-      await screen.findByRole("heading", { name: "Cash in or out" })
+      await screen.findByRole("heading", { name: "Bank deposit or withdrawal" })
     ).toBeInTheDocument()
     expect(screen.queryAllByRole("tab")).toHaveLength(0)
     expect(
       screen.queryByRole("heading", { name: "Close till" })
     ).not.toBeInTheDocument()
+    // The till only moves cash to or from the bank; expenses go elsewhere.
+    expect(
+      await screen.findByRole("group", { name: "Cash" })
+    ).toHaveAccessibleDescription(
+      "Only for cash going to or from the bank, not expenses."
+    )
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Record expense" }))
+    expect(
+      await screen.findByRole("heading", { name: "Record expense" })
+    ).toBeInTheDocument()
 
     // Legacy task deep links keep working.
     cleanup()
@@ -371,12 +383,12 @@ describe("MoneyWorkspace", () => {
     expect(
       screen.getByText("Should be in the till").parentElement
     ).toHaveTextContent("140.00")
-    expect(screen.getByText("Cash put in").parentElement).toHaveTextContent(
-      "20.00"
-    )
-    expect(screen.getByText("Cash taken out").parentElement).toHaveTextContent(
-      "5.00"
-    )
+    expect(
+      screen.getByText("Brought from the bank").parentElement
+    ).toHaveTextContent("20.00")
+    expect(
+      screen.getByText("Taken to the bank").parentElement
+    ).toHaveTextContent("5.00")
     expect(screen.getByText("Cash received").parentElement).toHaveTextContent(
       "50.00"
     )

@@ -52,7 +52,7 @@ pub struct DocumentSettingsPatch {
 }
 
 /// Distinguishes an explicit JSON `null` (Some(None)) from an omitted field.
-fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+pub(crate) fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,

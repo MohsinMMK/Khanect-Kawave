@@ -134,6 +134,11 @@ pub struct SettingsPatch {
     pub tax_treatment: Option<String>,
     pub tax_configured: Option<bool>,
     pub warranty_terms_text: Option<String>,
+    /// Omitted keeps the default length; `null` clears it.
+    #[serde(
+        default,
+        deserialize_with = "crate::domain::document_settings::present"
+    )]
     pub warranty_duration_days: Option<Option<i32>>,
     pub business_profile: Option<BusinessProfile>,
     pub capabilities: Option<RetailCapabilitiesPatch>,
@@ -653,9 +658,29 @@ fn validate_capabilities(
 #[cfg(test)]
 mod tests {
     use super::{
-        BusinessProfile, RetailCapabilities, SHOP_NAME_MAX_BYTES, merge_registration,
-        normalize_shop_name, normalize_website, shop_name_limit_message, validate_capabilities,
+        BusinessProfile, RetailCapabilities, SHOP_NAME_MAX_BYTES, SettingsPatch,
+        merge_registration, normalize_shop_name, normalize_website, shop_name_limit_message,
+        validate_capabilities,
     };
+
+    #[test]
+    fn warranty_days_null_clears_and_omitted_keeps() {
+        let patch = |body: serde_json::Value| -> SettingsPatch {
+            serde_json::from_value(body).expect("settings patch")
+        };
+        assert_eq!(
+            patch(serde_json::json!({"warranty_duration_days": null})).warranty_duration_days,
+            Some(None)
+        );
+        assert_eq!(
+            patch(serde_json::json!({"warranty_duration_days": 365})).warranty_duration_days,
+            Some(Some(365))
+        );
+        assert_eq!(
+            patch(serde_json::json!({"shop_name": "Al Noor"})).warranty_duration_days,
+            None
+        );
+    }
 
     #[test]
     fn general_retail_defaults_keep_device_features_hidden() {

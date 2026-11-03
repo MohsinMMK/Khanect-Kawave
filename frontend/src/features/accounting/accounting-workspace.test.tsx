@@ -635,6 +635,117 @@ describe("AccountingWorkspace", () => {
     })
   })
 
+  it("records a used serial-tracked opening device with its manufacturer", async () => {
+    const openings: Record<string, unknown>[] = []
+    mockBooksApi((url, init) => {
+      if (url.endsWith("/api/variants")) {
+        return json([
+          {
+            id: "v-laptop",
+            product_id: "p1",
+            sku: "QA-LAPTOP",
+            name: "Laptop",
+            tracking_mode: "serialized",
+            condition_default: "used",
+            required_identifier_kind: "serial",
+            is_active: true,
+          },
+        ])
+      }
+      if (url.endsWith("/api/opening-balances") && init?.method === "POST") {
+        openings.push(
+          (typeof init.body === "string"
+            ? JSON.parse(init.body)
+            : {}) as Record<string, unknown>
+        )
+        return json({ doc_number: "OB-3" })
+      }
+      return null
+    })
+    const user = userEvent.setup()
+    renderAccounting()
+    await user.click(viewTab("Opening balances"))
+    await user.click(await screen.findByLabelText("Accounting period"))
+    await user.click(await screen.findByRole("option", { name: /January/ }))
+    await user.click(screen.getByLabelText("Opening device"))
+    await user.click(await screen.findByRole("option", { name: "QA-LAPTOP" }))
+    // The device's serial tracking replaces the IMEI fields.
+    expect(screen.queryByLabelText("IMEI 1")).toBeNull()
+    expect(screen.getByLabelText("Device condition")).toHaveTextContent("Used")
+    await user.click(screen.getByLabelText("Device condition"))
+    await user.click(await screen.findByRole("option", { name: "Refurbished" }))
+    await user.type(screen.getByLabelText("Serial number"), "C02XK1ABJG5H")
+    await user.type(screen.getByLabelText("Device cost"), "1500")
+
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(
+      screen.getByText("A serial number needs the make or brand it belongs to.")
+    ).toBeVisible()
+
+    await user.type(screen.getByLabelText("Manufacturer"), "Apple")
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Continue" }))
+    await user.click(screen.getByRole("button", { name: "Post opening" }))
+
+    await waitFor(() => expect(openings).toHaveLength(1))
+    expect(openings[0]).toMatchObject({
+      devices: [
+        {
+          variant_id: "v-laptop",
+          condition: "refurbished",
+          unit_cost: "1500.00",
+          identifiers: [
+            {
+              identifier_type: "serial",
+              value: "C02XK1ABJG5H",
+              manufacturer_scope: "Apple",
+            },
+          ],
+        },
+      ],
+    })
+  })
+
+  it("shows general ledger lines on their business date", async () => {
+    mockBooksApi((url) => {
+      if (url.includes("/api/reports/general-ledger")) {
+        return json([
+          {
+            // Recorded 31 Oct UTC, which is 1 Nov in the shop.
+            transaction_date: "2026-11-01",
+            transaction_sequence: 1,
+            transaction_date_source: "explicit",
+            posted_at: "2026-10-31T21:40:00Z",
+            journal_id: "j1",
+            document_id: "d1",
+            account_id: "acc-opex",
+            debit: "25.00",
+            credit: "0.00",
+            memo: "Late expense",
+          },
+        ])
+      }
+      return null
+    })
+    const user = userEvent.setup()
+    renderAccounting()
+    await user.click(await screen.findByLabelText("Report"))
+    await user.click(
+      await screen.findByRole("option", { name: "General ledger" })
+    )
+    expect(await screen.findByText("Choose an account")).toBeInTheDocument()
+    await user.click(screen.getByLabelText("General ledger account"))
+    await user.click(
+      await screen.findByRole("option", { name: /6100 Operating expense/ })
+    )
+    await user.click(screen.getByRole("button", { name: "Apply" }))
+
+    expect(
+      await screen.findByRole("cell", { name: "1 Nov 2026" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("2026-10-31T21:40:00Z")).toBeNull()
+  })
+
   it("filters GL by selected account id from labeled picker", async () => {
     const glUrls: string[] = []
     mockBooksApi((url) => {

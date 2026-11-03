@@ -10,7 +10,7 @@ import {
 } from "@/lib/money"
 import { shopCurrency } from "@/lib/shop-location"
 import { formatQatarPostedOn } from "@/lib/posted-on"
-import type { CashSessionView } from "@/lib/types"
+import type { CashSessionView, PromotionPreview } from "@/lib/types"
 import { settlementsDraftTotal, type SettlementDraft } from "@/lib/settlement"
 
 export type SalePaymentMethod = "cash" | "card" | "bank" | "on_account"
@@ -54,6 +54,94 @@ export function saleDiscountError(
       ? `Enter a discount from ${formatMoney(zeroMoney())} to ${shopCurrency()} ${gross}.`
       : `Enter a discount of ${formatMoney(zeroMoney())} or more.`
   return null
+}
+
+/** True for a valid manual discount above zero. */
+function manualDiscountPositive(discount: string): boolean {
+  const amount = parseStaffMoney(discount.trim() || "0.00")
+  return Boolean(amount && moneyPositive(amount))
+}
+
+/**
+ * True when the server preview gives this sale an automatic promotion. The
+ * preview's `discount` always describes the promotions, so a positive manual
+ * discount on such a sale replaces them.
+ */
+export function salePromotionRunning(
+  preview: Pick<PromotionPreview, "discount"> | undefined
+): boolean {
+  return Boolean(preview && moneyPositive(preview.discount))
+}
+
+export const MANUAL_DISCOUNT_REPLACEMENT_DENIED_MESSAGE =
+  "A promotion applies to this sale. Only staff who can change prices can replace it with a manual discount."
+
+/**
+ * Matches the server: while a promotion applies, only staff with price
+ * override may replace it with a manual discount. Without a promotion any
+ * staff member may give one.
+ */
+export function manualDiscountReplacementError({
+  discount,
+  promotionRunning,
+  canOverridePrice,
+}: {
+  discount: string
+  promotionRunning: boolean
+  canOverridePrice: boolean
+}): string | null {
+  const replacing = promotionRunning && manualDiscountPositive(discount)
+  return replacing && !canOverridePrice
+    ? MANUAL_DISCOUNT_REPLACEMENT_DENIED_MESSAGE
+    : null
+}
+
+/**
+ * The promotion replacement reason is asked for, and accepted by the server,
+ * only when a positive manual discount replaces a running promotion.
+ */
+export function manualDiscountReasonNeeded({
+  discount,
+  promotionRunning,
+  canOverridePrice,
+}: {
+  discount: string
+  promotionRunning: boolean
+  canOverridePrice: boolean
+}): boolean {
+  return (
+    canOverridePrice && promotionRunning && manualDiscountPositive(discount)
+  )
+}
+
+/**
+ * The reasons a sale sends, each only while its field applies: the promotion
+ * replacement reason while it is needed, and the owner's extra-credit reason
+ * while part of the sale is on account. A reason typed and then hidden stays
+ * in its field but is never sent, so the server does not refuse the sale.
+ */
+export function saleSentReasons({
+  manualDiscountReason,
+  manualReasonNeeded,
+  creditOverrideReason,
+  onAccount,
+  canGiveCreditReason,
+}: {
+  manualDiscountReason: string
+  manualReasonNeeded: boolean
+  creditOverrideReason: string
+  onAccount: string
+  canGiveCreditReason: boolean
+}): { manualDiscountReason: string; creditOverrideReason: string } {
+  const onAccountAmount = parseStaffMoney(onAccount.trim() || "0.00")
+  const onAccountPositive = Boolean(
+    onAccountAmount && moneyPositive(onAccountAmount)
+  )
+  return {
+    manualDiscountReason: manualReasonNeeded ? manualDiscountReason : "",
+    creditOverrideReason:
+      canGiveCreditReason && onAccountPositive ? creditOverrideReason : "",
+  }
 }
 
 export const salePaymentLabels: Record<SalePaymentMethod, string> = {

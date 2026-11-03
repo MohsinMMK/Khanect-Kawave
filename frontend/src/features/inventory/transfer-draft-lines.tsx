@@ -22,6 +22,16 @@ import type { DeviceView, Variant } from "@/lib/types"
 import type { TransferDraftLine } from "./transfer-draft-model"
 
 /**
+ * A serialized item's devices at the From location, by item id; an item
+ * still loading (or failed) has no entry. `complete` is false when the list
+ * stopped at its row limit.
+ */
+export type TransferDeviceChoices = ReadonlyMap<
+  string,
+  { devices: readonly DeviceView[]; complete: boolean }
+>
+
+/**
  * New transfer's lines as one editable table: item, device (for items
  * tracked one by one, picked from the From location) and quantity. Below
  * 42rem each line folds into the shared line-item grid.
@@ -29,21 +39,20 @@ import type { TransferDraftLine } from "./transfer-draft-model"
 export function TransferDraftLinesTable({
   lines,
   variants,
-  devices,
+  deviceChoices,
   sourceId,
   itemsDisabled,
-  devicesDisabled,
   problems,
   onChange,
   onRemove,
 }: {
   lines: readonly TransferDraftLine[]
   variants: readonly Variant[]
-  devices: readonly DeviceView[]
+  /** Devices at the chosen From location, by item. */
+  deviceChoices: TransferDeviceChoices
   /** Devices are offered only from the chosen From location. */
   sourceId: string
   itemsDisabled: boolean
-  devicesDisabled: boolean
   /** A shown problem per line, keyed by `local_id`. */
   problems: ReadonlyMap<string, string>
   onChange: (localId: string, patch: Partial<TransferDraftLine>) => void
@@ -78,7 +87,8 @@ export function TransferDraftLinesTable({
             const serialized = variant?.tracking_mode === "serialized"
             const problem = problems.get(line.local_id)
             const errorId = `transfer-line-${line.local_id}-error`
-            const deviceOptions = devices
+            const choices = deviceChoices.get(line.variant_id)
+            const deviceOptions = (choices?.devices ?? [])
               .filter(
                 (device) =>
                   device.variant_id === line.variant_id &&
@@ -156,16 +166,30 @@ export function TransferDraftLinesTable({
                     Device<span className="sr-only"> {index + 1}</span>
                   </Label>
                   {serialized ? (
-                    <AppSelect
-                      id={`transfer-device-${line.local_id}`}
-                      value={line.device_id}
-                      placeholder={sourceId ? "Choose device" : "Choose From"}
-                      disabled={devicesDisabled || !sourceId}
-                      options={deviceOptions}
-                      onChange={(value) =>
-                        onChange(line.local_id, { device_id: value })
-                      }
-                    />
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <AppSelect
+                        id={`transfer-device-${line.local_id}`}
+                        value={line.device_id}
+                        placeholder={
+                          !sourceId
+                            ? "Choose From"
+                            : choices && !deviceOptions.length
+                              ? "None at this location"
+                              : "Choose device"
+                        }
+                        disabled={!choices || !sourceId}
+                        options={deviceOptions}
+                        onChange={(value) =>
+                          onChange(line.local_id, { device_id: value })
+                        }
+                      />
+                      {choices && !choices.complete ? (
+                        <p className="text-xs text-muted-foreground">
+                          Only the first {choices.devices.length} devices here
+                          are listed.
+                        </p>
+                      ) : null}
+                    </div>
                   ) : (
                     <output
                       id={`transfer-device-${line.local_id}`}

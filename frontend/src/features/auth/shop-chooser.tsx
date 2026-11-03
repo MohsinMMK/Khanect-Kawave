@@ -18,6 +18,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { SHOP_ROLE_LABEL, shopHome } from "@/features/auth/shop-choices"
 import { useAuth } from "@/lib/auth"
+import { serverRefusalReason } from "@/lib/http"
 import {
   fetchMyBusinesses,
   profileQueryKeys,
@@ -34,7 +35,9 @@ const DESCRIPTION = "You belong to more than one shop."
  * are listed too and open on the waiting page. The list is read here, not
  * handed over by the sign-in form, because every sign-in starts a new
  * session workspace that remounts the page. With one shop, or a list that
- * cannot be read, the session's own shop opens.
+ * cannot be read, the session's own shop opens. A paused shop is listed but
+ * cannot be opened; when the server still refuses a shop, its reason shows
+ * below the list.
  */
 export function ShopChooser({
   onOpeningChange,
@@ -95,10 +98,13 @@ export function ShopChooser({
       <ItemGroup>
         {shops.map((shop) => {
           const name = shop.display_name || "Unnamed shop"
+          const paused = shop.suspended === true
           return (
             <div role="listitem" key={shop.business_id}>
               <Item
-                render={<button type="button" disabled={opening !== null} />}
+                render={
+                  <button type="button" disabled={opening !== null || paused} />
+                }
                 variant="outline"
                 size="sm"
                 interactive="button"
@@ -110,8 +116,8 @@ export function ShopChooser({
                 <ItemContent>
                   <ItemTitle>{name}</ItemTitle>
                   <ItemDescription>
-                    {shop.suspended
-                      ? "Paused"
+                    {paused
+                      ? "Paused. Contact Kawave."
                       : shop.access_pending
                         ? "Waiting for approval"
                         : SHOP_ROLE_LABEL[shop.role]}
@@ -137,7 +143,13 @@ export function ShopChooser({
         <ErrorAlert
           error={auth.switchError}
           title="We couldn’t open that shop"
-          recovery="Access was checked again. Try again or choose another shop."
+          recovery={
+            // A refusal names its reason first; trying the same shop again
+            // would only repeat it.
+            serverRefusalReason(auth.switchError)
+              ? "Access was checked again. Choose another shop."
+              : "Access was checked again. Try again or choose another shop."
+          }
         />
       ) : null}
     </AccountStep>

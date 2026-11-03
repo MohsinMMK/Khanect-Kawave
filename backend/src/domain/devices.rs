@@ -74,20 +74,25 @@ pub async fn list_devices(
             imei,
             serial,
             status,
-            variant_id: None,
+            ..DeviceFilter::default()
         },
     )
     .await
 }
 
 /// Exact optional filters applied before paging. `variant_id` lets the invoice
-/// and quote editors list one serialized model's units directly.
+/// and quote editors list one serialized model's units directly;
+/// `location_id` narrows them to one stock location (the transfer picker);
+/// `ids` names exactly the devices a screen shows, so their IMEI or serial
+/// is read without loading the whole capped list.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DeviceFilter<'a> {
     pub imei: Option<&'a str>,
     pub serial: Option<&'a str>,
     pub status: Option<&'a str>,
     pub variant_id: Option<&'a str>,
+    pub location_id: Option<&'a str>,
+    pub ids: Option<&'a [String]>,
 }
 
 pub async fn list_devices_filtered(
@@ -114,7 +119,7 @@ pub async fn list_device_page(
             imei,
             serial,
             status,
-            variant_id: None,
+            ..DeviceFilter::default()
         },
         cursor,
         limit,
@@ -151,6 +156,8 @@ pub async fn list_device_page_filtered(
            AND ($3::text IS NULL OR d.status = $3)
            AND ($4::text IS NULL OR d.id > $4)
            AND ($6::text IS NULL OR d.variant_id = $6)
+           AND ($7::text IS NULL OR d.location_id = $7)
+           AND ($8::text[] IS NULL OR d.id = ANY($8))
          ORDER BY d.id
          LIMIT $5",
     )
@@ -160,6 +167,8 @@ pub async fn list_device_page_filtered(
     .bind(cursor)
     .bind(limit + 1)
     .bind(filter.variant_id)
+    .bind(filter.location_id)
+    .bind(filter.ids)
     .fetch_all(pool)
     .await?;
     let has_more = rows.len() as i64 > limit;
@@ -502,6 +511,9 @@ pub async fn write_off(
             "Only devices that are in stock or awaiting inspection can be written off.",
         ));
     }
+    // R1=A: a write-off takes the device out of stock, so it respects an
+    // order's active hold like every other outgoing path.
+    super::reservations::check_device_atp(&mut tx, device_id, None).await?;
     let cost: Decimal = row.try_get("current_cost")?;
     let variant_id: String = row.try_get("variant_id")?;
     let location_id: String = row.try_get("location_id")?;

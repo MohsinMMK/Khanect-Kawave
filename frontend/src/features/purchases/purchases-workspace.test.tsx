@@ -34,6 +34,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
 import type { AuthUser, DocumentListRow, Variant } from "@/lib/types"
 import type { LabelCode } from "@/lib/label-codes"
 import { keys } from "@/lib/query-keys"
+import { formatBusinessDate } from "@/lib/qatar"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { roleCapabilities } from "@/test/permission-fixtures"
 
@@ -926,6 +927,47 @@ describe("PurchasesWorkspace", () => {
     expect(
       await screen.findByRole("dialog", { name: "PO-1" })
     ).toBeInTheDocument()
+  })
+
+  it("shows a cancelled, backdated purchase as Cancelled on its own date without Return", async () => {
+    // A cancel keeps the original posted; the server's `reversed` flag marks it.
+    const cancelled = {
+      ...purchase,
+      posted_at: "2026-01-14T06:00:00Z",
+      transaction_date: "2026-01-10",
+      reversed: true,
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-01-15"))
+        if (input.includes("/api/documents?doc_type=supplier_purchase"))
+          return json([cancelled])
+        if (input.endsWith("/api/documents/po1")) return json(cancelled)
+        return json([])
+      })
+    )
+    const user = userEvent.setup()
+    renderPurchases()
+    const link = await screen.findByRole("button", { name: "Show PO-1" })
+    const row = link.closest("tr")
+    expect(row).not.toBeNull()
+    expect(
+      within(row as HTMLElement).getByText("Cancelled")
+    ).toBeInTheDocument()
+    expect(
+      within(row as HTMLElement).getByText(formatBusinessDate("2026-01-10"))
+    ).toBeInTheDocument()
+    await user.click(link)
+    const sheet = await screen.findByRole("dialog", { name: "PO-1" })
+    expect(within(sheet).getByText("Cancelled")).toBeInTheDocument()
+    expect(
+      within(sheet).getByText(formatBusinessDate("2026-01-10"))
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).queryByRole("button", { name: "Return to supplier" })
+    ).toBeNull()
   })
 
   it("opens a bill on its full page when the viewer chose Full page, with Back to the register", async () => {
