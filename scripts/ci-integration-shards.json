@@ -276,10 +276,6 @@
           "estimated_seconds": 5.0
         },
         {
-          "name": "live_tests_daily_money::cash_shared_open_till_lists_preserve_cashier_handler_boundaries",
-          "estimated_seconds": 4.02
-        },
-        {
           "name": "live_tests_staff_permissions::legacy_owner_grants_and_restricts_staff_permissions",
           "estimated_seconds": 5.6
         },
@@ -1476,6 +1472,10 @@
         {
           "name": "live_tests_period_rollover::next_period_catches_up_consecutive_years_to_today",
           "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_daily_money::cash_shared_open_till_lists_preserve_cashier_handler_boundaries",
+          "estimated_seconds": 4.02
         }
       ]
     }

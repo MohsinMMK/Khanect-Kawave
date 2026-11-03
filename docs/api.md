@@ -1118,7 +1118,7 @@ Quantity opening/purchase cannot be reversed after inbound quantity was consumed
 
 ### Reports
 
-Financial reports (owner/accountant), from posted journals only; date filters are inclusive on `posted_at::date`. Every `format=csv` below, and the stock movements CSV, also needs `financial_export` (`403 forbidden` without it). Trial balance, general ledger, P&L, balance sheet and AR/AP run under a 10-second statement limit and answer `503 statement_timeout` past it:
+Financial reports (owner/accountant), from posted journals only; date filters are inclusive on the business date (`transaction_date`, else the shop-time day of `posted_at`). Every `format=csv` below, and the stock movements CSV, also needs `financial_export` (`403 forbidden` without it). Trial balance, general ledger, P&L, balance sheet and AR/AP run under a 10-second statement limit and answer `503 statement_timeout` past it:
 
 - `GET /api/reports/trial-balance?as_of=&format=csv`
 - `GET /api/reports/general-ledger?account_id=&from_date=&to_date=` (at most 2,000 lines). Each line has `transaction_date` (the business date, `YYYY-MM-DD`), `transaction_sequence`, `transaction_date_source`, `posted_at` (UTC instant recorded), `journal_id`, `document_id`, `account_id`, `debit`, `credit` and `memo`. `from_date`/`to_date` and the order use `transaction_date` (legacy journals fall back to the shop-time day of `posted_at`), so screens and exports show `transaction_date`.
