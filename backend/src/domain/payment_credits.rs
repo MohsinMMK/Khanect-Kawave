@@ -311,6 +311,20 @@ pub async fn list_credit_notes(
 }
 
 async fn original_party(tx: &mut Transaction<'_, Postgres>, id: &str) -> Result<String, AppError> {
+    // Take the invoice lock first so a cancelled invoice gets its own reason
+    // instead of the allocation lock's general cancelled-document refusal.
+    let doc_type: Option<String> =
+        sqlx::query_scalar("SELECT doc_type FROM documents WHERE id=$1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if doc_type.as_deref() == Some("sale")
+        && crate::domain::reversal::has_posted_reversal(tx, id).await?
+    {
+        return Err(AppError::conflict(
+            "This invoice was cancelled, so it cannot get a credit note.",
+        ));
+    }
     lock_allocation_documents(tx, &[id.to_owned()]).await?;
     let row = sqlx::query("SELECT doc_type,currency,party_id FROM documents WHERE id=$1")
         .bind(id)

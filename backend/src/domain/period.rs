@@ -74,19 +74,7 @@ pub async fn create_period(
     let mut tx = pool.begin().await?;
     // Serialize creates so two overlapping periods cannot both pass the check below.
     super::business_lock::lock_business_key(&mut tx, "accounting_period_create").await?;
-    let overlap: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM accounting_periods
-         WHERE daterange(starts_on, ends_on, '[]') && daterange($1, $2, '[]')",
-    )
-    .bind(write.starts_on)
-    .bind(write.ends_on)
-    .fetch_one(&mut *tx)
-    .await?;
-    if overlap > 0 {
-        return Err(AppError::conflict(
-            "This accounting period overlaps another one.",
-        ));
-    }
+    ensure_no_overlap(&mut tx, write.starts_on, write.ends_on).await?;
     let id = new_id();
     sqlx::query(
         "INSERT INTO accounting_periods (id, name, starts_on, ends_on, status, created_by_user_id)
@@ -138,6 +126,120 @@ pub async fn open_first_year_tx(
     )
     .await?;
     Ok(Some(period))
+}
+
+/// Most years the sweep opens nothing; a shop that was offline for years catches
+/// up at most this many periods per run and the rest on the next run.
+const NEXT_PERIOD_CATCH_UP_STEPS: usize = 5;
+
+/// Opens the period after the latest one once business today is within 30 days of
+/// its end, so posting does not stop when the year turns. See `period_after` for
+/// its dates. Does nothing when the business has no period yet (setup opens the
+/// first year). Never changes an existing period, open or closed. Each period
+/// opens in its own transaction; returns how many opened. Idempotent; safe to run
+/// concurrently.
+pub async fn open_next_period(pool: &PgPool, actor_id: &str) -> Result<usize, AppError> {
+    let mut opened = 0;
+    for _ in 0..NEXT_PERIOD_CATCH_UP_STEPS {
+        let mut tx = pool.begin().await?;
+        // Same key as `create_period`, so a manual create cannot overlap this one.
+        super::business_lock::lock_business_key(&mut tx, "accounting_period_create").await?;
+        let latest: Option<(NaiveDate, NaiveDate)> = sqlx::query_as(
+            "SELECT starts_on, ends_on
+             FROM (SELECT starts_on, ends_on FROM accounting_periods
+                   ORDER BY ends_on DESC LIMIT 1) latest
+             WHERE (now() AT TIME ZONE business_time_zone())::date >= latest.ends_on - 30",
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((starts_on, ends_on)) =
+            latest.and_then(|(starts_on, ends_on)| period_after(starts_on, ends_on))
+        else {
+            tx.rollback().await?;
+            break;
+        };
+        ensure_no_overlap(&mut tx, starts_on, ends_on).await?;
+        let id = new_id();
+        let name = next_period_name(starts_on, ends_on);
+        sqlx::query(
+            "INSERT INTO accounting_periods (id, name, starts_on, ends_on, status, created_by_user_id)
+             VALUES ($1,$2,$3,$4,'open',$5)",
+        )
+        .bind(&id)
+        .bind(&name)
+        .bind(starts_on)
+        .bind(ends_on)
+        .bind(actor_id)
+        .execute(&mut *tx)
+        .await?;
+        audit_period_change(
+            &mut tx,
+            actor_id,
+            "period.open_next",
+            &id,
+            serde_json::json!({
+                "name": name,
+                "starts_on": starts_on,
+                "ends_on": ends_on,
+            }),
+        )
+        .await?;
+        tx.commit().await?;
+        opened += 1;
+    }
+    Ok(opened)
+}
+
+/// The period after `starts_on..=ends_on` starts the day after it ends. A
+/// latest period of 28 to 31 days is a month and is followed by the next
+/// month, so a month anchored on the 29th to 31st stays monthly through
+/// February; anything else, a year, a part-year stub or a short manual period,
+/// is followed by twelve months. So the stub "Open the books" makes for 15 Mar
+/// to 31 Dec is followed by the next calendar year. `None` only past chrono's range.
+fn period_after(starts_on: NaiveDate, ends_on: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
+    use chrono::Months;
+    let next_start = ends_on.succ_opt()?;
+    let monthly = (28..=31).contains(&(next_start - starts_on).num_days());
+    let length = Months::new(if monthly { 1 } else { 12 });
+    let next_end = next_start.checked_add_months(length)?.pred_opt()?;
+    Some((next_start, next_end))
+}
+
+/// "2027" for a calendar year, otherwise the date range, e.g. "1 Jul 2026 – 30 Jun 2027".
+fn next_period_name(starts_on: NaiveDate, ends_on: NaiveDate) -> String {
+    use chrono::Datelike;
+    if starts_on.year() == ends_on.year()
+        && (starts_on.month(), starts_on.day()) == (1, 1)
+        && (ends_on.month(), ends_on.day()) == (12, 31)
+    {
+        return starts_on.year().to_string();
+    }
+    format!(
+        "{} – {}",
+        starts_on.format("%-d %b %Y"),
+        ends_on.format("%-d %b %Y")
+    )
+}
+
+async fn ensure_no_overlap(
+    tx: &mut Transaction<'_, Postgres>,
+    starts_on: NaiveDate,
+    ends_on: NaiveDate,
+) -> Result<(), AppError> {
+    let overlap: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM accounting_periods
+         WHERE daterange(starts_on, ends_on, '[]') && daterange($1, $2, '[]')",
+    )
+    .bind(starts_on)
+    .bind(ends_on)
+    .fetch_one(&mut **tx)
+    .await?;
+    if overlap > 0 {
+        return Err(AppError::conflict(
+            "This accounting period overlaps another one.",
+        ));
+    }
+    Ok(())
 }
 
 pub async fn get_period(pool: &PgPool, id: &str) -> Result<Period, AppError> {
@@ -315,4 +417,93 @@ fn map_period(row: sqlx::postgres::PgRow) -> Result<Period, AppError> {
         ends_on: row.try_get("ends_on")?,
         status: row.try_get("status")?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn date(text: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(text, "%Y-%m-%d").expect("date")
+    }
+
+    #[test]
+    fn period_after_follows_a_month_or_runs_twelve_months() {
+        let after = |starts_on: &str, ends_on: &str| {
+            period_after(date(starts_on), date(ends_on)).expect("next period")
+        };
+        // A stub to 31 Dec is followed by the full calendar year, then years.
+        assert_eq!(
+            after("2026-03-15", "2026-12-31"),
+            (date("2027-01-01"), date("2027-12-31"))
+        );
+        assert_eq!(
+            after("2027-01-01", "2027-12-31"),
+            (date("2028-01-01"), date("2028-12-31"))
+        );
+        // A fiscal year runs on as one.
+        assert_eq!(
+            after("2026-07-01", "2027-06-30"),
+            (date("2027-07-01"), date("2028-06-30"))
+        );
+        // One calendar month is followed by the next month, February included.
+        assert_eq!(
+            after("2027-01-01", "2027-01-31"),
+            (date("2027-02-01"), date("2027-02-28"))
+        );
+        assert_eq!(
+            after("2028-01-01", "2028-01-31"),
+            (date("2028-02-01"), date("2028-02-29"))
+        );
+        assert_eq!(
+            after("2026-12-01", "2026-12-31"),
+            (date("2027-01-01"), date("2027-01-31"))
+        );
+        assert_eq!(
+            after("2027-01-15", "2027-02-14"),
+            (date("2027-02-15"), date("2027-03-14"))
+        );
+        // A month anchored late in the month stays monthly through February.
+        assert_eq!(
+            after("2026-12-31", "2027-01-30"),
+            (date("2027-01-31"), date("2027-02-27"))
+        );
+        assert_eq!(
+            after("2027-01-31", "2027-02-27"),
+            (date("2027-02-28"), date("2027-03-27"))
+        );
+        assert_eq!(
+            after("2027-01-29", "2027-02-28"),
+            (date("2027-03-01"), date("2027-03-31"))
+        );
+        // A short or odd period does not repeat its length.
+        assert_eq!(
+            after("2027-04-10", "2027-04-10"),
+            (date("2027-04-11"), date("2028-04-10"))
+        );
+        assert_eq!(
+            after("2027-01-01", "2027-01-20"),
+            (date("2027-01-21"), date("2028-01-20"))
+        );
+        assert_eq!(
+            after("2027-01-01", "2027-02-15"),
+            (date("2027-02-16"), date("2028-02-15"))
+        );
+    }
+
+    #[test]
+    fn next_period_name_uses_the_year_or_the_date_range() {
+        assert_eq!(
+            next_period_name(date("2027-01-01"), date("2027-12-31")),
+            "2027"
+        );
+        assert_eq!(
+            next_period_name(date("2026-07-01"), date("2027-06-30")),
+            "1 Jul 2026 – 30 Jun 2027"
+        );
+        assert_eq!(
+            next_period_name(date("2027-01-01"), date("2027-01-31")),
+            "1 Jan 2027 – 31 Jan 2027"
+        );
+    }
 }

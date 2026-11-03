@@ -31,6 +31,36 @@ pub async fn fixture_transaction(pool: &sqlx::PgPool) -> sqlx::Transaction<'_, s
     transaction
 }
 
+/// Gives the shop a whole-hour `Etc/GMT` zone in which business-local time is
+/// near noon right now, so a test that reads business today once and asserts
+/// date edges later cannot see the date turn at midnight. The zone is fixed
+/// after the first posting, so call this before any. Owned test databases only.
+pub async fn pin_business_clock_near_noon(pool: &sqlx::PgPool) {
+    let updated = sqlx::query(
+        "UPDATE shop_settings SET time_zone = (
+            SELECT CASE WHEN hours = 0 THEN 'Etc/GMT'
+                        WHEN hours > 0 THEN 'Etc/GMT-' || hours
+                        ELSE 'Etc/GMT+' || -hours END
+            FROM (SELECT (12 - extract(hour FROM now() AT TIME ZONE 'UTC')::int + 36) % 24 - 12
+                         AS hours) utc_offset)
+         WHERE id = 1",
+    )
+    .execute(pool)
+    .await
+    .expect("pin the business clock near noon");
+    assert_eq!(updated.rows_affected(), 1, "shop settings row");
+    let local_hour: i32 = sqlx::query_scalar(
+        "SELECT extract(hour FROM now() AT TIME ZONE business_time_zone())::int",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("business-local hour");
+    assert!(
+        (11..=13).contains(&local_hour),
+        "business-local hour {local_hour} is near noon"
+    );
+}
+
 pub const OWNED_TEST_POSTGRES_PREFIX: &str = "khanect-live-test-pg-";
 pub const DEVELOPER_POSTGRES_CONTAINER: &str = "khanect-pos-foundation-postgres";
 pub const TEST_ORIGIN: &str = "http://127.0.0.1:5173";

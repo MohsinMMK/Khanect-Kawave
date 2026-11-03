@@ -137,6 +137,14 @@ async fn run() {
                 .flatten();
                 if let Some(actor) = actor {
                     let _ = khanect_api::reservations::sweep_expired(&pool, &actor).await;
+                    // Next accounting period opens 30 days before the latest one ends.
+                    if let Err(error) = khanect_api::open_next_period(&pool, &actor).await {
+                        tracing::warn!("next period sweep failed: {error:?}");
+                    }
+                }
+                // Warranties past their end date (shop time zone) read 'expired'.
+                if let Err(error) = khanect_api::expire_ended_warranties(&pool).await {
+                    tracing::warn!("warranty expiry sweep failed: {error:?}");
                 }
                 // Expired login and public-route throttle rows: the legacy table here,
                 // the control-plane table below. Bounded batches per tick.
@@ -188,6 +196,20 @@ async fn run() {
                                 let _ =
                                     khanect_api::reservations::sweep_expired(&context.pool, &actor)
                                         .await;
+                                if let Err(error) =
+                                    khanect_api::open_next_period(&context.pool, &actor).await
+                                {
+                                    tracing::warn!(
+                                        "next period sweep failed for {business_id}: {error:?}"
+                                    );
+                                }
+                            }
+                            if let Err(error) =
+                                khanect_api::expire_ended_warranties(&context.pool).await
+                            {
+                                tracing::warn!(
+                                    "warranty expiry sweep failed for {business_id}: {error:?}"
+                                );
                             }
                         }
                     }

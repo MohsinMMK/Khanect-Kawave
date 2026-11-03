@@ -18,6 +18,7 @@ Ports, proxy and disposable runtime setup: [Development](development.md). Paths 
 | Booleans | JSON booleans |
 | Role | `"owner"` \| `"accountant"` \| `"cashier"` (managed `admin` maps to `owner`) |
 | Versions | integer (`i32`); `expected_version` fields are compare-and-set guards |
+| Staff names | `staff_name`, `created_by_name`, `actor_name` and similar fields show the person's profile name, else their sign-in email in a managed shop, else the username; never `managed-<id>` |
 
 Rounding is half away from zero at money scale. Extra money fractional digits are rejected, not rounded. Money must stay under 1 trillion in the shop currency and quantities under 100 million; larger values, and amounts that overflow a stored column, are `400 validation_failed`. Sale/purchase totals and settlements must match exactly as decimal strings.
 
@@ -524,7 +525,7 @@ Freezing: a new sale snapshot captures payment details, footer, return policy, t
 
 - `GET /api/pos/bootstrap` → `{settings, open_periods, parties, variants, services, cash_sessions, warranty_policies, products}` (same shapes as the list GETs). Cashiers receive every open till plus their own past tills; owners/accountants the shop-wide list.
 - `GET /api/pos/sell-bootstrap` → `{open_periods, customers, variants, services, cash_sessions}` with every open till for all roles.
-- `GET /api/home-summary` → `{sales_total, transactions, available_devices, catalog_empty, parties_empty}` for the current shop day (posted sales after line discounts; reversed documents and returns excluded; devices `available` only). `catalog_empty` is true while the shop has no product and `parties_empty` while it has no customer or supplier, active or not.
+- `GET /api/home-summary` → `{sales_total, transactions, available_devices, catalog_empty, parties_empty}` for the current shop day (posted sales after line discounts; reversed documents, sales with a posted reversal and returns excluded; devices `available` only). `catalog_empty` is true while the shop has no product and `parties_empty` while it has no customer or supplier, active or not.
 - `GET /api/operational-alerts` → current snapshot of persisted conditions with links to till, due, reorder, sales/fulfillment or warranty workspaces. "Till is closed" appears only when no till is open in the shop. No state changes or notifications.
 - `GET /api/transaction-date` → `{timezone (the shop's IANA zone, such as "Asia/Qatar"), today, earliest_transaction_date, can_post_historical, historical_posting_enabled, reason_max_length: 500, reason_length_unit: "unicode_scalar_values", historical_money_operations: ["customer_receipt", "supplier_payment", "customer_deposit", "supplier_advance"]}`. `can_post_historical` is true for owner/accountant.
 
@@ -902,6 +903,8 @@ Transitions: pickup `pending → ready → collected`; delivery `pending → rea
 
 `source`: `supplier` (party must be a supplier) or `individual` (buyback; on-account requires `is_supplier`). Settlements equal the line total (same methods as sales). Posts devices, identifiers, cost events, inventory GL and AP/cash/card/bank in one transaction; device cost is specific identification. Duplicate accessory `variant_id` is `validation_failed`. Lot-tracked variants require supplier lot facts.
 
+Taking back a known phone: when a device's identifiers match a phone the shop sold, returned to its supplier or wrote off, the purchase reuses that device (same `id` and history) instead of creating one. It sets the new variant, condition, cost, location and source, keeps the notes, voids any active or expired warranty and adds only identifiers the phone did not have (at most 2 IMEIs; one serial per manufacturer scope). `400 validation_failed` when the phone is still held ("This phone is already in stock (IMEI x).", serial wording when matched by serial), the same number is entered twice ("The IMEI x is entered more than once."), the numbers match different phones or a known phone has no room for a new number (a third IMEI or a second serial of one make: "These numbers belong to different phones: … and …."), two devices in one purchase are the same phone ("These numbers are the same phone: … and …. Enter it once."). A phone that changes while saving is `409 conflict` ("This phone changed while saving. Try again."). Such a purchase cannot be cancelled (`409 conflict`, "This purchase took back a phone the shop had before, so it cannot be cancelled. Return the phone or sell it instead.").
+
 Purchase orders (owner/accountant):
 
 | Method | Route | Request → response |
@@ -928,6 +931,7 @@ Pack lines: `quantity`/`unit_cost` are transaction-unit values; response `quanti
 | GET | `/api/documents/{id}/returns` | Staff; every posted return of a sale/purchase origin, newest first (cashiers: sale origins only) |
 
 - Sale returns take lines from the original invoice only, capped by quantity and remaining gross. Returned net is cumulative rounded entitlement minus prior entitlement. On-account settlement cannot exceed remaining open AR (`conflict`); the rest is cash/card refund. Devices go to `return_hold`; inventory/COGS reverse at original line cost. Duplicate IDs are `validation_failed`. Use `GET /api/documents/{id}/returns` for remaining-quantity previews, never a capped register page. `POST /api/sales/returns/preview` runs in a `REPEATABLE READ`, read-only transaction and takes no row lock, so it never stalls a posting. Sales, purchases and returns with more than 1000 lines are `400 validation_failed`.
+- A sale return voids the returned devices' active or expired warranties. A sale or purchase return of a phone that the shop later took back is `409 conflict`.
 - Purchase returns need devices still `available`; accessories cannot exceed on-hand. Inventory is relieved at current pooled value; supplier settlement stays the original entitlement and the difference posts to `cogs_accessory`. On-account return cannot exceed the open payable.
 - Trade-ins: party must be customer and supplier. `purchase` (individual buyback) and `sale` keep separate valuations; `offset_amount` must be covered by on-account AP on the purchase and AR on the sale and posts Dr AP Cr AR. Sale revenue is not netted. The replay key is on the sale; `linked_document_id` points at the purchase.
 
@@ -1069,13 +1073,13 @@ The bearer routes are under [Public routes](#public-unauthenticated-routes).
 | GET | `/api/device-warranties/page?search=&status=&cursor=&limit=` | Staff; `{items: [{snapshot, device: {id, identifiers}}], next_cursor}`; `status` `none\|active\|expired\|voided`; literal case-insensitive search ≤200 bytes; no costs |
 | GET | `/api/device-warranties/{id}` | Staff; one saved warranty in the page row shape `{snapshot, device: {id, identifiers}}`; `404 not_found` when it is not in the business |
 | GET/POST | `/api/warranty-policies` | Staff read; owner/accountant create |
-| GET/POST | `/api/warranty-claims` | Staff; create `{warranty_id, notes}` (notes ≤4000 characters) → status `open`; legacy list capped at 200 |
+| GET/POST | `/api/warranty-claims` | Staff; create `{warranty_id, notes}` (notes ≤4000 characters) → status `open`; a warranty whose `ends_on` is before the shop's today is `400 validation_failed` ("This warranty ended on 3 Nov 2026, so a claim cannot be opened."); legacy list capped at 200 |
 | GET | `/api/warranty-claims/page?search=&status=&cursor=&limit=` | Staff; `{items, next_cursor}` newest first with snapshot and identifiers; default 50, max 100 |
 | GET/PATCH | `/api/warranty-claims/{id}` | Staff; PATCH `{expected_version?, status?: open\|noted\|closed, notes?}` (notes ≤4000 characters; stale version 409) |
 
 Every `DeviceView` carries its current catalog names: `product_name`, `product_brand`, `product_category` (the product's catalog category, or null), `variant_name` and `sku`. A closed warranty claim cannot be reopened (409); its notes stay editable.
 
-Warranties are configurable terms only: not a workshop and not legal guidance. Cursor routes: pass the returned cursor with unchanged filters and reset it when filters change; invalid status, cursor or limit is `400`.
+An active warranty becomes `expired` once its `ends_on` has passed in the shop's time zone (the minute sweep); cancelling or returning the sale sets it to `voided`, and claims already opened stay. Warranties are configurable terms only: not a workshop and not legal guidance. Cursor routes: pass the returned cursor with unchanged filters and reset it when filters change; invalid status, cursor or limit is `400`.
 
 ### Cash sessions and card settlement
 
@@ -1168,7 +1172,8 @@ CSV uses RFC 4180 quoting and prefixes formula-like text (`=`, `+`, `-`, `@`, ta
 `POST /api/documents/{id}/reverse` `{idempotency_key, period_id}` (owner/accountant).
 
 - The original document and journal stay immutable; a new `reversal` document flips the journal and sets `reversal_of_journal_id`.
-- Rejected when: already reversed; period closed; allocations exist; dependent returns/receipts/payments exist; purchase devices no longer `available`; sale devices no longer `sold`; subledger partially settled; card settlement; or the type requires a return/refund instead (including `sale_return`, `purchase_return`, `trade_in_offset`); or the document was generated by applying a deposit or advance to a bill (`409 conflict`; the document view's `source` is `deposit_apply` or `advance_apply`). Accessory inbound reversal is rejected after any later negative quantity event.
+- Rejected when: already reversed; period closed; allocations exist; dependent returns/receipts/payments exist; purchase devices no longer `available` or moved by a later event; sale devices no longer `sold` or taken back by a later purchase; a purchase that took back a phone the shop had before; subledger partially settled; card settlement; or the type requires a return/refund instead (including `sale_return`, `purchase_return`, `trade_in_offset`); or the document was generated by applying a deposit or advance to a bill (`409 conflict`; the document view's `source` is `deposit_apply` or `advance_apply`). Accessory inbound reversal is rejected after any later negative quantity event.
+- Cancelling a sale voids its devices' active or expired warranties; claims stay.
 - Allowed examples: unallocated cash expense, unallocated receipt, unused purchase (devices available, no payments).
 
 ## Public (unauthenticated) routes

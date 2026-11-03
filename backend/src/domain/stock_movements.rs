@@ -76,7 +76,7 @@ pub async fn list_stock_movements(
     let cursor_time = cursor.as_ref().map(|value| value.0);
     let cursor_id = cursor.as_ref().map(|value| value.1.as_str());
     let tokens = search_tokens(filter.search.as_deref());
-    let rows = sqlx::query(
+    let rows = sqlx::query(concat!(
         "SELECT e.id, e.occurred_at,
                 EXTRACT(EPOCH FROM (e.occurred_at AT TIME ZONE business_time_zone())
                     - (e.occurred_at AT TIME ZONE 'UTC'))::int4 AS shop_offset_seconds,
@@ -85,7 +85,9 @@ pub async fn list_stock_movements(
                 l.name AS location_name, e.location_provenance, e.variant_id,
                 v.sku, v.name AS variant_name, p.name AS product_name, e.device_id,
                 e.document_id, d.doc_number AS document_number, d.doc_type AS document_type,
-                e.journal_id, u.username AS actor_username, NULLIF(btrim(d.memo), '') AS reason,
+                e.journal_id, ",
+        crate::staff_name_sql!("u."),
+        " AS actor_username, NULLIF(btrim(d.memo), '') AS reason,
                 line.identity_snapshot->>'base_unit_symbol' AS base_unit_symbol,
                 line.identity_snapshot->>'pack_name' AS pack_name,
                 line.identity_snapshot->>'pack_symbol' AS pack_symbol,
@@ -124,8 +126,8 @@ pub async fn list_stock_movements(
                                              WHERE di.device_id = e.device_id))),
                             token) = 0)
          ORDER BY e.occurred_at DESC, e.id DESC
-         LIMIT $9",
-    )
+         LIMIT $9"
+    ))
     .bind(filter.from_date)
     .bind(filter.to_date)
     .bind(filter.location_id.as_deref())

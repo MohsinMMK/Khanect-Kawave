@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 337.539,
+      "estimated_seconds": 342.539,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -350,12 +350,20 @@
         {
           "name": "live_tests_calendar::live_tests_calendar_event_lifecycle",
           "estimated_seconds": 3.8
+        },
+        {
+          "name": "domain::subledger::live_tests_payments_upgrade::cancelled_invoice_refuses_a_new_or_waiting_credit_note",
+          "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_period_rollover::next_period_opens_once_near_the_end_of_the_latest",
+          "estimated_seconds": 2.5
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 337.02,
+      "estimated_seconds": 344.52,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -696,12 +704,24 @@
         {
           "name": "live_tests_calendar::live_tests_calendar_range_people_and_app_dates",
           "estimated_seconds": 3.8
+        },
+        {
+          "name": "domain::home_summary::tests::cancelled_sale_leaves_sales_today",
+          "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_staff_permissions::managed_staff_names_show_profile_name_or_email",
+          "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_period_rollover::next_period_follows_a_month_or_runs_twelve_months",
+          "estimated_seconds": 2.5
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 335.546,
+      "estimated_seconds": 343.046,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -1062,12 +1082,24 @@
         {
           "name": "live_tests_calendar::live_tests_calendar_managed_names",
           "estimated_seconds": 3.8
+        },
+        {
+          "name": "live_tests_warranty_lifecycle::ended_warranties_expire_and_refuse_claims",
+          "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_device_buyback::buying_back_a_sold_phone_takes_in_the_same_device",
+          "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_period_rollover::next_period_waits_without_periods_and_far_from_the_end",
+          "estimated_seconds": 2.5
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 338.617,
+      "estimated_seconds": 346.117,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1416,6 +1448,18 @@
         {
           "name": "live_tests_calendar::live_tests_calendar_recurring_series_end",
           "estimated_seconds": 4.5
+        },
+        {
+          "name": "live_tests_warranty_lifecycle::cancelling_a_sale_voids_its_warranty_and_keeps_claims",
+          "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_device_buyback::taking_in_a_phone_already_known_needs_matching_numbers",
+          "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_period_rollover::next_period_catches_up_consecutive_years_to_today",
+          "estimated_seconds": 2.5
         }
       ]
     }

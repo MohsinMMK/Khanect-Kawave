@@ -21,6 +21,7 @@ pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
     // Aggregate in PostgreSQL so the Home counts are not capped by list-page limits.
     // The business day follows the shop's time zone, regardless of server time.
     // Cast the local date to a timestamp before converting midnight back to UTC.
+    // A cancelled sale stays posted beside its reversal, so it is left out here.
     let row = sqlx::query(
         "WITH sales AS (
             SELECT d.id,
@@ -30,6 +31,9 @@ pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
             FROM documents d
             LEFT JOIN document_lines dl ON dl.document_id = d.id
             WHERE d.doc_type = 'sale' AND d.status = 'posted'
+              AND NOT EXISTS (SELECT 1 FROM documents rev
+                              WHERE rev.originating_document_id = d.id
+                                AND rev.doc_type = 'reversal' AND rev.status = 'posted')
               AND d.posted_at >= (((now() AT TIME ZONE business_time_zone())::date)::timestamp AT TIME ZONE business_time_zone())
               AND d.posted_at < ((((now() AT TIME ZONE business_time_zone())::date + 1)::timestamp) AT TIME ZONE business_time_zone())
             GROUP BY d.id
@@ -170,5 +174,100 @@ mod tests {
             !with_party.parties_empty,
             "any party, active or not, counts"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+    async fn cancelled_sale_leaves_sales_today() {
+        use crate::domain::commerce::SettlementInput;
+        use crate::domain::reversal::{ReverseRequest, reverse_document};
+        use crate::domain::sale::{SaleLineInput, SaleRequest, post_sale};
+
+        let _guard = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let pool = postgres.migrated_pool().await;
+        crate::bootstrap_owner(&pool, "home_owner", "home-fixture-password")
+            .await
+            .expect("home fixture owner");
+        // "Today" is read on every summary; keep it far from midnight.
+        crate::test_support::pin_business_clock_near_noon(&pool).await;
+        let actor: String = sqlx::query_scalar("SELECT id FROM users WHERE username='home_owner'")
+            .fetch_one(&pool)
+            .await
+            .expect("home fixture actor");
+        sqlx::query("INSERT INTO accounting_periods(id,name,starts_on,ends_on,status) VALUES('home-period','Home fixture','1900-01-01','2200-12-31','open')")
+            .execute(&pool).await.expect("home fixture period");
+        sqlx::query(
+            "INSERT INTO parties (id, display_name, is_customer, is_supplier)
+             VALUES ('home-customer', 'Home customer', TRUE, FALSE)",
+        )
+        .execute(&pool)
+        .await
+        .expect("home customer");
+        sqlx::query(
+            "INSERT INTO services (id, name, created_by_user_id) VALUES ('home-service', 'Screen fitting', $1)",
+        )
+        .bind(&actor)
+        .execute(&pool)
+        .await
+        .expect("home service");
+        let sale = |key: &str, price: &str| SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
+            idempotency_key: key.into(),
+            period_id: "home-period".into(),
+            party_id: Some("home-customer".into()),
+            memo: None,
+            discount_amount: None,
+            warranty_policy_id: None,
+            credit_override_reason: None,
+            manual_discount_reason: None,
+            promotion_preview_token: None,
+            lines: vec![SaleLineInput {
+                kind: "service".into(),
+                device_id: None,
+                variant_id: None,
+                service_id: Some("home-service".into()),
+                quantity: Some("1".into()),
+                unit_price: price.into(),
+                pack_version_id: None,
+                line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
+            }],
+            settlements: vec![SettlementInput {
+                method: "on_account".into(),
+                amount: price.into(),
+                terminal_reference: None,
+                cash_session_id: None,
+            }],
+            due_on: None,
+            payment_terms_days: None,
+        };
+        post_sale(&pool, &actor, true, sale("home-kept-sale", "25.00"))
+            .await
+            .expect("kept sale");
+        let cancelled = post_sale(&pool, &actor, true, sale("home-cancelled-sale", "40.00"))
+            .await
+            .expect("sale to cancel");
+        let before = home_summary(&pool).await.expect("summary before cancel");
+        assert_eq!(before.sales_total, "65.00");
+        assert_eq!(before.transactions, 2);
+
+        reverse_document(
+            &pool,
+            &actor,
+            &cancelled.id,
+            ReverseRequest {
+                idempotency_key: "home-cancel".into(),
+                period_id: "home-period".into(),
+                memo: None,
+            },
+        )
+        .await
+        .expect("cancel the sale");
+        let after = home_summary(&pool).await.expect("summary after cancel");
+        assert_eq!(after.sales_total, "25.00", "a cancelled sale adds no money");
+        assert_eq!(after.transactions, 1, "a cancelled sale is not counted");
     }
 }

@@ -985,7 +985,7 @@ async fn shifts_report(
         ));
     }
     let rows = sqlx::query(
-        "SELECT cs.id,cs.status,cs.opened_at,cs.closed_at,u.username,
+        concat!("SELECT cs.id,cs.status,cs.opened_at,cs.closed_at,", crate::staff_name_sql!("u."), " AS username,
                 cs.opening_cash,cs.expected_cash,cs.counted_cash,cs.variance_amount
          FROM cash_sessions cs JOIN users u ON u.id=cs.opened_by_user_id
          WHERE ($1 OR cs.opened_by_user_id=$2 OR cs.status='open')
@@ -993,7 +993,7 @@ async fn shifts_report(
            AND ($4::date IS NULL OR cs.opened_at < ($4::date + INTERVAL '1 day') AT TIME ZONE business_time_zone())
            AND ($7::text IS NULL OR cs.opened_at < $6 OR (cs.opened_at = $6 AND cs.id < $7))
          ORDER BY cs.opened_at DESC, cs.id DESC
-         LIMIT $5",
+         LIMIT $5"),
     )
     .bind(include_books)
     .bind(actor_id)
@@ -1040,14 +1040,14 @@ async fn audit_report(
         ));
     }
     let rows = sqlx::query(
-        "SELECT ae.id,ae.occurred_at,COALESCE(u.username,'system') AS actor,
+        concat!("SELECT ae.id,ae.occurred_at,COALESCE(", crate::staff_name_sql!("u."), ",'system') AS actor,
                 ae.action,ae.entity_type,ae.entity_id
          FROM audit_events ae LEFT JOIN users u ON u.id=ae.actor_user_id
          WHERE ($1::date IS NULL OR ae.occurred_at >= $1::timestamp AT TIME ZONE business_time_zone())
            AND ($2::date IS NULL OR ae.occurred_at < ($2::date + INTERVAL '1 day') AT TIME ZONE business_time_zone())
            AND ($5::text IS NULL OR ae.occurred_at < $4 OR (ae.occurred_at = $4 AND ae.id < $5))
          ORDER BY ae.occurred_at DESC, ae.id DESC
-         LIMIT $3",
+         LIMIT $3"),
     )
     .bind(filter.from_date)
     .bind(filter.to_date)

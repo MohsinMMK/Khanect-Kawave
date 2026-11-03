@@ -92,13 +92,7 @@ async fn reject_reversed_original(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     document_id: &str,
 ) -> Result<(), AppError> {
-    let reversed: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM documents WHERE originating_document_id = $1 AND doc_type = 'reversal' AND status = 'posted')",
-    )
-    .bind(document_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    if reversed {
+    if super::reversal::has_posted_reversal(tx, document_id).await? {
         return Err(AppError::conflict(
             "This document was already cancelled, so it cannot be returned.",
         ));
@@ -388,6 +382,17 @@ pub async fn post_sale_return(
                 .await?;
         if status != "sold" {
             return Err(AppError::conflict("This device is not marked as sold."));
+        }
+        if super::purchase::device_taken_in_since(
+            &mut tx,
+            &request.original_sale_id,
+            Some(&device.device_id),
+        )
+        .await?
+        {
+            return Err(AppError::conflict(
+                "The shop bought this phone back after this sale, so it cannot be returned on it.",
+            ));
         }
         let unit_price: Decimal = orig.try_get("unit_price")?;
         let unit_cost: Decimal = orig
@@ -835,7 +840,8 @@ pub async fn post_sale_return(
                 .await?;
                 sqlx::query(
                     "UPDATE device_warranties SET status = 'voided'
-                     WHERE device_id = $1 AND sale_document_id = $2 AND status = 'active'",
+                     WHERE device_id = $1 AND sale_document_id = $2
+                       AND status IN ('active', 'expired')",
                 )
                 .bind(&device_id)
                 .bind(&request.original_sale_id)
@@ -1262,6 +1268,17 @@ pub async fn post_purchase_return(
         if status != "available" {
             return Err(AppError::conflict(
                 "The device must be in stock to return it to the supplier.",
+            ));
+        }
+        if super::purchase::device_taken_in_since(
+            &mut tx,
+            &request.original_purchase_id,
+            Some(&device.device_id),
+        )
+        .await?
+        {
+            return Err(AppError::conflict(
+                "This phone was bought again on a later purchase. Return it on that purchase.",
             ));
         }
         // R1=A: supplier returns respect other orders' device holds.

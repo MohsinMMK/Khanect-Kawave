@@ -1307,3 +1307,98 @@ async fn reversal_vs_receipt_cannot_erase_an_allocation() {
     tx.rollback().await.unwrap();
     f.assert_balanced().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs coordinator Docker slot; owned disposable database"]
+async fn cancelled_invoice_refuses_a_new_or_waiting_credit_note() {
+    let _serial = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (_, pool) = postgres.router().await;
+    let f = Fixture::new(pool).await;
+    let sale = f.sale("cancelled-credit-sale").await;
+    // A draft made before the cancellation must not be given afterwards.
+    let draft = create_credit_draft(
+        &f.pool,
+        &f.actor,
+        Role::Owner,
+        credit_request(
+            &f,
+            &sale,
+            "cancelled-credit-draft",
+            "10.00",
+            CreditDisposition::CustomerCredit,
+        ),
+    )
+    .await
+    .unwrap();
+    reverse_document(
+        &f.pool,
+        &f.actor,
+        &sale,
+        ReverseRequest {
+            idempotency_key: "cancelled-credit-reverse".into(),
+            period_id: f.periods[1].clone(),
+            memo: None,
+        },
+    )
+    .await
+    .unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM documents")
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+
+    let refused = create_credit_draft(
+        &f.pool,
+        &f.actor,
+        Role::Owner,
+        credit_request(
+            &f,
+            &sale,
+            "cancelled-credit-new",
+            "10.00",
+            CreditDisposition::CustomerCredit,
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code, "conflict");
+    assert_eq!(
+        refused.message,
+        "This invoice was cancelled, so it cannot get a credit note."
+    );
+
+    let refused_issue = issue_credit_note(
+        &f.pool,
+        &f.actor,
+        Role::Owner,
+        &draft.id,
+        transition("cancelled-credit-issue"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused_issue.code, "conflict");
+    assert_eq!(
+        refused_issue.message,
+        "This invoice was cancelled, so it cannot get a credit note."
+    );
+
+    let notes: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM sale_credit_notes WHERE original_sale_id=$1")
+            .bind(&sale)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(notes, 1, "only the earlier draft exists");
+    let status = get_credit_note(&f.pool, Role::Owner, &draft.id)
+        .await
+        .unwrap()
+        .status;
+    assert_eq!(status, "draft");
+    let after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM documents")
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(after, before, "no credit document was posted");
+    f.assert_balanced().await;
+}

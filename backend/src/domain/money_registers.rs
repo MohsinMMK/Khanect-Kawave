@@ -315,7 +315,7 @@ pub async fn list_payment_register_page(
         // settlement totals are read for every candidate only while a search
         // or an amount sort needs them; staff names, methods and settlement
         // lines are gathered for the page alone.
-        "WITH listed AS (
+        concat!("WITH listed AS (
             SELECT d.id, d.doc_type, d.doc_number, d.party_id, p.display_name AS party_name,
                    d.memo, d.posted_at, d.posted_by_user_id,
                    COALESCE(d.transaction_date, (d.posted_at AT TIME ZONE business_time_zone())::date)
@@ -376,7 +376,7 @@ pub async fn list_payment_register_page(
          )
          SELECT paged.id, paged.doc_type, paged.doc_number, paged.party_id, paged.party_name,
                 paged.memo, paged.posted_at, paged.business_date, paged.cancelled,
-                paged.total_count, u.username AS staff_name,
+                paged.total_count, ", crate::staff_name_sql!("u."), " AS staff_name,
                 COALESCE(st.amount, 0) AS amount,
                 COALESCE(st.methods, ARRAY[]::text[]) AS methods,
                 COALESCE(st.settlements, '[]'::jsonb) AS settlements
@@ -391,7 +391,7 @@ pub async fn list_payment_register_page(
                     ) ORDER BY rs.created_at, rs.id) AS settlements
              FROM recorded_settlements rs WHERE rs.document_id = paged.id
          ) st ON TRUE
-         ORDER BY paged.position",
+         ORDER BY paged.position"),
     )
     .bind(&filter.kinds)
     .bind(filter.party_id)
@@ -553,7 +553,7 @@ pub async fn list_expense_register_page(
         // As for payments: filter, count and page on cheap columns first.
         // The booked account and settlement totals are read for every
         // candidate only while a search or an amount sort needs them.
-        "WITH listed AS (
+        concat!("WITH listed AS (
             SELECT d.id, d.doc_number, d.memo, d.posted_at, d.posted_by_user_id,
                    COALESCE(d.transaction_date, (d.posted_at AT TIME ZONE business_time_zone())::date)
                        AS business_date,
@@ -623,7 +623,7 @@ pub async fn list_expense_register_page(
          )
          SELECT paged.id, paged.doc_number, paged.memo, paged.posted_at, paged.business_date,
                 paged.cancelled, paged.category_id, paged.category_name, paged.total_count,
-                u.username AS staff_name, acct.code AS account_code, acct.name AS account_name,
+                ", crate::staff_name_sql!("u."), " AS staff_name, acct.code AS account_code, acct.name AS account_name,
                 COALESCE(st.amount, 0) AS amount,
                 COALESCE(st.methods, ARRAY[]::text[]) AS methods,
                 COALESCE(st.settlements, '[]'::jsonb) AS settlements
@@ -646,7 +646,7 @@ pub async fn list_expense_register_page(
                     ) ORDER BY rs.created_at, rs.id) AS settlements
              FROM recorded_settlements rs WHERE rs.document_id = paged.id
          ) st ON TRUE
-         ORDER BY paged.position",
+         ORDER BY paged.position"),
     )
     .bind(filter.category_id)
     .bind(filter.id)

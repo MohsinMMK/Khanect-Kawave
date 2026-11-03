@@ -20,6 +20,21 @@ pub struct ReverseRequest {
     pub memo: Option<String>,
 }
 
+/// A cancelled document stays posted; its posted reversal is what marks it
+/// cancelled. Call under the original's row lock so the answer holds.
+pub(crate) async fn has_posted_reversal(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    document_id: &str,
+) -> Result<bool, AppError> {
+    let reversed = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM documents WHERE originating_document_id = $1 AND doc_type = 'reversal' AND status = 'posted')",
+    )
+    .bind(document_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(reversed)
+}
+
 /// Linked reversal. Original posted document stays immutable.
 ///
 /// Allowed only when dependents do not make history impossible:
@@ -170,13 +185,7 @@ pub async fn reverse_document(
             "This sale has a pending pickup, delivery or service. Cancel that first, or use a return.",
         ));
     }
-    let existing: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM documents WHERE originating_document_id = $1 AND doc_type = 'reversal' AND status = 'posted')",
-    )
-    .bind(document_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if existing {
+    if has_posted_reversal(&mut tx, document_id).await? {
         return Err(AppError::conflict("This document is already cancelled."));
     }
     // Allocation acquires this same document lock before balances. Keep the
@@ -275,8 +284,38 @@ pub async fn reverse_document(
                     .execute(&mut *tx)
                     .await?;
             }
+            // A phone the shop had before keeps its device row when it is bought
+            // back, and its earlier state is not kept, so cancelling the purchase
+            // that took it in again cannot put it back. That purchase stays.
+            // Earlier documents that were cancelled, and their cancellations, do
+            // not count: re-entering a cancelled purchase can be cancelled again.
+            let taken_back: bool = sqlx::query_scalar(
+                "SELECT EXISTS(
+                    SELECT 1 FROM stock_cost_events inbound
+                    JOIN stock_cost_events earlier ON earlier.device_id = inbound.device_id
+                    WHERE inbound.document_id = $1 AND inbound.quantity > 0
+                      AND earlier.document_id <> inbound.document_id
+                      AND earlier.event_seq < inbound.event_seq
+                      AND NOT EXISTS (
+                          SELECT 1 FROM documents rev
+                          WHERE rev.doc_type = 'reversal' AND rev.status = 'posted'
+                            AND (rev.originating_document_id = earlier.document_id
+                                 OR rev.id = earlier.document_id)
+                      )
+                )",
+            )
+            .bind(document_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if taken_back {
+                return Err(AppError::conflict(
+                    "This purchase took back a phone the shop had before, so it cannot be cancelled. Return the phone or sell it instead.",
+                ));
+            }
             // A device can become available again after transfer/return. Intake
             // compensation is safe only while its original stock remains untouched.
+            // Only events after this receipt count: earlier ones are a cancelled
+            // purchase and its cancellation, allowed through above.
             let moved: bool = sqlx::query_scalar(
                 "SELECT EXISTS(
                     SELECT 1 FROM stock_cost_events inbound
@@ -287,6 +326,7 @@ pub async fn reverse_document(
                             SELECT 1 FROM stock_cost_events dependent
                             WHERE dependent.device_id = inbound.device_id
                               AND dependent.document_id <> inbound.document_id
+                              AND dependent.event_seq > inbound.event_seq
                               AND dependent.quantity < 0
                         ))
                 )",
@@ -423,6 +463,11 @@ pub async fn reverse_document(
                     "This sale cannot be cancelled because some devices were already returned or changed. Use a return instead.",
                 ));
             }
+            if super::purchase::device_taken_in_since(&mut tx, document_id, None).await? {
+                return Err(AppError::conflict(
+                    "This sale cannot be cancelled because the shop bought one of its phones back later.",
+                ));
+            }
         }
         "card_settlement" => {
             return Err(AppError::conflict("A card payout cannot be undone yet."));
@@ -557,6 +602,18 @@ pub async fn reverse_document(
                 .await?;
             }
         }
+    }
+    // A cancelled sale gives its devices back to stock, so their warranties
+    // from this sale end here, as a sale return does; one the sweep already
+    // expired is voided too. Claims stay as they are.
+    if doc_type == "sale" {
+        sqlx::query(
+            "UPDATE device_warranties SET status = 'voided'
+             WHERE sale_document_id = $1 AND status IN ('active', 'expired')",
+        )
+        .bind(document_id)
+        .execute(&mut *tx)
+        .await?;
     }
 
     // Lot identity compensation (L1/L2): mirror identified allocations so a

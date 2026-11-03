@@ -337,15 +337,23 @@ async fn weekly_summary(
     let Some(sunday) = summary_week(shop_now) else {
         return Ok(None);
     };
-    // The week runs midnight to midnight in the shop's zone, not UTC.
+    // The week runs midnight to midnight in the shop's zone, not UTC. A
+    // cancelled sale or payment stays posted beside its reversal, so both are
+    // left out.
     let row = sqlx::query(
         "SELECT
-            (SELECT COUNT(*) FROM documents WHERE doc_type = 'sale' AND status = 'posted'
-               AND posted_at >= ($1::date - 7)::timestamp AT TIME ZONE business_time_zone()
-               AND posted_at < $1::date::timestamp AT TIME ZONE business_time_zone()) AS sales,
+            (SELECT COUNT(*) FROM documents d WHERE d.doc_type = 'sale' AND d.status = 'posted'
+               AND NOT EXISTS (SELECT 1 FROM documents rev
+                               WHERE rev.originating_document_id = d.id
+                                 AND rev.doc_type = 'reversal' AND rev.status = 'posted')
+               AND d.posted_at >= ($1::date - 7)::timestamp AT TIME ZONE business_time_zone()
+               AND d.posted_at < $1::date::timestamp AT TIME ZONE business_time_zone()) AS sales,
             (SELECT COALESCE(SUM(r.amount), 0) FROM recorded_settlements r
                JOIN documents d ON d.id = r.document_id
                WHERE d.doc_type IN ('customer_receipt', 'customer_deposit') AND d.status = 'posted'
+                 AND NOT EXISTS (SELECT 1 FROM documents rev
+                                 WHERE rev.originating_document_id = d.id
+                                   AND rev.doc_type = 'reversal' AND rev.status = 'posted')
                  AND d.posted_at >= ($1::date - 7)::timestamp AT TIME ZONE business_time_zone()
                  AND d.posted_at < $1::date::timestamp AT TIME ZONE business_time_zone()) AS received,
             (SELECT COALESCE(SUM(s.open_amount), 0) FROM subledger_entries s
@@ -685,6 +693,145 @@ mod tests {
             0
         );
         tx.rollback().await.unwrap();
+
+        weekly_summary_leaves_out_cancelled_documents(&pool).await;
         pool.close().await;
+    }
+
+    /// A cancelled sale or payment stays posted beside its reversal; the
+    /// weekly summary counts neither.
+    async fn weekly_summary_leaves_out_cancelled_documents(pool: &PgPool) {
+        use crate::domain::commerce::SettlementInput;
+        use crate::domain::payments::{MoneyRequest, post_customer_receipt};
+        use crate::domain::reversal::{ReverseRequest, reverse_document};
+        use crate::domain::sale::{SaleLineInput, SaleRequest, post_sale};
+
+        crate::bootstrap_owner(pool, "summary_owner", "correct-horse-battery")
+            .await
+            .expect("summary owner");
+        crate::test_support::pin_business_clock_near_noon(pool).await;
+        let actor: String =
+            sqlx::query_scalar("SELECT id FROM users WHERE username = 'summary_owner'")
+                .fetch_one(pool)
+                .await
+                .expect("summary actor");
+        sqlx::raw_sql(
+            "INSERT INTO accounting_periods (id, name, starts_on, ends_on, status)
+             VALUES ('summary-period', 'Summary period', '1900-01-01', '2200-12-31', 'open');
+             INSERT INTO parties (id, display_name, is_customer, is_supplier)
+             VALUES ('summary-customer', 'Summary customer', TRUE, FALSE);",
+        )
+        .execute(pool)
+        .await
+        .expect("summary fixture");
+        sqlx::query(
+            "INSERT INTO services (id, name, created_by_user_id)
+             VALUES ('summary-service', 'Screen fitting', $1)",
+        )
+        .bind(&actor)
+        .execute(pool)
+        .await
+        .expect("summary service");
+        let sale = |key: &str, price: &str| SaleRequest {
+            customer_reference: None,
+            customer_notes: None,
+            idempotency_key: key.into(),
+            period_id: "summary-period".into(),
+            party_id: Some("summary-customer".into()),
+            memo: None,
+            discount_amount: None,
+            warranty_policy_id: None,
+            credit_override_reason: None,
+            manual_discount_reason: None,
+            promotion_preview_token: None,
+            lines: vec![SaleLineInput {
+                kind: "service".into(),
+                device_id: None,
+                variant_id: None,
+                service_id: Some("summary-service".into()),
+                quantity: Some("1".into()),
+                unit_price: price.into(),
+                pack_version_id: None,
+                line_amount_override: None,
+                discount_amount: None,
+                discount_percent: None,
+            }],
+            settlements: vec![SettlementInput {
+                method: "on_account".into(),
+                amount: price.into(),
+                terminal_reference: None,
+                cash_session_id: None,
+            }],
+            due_on: None,
+            payment_terms_days: None,
+        };
+        let receipt = |key: &str, amount: &str| MoneyRequest {
+            idempotency_key: key.into(),
+            period_id: "summary-period".into(),
+            party_id: "summary-customer".into(),
+            memo: None,
+            settlements: vec![SettlementInput {
+                method: "bank_transfer".into(),
+                amount: amount.into(),
+                terminal_reference: None,
+                cash_session_id: None,
+            }],
+            allocations: None,
+        };
+        post_sale(pool, &actor, true, sale("summary-kept-sale", "25.00"))
+            .await
+            .expect("kept sale");
+        let cancelled_sale = post_sale(pool, &actor, true, sale("summary-cancel-sale", "40.00"))
+            .await
+            .expect("sale to cancel");
+        post_customer_receipt(pool, &actor, receipt("summary-kept-receipt", "30.00"))
+            .await
+            .expect("kept receipt");
+        let cancelled_receipt =
+            post_customer_receipt(pool, &actor, receipt("summary-cancel-receipt", "50.00"))
+                .await
+                .expect("receipt to cancel");
+
+        // The Sunday summary whose week holds business today.
+        let today: NaiveDate =
+            sqlx::query_scalar("SELECT (now() AT TIME ZONE business_time_zone())::date")
+                .fetch_one(pool)
+                .await
+                .expect("business today");
+        let sunday = today + Duration::days(7 - i64::from(today.weekday().num_days_from_sunday()));
+        let shop_now = sunday.and_hms_opt(8, 0, 0).expect("Sunday morning");
+        let before = weekly_summary(pool, "QAR", shop_now)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(before.lines[0], "Sales last week: 2");
+        assert_eq!(before.lines[1], "Payments received: QAR 80.00");
+
+        for (key, document_id) in [
+            ("summary-cancel-sale-rev", &cancelled_sale.id),
+            ("summary-cancel-receipt-rev", &cancelled_receipt.id),
+        ] {
+            reverse_document(
+                pool,
+                &actor,
+                document_id,
+                ReverseRequest {
+                    idempotency_key: key.into(),
+                    period_id: "summary-period".into(),
+                    memo: None,
+                },
+            )
+            .await
+            .expect("cancel");
+        }
+        let after = weekly_summary(pool, "QAR", shop_now)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(after.lines[0], "Sales last week: 1", "a cancelled sale");
+        assert_eq!(
+            after.lines[1], "Payments received: QAR 30.00",
+            "a cancelled payment"
+        );
     }
 }

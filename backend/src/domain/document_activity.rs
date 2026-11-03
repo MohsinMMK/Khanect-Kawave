@@ -104,13 +104,15 @@ pub async fn invoice_activity(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let invoice = sqlx::query(
-        "SELECT d.doc_type, d.doc_number, d.posted_at, d.created_at, u.username AS actor_name,
+    let invoice = sqlx::query(concat!(
+        "SELECT d.doc_type, d.doc_number, d.posted_at, d.created_at, ",
+        crate::staff_name_sql!("u."),
+        " AS actor_name,
                 (SELECT COALESCE(SUM(CASE WHEN dl.line_kind = 'account'
                      THEN -dl.line_amount ELSE dl.line_amount END), 0)
                  FROM document_lines dl WHERE dl.document_id = d.id) AS total
-         FROM documents d LEFT JOIN users u ON u.id = d.posted_by_user_id WHERE d.id = $1",
-    )
+         FROM documents d LEFT JOIN users u ON u.id = d.posted_by_user_id WHERE d.id = $1"
+    ))
     .bind(document_id)
     .fetch_optional(&mut *tx)
     .await?
@@ -120,10 +122,12 @@ pub async fn invoice_activity(
     }
     let mut events = Vec::new();
 
-    let draft = sqlx::query(
-        "SELECT dr.created_at, u.username AS actor_name FROM invoice_drafts dr
-         LEFT JOIN users u ON u.id = dr.created_by_user_id WHERE dr.consumed_document_id = $1",
-    )
+    let draft = sqlx::query(concat!(
+        "SELECT dr.created_at, ",
+        crate::staff_name_sql!("u."),
+        " AS actor_name FROM invoice_drafts dr
+         LEFT JOIN users u ON u.id = dr.created_by_user_id WHERE dr.consumed_document_id = $1"
+    ))
     .bind(document_id)
     .fetch_optional(&mut *tx)
     .await?;
@@ -166,11 +170,13 @@ pub async fn invoice_activity(
     ));
 
     // Owner corrections (0084): what changed and why, newest last.
-    let corrections = sqlx::query(
-        "SELECT c.created_at, c.reason, c.before_facts, c.after_facts, u.username AS actor_name
+    let corrections = sqlx::query(concat!(
+        "SELECT c.created_at, c.reason, c.before_facts, c.after_facts, ",
+        crate::staff_name_sql!("u."),
+        " AS actor_name
          FROM document_corrections c LEFT JOIN users u ON u.id = c.corrected_by_user_id
-         WHERE c.document_id = $1 ORDER BY c.revision",
-    )
+         WHERE c.document_id = $1 ORDER BY c.revision"
+    ))
     .bind(document_id)
     .fetch_all(&mut *tx)
     .await?;
@@ -203,13 +209,15 @@ pub async fn invoice_activity(
     }
 
     // Staff PDF generation (each authorized artifact request).
-    for row in sqlx::query(
-        "SELECT r.created_at, a.template, a.paper, u.username AS actor_name
+    for row in sqlx::query(concat!(
+        "SELECT r.created_at, a.template, a.paper, ",
+        crate::staff_name_sql!("u."),
+        " AS actor_name
          FROM document_artifact_requests r
          JOIN document_artifacts a ON a.id = r.artifact_id AND a.document_id = r.document_id
          LEFT JOIN users u ON u.id = r.actor_id
-         WHERE r.document_id = $1 ORDER BY r.created_at LIMIT 200",
-    )
+         WHERE r.document_id = $1 ORDER BY r.created_at LIMIT 200"
+    ))
     .bind(document_id)
     .fetch_all(&mut *tx)
     .await?
@@ -226,12 +234,14 @@ pub async fn invoice_activity(
         ));
     }
     // Invoice emails (reminders are listed from their own records below).
-    for row in sqlx::query(
-        "SELECT dd.created_at, dd.recipient_email, dd.status, u.username AS actor_name
+    for row in sqlx::query(concat!(
+        "SELECT dd.created_at, dd.recipient_email, dd.status, ",
+        crate::staff_name_sql!("u."),
+        " AS actor_name
          FROM document_deliveries dd LEFT JOIN users u ON u.id = dd.actor_id
          WHERE dd.document_id = $1 AND dd.purpose = 'document'
-         ORDER BY dd.created_at LIMIT 200",
-    )
+         ORDER BY dd.created_at LIMIT 200"
+    ))
     .bind(document_id)
     .fetch_all(&mut *tx)
     .await?
@@ -247,14 +257,16 @@ pub async fn invoice_activity(
             Some(delivery_state_label(&row.try_get::<String, _>("status")?).to_owned()),
         ));
     }
-    for row in sqlx::query(
+    for row in sqlx::query(concat!(
         "SELECT r.created_at, r.recipient_email, r.outstanding_amount, dd.status,
-                u.username AS actor_name
+                ",
+        crate::staff_name_sql!("u."),
+        " AS actor_name
          FROM invoice_payment_reminders r
          LEFT JOIN document_deliveries dd ON dd.id = r.delivery_id
          LEFT JOIN users u ON u.id = r.created_by_user_id
-         WHERE r.document_id = $1 ORDER BY r.created_at LIMIT 200",
-    )
+         WHERE r.document_id = $1 ORDER BY r.created_at LIMIT 200"
+    ))
     .bind(document_id)
     .fetch_all(&mut *tx)
     .await?
@@ -275,15 +287,19 @@ pub async fn invoice_activity(
             )),
         ));
     }
-    for row in sqlx::query(
+    for row in sqlx::query(concat!(
         "SELECT l.created_at, l.expires_at, l.revoked_at, l.first_viewed_at, l.last_viewed_at,
                 l.view_count, l.last_downloaded_at, l.download_count,
-                creator.username AS creator_name, revoker.username AS revoker_name
+                ",
+        crate::staff_name_sql!("creator."),
+        " AS creator_name, ",
+        crate::staff_name_sql!("revoker."),
+        " AS revoker_name
          FROM invoice_share_links l
          LEFT JOIN users creator ON creator.id = l.created_by_user_id
          LEFT JOIN users revoker ON revoker.id = l.revoked_by_user_id
-         WHERE l.document_id = $1 ORDER BY l.created_at LIMIT 100",
-    )
+         WHERE l.document_id = $1 ORDER BY l.created_at LIMIT 100"
+    ))
     .bind(document_id)
     .fetch_all(&mut *tx)
     .await?
@@ -336,9 +352,11 @@ pub async fn invoice_activity(
     }
     // Allocations against this invoice's receivable. Credits from returns,
     // credit notes and reversals are reported on their own documents below.
-    for row in sqlx::query(
+    for row in sqlx::query(concat!(
         "SELECT a.created_at, a.amount, src.id AS source_document_id, src.doc_type,
-                src.doc_number, se.entry_kind AS source_kind, u.username AS actor_name
+                src.doc_number, se.entry_kind AS source_kind, ",
+        crate::staff_name_sql!("u."),
+        " AS actor_name
          FROM allocations a
          JOIN subledger_entries target ON target.id = a.target_entry_id
          JOIN subledger_entries se ON se.id = a.source_entry_id
@@ -346,8 +364,8 @@ pub async fn invoice_activity(
          LEFT JOIN users u ON u.id = a.created_by_user_id
          WHERE target.document_id = $1 AND target.entry_kind = 'receivable'
            AND COALESCE(src.doc_type, '') NOT IN ('sale_return', 'sale_credit_note', 'reversal')
-         ORDER BY a.created_at, a.id LIMIT 500",
-    )
+         ORDER BY a.created_at, a.id LIMIT 500"
+    ))
     .bind(document_id)
     .fetch_all(&mut *tx)
     .await?
@@ -386,9 +404,11 @@ pub async fn invoice_activity(
         events.push(item);
     }
     // Returns, credit notes and reversal recorded against this invoice.
-    for row in sqlx::query(
+    for row in sqlx::query(concat!(
         "SELECT d.id, d.doc_type, d.doc_number, COALESCE(d.posted_at, d.created_at) AS at,
-                u.username AS actor_name, cn.amount AS credit_amount,
+                ",
+        crate::staff_name_sql!("u."),
+        " AS actor_name, cn.amount AS credit_amount,
                 (SELECT COALESCE(SUM(a.amount), 0) FROM allocations a
                  JOIN subledger_entries target ON target.id = a.target_entry_id
                  WHERE a.document_id = d.id AND target.document_id = $1) AS applied
@@ -400,8 +420,8 @@ pub async fn invoice_activity(
                  AND d.doc_type IN ('sale_return', 'sale_credit_note', 'reversal'))
                 OR d.id IN (SELECT issued_document_id FROM sale_credit_notes
                             WHERE original_sale_id = $1 AND issued_document_id IS NOT NULL))
-         ORDER BY at, d.id",
-    )
+         ORDER BY at, d.id"
+    ))
     .bind(document_id)
     .fetch_all(&mut *tx)
     .await?
@@ -446,10 +466,12 @@ pub async fn quote_activity(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let work = sqlx::query(
-        "SELECT w.kind, w.work_number, w.created_at, u.username AS actor_name
-         FROM sales_work_items w LEFT JOIN users u ON u.id = w.created_by_user_id WHERE w.id = $1",
-    )
+    let work = sqlx::query(concat!(
+        "SELECT w.kind, w.work_number, w.created_at, ",
+        crate::staff_name_sql!("u."),
+        " AS actor_name
+         FROM sales_work_items w LEFT JOIN users u ON u.id = w.created_by_user_id WHERE w.id = $1"
+    ))
     .bind(work_id)
     .fetch_optional(&mut *tx)
     .await?
@@ -460,7 +482,7 @@ pub async fn quote_activity(
     let mut events = Vec::new();
     let mut saw_create = false;
     for row in sqlx::query(
-        "SELECT ae.occurred_at, ae.action, u.username AS actor_name,
+        concat!("SELECT ae.occurred_at, ae.action, ", crate::staff_name_sql!("u."), " AS actor_name,
                 ae.payload->>'revision_id' AS revision_id, ae.payload->>'reason' AS reason,
                 ae.payload->>'document_id' AS document_id,
                 rev.revision_number, d.doc_number, d.doc_type,
@@ -478,7 +500,7 @@ pub async fn quote_activity(
            AND ae.action IN ('sales_work.create','sales_work.issue','quote.revision.issue',
                              'quote.approve','sales_work.accept','quote.decline','quote.revise',
                              'quote.grant.revoke','sales_work.cancel','sales_work.fulfill')
-         ORDER BY ae.occurred_at, ae.id LIMIT 500",
+         ORDER BY ae.occurred_at, ae.id LIMIT 500"),
     )
     .bind(work_id)
     .fetch_all(&mut *tx)
@@ -573,13 +595,15 @@ pub async fn quote_activity(
             None,
         ));
     }
-    for row in sqlx::query(
+    for row in sqlx::query(concat!(
         "SELECT dd.created_at, dd.recipient_email, dd.status, dd.quote_revision,
-                u.username AS actor_name
+                ",
+        crate::staff_name_sql!("u."),
+        " AS actor_name
          FROM document_deliveries dd LEFT JOIN users u ON u.id = dd.actor_id
          WHERE dd.document_id = $1 AND dd.purpose = 'quote_approval'
-         ORDER BY dd.created_at LIMIT 200",
-    )
+         ORDER BY dd.created_at LIMIT 200"
+    ))
     .bind(work_id)
     .fetch_all(&mut *tx)
     .await?
@@ -598,13 +622,15 @@ pub async fn quote_activity(
             Some(detail.join(" · ")),
         ));
     }
-    for row in sqlx::query(
-        "SELECT r.created_at, a.template, a.paper, a.snapshot_version, u.username AS actor_name
+    for row in sqlx::query(concat!(
+        "SELECT r.created_at, a.template, a.paper, a.snapshot_version, ",
+        crate::staff_name_sql!("u."),
+        " AS actor_name
          FROM document_artifact_requests r
          JOIN document_artifacts a ON a.id = r.artifact_id AND a.document_id = r.document_id
          LEFT JOIN users u ON u.id = r.actor_id
-         WHERE r.document_id = $1 ORDER BY r.created_at LIMIT 200",
-    )
+         WHERE r.document_id = $1 ORDER BY r.created_at LIMIT 200"
+    ))
     .bind(work_id)
     .fetch_all(&mut *tx)
     .await?

@@ -60,12 +60,18 @@ pub struct PartyNoteDone {
 
 macro_rules! note_select_sql {
     () => {
-        "SELECT n.id, n.party_id, n.body, n.follow_up_on, n.created_by_user_id,
-            cu.username AS created_by_name, n.created_at, n.done_at, du.username AS done_by_name,
+        concat!(
+            "SELECT n.id, n.party_id, n.body, n.follow_up_on, n.created_by_user_id,
+            ",
+            crate::staff_name_sql!("cu."),
+            " AS created_by_name, n.created_at, n.done_at, ",
+            crate::staff_name_sql!("du."),
+            " AS done_by_name,
             n.edited_at
          FROM party_notes n
          JOIN users cu ON cu.id = n.created_by_user_id
          LEFT JOIN users du ON du.id = n.done_by_user_id "
+        )
     };
 }
 

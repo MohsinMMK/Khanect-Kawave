@@ -409,14 +409,17 @@ fn map_write_error(error: sqlx::Error) -> AppError {
 
 const AUDIT_ENTITY: &str = "pos_held_cart";
 
-const VIEW_SELECT: &str =
-    "SELECT d.*, p.display_name AS party_name, cu.username AS created_by_name,
+const VIEW_SELECT: &str = concat!(
+    "SELECT d.*, p.display_name AS party_name, ",
+    crate::staff_name_sql!("cu."),
+    " AS created_by_name,
         doc.doc_number AS consumed_document_number
  FROM pos_held_carts d
  LEFT JOIN parties p ON p.id = d.party_id
  JOIN users cu ON cu.id = d.created_by_user_id
  LEFT JOIN documents doc ON doc.id = d.consumed_document_id
- WHERE d.id = $1 AND ($2::text IS NULL OR d.created_by_user_id = $2)";
+ WHERE d.id = $1 AND ($2::text IS NULL OR d.created_by_user_id = $2)"
+);
 
 fn view_from_row(row: &sqlx::postgres::PgRow) -> Result<PosHeldCartView, AppError> {
     let content: serde_json::Value = row.try_get("content")?;
@@ -696,10 +699,12 @@ pub async fn list_pos_held_cart_page(
     } else {
         None
     };
-    let rows = sqlx::query(
+    let rows = sqlx::query(concat!(
         "SELECT d.id, d.status, d.version, d.party_id, p.display_name AS party_name,
                 d.line_count, d.estimated_gross, d.created_by_user_id,
-                cu.username AS created_by_name, d.created_at, d.updated_at
+                ",
+        crate::staff_name_sql!("cu."),
+        " AS created_by_name, d.created_at, d.updated_at
          FROM pos_held_carts d
          LEFT JOIN parties p ON p.id = d.party_id
          JOIN users cu ON cu.id = d.created_by_user_id
@@ -707,12 +712,14 @@ pub async fn list_pos_held_cart_page(
            AND ($1::text IS NULL OR d.created_by_user_id = $1)
            AND ($2::text IS NULL OR strpos(lower(
                  COALESCE(p.display_name, 'Walk-in customer') || ' ' ||
-                 cu.username),
+                 ",
+        crate::staff_name_sql!("cu."),
+        "),
                  lower($2)) > 0)
            AND ($3::timestamptz IS NULL OR (d.updated_at, d.id) < ($3, $4))
          ORDER BY d.updated_at DESC, d.id DESC
-         LIMIT $5",
-    )
+         LIMIT $5"
+    ))
     .bind(creator)
     .bind(search)
     .bind(cursor.as_ref().map(|value| value.0))

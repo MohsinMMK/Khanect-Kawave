@@ -22,6 +22,17 @@ use super::subledger::insert_entry;
 use crate::error::AppError;
 use crate::ids::new_id;
 
+/// One device line of a purchase. A phone the shop had before keeps its old
+/// device row, so `identifiers` then holds only the numbers it did not have.
+struct DeviceIntakeRow {
+    device_id: String,
+    variant_id: String,
+    cost: Decimal,
+    identifiers: Vec<IdentifierInput>,
+    condition: String,
+    taken_in_again: bool,
+}
+
 type AccessoryRow = (
     String,
     Decimal,
@@ -206,8 +217,7 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
 
     let mut gl = Vec::new();
     let mut total = Decimal::ZERO;
-    let mut created_devices: Vec<(String, String, Decimal, Vec<IdentifierInput>, String)> =
-        Vec::new();
+    let mut created_devices: Vec<DeviceIntakeRow> = Vec::new();
     let mut accessory_rows: Vec<AccessoryRow> = Vec::new();
     let mut line_no = 0;
 
@@ -220,18 +230,19 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
         let condition = parse_condition(&device.condition)?.to_string();
         let cost = device_specific_cost(money_positive(&device.unit_cost, "unit_cost")?);
         let identifiers = parse_identifiers(&required_kind, &device.identifiers)?;
-        let device_id = new_id();
-        created_devices.push((
-            device_id,
-            device.variant_id.clone(),
+        created_devices.push(DeviceIntakeRow {
+            device_id: new_id(),
+            variant_id: device.variant_id.clone(),
             cost,
             identifiers,
             condition,
-        ));
+            taken_in_again: false,
+        });
         total += cost;
         let inv = account_by_purpose(tx, "inventory_device").await?;
         gl.push(debit(inv, cost, None, "device"));
     }
+    match_known_devices(tx, &mut created_devices).await?;
 
     for accessory in accessories {
         let (tracking, _, _) = lock_variant(tx, &accessory.variant_id).await?;
@@ -363,21 +374,57 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
     )
     .await?;
 
-    for (device_id, variant_id, cost, identifiers, condition) in &created_devices {
-        sqlx::query(
-            "INSERT INTO devices (
-                id, variant_id, condition_at_acquisition, status, acquisition_cost,
-                current_cost, notes, location_id, location_provenance
-             ) VALUES ($1,$2,$3,'available',$4,$4,$5,$6,'captured_current_shop')",
-        )
-        .bind(device_id)
-        .bind(variant_id)
-        .bind(condition)
-        .bind(cost)
-        .bind("")
-        .bind(&location_id)
-        .execute(&mut **tx)
-        .await?;
+    for row in &created_devices {
+        let DeviceIntakeRow {
+            device_id,
+            variant_id,
+            cost,
+            identifiers,
+            condition,
+            taken_in_again,
+        } = row;
+        if *taken_in_again {
+            // The phone comes back into stock as this purchase states it;
+            // its notes, earlier documents and stock history stay as they were.
+            sqlx::query(
+                "UPDATE devices
+                 SET variant_id = $2, condition_at_acquisition = $3, status = 'available',
+                     acquisition_cost = $4, current_cost = $4,
+                     location_id = $5, location_provenance = 'captured_current_shop',
+                     updated_at = now()
+                 WHERE id = $1",
+            )
+            .bind(device_id)
+            .bind(variant_id)
+            .bind(condition)
+            .bind(cost)
+            .bind(&location_id)
+            .execute(&mut **tx)
+            .await?;
+            // The warranty belonged to the customer it was sold to.
+            sqlx::query(
+                "UPDATE device_warranties SET status = 'voided'
+                 WHERE device_id = $1 AND status IN ('active', 'expired')",
+            )
+            .bind(device_id)
+            .execute(&mut **tx)
+            .await?;
+        } else {
+            sqlx::query(
+                "INSERT INTO devices (
+                    id, variant_id, condition_at_acquisition, status, acquisition_cost,
+                    current_cost, notes, location_id, location_provenance
+                 ) VALUES ($1,$2,$3,'available',$4,$4,$5,$6,'captured_current_shop')",
+            )
+            .bind(device_id)
+            .bind(variant_id)
+            .bind(condition)
+            .bind(cost)
+            .bind("")
+            .bind(&location_id)
+            .execute(&mut **tx)
+            .await?;
+        }
         for ident in identifiers {
             sqlx::query(
                 "INSERT INTO device_identifiers (
@@ -525,4 +572,185 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
         .await?;
     }
     load_document(tx, &posted.document_id).await
+}
+
+fn identifier_label(identifier: &IdentifierInput) -> String {
+    if identifier.identifier_type == "imei" {
+        format!("IMEI {}", identifier.value)
+    } else {
+        format!("serial number {}", identifier.value)
+    }
+}
+
+/// The device that already carries this IMEI, or this serial for this make.
+async fn identifier_owner(
+    tx: &mut Transaction<'_, Postgres>,
+    identifier: &IdentifierInput,
+) -> Result<Option<String>, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT device_id FROM device_identifiers
+         WHERE identifier_type = $1 AND value = $2
+           AND manufacturer_scope IS NOT DISTINCT FROM $3",
+    )
+    .bind(&identifier.identifier_type)
+    .bind(&identifier.value)
+    .bind(&identifier.manufacturer_scope)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+/// A dual-SIM phone has two IMEIs.
+const MAX_DEVICE_IMEIS: usize = 2;
+
+/// A phone the shop sold, returned to its supplier or wrote off can be bought
+/// again. Its IMEI or serial already belongs to a device, so the purchase takes
+/// that device in again instead of making a new one. Devices lock after the
+/// variants, in id order, and every decision reads the locked rows.
+async fn match_known_devices(
+    tx: &mut Transaction<'_, Postgres>,
+    rows: &mut [DeviceIntakeRow],
+) -> Result<(), AppError> {
+    let mut seen = std::collections::HashSet::new();
+    for identifier in rows.iter().flat_map(|row| row.identifiers.iter()) {
+        if !seen.insert((
+            identifier.identifier_type.as_str(),
+            identifier.manufacturer_scope.as_deref(),
+            identifier.value.as_str(),
+        )) {
+            return Err(AppError::validation(format!(
+                "The {} is entered more than once.",
+                identifier_label(identifier)
+            )));
+        }
+    }
+
+    let mut known_ids: Vec<String> = Vec::new();
+    for identifier in rows.iter().flat_map(|row| row.identifiers.iter()) {
+        if let Some(device_id) = identifier_owner(tx, identifier).await? {
+            known_ids.push(device_id);
+        }
+    }
+    if known_ids.is_empty() {
+        return Ok(());
+    }
+    known_ids.sort_unstable();
+    known_ids.dedup();
+    for device_id in &known_ids {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(format!("device:{device_id}"))
+            .execute(&mut **tx)
+            .await?;
+    }
+    sqlx::query("SELECT id FROM devices WHERE id = ANY($1) ORDER BY id FOR UPDATE")
+        .bind(&known_ids)
+        .fetch_all(&mut **tx)
+        .await?;
+
+    let mut taken: Vec<(String, String)> = Vec::new();
+    for row in rows.iter_mut() {
+        let mut owners: Vec<Option<String>> = Vec::with_capacity(row.identifiers.len());
+        for identifier in &row.identifiers {
+            owners.push(identifier_owner(tx, identifier).await?);
+        }
+        let Some(first) = owners.iter().position(Option::is_some) else {
+            continue;
+        };
+        let device_id = owners[first].clone().unwrap_or_default();
+        let first_label = identifier_label(&row.identifiers[first]);
+        if !known_ids.contains(&device_id) {
+            return Err(AppError::conflict(
+                "This phone changed while saving. Try again.",
+            ));
+        }
+        if let Some(other) = owners
+            .iter()
+            .position(|owner| owner.as_deref().is_some_and(|id| id != device_id))
+        {
+            return Err(AppError::validation(format!(
+                "These numbers belong to different phones: {first_label} and {}.",
+                identifier_label(&row.identifiers[other])
+            )));
+        }
+        let status: String = sqlx::query_scalar("SELECT status FROM devices WHERE id = $1")
+            .bind(&device_id)
+            .fetch_one(&mut **tx)
+            .await?;
+        match status.as_str() {
+            "sold" | "returned_to_supplier" | "written_off" => {}
+            _ => {
+                return Err(AppError::validation(format!(
+                    "This phone is already in stock ({first_label})."
+                )));
+            }
+        }
+        let mut kept: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT identifier_type, manufacturer_scope FROM device_identifiers
+             WHERE device_id = $1",
+        )
+        .bind(&device_id)
+        .fetch_all(&mut **tx)
+        .await?;
+        let mut new_identifiers = Vec::new();
+        for (identifier, owner) in row.identifiers.iter().zip(&owners) {
+            if owner.is_some() {
+                continue;
+            }
+            // An unknown number is the phone's own while it still has room for
+            // it: a dual-SIM phone holds two IMEIs, and one serial per make.
+            // Beyond that it names a different phone.
+            let fits = if identifier.identifier_type == "imei" {
+                kept.iter().filter(|(kind, _)| kind == "imei").count() < MAX_DEVICE_IMEIS
+            } else {
+                !kept.iter().any(|(kind, scope)| {
+                    *kind == identifier.identifier_type && *scope == identifier.manufacturer_scope
+                })
+            };
+            if !fits {
+                return Err(AppError::validation(format!(
+                    "These numbers belong to different phones: {first_label} and {}.",
+                    identifier_label(identifier)
+                )));
+            }
+            kept.push((
+                identifier.identifier_type.clone(),
+                identifier.manufacturer_scope.clone(),
+            ));
+            new_identifiers.push(identifier.clone());
+        }
+        if let Some((_, earlier)) = taken.iter().find(|(id, _)| *id == device_id) {
+            return Err(AppError::validation(format!(
+                "These numbers are the same phone: {earlier} and {first_label}. Enter it once."
+            )));
+        }
+        taken.push((device_id.clone(), first_label));
+        row.device_id = device_id;
+        row.identifiers = new_identifiers;
+        row.taken_in_again = true;
+    }
+    Ok(())
+}
+
+/// A device keeps its id when the shop buys it back, so an older document
+/// must not move it again once a later purchase took it in. `device_id`
+/// narrows the check to one device; `None` checks every device on the document.
+pub(crate) async fn device_taken_in_since(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: &str,
+    device_id: Option<&str>,
+) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM stock_cost_events own
+            JOIN stock_cost_events later ON later.device_id = own.device_id
+            WHERE own.document_id = $1 AND own.device_id IS NOT NULL
+              AND ($2::text IS NULL OR own.device_id = $2)
+              AND later.event_kind = 'receipt'
+              AND later.document_id <> own.document_id
+              AND later.event_seq > own.event_seq
+         )",
+    )
+    .bind(document_id)
+    .bind(device_id)
+    .fetch_one(&mut **tx)
+    .await?)
 }

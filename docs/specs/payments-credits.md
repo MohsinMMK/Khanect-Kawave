@@ -17,7 +17,7 @@ A `sale_credit_note` reduces what the customer owes for an item they keep. It re
 ### Eligibility
 
 - Only `owner` / `accountant` (capability `correction_issue`, rechecked in the domain) may create, read, list, issue or cancel. Cashier linked sale returns are unaffected.
-- Original must be a posted, unreversed `sale` with a customer party. Walk-in sales use linked returns.
+- Original must be a posted, unreversed `sale` with a customer party. Walk-in sales use linked returns. Create and issue both lock the original and recheck this, so a draft saved before the sale was cancelled cannot be issued (`409 conflict`, "This invoice was cancelled, so it cannot get a credit note.").
 - Each line references a `device`, `accessory` or `service` line whose `pricing_snapshot.net_entitlement` is recorded. Legacy lines without it, items that appear on more than one line, and prior returns without recorded net amounts fail with `conflict`.
 
 ### Cap per original line

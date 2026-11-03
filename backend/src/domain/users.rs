@@ -6,6 +6,25 @@ use crate::auth::password::{hash_password, validate_new_password, validate_usern
 use crate::error::AppError;
 use crate::ids::new_id;
 
+/// The one staff display name for a `users` row, as a SQL string literal
+/// for `concat!`. A managed member's row is a projection (`id` = identity
+/// id, username `managed-<id>`), so it shows the identity's display name, or
+/// the sign-in email when that is blank; a legacy account keeps its
+/// username. A missing (LEFT JOIN) user stays NULL. The argument is the row
+/// qualifier including the trailing dot (`"u."`). `kawave_control` exists
+/// in every deployment, legacy included (legacy registration writes there).
+#[macro_export]
+macro_rules! staff_name_sql {
+    ($user:literal) => {
+        concat!(
+            "COALESCE((SELECT COALESCE(NULLIF(btrim(sn_i.display_name), ''), sn_i.email_normalized)",
+            " FROM kawave_control.identities sn_i WHERE sn_i.identity_id = ",
+            $user, "id AND ", $user, "username = 'managed-' || ", $user, "id), ",
+            $user, "username)"
+        )
+    };
+}
+
 #[derive(Debug, Serialize)]
 pub struct UserRecord {
     pub id: String,

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Postgres, Row, Transaction};
@@ -194,6 +194,22 @@ pub async fn create_policy(
         .ok_or_else(AppError::internal)
 }
 
+/// Background sweep: active warranties whose end date has passed in the
+/// shop's time zone become 'expired'. A warranty is still good on its end
+/// date. No per-row audit, like returns and cancellations that void one; the
+/// row keeps its dates, so the reason is plain. Idempotent and safe to run
+/// concurrently. Returns how many warranties were expired.
+pub async fn expire_ended_warranties(pool: &PgPool) -> Result<u64, AppError> {
+    let result = sqlx::query(
+        "UPDATE device_warranties SET status = 'expired'
+         WHERE status = 'active' AND ends_on IS NOT NULL
+           AND ends_on < (now() AT TIME ZONE business_time_zone())::date",
+    )
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 /// Claim notes are counted in Unicode characters, on create and on update.
 const MAX_CLAIM_NOTES_CHARS: usize = 4000;
 
@@ -210,14 +226,26 @@ pub async fn create_claim(
         return Err(AppError::validation("The notes are too long."));
     }
     let mut tx = pool.begin().await?;
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM device_warranties WHERE id = $1 AND status = 'active')",
+    // FOR SHARE holds the warranty until the claim commits, so a sale
+    // cancellation or the expiry sweep cannot end it underneath the claim.
+    // The end date is checked here too: the sweep runs once a minute, so an
+    // ended warranty can still read 'active' for a short while.
+    let warranty = sqlx::query(
+        "SELECT ends_on,
+                ends_on IS NOT NULL
+                  AND ends_on < (now() AT TIME ZONE business_time_zone())::date AS ended
+         FROM device_warranties WHERE id = $1 AND status = 'active' FOR SHARE",
     )
     .bind(&write.warranty_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if !exists {
-        return Err(AppError::validation("Active warranty not found."));
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::validation("Active warranty not found."))?;
+    if warranty.try_get::<bool, _>("ended")? {
+        let ends_on: NaiveDate = warranty.try_get("ends_on")?;
+        return Err(AppError::validation(format!(
+            "This warranty ended on {}, so a claim cannot be opened.",
+            ends_on.format("%-d %b %Y")
+        )));
     }
     let document_id = new_id();
     let doc_number =

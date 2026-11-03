@@ -82,13 +82,13 @@ pub async fn list_trade_in_register_page(
     check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
     let rows = sqlx::query(
-        "WITH listed AS (
+        concat!("WITH listed AS (
             SELECT o.id, o.doc_number, o.memo, o.posted_at, o.party_id,
                    p.display_name AS party_name,
                    COALESCE(o.offset_amount, 0) AS value,
                    COALESCE(o.transaction_date, (o.posted_at AT TIME ZONE business_time_zone())::date)
                        AS business_date,
-                   u.username AS staff_name,
+                   ", crate::staff_name_sql!("u."), " AS staff_name,
                    s.id AS sale_id, s.doc_type AS sale_doc_type, s.doc_number AS sale_number,
                    pu.id AS purchase_id, pu.doc_type AS purchase_doc_type,
                    pu.doc_number AS purchase_number,
@@ -147,7 +147,7 @@ pub async fn list_trade_in_register_page(
             CASE WHEN $7 = 'date' AND $8 THEN posted_at END ASC,
             CASE WHEN $7 = 'date' AND $8 THEN id END ASC,
             business_date DESC, posted_at DESC, id DESC
-         LIMIT $9 OFFSET $10",
+         LIMIT $9 OFFSET $10"),
     )
     .bind(filter.party_id)
     .bind(filter.id)

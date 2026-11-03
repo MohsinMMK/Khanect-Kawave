@@ -97,6 +97,11 @@ async fn legacy_fixture(pool: &PgPool) {
     bootstrap_owner(pool, "owner", OWNER_PASSWORD)
         .await
         .unwrap();
+    fixture_rows(pool).await;
+}
+
+/// The period, parties and service the sales here use.
+async fn fixture_rows(pool: &PgPool) {
     sqlx::raw_sql("INSERT INTO accounting_periods(id,name,starts_on,ends_on,status) VALUES('perm-period','Perm','1900-01-01','2200-12-31','open');
         INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active) VALUES('perm-customer','Perm Customer',TRUE,FALSE,TRUE);
         INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active) VALUES('perm-supplier','Perm Supplier',FALSE,TRUE,TRUE);
@@ -710,4 +715,163 @@ async fn managed_admin_adjusts_member_permissions_role_change_clears_and_profile
     .await
     .unwrap();
     assert_eq!(profile_audits, 1);
+}
+
+/// A managed member's actions show their profile name, or their sign-in
+/// email when they have none, never the internal `managed-<id>` username.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; orchestrator runs disposable staff-permission integrations"]
+async fn managed_staff_names_show_profile_name_or_email() {
+    let _guard = LIVE_DB.lock().await;
+    let db = OwnedTestPostgres::spawn();
+    let pool = db.migrated_pool().await;
+    let state =
+        AppState::for_tests_with_url(crate::DatabaseState::Configured(pool.clone()), &db.url);
+    let business = uuid::Uuid::new_v4().to_string();
+    let control = crate::db::require_pool(&state.control).unwrap().clone();
+    let base = state.database_url.as_deref().unwrap().parse().unwrap();
+    crate::tenancy::provision_business_with_id(
+        &control,
+        &base,
+        &business,
+        "Names shop",
+        &state.tenants,
+    )
+    .await
+    .unwrap();
+    let admin = managed_member(&state, &business, "admin@example.com", CanonicalRole::Admin).await;
+    let cashier = managed_member(
+        &state,
+        &business,
+        "till@example.com",
+        CanonicalRole::Cashier,
+    )
+    .await;
+    let tenant: PgPool = state
+        .tenants
+        .acquire(&control, &base, &business)
+        .await
+        .unwrap()
+        .pool()
+        .clone();
+    fixture_rows(&tenant).await;
+    let router = app(state.clone());
+    let (status, me) = call(
+        &router,
+        Method::PATCH,
+        "/api/auth/profile",
+        json!({"display_name":"Aisha Admin"}),
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+
+    // Document activity: the admin's on-account sale and receipt, and the
+    // cashier's own sale.
+    let mut on_account = sale("names-admin-sale", "100.00", None);
+    on_account["settlements"] = json!([{"method":"on_account","amount":"100.00"}]);
+    let (status, admin_sale) = call(
+        &router,
+        Method::POST,
+        "/api/sales",
+        on_account,
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{admin_sale}");
+    let admin_sale_id = admin_sale["id"].as_str().unwrap().to_string();
+    let (status, receipt) = call(
+        &router,
+        Method::POST,
+        "/api/receipts",
+        json!({"idempotency_key":"names-receipt","period_id":"perm-period","party_id":"perm-customer",
+            "settlements":[{"method":"bank_transfer","amount":"100.00"}],
+            "allocations":[{"document_id":admin_sale_id,"amount":"100.00"}]}),
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{receipt}");
+    let (status, cashier_sale) = call(
+        &router,
+        Method::POST,
+        "/api/sales",
+        sale("names-cashier-sale", "100.00", None),
+        &cashier.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{cashier_sale}");
+
+    let actors = |events: &Value| -> Vec<String> {
+        events
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|event| event["actor_name"].as_str().map(str::to_string))
+            .collect()
+    };
+    let (status, events) = get(
+        &router,
+        &format!("/api/documents/{admin_sale_id}/activity"),
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{events}");
+    let saved = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["kind"] == "posted")
+        .unwrap_or_else(|| panic!("no posted event in {events}"));
+    assert_eq!(saved["actor_name"], "Aisha Admin", "{events}");
+    let names = actors(&events);
+    assert!(names.len() >= 2, "{events}");
+    assert!(names.iter().all(|name| name == "Aisha Admin"), "{events}");
+    let (status, events) = get(
+        &router,
+        &format!(
+            "/api/documents/{}/activity",
+            cashier_sale["id"].as_str().unwrap()
+        ),
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{events}");
+    assert_eq!(actors(&events), ["till@example.com"], "{events}");
+
+    // Payment register.
+    let (status, payments) = get(&router, "/api/payments", &admin.cookies).await;
+    assert_eq!(status, StatusCode::OK, "{payments}");
+    assert_eq!(payments["rows"][0]["id"], receipt["id"], "{payments}");
+    assert_eq!(payments["rows"][0]["staff_name"], "Aisha Admin");
+
+    // Held carts: the list, the record and search by the shown name.
+    let (status, cart) = call(
+        &router,
+        Method::POST,
+        "/api/pos-held-carts",
+        json!({"idempotency_key":"names-cart","content":{"schema_version":1,
+            "party_id":"perm-customer","lines":[{"client_line_id":"line-1","kind":"service",
+            "service_id":"perm-service","unit_price":"100.00","quantity":"1"}]}}),
+        &cashier.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{cart}");
+    assert_eq!(cart["created_by_name"], "till@example.com", "{cart}");
+    for path in [
+        "/api/pos-held-carts/page",
+        "/api/pos-held-carts/page?search=till%40example",
+    ] {
+        let (status, page) = get(&router, path, &admin.cookies).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["items"].as_array().unwrap().len(), 1, "{path}: {page}");
+        assert_eq!(page["items"][0]["created_by_name"], "till@example.com");
+    }
+    let (status, page) = get(
+        &router,
+        "/api/pos-held-carts/page?search=managed-",
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["items"], json!([]), "{page}");
 }

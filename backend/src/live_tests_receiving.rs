@@ -240,12 +240,13 @@ async fn purchase_order_partial_receiving_is_atomic_idempotent_and_concurrency_s
             Some((&serialized_line_id[..], "223456789012345")),
             "period_closed",
         ),
+        // The phone from the first receipt is still in stock.
         (
             "receipt-duplicate-imei",
             "receipt-open-period",
             "3",
             Some((&serialized_line_id[..], "123456789012345")),
-            "conflict",
+            "validation_failed",
         ),
     ] {
         let result = receive_purchase_order(

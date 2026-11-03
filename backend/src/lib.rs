@@ -43,6 +43,8 @@ mod live_tests_customer_register;
 #[cfg(test)]
 mod live_tests_daily_money;
 #[cfg(test)]
+mod live_tests_device_buyback;
+#[cfg(test)]
 mod live_tests_device_paging;
 #[cfg(test)]
 mod live_tests_document_paging;
@@ -74,6 +76,8 @@ mod live_tests_operational_reports;
 mod live_tests_party_import;
 #[cfg(test)]
 mod live_tests_party_lifecycle;
+#[cfg(test)]
+mod live_tests_period_rollover;
 #[cfg(test)]
 mod live_tests_phase4_posting_transfers;
 #[cfg(test)]
@@ -109,6 +113,8 @@ mod live_tests_validation;
 #[cfg(test)]
 mod live_tests_warranty_claim_paging;
 #[cfg(test)]
+mod live_tests_warranty_lifecycle;
+#[cfg(test)]
 mod live_tests_warranty_snapshot_paging;
 #[cfg(test)]
 pub mod test_support;
@@ -123,8 +129,10 @@ pub use auth::rate_limit::sweep_expired_login_throttle;
 pub use auth::session::{sweep_ended_control_sessions, sweep_ended_legacy_sessions};
 pub use auth::shop_access;
 pub use domain::cost::{device_specific_cost, moving_weighted_average};
+pub use domain::period::open_next_period;
 pub use domain::posting::journal_is_immutable;
 pub use domain::reservations;
+pub use domain::warranty::expire_ended_warranties;
 pub use money::{Money, QUANTITY_SCALE, parse_money, parse_quantity, quantity_string};
 
 pub use config::{

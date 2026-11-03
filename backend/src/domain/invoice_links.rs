@@ -140,13 +140,19 @@ pub struct ShareLinkCreated {
 
 macro_rules! link_select {
     () => {
-        "SELECT l.id, l.document_id, l.created_at, l.expires_at, l.revoked_at,
+        concat!(
+            "SELECT l.id, l.document_id, l.created_at, l.expires_at, l.revoked_at,
             l.first_viewed_at, l.last_viewed_at, l.view_count, l.last_downloaded_at,
-            l.download_count, creator.username AS created_by_name,
-            revoker.username AS revoked_by_name, clock_timestamp() AS observed_at
+            l.download_count, ",
+            crate::staff_name_sql!("creator."),
+            " AS created_by_name,
+            ",
+            crate::staff_name_sql!("revoker."),
+            " AS revoked_by_name, clock_timestamp() AS observed_at
          FROM invoice_share_links l
          LEFT JOIN users creator ON creator.id = l.created_by_user_id
          LEFT JOIN users revoker ON revoker.id = l.revoked_by_user_id"
+        )
     };
 }
 

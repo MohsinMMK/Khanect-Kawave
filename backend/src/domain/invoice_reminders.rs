@@ -161,12 +161,16 @@ fn delivery_error(error: crate::document_delivery::contract::DeliveryError) -> A
 
 macro_rules! reminder_select {
     () => {
-        "SELECT r.id, r.document_id, r.delivery_id, r.recipient_email,
+        concat!(
+            "SELECT r.id, r.document_id, r.delivery_id, r.recipient_email,
         r.outstanding_amount, r.due_on, r.staff_message, r.created_at,
-        u.username AS created_by_name, dd.status AS delivery_status
+        ",
+            crate::staff_name_sql!("u."),
+            " AS created_by_name, dd.status AS delivery_status
      FROM invoice_payment_reminders r
      LEFT JOIN users u ON u.id = r.created_by_user_id
      LEFT JOIN document_deliveries dd ON dd.id = r.delivery_id"
+        )
     };
 }
 

@@ -183,6 +183,36 @@ Owner decision of 18 October 2026:
 - Shortages reduce explicitly identified lot balances. Tracked surplus needs real lot facts.
 - Expiry warning window defaults to 30 days, configurable by owner/accountant.
 
+## Devices and warranties
+
+Owner-approved fixes of 3 November 2026:
+
+- A warranty runs through its end date in the shop's time zone. The minute sweep marks active warranties whose end date has passed as `expired`; a claim on a warranty that has ended is refused even before the sweep runs.
+- Cancelling or returning a sale voids its warranties (active or expired). Claims already opened stay on record.
+- A phone the shop sold, returned to its supplier or wrote off may be bought or taken in again. It keeps its device record and history: the new intake updates its model, condition, cost and location, adds identifiers it did not have (at most 2 IMEIs and one serial per maker) and voids any warranty still running. Notes are kept.
+- Every identifier entered for one phone must point at the same known phone, or at none. A phone already in stock cannot be taken in again, and one IMEI cannot appear twice in the same purchase.
+- A purchase that took back a phone the shop had before cannot be cancelled; the phone is returned to the supplier or sold instead. An earlier sale or return of that phone cannot be cancelled or returned after it came back.
+- Opening-balance device intake does not reuse earlier device records yet.
+
+## Cancelled sales and invoices
+
+Owner-approved fixes of 3 November 2026:
+
+- A cancelled sale counts nowhere: Home "Sales today", register totals and the weekly staff email leave it out. The weekly email also leaves out cancelled customer payments and deposits.
+- A cancelled invoice cannot get a credit note, including from a draft saved before the cancellation.
+
+## Accounting periods
+
+Owner-approved fix of 3 November 2026:
+
+- The next accounting period opens by itself once today is within 30 days of the latest period's end. A period of 28 to 31 days is followed by the next month; any other length is followed by 12 months. The new period starts the day after the latest one ends, so periods never overlap or leave gaps.
+- The sweep catches up at most 5 periods per run, takes the period-create lock and audits each as `period.open_next`. A calendar year is named by its year ("2027"), any other period by its dates.
+- Closing and reopening periods stay manual.
+
+## Staff names
+
+- Records show a staff member's profile name, then their sign-in email when the profile has no name. Internal account names such as `managed-<id>` are never shown.
+
 ## Product and release exclusions
 
 - No payment-provider charging or PAN storage. Standalone terminal references are bookkeeping only.

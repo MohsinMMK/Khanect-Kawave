@@ -320,7 +320,8 @@ async fn purchase_sale_payment_return_tradein_and_guards() {
         ),
     )
     .await;
-    assert_eq!(dup.status(), StatusCode::CONFLICT);
+    // The phone from the first purchase is still in stock.
+    assert_eq!(dup.status(), StatusCode::BAD_REQUEST);
 
     let devices = json_body(
         router
