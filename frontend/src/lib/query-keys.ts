@@ -210,6 +210,12 @@ export const keys = {
   },
   operationalReport: (kind: string, filters: Record<string, string>) =>
     businessQueryKey(["reports", "operational", kind, filters] as const),
+  /** Every cached range of the shop calendar (prefix of `calendarRange`). */
+  get calendar() {
+    return businessQueryKey(["calendar"] as const)
+  },
+  calendarRange: (from: string, to: string) =>
+    businessQueryKey(["calendar", from, to] as const),
   get deviceWarranties() {
     return businessQueryKey(["device-warranties"] as const)
   },

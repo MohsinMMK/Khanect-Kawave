@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 333.739,
+      "estimated_seconds": 337.539,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -346,12 +346,16 @@
         {
           "name": "live_tests_invoice_followup::document_email_off_refuses_before_queueing",
           "estimated_seconds": 2.8
+        },
+        {
+          "name": "live_tests_calendar::live_tests_calendar_event_lifecycle",
+          "estimated_seconds": 3.8
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 333.22,
+      "estimated_seconds": 337.02,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -688,12 +692,16 @@
         {
           "name": "live_tests_console::signup_settings_announcements_roles_and_the_team_follow_the_contract",
           "estimated_seconds": 6.0
+        },
+        {
+          "name": "live_tests_calendar::live_tests_calendar_range_people_and_app_dates",
+          "estimated_seconds": 3.8
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 331.746,
+      "estimated_seconds": 335.546,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -1050,12 +1058,16 @@
         {
           "name": "email::live_tests::retry_exhaustion_reports_dead_and_counts_real_attempts",
           "estimated_seconds": 1.833
+        },
+        {
+          "name": "live_tests_calendar::live_tests_calendar_managed_names",
+          "estimated_seconds": 3.8
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 334.117,
+      "estimated_seconds": 338.617,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1400,6 +1412,10 @@
         {
           "name": "live_tests_validation::stock_manage_permission_covers_locations_and_lots",
           "estimated_seconds": 3.2
+        },
+        {
+          "name": "live_tests_calendar::live_tests_calendar_recurring_series_end",
+          "estimated_seconds": 4.5
         }
       ]
     }

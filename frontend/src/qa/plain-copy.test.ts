@@ -1056,6 +1056,8 @@ function scanFile(root: string, relative: string): CopyHit[] {
   )
 }
 
+const KLOQ_DESIGN_MODE = path.join("components", "kloq", "design-mode")
+
 function sourceFiles(root: string): string[] {
   const found: string[] = []
   const walk = (dir: string) => {
@@ -1068,6 +1070,8 @@ function sourceFiles(root: string): string[] {
       if (!/\.(ts|tsx)$/.test(entry.name)) continue
       if (/\.(test|spec)\./.test(entry.name)) continue
       if (entry.name === "routeTree.gen.ts") continue
+      // kloq's design-mode panel never renders here (designMode={false}).
+      if (path.relative(root, full).startsWith(KLOQ_DESIGN_MODE)) continue
       found.push(path.relative(root, full))
     }
   }

@@ -1,6 +1,7 @@
 /** Sidebar, phone docks and account menu. */
 export const shellEn = {
   "nav.home": "Home",
+  "nav.calendar": "Calendar",
   "nav.sales": "Sales",
   "nav.invoices": "Invoices",
   "nav.quotes": "Quotes",
@@ -202,6 +203,7 @@ export const shellEn = {
 
 export const shellAr: Record<keyof typeof shellEn, string> = {
   "nav.home": "الرئيسية",
+  "nav.calendar": "التقويم",
   "nav.sales": "المبيعات",
   "nav.invoices": "الفواتير",
   "nav.quotes": "عروض الأسعار",

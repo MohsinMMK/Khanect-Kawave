@@ -56,6 +56,7 @@ Paths are relative to `backend/src/`.
 | `domain/business_access.rs`, `business_setup.rs`, `users.rs` | Team membership, onboarding configuration, staff |
 | `domain/reports.rs`, `operational_reports.rs`, `readiness.rs`, `home_summary.rs` | Financial and operational reports, readiness, Home figures |
 | `domain/settings.rs`, `period.rs`, `warranty.rs` | Shop settings, accounting periods, warranties |
+| `domain/calendar.rs`, `http/calendar.rs` | The shared shop calendar: staff events and read-only app dates ([api](api.md#calendar)) |
 | `test_support.rs`, `live_tests*.rs` | Disposable-PostgreSQL integration tests (`#[ignore]`, sharded in `scripts/ci-integration-shards.json`) |
 
 There is no `backend/tests/` folder; all tests live in `src/`.
@@ -69,8 +70,9 @@ Paths are relative to `frontend/src/`.
 | `routes/` | File routes; `routeTree.gen.ts` is generated, never edit it |
 | `components/app-shell.tsx` | Sidebar, navigation, RTL, help, palette mount |
 | `components/ui/` | Installed shadcn/Base UI primitives (add named variants here, see [DESIGN.md](../DESIGN.md)) |
+| `components/kloq/` | The kloq calendar, vendored from the official `@kloq` registry (MIT) and kept close to upstream; used only by `features/calendar`. Local edits, lint and format exclusions and re-sync steps: [Vendored kloq calendar](development.md#vendored-kloq-calendar) |
 | `components/` | Shared composites: `workspace-toolbar`, `form-sheet`, `step-flow`, `records-table` (with `records-table-notices` for `registerFooter` and the hidden-column toast), `register-view-tabs`, `register-display-menu`, `register-cells`, `register-empty`, `data-table-frame` and `table-pager` (the table frame and its pager bar), `download-more-action` (the Download submenu), `load-more-records`, `settling-rows`, `record-page` and `record-page-model` (the record full page), `record-sheet-model`, `record-profile` and `record-sheet-parts` (record sheets), `posting-date-row`, `search-field`, `settlement-fields`, `command-palette/`, `business-switcher`, `account-page` (`AccountPage`, `AccountStep`, `AccountAlert` for every account-entry page), `shell-preview`, `sign-out-button`, `app-frame` (the sidebar and page frame of the shop app and the Console), `google-sign-in` |
-| `features/` | accounting, auth, catalog, devices, documents, home, inventory, invoices, money, onboarding, parties, purchases, quotes, reports, sales, sales-documents (shared invoice/quote editor parts), sell, settings, trade-in, warranty |
+| `features/` | accounting, auth, calendar, catalog, devices, documents, home, inventory, invoices, money, onboarding, parties, purchases, quotes, reports, sales, sales-documents (shared invoice/quote editor parts), sell, settings, trade-in, warranty |
 | `features/sell/sale-workspace-provider.tsx` | One lazy global sale workspace and in-memory draft across routes; `use-new-sale.ts` opens it |
 | `lib/` | Typed API client (`api.ts`, `api-registers.ts`), session and business-context fencing, transaction dates, money, documents; register helpers: `register-state.ts` (offset paging, page size, stored columns and URL sort), `page-window.ts` (the pager's page numbers), `export-table.ts`, `xlsx-writer.ts` and `export-print.ts` (CSV, Excel and printed PDF downloads), `qatar.ts` (business dates and times in the shop's zone), `shop-location.ts` (the signed-in shop's country, zone and currency, set by the session), `countries.ts` (the shared country list and a sample-format helper), `status-tones.ts` (status colours per record kind), `register-preferences.ts` (per-browser tabs, hidden columns, column order), `use-url-search-text.ts` (debounced `?q=` search), `keep-enter-from-posting.ts` (Enter in a posting sheet's field never posts); `i18n/` English and Arabic text: the shell's catalogs ship with start-up, while Settings and Console text loads with its route (`loadMessages` in the route loader) in the saved language, and after a language switch in the newly chosen one, showing the other language's text while it loads |
 | `qa/plain-copy.test.ts`, `../qa/` | Copy guard; design-token check and synthetic preview harnesses (not business logic) |
@@ -84,6 +86,7 @@ Signed-in sidebar (role and capability restrictions apply):
 | Sidebar entry | Pages |
 | --- | --- |
 | Home | `/` |
+| Calendar | `/calendar`: full screen with no section panel (the rail icon opens the page) |
 | Sales | Invoices `/invoices` (`/invoices/new`, `/invoices/drafts/$draftId`), Quotes `/quotes` (`/quotes/new`, `/quotes/$workId`), Warranties `/warranties`. `/sales` and `/sales-planning` redirect. New sale is a global action (Alt+N); `/sell` stays for direct links |
 | Purchasing | Purchases `/purchases`, Purchase orders `/purchase-orders`, Trade-ins `/trade-ins` |
 | Inventory | Catalog `/catalog`, Devices `/devices` (`/devices/$deviceId`), Stock history `/stock-movements`, Stock counts `/stocktakes`, Stock corrections `/adjustments`, Transfers `/transfers`, Batches & expiry `/lots` |
@@ -124,8 +127,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (84 files, latest `0095_journal_balance_check.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0022_no_country_default.sql`).
-- **Next free business number: 0096.** Next free control number: 0023.
+- `backend/migrations/` holds business migrations (85 files, latest `0096_calendar_events.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0022_no_country_default.sql`).
+- **Next free business number: 0097.** Next free control number: 0023.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -159,6 +162,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0093 | Lookup indexes only: `cash_session_movements` (session, document), `allocations` (source entry, target entry), `warranty_claim_events` (claim, created), `fulfillment_record_lines` (document line), `sales_work_items` (party) and `stock_cost_events (occurred_at DESC, id DESC)` for the stock movements register and an IMEI `text_pattern_ops` index for the TAC prefix lookup; drops `sales_work_lines_item_idx`, `purchase_order_lines_order_idx` and `quote_revisions_work_idx`, which repeated a unique constraint. No data, constraint or trigger change |
 | 0094 | Per-shop location lock (REV-2): the 0018/0019 trigger functions take the advisory lock `(hashtext(current_schema()), hashtext('location_state'))` instead of the database-wide `740017`, the same key `locations::lock_location_state` takes, so shops no longer queue on each other's stock postings. Functions only; no table or row change |
 | 0095 | Journal balance backstop (BE-1): deferred constraint trigger `journal_lines_balanced` checks at commit that each journal the transaction wrote lines for has equal debits and credits (`23514`). Existing rows are not rescanned. No `UPDATE OF` column list, so the 0092 money-scale `ALTER COLUMN TYPE` still works |
+| 0096 | Shop calendar: `calendar_events` (client-made id, title and optional text, link, colour, lane person `resource_user_id`, all-day flag, `start_value`/`end_value` kept as sent, `range_start`/`range_end` instants with all-day dates at shop-zone midnight, repeat rule with `recurrence_until` (a generous upper bound on the series end from UNTIL or COUNT, `NULL` when open-ended or not safely boundable), skipped dates, reminders and guests as JSON arrays, `version`, creator, last changer, removal facts, `idempotency_key`/`request_hash` unique per author). Trigger `calendar_events_guard` refuses DELETE, any change to a removed row and changes to id, author, creation time or request key; TRUNCATE is refused. Nothing financial or stock-related reads it |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |
 | Control 0012 | Account security: nullable `kawave_control.sessions.user_agent`; `kawave_control.identity_two_factor` (one authenticator factor per identity, covering every shop) |

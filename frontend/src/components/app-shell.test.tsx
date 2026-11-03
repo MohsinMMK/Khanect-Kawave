@@ -201,6 +201,11 @@ function renderShell({
       </>
     ),
   })
+  const calendarRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/calendar",
+    component: page("Calendar body"),
+  })
   const sellRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/sell",
@@ -413,6 +418,7 @@ function renderShell({
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       indexRoute,
+      calendarRoute,
       customersRoute,
       suppliersRoute,
       supplierPageRoute,
@@ -541,6 +547,7 @@ describe("AppShell role nav", () => {
     const rail = await screen.findByRole("navigation", { name: "Sections" })
     for (const name of [
       "Home",
+      "Calendar",
       "Sales",
       "Purchasing",
       "Inventory",
@@ -608,7 +615,15 @@ describe("AppShell role nav", () => {
     const railButtons = within(rail).getAllByRole("button")
     expect(
       railButtons.map((button) => button.getAttribute("aria-label"))
-    ).toEqual(["Home", "Sales", "Purchasing", "Inventory", "Money", "Settings"])
+    ).toEqual([
+      "Home",
+      "Calendar",
+      "Sales",
+      "Purchasing",
+      "Inventory",
+      "Money",
+      "Settings",
+    ])
 
     const sections = [
       {
@@ -746,6 +761,39 @@ describe("AppShell rail and panel", () => {
       "aria-pressed",
       "false"
     )
+  })
+
+  it("opens the Calendar full screen with the panel folded, without changing the saved panel", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    const { history } = renderShell({ path: "/invoices" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    const sidebar = document.querySelector('[data-slot="sidebar"]')
+    expect(sidebar).toHaveAttribute("data-state", "expanded")
+    const calendar = within(rail).getByRole("button", { name: "Calendar" })
+    expect(calendar).not.toHaveAttribute("aria-pressed")
+    expect(calendar).not.toHaveAttribute("aria-current")
+
+    await user.click(calendar)
+    expect(await screen.findByText("Calendar body")).toBeInTheDocument()
+    expect(history.location.pathname).toBe("/calendar")
+    expect(calendar).toHaveAttribute("aria-current", "page")
+    expect(sidebar).toHaveAttribute("data-state", "collapsed")
+    expect(
+      screen.queryByRole("navigation", { name: "Calendar" })
+    ).not.toBeInTheDocument()
+
+    // Ctrl+B opens the panel for a moment on the Calendar…
+    await user.keyboard("{Control>}b{/Control}")
+    expect(sidebar).toHaveAttribute("data-state", "expanded")
+    await user.keyboard("{Control>}b{/Control}")
+    expect(sidebar).toHaveAttribute("data-state", "collapsed")
+
+    // …and leaving it brings back the saved (open) panel.
+    await act(async () => history.back())
+    expect(await screen.findByText("Invoices body")).toBeInTheDocument()
+    expect(sidebar).toHaveAttribute("data-state", "expanded")
+    expect(calendar).not.toHaveAttribute("aria-current")
   })
 
   it("returns to the page's panel after browser Back and Forward", async () => {

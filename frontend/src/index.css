@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./styles/shadcn.css";
+/* The vendored kloq calendar's scoped tokens and utilities (Calendar page).
+ * Imported here because its `@theme`/`@variant` blocks only compile inside
+ * the app's Tailwind root; every token it adds is scoped to [data-kloq-root]. */
+@import "./components/kloq/styles/kloq.css";
 @import "@fontsource-variable/dm-sans";
 @import "@fontsource-variable/montserrat";
 /* Arabic glyphs; Latin text keeps DM Sans and Montserrat. */

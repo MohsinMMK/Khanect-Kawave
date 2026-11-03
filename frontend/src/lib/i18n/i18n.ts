@@ -7,6 +7,7 @@ import {
 } from "@/lib/appearance"
 import { useOptionalAppearance } from "@/lib/appearance-context"
 
+import { calendarAr, calendarEn } from "./messages/calendar"
 import { consoleAr, consoleEn } from "./messages/console"
 import type { consolePagesEn } from "./messages/console-pages-en"
 import { homeAr, homeEn } from "./messages/home"
@@ -33,6 +34,7 @@ const CORE_MESSAGES = {
     ...permissionsEn,
     ...homeEn,
     ...consoleEn,
+    ...calendarEn,
   },
   ar: {
     ...shellAr,
@@ -41,6 +43,7 @@ const CORE_MESSAGES = {
     ...permissionsAr,
     ...homeAr,
     ...consoleAr,
+    ...calendarAr,
   },
 } satisfies Record<AppearanceLanguage, Record<string, string>>
 

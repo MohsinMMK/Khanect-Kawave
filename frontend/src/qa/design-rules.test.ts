@@ -184,6 +184,9 @@ describe("DESIGN.md rules in feature code", () => {
   for (const fullPath of files) {
     const file = path.relative(SOURCE_ROOT, fullPath).split(path.sep).join("/")
     if (file.startsWith("components/ui/")) continue
+    // Vendored kloq calendar (shadcn registry, MIT): kept as delivered with
+    // its own UI kit, and LTR-only by owner decision (3 Nov 2026).
+    if (file.startsWith("components/kloq/")) continue
     const rules = file.startsWith("components/")
       ? RULES.filter((rule) => rule.shared)
       : RULES

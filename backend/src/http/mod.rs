@@ -19,6 +19,7 @@ mod auth;
 pub(crate) mod business;
 mod business_access;
 mod business_setup;
+mod calendar;
 mod catalog;
 mod catalog_media;
 mod console;
@@ -939,6 +940,10 @@ pub(crate) fn router_with_document_dependencies(
             "/api/warranty-claims/{id}",
             get(business::warranty_claims_get).patch(business::warranty_claims_patch),
         )
+        .route("/api/calendar", get(calendar::range))
+        .route("/api/calendar/events", post(calendar::create))
+        .route("/api/calendar/events/{id}/update", post(calendar::update))
+        .route("/api/calendar/events/{id}/remove", post(calendar::remove))
         .merge(quote_approval::staff_routes())
         .merge(invoice_followup::staff_routes())
         .layer(middleware::from_fn(reject_unmounted_transaction_dates))

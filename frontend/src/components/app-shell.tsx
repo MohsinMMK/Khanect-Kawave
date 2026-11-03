@@ -31,6 +31,7 @@ import {
   Analytics01Icon,
   Add01Icon,
   ArrowDown01Icon,
+  Calendar03Icon,
   CardExchange01Icon,
   DeliveryReturn01Icon,
   GridViewIcon,
@@ -125,6 +126,7 @@ import type { RetailCapabilities, Role } from "@/lib/types"
 
 type AppPath =
   | "/"
+  | "/calendar"
   | "/sell"
   | "/invoices"
   | "/quotes"
@@ -156,7 +158,7 @@ type NavDestination = {
   dock?: false
 }
 
-type PanelId = "home" | DockSection | "settings"
+type PanelId = "home" | "calendar" | DockSection | "settings"
 
 /**
  * One rail icon and the panel it opens. `group` is a heading that folds
@@ -167,6 +169,11 @@ type NavPanel = {
   label: MessageKey
   icon: typeof Home01Icon
   items: NavDestination[]
+  /**
+   * The rail icon opens its one page instead of a panel, and that page fills
+   * the window with the panel folded away (Calendar).
+   */
+  fullPage?: true
   group?: {
     id: string
     label: MessageKey
@@ -217,6 +224,21 @@ const NAV_PANELS: NavPanel[] = [
     label: "nav.home",
     icon: Home01Icon,
     items: [{ to: "/", label: "nav.home", icon: Home01Icon, roles: ALL_ROLES }],
+  },
+  {
+    id: "calendar",
+    label: "nav.calendar",
+    icon: Calendar03Icon,
+    fullPage: true,
+    items: [
+      {
+        to: "/calendar",
+        label: "nav.calendar",
+        icon: Calendar03Icon,
+        roles: ALL_ROLES,
+        dock: false,
+      },
+    ],
   },
   {
     id: "sales",
@@ -384,12 +406,27 @@ function panelDestinations(panel: NavPanel): NavDestination[] {
   return [...panel.items, ...(panel.group?.items ?? [])]
 }
 
-/** The panel that owns a page, or null for pages outside every panel. */
+/**
+ * The panel that owns a page, or null for pages outside every panel. A
+ * full-page rail entry (Calendar) has no panel, so its page keeps the panel
+ * that was showing.
+ */
 function panelForPath(pathname: string): PanelId | null {
   return (
-    NAV_PANELS.find((panel) =>
-      panelDestinations(panel).some((item) => pathIsActive(pathname, item.to))
+    NAV_PANELS.find(
+      (panel) =>
+        !panel.fullPage &&
+        panelDestinations(panel).some((item) => pathIsActive(pathname, item.to))
     )?.id ?? null
+  )
+}
+
+/** Pages that fill the window with the sidebar panel folded to the rail. */
+function isFullPagePath(pathname: string): boolean {
+  return NAV_PANELS.some(
+    (panel) =>
+      panel.fullPage &&
+      panel.items.some((item) => pathIsActive(pathname, item.to))
   )
 }
 
@@ -897,6 +934,7 @@ function AppSidebar({
   }
 
   function renderRailButton(panel: NavPanel) {
+    if (panel.fullPage) return renderFullPageRailButton(panel)
     const selected = panelVisible
       ? shownPanel.id === panel.id
       : routePanelId === panel.id
@@ -935,6 +973,34 @@ function AppSidebar({
                 params: { section: firstSettingsSection },
               })
             }
+          }}
+        >
+          <HugeiconsIcon icon={panel.icon} strokeWidth={2} aria-hidden="true" />
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    )
+  }
+
+  /** A rail icon that opens its page (Calendar) rather than a panel. */
+  function renderFullPageRailButton(panel: NavPanel) {
+    const destination = panel.items[0]
+    const active = pathIsActive(pathname, destination.to)
+    return (
+      <SidebarMenuItem key={panel.id}>
+        <SidebarMenuButton
+          type="button"
+          size="rail"
+          isActive={active}
+          aria-label={t(panel.label)}
+          aria-current={active ? "page" : undefined}
+          tooltip={{
+            children: t(panel.label),
+            side: rtl ? "left" : "right",
+            hidden: isMobile,
+          }}
+          onClick={() => {
+            closeMobile()
+            if (!active) void navigate({ to: destination.to })
           }}
         >
           <HugeiconsIcon icon={panel.icon} strokeWidth={2} aria-hidden="true" />
@@ -1718,7 +1784,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     ((canRole(user.role, BOOKS_ROLES) &&
       BOOKS_WORKSPACE_HEADER_PATHS.has(pathname)) ||
       (user.role === "owner" && pathname === "/adjustments"))
+  // The Calendar fills the window: its own toolbar is the header (with the
+  // phone menu button), the panel folds to the rail and the page has no padding.
+  const fullPage = isFullPagePath(pathname)
   const hasMobilePageHeader =
+    fullPage ||
     pathname === "/" ||
     pathname === "/sell" ||
     pathname === "/invoices" ||
@@ -1816,7 +1886,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               insetVariant={hasMobileDock ? "mobile-dock" : "default"}
               insetOverflow={hasMobilePageHeader ? "clip" : "hidden"}
               mainRef={pageRef}
-              mainClassName={hasMobileDock ? "max-md:pb-32" : undefined}
+              panelHidden={fullPage}
+              mainClassName={
+                fullPage
+                  ? "p-0 sm:p-0 xl:p-0"
+                  : hasMobileDock
+                    ? "max-md:pb-32"
+                    : undefined
+              }
               after={
                 <>
                   <MobileSectionDock

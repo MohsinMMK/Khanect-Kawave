@@ -145,6 +145,8 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `PATCH /api/settings/documents`, `POST/DELETE /api/settings/logo` | Y | Y | N |
 | `GET /api/readiness` | Y | N | N |
 | `GET /api/pos/bootstrap`, `/api/pos/sell-bootstrap`, `/api/home-summary`, `/api/operational-alerts`, `/api/transaction-date` | Y | Y | Y |
+| `GET /api/calendar` (app dates follow the source reads), `POST /api/calendar/events`, `/api/calendar/events/{id}/update` (any event) | Y | Y | Y |
+| `POST /api/calendar/events/{id}/remove` | Y (any) | Y (own only) | Y (own only) |
 | `GET /api/accounts`, `GET /api/periods/open` | Y | Y | Y |
 | `POST /api/accounts`; `GET/POST /api/periods`; `POST /api/periods/{id}/close`, `/reopen`; `POST /api/journals`, `GET /api/journals/{id}` | Y | Y | N |
 | `GET /api/parties`, `GET /api/parties/customers`, `/suppliers`, `GET /api/parties/{id}`, `GET /api/parties/{id}/activity`, `/open-documents`, `/notes`, `/avatar` | Y | Y | Y |
@@ -525,6 +527,57 @@ Freezing: a new sale snapshot captures payment details, footer, return policy, t
 - `GET /api/home-summary` → `{sales_total, transactions, available_devices, catalog_empty, parties_empty}` for the current shop day (posted sales after line discounts; reversed documents and returns excluded; devices `available` only). `catalog_empty` is true while the shop has no product and `parties_empty` while it has no customer or supplier, active or not.
 - `GET /api/operational-alerts` → current snapshot of persisted conditions with links to till, due, reorder, sales/fulfillment or warranty workspaces. "Till is closed" appears only when no till is open in the shop. No state changes or notifications.
 - `GET /api/transaction-date` → `{timezone (the shop's IANA zone, such as "Asia/Qatar"), today, earliest_transaction_date, can_post_historical, historical_posting_enabled, reason_max_length: 500, reason_length_unit: "unicode_scalar_values", historical_money_operations: ["customer_receipt", "supplier_payment", "customer_deposit", "supplier_advance"]}`. `can_post_historical` is true for owner/accountant.
+
+### Calendar
+
+One shared shop calendar (owner decision 3 Nov 2026). Every active staff member sees every event and may add, move and edit any of them; the owner removes any event, others only events they created. Events are planning records only: nothing financial or stock-related reads them, and there is no books-open or transaction-date check. Removed events are kept (never deleted) and are hidden from every route. Every write is audited (`calendar_event.create`, `.update`, `.remove`) with a summary that leaves out the title, text, links and guests.
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` | `{events: CalendarEvent[], events_truncated, people: CalendarPerson[], dates: AppDate[], dates_truncated}`; `to` is exclusive, the span 1–400 days, otherwise `400 validation_failed` |
+| POST | `/api/calendar/events` | `CalendarEventInput` + `idempotency_key` → 201 `CalendarEvent`. Exact replay → 201 with the saved event (404 once it was removed); same key, different event → `409 idempotency_mismatch`; an `id` already used (live or removed, including two requests racing for one new `id`) → `409 conflict` |
+| POST | `/api/calendar/events/{id}/update` | `CalendarEventInput` (`id` optional, must equal the path) + `expected_version` → 200 `CalendarEvent` with version + 1. Replaces every field: an omitted optional field is cleared. Stale → `409 version_conflict` with `details.current_version`; unknown or removed → 404 |
+| POST | `/api/calendar/events/{id}/remove` | `{expected_version}` → 204. Someone else's event as accountant or cashier → 403; stale → `409 version_conflict`; unknown or removed → 404 |
+
+`CalendarEventInput` (unknown keys are `400`):
+
+| Field | Rule |
+| --- | --- |
+| `id` | Client-made, `^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$` (for example `ev-<uuid>`); required on create |
+| `title` | Trimmed, 1–200 characters, no control characters |
+| `description` | ≤4000 characters (line breaks allowed) |
+| `location` | ≤300 characters |
+| `meeting_url` | `https://` URL with a host, ≤2000 characters |
+| `color` | `blue`, `violet`, `emerald`, `amber` or `rose` |
+| `calendar_id` | 1–64 characters |
+| `busy` | boolean |
+| `all_day` | boolean, required |
+| `start`, `end` | Timed: `YYYY-MM-DDTHH:MM[:SS]` with `Z` or `±HH:MM`. All-day: `YYYY-MM-DD`, `end` exclusive. Both must match `all_day`, years 1970–2200, `end` after `start`, at most 366 days. Saved and returned exactly as sent; all-day dates are placed at midnight in the shop's time zone for range reads |
+| `time_zone` | A known IANA zone name, ≤64 characters |
+| `rrule` | ≤500 characters and contains `FREQ=`; not expanded by the server. On every create and update the server stores a generous upper bound on when the series ends (from `UNTIL` or `COUNT`) for range reads; it is not returned |
+| `exdates` | ≤500 instants (either shape) |
+| `recurrence_id` | One instant (either shape); marks a moved single occurrence |
+| `reminders` | ≤10 `{minutes_before (−40320…40320), method?: "popup" \| "email"}`; `minutesBefore` is accepted on input |
+| `attendees` | ≤50 `{email (≤254, contains @), name? (≤200), status?: "accepted" \| "declined" \| "tentative" \| "pending", optional?: boolean}` |
+| `organizer` | Email, ≤254 characters |
+| `resource_user_id` | A staff user id (the person's timeline lane). A newly chosen person must be active; an unchanged inactive one may stay |
+
+Null and omit: optional input fields may be omitted or `null`; blank strings and empty arrays are saved as `null`. Responses always carry every key, `null` when absent, including the optional keys inside each reminder and attendee.
+
+`CalendarEvent` is the input fields (without `idempotency_key` and `expected_version`) plus `version`, `created_by_user_id`, `created_by_name`, `created_at`, `updated_by_name`, `updated_at`. Names come from the shop's own records: the username in the legacy shop; in a managed shop the member's display name, or the sign-in email when the display name is blank (as in Team settings). Authors keep their name after they leave. `CalendarPerson` is `{id, name}` for every active staff member (in a managed shop: an active membership and an active user), ordered by name.
+
+`events` holds the live events overlapping `[from, to)` in the shop's zone, every live recurring master (`rrule` set) starting before `to` whose series may still run on or after `from` (the client expands repeats) and moved occurrences, which overlap like any event. A master is left out only when its `UNTIL` or `COUNT` proves the series ended before `from`: `UNTIL` is read as UTC wall time (a date-only `UNTIL` as the end of that day) with two days of slack for zone offsets; `COUNT` allows one whole period per occurrence and is used only when every period surely has an occurrence: no `BYSETPOS`, no `BYMONTH` outside a yearly rule, no `BYDAY` together with `BYMONTHDAY`, no month day past the 28th (a plain monthly or yearly repeat starting on the 29th–31st included, or a timed one starting on the 1st or the 28th, which can fall on the previous month's last day or the 29th in the viewer's zone), no weekday ordinal that some months or years lack (a yearly rule without `BYMONTH` repeats in its start month only, so it allows ordinals up to 4), and no rule part kloq does not read; a bound more than 200 years out is left open. A rule the server cannot read (for example `COUNT` with `UNTIL`) counts as open-ended. Open-ended or unboundable series are always sent. At most 2000 events, ordered by start then id, with `events_truncated` true when more matched.
+
+`AppDate` is `{kind, date, id: "<kind>:<source id>", label, party_name, target: {type, id}}`, ordered by date, kind and id; at most 2000, with `dates_truncated` true when more matched. `label` is one line of at most 120 characters; `party_name` may be `null`. Opening `target` opens the record.
+
+| `kind` | Who sees it | Source and `date` | `label` | `target.type` |
+| --- | --- | --- | --- | --- |
+| `invoice_due` | everyone | Posted documents with an open receivable, by `due_on` (earliest in range) | document number | `document` |
+| `bill_due` | owner, accountant | The same for payables | document number | `document` |
+| `quote_expiry` | `sales_document_read` | Issued quotes whose current revision is pending, by expiry day in the shop zone | quote number | `quote` |
+| `follow_up` | everyone | Open party notes of active parties, by `follow_up_on`; `id` is `follow_up:<note id>` | first line of the note | `party` |
+| `warranty_end` | everyone | Active or expired warranties, by `ends_on`; party from the sale | item and first identifier (IMEI first) | `warranty` |
+| `lot_expiry` | owner, accountant | Batches with stock left, by expiry date; party is the supplier | item and batch number | `lot` |
 
 ### Accounts, periods and journals
 

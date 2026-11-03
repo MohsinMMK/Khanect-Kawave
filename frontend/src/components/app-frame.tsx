@@ -25,6 +25,7 @@ export function AppFrame({
   insetOverflow = "hidden",
   mainRef,
   mainClassName,
+  panelHidden = false,
   after,
   children,
 }: {
@@ -36,6 +37,12 @@ export function AppFrame({
   insetOverflow?: "hidden" | "clip"
   mainRef?: Ref<HTMLElement>
   mainClassName?: string
+  /**
+   * Folds the sidebar to its rail on this page without touching the saved
+   * preference (Calendar). The rail and Ctrl/⌘+B still open the panel for a
+   * moment; leaving the page brings the preference back.
+   */
+  panelHidden?: boolean
   after?: ReactNode
   children: ReactNode
 }) {
@@ -50,12 +57,21 @@ export function AppFrame({
       open: preferences.sidebar === "expanded",
     })
   }
+  const [foldedPage, setFoldedPage] = useState({
+    hidden: panelHidden,
+    open: false,
+  })
+  if (foldedPage.hidden !== panelHidden) {
+    setFoldedPage({ hidden: panelHidden, open: false })
+  }
   return (
     <SidebarProvider
       style={{ "--sidebar-width": width } as CSSProperties}
-      open={sidebarState.open}
+      open={panelHidden ? foldedPage.open : sidebarState.open}
       onOpenChange={(open) =>
-        setSidebarState((current) => ({ ...current, open }))
+        panelHidden
+          ? setFoldedPage({ hidden: true, open })
+          : setSidebarState((current) => ({ ...current, open }))
       }
     >
       {sidebar}

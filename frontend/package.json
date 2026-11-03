@@ -24,16 +24,19 @@
     "@tanstack/react-router": "1.170.46",
     "@zxing/browser": "^0.2.1",
     "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "cn": "^0.5.0",
     "jsbarcode": "^3.12.3",
+    "lucide-react": "^1.66.0",
     "react": "^19.3.1",
     "react-day-picker": "^10.0.2",
     "react-dom": "^19.3.1",
     "react-qr-code": "^2.2.0",
     "react-resizable-panels": "^4.15.0",
     "read-excel-file": "^9.3.13",
-    "sonner": "^2.0.8"
+    "sonner": "^2.0.8",
+    "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
     "@google/design.md": "0.4.0",

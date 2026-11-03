@@ -1,0 +1,20 @@
+/*
+ * The Calendar fills the window under the shell: the inset is one screen
+ * tall, the page frame (unpadded on this page) lays its children out in a
+ * column and the calendar takes what the notices bar leaves. kloq scrolls
+ * inside its own surface, so the page itself never scrolls.
+ */
+[data-slot="sidebar-inset"]:has(> .page-frame [data-calendar-page]) {
+  height: 100dvh;
+}
+.page-frame:has([data-calendar-page]) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+/* kloq's menus and dialogs portal to <body>; keep them LTR in an Arabic app
+ * like the calendar itself (owner decision, 3 Nov 2026). */
+[data-kloq-portal] {
+  direction: ltr;
+}

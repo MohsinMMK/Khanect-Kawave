@@ -143,6 +143,29 @@ export default defineConfig({
           node: true,
         },
       },
+      {
+        // Vendored kloq calendar (MIT, @kloq registry), kept as delivered: only the rules its upstream source trips are off.
+        files: ["src/components/kloq/**/*.{ts,tsx}"],
+        rules: {
+          "shadcn/no-arbitrary-values": "off",
+          "shadcn/no-inline-styles": "off",
+          "shadcn/no-unknown-classes": "off",
+          "shadcn/no-raw-colors": "off",
+          "react/only-export-components": "off",
+          "react/exhaustive-deps": "off",
+          "react/immutability": "off",
+          "react/refs": "off",
+          "react/purity": "off",
+          "react/set-state-in-effect": "off",
+          "typescript/unbound-method": "off",
+          "typescript/no-floating-promises": "off",
+          "unicorn/no-new-array": "off",
+          "unicorn/no-useless-spread": "off",
+          "no-empty": "off",
+          "no-useless-assignment": "off",
+          "no-undef": "off",
+        },
+      },
     ],
     options: {
       typeAware: true,
@@ -277,6 +300,8 @@ export default defineConfig({
       "pnpm-lock.yaml",
       "yarn.lock",
       "src/routeTree.gen.ts",
+      // Vendored kloq calendar source stays in its upstream format.
+      "src/components/kloq/**",
     ],
   },
   plugins: [

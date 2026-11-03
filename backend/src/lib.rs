@@ -25,6 +25,8 @@ mod live_tests_business;
 #[cfg(test)]
 mod live_tests_business_access;
 #[cfg(test)]
+mod live_tests_calendar;
+#[cfg(test)]
 mod live_tests_catalog_lookup;
 #[cfg(test)]
 mod live_tests_catalog_media;

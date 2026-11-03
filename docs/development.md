@@ -270,7 +270,7 @@ Frontend details:
 - `src/test/setup.ts` turns off user-event's typing delay (`delay: null`). Tests must wait for the state they act on: wait for a control to be enabled before clicking it (user-event silently skips disabled controls), use `findBy` for content that loads, and render signed-in screens with the role they need.
 - Parallel files share one Node process, so `src/test/setup.ts` keeps `BroadcastChannel` delivery within each test file. Async queries wait up to 10 s and tests up to 30 s.
 - `typecheck` runs `tsc --noEmit` on the app and node configs; `build` runs `tsc -b && vp build`. Keep both; neither substitutes for the other. `build` writes `frontend/dist/` and does not deploy. Both always run: TypeScript 7's native `tsc` reads files the task cache cannot see, so a cached `tsc` result could hide a new type error.
-- `lint` runs Vite+ Oxlint with the official `@shadcn/lint` rules and `--max-warnings=0`. Installed `src/components/ui/` primitives own their styling, so restyle/arbitrary-value/dynamic-class rules are off there. The unknown-class allowlist in `vite.config.ts` lists exact selectors only. Catalog label and invoice print keep one-line exceptions for dynamic `@page` rules.
+- `lint` runs Vite+ Oxlint with the official `@shadcn/lint` rules and `--max-warnings=0`. Installed `src/components/ui/` primitives own their styling, so restyle/arbitrary-value/dynamic-class rules are off there. The vendored kloq calendar has its own narrow override and is left out of formatting ([Vendored kloq calendar](#vendored-kloq-calendar)). The unknown-class allowlist in `vite.config.ts` lists exact selectors only. Catalog label and invoice print keep one-line exceptions for dynamic `@page` rules.
 - `design:lint` validates root `DESIGN.md` with Google's `@google/design.md` linter (errors fail, warnings report), then `qa/check-design-tokens.ts` compares documented light/dark colours and base radius with `src/index.css`. Keep them aligned and check the UI in a browser; linters do not prove layout, keyboard use, dark mode or RTL.
 
 Backend integration tests:
@@ -340,6 +340,35 @@ Any full-fallback path overrides narrow selection; combined narrow changes selec
 ### Preset drift check
 
 `frontend/src/qa/preset-drift.test.ts` (part of the normal frontend tests) compares each file in `src/components/ui` with `src/qa/preset-baseline.json`, the class lists of a fresh base-luma install. Every official class must still appear in the same part (function or constant) of the local file unless the test lists it, as `Part: class`, with a reason; a listed exception that the file no longer needs fails too. Added classes that override an official one through class merging are not caught, so review those with `pnpm dlx shadcn@latest add <component> --diff`. Refresh the baseline only when deliberately updating the preset: in a scratch folder outside the repository run `pnpm dlx shadcn@latest init --name ref --preset b6le17DwPa --template vite --base base --rtl --no-monorepo -y` and, inside `ref/`, `pnpm dlx shadcn@latest add` with the components installed here, then from `frontend/` run `node qa/preset-baseline.ts <scratch folder>/ref/src/components/ui` and review the JSON diff (the script formats it).
+
+### Vendored kloq calendar
+
+`frontend/src/components/kloq/` (195 files, MIT, `LICENSE` beside them) is the kloq calendar from the official `@kloq` registry (`components.json` › `registries`), used only by the Calendar page (`src/features/calendar`) through `@/components/kloq`. It is kept close to upstream ([DESIGN.md › Vendored calendar](../DESIGN.md#components)). The shadcn CLI drops the leading file comment of many `.ts` files when it installs them; that is the install, not a local edit. Its npm dependencies are `@base-ui/react` and `class-variance-authority` (already app dependencies) plus `clsx`, `lucide-react` and `tailwind-merge`, which only kloq uses.
+
+Local edits, the only differences from the registry source (each needed by the app's strict TypeScript settings or the Calendar page):
+
+| File | Edit | Why |
+| --- | --- | --- |
+| `calendar/calendar-app.tsx` | Passes `onEventClick` on to `CalendarAppInner` | Upstream drops the prop, so a click on an event in the day and week grids never reached the page (app dates open their record) |
+| `calendar/month-view.tsx` | The unused weekday-header parameter `d` is `_d` | `noUnusedParameters` |
+| `lib/calendar-store.ts` | Constructor parameter properties (`private adapter`, `private seam`) become declared fields assigned in the constructor | `erasableSyntaxOnly` |
+| `lib/density.ts` | Removes the unused `DENSITY_STORAGE_KEY` and `ZOOM_STORAGE_KEY` constants | `noUnusedLocals` |
+
+Outside the folder, the app wires kloq in: `src/index.css` imports `components/kloq/styles/kloq.css` once (its `@theme` and `@variant` blocks compile only inside the app's Tailwind root; its tokens are scoped to `[data-kloq-root]`), and `features/calendar/calendar.css` sizes the page and keeps kloq's portalled menus LTR.
+
+Checks: the normal frontend lane type-checks and builds kloq like any source, with these exclusions, each kept as narrow as upstream needs:
+
+- `vite.config.ts` lint override for `src/components/kloq/**`: turns off only the rules its upstream source trips: four shadcn rules (arbitrary values, inline styles, unknown classes, raw colours), six React hooks and refresh rules, `typescript/unbound-method`, `typescript/no-floating-promises`, two unicorn rules, `no-empty`, `no-useless-assignment` and `no-undef`. Feature code keeps every rule.
+- `vite.config.ts` format `ignorePatterns` lists `src/components/kloq/**`, so `vp fmt` keeps upstream's formatting and a re-sync diffs cleanly.
+- `src/qa/design-rules.test.ts` skips `components/kloq/` (its own UI kit and LTR by owner decision), and `src/qa/plain-copy.test.ts` skips `components/kloq/design-mode/`, which the app never renders (`designMode={false}`).
+
+Re-sync with upstream (on demand, after reviewing current advisories, as for any generator run):
+
+1. In `frontend/components.json` set `"rtl": false`, so the CLI keeps upstream's physical classes instead of rewriting them for RTL (the calendar is always LTR).
+2. Run `pnpm dlx shadcn@latest add @kloq/kloq @kloq/calendar @kloq/timeline --overwrite` in `frontend/`. The `--overwrite` rule in DESIGN.md is about `components/ui`; here it is the point.
+3. Delete the starter blocks it also writes to `src/components/kloq-blocks/` (`calendar.tsx`, `timeline.tsx`); the app uses neither.
+4. Set `"rtl": true` again and reapply the local edits in the table above (drop any upstream has made unneeded, and update the table).
+5. Review the diff of `src/components/kloq/` and `package.json`, then run the frontend lane and check the Calendar page in a browser at desktop and phone sizes, in English and Arabic.
 
 ## Document runtime
 
