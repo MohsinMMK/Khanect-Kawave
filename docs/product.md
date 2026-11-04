@@ -95,6 +95,8 @@ Settled; do not re-ask. New decisions are added here.
 | 27 Oct 2026 | One table standard. Every register table shows vertical and horizontal grid lines, fits the page height (the page does not scroll; the table moves inside its frame) and ends in a shared pager bar: “1–25 of 340”, page numbers and rows per page including Fit. Registers paged by cursor show Previous and Next without numbers. Tables inside sheets get the grid only, and the rounded per-row hovers are retired. **Downloads:** the More menu of every table offers Download with CSV, Excel and PDF in a hover submenu. A download holds only what the person can see (the same redaction as the screen), up to 5,000 rows (10,000 in the Console); PDF opens the browser's print dialog, up to 1,000 rows. Downloads are not yet logged |
 | 27 Oct 2026 | One account-entry form factor: sign in, sign up, password, invite, shop choice, access and the Console's sign-in and setup all use the new-shop setup card (form beside a preview, no card on phones), with step dots only in multi-step flows and Sign out always a quiet button in the header; the bare centred sign-in of 16 Oct ends. Console account pages show a Console preview. The Console keeps its single sidebar but shares the shop app's frame, rows and sheets |
 | 3 Nov 2026 | One shared shop Calendar. It holds staff events plus read-only dates from the shop's records (invoice and bill due, quote expiry, follow-ups, warranty ends, batch expiry); clicking a record date opens its record. Every staff member may add, move and edit any event; the owner deletes any event, other staff only their own. The views are the kloq calendar's own (day, multi-day, week, month, year, schedule) plus a Timeline with staff as lanes. The calendar is always left-to-right, whatever the app language. kloq is installed from the official `@kloq` registry and kept close to upstream. The Calendar rail icon sits directly below Home and opens a full-screen page with no section panel |
+| 4 Nov 2026 | Coss ui is the app's component base, replacing the Luma preset, so the app and the calendar read as one: components come from the coss CLI and are not hand-made, in Inter with 32px desktop controls, keeping the cyan accent, Hugeicons, 44px phone targets and the app's named variants. Menus still open at once (21 Oct rule). |
+| 4 Nov 2026 | The Calendar shows what happened in the shop as well as what is planned: each day has one chip per kind of activity from the audit log, a chip opens that day's list, each line opens its record, and records offer Show on calendar. Activity shows names and labels only, never amounts, costs, memos or notes, and only to people who may read the source. |
 
 Anything that changes a financial or stock invariant, a migration contract or a DESIGN.md rule not listed here needs an owner decision first.
 
@@ -110,10 +112,10 @@ Anything that changes a financial or stock invariant, a migration contract or a 
 ## Foundation
 
 - React + TypeScript, Vite+ (from the official shadcn Vite scaffold), TanStack Router, Query and Form; separate Rust Axum/Tokio API with SQLx/PostgreSQL. One repository with `frontend/` and `backend/`.
-- shadcn preset `b6le17DwPa`: Base UI/Luma, cyan theme, neutral base and charts, DM Sans body, Montserrat headings, Hugeicons, small radius, translucent menus. The preset wins over automatic palette suggestions; lockfiles and generated theme tokens define current values.
+- [coss ui](https://coss.com/ui/docs/get-started) on Base UI, installed through the shadcn CLI: Inter, neutral base with a cyan accent, Hugeicons, right-to-left support. Lockfiles and theme tokens define current values; [DESIGN.md](../DESIGN.md) holds the rules.
 
 ```bash
-pnpm dlx shadcn@latest init --preset b6le17DwPa --template vite --base base --rtl --pointer --no-monorepo
+pnpm dlx shadcn@latest add @coss/ui
 ```
 
 ## Staff setup guide

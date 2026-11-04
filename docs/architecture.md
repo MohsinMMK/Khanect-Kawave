@@ -56,7 +56,7 @@ Paths are relative to `backend/src/`.
 | `domain/business_access.rs`, `business_setup.rs`, `users.rs` | Team membership, onboarding configuration, staff |
 | `domain/reports.rs`, `operational_reports.rs`, `readiness.rs`, `home_summary.rs` | Financial and operational reports, readiness, Home figures |
 | `domain/settings.rs`, `period.rs`, `warranty.rs` | Shop settings, accounting periods, warranties |
-| `domain/calendar.rs`, `http/calendar.rs` | The shared shop calendar: staff events and read-only app dates ([api](api.md#calendar)) |
+| `domain/calendar.rs`, `calendar_activity.rs`, `http/calendar.rs` | The shared shop calendar: staff events, read-only app dates and the shop activity read from the audit log ([api](api.md#calendar)) |
 | `test_support.rs`, `live_tests*.rs` | Disposable-PostgreSQL integration tests (`#[ignore]`, sharded in `scripts/ci-integration-shards.json`) |
 
 There is no `backend/tests/` folder; all tests live in `src/`.
@@ -86,7 +86,7 @@ Signed-in sidebar (role and capability restrictions apply):
 | Sidebar entry | Pages |
 | --- | --- |
 | Home | `/` |
-| Calendar | `/calendar`: full screen with no section panel (the rail icon opens the page) |
+| Calendar | `/calendar`: full screen with no section panel (the rail icon opens the page); search `date`, `view`, `day`, `activity` |
 | Sales | Invoices `/invoices` (`/invoices/new`, `/invoices/drafts/$draftId`), Quotes `/quotes` (`/quotes/new`, `/quotes/$workId`), Warranties `/warranties`. `/sales` and `/sales-planning` redirect. New sale is a global action (Alt+N); `/sell` stays for direct links |
 | Purchasing | Purchases `/purchases`, Purchase orders `/purchase-orders`, Trade-ins `/trade-ins` |
 | Inventory | Catalog `/catalog`, Devices `/devices` (`/devices/$deviceId`), Stock history `/stock-movements`, Stock counts `/stocktakes`, Stock corrections `/adjustments`, Transfers `/transfers`, Batches & expiry `/lots` |

@@ -22,7 +22,7 @@ backend/       Rust API (one crate, 3 binaries), domain logic, business + contro
 frontend/      React app, feature tests, Vite+ config
 scripts/       Local verification, CI planning, release packaging, backup/restore rehearsal, sample data
 docs/          Product, architecture, development, API, policies, operations, status, workspaces, specs/
-DESIGN.md      Design system: shadcn preset tokens and UI rules (linted)
+DESIGN.md      Design system: coss ui tokens and UI rules (linted)
 local-backups/ Ignored safety copies; never seed data
 ```
 

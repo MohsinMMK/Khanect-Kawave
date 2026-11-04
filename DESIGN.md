@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: Khanect Kawave
-description: Staff POS and accounting for independent Qatar shops, built on the shadcn Base UI / Luma preset (cyan theme, neutral base) and nothing on top of it that the preset already provides.
+description: Staff POS and accounting for independent Qatar shops, built on coss ui (Base UI components installed through the shadcn CLI, cyan accent, neutral base) and nothing on top of it that coss already provides.
 colors:
   background: "oklch(1 0 0)"
   foreground: "oklch(0.269 0 0)"
@@ -159,11 +159,11 @@ spacing:
   2xl: 48px
   section: 24px
   card-padding: 24px
-  control-height: 36px
+  control-height: 32px
   control-height-touch: 44px
-  control-height-sm: 32px
+  control-height-sm: 28px
   control-height-xs: 24px
-  control-height-lg: 40px
+  control-height-lg: 36px
   sidebar-width: 19rem
   sidebar-rail-width: 3rem
   floating-panel-inset: 8px
@@ -204,14 +204,14 @@ components:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.primary-foreground}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.lg}"
     height: "{spacing.control-height}"
     padding: 0 12px
   button-primary-dark:
     backgroundColor: "{colors.dark-primary}"
     textColor: "{colors.dark-primary-foreground}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.lg}"
     height: "{spacing.control-height}"
   button-primary-touch:
     height: "{spacing.control-height-touch}"
@@ -219,7 +219,7 @@ components:
     backgroundColor: "{colors.secondary}"
     textColor: "{colors.secondary-foreground}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.lg}"
     height: "{spacing.control-height}"
   button-secondary-dark:
     backgroundColor: "{colors.dark-secondary}"
@@ -228,20 +228,20 @@ components:
     backgroundColor: "{colors.background}"
     textColor: "{colors.foreground}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.lg}"
     height: "{spacing.control-height}"
   button-ghost:
     backgroundColor: "{colors.background}"
     textColor: "{colors.foreground}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.lg}"
     height: "{spacing.control-height}"
   button-ghost-hover:
     backgroundColor: "{colors.muted}"
   button-destructive:
     textColor: "{colors.destructive}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.lg}"
     height: "{spacing.control-height}"
   button-destructive-dark:
     textColor: "{colors.dark-destructive}"
@@ -251,7 +251,7 @@ components:
   input:
     textColor: "{colors.foreground}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.3xl}"
+    rounded: "{rounded.lg}"
     height: "{spacing.control-height}"
   input-touch:
     typography: "{typography.body-lg}"
@@ -259,16 +259,16 @@ components:
   textarea:
     textColor: "{colors.foreground}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.2xl}"
+    rounded: "{rounded.lg}"
   select-trigger:
     textColor: "{colors.foreground}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.3xl}"
+    rounded: "{rounded.lg}"
     height: "{spacing.control-height}"
   toggle:
     textColor: "{colors.foreground}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.3xl}"
+    rounded: "{rounded.lg}"
     height: "{spacing.control-height}"
   toggle-pressed:
     backgroundColor: "{colors.muted}"
@@ -291,37 +291,37 @@ components:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.primary-foreground}"
     typography: "{typography.label-sm}"
-    rounded: "{rounded.3xl}"
-    height: 20px
+    rounded: "{rounded.sm}"
+    height: 18px
   badge-secondary:
     backgroundColor: "{colors.secondary}"
     textColor: "{colors.secondary-foreground}"
     typography: "{typography.label-sm}"
-    rounded: "{rounded.3xl}"
+    rounded: "{rounded.sm}"
   badge-success:
     backgroundColor: "{colors.success}"
     textColor: "{colors.background}"
     typography: "{typography.label-sm}"
-    rounded: "{rounded.3xl}"
+    rounded: "{rounded.sm}"
   badge-success-dark:
     backgroundColor: "{colors.dark-success}"
     textColor: "{colors.dark-background}"
   badge-warning:
     textColor: "{colors.warning-foreground}"
     typography: "{typography.label-sm}"
-    rounded: "{rounded.3xl}"
+    rounded: "{rounded.sm}"
   badge-warning-dark:
     textColor: "{colors.dark-warning-foreground}"
   card:
     backgroundColor: "{colors.card}"
     textColor: "{colors.card-foreground}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.2xl}"
     padding: "{spacing.card-padding}"
   card-dark:
     backgroundColor: "{colors.dark-card}"
     textColor: "{colors.dark-card-foreground}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.2xl}"
   card-title:
     textColor: "{colors.card-foreground}"
     typography: "{typography.title-card}"
@@ -343,7 +343,7 @@ components:
     backgroundColor: "{colors.card}"
     textColor: "{colors.card-foreground}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.2xl}"
+    rounded: "{rounded.xl}"
   alert-warning:
     textColor: "{colors.warning-foreground}"
   alert-warning-dark:
@@ -354,37 +354,37 @@ components:
     backgroundColor: "{colors.popover}"
     textColor: "{colors.popover-foreground}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.2xl}"
     padding: "{spacing.xl}"
   dialog-dark:
     backgroundColor: "{colors.dark-popover}"
     textColor: "{colors.dark-popover-foreground}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.2xl}"
   sheet:
     backgroundColor: "{colors.popover}"
     textColor: "{colors.popover-foreground}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.2xl}"
     padding: "{spacing.xl}"
   drawer:
     backgroundColor: "{colors.popover}"
     textColor: "{colors.popover-foreground}"
-    rounded: "{rounded.4xl}"
+    rounded: "{rounded.2xl}"
     padding: "{spacing.lg}"
   popover:
     backgroundColor: "{colors.popover}"
     textColor: "{colors.popover-foreground}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.3xl}"
+    rounded: "{rounded.lg}"
     padding: "{spacing.lg}"
   menu:
     backgroundColor: "{colors.popover}"
     textColor: "{colors.popover-foreground}"
-    rounded: "{rounded.3xl}"
+    rounded: "{rounded.lg}"
     padding: 6px
   menu-item:
     textColor: "{colors.popover-foreground}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.2xl}"
+    rounded: "{rounded.sm}"
   menu-item-highlighted:
     backgroundColor: "{colors.accent}"
     textColor: "{colors.accent-foreground}"
@@ -395,22 +395,22 @@ components:
     backgroundColor: "{colors.foreground}"
     textColor: "{colors.background}"
     typography: "{typography.body-sm}"
-    rounded: "{rounded.xl}"
+    rounded: "{rounded.md}"
   kbd:
     backgroundColor: "{colors.muted}"
     textColor: "{colors.muted-foreground}"
     typography: "{typography.label-sm}"
-    rounded: "{rounded.lg}"
+    rounded: 0.25rem
   tabs-list:
     backgroundColor: "{colors.muted}"
     textColor: "{colors.muted-foreground}"
-    rounded: "{rounded.full}"
+    rounded: "{rounded.lg}"
     height: "{spacing.control-height}"
   tabs-trigger-active:
     backgroundColor: "{colors.background}"
     textColor: "{colors.foreground}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.full}"
+    rounded: "{rounded.md}"
   table-head:
     textColor: "{colors.foreground}"
     typography: "{typography.label-md}"
@@ -443,8 +443,8 @@ components:
   sidebar-item:
     textColor: "{colors.sidebar-foreground}"
     typography: "{typography.label-md}"
-    rounded: "{rounded.xl}"
-    height: "{spacing.control-height-sm}"
+    rounded: "{rounded.lg}"
+    height: "{spacing.control-height-touch}"
   sidebar-item-active:
     backgroundColor: "{colors.sidebar-accent}"
     textColor: "{colors.sidebar-accent-foreground}"
@@ -511,7 +511,7 @@ components:
 
 Staff software for the counter of an independent Qatar phone and electronics shop, used by a cashier, an accountant and the owner. Picture the shop's own sales book laid on a clean white counter: neutral paper, black ink, and one cyan stamp used only for the action that commits something. Everything on screen serves the next action, the amount, the posting boundary and the way back. Nothing is decorative; there are no marketing dashboards, invented metrics, hero banners, gradients or illustrations. The one exception is the signed-out [public landing page](docs/workspaces.md#public-landing-page), which has a primary-coloured hero panel, display headings and an example screen, with the same tokens and fonts and no gradients. The account pages share only its header: their card holds a quiet picture of the app (`ShellPreview`), which is a product picture and not an illustration, and no marketing panel.
 
-The system is the **shadcn Base UI / Luma preset** (preset `b6le17DwPa`: Luma style, cyan theme, neutral base and charts, Hugeicons, DM Sans body and Montserrat headings, RTL-ready), recorded in `frontend/components.json` and `frontend/src/index.css`. This file describes that preset in [Google's DESIGN.md format](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md) and adds only what the preset cannot know: a POS needs 44px touch targets on phones, three status colors, tabular money figures and plain shop words. Whenever this file is silent, do what the stock preset component does.
+The system is **[coss ui](https://coss.com/ui/docs/get-started)** (owner decision, 4 Nov 2026): Base UI components installed through the shadcn CLI from the `@coss` registry, the same family as the calendar, so the whole app reads as one. On top of coss the shop keeps its cyan accent, neutral charts, Hugeicons and right-to-left support. The setup is recorded in `frontend/components.json` and `frontend/src/index.css`. This file describes that system in [Google's DESIGN.md format](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md) and adds only what coss cannot know: a POS needs 44px touch targets on phones, three status colors, tabular money figures and plain shop words. Whenever this file is silent, do what the installed coss component does.
 
 The tokens above are the normative values. `frontend/src/index.css` and the installed components in `frontend/src/components/ui/` implement them; change a token and its runtime value together. Screen-by-screen contracts (shell, navigation dock, each workspace) live in [Workspace directions](docs/workspaces.md) and must follow this file. [Policies](docs/policies.md) and [API](docs/api.md) govern business truth and permissions.
 
@@ -586,38 +586,38 @@ Use these instead of rebuilding any part of the pattern: `WorkspaceToolbar`, `Re
 
 ## Colors
 
-The palette is the preset's, with one grey darkened for contrast: neutral surfaces and ink with a single cyan accent. The `colors` tokens list every theme variable the app uses, in light and dark (`dark-` prefix); `pnpm run design:lint` fails if any of them drifts from `index.css`.
+The neutrals are coss's, with one grey darkened for contrast: neutral surfaces and ink with a single cyan accent. The `colors` tokens list every theme variable the app uses, in light and dark (`dark-` prefix); `pnpm run design:lint` fails if any of them drifts from `index.css`.
 
 - **Background / Foreground** ({colors.background}, {colors.foreground}): the counter and the ink. Pure white and near-black in light mode, inverted in dark.
 - **Card / Popover**: the same white in light mode; one step lighter than the background in dark mode, which is how raised surfaces separate there.
 - **Primary** ({colors.primary}): cyan, the stamp. Only the one action that commits on this screen (Save, Complete sale, Continue), the current selection and the active navigation item. A screen that shows two primary buttons is wrong. Its hover darkens by mixing 12% black into primary rather than fading it, so text contrast holds; this is the project's one change to stock button styling.
 - **Secondary / Muted / Accent**: neutral greys. Secondary for a quieter button; muted for inactive, draft, unavailable and supporting text (`muted-foreground`); accent for hovered or highlighted menu rows.
 - **Destructive**: red, only for failed, invalid or irreversible adverse states and the actions that cause them.
-- **Success / Warning / Warning-foreground**: the project's only colors beyond the preset. Success for a confirmed favorable outcome (Paid, Received); warning for attention or partial progress (Partly paid, Awaiting inspection). Warning text always uses `warning-foreground` on a subtle warning surface for legibility.
+- **Success / Warning / Warning-foreground**: the project's own status colors. Success for a confirmed favorable outcome (Paid, Received); warning for attention or partial progress (Partly paid, Awaiting inspection). Warning text always uses `warning-foreground` on a subtle warning surface for legibility.
 - **Border / Input / Ring**: hairlines, field outlines and the focus ring. Never used as fills.
-- **Chart 1–5**: the preset's neutral ramp. Charts stay monochrome; color in a chart is reserved for one highlighted series.
-- **Sidebar family**: the preset's sidebar surface, with `sidebar-primary` only as the active marker. It is 3.5:1 against its foreground, so text never sits on it; the preset's unused `sidebar-primary-foreground` is left out.
+- **Chart 1–5**: a neutral ramp. Charts stay monochrome; color in a chart is reserved for one highlighted series.
+- **Sidebar family**: the sidebar surface, with `sidebar-primary` only as the active marker. It is 3.5:1 against its foreground, so text never sits on it; the unused `sidebar-primary-foreground` is left out.
 
 Color states a meaning, never a feature. Two business statuses may share a role (Open and Partly paid are both warning) but each keeps its own visible label; color alone never explains a status, permission or next action. Feature code uses only these semantic variables through Tailwind (`bg-primary`, `text-muted-foreground`, `bg-warning/10`); no Tailwind palette colors (`amber-500`), hex or `oklch()` literals, `bg-white` or `text-black` outside documented print paper. Accessibility target: WCAG 2.2 AA in both themes, without claiming certification. The light `muted-foreground` is the one color changed from the preset (lightness 0.556 → 0.54): the preset's grey was 4.35:1 on a `muted` fill (inactive Tabs, Kbd), under AA.
 
 ## Typography
 
-Two families from the preset, two weights, nothing else.
+One family, two weights, nothing else.
 
-- **Montserrat** carries titles only: the page title ({typography.title-page}, {typography.title-page-mobile} below 768px, owned by `WorkspaceTitle`), section titles ({typography.title-section}, also Empty and AlertDialog titles) and card, dialog and sheet titles ({typography.title-card}). `h1`–`h3` get Montserrat automatically.
-- **DM Sans** carries everything else. {typography.body-md} (14px) is the working size of the whole interface, as in every stock Luma component; {typography.body-sm} is for captions, help text and secondary facts; {typography.body-lg} (16px) is used inside inputs on phones so iOS does not zoom.
+- **Inter** carries everything, with Noto Sans Arabic as the Arabic fallback. Titles differ by size and weight only: the page title ({typography.title-page}, {typography.title-page-mobile} below 768px, owned by `WorkspaceTitle`), section titles ({typography.title-section}, also Empty and AlertDialog titles) and card, dialog and sheet titles ({typography.title-card}). `h1`–`h3` take the heading font (`--font-heading`, also Inter) automatically. Printed documents and labels keep DM Sans and Montserrat in their own print stylesheets.
+- **Body text.** {typography.body-md} (14px) is the working size of the whole interface from 640px, as in every coss component; {typography.body-sm} is for captions, help text and secondary facts; {typography.body-lg} (16px) is used in controls on phones, as coss does, so iOS does not zoom.
 - **Labels** ({typography.label-md}, {typography.label-sm}) are the same sizes at weight 500: field labels, buttons, table headings, menu items, badges.
-- **Figures** ({typography.figure-md}, {typography.figure-lg}) are DM Sans with tabular numerals (`tabular-nums`) so amounts align in columns. Totals use `figure-lg`. Never round away recorded precision; QAR shows its decimals.
+- **Figures** ({typography.figure-md}, {typography.figure-lg}) are Inter with tabular numerals (`tabular-nums`) so amounts align in columns. Totals use `figure-lg`. Never round away recorded precision; QAR shows its decimals.
 
-Weights are **400 and 500 only**, as in the preset. No `font-semibold` or `font-bold`; hierarchy comes from size, family and color (`muted-foreground`), not weight. Page titles are the only text larger than 18px apart from key totals. Feature code never sets the heading font, size above `text-lg`, letter spacing or line height itself: page titles use `WorkspaceTitle`, section titles `SectionTitle` (`size="sm"` for {typography.title-card}), card titles `CardTitle`, and key totals `AmountFigure`. Descriptive copy is `text-sm` at a comfortable measure. Long names wrap, or truncate only when the full value stays reachable. The interface is English or Arabic (owner decision, 12 Oct 2026): Arabic text uses Noto Sans Arabic as the fallback in both font stacks, and the layout follows the language. Feature text comes from `useT()` catalogs, never hard-coded in a translated screen; printed documents stay English. Kbd hints and identifiers (IMEI, invoice numbers) render left-to-right inside RTL.
+Weights are **400 and 500 only**. No `font-semibold` or `font-bold`; hierarchy comes from size and color (`muted-foreground`), not weight. Page titles are the only text larger than 18px apart from key totals. Feature code never sets the heading font, size above `text-lg`, letter spacing or line height itself: page titles use `WorkspaceTitle`, section titles `SectionTitle` (`size="sm"` for {typography.title-card}), card titles `CardTitle`, and key totals `AmountFigure`. Descriptive copy is `text-sm` at a comfortable measure. Long names wrap, or truncate only when the full value stays reachable. The interface is English or Arabic (owner decision, 12 Oct 2026): Arabic text uses Noto Sans Arabic as the fallback, and the layout follows the language. Feature text comes from `useT()` catalogs, never hard-coded in a translated screen; printed documents stay English. Kbd hints and identifiers (IMEI, invoice numbers) render left-to-right inside RTL.
 
 ## Layout
 
 A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} (`gap-1`), {spacing.sm} (`gap-2`), {spacing.md} (`gap-3`), {spacing.lg} (`gap-4`) and {spacing.xl} (`gap-6`); {spacing.2xl} is reserved for the Empty state. Other Tailwind steps (`0.5`, `1.5`, `2.5`, `5`, `7` and above) belong inside primitives and shared compositions in `components/` (the 6px under a record row's label, the 2px between action chips, the full page's 32px column gap), which own their internal spacing; feature code does not use them, except `mt-0.5` to align an icon optically with the first line of text. Major page sections are separated by {spacing.section}; cards pad by {spacing.card-padding}.
 
-**Controls** are {spacing.control-height} tall from 768px and {spacing.control-height-touch} below it: buttons, inputs, selects, input groups, toggles and horizontal tabs. This touch height is the project's one deliberate change to preset sizing, made for counter use with fingers. Keep the preset's `sm` ({spacing.control-height-sm}), `xs` ({spacing.control-height-xs}) and `lg` ({spacing.control-height-lg}) sizes for inline and emphasized controls. **Every tap target is at least 44px below 768px** (owner decision, 30 Oct 2026): `sm` and `icon-sm` buttons, `sm` selects and toggles, and menu, select, combobox and command rows grow to 44px on phones; `xs` and `icon-xs` buttons, table heading sort buttons and the small buttons inside an `InputGroup` keep their look but carry an invisible 44px hit area. The primitives own this; feature code never sets its own phone size.
+**Controls** are {spacing.control-height} tall from 768px and {spacing.control-height-touch} below it: buttons, inputs, selects, input groups, toggles and horizontal tabs. Coss's own controls are 36px on touch screens; 44px is the project's one deliberate change to its sizing, made for counter use with fingers. Keep the `sm` ({spacing.control-height-sm}), `xs` ({spacing.control-height-xs}) and `lg` ({spacing.control-height-lg}) sizes for inline and emphasized controls. **Every tap target is at least 44px below 768px** (owner decision, 30 Oct 2026): `sm` and `icon-sm` buttons, `sm` selects and toggles, and menu, select, combobox and command rows grow to 44px on phones; `xs` and `icon-xs` buttons, table heading sort buttons and the small buttons inside an `InputGroup` keep their look but carry an invisible 44px hit area. The primitives own this; feature code never sets its own phone size.
 
-**Shell**: a {spacing.sidebar-width} two-column sidebar, a {spacing.sidebar-rail-width} icon rail of sections beside the selected section's panel; the panel hides to leave the rail, and the sidebar moves to the right under RTL; on phones a floating dock replaces it per section. Rail icons and panel rows share one row step: 44px rows with 16px icons on a 48px pitch at every width, the panel title level with the rail's toggle and each panel row level with a rail icon; group headings and empty hints take one row. From the tablet breakpoint the page sits in a frame (`Sidebar variant="frame"`): an 8px gutter in the sidebar colour on the top, end and bottom with 12px (`rounded-xl`) corners and no border line (the gutter alone draws the edge), drawn as a fixed overlay so the page keeps the window scroll and content scrolls under it; the sidebar content starts on the same 8px gutter so its rows stay level with the page bands. Phones stay full-bleed. Details are in [Workspace directions](docs/workspaces.md#shell-and-navigation).
+**Shell**: a {spacing.sidebar-width} two-column sidebar, a {spacing.sidebar-rail-width} icon rail of sections beside the selected section's panel; the panel hides to leave the rail, and the sidebar moves to the right under RTL; on phones a floating dock replaces it per section. Rail icons and panel rows share one row step: 44px rows with 16px icons on a 48px pitch at every width, the panel title level with the rail's toggle and each panel row level with a rail icon; group headings and empty hints take one row. From the tablet breakpoint the page sits in a frame (`Sidebar variant="frame"`): an 8px gutter in the sidebar colour on the top, end and bottom with 14px (`rounded-xl`) corners and no border line (the gutter alone draws the edge), drawn as a fixed overlay so the page keeps the window scroll and content scrolls under it; the sidebar content starts on the same 8px gutter so its rows stay level with the page bands. Phones stay full-bleed. Details are in [Workspace directions](docs/workspaces.md#shell-and-navigation).
 
 **Page families.** Every screen is one of six. This is a shared reading order, not one layout for every task.
 
@@ -647,27 +647,27 @@ A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} 
 
 ## Elevation & Depth
 
-The preset's elevation, used sparingly. The page is flat: content sits directly on the background, grouped by spacing, hairline borders and `muted` fills rather than by boxes. Elevation exists to say "this is on top":
+Coss's soft elevation, used sparingly. The page is flat: content sits directly on the background, grouped by spacing, hairline borders and `muted` fills rather than by boxes. Elevation exists to say "this is on top":
 
 - **Level 0, flat**: page content, `RecordPanel`, tables, the borderless Empty state.
-- **Level 1, card**: `Card`, the preset's `shadow-md` with a 1px `ring-foreground/5`. Use a Card only when its full anatomy (header, content, optional footer or `CardAction`) earns it, never as a generic wrapper.
-- **Level 2, floating**: popovers, menus, selects and the combobox list at `shadow-lg` with the same ring, on the preset's translucent menu surface.
-- **Level 3, modal**: Dialog, AlertDialog, Sheet and Drawer at `shadow-xl` over a dimmed backdrop. Side Sheets float {spacing.floating-panel-inset} from the top, bottom and outer edge (12px top and bottom from 1024px); phone Drawers float 8px from the bottom and side edges, rounded on every corner, as in the preset. Overlay headers, bodies and footers share one side gutter, `px-4` on phones and `px-6` from 640px, supplied by the task variants and `FormSheet`. Sheets stacked over one another share the bottom sheet's backdrop; a lower sheet only takes the slight `--stack-blur` ([stacked sheets](#record-sheet-profile)).
+- **Level 1, card**: `Card`, a 1px border, `shadow-xs/5` and a faint inner highlight along its top edge (`before:`). Use a Card only when its full anatomy (header, content, optional footer or `CardAction`) earns it, never as a generic wrapper.
+- **Level 2, floating**: popovers, menus, selects and the combobox list at `shadow-lg/5` with the same border and highlight, on the solid `popover` surface.
+- **Level 3, modal**: Dialog, AlertDialog, Sheet and Drawer at `shadow-lg/5` over a dimmed, slightly blurred backdrop (`bg-black/32 backdrop-blur-sm`). Side Sheets float {spacing.floating-panel-inset} from the top, bottom and outer edge (12px top and bottom from 1024px); phone Drawers rise from the bottom edge with rounded top corners, and a Dialog on a phone sits at the bottom with square corners, as in coss. Overlay headers, bodies and footers share one side gutter, `px-4` on phones and `px-6` from 640px, supplied by the task variants and `FormSheet`. Sheets stacked over one another share the bottom sheet's backdrop; a lower sheet only takes the slight `--stack-blur` ([stacked sheets](#record-sheet-profile)).
 
-No other shadows, glows, gradients or blur beyond that lower-sheet blur. Overlays scroll internally so the task underneath never moves. Scrollbars have no track: every one is a thin `border` thumb over the surface it scrolls, in both themes. Register tables draw it with the Scroll Area; everything else is the browser's own scrollbar set to the same colours in `index.css`. Dropdowns (menus, selects, comboboxes, command search) show no scrollbar at all. In dark mode, raised surfaces separate by the lighter `card`/`popover` value, not by darker shadows.
+No other shadows, glows, gradients or blur beyond the backdrop and that lower-sheet blur. Buttons with a solid fill keep coss's small shadow. Overlays scroll internally so the task underneath never moves. Scrollbars have no track: every one is a thin `border` thumb over the surface it scrolls, in both themes. Register tables draw it with the Scroll Area; everything else is the browser's own scrollbar set to the same colours in `index.css`. Dropdowns (menus, selects, comboboxes, command search) show no scrollbar at all. In dark mode, raised surfaces separate by the lighter `card`/`popover` value, not by darker shadows.
 
 ## Shapes
 
-Soft and nested, from one base radius ({rounded.base}, the CSS `--radius`) that the preset multiplies into a scale. The rule is: the outer surface is the roundest, and each thing inside it steps down.
+Soft and nested, from one base radius ({rounded.base}, the CSS `--radius`) that the theme multiplies into a scale. The rule is: the outer surface is the roundest, and each thing inside it steps down.
 
 | Role | Radius | Used by |
 | --- | --- | --- |
-| Outer surface | {rounded.4xl} | Card, Dialog, AlertDialog, Sheet, Drawer (top corners), and every Button (pill) |
-| Floating surface and field | {rounded.3xl} | Popover, menus, Select popup, Input, Select trigger, Toggle, Badge |
-| Inner surface | {rounded.2xl} | Alert, Textarea, `RecordPanel`, outlined `Item`, menu items, Skeleton |
-| Row | {rounded.xl} | Sidebar items, Item rows, Tooltip |
-| Small chip | {rounded.lg} | Kbd, receipt code tile, `IconTile` |
-| Round | {rounded.full} | Avatar, Switch, Radio, Tabs list and trigger, Progress, status dots |
+| Outer surface | {rounded.2xl} | Card, Dialog, AlertDialog, Sheet, Drawer (top corners), `RecordPanel` |
+| Inner surface | {rounded.xl} | Alert, the page frame |
+| Control and floating surface | {rounded.lg} | Button, Input, Textarea, Select trigger, Toggle, Tabs list, Popover, menus, Select and Combobox popups, Item rows, sidebar items, `IconTile`, receipt code tile |
+| Small control | {rounded.md} | Tab trigger, Tooltip, `xs` buttons |
+| Chip | {rounded.sm} | Badge, menu items, Select options, Skeleton, Kbd (0.25rem) |
+| Round | {rounded.full} | Avatar, Switch, Radio, Progress, `choice-chip`, status dots |
 
 Feature code does not set radius; it inherits it from the component. A feature that needs a rounded box uses `RecordPanel` or `Card` instead of `rounded-*` utilities, and the muted square beside a record name (kind icon, brand initials, product photo) is `IconTile`, and a record's lead photo is its `showcase` size. Only `rounded-full` (a round element such as a status dot) and `rounded-none` are allowed in feature code. Edge-attached sheets (top and bottom sides) are square. Printed paper is square. Settings lists and panels use {rounded.2xl}, like `RecordPanel`.
 
@@ -681,7 +681,7 @@ Everything moves on four steps and four curves, defined once in `frontend/src/in
 | --- | --- | --- |
 | `--duration-instant` | 100ms | Hover and press colour on rows and items |
 | `--duration-quick` | 150ms | Small things: Popover, Tooltip, Dialog, backdrops, a chevron turning; every plain `transition` |
-| `--duration-moderate` | 250ms | A panel changing in place: a Sheet's short slide and fade, the tab pill, tab content, the sidebar width, the toolbar search growing from its icon, a filter chip or badge arriving, step dots |
+| `--duration-moderate` | 250ms | A panel changing in place: a Sheet's short slide and fade, the tab highlight, tab content, the sidebar width, the toolbar search growing from its icon, a filter chip or badge arriving, step dots |
 | `--duration-slow` | 400ms | A surface travelling across the screen: a `layered` Sheet sliding in from the edge, a Drawer opening or settling after a swipe |
 
 | Curve | Shape | Used for |
@@ -693,7 +693,7 @@ Everything moves on four steps and four curves, defined once in `frontend/src/in
 
 - **Leaving is quicker than arriving.** A `layered` Sheet opens at the slow step and closes at the moderate one; the toolbar search grows at the moderate step and folds back at the quick one; overlays enter on `--ease-enter` and leave on `--ease-exit`.
 - **Fitting rows keep their own motion only when marked.** A row measured by `useFitLabels` or `useFitRows` finishes its transitions at once so it measures final widths; an element marked `data-fit-motion` (the toolbar search) keeps its transition.
-- **Menus open at once.** Dropdown menus, Select and Combobox lists keep the preset's `animate-none!`: their translucent blurred surface would otherwise appear late behind a fade.
+- **Menus open at once.** Dropdown menus, Select and Combobox lists have no opening animation (owner decision, 21 Oct 2026): someone at a counter should never wait for a list.
 - **One thing moves at a time**, and nothing bounces, shakes or loops. Errors, totals and posted money appear in place, without motion.
 - **Reduced motion is honoured** from the operating system and from the in-app setting (`data-motion="reduce"`), which cut every animation and transition to nothing.
 - **Three small touches make it feel personal**, all built once in shared code:
@@ -704,11 +704,11 @@ Everything moves on four steps and four curves, defined once in `frontend/src/in
 
 ## Components
 
-Shared Base UI / shadcn primitives live in `frontend/src/components/ui/` and match the preset registry, plus the named project variants below. Every visual decision is made in that folder, not in feature files.
+Shared Base UI primitives live in `frontend/src/components/ui/` and match the `@coss` registry, plus the named project variants below. Every visual decision is made in that folder, not in feature files.
 
-**The preset-first ladder.** Stop at the first step that works:
+**The coss-first ladder.** Stop at the first step that works:
 
-1. A stock preset component with a stock variant and size.
+1. An installed coss component with its own variant and size.
 2. A composition of stock components (`InputGroup` with `InputGroupAddon`, `Field` with `FieldLabel` and `FieldDescription`, `Item` with `ItemMedia`).
 3. A **named project variant** added to the primitive in `components/ui/` (or a shared composition in `components/`), listed in the table below with its reason.
 4. Never: restyling a primitive from a feature file. Feature `className` may set layout (grid, flex, width, order, visibility, margin between siblings) but not color, radius, typography, padding, height or shadow of a primitive.
@@ -747,9 +747,9 @@ Shared Base UI / shadcn primitives live in `frontend/src/components/ui/` and mat
 
 A Drawer with `fill` fills its cap; without it the Drawer sizes to its content up to the cap. Every Dialog is capped at the viewport height minus 2rem; in the default variant the header, close button and footer stay visible while the body between them scrolls.
 
-**Component fidelity.** The files in `frontend/src/components/ui` keep the official base-luma classes. The only differences are the larger phone sizes (`max-md:`), the named variants below, and fixes listed with a reason in `frontend/src/qa/preset-drift.test.ts` (contrast, the floating side sheet, the drawer strip of [stacked sheets](#record-sheet-profile), the shell's 44px rows, select options that wrap, tab lists that scroll from their first tab, a utility Tailwind does not generate) and `no-scrollbar` on the Select and DropdownMenu popups, so every dropdown hides its scrollbar as the preset's combobox and command lists do and the [motion tokens](#motion), which take the place of the preset's own durations and curves. A button inside an `InputGroup` keeps the preset size on phones while the field around it grows, with a 44px hit area around it. That test fails when an official class goes missing or an exception is no longer needed; the baseline it reads comes from a fresh preset install ([Preset drift check](docs/development.md#preset-drift-check)).
+**Component fidelity.** The files in `frontend/src/components/ui` are the coss components as the CLI installs them. The only differences are the larger phone sizes (`max-md:`), the named variants below, the [motion tokens](#motion), which take the place of coss's own durations and curves, and the fixes listed with a reason in `frontend/src/qa/preset-drift.test.ts` (the floating side sheet, the drawer strip of [stacked sheets](#record-sheet-profile), the shell's 44px rows, select options that wrap, tab lists that scroll from their first tab, right-to-left logical classes, instant menus). A button inside an `InputGroup` keeps its coss size on phones while the field around it grows, with a 44px hit area around it. That test fails when an official class goes missing or an exception is no longer needed; the baseline it reads comes from a fresh coss install ([Preset drift check](docs/development.md#preset-drift-check)).
 
-**Approved project variants.** These are the only additions to the preset. Each exists because a stock variant could not express a repeated need; anything not listed here is a defect to fix, not a precedent to copy.
+**Approved project variants.** These are the only additions to coss. Each exists because a stock variant could not express a repeated need; anything not listed here is a defect to fix, not a precedent to copy.
 
 | Component | Project variant or prop | Why |
 | --- | --- | --- |
@@ -764,7 +764,7 @@ A Drawer with `fill` fills its cap; without it the Drawer sizes to its content u
 | Empty | `nothing-yet`, `no-results`, `read-only`; `variant` `compact`, `panel`, `page` | The three empty states; `page` is an empty state that is a page's whole content (an empty register, a restricted page), which grows to fill the page so it sits in the middle at every size |
 | Field | `density`, `layout="responsive-two-column"` and `layout="rows"` on `FieldGroup`/`FieldSet` | Repeated form densities; `rows` stacks Settings rows separated by spacing only (owner decisions, 12 and 13 Oct 2026; hairlines removed 20 Oct 2026) |
 | Table | `density` (`register`: 44px rows with small muted headings on the sidebar's row step from the tablet breakpoint; headings never take the row hover fill), `grid` (a line under every row and between every column, rows hover with a plain fill; every data table), `inFrame` (the table sits in a `DataTableFrame`, which scrolls it with the column headings in view; its scrollbars are the Scroll Area's, a soft `border` thumb with no track), header `variant`, `numeric`, `columnWidth`, `hideBelowWide`, `hideOnMobile`, `printHidden`, tree props, `scrollHint` | Registers, catalog tree, amounts, print |
-| Tabs | `narrow`, `scroll-filter`, `toolbar` (sliding `TabsIndicator`), `bar` (a record sheet's section tabs: underline, icon over label on phones), `views` (plain tabs with no container and a soft sliding pill highlight, `rounded-full` like every tab; when they overflow, as on phones, they scroll sideways and fade at the edges; `TabsTriggerRemove` adds a hover remove mark); `TabsContent motion="fade"` | Register status filters; page view switch with motion; register views that people add and remove |
+| Tabs | `narrow`, `scroll-filter`, `toolbar` (sliding `TabsIndicator`), `bar` (a record sheet's section tabs: underline, icon over label on phones), `views` (plain tabs with no container and a soft sliding highlight; when they overflow, as on phones, they scroll sideways and fade at the edges; `TabsTriggerRemove` adds a hover remove mark); `TabsContent motion="fade"` | Register status filters; page view switch with motion; register views that people add and remove |
 | Dialog | `command`; `size` (`default`, `lg`) | Search & actions palette; the named dialog widths |
 | Sheet, Drawer, Popover | `variant`, `printHidden`, `showSwipeHandle`, `motion`; `size` on Sheet (`md`, `lg`, `xl`, `half`, `profile`, `full`) and Drawer (`short`, `medium`, `tall`, `full`); Drawer `fill`; `keepMounted` on Sheet and Drawer | Overlay geometries, the named overlay sizes, drafts that survive closing, and print |
 | Item, Label, Collapsible, Select, Avatar, Switch, NativeSelect, ToggleGroup, Calendar, Combobox, Command | the named `variant`/`size`/`spacing` props in their files | Line-item, register-row and picker compositions |
@@ -775,7 +775,7 @@ Adding to this table needs the owner's approval. `SectionTitle`, `AmountFigure` 
 
 **States.** Every interactive control has its default, hover, focus-visible, selected, disabled, pending and error state, all supplied by the primitive. Keyboard behavior comes from Base UI; never rebuild tab, select, menu or dialog roles from plain buttons. Visible focus, reduced motion, RTL order and safe-area padding are preserved everywhere.
 
-**Adding a component.** Run `pnpm dlx shadcn@latest add <name> --dry-run` first, reject Radix imports, never `--overwrite` an installed file, and keep Hugeicons as the only icon family. The single exception is `GoogleMark`, the official multicolour Google “G” that Google's branding rules require on its sign-in button (owner decision 17 Oct 2026); it is used only through `GoogleButton` in `frontend/src/components/google-sign-in.tsx`, never on its own or recoloured. Reference products (Midday, Twenty, Meteroid) are studied for behavior only, never copied.
+**Adding a component.** Install it from coss with the CLI, never by hand: `pnpm dlx shadcn@latest add @coss/<name> --dry-run` first, reject Radix imports, never `--overwrite` an installed file, since that drops the project variants, and keep Hugeicons as the only icon family. The single exception is `GoogleMark`, the official multicolour Google “G” that Google's branding rules require on its sign-in button (owner decision 17 Oct 2026); it is used only through `GoogleButton` in `frontend/src/components/google-sign-in.tsx`, never on its own or recoloured. Reference products (Midday, Twenty, Meteroid) are studied for behavior only, never copied.
 
 **Vendored calendar (kloq).** The Calendar page is the one narrow exception to the component, icon and direction rules above. `frontend/src/components/kloq` is installed from the official `@kloq` registry (MIT, `LICENSE` kept beside it) and kept close to upstream; its local edits and the re-sync steps are listed in [Vendored kloq calendar](docs/development.md#vendored-kloq-calendar). Inside it kloq keeps its own controls (its `ui/` kit, not `components/ui`), lucide icons, toolbar and type scale, and it is always left-to-right with English controls whatever the app language (owner decision, 3 Nov 2026). `src/components/kloq/styles/kloq.css` is imported once, from `index.css`, and every token it adds is scoped to `[data-kloq-root]`. Only `features/calendar` uses kloq, through the public entry `@/components/kloq` (the `Kloq` component and its types); app features never import kloq's primitives, icons or styles anywhere else, and nothing outside the Calendar page uses lucide. The design-rules test skips the kloq folder and the lint keeps a narrow override for it ([Vendored kloq calendar](docs/development.md#vendored-kloq-calendar)); the Calendar's own code in `features/calendar` follows this page.
 
@@ -793,7 +793,7 @@ Adding to this table needs the owner's approval. `SectionTitle`, `AmountFigure` 
 - **Don't** use arbitrary values for type, color, radius, shadow, spacing or motion (`text-[13px]`, `rounded-[10px]`, `p-[18px]`, `duration-300`) in feature code; motion uses the [motion tokens](#motion). Layout may use them for grid templates, container widths and viewport heights (`grid-cols-[minmax(0,1fr)_auto]`, `max-h-[90dvh]`). The exceptions live in shared code, not features: exact print geometry, POS grids, accessibility preferences (text size, density, motion), safe-area utilities and the mobile Drawer workaround in `index.css`, plus one-line lint exceptions with their reason at the source.
 - **Don't** wrap content in a Card to make it look finished, add shadows to flat content, or nest a bordered box inside another bordered box.
 - **Don't** use Tailwind palette colors, hex or `oklch()` literals, `font-semibold`, `font-bold` or `rounded-*` in feature code.
-- **Don't** treat a cleanup as permission for a redesign, replace the preset with another component family, invent product facts, metrics, imagery or posting events, or expose technical IDs where a meaningful label exists.
+- **Don't** treat a cleanup as permission for a redesign, replace coss with another component family, invent product facts, metrics, imagery or posting events, or expose technical IDs where a meaningful label exists.
 - **Don't** claim that screenshots, empty states or passing tests prove a persisted business workflow or a physical printer result. Old mockups and review captures are not requirements.
 
 ### Calm-flow rules
