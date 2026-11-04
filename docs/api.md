@@ -147,6 +147,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `GET /api/readiness` | Y | N | N |
 | `GET /api/pos/bootstrap`, `/api/pos/sell-bootstrap`, `/api/home-summary`, `/api/operational-alerts`, `/api/transaction-date` | Y | Y | Y |
 | `GET /api/calendar` (app dates follow the source reads), `POST /api/calendar/events`, `/api/calendar/events/{id}/update` (any event) | Y | Y | Y |
+| `GET /api/calendar/activity`, `GET /api/calendar/activity/day` (each kind follows the register it comes from, see [Shop activity](#shop-activity)) | Y | Y | Y, narrower |
 | `POST /api/calendar/events/{id}/remove` | Y (any) | Y (own only) | Y (own only) |
 | `GET /api/accounts`, `GET /api/periods/open` | Y | Y | Y |
 | `POST /api/accounts`; `GET/POST /api/periods`; `POST /api/periods/{id}/close`, `/reopen`; `POST /api/journals`, `GET /api/journals/{id}` | Y | Y | N |
@@ -536,6 +537,8 @@ One shared shop calendar (owner decision 3 Nov 2026). Every active staff member 
 | Method | Route | Request → response |
 | --- | --- | --- |
 | GET | `/api/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` | `{events: CalendarEvent[], events_truncated, people: CalendarPerson[], dates: AppDate[], dates_truncated}`; `to` is exclusive, the span 1–400 days, otherwise `400 validation_failed` |
+| GET | `/api/calendar/activity?from=YYYY-MM-DD&to=YYYY-MM-DD` | `{days: [{date, kind, count}]}` for `[from, to)` (same range rules as `GET /api/calendar`), ordered by date then kind; days and kinds with nothing are left out. Counts and `…/activity/day` lists are built from the same queries |
+| GET | `/api/calendar/activity/day?date=YYYY-MM-DD&kind=&cursor=` | `{entries: ActivityEntry[], next_cursor}`: what happened on that shop day, newest first, 100 per page. `kind` (optional) narrows to one kind; an unknown kind, or one the viewer may not read, returns `{entries: [], next_cursor: null}`. `cursor` is the opaque `next_cursor` of the previous page (`null` on the last page). A missing, malformed or out-of-range `date`, or a cursor the server did not issue, is `400 validation_failed` |
 | POST | `/api/calendar/events` | `CalendarEventInput` + `idempotency_key` → 201 `CalendarEvent`. Exact replay → 201 with the saved event (404 once it was removed); same key, different event → `409 idempotency_mismatch`; an `id` already used (live or removed, including two requests racing for one new `id`) → `409 conflict` |
 | POST | `/api/calendar/events/{id}/update` | `CalendarEventInput` (`id` optional, must equal the path) + `expected_version` → 200 `CalendarEvent` with version + 1. Replaces every field: an omitted optional field is cleared. Stale → `409 version_conflict` with `details.current_version`; unknown or removed → 404 |
 | POST | `/api/calendar/events/{id}/remove` | `{expected_version}` → 204. Someone else's event as accountant or cashier → 403; stale → `409 version_conflict`; unknown or removed → 404 |
@@ -579,6 +582,53 @@ Null and omit: optional input fields may be omitted or `null`; blank strings and
 | `follow_up` | everyone | Open party notes of active parties, by `follow_up_on`; `id` is `follow_up:<note id>` | first line of the note | `party` |
 | `warranty_end` | everyone | Active or expired warranties, by `ends_on`; party from the sale | item and first identifier (IMEI first) | `warranty` |
 | `lot_expiry` | owner, accountant | Batches with stock left, by expiry date; party is the supplier | item and batch number | `lot` |
+
+#### Shop activity
+
+The calendar can also show what happened in the shop. It is read-only and has no table of its own: every entry is read from a record that already exists, nothing is stored or worked out in advance. Both routes need a signed-in staff member and read from one snapshot.
+
+`ActivityEntry`:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | `<kind>:<source id>`, unique and stable |
+| `kind` | See the table below |
+| `at` | When it was recorded (UTC instant, RFC 3339) |
+| `date` | The shop day it belongs to (`YYYY-MM-DD`, shop zone). A document sits on its transaction date |
+| `label` | One line of at most 120 characters: the document number, or the record's name (transfers: `<from> → <to>`; stock counts: the place; tills: `Till`) |
+| `party_name` | The customer or supplier, as the invoice or register shows it; `null` when none |
+| `actor_name` | Who did it, named as events are (profile name or email; never an internal `managed-` name); `null` when unknown or done by the customer |
+| `location_name` | The place, only where the record has one: a document whose stock moved at one place only, transfers (the place the step happened at), stock counts, and a device still in stock (where it is now). `null` otherwise |
+| `backdated` | `true` when the document's date differs from the shop day it was recorded |
+| `target` | `{type, id}` of the record to open, or `null` when no page opens it |
+
+Every key is always present (`null` when absent). An entry never carries an amount, cost, memo, note, reason or audit payload: the queries do not read them.
+
+Kinds, who reads each, and what `target` opens:
+
+| `kind` | Recorded when | Who reads it | `target.type` |
+| --- | --- | --- | --- |
+| `sale`, `sale_return`, `customer_receipt`, `customer_deposit`, `customer_deposit_refund`, `cash_movement` | A posted (or cancelled) document of that type is saved; drafts are never listed. A cancelled document keeps its own entry | Everyone | `document` |
+| `warranty_claim` | A claim document is saved | Everyone | `warranty_claim` (`null` for a document without a claim row) |
+| `supplier_purchase`, `customer_purchase` (trade-in), `purchase_return`, `supplier_payment`, `supplier_advance`, `supplier_advance_refund`, `cash_expense`, `card_settlement`, `inventory_adjustment`, `opening_balance`, `accountant_journal`, `trade_in_offset`, `cash_variance`, `sale_credit_note` | Same | Owner, accountant | `document` |
+| `reversal` | A document is cancelled. `label`, `party_name` and `target` are the cancelled document's | Owner, accountant; a cashier only when the cancelled document is a type a cashier may open (`cashier_may_view_doc`) | `document` (the original) |
+| `invoice_corrected` | The owner corrects a posted invoice (the reason is never read) | Owner, accountant | `document` |
+| `customer_added` | A customer's record is made (imports included) | Everyone | `party` |
+| `supplier_added` | A supplier's record is made | Owner, accountant | `party` |
+| `product_added`, `service_added` | The catalog record is made | Everyone | `product`, `service` |
+| `product_edited`, `service_edited` | A saved edit (audit rows `product.update`, `variant.update`, `service.update`); an item edit is labelled with the item and opens its product | Everyone | `product`, `service` |
+| `quote_issued`, `quote_approved`, `quote_declined`, `quote_cancelled` | A quote is sent, approved, declined, or cancelled after it was sent. Drafts and orders are not listed | `sales_document_read` | `quote` |
+| `purchase_order`, `purchase_order_confirmed`, `purchase_order_cancelled` | The order is created, confirmed, cancelled | Owner, accountant | `purchase_order` |
+| `transfer`, `transfer_dispatched`, `transfer_received`, `transfer_returned`, `transfer_cancelled` | The matching transfer step (a loss is an `inventory_adjustment` document) | Owner, accountant | `transfer` |
+| `stocktake`, `stocktake_approved` | A count is started, approved | Owner, accountant | `stocktake` |
+| `till_opened`, `till_closed` | A till session opens, closes | Owner, accountant (a cashier lists only their own sessions) | none |
+| `period_opened`, `period_closed`, `period_reopened` | An accounting period is opened, closed, reopened | Owner, accountant | none |
+| `device_identifier_corrected`, `device_hold_released` | The device event | Owner, accountant | `device` |
+| `warranty_claim_updated` | A claim changes status | Everyone | `warranty_claim` |
+
+`target.type` opens: `document` `/documents/$documentId`; `party` `/parties/$partyId`; `product` `/catalog?product=<id>`; `service` `/catalog?service=<id>`; `quote` `/quotes/$workId`; `purchase_order` `/purchase-orders?order=<id>`; `transfer` `/transfers?transfer=<id>`; `stocktake` `/stocktakes?stocktake=<id>`; `device` `/devices/$deviceId`; `warranty_claim` `/warranties?tab=claims&claim=<id>`.
+
+Left out: sales orders, held carts and invoice drafts (working state), pickup and delivery steps, emailed or downloaded documents and payment reminders, public links, credit-limit overrides, reservations, and settings or team changes. An item added to an existing product, and brand or category edits, leave no record to read.
 
 ### Accounts, periods and journals
 
@@ -640,12 +690,12 @@ Hierarchy: Brand › Product (model) › Trim (edition) › Variant (SKU). Reads
 | Method | Route | Notes |
 | --- | --- | --- |
 | GET/POST | `/api/products` | Product list/create; create needs a nonempty brand name or active `brand_id` |
-| GET/PATCH | `/api/products/{id}` | Detail and partial update `{name?, brand?, brand_id?, category_id?, attributes?, notes?, is_active?}`; PATCH cannot clear the brand; `category_id: null` clears category |
+| GET/PATCH | `/api/products/{id}` | Detail and partial update `{name?, brand?, brand_id?, category_id?, attributes?, notes?, is_active?}`; PATCH cannot clear the brand; `category_id: null` clears category. Each saved PATCH is audited `product.update` (empty payload) |
 | GET/POST | `/api/products/{id}/variants` | Variants of a product / create variant |
 | GET/POST | `/api/products/{id}/trims` | Trims; create `{name}` (case-insensitively unique per product) |
 | PATCH/DELETE | `/api/products/{product_id}/trims/{trim_id}` | Rename/activate or delete (variant links set to null) |
 | GET | `/api/variants?product_id=` | Variant list, optionally by product |
-| GET/PATCH | `/api/variants/{id}` | Variant detail (with `base_selling_price`) and partial update `{sku?, name?, barcode?, tracking_mode?, condition_default?, required_identifier_kind?, base_unit_id?, trim_id?, is_active?}`: a missing field keeps its value, `null` clears `barcode`, `base_unit_id` or `trim_id`; changing `tracking_mode` without a kind drops the old kind. A serialized item always has a kind: `null` or no kind on a serialized item (including a switch to serialized) stores `imei`. A switch to serialized must also send `base_unit_id: null` when the item has a unit, else `400`. Prices change through `PUT /api/pricing/items/variant/{id}`. Making an item inactive (`is_active: false`) while it has stock on hand or in transit is `400 validation_failed` with `details.fields.is_active = "has_stock"` |
+| GET/PATCH | `/api/variants/{id}` | Variant detail (with `base_selling_price`) and partial update `{sku?, name?, barcode?, tracking_mode?, condition_default?, required_identifier_kind?, base_unit_id?, trim_id?, is_active?}`: a missing field keeps its value, `null` clears `barcode`, `base_unit_id` or `trim_id`; changing `tracking_mode` without a kind drops the old kind. A serialized item always has a kind: `null` or no kind on a serialized item (including a switch to serialized) stores `imei`. A switch to serialized must also send `base_unit_id: null` when the item has a unit, else `400`. Prices change through `PUT /api/pricing/items/variant/{id}`. Making an item inactive (`is_active: false`) while it has stock on hand or in transit is `400 validation_failed` with `details.fields.is_active = "has_stock"`. Each saved PATCH, and a change of unit on `PUT /api/variants/{id}/base-unit`, is audited `variant.update` (empty payload) |
 | GET | `/api/variants/{id}/suppliers` | Owner/accountant; `{supplier_id, supplier_name, receipt_count, last_received_at}[]` from non-reversed supplier purchases |
 | GET | `/api/variants/{id}/stock` | Staff; accessory quantity on hand `{variant_id, base_unit_symbol, total, in_transit, locations: [{location_id, location_name, is_current, quantity}]}`. Locations with stock only, the current location first; `total` sums them and stock moving between locations is `in_transit`. Quantities only, never cost or value. Expired or quarantined batches still count. Devices (`serialized`) are refused with `400 validation_failed` |
 | GET | `/api/catalog/barcodes/{barcode}` | Exact barcode lookup; 404 when missing |
@@ -659,7 +709,7 @@ Hierarchy: Brand › Product (model) › Trim (edition) › Variant (SKU). Reads
 | GET/POST | `/api/variants/{id}/images` | Metadata list; create `{bytes_base64, mime, position?, is_primary?}` (PNG/WebP/JPEG, 1 MiB) |
 | GET/PATCH/DELETE | `/api/variants/{id}/images/{image_id}` | Binary GET with ETag; PATCH `{bytes_base64?, mime?, position?, is_primary?, is_active?}` |
 | GET/POST | `/api/services` | Services; create `{name, notes}`; the price is set through `PUT /api/pricing/items/service/{id}` |
-| GET/PATCH | `/api/services/{id}` | Service detail and partial update `{name?, notes?, is_active?}`; a missing field keeps its value |
+| GET/PATCH | `/api/services/{id}` | Service detail and partial update `{name?, notes?, is_active?}`; a missing field keeps its value. Each saved PATCH is audited `service.update` (empty payload) |
 | POST | `/api/catalog/imports/preview` | ≤500 rows + optional services → token, actions, row/field errors; no writes |
 | POST | `/api/catalog/imports/commit` | Same rows + token + `idempotency_key`; all-or-nothing, audited |
 

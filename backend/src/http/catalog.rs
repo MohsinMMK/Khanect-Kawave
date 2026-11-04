@@ -224,7 +224,9 @@ pub async fn update_product(
     let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     let pool = &__tenant_pool;
-    Ok(Json(update_product_record(pool, &id, body).await?))
+    Ok(Json(
+        update_product_record(pool, &user.id, &id, body).await?,
+    ))
 }
 
 pub async fn list_product_trims(
@@ -497,7 +499,9 @@ pub async fn update_variant(
     let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     let pool = &__tenant_pool;
-    Ok(Json(update_variant_record(pool, &id, body).await?))
+    Ok(Json(
+        update_variant_record(pool, &user.id, &id, body).await?,
+    ))
 }
 
 pub async fn assign_variant_base_unit(
@@ -509,7 +513,7 @@ pub async fn assign_variant_base_unit(
     let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     Ok(Json(
-        assign_variant_base_unit_record(&__tenant_pool, &id, body).await?,
+        assign_variant_base_unit_record(&__tenant_pool, &user.id, &id, body).await?,
     ))
 }
 
@@ -621,5 +625,7 @@ pub async fn update_service(
     let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     let pool = &__tenant_pool;
-    Ok(Json(update_service_record(pool, &id, body).await?))
+    Ok(Json(
+        update_service_record(pool, &user.id, &id, body).await?,
+    ))
 }

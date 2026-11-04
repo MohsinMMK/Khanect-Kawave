@@ -74,6 +74,7 @@ async fn brand_and_variant_image_crud_on_postgres18() {
     assert!(product.brand_has_logo);
     let changed = crate::domain::catalog::update_product(
         &pool,
+        "catalog-test-actor",
         &product.id,
         serde_json::from_value(serde_json::json!({"brand_id": first.id})).unwrap(),
     )
@@ -98,6 +99,7 @@ async fn brand_and_variant_image_crud_on_postgres18() {
     assert!(catalog_media::brand_logo(&pool, &first.id).await.is_err());
     let rejected = crate::domain::catalog::update_product(
         &pool,
+        "catalog-test-actor",
         &product.id,
         serde_json::from_value(serde_json::json!({"brand_id": first.id})).unwrap(),
     )
@@ -256,6 +258,7 @@ async fn product_brand_patch_and_renamed_brand_import_on_postgres18() {
     .unwrap();
     let unmatched = crate::domain::catalog::update_product(
         &pool,
+        "catalog-test-actor",
         &product.id,
         serde_json::from_value(serde_json::json!({"brand":"Other"})).unwrap(),
     )
@@ -265,6 +268,7 @@ async fn product_brand_patch_and_renamed_brand_import_on_postgres18() {
     assert_eq!(unmatched.brand_id, None);
     let matched = crate::domain::catalog::update_product(
         &pool,
+        "catalog-test-actor",
         &product.id,
         serde_json::from_value(serde_json::json!({"brand":"oRiGiNaL"})).unwrap(),
     )
@@ -275,6 +279,7 @@ async fn product_brand_patch_and_renamed_brand_import_on_postgres18() {
     assert!(
         crate::domain::catalog::update_product(
             &pool,
+            "catalog-test-actor",
             &product.id,
             serde_json::from_value(serde_json::json!({"brand_id":null,"brand":"Other"})).unwrap(),
         )
@@ -291,6 +296,7 @@ async fn product_brand_patch_and_renamed_brand_import_on_postgres18() {
     );
     let cleared = crate::domain::catalog::update_product(
         &pool,
+        "catalog-test-actor",
         &product.id,
         serde_json::from_value(serde_json::json!({"brand_id":null})).unwrap(),
     )
@@ -306,6 +312,7 @@ async fn product_brand_patch_and_renamed_brand_import_on_postgres18() {
     );
     let linked = crate::domain::catalog::update_product(
         &pool,
+        "catalog-test-actor",
         &product.id,
         serde_json::from_value(serde_json::json!({"brand_id":brand.id})).unwrap(),
     )

@@ -306,7 +306,7 @@ fn image_response(bytes: Vec<u8>, mime: String) -> BinaryImage {
     BinaryImage { bytes, mime, etag }
 }
 
-async fn audit(
+pub(crate) async fn audit(
     tx: &mut Transaction<'_, Postgres>,
     actor_id: &str,
     action: &str,

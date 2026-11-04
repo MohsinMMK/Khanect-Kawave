@@ -277,7 +277,7 @@ fn year_in_range(year: i32) -> bool {
 }
 
 /// `YYYY-MM-DD`.
-fn parse_date(value: &str) -> Option<NaiveDate> {
+pub(crate) fn parse_date(value: &str) -> Option<NaiveDate> {
     let bytes = value.as_bytes();
     if bytes.len() != 10
         || !digits(&bytes[0..4])
@@ -1056,7 +1056,7 @@ pub async fn get_event(
 
 /// Display names for the given users in one query. A managed author whose
 /// membership has since ended still resolves, so past events keep a name.
-async fn staff_names<'e, E>(
+pub(crate) async fn staff_names<'e, E>(
     executor: E,
     names: StaffNames<'_>,
     user_ids: &[String],
@@ -1285,7 +1285,7 @@ impl AppDateAccess {
 }
 
 /// The first line of `text`, at most 120 characters.
-fn short_label(text: &str) -> String {
+pub(crate) fn short_label(text: &str) -> String {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty());
     let line = line.unwrap_or("").trim();
     if line.chars().count() <= APP_DATE_LABEL_CHARS {

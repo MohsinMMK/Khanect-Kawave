@@ -1838,6 +1838,7 @@ async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
     let semantic_update = tokio::spawn(async move {
         assign_variant_base_unit(
             &variant_pool,
+            "catalog-test-actor",
             "order-lock-variant",
             VariantBaseUnitWrite {
                 base_unit_id: Some("order-lock-other-unit".into()),
@@ -1871,6 +1872,7 @@ async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
 
     update_variant(
         &pool,
+        "catalog-test-actor",
         "order-lock-variant",
         VariantPatch {
             name: Some("Writer renamed variant".into()),
@@ -1919,6 +1921,7 @@ async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
     .await;
     let null_to_unit = assign_variant_base_unit(
         &pool,
+        "catalog-test-actor",
         "order-lock-null-unit",
         VariantBaseUnitWrite {
             base_unit_id: Some("order-lock-unit".into()),
@@ -1930,6 +1933,7 @@ async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
 
     let tracking_drift = update_variant(
         &pool,
+        "catalog-test-actor",
         "order-lock-null-unit",
         VariantPatch {
             tracking_mode: Some("serialized".into()),
@@ -1951,6 +1955,7 @@ async fn purchase_order_confirmation_serializes_supplier_and_catalog_truth() {
     .await;
     let identifier_drift = update_variant(
         &pool,
+        "catalog-test-actor",
         "order-lock-serialized",
         VariantPatch {
             required_identifier_kind: Some(Some("serial".into())),

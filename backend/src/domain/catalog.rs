@@ -443,6 +443,7 @@ pub async fn get_product(pool: &PgPool, id: &str) -> Result<Product, AppError> {
 
 pub async fn update_product(
     pool: &PgPool,
+    actor_id: &str,
     id: &str,
     write: ProductPatch,
 ) -> Result<Product, AppError> {
@@ -526,6 +527,8 @@ pub async fn update_product(
     if result.rows_affected() == 0 {
         return Err(AppError::not_found("Product not found."));
     }
+    // The shop calendar lists edits; the payload stays empty on purpose.
+    super::catalog_media::audit(&mut tx, actor_id, "product.update", "product", id).await?;
     tx.commit().await?;
     get_product(pool, id).await
 }
@@ -906,6 +909,7 @@ pub async fn variant_ids_by_tac(pool: &PgPool, tac: &str) -> Result<Vec<String>,
 
 pub async fn update_variant(
     pool: &PgPool,
+    actor_id: &str,
     id: &str,
     patch: VariantPatch,
 ) -> Result<Variant, AppError> {
@@ -1001,6 +1005,8 @@ pub async fn update_variant(
     .execute(&mut *tx)
     .await?;
     let updated = get_variant(&mut *tx, id).await?;
+    // The shop calendar lists edits; the payload stays empty on purpose.
+    super::catalog_media::audit(&mut tx, actor_id, "variant.update", "variant", id).await?;
     tx.commit().await?;
     Ok(updated)
 }
@@ -1055,6 +1061,7 @@ fn merge_variant_patch(current: Variant, patch: VariantPatch) -> VariantWrite {
 
 pub async fn assign_variant_base_unit(
     pool: &PgPool,
+    actor_id: &str,
     id: &str,
     write: VariantBaseUnitWrite,
 ) -> Result<Variant, AppError> {
@@ -1080,11 +1087,15 @@ pub async fn assign_variant_base_unit(
         if let Some(base_unit_id) = write.base_unit_id.as_deref() {
             validate_active_base_unit(pool, base_unit_id).await?;
         }
+        let mut tx = pool.begin().await?;
         sqlx::query("UPDATE variants SET base_unit_id = $2, updated_at = now() WHERE id = $1")
             .bind(id)
             .bind(write.base_unit_id.as_deref())
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+        // The shop calendar lists edits; the payload stays empty on purpose.
+        super::catalog_media::audit(&mut tx, actor_id, "variant.update", "variant", id).await?;
+        tx.commit().await?;
     }
     get_variant(pool, id).await
 }
@@ -1178,12 +1189,14 @@ pub async fn get_service(pool: &PgPool, id: &str) -> Result<Service, AppError> {
 
 pub async fn update_service(
     pool: &PgPool,
+    actor_id: &str,
     id: &str,
     patch: ServicePatch,
 ) -> Result<Service, AppError> {
     if let Some(name) = patch.name.as_deref() {
         require_name(name, "name")?;
     }
+    let mut tx = pool.begin().await?;
     let result = sqlx::query(
         "UPDATE services
          SET name = COALESCE($2, name), notes = COALESCE($3, notes),
@@ -1194,11 +1207,14 @@ pub async fn update_service(
     .bind(patch.name.as_deref().map(str::trim))
     .bind(patch.notes.as_deref())
     .bind(patch.is_active)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
         return Err(AppError::not_found("Service not found."));
     }
+    // The shop calendar lists edits; the payload stays empty on purpose.
+    super::catalog_media::audit(&mut tx, actor_id, "service.update", "service", id).await?;
+    tx.commit().await?;
     get_service(pool, id).await
 }
 

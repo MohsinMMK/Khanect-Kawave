@@ -12,6 +12,9 @@ use crate::domain::calendar::{
     AppDateAccess, CalendarEvent, CalendarEventRemove, CalendarEventRequest, CalendarRange,
     StaffNames, calendar_range, create_event, remove_event, update_event,
 };
+use crate::domain::calendar_activity::{
+    ActivityAccess, ActivityCounts, ActivityDayPage, activity_counts, activity_day,
+};
 use crate::error::AppError;
 
 fn staff(user: &AuthUser) -> Result<(), AppError> {
@@ -53,6 +56,66 @@ pub async fn range(
             query.from.as_deref().unwrap_or(""),
             query.to.as_deref().unwrap_or(""),
             access,
+        )
+        .await?,
+    ))
+}
+
+/// What the viewer may read in the shop's activity, from the same roles and
+/// permissions as the registers the records come from.
+fn activity_access(user: &AuthUser) -> ActivityAccess {
+    ActivityAccess::for_staff(
+        user.role == Role::Cashier,
+        user.can(Capability::SalesDocumentRead),
+    )
+}
+
+/// `GET /api/calendar/activity`: how many things happened on each day of
+/// `[from, to)`, by kind.
+pub async fn activity(
+    State(state): State<AppState>,
+    user: AuthUser,
+    query: Result<Query<CalendarRangeQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Json<ActivityCounts>, AppError> {
+    staff(&user)?;
+    let pool = user.tenant_pool(&state)?;
+    let Query(query) = query.map_err(|_| unreadable())?;
+    Ok(Json(
+        activity_counts(
+            &pool,
+            query.from.as_deref().unwrap_or(""),
+            query.to.as_deref().unwrap_or(""),
+            activity_access(&user),
+        )
+        .await?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ActivityDayQuery {
+    pub date: Option<String>,
+    pub kind: Option<String>,
+    pub cursor: Option<String>,
+}
+
+/// `GET /api/calendar/activity/day`: one page of what happened on a day,
+/// newest first.
+pub async fn activity_for_day(
+    State(state): State<AppState>,
+    user: AuthUser,
+    query: Result<Query<ActivityDayQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Json<ActivityDayPage>, AppError> {
+    staff(&user)?;
+    let pool = user.tenant_pool(&state)?;
+    let Query(query) = query.map_err(|_| unreadable())?;
+    Ok(Json(
+        activity_day(
+            &pool,
+            staff_names(&user),
+            query.date.as_deref().unwrap_or(""),
+            query.kind.as_deref(),
+            query.cursor.as_deref(),
+            activity_access(&user),
         )
         .await?,
     ))

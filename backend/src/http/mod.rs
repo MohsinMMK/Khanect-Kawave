@@ -943,6 +943,11 @@ pub(crate) fn router_with_document_dependencies(
             get(business::warranty_claims_get).patch(business::warranty_claims_patch),
         )
         .route("/api/calendar", get(calendar::range))
+        .route("/api/calendar/activity", get(calendar::activity))
+        .route(
+            "/api/calendar/activity/day",
+            get(calendar::activity_for_day),
+        )
         .route("/api/calendar/events", post(calendar::create))
         .route("/api/calendar/events/{id}/update", post(calendar::update))
         .route("/api/calendar/events/{id}/remove", post(calendar::remove))

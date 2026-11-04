@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 342.539,
+      "estimated_seconds": 356.039,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -346,6 +346,18 @@
         {
           "name": "live_tests_calendar::live_tests_calendar_event_lifecycle",
           "estimated_seconds": 3.8
+        },
+        {
+          "name": "live_tests_calendar::live_tests_calendar_activity_documents_access_dates_and_privacy",
+          "estimated_seconds": 4.5
+        },
+        {
+          "name": "live_tests_calendar::live_tests_calendar_activity_paging_neither_repeats_nor_skips",
+          "estimated_seconds": 4.5
+        },
+        {
+          "name": "live_tests_calendar::live_tests_calendar_activity_records_catalog_edits_and_targets",
+          "estimated_seconds": 4.5
         },
         {
           "name": "domain::subledger::live_tests_payments_upgrade::cancelled_invoice_refuses_a_new_or_waiting_credit_note",

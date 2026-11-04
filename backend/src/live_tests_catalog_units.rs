@@ -659,6 +659,7 @@ async fn catalog_patches_are_partial_and_renames_respect_unit_use() {
 
     let renamed = update_variant(
         &pool,
+        "catalog-test-actor",
         "patch-variant",
         VariantPatch {
             name: Some("Renamed variant".into()),
@@ -676,6 +677,7 @@ async fn catalog_patches_are_partial_and_renames_respect_unit_use() {
 
     let cleared = update_variant(
         &pool,
+        "catalog-test-actor",
         "patch-variant",
         VariantPatch {
             barcode: Some(None),
@@ -690,6 +692,7 @@ async fn catalog_patches_are_partial_and_renames_respect_unit_use() {
 
     let service = update_service(
         &pool,
+        "catalog-test-actor",
         "patch-service",
         ServicePatch {
             name: Some("Screen fitting plus".into()),
