@@ -18,8 +18,6 @@ export const toggleVariants = cva(
           "px-[calc(--spacing(2)-1px)] max-md:h-11 max-md:min-w-11 md:h-8 md:min-w-8",
         lg: "px-[calc(--spacing(2.5)-1px)] max-md:h-11 max-md:min-w-11 md:h-9 md:min-w-9",
         sm: "px-[calc(--spacing(1.5)-1px)] max-md:h-11 max-md:min-w-11 md:h-7 md:min-w-7",
-        // An icon choice inside a menu (the account menu's theme).
-        "menu-choice": "px-0 max-md:h-11 max-md:min-w-11 md:h-8 md:min-w-8",
         // One of a few short choices shown at once (a filter's Any, Paid, Unpaid).
         "choice-chip":
           "px-[calc(--spacing(3.5)-1px)] max-md:h-11 max-md:px-[calc(--spacing(4)-1px)] md:h-8",
@@ -28,9 +26,6 @@ export const toggleVariants = cva(
         default: "border-transparent",
         outline:
           "border-input bg-background shadow-xs/5 not-dark:bg-clip-padding not-disabled:not-active:not-data-pressed:before:shadow-[0_1px_--theme(--color-black/4%)] dark:bg-input/32 dark:not-disabled:not-data-pressed:before:shadow-[0_-1px_--theme(--color-white/2%)] dark:not-disabled:not-active:not-data-pressed:before:shadow-[0_-1px_--theme(--color-white/6%)] dark:hover:bg-input/64 dark:data-pressed:bg-input [:disabled,:active,[data-pressed]]:shadow-none",
-        // Quiet until chosen, then a soft fill with a hairline.
-        "menu-choice":
-          "border-transparent text-muted-foreground hover:text-foreground data-pressed:border-input data-pressed:bg-accent data-pressed:text-foreground",
         // A soft chip until chosen, then filled with the text colour. The pill
         // shape is the point: it reads as a chip, not a button.
         "choice-chip":

@@ -222,4 +222,118 @@ describe("DESIGN.md rules in feature code", () => {
     ).map(({ file, utility }) => `${file}: ${utility}`)
     expect(stale).toEqual([])
   })
+
+  it("makes a RadioGroup a grid before giving it columns", () => {
+    // coss's RadioGroup is a flex column, so `grid-cols-*` alone does nothing
+    // and choice cards fall back to a full-width stack without any error.
+    const stacked = files.flatMap((fullPath) =>
+      [
+        ...fs
+          .readFileSync(fullPath, "utf8")
+          .matchAll(/<RadioGroup\b[^>]*?className="([^"]*)"/g),
+      ]
+        .map((match) => match[1]!.split(/\s+/).map(baseUtility))
+        .filter(
+          (utilities) =>
+            utilities.some((utility) => utility.startsWith("grid-cols-")) &&
+            !utilities.includes("grid")
+        )
+        .map((utilities) => `${fullPath}: ${utilities.join(" ")}`)
+    )
+    expect(stacked).toEqual([])
+  })
+})
+
+/**
+ * Screens use the coss controls: a menu, select, date picker or table written
+ * as a browser element skips the shared look, sizes and keyboard behavior. Each
+ * pattern is searched in feature code, without test helpers; a deliberate use
+ * goes in NATIVE_EXCEPTIONS with its reason, and an exception that no longer
+ * matches fails.
+ */
+const NATIVE_CONTROLS: readonly { name: string; pattern: RegExp }[] = [
+  { name: "NativeSelect", pattern: /<NativeSelect\b/ },
+  { name: "select", pattern: /<select\b/ },
+  { name: "textarea", pattern: /<textarea\b/ },
+  { name: "table", pattern: /<table\b/ },
+  { name: "date input", pattern: /type="(date|datetime-local)"/ },
+  // A button handed to a primitive's `render` keeps that primitive's look.
+  {
+    name: "button",
+    pattern: /(?<!render=\{\s*(?:\S+ \? <Link[^>]*> : )?)<button\b/,
+  },
+]
+
+const NATIVE_EXCEPTIONS: readonly {
+  file: string
+  control: string
+  reason: string
+}[] = [
+  {
+    file: "features/console/console-overview.tsx",
+    control: "table",
+    reason: "Screen-reader version of the chart beside it; never shown.",
+  },
+  {
+    file: "features/documents/sales-invoice.tsx",
+    control: "table",
+    reason: "Printed invoice lines, styled by the paper's own stylesheet.",
+  },
+  {
+    file: "features/sales-documents/paper-parts.tsx",
+    control: "table",
+    reason: "Printed document lines, styled by the paper's own stylesheet.",
+  },
+]
+
+describe("coss controls in feature code", () => {
+  const found = ["features", "routes"]
+    .flatMap((directory) => sourceFiles(path.join(SOURCE_ROOT, directory)))
+    .filter((fullPath) => !/\.test-/.test(fullPath))
+    .flatMap((fullPath) => {
+      const file = path
+        .relative(SOURCE_ROOT, fullPath)
+        .split(path.sep)
+        .join("/")
+      const source = fs.readFileSync(fullPath, "utf8")
+      return NATIVE_CONTROLS.filter(({ pattern }) => pattern.test(source)).map(
+        ({ name }) => ({ file, control: name })
+      )
+    })
+
+  const isExcepted = (use: { file: string; control: string }) =>
+    NATIVE_EXCEPTIONS.some(
+      (exception) =>
+        exception.file === use.file && exception.control === use.control
+    )
+
+  it("writes no browser control where a coss one exists", () => {
+    expect(found.filter((use) => !isExcepted(use))).toEqual([])
+  })
+
+  it("lists only exceptions that are still needed", () => {
+    const stale = NATIVE_EXCEPTIONS.filter(
+      (exception) =>
+        !found.some(
+          (use) =>
+            use.file === exception.file && use.control === exception.control
+        )
+    )
+    expect(stale).toEqual([])
+  })
+})
+
+describe("register height", () => {
+  it("lets coss's horizontal Tabs pass the height down to the table", () => {
+    // coss Tabs carry `flex-row` in a data-orientation variant, and the rule
+    // that fills a page with its table skips flex rows. Without this exception
+    // registers shrink to their content and the pager floats up the screen.
+    const stylesheet = fs.readFileSync(
+      path.join(SOURCE_ROOT, "index.css"),
+      "utf8"
+    )
+    expect(stylesheet.replace(/\s+/g, " ")).toContain(
+      '[class*="flex-row"]:not([data-slot="tabs"][data-orientation="horizontal"])'
+    )
+  })
 })
