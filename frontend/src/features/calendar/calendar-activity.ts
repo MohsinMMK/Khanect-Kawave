@@ -164,6 +164,19 @@ export function activityDayToCalEvent(
   }
 }
 
+/** Activity chips in `ACTIVITY_KINDS` order, sales first; unknown kinds last. */
+export function byActivityOrder(
+  a: ActivityDayCount,
+  b: ActivityDayCount
+): number {
+  return activityRank(a.kind) - activityRank(b.kind)
+}
+
+function activityRank(kind: string): number {
+  const rank = (ACTIVITY_KINDS as readonly string[]).indexOf(kind)
+  return rank === -1 ? ACTIVITY_KINDS.length : rank
+}
+
 /** The day and kind an activity chip stands for; null for any other event. */
 export function parseActivityEventId(
   id: string

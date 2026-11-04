@@ -1230,7 +1230,7 @@ function createTimelineDragEngine(optsRef: { readonly current: TimelineDragOpts 
     // create-drag and captures the pointer onto the canvas, so the click the
     // popover needs never reaches it — same failure mode `[data-cal-event]`
     // is already excluded from.
-    if ((e.target as HTMLElement).closest("[data-cal-event], [data-cal-more]")) return;
+    if ((e.target as HTMLElement).closest("[data-cal-event], [data-cal-more], [data-cal-overflow]")) return;
     const canvasR = canvasRect();
     if (!canvasR) return;
     const trackR = trackRect();

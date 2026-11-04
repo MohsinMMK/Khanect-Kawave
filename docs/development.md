@@ -350,6 +350,10 @@ Local edits, the only differences from the registry source (each needed by the a
 | File | Edit | Why |
 | --- | --- | --- |
 | `calendar/calendar-app.tsx` | Passes `onEventClick` on to `CalendarAppInner` | Upstream drops the prop, so a click on an event in the day and week grids never reached the page (app dates open their record) |
+| `calendar/event-overflow.tsx` | Each row of a "+N more" list carries `data-cal-overflow-event`, and the list `data-cal-overflow` | Upstream rows only select their event, so a record date or activity chip in that list could not open |
+| `calendar/calendar-app.tsx` | The root uses `overflow-clip`, not `overflow-hidden` | The header's invisible title-measuring strip is wider than a phone, so a hidden-overflow root could be scrolled sideways by any scroll-into-view and stayed shifted |
+| `lib/month-grid.ts` | `compareForDay` keeps the host's order for all-day events instead of sorting them by title | Month and agenda views otherwise showed record dates alphabetically and hid the day's activity behind "+N more" |
+| `calendar/use-drag-engine.ts`, `timeline/use-timeline-drag.ts` | The lane and canvas pointer-down ignores `[data-cal-overflow]` | The list is portalled but its presses still bubble to the lane, which captured the pointer and took the row's click |
 | `calendar/month-view.tsx` | The unused weekday-header parameter `d` is `_d` | `noUnusedParameters` |
 | `lib/calendar-store.ts` | Constructor parameter properties (`private adapter`, `private seam`) become declared fields assigned in the constructor | `erasableSyntaxOnly` |
 | `lib/density.ts` | Removes the unused `DENSITY_STORAGE_KEY` and `ZOOM_STORAGE_KEY` constants | `noUnusedLocals` |

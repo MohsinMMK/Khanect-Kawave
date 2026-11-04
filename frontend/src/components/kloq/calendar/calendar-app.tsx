@@ -1197,7 +1197,7 @@ function CalendarAppInner({
                     const ev = calendarStore.get(masterIdOf(id));
                     if (ev) onEventDoubleClick(ev, id);
                   }}
-                  className={cn("flex h-full flex-col overflow-hidden", scheme, className)}
+                  className={cn("flex h-full flex-col overflow-clip", scheme, className)}
                   style={
                     {
                       "--kloq-hour-height": `${g.hourHeight}px`,

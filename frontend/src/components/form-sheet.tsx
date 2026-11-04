@@ -298,7 +298,7 @@ export function FormSheet({
                   ? "h-16 flex-row items-center gap-3 py-0 md:h-13.75"
                   : "py-6",
                 (!isMobile || mobileClosePlacement === "header") &&
-                  (headerActions ? "pe-36" : "pe-16")
+                  (headerActions ? "pe-36 sm:pe-36" : "pe-16 sm:pe-16")
               )
         }
       >

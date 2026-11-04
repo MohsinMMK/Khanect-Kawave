@@ -33,6 +33,8 @@ export interface MonthLayout {
 export function compareForDay(a: PlacedEvent, b: PlacedEvent): number {
   if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
   if (a.startMin !== b.startMin) return a.startMin - b.startMin;
+  // all-day events keep the host's order, which decides what shows above "+N more"
+  if (a.allDay && b.allDay) return 0;
   const t = (a.title || "").localeCompare(b.title || "");
   return t !== 0 ? t : a.id.localeCompare(b.id);
 }

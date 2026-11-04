@@ -235,7 +235,7 @@ export function SheetLayoutMenu({
           aria-hidden="true"
         />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" width="content">
         <SheetLayoutMenuItems layout={layout} onLayoutChange={onLayoutChange} />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -266,7 +266,9 @@ export function SheetMoreMenu({
       >
         <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">{children}</DropdownMenuContent>
+      <DropdownMenuContent align="end" width="content">
+        {children}
+      </DropdownMenuContent>
     </DropdownMenu>
   )
 }
