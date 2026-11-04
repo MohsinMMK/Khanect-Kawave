@@ -87,7 +87,7 @@ export function WorkspaceHeader({
     <header
       data-slot="workspace-header"
       className={cn(
-        "no-print sticky top-0 z-20 -mx-4 -mt-6 flex min-h-16 items-center gap-3 bg-background px-4 py-2 sm:-mx-6 sm:-mt-8 sm:px-6 md:static md:z-auto md:mx-0 md:mt-0 md:min-h-9 md:flex-wrap md:justify-between md:gap-4 md:px-0 md:py-0",
+        "no-print sticky top-0 z-20 -mx-4 -mt-6 flex min-h-(--header-band) items-center gap-3 bg-background px-4 py-1.5 sm:-mx-6 sm:-mt-8 sm:px-6 md:static md:z-auto md:mx-0 md:mt-0 md:min-h-9 md:flex-wrap md:justify-between md:gap-4 md:px-0 md:py-0",
         (rule || band) && REGISTER_RULE,
         band &&
           "md:-mx-6 md:-mt-8 md:h-(--header-band) md:px-6 md:pb-0 xl:-mx-10 xl:px-10",

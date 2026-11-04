@@ -288,7 +288,7 @@ export function FormSheet({
                 // the sheet's 1px border, so its hairline lines up with the
                 // page header's (both 8px in).
                 record
-                  ? "h-16 flex-row items-center gap-3 py-0 md:h-[calc(var(--header-band)-1px)]"
+                  ? "h-[calc(var(--header-band)-1px)] flex-row items-center gap-3 py-0"
                   : "py-6",
                 (!isMobile || mobileClosePlacement === "header") &&
                   (headerActions ? "pe-36 sm:pe-36" : "pe-16 sm:pe-16")
@@ -371,7 +371,7 @@ export function FormSheet({
         <div
           ref={setHeaderRowElement}
           data-slot="form-sheet-header-row"
-          className="flex min-h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border px-4 max-md:pt-4 max-md:pb-2 sm:px-6"
+          className="flex min-h-11 min-w-0 shrink-0 items-center gap-1 border-b border-border px-4 max-md:py-1.5 sm:px-6"
         >
           {headerRow}
         </div>

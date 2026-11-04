@@ -135,8 +135,11 @@
   --dialog-width-default: 28rem;
   --dialog-width-lg: 32rem;
   /* The header size the whole app shares: the Calendar's 44px row and its
-     1px rule (DESIGN.md Layout). */
+     1px rule, and a 48px row on phones (DESIGN.md Layout). */
   --header-band: 2.8125rem;
+  @media (width < 48rem) {
+    --header-band: 3.0625rem;
+  }
   /* The shell's rail (icon over name), and the closed sidebar: the rail and one
      column of 44px icons with the panel's 8px padding. */
   --sidebar-rail-width: 4.5rem;

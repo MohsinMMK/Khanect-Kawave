@@ -21,12 +21,12 @@ export function Input({
   style,
   ...props
 }: InputProps): React.ReactElement {
-  // The field is 44px tall below 768px and 32px from the tablet breakpoint
+  // The field is 36px tall below 768px and 32px from the tablet breakpoint
   // (wrapper border included); text stays 16px on phones so iOS does not zoom.
   // The wrapper takes the caller's className, so text alignment, numerals and
   // font are inherited by the field itself.
   const inputClassName = cn(
-    "h-10.5 w-full min-w-0 rounded-[inherit] px-[calc(--spacing(3)-1px)] [text-align:inherit] leading-10.5 text-foreground outline-none [transition:background-color_5000000s_ease-in-out_0s] placeholder:text-muted-foreground/72 autofill:[-webkit-text-fill-color:var(--foreground)] md:h-7.5 md:leading-7.5",
+    "h-8.5 w-full min-w-0 rounded-[inherit] px-[calc(--spacing(3)-1px)] [text-align:inherit] leading-8.5 text-foreground outline-none [transition:background-color_5000000s_ease-in-out_0s] placeholder:text-muted-foreground/72 autofill:[-webkit-text-fill-color:var(--foreground)] md:h-7.5 md:leading-7.5",
     size === "sm" && "px-[calc(--spacing(2.5)-1px)] md:h-6.5 md:leading-6.5",
     size === "lg" && "md:h-8.5 md:leading-8.5",
     props.type === "search" &&

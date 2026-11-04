@@ -59,9 +59,7 @@ export function RecordPage({
         aria-label={label}
         className={`min-w-0 ${RECORD_PAGE_RULE} @4xl/page-frame:border-e`}
       >
-        <HeaderBand
-          className={`gap-3 ${RECORD_PAGE_RULE} px-4 max-md:h-16 sm:px-6`}
-        >
+        <HeaderBand className={`gap-3 ${RECORD_PAGE_RULE} px-4 sm:px-6`}>
           <Button
             type="button"
             variant="outline"
@@ -159,9 +157,7 @@ export function RecordPageTabs({
     )
   return (
     <>
-      <HeaderBand
-        className={`gap-0 ${RECORD_PAGE_RULE} px-4 max-md:h-16 sm:px-6`}
-      >
+      <HeaderBand className={`gap-0 ${RECORD_PAGE_RULE} px-4 sm:px-6`}>
         {/* Starts where the panel's text does. */}
         <div className="min-w-0">{list}</div>
       </HeaderBand>

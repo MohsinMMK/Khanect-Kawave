@@ -41,15 +41,15 @@ export function SaleSheetIcon({ icon }: { icon: IconSvgElement }) {
 export function SaleLoadingBody({ label }: { label: string }) {
   return (
     <div className="flex flex-col" aria-busy="true" aria-label={label}>
-      <Skeleton className="h-11 w-full" />
+      <Skeleton className="h-9 w-full" />
       <div className="mt-3 flex flex-col gap-6 md:mt-4">
-        <Skeleton className="h-11 w-full" />
+        <Skeleton className="h-9 w-full" />
         <div className="flex flex-col gap-4 pb-4 md:gap-6 md:pb-6">
           <div className="flex flex-col gap-4">
             <SaleLoadingField />
             <SaleLoadingField />
           </div>
-          <Skeleton className="mt-2 h-11 w-full" />
+          <Skeleton className="mt-2 h-9 w-full" />
         </div>
       </div>
     </div>
@@ -60,7 +60,7 @@ function SaleLoadingField() {
   return (
     <div className="flex flex-col gap-3">
       <Skeleton className="h-4.75 w-28" />
-      <Skeleton className="h-11 w-full" />
+      <Skeleton className="h-9 w-full" />
     </div>
   )
 }
@@ -77,7 +77,7 @@ export function SaleLoadingFooter({
     <div className="flex w-full flex-col gap-2 py-3">
       <Skeleton className="h-19.5 w-full" />
       <div className="flex items-center gap-2">
-        <Skeleton className="h-11 min-w-0 flex-1" />
+        <Skeleton className="h-9 min-w-0 flex-1" />
         <Button variant="outline" disabled={disabled} onClick={onClose}>
           Close
         </Button>

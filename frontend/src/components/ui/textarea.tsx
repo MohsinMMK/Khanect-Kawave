@@ -42,11 +42,10 @@ export function Textarea({
             className={cn(
               // Grows with its text, so no resize handle; the wrapper's className
               // decides alignment and font, which the field inherits.
-              "field-sizing-content min-h-17.5 w-full resize-none rounded-[inherit] px-[calc(--spacing(3)-1px)] py-[calc(--spacing(1.5)-1px)] [text-align:inherit] text-foreground outline-none placeholder:text-muted-foreground/72 max-md:min-h-20.5",
+              "field-sizing-content min-h-17.5 w-full resize-none rounded-[inherit] px-[calc(--spacing(3)-1px)] py-[calc(--spacing(1.5)-1px)] [text-align:inherit] text-foreground outline-none placeholder:text-muted-foreground/72",
               size === "sm" &&
-                "min-h-16.5 px-[calc(--spacing(2.5)-1px)] py-[calc(--spacing(1)-1px)] max-md:min-h-19.5",
-              size === "lg" &&
-                "min-h-18.5 py-[calc(--spacing(2)-1px)] max-md:min-h-21.5"
+                "min-h-16.5 px-[calc(--spacing(2.5)-1px)] py-[calc(--spacing(1)-1px)]",
+              size === "lg" && "min-h-18.5 py-[calc(--spacing(2)-1px)]"
             )}
             data-slot="textarea"
             {...mergeProps(defaultProps, props)}

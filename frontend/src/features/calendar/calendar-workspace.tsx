@@ -334,7 +334,7 @@ export function CalendarWorkspace({
                 {/* The calendar is LTR in an Arabic app too: keep the panel icon
                     unmirrored (the primitive's `rtl:rotate-180` matches any
                     element under html[dir=rtl]; this rule is more specific). */}
-                <SidebarTrigger className="size-11 shrink-0 md:hidden [&_svg]:rotate-0" />
+                <SidebarTrigger className="shrink-0 md:hidden [&_svg]:rotate-0" />
                 <Kloq.Nav className="min-w-0 flex-1" />
               </div>
             </Kloq.Toolbar>

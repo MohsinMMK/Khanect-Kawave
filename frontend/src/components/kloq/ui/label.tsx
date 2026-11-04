@@ -15,7 +15,7 @@ export function Label({
 }): React.ReactElement {
   const defaultProps = {
     className: cn(
-      "inline-flex items-center gap-2 font-medium font-sans text-base/4.5 text-foreground sm:text-sm/4",
+      "inline-flex items-center gap-2 font-medium font-sans text-sm/4 text-foreground",
       size === "sm" && "gap-1.5 text-xs/4 sm:text-xs/4",
       className,
     ),

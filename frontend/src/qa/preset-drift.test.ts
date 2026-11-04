@@ -21,12 +21,38 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
     reason: "shared motion tokens and titles use the app's medium weight",
   },
   "autocomplete.tsx": {
-    missing: ["AutocompletePopup: transition-[scale,opacity]"],
+    missing: [
+      "AutocompleteClear: [&_svg:not([class*='size-'])]:size-4.5",
+      "AutocompleteClear: sm:[&_svg:not([class*='size-'])]:size-4",
+      "AutocompleteEmpty: sm:text-sm",
+      "AutocompleteEmpty: text-base",
+      "AutocompleteInput: [&_svg:not([class*='size-'])]:size-4.5",
+      "AutocompleteInput: sm:[&_svg:not([class*='size-'])]:size-4",
+      "AutocompleteItem: sm:text-sm",
+      "AutocompleteItem: text-base",
+      "AutocompletePopup: transition-[scale,opacity]",
+    ],
     reason: "menus open at once (DESIGN.md Motion)",
   },
   "badge.tsx": {
     missing: [
+      "badgeVariants: [&_svg:not([class*='size-'])]:size-3.5",
       "badgeVariants: [button&,a&]:hover:bg-destructive/90",
+      "badgeVariants: h-5",
+      "badgeVariants: h-6.5",
+      "badgeVariants: min-w-5",
+      "badgeVariants: min-w-6.5",
+      "badgeVariants: sm:[&_svg:not([class*='size-'])]:size-3",
+      "badgeVariants: sm:h-4",
+      "badgeVariants: sm:h-4.5",
+      "badgeVariants: sm:h-5.5",
+      "badgeVariants: sm:min-w-4",
+      "badgeVariants: sm:min-w-4.5",
+      "badgeVariants: sm:min-w-5.5",
+      "badgeVariants: sm:text-[.625rem]",
+      "badgeVariants: sm:text-sm",
+      "badgeVariants: sm:text-xs",
+      "badgeVariants: text-base",
       "badgeVariants: text-white",
     ],
     reason:
@@ -34,17 +60,14 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
   },
   "button.tsx": {
     missing: [
-      "buttonVariants: [&_svg:not([class*='size-'])]:size-4",
       "buttonVariants: before:rounded-[calc(var(--radius-md)-1px)]",
-      "buttonVariants: h-10",
-      "buttonVariants: h-9",
       "buttonVariants: not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4",
       "buttonVariants: px-[calc(--spacing(2)-1px)]",
       "buttonVariants: rounded-md",
-      "buttonVariants: size-10",
       "buttonVariants: size-7",
-      "buttonVariants: size-9",
       "buttonVariants: sm:[&_svg:not([class*='size-'])]:size-3.5",
+      "buttonVariants: sm:[&_svg:not([class*='size-'])]:size-4",
+      "buttonVariants: sm:[&_svg:not([class*='size-'])]:size-4.5",
       "buttonVariants: sm:h-10",
       "buttonVariants: sm:h-6",
       "buttonVariants: sm:h-7",
@@ -56,23 +79,30 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "buttonVariants: sm:size-7",
       "buttonVariants: sm:size-8",
       "buttonVariants: sm:size-9",
+      "buttonVariants: sm:text-base",
+      "buttonVariants: sm:text-sm",
       "buttonVariants: sm:text-xs",
-      "buttonVariants: text-sm",
+      "buttonVariants: text-lg",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm, plus the app's named variants",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm, plus the app's named variants",
   },
   "calendar.tsx": {
     missing: [
-      "Calendar: h-9",
+      "Calendar: [&_svg:not([class*='size-'])]:size-4.5",
       "Calendar: rtl:rotate-180",
       "Calendar: sm:[&_svg:not([class*='size-'])]:size-4",
       "Calendar: sm:[--cell-size:--spacing(9)]",
       "Calendar: sm:h-8",
+      "Calendar: sm:text-sm",
+      "Calendar: text-base",
+      "buttonClassNames: [&_svg:not([class*='size-'])]:size-4.5",
       "buttonClassNames: sm:[&_svg:not([class*='size-'])]:size-4",
+      "buttonClassNames: sm:text-sm",
+      "buttonClassNames: text-base",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm; the day button keeps data-day for tests and focus",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm; the day button keeps data-day for tests and focus",
   },
   "card.tsx": {
     missing: [
@@ -84,16 +114,23 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
     ],
     reason: "card padding and titles use the app's medium weight",
   },
+  "checkbox.tsx": {
+    missing: ["Checkbox: size-4.5", "Checkbox: sm:size-4"],
+    reason:
+      "coss's desktop text and icon sizes on phones (owner direction, 5 Nov 2026)",
+  },
   "collapsible.tsx": {
     missing: ["CollapsiblePanel: collapsible-panel"],
     reason: "shared motion tokens",
   },
   "combobox.tsx": {
     missing: [
+      "ComboboxChip: [&_svg:not([class*='size-'])]:size-4",
       "ComboboxChip: sm:[&_svg:not([class*='size-'])]:size-3.5",
       "ComboboxChip: sm:text-xs/(--text-xs--line-height)",
+      "ComboboxChip: text-sm",
       "ComboboxChipRemove: sm:[&_svg:not([class*='size-'])]:size-3.5",
-      "ComboboxChips: min-h-9",
+      "ComboboxChips: [&_svg:not([class*='size-'])]:size-4.5",
       "ComboboxChips: sm:*:min-h-6",
       "ComboboxChips: sm:[&_svg:not([class*='size-'])]:size-4",
       "ComboboxChips: sm:has-data-[size=lg]:*:min-h-7",
@@ -101,35 +138,60 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "ComboboxChips: sm:has-data-[size=sm]:*:min-h-5",
       "ComboboxChips: sm:has-data-[size=sm]:min-h-7",
       "ComboboxChips: sm:min-h-8",
-      "ComboboxInput: size-8",
+      "ComboboxEmpty: sm:text-sm",
+      "ComboboxEmpty: text-base",
+      "ComboboxInput: [&_svg:not([class*='size-'])]:size-4.5",
       "ComboboxInput: sm:*:data-[slot=combobox-input]:ps-[calc(--spacing(8)-1px)]",
       "ComboboxInput: sm:[&_svg:not([class*='size-'])]:size-4",
       "ComboboxInput: sm:data-[size=sm]:*:data-[slot=combobox-input]:ps-[calc(--spacing(7)-1px)]",
       "ComboboxInput: sm:size-7",
+      "ComboboxItem: [&_svg:not([class*='size-'])]:size-4.5",
       "ComboboxItem: http://www.w3.org/2000/svg",
       "ComboboxItem: min-h-8",
       "ComboboxItem: sm:[&_svg:not([class*='size-'])]:size-4",
       "ComboboxItem: sm:min-h-7",
+      "ComboboxItem: sm:text-sm",
+      "ComboboxItem: text-base",
       "ComboboxPopup: transition-[scale,opacity]",
     ],
     reason:
-      "menus open at once and 44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+      "menus open at once and coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
   "context-menu.tsx": {
     missing: [
+      "ContextMenuCheckboxItem: [&_svg:not([class*='size-'])]:size-4.5",
       "ContextMenuCheckboxItem: min-h-8",
+      "ContextMenuCheckboxItem: sm:[&_svg:not([class*='size-'])]:size-4",
       "ContextMenuCheckboxItem: sm:min-h-7",
+      "ContextMenuCheckboxItem: sm:text-sm",
+      "ContextMenuCheckboxItem: text-base",
+      "ContextMenuItem: [&>svg:not([class*='size-'])]:size-4.5",
       "ContextMenuItem: min-h-8",
+      "ContextMenuItem: sm:[&>svg:not([class*='size-'])]:size-4",
       "ContextMenuItem: sm:min-h-7",
+      "ContextMenuItem: sm:text-sm",
+      "ContextMenuItem: text-base",
+      "ContextMenuLinkItem: [&>svg:not([class*='size-'])]:size-4.5",
       "ContextMenuLinkItem: min-h-8",
+      "ContextMenuLinkItem: sm:[&>svg:not([class*='size-'])]:size-4",
       "ContextMenuLinkItem: sm:min-h-7",
+      "ContextMenuLinkItem: sm:text-sm",
+      "ContextMenuLinkItem: text-base",
+      "ContextMenuRadioItem: [&_svg:not([class*='size-'])]:size-4.5",
       "ContextMenuRadioItem: min-h-8",
+      "ContextMenuRadioItem: sm:[&_svg:not([class*='size-'])]:size-4",
       "ContextMenuRadioItem: sm:min-h-7",
+      "ContextMenuRadioItem: sm:text-sm",
+      "ContextMenuRadioItem: text-base",
+      "ContextMenuSubTrigger: [&_svg:not([class*='size-'])]:size-4.5",
       "ContextMenuSubTrigger: min-h-8",
+      "ContextMenuSubTrigger: sm:[&_svg:not([class*='size-'])]:size-4",
       "ContextMenuSubTrigger: sm:min-h-7",
+      "ContextMenuSubTrigger: sm:text-sm",
+      "ContextMenuSubTrigger: text-base",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
   "dialog.tsx": {
     missing: [
@@ -214,6 +276,16 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
     missing: ["FrameTitle: font-semibold"],
     reason: "titles use the app's medium weight",
   },
+  "group.tsx": {
+    missing: [
+      "GroupText: [&_svg:not([class*='size-'])]:size-4.5",
+      "GroupText: sm:[&_svg:not([class*='size-'])]:size-4",
+      "GroupText: sm:text-sm",
+      "GroupText: text-base",
+    ],
+    reason:
+      "coss's desktop text and icon sizes on phones (owner direction, 5 Nov 2026)",
+  },
   "input-group.tsx": {
     missing: [
       "InputGroup: **:[textarea]:max-sm:min-h-23.5",
@@ -224,19 +296,19 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "InputGroup: has-[input:focus-visible,textarea:focus-visible]:has-[input[aria-invalid],textarea[aria-invalid]]:ring-destructive/16",
       "InputGroup: has-[input[aria-invalid],textarea[aria-invalid]]:border-destructive/36",
       "InputGroup: not-has-[input:disabled,textarea:disabled]:not-has-[input:focus-visible,textarea:focus-visible]:not-has-[input[aria-invalid],textarea[aria-invalid]]:before:shadow-[0_1px_--theme(--color-black/4%)]",
+      "InputGroupText: in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4.5",
       "InputGroupText: sm:in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4",
+      "inputGroupAddonVariants: in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4.5",
       "inputGroupAddonVariants: sm:in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm; the error border needs aria-invalid=true, since coss's bare [aria-invalid] also turns valid fields red",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm; the error border needs aria-invalid=true, since coss's bare [aria-invalid] also turns valid fields red",
   },
   "input.tsx": {
     missing: [
       "Input: h-7.5",
-      "Input: h-8.5",
       "Input: h-9.5",
       "Input: leading-7.5",
-      "Input: leading-8.5",
       "Input: leading-9.5",
       "Input: sm:h-6.5",
       "Input: sm:h-7.5",
@@ -246,26 +318,53 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "Input: sm:leading-8.5",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
+  },
+  "label.tsx": {
+    missing: ["Label: sm:text-sm/4", "Label: text-base/4.5"],
+    reason:
+      "coss's desktop text and icon sizes on phones (owner direction, 5 Nov 2026)",
   },
   "menu.tsx": {
     missing: [
+      "MenuCheckboxItem: [&_svg:not([class*='size-'])]:size-4.5",
       "MenuCheckboxItem: min-h-8",
+      "MenuCheckboxItem: sm:[&_svg:not([class*='size-'])]:size-4",
       "MenuCheckboxItem: sm:min-h-7",
+      "MenuCheckboxItem: sm:text-sm",
+      "MenuCheckboxItem: text-base",
+      "MenuItem: [&>svg:not([class*='size-'])]:size-4.5",
       "MenuItem: min-h-8",
+      "MenuItem: sm:[&>svg:not([class*='size-'])]:size-4",
       "MenuItem: sm:min-h-7",
+      "MenuItem: sm:text-sm",
+      "MenuItem: text-base",
+      "MenuLinkItem: [&>svg:not([class*='size-'])]:size-4.5",
       "MenuLinkItem: min-h-8",
+      "MenuLinkItem: sm:[&>svg:not([class*='size-'])]:size-4",
       "MenuLinkItem: sm:min-h-7",
+      "MenuLinkItem: sm:text-sm",
+      "MenuLinkItem: text-base",
+      "MenuRadioItem: [&_svg:not([class*='size-'])]:size-4.5",
       "MenuRadioItem: min-h-8",
+      "MenuRadioItem: sm:[&_svg:not([class*='size-'])]:size-4",
       "MenuRadioItem: sm:min-h-7",
+      "MenuRadioItem: sm:text-sm",
+      "MenuRadioItem: text-base",
+      "MenuSubTrigger: [&_svg:not([class*='size-'])]:size-4.5",
       "MenuSubTrigger: min-h-8",
+      "MenuSubTrigger: sm:[&_svg:not([class*='size-'])]:size-4",
       "MenuSubTrigger: sm:min-h-7",
+      "MenuSubTrigger: sm:text-sm",
+      "MenuSubTrigger: text-base",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
   "number-field.tsx": {
     missing: [
+      "NumberFieldGroup: [&_svg:not([class*='size-'])]:size-4.5",
+      "NumberFieldGroup: sm:[&_svg:not([class*='size-'])]:size-4",
       "NumberFieldInput: h-8.5",
       "NumberFieldInput: in-data-[size=lg]:h-9.5",
       "NumberFieldInput: in-data-[size=lg]:leading-9.5",
@@ -281,7 +380,7 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "NumberFieldScrubArea: drop-shadow-[0_1px_1px_#0008]",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
   "otp-field.tsx": {
     missing: [
@@ -289,20 +388,30 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "OTPFieldInput: size-9",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
   "popover.tsx": {
     missing: ["PopoverTitle: font-semibold"],
     reason: "titles use the app's medium weight",
   },
   "radio-group.tsx": {
-    missing: ["Radio: radio-indicator"],
+    missing: [
+      "Radio: before:size-2",
+      "Radio: radio-indicator",
+      "Radio: size-4.5",
+      "Radio: sm:before:size-1.5",
+      "Radio: sm:size-4",
+    ],
     reason: "no custom keyframe utility",
   },
   "segmented-control.tsx": {
     missing: [
       "SegmentedControlItem: hover:text-muted-foreground",
+      "SegmentedControlItem: sm:text-sm",
+      "SegmentedControlItem: text-base",
       "SegmentedControlItem: text-muted-foreground/72",
+      "segmentedControlItemLayoutClassName: [&_svg:not([class*='size-'])]:size-4.5",
+      "segmentedControlItemLayoutClassName: sm:[&_svg:not([class*='size-'])]:size-4",
       "segmentedControlItemSizeClassNames: h-7.5",
       "segmentedControlItemSizeClassNames: h-8.5",
       "segmentedControlItemSizeClassNames: h-9.5",
@@ -311,25 +420,31 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "segmentedControlItemSizeClassNames: sm:h-8.5",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm; unselected names use foreground/72, as in tabs.tsx",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm; unselected names use foreground/72, as in tabs.tsx",
   },
   "select.tsx": {
     missing: [
+      "SelectItem: [&_svg:not([class*='size-'])]:size-4.5",
       "SelectItem: http://www.w3.org/2000/svg",
       "SelectItem: min-h-8",
       "SelectItem: sm:[&_svg:not([class*='size-'])]:size-4",
       "SelectItem: sm:min-h-7",
+      "SelectItem: sm:text-sm",
+      "SelectItem: text-base",
+      "SelectLabel: sm:text-sm/4",
+      "SelectLabel: text-base/4.5",
+      "SelectPopup: size-4.5",
       "SelectPopup: sm:size-4",
+      "selectTriggerIconClassName: size-4.5",
       "selectTriggerIconClassName: sm:size-4",
-      "selectTriggerVariants: min-h-10",
-      "selectTriggerVariants: min-h-9",
+      "selectTriggerVariants: [&_svg:not([class*='size-'])]:size-4.5",
       "selectTriggerVariants: sm:[&_svg:not([class*='size-'])]:size-4",
       "selectTriggerVariants: sm:min-h-7",
       "selectTriggerVariants: sm:min-h-8",
       "selectTriggerVariants: sm:min-h-9",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm; long options wrap",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm; long options wrap",
   },
   "sheet.tsx": {
     missing: [
@@ -426,7 +541,9 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "TabsList: tab-indicator",
       "TabsList: text-muted-foreground/72",
       "TabsTab: hover:text-muted-foreground",
+      "TabsTab: sm:text-sm",
       "TabsTab: tabs-tab",
+      "TabsTab: text-base",
     ],
     reason:
       "the app's scroll and toolbar tab styles; unselected names use foreground/72, since coss's grey misses AA (2.85:1); the indicator is anchored left in both directions, since coss's start-0 puts it on the wrong tab in right to left",
@@ -438,7 +555,7 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "Textarea: max-sm:min-h-21.5",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
   "toast.tsx": {
     missing: [
@@ -454,21 +571,25 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
   },
   "toggle.tsx": {
     missing: [
+      "toggleVariants: [&_svg:not([class*='size-'])]:size-4.5",
       "toggleVariants: h-10",
       "toggleVariants: h-8",
       "toggleVariants: h-9",
       "toggleVariants: min-w-10",
       "toggleVariants: min-w-8",
       "toggleVariants: min-w-9",
+      "toggleVariants: sm:[&_svg:not([class*='size-'])]:size-4",
       "toggleVariants: sm:h-7",
       "toggleVariants: sm:h-8",
       "toggleVariants: sm:h-9",
       "toggleVariants: sm:min-w-7",
       "toggleVariants: sm:min-w-8",
       "toggleVariants: sm:min-w-9",
+      "toggleVariants: sm:text-sm",
+      "toggleVariants: text-base",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
 }
 
@@ -528,12 +649,15 @@ const menuWrapperParts: Record<
       "min-h-8",
       "sm:[&>svg:not([class*='size-'])]:size-4",
       "sm:min-h-7",
+      "sm:text-sm",
+      "text-base",
     ],
   },
   DropdownMenuCheckboxItem: {
     official: "MenuCheckboxItem",
     missing: [
       "-ms-0.5",
+      "[&_svg:not([class*='size-'])]:size-4.5",
       "[--thumb-size:--spacing(4)]",
       "[transition:translate_.15s,border-radius_.15s,scale_.1s_.1s,transform-origin_.15s]",
       "aspect-square",
@@ -574,8 +698,11 @@ const menuWrapperParts: Record<
       "rtl:origin-right",
       "shadow-sm/5",
       "shrink-0",
+      "sm:[&_svg:not([class*='size-'])]:size-4",
       "sm:[--thumb-size:--spacing(3)]",
       "sm:min-h-7",
+      "sm:text-sm",
+      "text-base",
       "transition-[background-color,box-shadow]",
       "w-[calc(var(--thumb-size)*2-2px)]",
       "will-change-transform",
@@ -586,6 +713,7 @@ const menuWrapperParts: Record<
     official: "MenuRadioItem",
     missing: [
       "-ms-0.5",
+      "[&_svg:not([class*='size-'])]:size-4.5",
       "col-start-1",
       "col-start-2",
       "grid",
@@ -594,7 +722,10 @@ const menuWrapperParts: Record<
       "min-h-8",
       "outline-none",
       "pe-4",
+      "sm:[&_svg:not([class*='size-'])]:size-4",
       "sm:min-h-7",
+      "sm:text-sm",
+      "text-base",
     ],
   },
   DropdownMenuLabel: { official: "MenuGroupLabel", missing: [] },
@@ -603,12 +734,20 @@ const menuWrapperParts: Record<
   DropdownMenuSub: { official: "MenuSub", missing: [] },
   DropdownMenuSubTrigger: {
     official: "MenuSubTrigger",
-    missing: ["min-h-8", "outline-none", "sm:min-h-7"],
+    missing: [
+      "[&_svg:not([class*='size-'])]:size-4.5",
+      "min-h-8",
+      "outline-none",
+      "sm:[&_svg:not([class*='size-'])]:size-4",
+      "sm:min-h-7",
+      "sm:text-sm",
+      "text-base",
+    ],
   },
   DropdownMenuSubContent: { official: "MenuSubPopup", missing: [] },
 }
 
-/** Rows a finger presses: the wrapper must keep their 44px phone height. */
+/** Rows a finger presses: the wrapper must keep their 36px phone height. */
 const menuWrapperRows = [
   "DropdownMenuItem",
   "DropdownMenuSubTrigger",
@@ -662,10 +801,10 @@ describe("preset fidelity", () => {
     }
   })
 
-  it("keeps the menu wrapper's rows 44px tall on phones", () => {
+  it("keeps the menu wrapper's rows 36px tall on phones", () => {
     const present = tokensByDeclaration(uiSource("dropdown-menu.tsx"))
     for (const part of menuWrapperRows) {
-      expect.soft(present[part]?.has("max-md:min-h-11"), part).toBe(true)
+      expect.soft(present[part]?.has("max-md:min-h-9"), part).toBe(true)
     }
   })
 

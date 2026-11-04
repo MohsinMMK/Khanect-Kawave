@@ -11,13 +11,13 @@ export const segmentedControlItemSizeClassNames: Record<
   SegmentedControlSize,
   string
 > = {
-  default: "px-[calc(--spacing(2.5)-1px)] max-md:h-11 md:h-7.5",
-  lg: "px-[calc(--spacing(3)-1px)] max-md:h-11 md:h-8.5",
-  sm: "px-[calc(--spacing(2)-1px)] max-md:h-11 md:h-6.5",
+  default: "px-[calc(--spacing(2.5)-1px)] max-md:h-8 md:h-7.5",
+  lg: "px-[calc(--spacing(3)-1px)] max-md:h-9 md:h-8.5",
+  sm: "px-[calc(--spacing(2)-1px)] max-md:h-7 md:h-6.5",
 }
 
 export const segmentedControlItemLayoutClassName =
-  "gap-1.5 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0"
+  "gap-1.5 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0"
 
 export const segmentedControlIndicatorSurfaceClassName =
   "rounded-md bg-background shadow-sm/5 dark:bg-input"
@@ -75,7 +75,7 @@ export function SegmentedControlItem({
 
   const defaultProps = {
     className: cn(
-      "relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent text-base font-medium whitespace-nowrap text-foreground/72 outline-2 outline-transparent transition-[color,outline-color] select-none hover:bg-transparent hover:text-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64 sm:text-sm data-disabled:pointer-events-none data-disabled:opacity-64",
+      "relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent text-sm font-medium whitespace-nowrap text-foreground/72 outline-2 outline-transparent transition-[color,outline-color] select-none hover:bg-transparent hover:text-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64 data-disabled:pointer-events-none data-disabled:opacity-64",
       "data-checked:bg-background data-checked:text-foreground data-checked:shadow-sm/5 dark:data-checked:bg-input",
       "aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm/5 dark:aria-[current=page]:bg-input",
       "data-pressed:bg-background data-pressed:text-foreground data-pressed:shadow-sm/5 dark:data-pressed:bg-input",

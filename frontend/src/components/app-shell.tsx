@@ -1052,7 +1052,7 @@ function AppSidebar({
           {/* The rail stays as it is open or closed: icon and name. */}
           <div className="flex w-(--sidebar-rail-width) shrink-0 flex-col border-e border-sidebar-border pb-2">
             <HeaderBand className="justify-center border-sidebar-border">
-              <SidebarTrigger className="size-11" />
+              <SidebarTrigger />
             </HeaderBand>
             <nav
               aria-label={t("shell.sections")}

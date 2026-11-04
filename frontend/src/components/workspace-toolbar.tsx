@@ -966,9 +966,7 @@ export function WorkspaceToolbar({
               </div>
             ) : (
               <>
-                {leading ?? (
-                  <SidebarTrigger className="size-11 shrink-0 md:hidden" />
-                )}
+                {leading ?? <SidebarTrigger className="shrink-0 md:hidden" />}
                 {headingNode}
                 <div className="flex shrink-0 items-center gap-2">
                   {search ? (
@@ -1022,11 +1020,11 @@ export function WorkspaceToolbar({
               className={cn(
                 "mb-2 flex min-w-0 items-center gap-2",
                 // The phone view row keeps the same two rules, edge to edge,
-                // and the header's spacing: its 48px tab tray sits 10px clear
-                // of each rule, with its 44px controls centred beside it
-                // (-mt-2 takes back the Tabs root's gap).
+                // and the header band's size: its 36px tab tray and controls
+                // sit 6px clear of each rule (-mt-2 takes back the Tabs root's
+                // gap).
                 viewRow &&
-                  cn(REGISTER_RULE, "-mx-4 -mt-2 px-4 py-2.5 sm:-mx-6 sm:px-6")
+                  cn(REGISTER_RULE, "-mx-4 -mt-2 px-4 py-1.5 sm:-mx-6 sm:px-6")
               )}
             >
               {viewNode}

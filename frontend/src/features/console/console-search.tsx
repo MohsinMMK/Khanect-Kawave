@@ -133,7 +133,7 @@ export function ConsoleSearch({
         // built-in empty state needs the Command's own items).
         <p
           role="status"
-          className="py-6 text-center text-base text-muted-foreground sm:text-sm"
+          className="py-6 text-center text-sm text-muted-foreground"
         >
           {shops.isPending
             ? t("console.home.loading")

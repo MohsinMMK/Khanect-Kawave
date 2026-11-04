@@ -176,7 +176,7 @@ export function SettingsIndexPage() {
                     />
                   }
                 >
-                  <ItemMedia>
+                  <ItemMedia variant="icon">
                     <HugeiconsIcon icon={section.icon} aria-hidden="true" />
                   </ItemMedia>
                   <ItemContent>
@@ -185,7 +185,7 @@ export function SettingsIndexPage() {
                   <ItemActions>
                     <HugeiconsIcon
                       icon={ArrowRight01Icon}
-                      className="rtl:rotate-180"
+                      className="size-4 rtl:rotate-180"
                       aria-hidden="true"
                     />
                   </ItemActions>

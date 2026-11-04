@@ -72,7 +72,7 @@ export const RECORD_ROW_STACK = "group/field flex min-w-0 flex-col gap-1.5"
  * (44px on phones, 32px from md) so a row does not jump between reading and
  * editing.
  */
-export const RECORD_ROW_VALUE = "flex min-h-11 min-w-0 items-center md:min-h-8"
+export const RECORD_ROW_VALUE = "flex min-h-9 min-w-0 items-center md:min-h-8"
 
 /** The label's colour while its row is marked `data-invalid`. */
 export const RECORD_ROW_INVALID_LABEL =

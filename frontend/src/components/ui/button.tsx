@@ -20,7 +20,7 @@ const outlineSurface =
   "border-input bg-popover not-dark:bg-clip-padding shadow-xs/5 not-disabled:not-active:not-data-pressed:before:shadow-[0_1px_--theme(--color-black/4%)] dark:bg-input/32 dark:not-disabled:before:shadow-[0_-1px_--theme(--color-white/2%)] dark:not-disabled:not-active:not-data-pressed:before:shadow-[0_-1px_--theme(--color-white/6%)] [:disabled,:active,[data-pressed]]:shadow-none"
 
 export const buttonVariants = cva(
-  "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border text-base font-medium whitespace-nowrap transition-shadow outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 data-loading:text-transparent data-loading:select-none sm:text-sm pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4",
+  "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border text-sm font-medium whitespace-nowrap transition-shadow outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 data-loading:text-transparent data-loading:select-none pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4",
   {
     defaultVariants: {
       size: "default",
@@ -28,20 +28,19 @@ export const buttonVariants = cva(
     },
     variants: {
       size: {
-        // Coss's desktop density (32px controls), with the 44px touch height
-        // below 768px (DESIGN.md): `max-md:` and `md:` so they never conflict.
-        default: "px-[calc(--spacing(3)-1px)] max-md:h-11 md:h-8",
-        icon: "max-md:size-11 md:size-8",
-        "icon-lg": "max-md:size-11 md:size-9",
-        "icon-sm": "max-md:size-11 md:size-7",
-        "icon-xl":
-          "size-11 md:size-10 [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
+        // Coss's two densities: its phone ladder (36px default, 32 small, 40
+        // large) below 768px and its 32px desktop controls above (DESIGN.md).
+        default: "h-9 px-[calc(--spacing(3)-1px)] md:h-8",
+        icon: "size-9 md:size-8",
+        "icon-lg": "size-10 md:size-9",
+        "icon-sm": "size-8 md:size-7",
+        "icon-xl": "size-11 md:size-10 [&_svg:not([class*='size-'])]:size-4.5",
         // Keeps its small look on phones; an invisible 44px hit area (owner N1).
-        "icon-xs": `size-7 rounded-md before:rounded-[calc(var(--radius-md)-1px)] md:size-6 ${touchTarget} not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5`,
-        lg: "px-[calc(--spacing(3.5)-1px)] max-md:h-11 md:h-9",
-        sm: "gap-1.5 px-[calc(--spacing(2.5)-1px)] max-md:h-11 max-md:min-w-11 md:h-7",
-        xl: "h-11 px-[calc(--spacing(4)-1px)] text-lg sm:text-base md:h-10 [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
-        xs: `h-7 gap-1 rounded-md px-[calc(--spacing(2)-1px)] text-sm before:rounded-[calc(var(--radius-md)-1px)] sm:text-xs md:h-6 ${touchTarget} [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5`,
+        "icon-xs": `size-7 rounded-md before:rounded-[calc(var(--radius-md)-1px)] md:size-6 ${touchTarget} not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5`,
+        lg: "h-10 px-[calc(--spacing(3.5)-1px)] md:h-9",
+        sm: "h-8 gap-1.5 px-[calc(--spacing(2.5)-1px)] md:h-7",
+        xl: "h-11 px-[calc(--spacing(4)-1px)] text-base md:h-10 [&_svg:not([class*='size-'])]:size-4.5",
+        xs: `h-7 gap-1 rounded-md px-[calc(--spacing(2)-1px)] text-xs before:rounded-[calc(var(--radius-md)-1px)] md:h-6 ${touchTarget} [&_svg:not([class*='size-'])]:size-3.5`,
         // The app's named sizes, each paired with the variant of the same name.
         "receipt-code": "size-20 p-2",
         "receipt-code-responsive":
@@ -51,16 +50,16 @@ export const buttonVariants = cva(
         // row; the label span carries `in-data-[labels=icons]:hidden`); a
         // 44px target on phones, like the view chips beside it.
         "fit-label":
-          "h-8 gap-1.5 px-[calc(--spacing(3)-1px)] in-data-[labels=icons]:size-8 in-data-[labels=icons]:px-0 max-md:h-11 max-md:in-data-[labels=icons]:size-11",
+          "h-8 gap-1.5 px-[calc(--spacing(3)-1px)] in-data-[labels=icons]:size-8 in-data-[labels=icons]:px-0 max-md:h-9 max-md:in-data-[labels=icons]:size-9",
         "header-action":
-          "gap-2 px-[calc(--spacing(2.5)-1px)] max-md:h-11 max-md:min-w-11 md:h-8 md:min-w-8 md:px-[calc(--spacing(3)-1px)]",
+          "gap-2 px-[calc(--spacing(2.5)-1px)] max-md:h-9 max-md:min-w-9 md:h-8 md:min-w-8 md:px-[calc(--spacing(3)-1px)]",
         "text-link": "h-auto gap-1 px-0",
         // A link inside a sentence (an error line's Retry): the sentence's
         // own type size, on its baseline, always underlined so it is not
         // told apart by colour alone.
         "inline-link":
           "h-auto gap-1 px-0 align-baseline text-[length:inherit] underline sm:text-[length:inherit]",
-        "menu-row": "min-h-11 w-full gap-2.5 px-2.5 md:min-h-10",
+        "menu-row": "min-h-10 w-full gap-2.5 px-2.5",
         "summary-card":
           "h-auto min-h-16 w-full gap-1 p-3 max-sm:gap-0.5 max-sm:p-2",
         // A sortable column heading button: a 28px header button; an
@@ -68,11 +67,11 @@ export const buttonVariants = cva(
         "column-sort":
           "-mx-1 h-7 gap-1 px-1 max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2 [&_svg:not([class*='size-'])]:size-3.5",
         "inline-edit-start":
-          "-ms-2 h-auto min-h-8 gap-1.5 px-2 py-1 max-md:min-h-11",
+          "-ms-2 h-auto min-h-8 gap-1.5 px-2 py-1 max-md:min-h-9",
         // Matches a register view tab in the 44px view row; a 44px target
         // on phones (DESIGN touch height).
         "view-chip":
-          "gap-2 px-[calc(--spacing(2.5)-1px)] max-md:h-11 max-md:px-[calc(--spacing(3.5)-1px)] md:h-8",
+          "gap-2 px-[calc(--spacing(2.5)-1px)] max-md:h-9 max-md:px-[calc(--spacing(3.5)-1px)] md:h-8",
         // The phone dock: a tab is an icon over a 10px label in the dock's
         // segmented pill; the create button is a 60px circle beside it.
         "dock-tab":

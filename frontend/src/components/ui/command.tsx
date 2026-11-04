@@ -207,7 +207,7 @@ export function CommandItem({
 }: React.ComponentProps<typeof AutocompleteItem>): React.ReactElement {
   return (
     <AutocompleteItem
-      className={cn("py-1.5 max-md:min-h-11", className)}
+      className={cn("py-1.5 max-md:min-h-9", className)}
       data-slot="command-item"
       {...props}
     />
