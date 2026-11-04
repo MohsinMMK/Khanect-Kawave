@@ -23,8 +23,10 @@ export function AppSelect({
   placeholder,
   options,
   disabled,
+  readOnly,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
+  "aria-busy": ariaBusy,
   "aria-label": ariaLabel,
   clearLabel,
   action,
@@ -38,8 +40,15 @@ export function AppSelect({
   /** `media` is a small picture shown before the label, such as a logo. */
   options: { value: string; label: string; media?: ReactNode }[]
   disabled?: boolean
+  /**
+   * Keeps the shown choice while one is being saved: the list can still be
+   * opened and browsed, but nothing else is taken, and the field keeps the
+   * focus, which `disabled` would drop.
+   */
+  readOnly?: boolean
   "aria-invalid"?: boolean
   "aria-describedby"?: string
+  "aria-busy"?: boolean
   /** Names the select when no visible label points at its `id` (a row of repeated selects). */
   "aria-label"?: string
   clearLabel?: string
@@ -81,6 +90,7 @@ export function AppSelect({
         action?.onSelect()
       }}
       disabled={disabled}
+      readOnly={readOnly}
       items={
         action
           ? [
@@ -96,6 +106,7 @@ export function AppSelect({
         dir={dir}
         aria-invalid={ariaInvalid}
         aria-describedby={ariaDescribedBy}
+        aria-busy={ariaBusy}
         aria-label={ariaLabel}
       >
         {selectedMedia}

@@ -11,22 +11,27 @@ import {
 import type { LeaveGuard } from "@/hooks/use-leave-guard"
 
 /**
- * Confirmation shown when `useLeaveGuard` blocks an in-app navigation. It
- * asks the same question with the same buttons as a sheet closing over
- * unsaved changes (`FormSheet`).
+ * The question a sheet or page asks before dropping unsaved changes: Keep
+ * editing (focused, and what Escape does) or Discard. A closing sheet
+ * (`FormSheet`) and a blocked in-app navigation (`LeaveGuardDialog`) share it,
+ * so both ask the same question with the same buttons.
  */
-export function LeaveGuardDialog({
-  guard,
-  description = "Your latest changes have not been saved. Leaving now discards them.",
+export function DiscardChangesDialog({
+  open,
+  onKeepEditing,
+  onDiscard,
+  description,
 }: {
-  guard: LeaveGuard
-  description?: string
+  open: boolean
+  onKeepEditing: () => void
+  onDiscard: () => void
+  description: string
 }) {
   return (
     <AlertDialog
-      open={guard.blocked}
-      onOpenChange={(open) => {
-        if (!open) guard.stay()
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onKeepEditing()
       }}
     >
       <AlertDialogContent size="sm">
@@ -39,12 +44,34 @@ export function LeaveGuardDialog({
           <AlertDialogAction
             type="button"
             variant="outline"
-            onClick={guard.leave}
+            onClick={onDiscard}
           >
             Discard
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  )
+}
+
+/**
+ * Confirmation shown when `useLeaveGuard` blocks an in-app navigation. It
+ * asks the same question with the same buttons as a sheet closing over
+ * unsaved changes (`FormSheet`).
+ */
+export function LeaveGuardDialog({
+  guard,
+  description = "Your latest changes have not been saved. Leaving now discards them.",
+}: {
+  guard: LeaveGuard
+  description?: string
+}) {
+  return (
+    <DiscardChangesDialog
+      open={guard.blocked}
+      onKeepEditing={guard.stay}
+      onDiscard={guard.leave}
+      description={description}
+    />
   )
 }

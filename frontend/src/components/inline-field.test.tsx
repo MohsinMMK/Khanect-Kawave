@@ -246,10 +246,8 @@ describe("InlineField", () => {
         onSave={onSave}
       />
     )
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Type" }),
-      "individual"
-    )
+    await user.click(screen.getByRole("combobox", { name: "Type" }))
+    await user.click(await screen.findByRole("option", { name: "Individual" }))
     await waitFor(() => expect(onSave).toHaveBeenCalledWith("individual"))
     await user.click(screen.getByRole("button", { name: "Elsewhere" }))
     expect(onSave).toHaveBeenCalledTimes(1)
@@ -281,18 +279,105 @@ describe("InlineField", () => {
       />
     )
     const select = screen.getByRole("combobox", { name: "Type" })
-    await user.selectOptions(select, "individual")
+    await user.click(select)
+    await user.click(await screen.findByRole("option", { name: "Individual" }))
     await waitFor(() => expect(select).toHaveAttribute("aria-busy", "true"))
-    expect(select).toHaveAttribute("aria-disabled", "true")
+    // The list keeps its focus and shows the saving choice; it takes no other.
+    expect(select).toHaveAttribute("aria-readonly", "true")
 
-    await user.selectOptions(select, "government")
-    expect(select).toHaveValue("individual")
+    await user.click(select)
+    const other = await screen.findByRole("option", { name: "Government" })
+    await user.click(other)
+    expect(select).toHaveTextContent("Individual")
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave).toHaveBeenCalledWith("individual")
 
     finish()
     await waitFor(() => expect(select).not.toHaveAttribute("aria-busy"))
     expect(onSave).toHaveBeenCalledTimes(1)
+  })
+
+  it("closes an open list on Escape without undoing or leaving the field", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField
+        label="Brand"
+        value=""
+        placeholder="Needs brand"
+        editor={{
+          kind: "select",
+          options: [{ value: "apple", label: "Apple" }],
+        }}
+        validate={(value) => (value ? undefined : "Choose a brand.")}
+        canEdit
+        onSave={onSave}
+      />
+    )
+    const select = screen.getByRole("combobox", { name: "Brand" })
+    // A blank saved value starts on its prompt, not the first choice.
+    expect(select).toHaveTextContent("Needs brand")
+    select.focus()
+    await user.keyboard("{Enter}")
+    await screen.findByRole("option", { name: "Apple" })
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByRole("option", { name: "Apple" })).toBeNull()
+    )
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("names a blank choice from the list and saves it as blank", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField
+        label="Customer group"
+        value="vip"
+        editor={{
+          kind: "select",
+          options: [
+            { value: "", label: "Default or base price" },
+            { value: "vip", label: "VIP" },
+          ],
+        }}
+        canEdit
+        onSave={onSave}
+      />
+    )
+    const select = screen.getByRole("combobox", { name: "Customer group" })
+    expect(select).toHaveTextContent("VIP")
+    await user.click(select)
+    await user.click(
+      await screen.findByRole("option", { name: "Default or base price" })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(""))
+  })
+
+  it("puts the saved choice back when asking first is declined", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField
+        label="Status"
+        value="active"
+        editor={{
+          kind: "select",
+          options: [
+            { value: "active", label: "Active" },
+            { value: "archived", label: "Archived" },
+          ],
+        }}
+        confirm={() => false}
+        canEdit
+        onSave={onSave}
+      />
+    )
+    const select = screen.getByRole("combobox", { name: "Status" })
+    await user.click(select)
+    await user.click(await screen.findByRole("option", { name: "Archived" }))
+    await waitFor(() => expect(select).toHaveTextContent("Active"))
+    expect(onSave).not.toHaveBeenCalled()
   })
 
   it("says what a blank field needs when Enter is pressed on it", async () => {

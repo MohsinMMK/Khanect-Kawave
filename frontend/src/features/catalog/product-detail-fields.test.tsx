@@ -79,11 +79,9 @@ it("saves a chosen brand by brand_id alone", async () => {
   const patches = stubApi()
   const user = userEvent.setup()
   renderFields()
-  await screen.findByRole("option", { name: "Apple" })
-  await user.selectOptions(
-    screen.getByRole("combobox", { name: "Brand" }),
-    "brand-apple"
-  )
+  const brand = screen.getByRole("combobox", { name: "Brand" })
+  await user.click(brand)
+  await user.click(await screen.findByRole("option", { name: "Apple" }))
   await waitFor(() => expect(patches).toEqual([{ brand_id: "brand-apple" }]))
 })
 

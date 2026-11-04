@@ -29,16 +29,7 @@ import {
   type RefObject,
 } from "react"
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
+import { DiscardChangesDialog } from "@/components/leave-guard-dialog"
 import { useDirection } from "@/components/ui/direction"
 import {
   Sheet,
@@ -502,29 +493,12 @@ export function FormSheet({
   )
 
   const discardPrompt = (
-    <AlertDialog
+    <DiscardChangesDialog
       open={confirmDiscard}
-      onOpenChange={(next) => !next && keepEditing()}
-    >
-      <AlertDialogContent size="sm">
-        <AlertDialogHeader>
-          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Your unsaved changes will be cleared.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel autoFocus>Keep editing</AlertDialogCancel>
-          <AlertDialogAction
-            type="button"
-            variant="outline"
-            onClick={discardAndClose}
-          >
-            Discard
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      onKeepEditing={keepEditing}
+      onDiscard={discardAndClose}
+      description="Your unsaved changes will be cleared."
+    />
   )
 
   return (

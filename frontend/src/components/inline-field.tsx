@@ -12,6 +12,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Delete02Icon } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
+import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { PhoneNumberInput } from "@/components/phone-number-input"
 import { NotAdded, RecordOpenRow, RecordRow } from "@/components/record-profile"
@@ -24,7 +25,6 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@/components/ui/input-group"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
@@ -255,6 +255,13 @@ export function InlineField({
   // with nothing typed it is left to the sheet around the field.
   function onRowKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.nativeEvent.isComposing) return
+    // A list's popup sits outside the row but its keys bubble here: Escape
+    // there closes the list and nothing else.
+    if (
+      event.target instanceof Node &&
+      !event.currentTarget.contains(event.target)
+    )
+      return
     const multiline = event.target instanceof HTMLTextAreaElement
     if (
       event.key === "Enter" &&
@@ -288,6 +295,10 @@ export function InlineField({
         : null)
   const blank = !value.trim()
   const code = editor.kind === "text" && editor.code === true
+  const blankChoice =
+    editor.kind === "select"
+      ? editor.options.find((option) => option.value === "")
+      : undefined
 
   if (!canEdit) {
     const shown = blank
@@ -364,33 +375,27 @@ export function InlineField({
               onChange={change}
             />
           ) : editor.kind === "select" ? (
-            <NativeSelect
-              {...fieldProps}
-              // A list has no read-only state. While a choice saves, another
+            <AppSelect
+              id={controlId}
+              aria-invalid={failure ? true : undefined}
+              aria-describedby={failure ? errorId : undefined}
+              aria-busy={pending || undefined}
+              // A list has no read-only look. While a choice saves, another
               // is not taken (the list shows the one saving) and the field
               // keeps focus, which `disabled` would drop.
-              aria-disabled={pending || undefined}
-              className="w-full"
+              readOnly={pending}
               value={draft}
-              onChange={(event) => {
+              // A blank choice in the list names the empty state; without
+              // one, a blank saved value starts on a prompt.
+              placeholder={blankChoice?.label ?? placeholder ?? "Choose"}
+              clearLabel={blankChoice?.label}
+              options={editor.options.filter((option) => option.value !== "")}
+              onChange={(next) => {
                 if (pending || confirming.current) return
-                change(event.target.value)
-                commit(event.target.value, { chosen: true })
+                change(next)
+                commit(next, { chosen: true })
               }}
-            >
-              {draft === "" &&
-              !editor.options.some((option) => option.value === "") ? (
-                // A blank saved value starts on a prompt, not the first option.
-                <NativeSelectOption value="" disabled>
-                  {placeholder ?? "Choose"}
-                </NativeSelectOption>
-              ) : null}
-              {editor.options.map((option) => (
-                <NativeSelectOption key={option.value} value={option.value}>
-                  {option.label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+            />
           ) : editor.suffix ? (
             <InputGroup>
               <InputGroupInput {...fieldProps} {...textInputProps} />

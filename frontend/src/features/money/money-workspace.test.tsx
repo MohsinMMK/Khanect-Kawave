@@ -507,7 +507,7 @@ describe("MoneyWorkspace", () => {
     expect(toasts.success).toHaveBeenCalledWith("Category saved.")
     expect(
       within(saved).getByRole("combobox", { name: "Expense account" })
-    ).toHaveValue(utilitiesAccount.id)
+    ).toHaveTextContent(`${utilitiesAccount.code} ${utilitiesAccount.name}`)
   })
 
   it("confirms before deactivating an expense category and shows a rejection in the sheet", async () => {

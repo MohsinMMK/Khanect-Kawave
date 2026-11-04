@@ -3,6 +3,7 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { IconTile } from "@/components/icon-tile"
 import { Button } from "@/components/ui/button"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 
 /** One photo of the record, its id and where to load it. */
 export type RecordPhoto = { id: string; url: string }
@@ -170,24 +171,31 @@ export function RecordPhotoHero({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {names}
           {photos.length > 1 ? (
-            <div className="flex flex-wrap gap-2 pt-2">
-              {photos.map((photo, index) => (
-                <Button
-                  key={photo.id}
-                  type="button"
-                  size="icon"
-                  variant={photo.id === shown.id ? "outline" : "ghost"}
-                  aria-label={`Show photo ${index + 1}`}
-                  aria-pressed={photo.id === shown.id}
-                  onClick={() => setSelectedId(photo.id)}
-                >
-                  <img
-                    src={photo.url}
-                    alt=""
-                    className="size-8 object-contain"
-                  />
-                </Button>
-              ))}
+            <div className="pt-2">
+              <ToggleGroup
+                aria-label="Photos"
+                variant="outline"
+                value={[shown.id]}
+                // One photo always shows: pressing it again keeps it.
+                onValueChange={(next) => {
+                  const [id] = next
+                  if (id) setSelectedId(String(id))
+                }}
+              >
+                {photos.map((photo, index) => (
+                  <ToggleGroupItem
+                    key={photo.id}
+                    value={photo.id}
+                    aria-label={`Show photo ${index + 1}`}
+                  >
+                    <img
+                      src={photo.url}
+                      alt=""
+                      className="size-6 object-contain"
+                    />
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
             </div>
           ) : null}
           {onManagePhotos ? (

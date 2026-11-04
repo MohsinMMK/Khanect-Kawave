@@ -1193,8 +1193,9 @@ describe("WarrantyWorkspace", () => {
       screen.getByRole("button", { name: /111111111111111.*Open/ })
     )
     const statusField = await screen.findByRole("combobox", { name: "Status" })
-    expect(statusField).toHaveValue("open")
-    await user.selectOptions(statusField, "Reviewed")
+    expect(statusField).toHaveTextContent("Open")
+    await user.click(statusField)
+    await user.click(await screen.findByRole("option", { name: "Reviewed" }))
 
     await waitFor(() =>
       expect(patched).toEqual([

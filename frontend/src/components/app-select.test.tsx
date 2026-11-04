@@ -125,4 +125,32 @@ describe("AppSelect", () => {
     expect(screen.queryByRole("option")).not.toBeInTheDocument()
     expect(onChange).not.toHaveBeenCalled()
   })
+
+  it("read-only keeps the shown choice and the focus, and takes no other", async () => {
+    const onChange = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <AppSelect
+        id="saving"
+        value="a"
+        onChange={onChange}
+        placeholder="Choose"
+        readOnly
+        aria-busy
+        aria-label="Status"
+        options={[
+          { value: "a", label: "Active" },
+          { value: "b", label: "Archived" },
+        ]}
+      />
+    )
+    const trigger = screen.getByRole("combobox", { name: "Status" })
+    expect(trigger).toHaveAttribute("aria-readonly", "true")
+    expect(trigger).toHaveAttribute("aria-busy", "true")
+    expect(trigger).not.toBeDisabled()
+    await user.click(trigger)
+    await user.click(await screen.findByRole("option", { name: "Archived" }))
+    expect(onChange).not.toHaveBeenCalled()
+    expect(trigger).toHaveTextContent("Active")
+  })
 })

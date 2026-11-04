@@ -631,11 +631,12 @@ describe("Customers and Suppliers registers", () => {
     })
 
     // Choosing an option saves it, after the question.
-    const chooseCustomerOnly = () =>
-      user.selectOptions(
-        within(sheet).getByRole("combobox", { name: "Also" }),
-        "only"
+    const chooseCustomerOnly = async () => {
+      await user.click(within(sheet).getByRole("combobox", { name: "Also" }))
+      await user.click(
+        await screen.findByRole("option", { name: "Customer only" })
       )
+    }
 
     // Keeping the role sends nothing and shows the saved choice again.
     await chooseCustomerOnly()
@@ -652,9 +653,9 @@ describe("Customers and Suppliers registers", () => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     )
     expect(writes).toEqual([])
-    expect(within(sheet).getByRole("combobox", { name: "Also" })).toHaveValue(
-      "also"
-    )
+    expect(
+      within(sheet).getByRole("combobox", { name: "Also" })
+    ).toHaveTextContent("Also a supplier")
 
     // Someone else saved first: the record reloads with a plain message.
     await chooseCustomerOnly()
