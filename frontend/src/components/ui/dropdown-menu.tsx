@@ -33,36 +33,38 @@ function DropdownMenuContent({
     "align" | "alignOffset" | "side" | "sideOffset"
   > & {
     /**
-     * `anchor`: as wide as its trigger. `content`: as wide as its longest
-     * item, within the screen; for lists of saved numbers and addresses
-     * opened from a small button.
+     * `anchor`: at least as wide as its trigger. `auto`: as wide as its
+     * content. `content`: as wide as its longest item, within the screen; for
+     * lists of saved numbers and addresses opened from a small button. All
+     * three keep coss's 8rem floor and grow no wider than 22rem.
      */
-    width?: "anchor" | "content"
+    width?: "anchor" | "auto" | "content"
   }) {
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
-        className="isolate z-50 outline-none"
+        className="z-50"
         align={align}
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
       >
         {/*
-          Coss's menu popup: a bordered 8px-radius panel with the soft top
-          highlight, rows inset by 4px. It opens instantly (no animation, no
-          bounce; DESIGN.md Motion). Destructive items keep their red text
-          while highlighted, so Cancel invoice/quote never reads as an
-          ordinary action. The scroll area is the inner element so the
-          highlight stays put; its scrollbar is hidden.
+          Coss's menu popup, class for class: a bordered 8px-radius panel with
+          the soft top highlight, rows inset by 4px. The app adds three things:
+          it opens instantly (animate-none!, transition-none; DESIGN.md
+          Motion), the scroll area hides its scrollbar (dropdowns show none),
+          and the width is the `width` prop. Coss's own `not-[class*='w-']:
+          min-w-32` can never apply, because the class list holds its own
+          "w-", so the floor is stated per width.
         */}
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
           className={cn(
-            "relative flex min-w-48 origin-(--transform-origin) animate-none! rounded-lg border bg-popover text-popover-foreground shadow-lg/5 transition-none outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] focus:outline-none dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
-            width === "anchor" && "w-(--anchor-width)",
-            width === "content" &&
-              "w-max max-w-[min(22rem,var(--available-width))]",
+            "relative flex max-w-[min(22rem,var(--available-width))] origin-(--transform-origin) animate-none! rounded-lg border bg-popover shadow-lg/5 transition-none outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] focus:outline-none dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+            width === "anchor" && "min-w-[max(var(--anchor-width),8rem)]",
+            width === "auto" && "min-w-32",
+            width === "content" && "w-max min-w-32",
             className
           )}
           {...props}
@@ -118,9 +120,7 @@ function DropdownMenuItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "group/dropdown-menu-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-inset:ps-8 max-md:min-h-11 sm:text-sm md:min-h-7 data-disabled:pointer-events-none data-disabled:opacity-64 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&>svg]:-mx-0.5 [&>svg:not([class*='opacity-'])]:opacity-80",
-        // Destructive rows keep their red text, and a red wash when highlighted.
-        "data-[variant=destructive]:text-destructive-foreground data-[variant=destructive]:data-highlighted:bg-destructive/10 data-[variant=destructive]:data-highlighted:text-destructive-foreground dark:data-[variant=destructive]:data-highlighted:bg-destructive/20 data-[variant=destructive]:*:[svg]:text-destructive-foreground",
+        "flex cursor-default items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-inset:ps-8 data-[variant=destructive]:text-destructive-foreground max-md:min-h-11 sm:text-sm md:min-h-7 data-disabled:pointer-events-none data-disabled:opacity-64 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&>svg]:-mx-0.5 [&>svg:not([class*='opacity-'])]:opacity-80",
         variant === "navigation" && "aria-[current=page]:bg-accent",
         className
       )}
@@ -183,13 +183,13 @@ function DropdownMenuSubContent({
   alignOffset = -5,
   side = "inline-end",
   sideOffset = 0,
-  className,
+  width = "auto",
   ...props
 }: React.ComponentProps<typeof DropdownMenuContent>) {
   return (
     <DropdownMenuContent
       data-slot="dropdown-menu-sub-content"
-      className={cn("w-auto min-w-36", className)}
+      width={width}
       align={align}
       alignOffset={alignOffset}
       side={side}
