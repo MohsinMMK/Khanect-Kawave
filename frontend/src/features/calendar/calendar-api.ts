@@ -105,6 +105,117 @@ export function fetchCalendarRange(
   return apiRequest<CalendarRange>("GET", `/api/calendar?${query}`, { signal })
 }
 
+/**
+ * What the shop's activity can list (`docs/api.md`, Shop activity). A newer
+ * server may send a kind this list does not have yet; it still shows.
+ */
+export const ACTIVITY_KINDS = [
+  "sale",
+  "sale_return",
+  "customer_receipt",
+  "customer_deposit",
+  "customer_deposit_refund",
+  "cash_movement",
+  "warranty_claim",
+  "supplier_purchase",
+  "customer_purchase",
+  "purchase_return",
+  "supplier_payment",
+  "supplier_advance",
+  "supplier_advance_refund",
+  "cash_expense",
+  "card_settlement",
+  "inventory_adjustment",
+  "opening_balance",
+  "accountant_journal",
+  "trade_in_offset",
+  "cash_variance",
+  "sale_credit_note",
+  "reversal",
+  "invoice_corrected",
+  "customer_added",
+  "supplier_added",
+  "product_added",
+  "service_added",
+  "product_edited",
+  "service_edited",
+  "quote_issued",
+  "quote_approved",
+  "quote_declined",
+  "quote_cancelled",
+  "purchase_order",
+  "purchase_order_confirmed",
+  "purchase_order_cancelled",
+  "transfer",
+  "transfer_dispatched",
+  "transfer_received",
+  "transfer_returned",
+  "transfer_cancelled",
+  "stocktake",
+  "stocktake_approved",
+  "till_opened",
+  "till_closed",
+  "period_opened",
+  "period_closed",
+  "period_reopened",
+  "device_identifier_corrected",
+  "device_hold_released",
+  "warranty_claim_updated",
+] as const
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number]
+
+/** How many things of one kind happened on one shop day. */
+export type ActivityDayCount = { date: string; kind: string; count: number }
+
+export type ActivityCounts = { days: ActivityDayCount[] }
+
+/** One thing that happened; never carries an amount, cost, memo or note. */
+export type ActivityEntry = {
+  id: string
+  kind: string
+  at: string
+  date: string
+  label: string
+  party_name: string | null
+  actor_name: string | null
+  location_name: string | null
+  backdated: boolean
+  target: { type: string; id: string } | null
+}
+
+export type ActivityDayPage = {
+  entries: ActivityEntry[]
+  next_cursor: string | null
+}
+
+export function fetchCalendarActivity(
+  from: string,
+  to: string,
+  signal?: AbortSignal
+): Promise<ActivityCounts> {
+  const query = new URLSearchParams({ from, to })
+  return apiRequest<ActivityCounts>("GET", `/api/calendar/activity?${query}`, {
+    signal,
+  })
+}
+
+/** One page of a day, newest first; no `kind` lists everything. */
+export function fetchCalendarActivityDay(
+  date: string,
+  kind: string | undefined,
+  cursor: string | undefined,
+  signal?: AbortSignal
+): Promise<ActivityDayPage> {
+  const query = new URLSearchParams({ date })
+  if (kind) query.set("kind", kind)
+  if (cursor) query.set("cursor", cursor)
+  return apiRequest<ActivityDayPage>(
+    "GET",
+    `/api/calendar/activity/day?${query}`,
+    { signal }
+  )
+}
+
 export function createCalendarEvent(
   id: string,
   input: CalendarEventInput,

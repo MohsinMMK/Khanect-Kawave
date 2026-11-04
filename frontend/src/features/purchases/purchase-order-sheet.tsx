@@ -36,6 +36,7 @@ import {
   RecordActionChips,
   SheetLayoutMenu,
   SheetMoreMenu,
+  ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
@@ -65,7 +66,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { fetchPurchaseOrder } from "@/lib/api"
 import { displayQuantity } from "@/lib/money"
 import { formatPostedOn } from "@/lib/posted-on"
-import { formatShop } from "@/lib/qatar"
+import { formatShop, shopDay } from "@/lib/qatar"
 import { keys } from "@/lib/query-keys"
 import type { PurchaseOrder, PurchaseOrderSummary } from "@/lib/types"
 
@@ -235,6 +236,7 @@ export function PurchaseOrderSheet({
               Open supplier
             </DropdownMenuItem>
           ) : null}
+          <ShowOnCalendarItem day={shopDay(order?.created_at)} />
         </DropdownMenuGroup>
         {order && onCancel && canCancelOrder(order) ? (
           <>

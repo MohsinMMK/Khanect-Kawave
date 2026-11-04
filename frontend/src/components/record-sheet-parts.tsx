@@ -6,8 +6,10 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
+  Calendar03Icon,
   FullScreenIcon,
   LayoutRightIcon,
   MoreHorizontalIcon,
@@ -23,6 +25,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -31,6 +34,7 @@ import {
 import { RecordPanel } from "@/components/ui/record-panel"
 import { IconTile } from "@/components/icon-tile"
 import { RECORD_ROW_LABEL } from "@/components/record-profile"
+import { ALL_ACTIVITY } from "@/features/calendar/calendar-search"
 import { useFitRows } from "@/hooks/use-fit-rows"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useT } from "@/lib/i18n/i18n"
@@ -264,6 +268,32 @@ export function SheetMoreMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">{children}</DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/**
+ * A More menu item that opens the calendar on the day a record happened, with
+ * that day's list showing. `day` is the record's shop day (`YYYY-MM-DD`).
+ */
+export function ShowOnCalendarItem({
+  day,
+}: {
+  day: string | null | undefined
+}) {
+  const t = useT()
+  if (!day) return null
+  return (
+    <DropdownMenuItem
+      render={
+        <Link
+          to="/calendar"
+          search={{ date: day, day, activity: ALL_ACTIVITY }}
+        />
+      }
+    >
+      <HugeiconsIcon icon={Calendar03Icon} aria-hidden="true" />
+      {t("calendar.showOnCalendar")}
+    </DropdownMenuItem>
   )
 }
 

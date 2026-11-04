@@ -5,6 +5,7 @@ import {
   SheetLayoutMenu,
   SheetLayoutMenuItems,
   SheetMoreMenu,
+  ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
 import { type SheetLayout } from "@/components/record-sheet-model"
 import {
@@ -13,6 +14,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { shopDay } from "@/lib/qatar"
 import type { Party } from "@/lib/types"
 
 /**
@@ -73,6 +75,7 @@ export function PartySheetHeaderActions({
             <HugeiconsIcon icon={PinIcon} aria-hidden="true" />
             {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
           </DropdownMenuItem>
+          <ShowOnCalendarItem day={shopDay(party.created_at)} />
         </DropdownMenuGroup>
       </SheetMoreMenu>
     </>

@@ -25,6 +25,7 @@ export type ShortcutKind =
   | "transfers"
   | "money"
   | "period"
+  | "calendar"
   | "guide"
 
 export type ShortcutDef = {
@@ -119,6 +120,7 @@ export function shortcutDefs(
       kind: "period",
     })
   }
+  defs.push({ id: "calendar", label: "Calendar", kind: "calendar" })
   defs.push({ id: "getting-started", label: "Getting started", kind: "guide" })
   return defs
 }
@@ -192,6 +194,7 @@ export const GO_TARGETS: GoTarget[] = [
   { letter: "q", to: "/quotes", label: "Quotes" },
   { letter: "p", to: "/purchases", label: "Purchases" },
   { letter: "c", to: "/catalog", label: "Catalog" },
+  { letter: "l", to: "/calendar", label: "Calendar" },
   { letter: "m", to: "/money", label: "Cash & payments" },
   { letter: "r", to: "/reports", label: "Reports" },
   { letter: "s", to: "/settings", label: "Settings" },

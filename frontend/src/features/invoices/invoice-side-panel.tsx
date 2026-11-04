@@ -38,6 +38,7 @@ import {
   RecordActionChips,
   SheetLayoutMenu,
   SheetMoreMenu,
+  ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
@@ -135,6 +136,7 @@ import {
 } from "./invoice-panel-model"
 import type { PayableInvoice } from "./invoice-payment"
 import { InvoicePaymentSheet } from "./invoice-payment-sheet"
+import { registerBusinessDay } from "./invoice-register"
 import { formatBusinessDate, shopToday } from "@/lib/qatar"
 import { copySupportReference } from "./invoice-support-reference"
 import { deriveInvoicePaymentState } from "./invoice-terms"
@@ -505,6 +507,7 @@ export function InvoiceHeaderActions({
   // A link opened straight to the sheet has no row, so the document stands in.
   const subject = panelSubject(row, view)
   const sale = (row?.doc_type ?? view?.doc_type) !== "sale_return"
+  const dated = row ?? view
   // Kept outside the menu, so a duplicate still opens its draft once the
   // menu has closed.
   const duplicate = useDuplicateInvoiceDraft()
@@ -533,6 +536,7 @@ export function InvoiceHeaderActions({
             <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
             Copy link
           </DropdownMenuItem>
+          <ShowOnCalendarItem day={dated ? registerBusinessDay(dated) : null} />
         </DropdownMenuGroup>
         {view?.doc_type === "sale" ? (
           <SaleMenuGroups

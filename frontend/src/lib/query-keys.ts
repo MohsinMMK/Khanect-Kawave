@@ -216,6 +216,10 @@ export const keys = {
   },
   calendarRange: (from: string, to: string) =>
     businessQueryKey(["calendar", from, to] as const),
+  calendarActivity: (from: string, to: string) =>
+    businessQueryKey(["calendar", "activity", from, to] as const),
+  calendarActivityDay: (date: string, kind: string) =>
+    businessQueryKey(["calendar", "activity-day", date, kind] as const),
   get deviceWarranties() {
     return businessQueryKey(["device-warranties"] as const)
   },
@@ -285,6 +289,7 @@ export function postingRefreshKeys(): QueryKey[] {
     businessQueryKey(["credit-notes"]),
     keys.salesWork,
     businessQueryKey(["fulfillments"]),
+    keys.calendar,
   ]
 }
 
@@ -307,8 +312,8 @@ export async function refreshAfterPosting(
 /**
  * Refreshes every view that shows a customer's or supplier's live details
  * after one is added, edited, archived or restored: its profile, the party
- * lists and registers, the New sale customer list, and the document and
- * quote/order registers that name it. Issued documents keep their own frozen
+ * lists and registers, the New sale customer list, the document and
+ * quote/order registers that name it, and the shop calendar. Issued documents keep their own frozen
  * copy; only the live views around them refetch. Resolves once the profile
  * itself has reloaded, so an open sheet shows the saved value; the rest
  * refresh behind it.
@@ -332,6 +337,7 @@ export async function refreshPartyViews(
     keys.sellCustomers,
     businessQueryKey(["documents"]),
     keys.salesWork,
+    keys.calendar,
   ])
     void queryClient.invalidateQueries({ queryKey })
 }

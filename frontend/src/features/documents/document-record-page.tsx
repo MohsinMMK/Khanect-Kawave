@@ -47,6 +47,7 @@ import {
   RecordActionChips,
   SheetLayoutMenu,
   SheetMoreMenu,
+  ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -70,6 +71,7 @@ import {
   usePrintSetup,
 } from "@/features/invoices/invoice-panel-model"
 import { viewCustomerLink } from "@/features/invoices/invoice-links"
+import { registerBusinessDay } from "@/features/invoices/invoice-register"
 import { PrintSettingsNotice } from "@/features/invoices/print-settings-notice"
 import { statusTone } from "@/lib/status-tones"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
@@ -357,6 +359,7 @@ export function DocumentRecordPage({ document }: { document: DocumentView }) {
             <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
             Print
           </DropdownMenuItem>
+          <ShowOnCalendarItem day={registerBusinessDay(document)} />
         </DropdownMenuGroup>
         {original || document.party_id ? (
           <DropdownMenuGroup>

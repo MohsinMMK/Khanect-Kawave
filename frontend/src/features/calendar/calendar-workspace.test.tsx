@@ -1,18 +1,26 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { useEffect, useState, type ReactNode } from "react"
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
-import type { CalEvent, KloqChange, KloqProps } from "@/components/kloq"
+import type {
+  CalEvent,
+  EventPanelProps,
+  KloqChange,
+  KloqProps,
+} from "@/components/kloq"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { ApiRequestError } from "@/lib/http"
 
 import type {
+  ActivityEntry,
   CalendarAppDate,
   CalendarEventView,
   CalendarRange,
 } from "./calendar-api"
 import { CalendarPlanError } from "./calendar-mapping"
+import type { CalendarSearch } from "./calendar-search"
 import { CalendarWorkspace } from "./calendar-workspace"
 
 /*
@@ -54,6 +62,8 @@ vi.mock("@/components/kloq", async (importOriginal) => {
 
 const api = vi.hoisted(() => ({
   fetchCalendarRange: vi.fn(),
+  fetchCalendarActivity: vi.fn(),
+  fetchCalendarActivityDay: vi.fn(),
   createCalendarEvent: vi.fn(),
   updateCalendarEvent: vi.fn(),
   removeCalendarEvent: vi.fn(),
@@ -67,6 +77,28 @@ const navigate = vi.hoisted(() => vi.fn())
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useNavigate: () => navigate,
+  Link: ({
+    children,
+    to,
+    params,
+    search,
+    className,
+  }: {
+    children: ReactNode
+    to: string
+    params?: Record<string, string>
+    search?: Record<string, string>
+    className?: string
+  }) => (
+    <a
+      href={`${to}${params ? `#${Object.values(params).join("/")}` : ""}${
+        search ? `?${new URLSearchParams(search)}` : ""
+      }`}
+      className={className}
+    >
+      {children}
+    </a>
+  ),
 }))
 
 vi.mock("@/lib/auth", () => ({
@@ -159,6 +191,11 @@ beforeEach(() => {
     if (!range) throw new Error(`No range from ${from}`)
     return range
   })
+  api.fetchCalendarActivity.mockResolvedValue({ days: [] })
+  api.fetchCalendarActivityDay.mockResolvedValue({
+    entries: [],
+    next_cursor: null,
+  })
 })
 
 afterEach(() => {
@@ -198,14 +235,31 @@ function showRange(range: { start: Date; end: Date }) {
   act(() => props().onRangeChange?.(range.start, range.end))
 }
 
-async function renderCalendar() {
+/** What the route does: the page's address, merged patch by patch. */
+let latestSearch: CalendarSearch
+function CalendarAtAddress({ initial }: { initial: CalendarSearch }) {
+  const [search, setSearch] = useState(initial)
+  useEffect(() => {
+    latestSearch = search
+  }, [search])
+  return (
+    <CalendarWorkspace
+      search={search}
+      onSearchChange={(patch) =>
+        setSearch((previous) => ({ ...previous, ...patch }))
+      }
+    />
+  )
+}
+
+async function renderCalendar(initial: CalendarSearch = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   render(
     <QueryClientProvider client={client}>
       <SidebarProvider>
-        <CalendarWorkspace />
+        <CalendarAtAddress initial={initial} />
       </SidebarProvider>
     </QueryClientProvider>
   )
@@ -443,5 +497,211 @@ describe("CalendarWorkspace record dates", () => {
 
     expect(navigate).toHaveBeenCalledTimes(1)
     expect(navigate).toHaveBeenCalledWith(destination)
+  })
+})
+
+function activityEntry(overrides: Partial<ActivityEntry> = {}): ActivityEntry {
+  return {
+    id: "sale:doc-7",
+    kind: "sale",
+    at: "2026-11-03T09:30:00Z",
+    date: "2026-11-03",
+    label: "INV-0007",
+    party_name: "Noor Trading",
+    actor_name: "Amal",
+    location_name: "Main shop",
+    backdated: false,
+    target: { type: "document", id: "doc-7" },
+    ...overrides,
+  }
+}
+
+describe("CalendarWorkspace activity", () => {
+  const SALES_CHIP = "app:activity:2026-11-03:sale"
+
+  beforeEach(() => {
+    api.fetchCalendarActivity.mockResolvedValue({
+      days: [{ date: "2026-11-03", kind: "sale", count: 3 }],
+    })
+  })
+
+  async function renderWithChip(initial: CalendarSearch = {}) {
+    await renderCalendar(initial)
+    await waitFor(() => expect(titles()).toContain("Sale · 3"))
+  }
+
+  function clickChip() {
+    return userEvent.click(
+      screen.getByText("Sale · 3", { selector: "[data-cal-event]" })
+    )
+  }
+
+  it("shows each day's count as a read-only chip", async () => {
+    await renderWithChip()
+
+    expect(api.fetchCalendarActivity).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.anything()
+    )
+    expect(shown(SALES_CHIP)).toMatchObject({
+      allDay: true,
+      readOnly: true,
+      start: "2026-11-03",
+    })
+  })
+
+  it("opens the day's list from a chip, keeps the place, and links each row", async () => {
+    api.fetchCalendarActivityDay.mockResolvedValue({
+      entries: [activityEntry()],
+      next_cursor: null,
+    })
+    await renderWithChip()
+
+    await clickChip()
+
+    expect(navigate).not.toHaveBeenCalled()
+    expect(latestSearch).toMatchObject({ day: "2026-11-03", activity: "sale" })
+    const row = await screen.findByRole("link", { name: /INV-0007/ })
+    expect(row.getAttribute("href")).toBe("/documents/$documentId#doc-7")
+    expect(row.textContent).toContain("Noor Trading")
+    expect(row.textContent).toContain("Amal")
+    expect(row.textContent).toContain("Main shop")
+    expect(api.fetchCalendarActivityDay).toHaveBeenCalledWith(
+      "2026-11-03",
+      "sale",
+      undefined,
+      expect.anything()
+    )
+  })
+
+  it("keeps kloq's event panel shut for a chip and a record date", async () => {
+    await renderWithChip()
+    const Panel = props().components?.EventPanel as
+      | ((panel: EventPanelProps) => unknown)
+      | undefined
+    if (!Panel) throw new Error("The calendar passes no event panel.")
+    const panelFor = (id: string) =>
+      Panel({ event: { source: { id } } } as EventPanelProps)
+
+    expect(panelFor(SALES_CHIP)).toBeNull()
+    expect(panelFor("app:invoice_due:doc-1")).toBeNull()
+    expect(panelFor(STOCK_COUNT.id)).not.toBeNull()
+  })
+
+  it("opens from the address, widens to everything and closes", async () => {
+    api.fetchCalendarActivityDay.mockResolvedValue({
+      entries: [activityEntry()],
+      next_cursor: null,
+    })
+    await renderWithChip({ day: "2026-11-03", activity: "sale" })
+    await screen.findByRole("link", { name: /INV-0007/ })
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show everything on this day" })
+    )
+    expect(latestSearch.activity).toBe("all")
+    await waitFor(() =>
+      expect(api.fetchCalendarActivityDay).toHaveBeenCalledWith(
+        "2026-11-03",
+        undefined,
+        undefined,
+        expect.anything()
+      )
+    )
+    expect(
+      screen.queryByRole("button", { name: "Show everything on this day" })
+    ).toBeNull()
+
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(latestSearch.day).toBeUndefined())
+    expect(latestSearch.activity).toBeUndefined()
+  })
+
+  it("lists a till without a link and names it by its kind", async () => {
+    api.fetchCalendarActivityDay.mockResolvedValue({
+      entries: [
+        activityEntry({
+          id: "till_opened:s-1",
+          kind: "till_opened",
+          label: "Till",
+          party_name: null,
+          target: null,
+        }),
+      ],
+      next_cursor: null,
+    })
+    await renderWithChip({ day: "2026-11-03", activity: "all" })
+
+    expect(await screen.findByText("Till opened")).toBeTruthy()
+    expect(screen.queryByRole("link", { name: /Till opened/ })).toBeNull()
+  })
+
+  it("marks a backdated entry and loads the next page", async () => {
+    api.fetchCalendarActivityDay.mockImplementation(
+      async (_day: string, _kind: string, cursor: string | undefined) =>
+        cursor
+          ? {
+              entries: [activityEntry({ id: "b", label: "INV-0008" })],
+              next_cursor: null,
+            }
+          : {
+              entries: [
+                activityEntry({ backdated: true, at: "2026-11-05T09:30:00Z" }),
+              ],
+              next_cursor: "page-2",
+            }
+    )
+    await renderWithChip({ day: "2026-11-03", activity: "sale" })
+
+    expect(
+      (await screen.findByRole("link", { name: /INV-0007/ })).textContent
+    ).toMatch(/Recorded/)
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }))
+
+    expect(await screen.findByRole("link", { name: /INV-0008/ })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull()
+  })
+
+  it("writes the day and view to the address", async () => {
+    await renderCalendar({ date: "2026-11-03", view: "week" })
+    expect(props().view).toBe("week")
+    expect(props().date?.getDate()).toBe(3)
+
+    act(() => props().onDateChange?.(new Date(2026, 10, 9)))
+    act(() => props().onViewChange?.("month"))
+
+    expect(latestSearch).toMatchObject({ date: "2026-11-09", view: "month" })
+  })
+
+  it("leaves the view to kloq until one is chosen", async () => {
+    await renderCalendar()
+    expect(props().view).toBeUndefined()
+    expect(props().date).toBeUndefined()
+  })
+
+  it("says so when the counts cannot load, and retries both", async () => {
+    api.fetchCalendarActivity.mockRejectedValue(new Error("offline"))
+    await renderCalendar()
+
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ id: "calendar-load" })
+      )
+    )
+
+    api.fetchCalendarRange.mockClear()
+    api.fetchCalendarActivity.mockClear()
+    const [, options] = toasts.error.mock.calls.at(-1) as [
+      string,
+      { action: { onClick: () => void } },
+    ]
+    options.action.onClick()
+
+    await waitFor(() => {
+      expect(api.fetchCalendarRange).toHaveBeenCalled()
+      expect(api.fetchCalendarActivity).toHaveBeenCalled()
+    })
   })
 })

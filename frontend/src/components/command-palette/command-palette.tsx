@@ -562,6 +562,9 @@ export function CommandPalette({
             void navigate({ to: "/accounting", search: { task: "new-period" } })
         )
         break
+      case "calendar":
+        closeThenRun(() => void navigate({ to: "/calendar" }))
+        break
       case "guide":
         closeThenRun(() => requestGettingStarted())
         break

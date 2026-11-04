@@ -166,6 +166,7 @@ function EditorProbe() {
 
 const PAGE_PATHS = [
   "/",
+  "/calendar",
   "/invoices",
   "/invoices/new",
   "/quotes",
@@ -454,6 +455,18 @@ describe("role filtering", () => {
   })
 })
 
+describe("calendar row", () => {
+  it("opens the calendar from Search & actions", async () => {
+    const user = userEvent.setup()
+    const { router } = await renderPalette({ path: "/reports" })
+    await openPalette()
+    await user.click(screen.getByRole("option", { name: /^Calendar/ }))
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/calendar")
+    )
+  })
+})
+
 describe("key sequences", () => {
   it("navigates on g + letter and skips roles without access", async () => {
     const { router } = await renderPalette({ role: "owner", path: "/reports" })
@@ -461,6 +474,18 @@ describe("key sequences", () => {
     pressKey({ key: "i", code: "KeyI" })
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/invoices")
+    )
+  })
+
+  it("opens the calendar on g l, for every staff role", async () => {
+    const { router } = await renderPalette({
+      role: "cashier",
+      path: "/reports",
+    })
+    pressKey({ key: "g", code: "KeyG" })
+    pressKey({ key: "l", code: "KeyL" })
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/calendar")
     )
   })
 

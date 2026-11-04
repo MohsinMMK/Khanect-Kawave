@@ -930,6 +930,9 @@ describe("PurchaseOrdersWorkspace", () => {
       await screen.findByRole("menuitem", { name: "View purchases" })
     ).toBeInTheDocument()
     expect(
+      screen.getByRole("menuitem", { name: "Show on calendar" })
+    ).toHaveAttribute("href", expect.stringContaining("/calendar"))
+    expect(
       screen.queryByRole("menuitem", { name: "Cancel order" })
     ).not.toBeInTheDocument()
     await user.keyboard("{Escape}")

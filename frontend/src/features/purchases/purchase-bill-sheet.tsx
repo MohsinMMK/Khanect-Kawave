@@ -34,6 +34,7 @@ import {
   RecordActionChips,
   SheetLayoutMenu,
   SheetMoreMenu,
+  ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
 import { RecordPageTabs, StaleRecordAlert } from "@/components/record-page"
 import { useOpenRecordPage } from "@/components/record-page-model"
@@ -56,6 +57,7 @@ import { DocumentDeliveryPanel } from "@/features/documents/document-delivery-pa
 import { LiveBalances } from "@/features/documents/live-balances"
 import { ReverseDocumentSheet } from "@/features/documents/reverse-document-sheet"
 import { usePrintSetup } from "@/features/invoices/invoice-panel-model"
+import { registerBusinessDay } from "@/features/invoices/invoice-register"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { fetchDocument } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -306,7 +308,10 @@ export function PurchaseHeaderActions({
   showLayout,
   onLayoutChange,
 }: {
-  header: Pick<DocumentListRow, "id" | "doc_type" | "party_id">
+  header: Pick<
+    DocumentListRow,
+    "id" | "doc_type" | "party_id" | "transaction_date" | "posted_at"
+  >
   /** The loaded purchase: Undo waits for it. */
   bill: DocumentView | undefined
   layout: SheetLayout
@@ -355,6 +360,7 @@ export function PurchaseHeaderActions({
             <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
             Copy link
           </DropdownMenuItem>
+          <ShowOnCalendarItem day={registerBusinessDay(bill ?? header)} />
         </DropdownMenuGroup>
         {header.party_id ? (
           <DropdownMenuGroup>

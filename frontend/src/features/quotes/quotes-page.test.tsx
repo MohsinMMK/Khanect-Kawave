@@ -433,6 +433,9 @@ describe("QuotesPage", () => {
     expect(
       screen.getByRole("menuitem", { name: "Copy link" })
     ).toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitem", { name: "Show on calendar" })
+    ).toHaveAttribute("href", expect.stringContaining("/calendar"))
     await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(

@@ -282,6 +282,7 @@ describe("Customers and Suppliers registers", () => {
       is_supplier: true,
       notes: "Preferred wholesale partner.",
       is_active: true,
+      created_at: "2026-10-01T09:00:00Z",
     },
     {
       id: "al-noor",
@@ -779,6 +780,9 @@ describe("Customers and Suppliers registers", () => {
     expect(
       await screen.findByRole("menuitem", { name: "Pin to sidebar" })
     ).toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitem", { name: "Show on calendar" })
+    ).toHaveAttribute("href", expect.stringContaining("date=2026-10-01"))
     expect(screen.queryByRole("menuitem", { name: "Archive" })).toBeNull()
     expect(seen.some((request) => request.url.includes("/statement"))).toBe(
       false

@@ -46,6 +46,7 @@ import {
   RecordActionChips,
   SheetLayoutMenu,
   SheetMoreMenu,
+  ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_CHIP_CLASS,
@@ -98,7 +99,7 @@ import {
   primaryDeviceLabel,
   type ClaimRecord,
 } from "./warranty-shared-model"
-import { formatShopDay, formatShop } from "@/lib/qatar"
+import { formatShopDay, formatShop, shopDay } from "@/lib/qatar"
 
 type ClaimSection = "details" | "history"
 type ClaimAction = "sale" | "device"
@@ -524,6 +525,7 @@ export function WarrantyClaimSheet({
           >
             Copy support reference
           </DropdownMenuItem>
+          <ShowOnCalendarItem day={shopDay(claim.created_at)} />
         </DropdownMenuGroup>
       </SheetMoreMenu>
     </>

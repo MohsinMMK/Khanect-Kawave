@@ -20,6 +20,7 @@ import {
   RecordActionChips,
   SheetLayoutMenu,
   SheetMoreMenu,
+  ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
@@ -37,6 +38,7 @@ import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { DocumentActionMenuGroups } from "@/features/sales-documents/record-sheet-menu"
 import { fetchSalesWorkItem } from "@/lib/api"
 import type { DocumentActionGroup } from "@/lib/document-actions"
+import { shopDay } from "@/lib/qatar"
 import { keys } from "@/lib/query-keys"
 import type { SalesWorkItem, SalesWorkSummary } from "@/lib/types"
 import { quoteSubjectDuplicateReason } from "./quote-duplicate"
@@ -301,6 +303,11 @@ export function QuoteHeaderActions({
             <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
             Copy link
           </DropdownMenuItem>
+          <ShowOnCalendarItem
+            day={shopDay(
+              work?.issued_at ?? work?.created_at ?? row?.created_at
+            )}
+          />
         </DropdownMenuGroup>
         {work ? <DocumentActionMenuGroups groups={groups} /> : null}
       </SheetMoreMenu>

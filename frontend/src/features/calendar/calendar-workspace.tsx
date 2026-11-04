@@ -11,17 +11,33 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 
-import { type CalEvent, Kloq, masterIdOf } from "@/components/kloq"
+import {
+  type CalEvent,
+  DEFAULT_COMPONENTS,
+  type EventPanelProps,
+  Kloq,
+  type KloqComponents,
+  type KloqView,
+  masterIdOf,
+} from "@/components/kloq"
 import { DirectionProvider } from "@/components/ui/direction"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { useWeekStartsOn } from "@/lib/appearance-context"
 import { useAuth } from "@/lib/auth"
+import { formatDateOnly, parseDateOnly } from "@/lib/date-only"
 import { useT, type MessageKey, type Translate } from "@/lib/i18n/i18n"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { keys } from "@/lib/query-keys"
 import { shopTimeZone } from "@/lib/shop-location"
 
+import { CalendarActivitySheet } from "./calendar-activity-sheet"
 import {
+  activityDayToCalEvent,
+  activityKindLabel,
+  parseActivityEventId,
+} from "./calendar-activity"
+import {
+  fetchCalendarActivity,
   fetchCalendarRange,
   type AppDateKind,
   type CalendarAppDate,
@@ -36,6 +52,7 @@ import {
   shopLaneAdapter,
   shopLanes,
 } from "./calendar-mapping"
+import { ALL_ACTIVITY, type CalendarSearch } from "./calendar-search"
 import { useCalendarSync } from "./use-calendar-sync"
 import "./calendar.css"
 
@@ -53,6 +70,21 @@ const NO_EVENTS: CalEvent[] = []
 const IGNORE_EVENTS_CHANGE = () => undefined
 /** A click that kloq reports and the page also sees opens the record once. */
 const CLICK_DEDUPE_MS = 400
+/** A sale rung up on another till reaches an open calendar within this long. */
+const ACTIVITY_REFRESH_MS = 60_000
+
+/**
+ * kloq opens its event panel on any chip click. A record date or an activity
+ * chip opens its record or its day's list instead, so kloq's panel stays shut.
+ */
+function ShopEventPanel(props: EventPanelProps) {
+  return isAppDateEventId(props.event.source.id) ? null : (
+    <DEFAULT_COMPONENTS.EventPanel {...props} />
+  )
+}
+const CALENDAR_COMPONENTS: Partial<KloqComponents> = {
+  EventPanel: ShopEventPanel,
+}
 
 const APP_DATE_TITLES: Readonly<Record<AppDateKind, MessageKey>> = {
   invoice_due: "calendar.date.invoiceDue",
@@ -73,9 +105,16 @@ function appDateTitle(date: CalendarAppDate, t: Translate): string {
 /**
  * `/calendar`: the shop's one shared calendar. Staff events are saved
  * optimistically through a serial queue; record dates (invoice due, quote
- * expiry, follow-ups…) show read-only and open their record.
+ * expiry, follow-ups…) show read-only and open their record, and each day's
+ * activity shows as read-only chips that open that day's list.
  */
-export function CalendarWorkspace() {
+export function CalendarWorkspace({
+  search,
+  onSearchChange,
+}: {
+  search: CalendarSearch
+  onSearchChange: (patch: Partial<CalendarSearch>) => void
+}) {
   const t = useT()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -93,8 +132,25 @@ export function CalendarWorkspace() {
     },
     enabled: range !== null,
     placeholderData: keepPreviousData,
+    refetchOnMount: "always",
   })
   const data: CalendarRange | undefined = calendar.data
+  // Whatever was added on another screen, or by someone else, shows on arrival.
+  const activity = useQuery({
+    queryKey: range
+      ? keys.calendarActivity(range.from, range.to)
+      : keys.calendarActivity("", ""),
+    queryFn: ({ signal }) => {
+      if (!range) throw new Error("The calendar range is not known yet.")
+      return fetchCalendarActivity(range.from, range.to, signal)
+    },
+    enabled: range !== null,
+    placeholderData: keepPreviousData,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchInterval: ACTIVITY_REFRESH_MS,
+  })
+  const activityDays = activity.data?.days
 
   const serverEvents = useMemo<CalEvent[]>(
     () =>
@@ -104,9 +160,18 @@ export function CalendarWorkspace() {
             ...data.dates.map((date) =>
               appDateToCalEvent(date, appDateTitle(date, t))
             ),
+            ...(activityDays ?? []).map((day) =>
+              activityDayToCalEvent(
+                day,
+                t("calendar.activity.chip", {
+                  label: activityKindLabel(day.kind, t),
+                  count: day.count.toLocaleString("en-US"),
+                })
+              )
+            ),
           ]
         : NO_EVENTS,
-    [data, t]
+    [data, activityDays, t]
   )
   const appDates = useMemo(
     () => new Map((data?.dates ?? []).map((date) => [`app:${date.id}`, date])),
@@ -139,15 +204,22 @@ export function CalendarWorkspace() {
     )
   }, [])
 
-  // Record dates open their record. kloq reports clicks in the day and week
-  // grids; month, agenda and timeline are read from the page's own click.
+  const date = useMemo(() => parseDateOnly(search.date ?? ""), [search.date])
+  const onDateChange = (next: Date) =>
+    onSearchChange({ date: formatDateOnly(next) })
+  const onViewChange = (view: KloqView) => onSearchChange({ view })
+
+  // Record dates open their record and activity chips their day's list. kloq
+  // reports clicks in the day and week grids; month, agenda and timeline are
+  // read from the page's own click.
   const lastOpened = useRef({ id: "", at: 0 })
   const openAppDate = useCallback(
     (eventId: string) => {
       const id = masterIdOf(eventId)
       if (!isAppDateEventId(id)) return
-      const date = appDates.get(id)
-      if (!date) return
+      const chip = parseActivityEventId(id)
+      const record = appDates.get(id)
+      if (!chip && !record) return
       const now = Date.now()
       if (
         lastOpened.current.id === id &&
@@ -155,9 +227,10 @@ export function CalendarWorkspace() {
       )
         return
       lastOpened.current = { id, at: now }
-      void navigate(appDateDestination(date.target))
+      if (chip) onSearchChange({ day: chip.date, activity: chip.kind })
+      else if (record) void navigate(appDateDestination(record.target))
     },
-    [appDates, navigate]
+    [appDates, navigate, onSearchChange]
   )
   const onEventClick = useCallback(
     (event: CalEvent) => openAppDate(event.id),
@@ -179,18 +252,23 @@ export function CalendarWorkspace() {
     if (id) openAppDate(id)
   }
 
-  const loadFailed = calendar.isError
+  // A background refresh that fails keeps what is showing, without a message.
+  const loadFailed = calendar.isError || activity.isLoadingError
   const { refetch } = calendar
+  const { refetch: refetchActivity } = activity
   useEffect(() => {
     if (!loadFailed) return
     toast.error(t("calendar.loadFailed"), {
       id: "calendar-load",
       action: {
         label: t("calendar.retry"),
-        onClick: () => void refetch(),
+        onClick: () => {
+          void refetch()
+          void refetchActivity()
+        },
       },
     })
-  }, [loadFailed, refetch, t])
+  }, [loadFailed, refetch, refetchActivity, t])
   // A range past the API's limits says so once, the way registers and
   // downloads say "Showing first N".
   const datesTruncated = data?.dates_truncated === true
@@ -210,46 +288,59 @@ export function CalendarWorkspace() {
   }, [eventsTruncated, t])
 
   return (
-    <DirectionProvider direction="ltr">
-      {/* Clicks and Enter bubble here from kloq's own event buttons; this box only routes record dates. */}
-      <div
-        dir="ltr"
-        lang="en"
-        data-calendar-page=""
-        className="flex min-h-0 flex-1 flex-col"
-        onClick={onPageClick}
-        onKeyDown={onPageKeyDown}
-      >
-        <Kloq
-          className="min-h-0 flex-1"
-          locale={CALENDAR_LOCALE}
-          displayTimeZone={timeZone}
-          weekStartsOn={weekStartsOn}
-          currentUserEmail={user?.identity?.email ?? undefined}
-          storage={false}
-          designMode={false}
-          commandPalette={false}
-          makeId={() => newIdempotencyKey("ev")}
-          lanes={lanes}
-          laneAdapter={laneAdapter}
-          events={events}
-          onEventsChange={IGNORE_EVENTS_CHANGE}
-          onCommit={onCommit}
-          onRangeChange={onRangeChange}
-          rangePadding={RANGE_PADDING}
-          onEventClick={onEventClick}
+    <>
+      <DirectionProvider direction="ltr">
+        {/* Clicks and Enter bubble here from kloq's own event buttons; this box only routes record dates and activity chips. */}
+        <div
+          dir="ltr"
+          lang="en"
+          data-calendar-page=""
+          className="flex min-h-0 flex-1 flex-col"
+          onClick={onPageClick}
+          onKeyDown={onPageKeyDown}
         >
-          <Kloq.Toolbar>
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              {/* The calendar is LTR in an Arabic app too: keep the panel icon
-                  unmirrored (the primitive's `rtl:rotate-180` matches any
-                  element under html[dir=rtl]; this rule is more specific). */}
-              <SidebarTrigger className="size-11 shrink-0 md:hidden [&_svg]:rotate-0" />
-              <Kloq.Nav className="min-w-0 flex-1" />
-            </div>
-          </Kloq.Toolbar>
-        </Kloq>
-      </div>
-    </DirectionProvider>
+          <Kloq
+            className="min-h-0 flex-1"
+            locale={CALENDAR_LOCALE}
+            components={CALENDAR_COMPONENTS}
+            date={date}
+            onDateChange={onDateChange}
+            view={search.view}
+            onViewChange={onViewChange}
+            displayTimeZone={timeZone}
+            weekStartsOn={weekStartsOn}
+            currentUserEmail={user?.identity?.email ?? undefined}
+            storage={false}
+            designMode={false}
+            commandPalette={false}
+            makeId={() => newIdempotencyKey("ev")}
+            lanes={lanes}
+            laneAdapter={laneAdapter}
+            events={events}
+            onEventsChange={IGNORE_EVENTS_CHANGE}
+            onCommit={onCommit}
+            onRangeChange={onRangeChange}
+            rangePadding={RANGE_PADDING}
+            onEventClick={onEventClick}
+          >
+            <Kloq.Toolbar>
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                {/* The calendar is LTR in an Arabic app too: keep the panel icon
+                    unmirrored (the primitive's `rtl:rotate-180` matches any
+                    element under html[dir=rtl]; this rule is more specific). */}
+                <SidebarTrigger className="size-11 shrink-0 md:hidden [&_svg]:rotate-0" />
+                <Kloq.Nav className="min-w-0 flex-1" />
+              </div>
+            </Kloq.Toolbar>
+          </Kloq>
+        </div>
+      </DirectionProvider>
+      <CalendarActivitySheet
+        day={search.day}
+        kind={search.day ? search.activity : undefined}
+        onShowEverything={() => onSearchChange({ activity: ALL_ACTIVITY })}
+        onClose={() => onSearchChange({ day: undefined, activity: undefined })}
+      />
+    </>
   )
 }

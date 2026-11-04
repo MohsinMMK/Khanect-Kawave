@@ -32,6 +32,7 @@ import {
   RecordActionChips,
   SheetLayoutMenu,
   SheetMoreMenu,
+  ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_CHIP_CLASS,
@@ -283,6 +284,7 @@ export function TradeInSheet({
               Open customer
             </DropdownMenuItem>
           ) : null}
+          <ShowOnCalendarItem day={view.transaction_date} />
         </DropdownMenuGroup>
       </SheetMoreMenu>
     </>

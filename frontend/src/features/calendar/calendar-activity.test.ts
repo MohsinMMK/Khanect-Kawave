@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vite-plus/test"
+
+import type { Translate } from "@/lib/i18n/i18n"
+import { calendarAr, calendarEn } from "@/lib/i18n/messages/calendar"
+
+import {
+  activityDayToCalEvent,
+  activityDestination,
+  activityKindLabel,
+  parseActivityEventId,
+} from "./calendar-activity"
+import { ACTIVITY_KINDS } from "./calendar-api"
+import { shopLaneAdapter } from "./calendar-mapping"
+import { validateCalendarSearch } from "./calendar-search"
+
+const words: Translate = (key) => key
+
+describe("activityDayToCalEvent", () => {
+  const chip = activityDayToCalEvent(
+    { date: "2026-11-30", kind: "sale", count: 2 },
+    "Sale · 2"
+  )
+
+  it("is a read-only, one-day, all-day chip", () => {
+    expect(chip).toMatchObject({
+      id: "app:activity:2026-11-30:sale",
+      title: "Sale · 2",
+      allDay: true,
+      start: "2026-11-30",
+      end: "2026-12-01",
+      readOnly: true,
+      busy: false,
+      color: "emerald",
+    })
+  })
+
+  it("stays off the Timeline, like the record dates", () => {
+    expect(shopLaneAdapter(new Set(["person-1"])).laneOf(chip)).toEqual([])
+  })
+
+  it("draws a kind it does not know in the plain colour", () => {
+    expect(
+      activityDayToCalEvent(
+        { date: "2026-11-30", kind: "future_kind", count: 1 },
+        "x"
+      ).color
+    ).toBe("blue")
+  })
+})
+
+describe("parseActivityEventId", () => {
+  it("reads the day and kind back", () => {
+    expect(parseActivityEventId("app:activity:2026-11-03:sale_return")).toEqual(
+      {
+        date: "2026-11-03",
+        kind: "sale_return",
+      }
+    )
+  })
+
+  it("is null for every other event", () => {
+    expect(parseActivityEventId("app:invoice_due:doc-1")).toBeNull()
+    expect(parseActivityEventId("ev-0001")).toBeNull()
+    expect(parseActivityEventId("app:activity:soon:sale")).toBeNull()
+  })
+})
+
+describe("activityKindLabel", () => {
+  it("has a label in both languages for every kind", () => {
+    for (const kind of ACTIVITY_KINDS) {
+      const key = activityKindLabel(kind, words) as keyof typeof calendarEn
+      expect(key).not.toBe("calendar.activity.kind.other")
+      expect(calendarEn[key]).toBeTruthy()
+      expect(calendarAr[key]).toBeTruthy()
+    }
+  })
+
+  it("still names a kind newer than this screen", () => {
+    expect(activityKindLabel("future_kind", words)).toBe(
+      "calendar.activity.kind.other"
+    )
+  })
+})
+
+describe("activityDestination", () => {
+  it.each([
+    ["document", { to: "/documents/$documentId", params: { documentId: "x" } }],
+    ["party", { to: "/parties/$partyId", params: { partyId: "x" } }],
+    ["quote", { to: "/quotes/$workId", params: { workId: "x" } }],
+    ["device", { to: "/devices/$deviceId", params: { deviceId: "x" } }],
+    ["product", { to: "/catalog", search: { product: "x" } }],
+    ["service", { to: "/catalog", search: { service: "x" } }],
+    ["purchase_order", { to: "/purchase-orders", search: { order: "x" } }],
+    ["transfer", { to: "/transfers", search: { transfer: "x" } }],
+    ["stocktake", { to: "/stocktakes", search: { stocktake: "x" } }],
+    [
+      "warranty_claim",
+      { to: "/warranties", search: { tab: "claims", claim: "x" } },
+    ],
+  ])("opens a %s on its own page", (type, destination) => {
+    expect(activityDestination({ type, id: "x" })).toEqual(destination)
+  })
+
+  it("gives no link without a target or for an unknown one", () => {
+    expect(activityDestination(null)).toBeNull()
+    expect(activityDestination({ type: "future", id: "x" })).toBeNull()
+  })
+})
+
+describe("validateCalendarSearch", () => {
+  it("keeps real days, views and kinds", () => {
+    expect(
+      validateCalendarSearch({
+        date: "2026-11-03",
+        view: "month",
+        day: "2026-11-04",
+        activity: "future_kind",
+      })
+    ).toEqual({
+      date: "2026-11-03",
+      view: "month",
+      day: "2026-11-04",
+      activity: "future_kind",
+    })
+    expect(validateCalendarSearch({ view: 3 }).view).toBe(3)
+  })
+
+  it("drops anything else", () => {
+    expect(
+      validateCalendarSearch({
+        date: "2026-02-31",
+        view: "decade",
+        day: "soon",
+        activity: "DROP TABLE",
+      })
+    ).toEqual({
+      date: undefined,
+      view: undefined,
+      day: undefined,
+      activity: undefined,
+    })
+    expect(validateCalendarSearch({ view: 1 }).view).toBeUndefined()
+    expect(validateCalendarSearch({ view: 15 }).view).toBeUndefined()
+    expect(validateCalendarSearch({ view: 2.5 }).view).toBeUndefined()
+  })
+})

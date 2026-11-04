@@ -32,6 +32,7 @@ import {
   RecordActionChips,
   SheetLayoutMenu,
   SheetMoreMenu,
+  ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_CHIP_CLASS,
@@ -211,6 +212,7 @@ export function PaymentSheet({
               {`Open ${partyWord}`}
             </DropdownMenuItem>
           ) : null}
+          <ShowOnCalendarItem day={view.transaction_date} />
         </DropdownMenuGroup>
       </SheetMoreMenu>
     </>

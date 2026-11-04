@@ -115,6 +115,9 @@ describe("DocumentPage reverse action", () => {
       await screen.findByRole("button", { name: "More document actions" })
     )
     await screen.findByRole("menuitem", { name: "Open customer" })
+    expect(
+      screen.getByRole("menuitem", { name: "Show on calendar" })
+    ).toHaveAttribute("href", expect.stringContaining("date=2026-10-08"))
     expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
   })
 

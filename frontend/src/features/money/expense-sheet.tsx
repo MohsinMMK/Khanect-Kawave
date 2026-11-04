@@ -30,6 +30,7 @@ import {
   RecordActionChips,
   SheetLayoutMenu,
   SheetMoreMenu,
+  ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_CHIP_CLASS,
@@ -141,6 +142,7 @@ export function ExpenseSheet({
             <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
             Open expense document
           </DropdownMenuItem>
+          <ShowOnCalendarItem day={view.transaction_date} />
         </DropdownMenuGroup>
       </SheetMoreMenu>
     </>
