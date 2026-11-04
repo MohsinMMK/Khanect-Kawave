@@ -265,6 +265,8 @@ mod live_tests {
                     Err(_) => panic!("loopback provider stub did not receive expected request"),
                 }
             };
+            // BSD and macOS sockets inherit non-blocking from the listener.
+            socket.set_nonblocking(false).unwrap();
             socket
                 .set_read_timeout(Some(Duration::from_secs(3)))
                 .unwrap();
