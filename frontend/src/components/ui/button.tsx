@@ -1,130 +1,190 @@
-import { Button as ButtonPrimitive } from "@base-ui/react/button"
-import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+"use client"
 
-const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-4xl border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+import { mergeProps } from "@base-ui/react/merge-props"
+import { useRender } from "@base-ui/react/use-render"
+import { cva, type VariantProps } from "class-variance-authority"
+import type * as React from "react"
+import { cn } from "@/lib/utils"
+import { Spinner } from "@/components/ui/spinner"
+
+/**
+ * An invisible 44px box centred on a control that is smaller than that on
+ * phones. Coss does the same for coarse pointers; this also covers a narrow
+ * desktop window.
+ */
+const touchTarget =
+  "max-md:after:absolute max-md:after:size-full max-md:after:min-h-11 max-md:after:min-w-11"
+
+/** The raised, bordered surface of an outline button and of a text field. */
+const outlineSurface =
+  "border-input bg-popover not-dark:bg-clip-padding shadow-xs/5 not-disabled:not-active:not-data-pressed:before:shadow-[0_1px_--theme(--color-black/4%)] dark:bg-input/32 dark:not-disabled:before:shadow-[0_-1px_--theme(--color-white/2%)] dark:not-disabled:not-active:not-data-pressed:before:shadow-[0_-1px_--theme(--color-white/6%)] [:disabled,:active,[data-pressed]]:shadow-none"
+
+export const buttonVariants = cva(
+  "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border text-base font-medium whitespace-nowrap transition-shadow outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 data-loading:text-transparent data-loading:select-none sm:text-sm pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4",
   {
+    defaultVariants: {
+      size: "default",
+      variant: "default",
+    },
     variants: {
-      variant: {
-        "receipt-code":
-          "rounded-lg border-border bg-white text-black hover:bg-white print:focus-visible:border-border print:focus-visible:ring-0",
-        // The preset's hover is primary/80, which leaves white text at 3.5:1
-        // on the cyan theme; darkening keeps it above 4.5:1 (WCAG AA).
-        default:
-          "bg-primary text-primary-foreground hover:bg-[color-mix(in_oklch,var(--primary),black_12%)]",
-        outline:
-          "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:bg-transparent dark:hover:bg-input/30",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
-        // Removable applied-filter chip; fades in when the filter is applied.
-        "filter-chip":
-          "animate-in bg-secondary text-secondary-foreground duration-(--duration-moderate) ease-(--ease-enter) fade-in-0 zoom-in-95 hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)]",
-        // A collapsed field (header search) with the InputGroup fill, so it reads as the field it opens.
-        field:
-          "bg-input/50 text-muted-foreground hover:bg-input/80 hover:text-foreground aria-expanded:bg-input/80 aria-expanded:text-foreground",
-        // Inline field help: 24px visual control, 44px pointer target without enlarging the label row.
-        "field-help":
-          "relative text-muted-foreground before:absolute before:-inset-2.5 hover:bg-muted hover:text-foreground",
-        ghost:
-          "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
-        destructive:
-          "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
-        link: "text-primary underline-offset-4 hover:underline",
-        // Solid light button on a primary-coloured panel (landing hero).
-        "on-primary":
-          "bg-primary-foreground text-primary hover:bg-[color-mix(in_oklch,var(--primary-foreground),var(--primary)_8%)]",
-        "menu-row":
-          "justify-start rounded-2xl bg-transparent text-foreground hover:bg-accent focus-visible:bg-accent aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground",
-        // Register summary card that doubles as a pressed filter (aria-pressed).
-        "summary-card":
-          "flex-col items-stretch justify-start rounded-2xl border-border bg-background text-start whitespace-normal hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary dark:bg-transparent dark:hover:bg-input/30 dark:aria-pressed:bg-primary/15",
-        // A sortable column heading: keeps the heading's own type and colour,
-        // with no fill on hover (headings are labels, not records).
-        "column-sort":
-          "rounded-lg font-[inherit] text-[length:inherit] text-inherit",
-        // A read value in a label and value row that turns into its field on
-        // click (record side sheets).
-        "inline-edit-start":
-          "max-w-full min-w-0 shrink justify-start rounded-lg text-start font-normal [overflow-wrap:anywhere] whitespace-pre-line text-foreground hover:bg-muted dark:hover:bg-muted/50",
-        // A one-tap action in a record header's chip row (Sale, Invoice,
-        // Call on the customer sheet): the open register view tab's pill, so
-        // the row reads like the Customers page's List and Board.
-        "view-chip":
-          "bg-muted text-foreground hover:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_6%)] aria-expanded:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_6%)]",
-        // A record's profile picture that opens its profile editor (the
-        // customer sheet header): a ring on hover or while open, no fill; a
-        // 44px pointer target around the 32px picture.
-        "avatar-trigger":
-          "relative rounded-full bg-transparent p-0 before:absolute before:-inset-1.5 hover:ring-2 hover:ring-border aria-expanded:ring-2 aria-expanded:ring-ring/50",
-      },
       size: {
+        // Coss's desktop density (32px controls), with the 44px touch height
+        // below 768px (DESIGN.md): `max-md:` and `md:` so they never conflict.
+        default: "px-[calc(--spacing(3)-1px)] max-md:h-11 md:h-8",
+        icon: "max-md:size-11 md:size-8",
+        "icon-lg": "max-md:size-11 md:size-9",
+        "icon-sm": "max-md:size-11 md:size-7",
+        "icon-xl":
+          "size-11 md:size-10 [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
+        // Keeps its small look on phones; an invisible 44px hit area (owner N1).
+        "icon-xs": `size-7 rounded-md before:rounded-[calc(var(--radius-md)-1px)] md:size-6 ${touchTarget} not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5`,
+        lg: "px-[calc(--spacing(3.5)-1px)] max-md:h-11 md:h-9",
+        sm: "gap-1.5 px-[calc(--spacing(2.5)-1px)] max-md:h-11 max-md:min-w-11 md:h-7",
+        xl: "h-11 px-[calc(--spacing(4)-1px)] text-lg sm:text-base md:h-10 [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
+        xs: `h-7 gap-1 rounded-md px-[calc(--spacing(2)-1px)] text-sm before:rounded-[calc(var(--radius-md)-1px)] sm:text-xs md:h-6 ${touchTarget} [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5`,
+        // The app's named sizes, each paired with the variant of the same name.
         "receipt-code": "size-20 p-2",
         "receipt-code-responsive":
           "aspect-square h-auto w-full p-2 print:size-20",
-        // Preset sizes, with the 44px touch height below 768px (DESIGN.md).
-        default:
-          "h-9 gap-1.5 px-3 has-data-[icon=inline-end]:pe-2.5 has-data-[icon=inline-start]:ps-2.5 max-md:h-11",
-        xs: "h-6 gap-1 px-2.5 text-xs has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 max-md:relative max-md:after:absolute max-md:after:-inset-2.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-8 gap-1 px-3 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 max-md:h-11 max-md:min-w-11",
         // A labelled view-row button (the reports Period): an icon alone only when
         // the row's labels would not fit on one line (useFitLabels marks the
         // row; the label span carries `in-data-[labels=icons]:hidden`); a
         // 44px target on phones, like the view chips beside it.
         "fit-label":
-          "h-8 gap-1.5 px-3 in-data-[labels=icons]:size-8 in-data-[labels=icons]:px-0 max-md:h-11 max-md:in-data-[labels=icons]:size-11",
-        lg: "h-10 gap-1.5 px-4 has-data-[icon=inline-end]:pe-3 has-data-[icon=inline-start]:ps-3 max-md:h-11",
-        "header-action": "h-10 min-w-11 gap-2 px-2.5 max-md:h-11 md:px-3",
+          "h-8 gap-1.5 px-[calc(--spacing(3)-1px)] in-data-[labels=icons]:size-8 in-data-[labels=icons]:px-0 max-md:h-11 max-md:in-data-[labels=icons]:size-11",
+        "header-action":
+          "gap-2 px-[calc(--spacing(2.5)-1px)] max-md:h-11 max-md:min-w-11 md:h-8 md:min-w-8 md:px-[calc(--spacing(3)-1px)]",
         "text-link": "h-auto gap-1 px-0",
         // A link inside a sentence (an error line's Retry): the sentence's
         // own type size, on its baseline, always underlined so it is not
         // told apart by colour alone.
         "inline-link":
-          "h-auto gap-1 px-0 align-baseline text-[length:inherit] underline",
+          "h-auto gap-1 px-0 align-baseline text-[length:inherit] underline sm:text-[length:inherit]",
         "menu-row": "min-h-11 w-full gap-2.5 px-2.5 md:min-h-10",
         "summary-card":
           "h-auto min-h-16 w-full gap-1 p-3 max-sm:gap-0.5 max-sm:p-2",
-        icon: "size-9 max-md:size-11",
-        // Keeps its 24px look on phones; an invisible 44px hit area (owner N1).
-        "icon-xs":
-          "size-6 max-md:relative max-md:after:absolute max-md:after:-inset-2.5 [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm": "size-8 max-md:size-11",
-        "icon-lg": "size-10 max-md:size-11",
-        // A 28px header button; an invisible 44px-tall hit area on phones.
+        // A sortable column heading button: a 28px header button; an
+        // invisible 44px-tall hit area on phones.
         "column-sort":
-          "-mx-1 h-7 gap-1 px-1 max-md:relative max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2 [&_svg:not([class*='size-'])]:size-3.5",
+          "-mx-1 h-7 gap-1 px-1 max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2 [&_svg:not([class*='size-'])]:size-3.5",
         "inline-edit-start":
           "-ms-2 h-auto min-h-8 gap-1.5 px-2 py-1 max-md:min-h-11",
         // Matches a register view tab in the 44px view row; a 44px target
         // on phones (DESIGN touch height).
-        "view-chip": "h-8 gap-2 px-2.5 max-md:h-11 max-md:px-3.5",
+        "view-chip":
+          "gap-2 px-[calc(--spacing(2.5)-1px)] max-md:h-11 max-md:px-[calc(--spacing(3.5)-1px)] md:h-8",
         // Matches Avatar `default`, the record header's picture.
         avatar: "size-8",
         // Matches Avatar `hero`, the picture under a full record page's header.
         "avatar-hero": "size-16",
       },
-    },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
+      variant: {
+        default:
+          "border-primary bg-primary text-primary-foreground shadow-xs shadow-primary/24 not-disabled:inset-shadow-[0_1px_--theme(--color-white/16%)] hover:bg-primary/90 data-pressed:bg-primary/90 *:data-[slot=button-loading-indicator]:text-primary-foreground [:active,[data-pressed]]:inset-shadow-[0_1px_--theme(--color-black/8%)] [:disabled,:active,[data-pressed]]:shadow-none",
+        destructive:
+          "border-destructive bg-destructive text-white shadow-xs shadow-destructive/24 not-disabled:inset-shadow-[0_1px_--theme(--color-white/16%)] hover:bg-destructive/90 data-pressed:bg-destructive/90 *:data-[slot=button-loading-indicator]:text-white [:active,[data-pressed]]:inset-shadow-[0_1px_--theme(--color-black/8%)] [:disabled,:active,[data-pressed]]:shadow-none",
+        "destructive-outline":
+          "border-input bg-popover text-destructive-foreground shadow-xs/5 not-dark:bg-clip-padding not-disabled:not-active:not-data-pressed:before:shadow-[0_1px_--theme(--color-black/4%)] hover:border-destructive/32 hover:bg-destructive/4 data-pressed:border-destructive/32 data-pressed:bg-destructive/4 *:data-[slot=button-loading-indicator]:text-foreground dark:bg-input/32 dark:not-disabled:before:shadow-[0_-1px_--theme(--color-white/2%)] dark:not-disabled:not-active:not-data-pressed:before:shadow-[0_-1px_--theme(--color-white/6%)] [:disabled,:active,[data-pressed]]:shadow-none",
+        ghost:
+          "border-transparent text-foreground hover:bg-accent data-pressed:bg-accent *:data-[slot=button-loading-indicator]:text-foreground",
+        link: "border-transparent text-foreground underline-offset-4 hover:underline data-pressed:underline *:data-[slot=button-loading-indicator]:text-foreground",
+        outline:
+          "border-input bg-popover text-foreground shadow-xs/5 not-dark:bg-clip-padding not-disabled:not-active:not-data-pressed:before:shadow-[0_1px_--theme(--color-black/4%)] hover:bg-accent/50 data-pressed:bg-accent/50 *:data-[slot=button-loading-indicator]:text-foreground dark:bg-input/32 dark:not-disabled:before:shadow-[0_-1px_--theme(--color-white/2%)] dark:not-disabled:not-active:not-data-pressed:before:shadow-[0_-1px_--theme(--color-white/6%)] dark:hover:bg-input/64 dark:data-pressed:bg-input/64 [:disabled,:active,[data-pressed]]:shadow-none",
+        secondary:
+          "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/90 data-pressed:bg-secondary/90 *:data-[slot=button-loading-indicator]:text-secondary-foreground [:active,[data-pressed]]:bg-secondary/80",
+        // The app's named variants, restyled in coss's radius, border and
+        // hover treatment. Each is used with the size of the same name.
+        "receipt-code":
+          "border-input bg-white text-black shadow-xs/5 hover:bg-white print:focus-visible:ring-0",
+        // Removable applied-filter chip; fades in when the filter is applied.
+        "filter-chip":
+          "animate-in border-transparent bg-secondary text-secondary-foreground duration-(--duration-moderate) ease-(--ease-enter) fade-in-0 zoom-in-95 hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] data-pressed:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] *:data-[slot=button-loading-indicator]:text-secondary-foreground",
+        // A collapsed field (header search) with the field's own surface, so it
+        // reads as the field it opens.
+        field: `${outlineSurface} text-muted-foreground hover:text-foreground aria-expanded:text-foreground data-pressed:text-foreground *:data-[slot=button-loading-indicator]:text-foreground`,
+        // Inline field help: a small control with a 44px target on phones.
+        "field-help":
+          "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground data-pressed:bg-accent data-pressed:text-foreground *:data-[slot=button-loading-indicator]:text-foreground",
+        // Solid light button on a primary-coloured panel (landing hero).
+        "on-primary":
+          "border-transparent bg-primary-foreground text-primary shadow-xs hover:bg-[color-mix(in_oklch,var(--primary-foreground),var(--primary)_8%)] data-pressed:bg-[color-mix(in_oklch,var(--primary-foreground),var(--primary)_8%)] *:data-[slot=button-loading-indicator]:text-primary [:disabled,:active,[data-pressed]]:shadow-none",
+        "menu-row":
+          "justify-start border-transparent text-foreground hover:bg-accent focus-visible:bg-accent aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground data-pressed:bg-accent *:data-[slot=button-loading-indicator]:text-foreground",
+        // Register summary card that doubles as a pressed filter (aria-pressed).
+        "summary-card": `${outlineSurface} flex-col items-stretch justify-start rounded-xl text-start whitespace-normal text-foreground before:rounded-[calc(var(--radius-xl)-1px)] hover:bg-accent/50 aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary *:data-[slot=button-loading-indicator]:text-foreground dark:hover:bg-input/64 dark:aria-pressed:bg-primary/15`,
+        // A sortable column heading: keeps the heading's own type and colour,
+        // with no fill on hover (headings are labels, not records).
+        "column-sort":
+          "border-transparent font-[inherit] text-[length:inherit] text-inherit *:data-[slot=button-loading-indicator]:text-foreground sm:text-[length:inherit]",
+        // A read value in a label and value row that turns into its field on
+        // click (record side sheets).
+        "inline-edit-start":
+          "max-w-full min-w-0 shrink justify-start border-transparent text-start font-normal [overflow-wrap:anywhere] whitespace-pre-line text-foreground hover:bg-accent data-pressed:bg-accent *:data-[slot=button-loading-indicator]:text-foreground",
+        // A one-tap action in a record header's chip row (Sale, Invoice,
+        // Call on the customer sheet): the open register view tab's fill, so
+        // the row reads like the Customers page's List and Board.
+        "view-chip":
+          "border-transparent bg-secondary text-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_6%)] aria-expanded:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_6%)] data-pressed:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_6%)] *:data-[slot=button-loading-indicator]:text-foreground",
+        // A record's profile picture that opens its profile editor (the
+        // customer sheet header): a ring on hover or while open, no fill; a
+        // 44px pointer target around the 32px picture on phones.
+        "avatar-trigger": `rounded-full border-transparent bg-transparent p-0 before:rounded-full after:rounded-full hover:ring-2 hover:ring-border aria-expanded:ring-2 aria-expanded:ring-ring/50 ${touchTarget}`,
+      },
     },
   }
 )
 
-function Button({
-  className,
-  variant = "default",
-  size = "default",
-  ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
-  return (
-    <ButtonPrimitive
-      data-slot="button"
-      data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-    />
-  )
+export interface ButtonProps extends useRender.ComponentProps<"button"> {
+  variant?: VariantProps<typeof buttonVariants>["variant"]
+  size?: VariantProps<typeof buttonVariants>["size"]
+  loading?: boolean
+  /**
+   * Base UI's flag for a button rendered as a non-button element (a link).
+   * Accepted so call sites keep compiling; the element's own semantics apply.
+   */
+  nativeButton?: boolean
 }
 
-export { Button, buttonVariants }
+export function Button({
+  className,
+  variant,
+  size,
+  render,
+  children,
+  loading = false,
+  disabled: disabledProp,
+  nativeButton: _nativeButton,
+  ...props
+}: ButtonProps): React.ReactElement {
+  const isDisabled: boolean = Boolean(loading || disabledProp)
+  const typeValue: React.ButtonHTMLAttributes<HTMLButtonElement>["type"] =
+    render ? undefined : "button"
+
+  const defaultProps = {
+    children: (
+      <>
+        {children}
+        {loading && (
+          <Spinner
+            className="pointer-events-none absolute"
+            data-slot="button-loading-indicator"
+          />
+        )}
+      </>
+    ),
+    className: cn(buttonVariants({ className, size, variant })),
+    "aria-disabled": loading || undefined,
+    "data-loading": loading ? "" : undefined,
+    "data-size": size ?? "default",
+    "data-slot": "button",
+    "data-variant": variant ?? "default",
+    disabled: isDisabled,
+    type: typeValue,
+  }
+
+  return useRender({
+    defaultTagName: "button",
+    props: mergeProps<"button">(defaultProps, props),
+    render,
+  })
+}

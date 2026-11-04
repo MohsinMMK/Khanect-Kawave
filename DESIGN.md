@@ -4,25 +4,29 @@ name: Khanect Kawave
 description: Staff POS and accounting for independent Qatar shops, built on the shadcn Base UI / Luma preset (cyan theme, neutral base) and nothing on top of it that the preset already provides.
 colors:
   background: "oklch(1 0 0)"
-  foreground: "oklch(0.145 0 0)"
+  foreground: "oklch(0.269 0 0)"
   card: "oklch(1 0 0)"
-  card-foreground: "oklch(0.145 0 0)"
+  card-foreground: "oklch(0.269 0 0)"
   popover: "oklch(1 0 0)"
-  popover-foreground: "oklch(0.145 0 0)"
+  popover-foreground: "oklch(0.269 0 0)"
   primary: "oklch(0.52 0.105 223.128)"
   primary-foreground: "oklch(0.984 0.019 200.873)"
-  secondary: "oklch(0.967 0.001 286.375)"
-  secondary-foreground: "oklch(0.21 0.006 285.885)"
-  muted: "oklch(0.97 0 0)"
-  muted-foreground: "oklch(0.54 0 0)"
-  accent: "oklch(0.97 0 0)"
-  accent-foreground: "oklch(0.205 0 0)"
+  secondary: "oklch(0 0 0 / 4%)"
+  secondary-foreground: "oklch(0.269 0 0)"
+  muted: "oklch(0 0 0 / 4%)"
+  muted-foreground: "oklch(0.516 0 0)"
+  accent: "oklch(0 0 0 / 4%)"
+  accent-foreground: "oklch(0.269 0 0)"
   destructive: "oklch(0.577 0.245 27.325)"
+  destructive-foreground: "oklch(0.505 0.213 27.518)"
   success: "oklch(0.53 0.16 150)"
+  success-foreground: "oklch(0.508 0.118 165.612)"
   warning: "oklch(0.666 0.179 58.318)"
   warning-foreground: "oklch(0.44 0.12 55)"
-  border: "oklch(0.922 0 0)"
-  input: "oklch(0.922 0 0)"
+  info: "oklch(0.623 0.214 259.815)"
+  info-foreground: "oklch(0.488 0.243 264.376)"
+  border: "oklch(0 0 0 / 8%)"
+  input: "oklch(0 0 0 / 10%)"
   ring: "oklch(0.708 0 0)"
   chart-1: "oklch(0.87 0 0)"
   chart-2: "oklch(0.556 0 0)"
@@ -30,114 +34,120 @@ colors:
   chart-4: "oklch(0.371 0 0)"
   chart-5: "oklch(0.269 0 0)"
   sidebar: "oklch(0.985 0 0)"
-  sidebar-foreground: "oklch(0.145 0 0)"
+  sidebar-foreground: "oklch(0.553 0 0)"
   sidebar-primary: "oklch(0.609 0.126 221.723)"
-  sidebar-accent: "oklch(0.97 0 0)"
-  sidebar-accent-foreground: "oklch(0.205 0 0)"
-  sidebar-border: "oklch(0.922 0 0)"
+  sidebar-primary-foreground: "oklch(0.984 0.019 200.873)"
+  sidebar-accent: "oklch(0 0 0 / 4%)"
+  sidebar-accent-foreground: "oklch(0.269 0 0)"
+  sidebar-border: "oklch(0 0 0 / 6%)"
   sidebar-ring: "oklch(0.708 0 0)"
-  dark-background: "oklch(0.145 0 0)"
-  dark-foreground: "oklch(0.985 0 0)"
-  dark-card: "oklch(0.205 0 0)"
-  dark-card-foreground: "oklch(0.985 0 0)"
-  dark-popover: "oklch(0.205 0 0)"
-  dark-popover-foreground: "oklch(0.985 0 0)"
+  dark-background: "oklch(0.201 0 0)"
+  dark-foreground: "oklch(0.97 0 0)"
+  dark-card: "oklch(0.222 0 0)"
+  dark-card-foreground: "oklch(0.97 0 0)"
+  dark-popover: "oklch(0.222 0 0)"
+  dark-popover-foreground: "oklch(0.97 0 0)"
   dark-primary: "oklch(0.45 0.085 224.283)"
   dark-primary-foreground: "oklch(0.984 0.019 200.873)"
-  dark-secondary: "oklch(0.274 0.006 286.033)"
-  dark-secondary-foreground: "oklch(0.985 0 0)"
-  dark-muted: "oklch(0.269 0 0)"
-  dark-muted-foreground: "oklch(0.708 0 0)"
-  dark-accent: "oklch(0.269 0 0)"
-  dark-accent-foreground: "oklch(0.985 0 0)"
+  dark-secondary: "oklch(1 0 0 / 4%)"
+  dark-secondary-foreground: "oklch(0.97 0 0)"
+  dark-muted: "oklch(1 0 0 / 4%)"
+  dark-muted-foreground: "oklch(0.604 0 0)"
+  dark-accent: "oklch(1 0 0 / 4%)"
+  dark-accent-foreground: "oklch(0.97 0 0)"
   dark-destructive: "oklch(0.704 0.191 22.216)"
+  dark-destructive-foreground: "oklch(0.704 0.191 22.216)"
   dark-success: "oklch(0.79 0.18 150)"
+  dark-success-foreground: "oklch(0.765 0.177 163.223)"
   dark-warning: "oklch(0.82 0.16 85)"
   dark-warning-foreground: "oklch(0.88 0.13 85)"
-  dark-border: "oklch(1 0 0 / 10%)"
-  dark-input: "oklch(1 0 0 / 15%)"
+  dark-info: "oklch(0.623 0.214 259.815)"
+  dark-info-foreground: "oklch(0.707 0.165 254.624)"
+  dark-border: "oklch(1 0 0 / 6%)"
+  dark-input: "oklch(1 0 0 / 8%)"
   dark-ring: "oklch(0.556 0 0)"
   dark-chart-1: "oklch(0.87 0 0)"
   dark-chart-2: "oklch(0.556 0 0)"
   dark-chart-3: "oklch(0.439 0 0)"
   dark-chart-4: "oklch(0.371 0 0)"
   dark-chart-5: "oklch(0.269 0 0)"
-  dark-sidebar: "oklch(0.205 0 0)"
-  dark-sidebar-foreground: "oklch(0.985 0 0)"
+  dark-sidebar: "oklch(0.179 0 0)"
+  dark-sidebar-foreground: "oklch(0.716 0 0)"
   dark-sidebar-primary: "oklch(0.715 0.143 215.221)"
-  dark-sidebar-accent: "oklch(0.269 0 0)"
-  dark-sidebar-accent-foreground: "oklch(0.985 0 0)"
-  dark-sidebar-border: "oklch(1 0 0 / 10%)"
-  dark-sidebar-ring: "oklch(0.556 0 0)"
+  dark-sidebar-primary-foreground: "oklch(0.302 0.056 229.695)"
+  dark-sidebar-accent: "oklch(1 0 0 / 4%)"
+  dark-sidebar-accent-foreground: "oklch(0.97 0 0)"
+  dark-sidebar-border: "oklch(1 0 0 / 5%)"
+  dark-sidebar-ring: "oklch(0.708 0 0)"
 typography:
   title-page:
-    fontFamily: Montserrat Variable
+    fontFamily: Inter Variable
     fontSize: 1.875rem
     fontWeight: 500
     lineHeight: 1.2
     letterSpacing: -0.025em
   title-page-mobile:
-    fontFamily: Montserrat Variable
+    fontFamily: Inter Variable
     fontSize: 1.25rem
     fontWeight: 500
     lineHeight: 1.4
     letterSpacing: -0.025em
   title-section:
-    fontFamily: Montserrat Variable
+    fontFamily: Inter Variable
     fontSize: 1.125rem
     fontWeight: 500
     lineHeight: 1.556
   title-card:
-    fontFamily: Montserrat Variable
+    fontFamily: Inter Variable
     fontSize: 1rem
     fontWeight: 500
     lineHeight: 1.5
   body-lg:
-    fontFamily: DM Sans Variable
+    fontFamily: Inter Variable
     fontSize: 1rem
     fontWeight: 400
     lineHeight: 1.5
   body-md:
-    fontFamily: DM Sans Variable
+    fontFamily: Inter Variable
     fontSize: 0.875rem
     fontWeight: 400
     lineHeight: 1.43
   body-sm:
-    fontFamily: DM Sans Variable
+    fontFamily: Inter Variable
     fontSize: 0.75rem
     fontWeight: 400
     lineHeight: 1.333
   label-md:
-    fontFamily: DM Sans Variable
+    fontFamily: Inter Variable
     fontSize: 0.875rem
     fontWeight: 500
     lineHeight: 1.43
   label-sm:
-    fontFamily: DM Sans Variable
+    fontFamily: Inter Variable
     fontSize: 0.75rem
     fontWeight: 500
     lineHeight: 1.333
   figure-md:
-    fontFamily: DM Sans Variable
+    fontFamily: Inter Variable
     fontSize: 0.875rem
     fontWeight: 400
     lineHeight: 1.43
     fontFeature: '"tnum"'
   figure-lg:
-    fontFamily: DM Sans Variable
+    fontFamily: Inter Variable
     fontSize: 1.5rem
     fontWeight: 500
     lineHeight: 1.333
     fontFeature: '"tnum"'
 rounded:
-  base: 0.45rem
-  sm: 0.27rem
-  md: 0.36rem
-  lg: 0.45rem
-  xl: 0.63rem
-  2xl: 0.81rem
-  3xl: 0.99rem
-  4xl: 1.17rem
+  base: 0.625rem
+  sm: 0.375rem
+  md: 0.5rem
+  lg: 0.625rem
+  xl: 0.875rem
+  2xl: 1.125rem
+  3xl: 1.375rem
+  4xl: 1.625rem
   full: 9999px
 spacing:
   unit: 4px

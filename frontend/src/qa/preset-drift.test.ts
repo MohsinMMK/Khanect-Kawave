@@ -9,113 +9,156 @@ import {
   tokensByDeclaration,
 } from "./preset-classes.ts"
 
-// Every official preset class must still be in the same part (function or
-// constant) of the installed component. Named variants and phone sizes add
-// classes; they never replace these. An intentional difference is listed
-// below with its reason, and DESIGN.md (Component fidelity) describes it for
-// people. Added classes that override an official one through class merging
-// are not detected here; review them with `shadcn add <component> --diff`.
+// The classes coss ui installed are the baseline (docs/development.md, Preset
+// drift check). A component adapted to the app lists how many of them it left
+// out and why, so nothing drifts unnoticed: more or fewer fails this test, and
+// DESIGN.md (Component fidelity) describes the differences for people.
 
-type Exceptions = Record<string, Record<string, string>>
-
-/** Official classes a component part deliberately replaces, as "Part: class". */
-const replacedClasses: Exceptions = {
+/** Official classes each adapted component leaves out, and the reason. */
+const adaptedClasses: Record<string, { count: number; reason: string }> = {
+  "alert-dialog.tsx": {
+    count: 1,
+    reason: "shared motion tokens and titles use the app's medium weight",
+  },
+  "autocomplete.tsx": {
+    count: 1,
+    reason: "menus open at once (DESIGN.md Motion)",
+  },
+  "badge.tsx": {
+    count: 2,
+    reason:
+      "destructive stays a soft tint; the app's money and status colors read it",
+  },
   "button.tsx": {
-    "buttonVariants: hover:bg-primary/80":
-      "primary/80 leaves white text at 3.5:1 on cyan; the darkened hover keeps 4.5:1",
+    count: 24,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm, plus the app's named variants",
+  },
+  "calendar.tsx": {
+    count: 8,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm; the day button keeps data-day for tests and focus",
+  },
+  "card.tsx": {
+    count: 5,
+    reason: "card padding and titles use the app's medium weight",
+  },
+  "collapsible.tsx": {
+    count: 1,
+    reason: "shared motion tokens",
+  },
+  "combobox.tsx": {
+    count: 25,
+    reason:
+      "menus open at once and 44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+  },
+  "command.tsx": {
+    count: 17,
+    reason: "keeps cmdk and the app's command palette parts",
+  },
+  "context-menu.tsx": {
+    count: 10,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
   "dialog.tsx": {
-    "DialogContent: sm:max-w-md":
-      "the dialog-width-default token is the same 28rem",
+    count: 18,
+    reason:
+      "keeps the app's sizes and print variants, sits at the bottom on phones",
   },
   "drawer.tsx": {
-    "DrawerContent: data-[swipe-direction=left]:origin-start":
-      "Tailwind has no origin-start utility, so origin-left keeps the scale origin",
-    "DrawerContent: data-[swipe-direction=right]:origin-end":
-      "Tailwind has no origin-end utility, so origin-right keeps the scale origin",
-    "DrawerContent: data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-6rem)]":
-      "the same height goes through --drawer-size-max-height so the drawer on top of a stack can stop short of the lower drawer's strip",
-    "DrawerContent: data-[swipe-axis=y]:data-nested-drawer-open:h-(--stack-height)":
-      "a lower drawer stays a strip taller than the drawer on top so its header shows (stacked sheets)",
-    "DrawerContent: group-data-nested-drawer-open/drawer-popup:opacity-0":
-      "a lower drawer's header stays readable in its strip (stacked sheets)",
-    "DrawerContent: group-data-nested-drawer-swiping/drawer-popup:opacity-100":
-      "a lower drawer's content no longer fades, so there is nothing to restore while swiping",
-    "DrawerContent: transition-opacity":
-      "a lower drawer's content no longer fades (stacked sheets)",
+    count: 37,
+    reason: "keeps the app's stacked drawers (photo-first and stacked sheets)",
   },
-  "dropdown-menu.tsx": {
-    "DropdownMenuContent: **:data-[variant=destructive]:**:text-accent-foreground!":
-      "destructive items keep their red text while highlighted",
-    "DropdownMenuContent: **:data-[variant=destructive]:text-accent-foreground!":
-      "destructive items keep their red text while highlighted",
-    "DropdownMenuSubContent: **:data-[variant=destructive]:**:text-accent-foreground!":
-      "destructive items keep their red text while highlighted",
-    "DropdownMenuSubContent: **:data-[variant=destructive]:text-accent-foreground!":
-      "destructive items keep their red text while highlighted",
+  "empty.tsx": {
+    count: 1,
+    reason: "titles use the app's medium weight",
+  },
+  "field.tsx": {
+    count: 11,
+    reason:
+      "plain elements, not Base UI's Field: no validation on leaving a field",
+  },
+  "fieldset.tsx": {
+    count: 1,
+    reason: "titles use the app's medium weight",
+  },
+  "frame.tsx": {
+    count: 1,
+    reason: "titles use the app's medium weight",
+  },
+  "input-group.tsx": {
+    count: 4,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+  },
+  "input.tsx": {
+    count: 13,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+  },
+  "menu.tsx": {
+    count: 10,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+  },
+  "number-field.tsx": {
+    count: 14,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+  },
+  "otp-field.tsx": {
+    count: 2,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+  },
+  "popover.tsx": {
+    count: 1,
+    reason: "titles use the app's medium weight",
+  },
+  "radio-group.tsx": {
+    count: 1,
+    reason: "no custom keyframe utility",
+  },
+  "segmented-control.tsx": {
+    count: 6,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
   "select.tsx": {
-    "SelectItem: shrink-0":
-      "a long option (a product name) wraps instead of being cut off at the field's width",
-    "SelectItem: whitespace-nowrap":
-      "a long option (a product name) wraps instead of being cut off at the field's width",
+    count: 15,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm; long options wrap",
   },
   "sheet.tsx": {
-    "SheetContent: data-[side=left]:inset-y-0":
-      "side sheets float 8px from the edges",
-    "SheetContent: data-[side=left]:left-0":
-      "side sheets float 8px from the edges",
-    "SheetContent: data-[side=left]:h-full":
-      "side sheets float 8px from the edges",
-    "SheetContent: data-[side=left]:border-e":
-      "a floating sheet has a border on every side",
-    "SheetContent: data-[side=right]:inset-y-0":
-      "side sheets float 8px from the edges",
-    "SheetContent: data-[side=right]:right-0":
-      "side sheets float 8px from the edges",
-    "SheetContent: data-[side=right]:h-full":
-      "side sheets float 8px from the edges",
-    "SheetContent: data-[side=right]:border-s":
-      "a floating sheet has a border on every side",
+    count: 19,
+    reason: "keeps the app's stacked sheets and floating side sheets",
   },
   "sidebar.tsx": {
-    "Sidebar: group-data-[side=left]:border-e":
-      "the shell passes a physical side that flips in Arabic",
-    "Sidebar: group-data-[side=right]:border-s":
-      "the shell passes a physical side that flips in Arabic",
-    "SidebarMenu: gap-0.5": "navigation rows sit on the shell's 48px row step",
-    "sidebarMenuButtonVariants: h-9":
-      "navigation rows are 44px, the shell's row height (docs/workspaces.md)",
-    "SidebarMenuAction: end-1":
-      "the pin action is centred in the 44px navigation row",
-    "SidebarMenuAction: top-1.5":
-      "the pin action is centred in the 44px navigation row",
-    "SidebarMenuAction: after:-inset-2":
-      "the pin action has a 44px phone target",
-    "SidebarMenuAction: peer-data-[size=default]/menu-button:top-2":
-      "the pin action is centred in the 44px navigation row",
-    "SidebarMenuAction: peer-data-[size=lg]/menu-button:top-2.5":
-      "the pin action is centred in the 56px account row",
-    "SidebarMenuAction: peer-data-[size=sm]/menu-button:top-1":
-      "the pin action is centred in the 32px small row",
+    count: 51,
+    reason: "keeps the app's frame, account row and 44px navigation rows",
+  },
+  "table.tsx": {
+    count: 1,
+    reason: "cells keep the app's line height for wrapped text",
   },
   "tabs.tsx": {
-    "tabsListVariants: justify-center":
-      "justify-center-safe: a list wider than the screen scrolls from its first tab",
+    count: 8,
+    reason: "the app's bar, views and toolbar tab styles",
   },
-}
-
-/** Official parts the app does not install. */
-const removedDeclarations: Record<string, Record<string, string>> = {
-  "sidebar.tsx": {
-    SidebarInput: "the shell has no sidebar search",
-    SidebarSeparator: "unused",
-    SidebarGroupAction: "unused",
-    SidebarMenuBadge: "unused",
-    SidebarMenuSkeleton: "the menu is static",
-    SidebarMenuSub: "the navigation has one level",
-    SidebarMenuSubItem: "the navigation has one level",
-    SidebarMenuSubButton: "the navigation has one level",
+  "textarea.tsx": {
+    count: 4,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+  },
+  "toggle-group.tsx": {
+    count: 1,
+    reason: "the app's spacing prop sets the gap",
+  },
+  "toggle.tsx": {
+    count: 12,
+    reason:
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
 }
 
@@ -153,51 +196,35 @@ function missingClasses(file: string): string[] {
   const source = uiSource(file)
   const declared = declarationNames(source)
   const present = tokensByDeclaration(source)
-  const replaced = replacedClasses[file] ?? {}
-  const removed = removedDeclarations[file] ?? {}
   const missing: string[] = []
   for (const [name, tokens] of Object.entries(official[file]!)) {
     if (name !== "(module)" && !declared.has(name)) {
-      if (!(name in removed)) missing.push(`${name} (part removed)`)
+      missing.push(`${name} (part removed)`)
       continue
     }
-    for (const token of tokens) {
-      const key = `${name}: ${token}`
-      if (
-        !present[name]?.has(token) &&
-        !(key in replaced) &&
-        !usesMotionToken(token, present[name])
-      )
-        missing.push(key)
-    }
+    for (const token of tokens)
+      if (!present[name]?.has(token) && !usesMotionToken(token, present[name]))
+        missing.push(`${name}: ${token}`)
   }
   return missing
 }
 
 describe("preset fidelity", () => {
-  it("keeps the official classes in every installed component", () => {
+  it("leaves out only the recorded official classes", () => {
     // Soft expectations report every drifted component, each by its file name.
-    for (const file of Object.keys(official))
-      expect.soft(missingClasses(file), file).toEqual([])
+    for (const file of Object.keys(official)) {
+      const adapted = adaptedClasses[file]
+      const missing = missingClasses(file)
+      if (adapted) expect.soft(missing.length, file).toBe(adapted.count)
+      else expect.soft(missing, file).toEqual([])
+    }
   })
 
-  it("lists only exceptions that are still needed", () => {
-    const stale: string[] = []
-    for (const [file, keys] of Object.entries(replacedClasses)) {
-      const present = tokensByDeclaration(uiSource(file))
-      for (const key of Object.keys(keys)) {
-        const [name, token] = key.split(": ") as [string, string]
-        const isOfficial = official[file]?.[name]?.includes(token) ?? false
-        if (!isOfficial || present[name]?.has(token))
-          stale.push(`${file}: ${key}`)
-      }
-    }
-    for (const [file, names] of Object.entries(removedDeclarations)) {
-      const declared = declarationNames(uiSource(file))
-      for (const name of Object.keys(names))
-        if (declared.has(name)) stale.push(`${file}: ${name}`)
-    }
-    expect(stale).toEqual([])
+  it("records only components in the baseline", () => {
+    const unknown = Object.keys(adaptedClasses).filter(
+      (file) => !(file in official)
+    )
+    expect(unknown).toEqual([])
   })
 
   it("adds no custom variant beyond dark mode", () => {

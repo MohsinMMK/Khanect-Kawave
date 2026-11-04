@@ -1,11 +1,16 @@
-import * as React from "react"
-import { cn } from "cn"
+"use client"
 
-function Label({
+import { mergeProps } from "@base-ui/react/merge-props"
+import { useRender } from "@base-ui/react/use-render"
+import type React from "react"
+import { cn } from "@/lib/utils"
+
+export function Label({
   className,
+  render,
   variant = "default",
   ...props
-}: React.ComponentProps<"label"> & {
+}: useRender.ComponentProps<"label"> & {
   /**
    * `line-item`: hidden column-header label in a wide line-items table, shown
    * as a small muted field caption when the row turns compact (@container).
@@ -13,21 +18,23 @@ function Label({
    * a field inside a line, such as its discount).
    */
   variant?: "default" | "line-item" | "line-item-caption"
-}) {
-  return (
-    <label
-      data-slot="label"
-      data-variant={variant}
-      className={cn(
-        "flex items-center gap-2 text-sm leading-none font-medium select-none group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
-        variant === "line-item" &&
-          "sr-only @max-2xl:not-sr-only @max-2xl:mb-1 @max-2xl:text-xs @max-2xl:text-muted-foreground",
-        variant === "line-item-caption" && "text-xs text-muted-foreground",
-        className
-      )}
-      {...props}
-    />
-  )
-}
+}): React.ReactElement {
+  const defaultProps = {
+    className: cn(
+      "inline-flex items-center gap-2 text-base/4.5 font-medium text-foreground sm:text-sm/4",
+      variant === "line-item" &&
+        "sr-only text-xs text-muted-foreground sm:text-xs @max-2xl:not-sr-only @max-2xl:mb-1",
+      variant === "line-item-caption" &&
+        "text-xs text-muted-foreground sm:text-xs",
+      className
+    ),
+    "data-slot": "label",
+    "data-variant": variant,
+  }
 
-export { Label }
+  return useRender({
+    defaultTagName: "label",
+    props: mergeProps<"label">(defaultProps, props),
+    render,
+  })
+}

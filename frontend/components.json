@@ -23,6 +23,7 @@
   "menuAccent": "subtle",
   "registries": {
     "@react-bits": "https://reactbits.dev/r/{name}.json",
-    "@kloq": "https://coss.com/kloq/r/{name}.json"
+    "@kloq": "https://coss.com/kloq/r/{name}.json",
+    "@coss": "https://coss.com/ui/r/{name}.json"
   }
 }

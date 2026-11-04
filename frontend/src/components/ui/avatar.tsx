@@ -1,8 +1,24 @@
-import * as React from "react"
-import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar"
-import { cn } from "cn"
+"use client"
 
-function Avatar({
+import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar"
+import type React from "react"
+import { cn } from "@/lib/utils"
+
+const AVATAR_GROUP_CUT =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Ccircle cx='1' cy='1' r='1'/%3E%3C/svg%3E\")"
+
+type AvatarSize = "default" | "sm" | "lg" | "profile" | "hero"
+
+/** Each size sets coss's `--avatar-size`, which the box and its initials follow. */
+const avatarSizeClassNames: Record<AvatarSize, string | undefined> = {
+  default: undefined,
+  sm: "[--avatar-size:--spacing(6)]",
+  lg: "[--avatar-size:--spacing(10)]",
+  profile: "[--avatar-size:--spacing(12)]",
+  hero: "[--avatar-size:--spacing(16)]",
+}
+
+export function Avatar({
   className,
   size = "default",
   ...props
@@ -11,108 +27,120 @@ function Avatar({
    * `profile` is the 48px picture in a record's Profile editor; `hero` the
    * 64px one under a full record page's header.
    */
-  size?: "default" | "sm" | "lg" | "profile" | "hero"
-}) {
+  size?: AvatarSize
+}): React.ReactElement {
   return (
     <AvatarPrimitive.Root
-      data-slot="avatar"
-      data-size={size}
       className={cn(
-        "group/avatar relative flex size-8 shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=hero]:size-16 data-[size=lg]:size-10 data-[size=profile]:size-12 data-[size=sm]:size-6 dark:after:mix-blend-lighten",
+        "relative isolate inline-flex size-(--avatar-size,--spacing(8)) shrink-0 items-center justify-center overflow-hidden rounded-full align-middle text-[calc(var(--avatar-size,--spacing(8))*0.375)]/none font-medium select-none",
+        avatarSizeClassNames[size],
         className
       )}
+      data-size={size}
+      data-slot="avatar"
       {...props}
     />
   )
 }
 
-function AvatarImage({ className, ...props }: AvatarPrimitive.Image.Props) {
+export function AvatarImage({
+  className,
+  ...props
+}: AvatarPrimitive.Image.Props): React.ReactElement {
   return (
     <AvatarPrimitive.Image
-      data-slot="avatar-image"
       className={cn(
-        "aspect-square size-full rounded-full object-cover",
+        "absolute inset-0 z-10 size-full rounded-[inherit] object-cover data-error:invisible data-loading:invisible",
         className
       )}
+      data-slot="avatar-image"
       {...props}
     />
   )
 }
 
-function AvatarFallback({
+export function AvatarFallback({
   className,
   variant = "default",
   ...props
 }: AvatarPrimitive.Fallback.Props & {
+  /** `brand` and `brand-compact`: a shop mark on the primary colour. */
   variant?: "default" | "brand" | "brand-compact"
-}) {
+}): React.ReactElement {
   return (
     <AvatarPrimitive.Fallback
+      className={cn(
+        "absolute inset-0 flex size-full items-center justify-center rounded-[inherit] bg-border",
+        variant === "brand" && "bg-primary text-primary-foreground",
+        variant === "brand-compact" &&
+          "bg-primary text-[9px] text-primary-foreground",
+        className
+      )}
       data-slot="avatar-fallback"
       data-variant={variant}
-      className={cn(
-        "flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground group-data-[size=hero]/avatar:text-xl group-data-[size=hero]/avatar:font-medium group-data-[size=profile]/avatar:text-base group-data-[size=profile]/avatar:font-medium group-data-[size=sm]/avatar:text-xs",
-        variant === "brand" &&
-          "bg-primary text-xs font-medium text-primary-foreground",
-        variant === "brand-compact" &&
-          "bg-primary text-[9px] font-medium text-primary-foreground",
-        className
-      )}
       {...props}
     />
   )
 }
 
-function AvatarBadge({ className, ...props }: React.ComponentProps<"span">) {
-  return (
-    <span
-      data-slot="avatar-badge"
-      className={cn(
-        "absolute end-0 bottom-0 z-10 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground bg-blend-color ring-2 ring-background select-none",
-        "group-data-[size=sm]/avatar:size-2 group-data-[size=sm]/avatar:[&>svg]:hidden",
-        "group-data-[size=default]/avatar:size-2.5 group-data-[size=default]/avatar:[&>svg]:size-2",
-        "group-data-[size=lg]/avatar:size-3 group-data-[size=lg]/avatar:[&>svg]:size-2",
-        className
-      )}
-      {...props}
-    />
-  )
+export interface AvatarGroupProps extends React.ComponentProps<"div"> {
+  topmost?: "first" | "last"
 }
 
-function AvatarGroup({ className, ...props }: React.ComponentProps<"div">) {
+export function AvatarGroup({
+  className,
+  style,
+  topmost = "first",
+  ...props
+}: AvatarGroupProps): React.ReactElement {
   return (
     <div
-      data-slot="avatar-group"
       className={cn(
-        "group/avatar-group flex -space-x-2 *:data-[slot=avatar]:ring-2 *:data-[slot=avatar]:ring-background",
+        "flex w-fit items-center",
+        "[--avatar-group-size:var(--avatar-size,--spacing(8))]",
+        "[--avatar-group-gap:var(--avatar-gap,calc(var(--avatar-group-size)/16))]",
+        "[--avatar-group-overlap:var(--avatar-overlap,calc(var(--avatar-group-size)*0.3))]",
+        "[--avatar-group-cut-end:calc(var(--avatar-group-size)*1.5-var(--avatar-group-overlap))]",
+        "[--avatar-group-cut-radius:calc(var(--avatar-group-size)/2+var(--avatar-group-gap))]",
+        "[--avatar-group-cut-start:calc(var(--avatar-group-overlap)-var(--avatar-group-size)/2)]",
+        "[--avatar-group-mask-position:0_0,calc(var(--avatar-group-cut-x)-var(--avatar-group-cut-radius))_50%]",
+        "[--avatar-group-mask-size:100%_100%,calc(var(--avatar-group-cut-radius)*2)_calc(var(--avatar-group-cut-radius)*2)]",
+        "[--avatar-group-mask:none]",
+        "supports-[mask-composite:subtract]:[--avatar-group-mask:var(--avatar-group-cut-image),var(--avatar-group-cut-image)]",
+        "[--avatar-group-nudge:var(--avatar-nudge,calc((var(--avatar-group-overlap)+var(--avatar-group-gap))*0.3))]",
+        "*:not-first:-ms-(--avatar-group-overlap)",
+        topmost === "first"
+          ? "[--avatar-group-cut-x:var(--avatar-group-cut-start)] *:not-first:mask-(--avatar-group-mask) *:not-first:mask-subtract *:not-first:mask-size-(--avatar-group-mask-size) *:not-first:mask-position-(--avatar-group-mask-position) *:not-first:mask-no-repeat *:not-first:*:data-[slot=avatar-fallback]:ps-[calc(var(--avatar-group-nudge)*2)] supports-[mask-composite:subtract]:*:not-first:rounded-none rtl:[--avatar-group-cut-x:var(--avatar-group-cut-end)]"
+          : "[--avatar-group-cut-x:var(--avatar-group-cut-end)] *:not-last:mask-(--avatar-group-mask) *:not-last:mask-subtract *:not-last:mask-size-(--avatar-group-mask-size) *:not-last:mask-position-(--avatar-group-mask-position) *:not-last:mask-no-repeat *:not-last:*:data-[slot=avatar-fallback]:pe-[calc(var(--avatar-group-nudge)*2)] supports-[mask-composite:subtract]:*:not-last:rounded-none rtl:[--avatar-group-cut-x:var(--avatar-group-cut-start)]",
         className
       )}
+      data-slot="avatar-group"
+      data-topmost={topmost}
+      style={
+        {
+          "--avatar-group-cut-image": AVATAR_GROUP_CUT,
+          ...style,
+        } as React.CSSProperties
+      }
       {...props}
     />
   )
 }
 
-function AvatarGroupCount({
+export function AvatarGroupCount({
+  children,
   className,
   ...props
-}: React.ComponentProps<"div">) {
+}: AvatarPrimitive.Root.Props): React.ReactElement {
   return (
-    <div
+    <Avatar
+      className={cn("text-muted-foreground", className)}
       data-slot="avatar-group-count"
-      className={cn(
-        "relative flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm text-muted-foreground ring-2 ring-background group-has-data-[size=lg]/avatar-group:size-10 group-has-data-[size=sm]/avatar-group:size-6 [&>svg]:size-4 group-has-data-[size=lg]/avatar-group:[&>svg]:size-5 group-has-data-[size=sm]/avatar-group:[&>svg]:size-3",
-        className
-      )}
       {...props}
-    />
+    >
+      <AvatarFallback>{children}</AvatarFallback>
+    </Avatar>
   )
 }
 
-export {
-  Avatar,
-  AvatarImage,
-  AvatarFallback,
-  AvatarGroup,
-  AvatarGroupCount,
-  AvatarBadge,
-}
+export { AvatarPrimitive }

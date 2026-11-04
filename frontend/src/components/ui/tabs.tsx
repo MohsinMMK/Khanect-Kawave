@@ -1,105 +1,157 @@
-import type * as React from "react"
+"use client"
+
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+import * as React from "react"
+import { cn } from "@/lib/utils"
+import {
+  type SegmentedControlSize,
+  segmentedControlIndicatorSurfaceClassName,
+  segmentedControlItemLayoutClassName,
+  segmentedControlItemSizeClassNames,
+} from "@/components/ui/segmented-control"
 
-function Tabs({
+/**
+ * `default` and `underline` are coss's. The rest are the app's named list
+ * shapes:
+ * - `toolbar`: a page view switch; the raised pill slides between tabs.
+ * - `narrow`: a full-width switch whose tabs squeeze on very narrow phones.
+ * - `scroll-filter`: a filter row that scrolls sideways and fades at its edges.
+ * - `views`: register views; plain tabs with a flat highlight that slides
+ *   between them, scrolling sideways (with edge fades) when they overflow.
+ * - `bar`: record sections; a full-width 44px bar, icon and label per tab,
+ *   the open tab underlined.
+ */
+type TabsVariant =
+  | "default"
+  | "underline"
+  | "toolbar"
+  | "narrow"
+  | "scroll-filter"
+  | "views"
+  | "bar"
+type TabsSize = SegmentedControlSize
+
+type TabsListState = { size: TabsSize; variant: TabsVariant }
+
+const TabsListContext: React.Context<TabsListState> =
+  React.createContext<TabsListState>({ size: "default", variant: "default" })
+
+/** List shapes whose open tab is marked by an underline, not a raised pill. */
+const underlineVariants: readonly TabsVariant[] = ["underline", "bar"]
+
+const tabsListVariantClassNames: Record<TabsVariant, string> = {
+  default: "rounded-lg bg-muted p-0.5 text-muted-foreground/72",
+  underline:
+    "data-[orientation=vertical]:px-1 data-[orientation=horizontal]:py-1 *:data-[slot=tabs-trigger]:hover:bg-accent",
+  toolbar: "rounded-lg bg-muted p-0.5 text-muted-foreground/72",
+  narrow:
+    "rounded-lg bg-muted p-0.5 text-muted-foreground/72 max-[360px]:[&>button]:px-1",
+  "scroll-filter":
+    "max-w-full justify-start gap-1 overflow-x-auto rounded-lg bg-muted p-0.5 text-muted-foreground/72 scroll-fade-x [scrollbar-width:none] [&>button]:min-w-max [&>button]:grow-0 [&>button]:flex-none",
+  // No underline here: it would hang below the list and let it scroll up
+  // and down.
+  views:
+    "max-w-full justify-start gap-0.5 overflow-x-auto overflow-y-hidden rounded-none bg-transparent p-0 scroll-fade-x [scrollbar-width:none]",
+  bar: "h-11 w-full max-w-full justify-start gap-0 overflow-x-auto overflow-y-hidden rounded-none bg-transparent p-0 [scrollbar-width:none] max-sm:h-14 *:data-[slot=tabs-trigger]:hover:bg-accent",
+}
+
+/** Per-shape tab classes, for shapes that do not use the segmented sizes. */
+const tabsTriggerVariantClassNames: Partial<Record<TabsVariant, string>> = {
+  views:
+    "grow-0 flex-none px-[calc(--spacing(2.5)-1px)] focus-visible:ring-inset max-md:h-11 md:h-8",
+  bar: "h-full min-w-max px-[calc(--spacing(3)-1px)] focus-visible:ring-inset max-sm:min-w-0 max-sm:flex-col max-sm:gap-0.5 max-sm:px-0.5 max-sm:text-xs",
+}
+
+export function Tabs({
   className,
-  orientation = "horizontal",
   ...props
-}: TabsPrimitive.Root.Props) {
+}: TabsPrimitive.Root.Props): React.ReactElement {
   return (
     <TabsPrimitive.Root
-      data-slot="tabs"
-      data-orientation={orientation}
       className={cn(
-        "group/tabs flex gap-2 data-horizontal:flex-col",
+        "flex flex-col gap-2 data-[orientation=vertical]:flex-row",
         className
       )}
+      data-slot="tabs"
       {...props}
     />
   )
 }
 
-const tabsListVariants = cva(
-  "group/tabs-list inline-flex w-fit max-w-full items-center justify-center-safe overflow-x-auto rounded-full p-1 text-muted-foreground group-data-horizontal/tabs:h-9 group-data-vertical/tabs:h-fit group-data-vertical/tabs:w-fit group-data-vertical/tabs:flex-col group-data-vertical/tabs:overflow-visible group-data-vertical/tabs:rounded-2xl data-[variant=line]:rounded-none max-md:group-data-horizontal/tabs:h-11",
-  {
-    variants: {
-      variant: {
-        default: "bg-muted",
-        line: "gap-1 bg-transparent",
-        "scroll-filter":
-          "scroll-fade-x [scrollbar-width:none] gap-1 bg-muted [&>button]:min-w-max [&>button]:flex-none",
-        narrow: "bg-muted max-[360px]:[&>button]:px-1",
-        // Page view switch: the active pill slides between tabs (TabsIndicator).
-        toolbar: "relative isolate bg-muted",
-        // Register views (Invoices): plain tabs with no container; the active
-        // tab keeps a soft highlight that slides between them. No underline:
-        // it would hang below the list and let it scroll up and down. When the
-        // views overflow (phones) they scroll sideways and fade at the edges.
-        views:
-          "relative isolate scroll-fade-x [scrollbar-width:none] gap-0.5 rounded-none p-0",
-        // Record sections (customer sheet): a full-width 44px bar with no
-        // hairline, icon and label per tab, the active tab underlined.
-        bar: "w-full [scrollbar-width:none] gap-0 rounded-none bg-transparent p-0 group-data-horizontal/tabs:h-11 max-sm:group-data-horizontal/tabs:h-14",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  }
-)
-
-function TabsList({
-  className,
+export function TabsList({
   variant = "default",
+  size = "default",
+  className,
   children,
   ...props
-}: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
+}: TabsPrimitive.List.Props & {
+  size?: TabsSize
+  variant?: TabsVariant
+}): React.ReactElement {
+  const contextValue: TabsListState = React.useMemo(
+    () => ({ size, variant }),
+    [size, variant]
+  )
+  const underline: boolean = underlineVariants.includes(variant)
+
   return (
     <TabsPrimitive.List
+      className={cn(
+        "relative z-0 flex w-fit items-center justify-center gap-x-0.5 text-muted-foreground",
+        "data-[orientation=vertical]:flex-col",
+        tabsListVariantClassNames[variant],
+        className
+      )}
+      data-size={size}
       data-slot="tabs-list"
       data-variant={variant}
-      className={cn(tabsListVariants({ variant }), className)}
       {...props}
     >
-      {children}
-      {variant === "toolbar" || variant === "views" ? <TabsIndicator /> : null}
+      <TabsListContext.Provider value={contextValue}>
+        {children}
+      </TabsListContext.Provider>
+      <TabsPrimitive.Indicator
+        className={cn(
+          "absolute start-0 bottom-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom) transition-[width,translate] duration-(--duration-moderate) ease-(--ease-standard) motion-reduce:transition-none rtl:-translate-x-(--active-tab-left)",
+          underline
+            ? "z-10 bg-primary data-[orientation=horizontal]:h-0.5 data-[orientation=horizontal]:translate-y-px data-[orientation=vertical]:w-0.5 data-[orientation=vertical]:-translate-x-px rtl:data-[orientation=vertical]:translate-x-px"
+            : variant === "views"
+              ? "-z-1 rounded-md bg-muted"
+              : cn("-z-1", segmentedControlIndicatorSurfaceClassName),
+          // The bar's underline sits inside the list, so it never adds a
+          // scrollable pixel below it.
+          variant === "bar" && "data-[orientation=horizontal]:translate-y-0"
+        )}
+        data-slot="tabs-indicator"
+      />
     </TabsPrimitive.List>
   )
 }
 
-/** Sliding active pill; Base UI measures the active tab into CSS variables. */
-function TabsIndicator({ className, ...props }: TabsPrimitive.Indicator.Props) {
-  return (
-    <TabsPrimitive.Indicator
-      data-slot="tabs-indicator"
-      className={cn(
-        "absolute top-(--active-tab-top) left-(--active-tab-left) -z-10 h-(--active-tab-height) w-(--active-tab-width) rounded-full bg-background transition-[left,width] duration-(--duration-moderate) ease-(--ease-standard) dark:border dark:border-input dark:bg-input/30",
-        "group-data-[variant=views]/tabs-list:bg-muted dark:group-data-[variant=views]/tabs-list:border-transparent dark:group-data-[variant=views]/tabs-list:bg-muted",
-        className
-      )}
-      {...props}
-    />
-  )
-}
+export function TabsTab({
+  className,
+  size,
+  ...props
+}: TabsPrimitive.Tab.Props & {
+  size?: TabsSize
+}): React.ReactElement {
+  const list: TabsListState = React.useContext(TabsListContext)
+  const resolvedSize: TabsSize = size ?? list.size
+  const variantClassName: string | undefined =
+    tabsTriggerVariantClassNames[list.variant]
 
-function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
   return (
     <TabsPrimitive.Tab
-      data-slot="tabs-trigger"
       className={cn(
-        "group/tabs-trigger relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-2 rounded-full border border-transparent! px-3 py-1 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start group-data-vertical/tabs:rounded-2xl group-data-vertical/tabs:px-3 group-data-vertical/tabs:py-1.5 hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 aria-disabled:pointer-events-none aria-disabled:opacity-50 max-md:min-w-11 dark:text-muted-foreground dark:hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent",
-        "data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground",
-        "group-data-[variant=toolbar]/tabs-list:data-active:bg-transparent dark:group-data-[variant=toolbar]/tabs-list:data-active:border-transparent dark:group-data-[variant=toolbar]/tabs-list:data-active:bg-transparent",
-        "group-data-[variant=views]/tabs-list:h-full group-data-[variant=views]/tabs-list:flex-none group-data-[variant=views]/tabs-list:px-2.5 group-data-[variant=views]/tabs-list:after:hidden group-data-[variant=views]/tabs-list:data-active:bg-transparent dark:group-data-[variant=views]/tabs-list:data-active:border-transparent dark:group-data-[variant=views]/tabs-list:data-active:bg-transparent",
-        "group-data-[variant=bar]/tabs-list:h-full group-data-[variant=bar]/tabs-list:min-w-max group-data-[variant=bar]/tabs-list:rounded-none group-data-[variant=bar]/tabs-list:px-3 group-data-[variant=bar]/tabs-list:after:bottom-[-1px] max-sm:group-data-[variant=bar]/tabs-list:min-w-0 max-sm:group-data-[variant=bar]/tabs-list:flex-col max-sm:group-data-[variant=bar]/tabs-list:gap-0.5 max-sm:group-data-[variant=bar]/tabs-list:px-0.5 max-sm:group-data-[variant=bar]/tabs-list:text-xs group-data-[variant=bar]/tabs-list:data-active:bg-transparent group-data-[variant=bar]/tabs-list:data-active:after:opacity-100 dark:group-data-[variant=bar]/tabs-list:data-active:border-transparent dark:group-data-[variant=bar]/tabs-list:data-active:bg-transparent",
-        "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-end-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
+        "group/tabs-trigger relative flex shrink-0 grow cursor-pointer items-center justify-center rounded-md border border-transparent text-base font-medium whitespace-nowrap transition-[color,background-color,box-shadow] outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start max-md:min-w-11 sm:text-sm data-disabled:pointer-events-none data-disabled:opacity-64 data-active:text-foreground",
+        segmentedControlItemLayoutClassName,
+        variantClassName ?? segmentedControlItemSizeClassNames[resolvedSize],
         className
       )}
+      data-size={resolvedSize}
+      data-slot="tabs-trigger"
       {...props}
     />
   )
@@ -111,53 +163,52 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
  * it stays out of the accessibility tree; keyboard users press Delete on the
  * focused tab (the trigger sets `aria-keyshortcuts`) or use the view picker.
  */
-function TabsTriggerRemove({
+export function TabsTriggerRemove({
   onRemove,
   className,
   ...props
 }: Omit<React.ComponentProps<"span">, "onClick" | "children"> & {
   onRemove: () => void
-}) {
+}): React.ReactElement {
   // Stop the press before Base UI sees it, or the tab would open first.
-  const hold = (event: React.SyntheticEvent) => {
+  const hold = (event: React.SyntheticEvent): void => {
     event.preventDefault()
     event.stopPropagation()
   }
   return (
     <span
-      data-slot="tabs-trigger-remove"
       aria-hidden="true"
-      onPointerDown={hold}
-      onMouseDown={hold}
+      className={cn(
+        "-ms-2 inline-flex size-4 w-0 items-center justify-center overflow-hidden rounded-sm opacity-0 transition-[width,margin,opacity] duration-(--duration-quick) group-hover/tabs-trigger:-ms-1 group-hover/tabs-trigger:w-4 group-hover/tabs-trigger:opacity-100 hover:bg-foreground/10",
+        className
+      )}
+      data-slot="tabs-trigger-remove"
       onClick={(event) => {
         hold(event)
         onRemove()
       }}
-      className={cn(
-        "-ms-2 inline-flex size-4 w-0 items-center justify-center overflow-hidden rounded-full opacity-0 transition-[width,margin,opacity] duration-(--duration-quick) group-hover/tabs-trigger:-ms-1 group-hover/tabs-trigger:w-4 group-hover/tabs-trigger:opacity-100 hover:bg-foreground/10",
-        className
-      )}
+      onMouseDown={hold}
+      onPointerDown={hold}
       {...props}
     >
-      <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-3" />
+      <HugeiconsIcon className="size-3" icon={Cancel01Icon} strokeWidth={2} />
     </span>
   )
 }
 
-function TabsContent({
+export function TabsPanel({
   className,
   variant = "default",
   motion = "none",
   ...props
 }: TabsPrimitive.Panel.Props & {
+  /** `form`: the panel is a stack of fields with the form gap. */
   variant?: "default" | "form"
   /** `fade`: the panel fades in each time its tab is chosen. */
   motion?: "none" | "fade"
-}) {
+}): React.ReactElement {
   return (
     <TabsPrimitive.Panel
-      data-slot="tabs-content"
-      data-variant={variant}
       className={cn(
         "flex-1 text-sm outline-none",
         variant === "form" && "flex flex-col gap-4 md:gap-6",
@@ -165,16 +216,17 @@ function TabsContent({
           "animate-in duration-(--duration-moderate) ease-(--ease-enter) fade-in-0",
         className
       )}
+      data-slot="tabs-content"
+      data-variant={variant}
       {...props}
     />
   )
 }
 
 export {
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsTriggerRemove,
-  TabsContent,
-  tabsListVariants,
+  TabsPrimitive,
+  TabsTab as TabsTrigger,
+  TabsPanel as TabsContent,
+  type TabsSize,
+  type TabsVariant,
 }

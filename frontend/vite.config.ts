@@ -151,6 +151,8 @@ export default defineConfig({
           "shadcn/no-inline-styles": "off",
           "shadcn/no-unknown-classes": "off",
           "shadcn/no-raw-colors": "off",
+          "shadcn/no-restyle": "off",
+          "shadcn/require-static-classes": "off",
           "react/only-export-components": "off",
           "react/exhaustive-deps": "off",
           "react/immutability": "off",

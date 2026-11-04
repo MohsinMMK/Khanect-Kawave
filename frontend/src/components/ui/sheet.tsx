@@ -67,8 +67,8 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
       data-slot="sheet-overlay"
       className={cn(
         // Over another sheet only the bottom backdrop dims, so the lower
-        // sheets stay sharp.
-        "fixed inset-0 z-50 bg-black/30 transition-opacity duration-(--duration-quick) ease-(--ease-standard) data-ending-style:opacity-0 data-starting-style:opacity-0 data-[stack=upper]:bg-transparent data-[stack=upper]:backdrop-blur-none supports-backdrop-filter:backdrop-blur-sm",
+        // sheets stay sharp. Coss backdrop: 32% black with a soft blur.
+        "fixed inset-0 z-50 bg-black/32 backdrop-blur-sm transition-opacity duration-(--duration-quick) ease-(--ease-standard) data-ending-style:opacity-0 data-starting-style:opacity-0 data-[stack=upper]:bg-transparent data-[stack=upper]:backdrop-blur-none",
         className
       )}
       {...props}
@@ -124,7 +124,7 @@ function SheetContent({
         data-motion={motion}
         data-size={size}
         className={cn(
-          "fixed z-50 flex max-w-[calc(100vw-1rem)] flex-col rounded-4xl bg-popover bg-clip-padding text-sm text-popover-foreground shadow-xl transition duration-(--duration-moderate) ease-(--ease-enter) data-ending-style:opacity-0 data-ending-style:ease-(--ease-exit) data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:max-w-none data-[side=bottom]:rounded-none data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:top-2 data-[side=left]:bottom-2 data-[side=left]:left-2 data-[side=left]:h-[calc(100dvh-1rem)] data-[side=left]:w-3/4 data-[side=left]:overflow-hidden data-[side=left]:border data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:top-2 data-[side=right]:right-2 data-[side=right]:bottom-2 data-[side=right]:h-[calc(100dvh-1rem)] data-[side=right]:w-3/4 data-[side=right]:overflow-hidden data-[side=right]:border data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:max-w-none data-[side=top]:rounded-none data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm rtl:data-[side=left]:data-ending-style:-translate-x-[-2.5rem] rtl:data-[side=left]:data-starting-style:-translate-x-[-2.5rem] rtl:data-[side=right]:data-ending-style:-translate-x-[2.5rem] rtl:data-[side=right]:data-starting-style:-translate-x-[2.5rem]",
+          "fixed z-50 flex max-w-[calc(100vw-1rem)] flex-col rounded-2xl border bg-popover text-sm text-popover-foreground shadow-lg/5 transition duration-(--duration-moderate) ease-(--ease-enter) not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-2xl)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:ease-(--ease-exit) data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:max-w-none data-[side=bottom]:rounded-none data-[side=bottom]:border-x-0 data-[side=bottom]:border-b-0 data-[side=bottom]:before:rounded-none data-[side=bottom]:data-ending-style:translate-y-8 data-[side=bottom]:data-starting-style:translate-y-8 data-[side=left]:top-2 data-[side=left]:bottom-2 data-[side=left]:left-2 data-[side=left]:h-[calc(100dvh-1rem)] data-[side=left]:w-3/4 data-[side=left]:overflow-hidden data-[side=left]:data-ending-style:-translate-x-8 data-[side=left]:data-starting-style:-translate-x-8 data-[side=right]:top-2 data-[side=right]:right-2 data-[side=right]:bottom-2 data-[side=right]:h-[calc(100dvh-1rem)] data-[side=right]:w-3/4 data-[side=right]:overflow-hidden data-[side=right]:data-ending-style:translate-x-8 data-[side=right]:data-starting-style:translate-x-8 data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:max-w-none data-[side=top]:rounded-none data-[side=top]:border-x-0 data-[side=top]:border-t-0 data-[side=top]:before:rounded-none data-[side=top]:data-ending-style:-translate-y-8 data-[side=top]:data-starting-style:-translate-y-8 max-sm:before:hidden data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm rtl:data-[side=left]:data-ending-style:translate-x-8 rtl:data-[side=left]:data-starting-style:translate-x-8 rtl:data-[side=right]:data-ending-style:-translate-x-8 rtl:data-[side=right]:data-starting-style:-translate-x-8 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
           size !== "default" &&
             "data-[side=left]:w-full data-[side=right]:w-full",
           size === "md" &&
@@ -162,10 +162,10 @@ function SheetContent({
               <Button
                 variant="ghost"
                 className={cn(
-                  "absolute end-4 bg-secondary",
+                  "absolute end-4",
                   closePlacement === "band" ? "top-3" : "top-4"
                 )}
-                size="icon-sm"
+                size="icon"
               />
             }
           >
@@ -188,7 +188,7 @@ function SheetHeader({
       data-slot="sheet-header"
       data-variant={variant}
       className={cn(
-        "flex flex-col gap-1.5 p-6",
+        "flex flex-col gap-2 p-6",
         variant === "task" && "shrink-0 px-4 pt-6 pb-3 sm:px-6",
         className
       )}

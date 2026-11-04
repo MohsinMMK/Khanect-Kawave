@@ -1,104 +1,157 @@
-import * as React from "react"
+"use client"
+
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
-import { cn } from "cn"
+import type React from "react"
+import { cn } from "@/lib/utils"
 
-function Popover({ ...props }: PopoverPrimitive.Root.Props) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />
-}
+export const PopoverCreateHandle: typeof PopoverPrimitive.createHandle =
+  PopoverPrimitive.createHandle
 
-function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
-  return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
-}
+export const Popover: typeof PopoverPrimitive.Root = PopoverPrimitive.Root
 
-function PopoverContent({
+export function PopoverTrigger({
   className,
+  children,
+  ...props
+}: PopoverPrimitive.Trigger.Props): React.ReactElement {
+  return (
+    <PopoverPrimitive.Trigger
+      className={className}
+      data-slot="popover-trigger"
+      {...props}
+    >
+      {children}
+    </PopoverPrimitive.Trigger>
+  )
+}
+
+export function PopoverPopup({
+  children,
+  className,
+  side = "bottom",
+  align = "center",
+  sideOffset = 4,
+  alignOffset = 0,
+  tooltipStyle = false,
   variant = "default",
   printHidden = false,
-  align = "center",
-  alignOffset = 0,
-  side = "bottom",
-  sideOffset = 4,
+  anchor,
+  portalProps,
   ...props
 }: PopoverPrimitive.Popup.Props & {
-  printHidden?: boolean
+  /**
+   * `compact-menu`: rows with 8px around them, no gap (the shop and account
+   * menus). `calendar`: as wide as the calendar it holds.
+   */
   variant?: "default" | "compact-menu" | "calendar"
-} & Pick<
-    PopoverPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
-  >) {
+  /** Leave the popover out of the printed page. */
+  printHidden?: boolean
+  portalProps?: PopoverPrimitive.Portal.Props
+  side?: PopoverPrimitive.Positioner.Props["side"]
+  align?: PopoverPrimitive.Positioner.Props["align"]
+  sideOffset?: PopoverPrimitive.Positioner.Props["sideOffset"]
+  alignOffset?: PopoverPrimitive.Positioner.Props["alignOffset"]
+  tooltipStyle?: boolean
+  anchor?: PopoverPrimitive.Positioner.Props["anchor"]
+}): React.ReactElement {
   return (
-    <PopoverPrimitive.Portal>
+    <PopoverPrimitive.Portal {...portalProps}>
       <PopoverPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}
+        anchor={anchor}
+        className="z-50 h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) transition-[top,left,right,bottom,transform] data-instant:transition-none"
+        data-slot="popover-positioner"
         side={side}
         sideOffset={sideOffset}
-        className="isolate z-50"
       >
         <PopoverPrimitive.Popup
-          data-slot="popover-content"
           className={cn(
-            "z-50 flex w-72 origin-(--transform-origin) flex-col gap-4 rounded-3xl bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/5 outline-hidden duration-(--duration-quick) ease-(--ease-enter) data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-start-2 data-[side=inline-start]:slide-in-from-end-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:ease-(--ease-exit) data-closed:fade-out-0 data-closed:zoom-out-95",
-            variant === "compact-menu" && "gap-0 p-2",
-            variant === "calendar" &&
-              "w-auto max-w-[calc(100vw-1rem)] gap-0 overflow-hidden p-0",
+            "relative flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-lg border bg-popover text-popover-foreground shadow-lg/5 transition-[width,height,scale,opacity] duration-(--duration-quick) ease-(--ease-enter) outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] has-data-[slot=calendar]:rounded-xl has-data-[slot=calendar]:before:rounded-[calc(var(--radius-xl)-1px)] data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:ease-(--ease-exit) data-starting-style:scale-98 data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+            variant === "default" && "w-72",
+            variant === "calendar" && "w-auto max-w-[calc(100vw-1rem)]",
+            tooltipStyle &&
+              "w-fit rounded-md text-xs text-balance shadow-md/5 before:rounded-[calc(var(--radius-md)-1px)]",
             printHidden && "no-print",
             className
           )}
+          data-slot="popover-popup"
           {...props}
-        />
+        >
+          <PopoverPrimitive.Viewport
+            className={cn(
+              "relative size-full max-h-(--available-height) overflow-clip px-(--viewport-inline-padding) py-4 [--viewport-inline-padding:--spacing(4)] has-data-[slot=calendar]:p-2 **:data-current:w-[calc(var(--popup-width)-2*var(--viewport-inline-padding)-2px)] **:data-current:opacity-100 **:data-current:transition-opacity **:data-current:data-ending-style:opacity-0 data-instant:transition-none **:data-previous:w-[calc(var(--popup-width)-2*var(--viewport-inline-padding)-2px)] **:data-previous:opacity-100 **:data-previous:transition-opacity **:data-previous:data-ending-style:opacity-0 **:data-current:data-starting-style:opacity-0 **:data-previous:data-starting-style:opacity-0",
+              tooltipStyle
+                ? "py-1 [--viewport-inline-padding:--spacing(2)]"
+                : "not-data-transitioning:overflow-y-auto",
+              // The content is a column of its own parts, 16px apart.
+              !tooltipStyle && variant === "default" && "flex flex-col gap-4",
+              variant === "compact-menu" &&
+                "flex flex-col py-2 [--viewport-inline-padding:--spacing(2)]",
+              variant === "calendar" && "p-2"
+            )}
+            data-slot="popover-viewport"
+          >
+            {children}
+          </PopoverPrimitive.Viewport>
+        </PopoverPrimitive.Popup>
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
   )
 }
 
-function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
+export function PopoverClose({
+  ...props
+}: PopoverPrimitive.Close.Props): React.ReactElement {
+  return <PopoverPrimitive.Close data-slot="popover-close" {...props} />
+}
+
+export function PopoverHeader({
+  className,
+  ...props
+}: React.ComponentProps<"div">): React.ReactElement {
   return (
     <div
-      data-slot="popover-header"
       className={cn("flex flex-col gap-1 text-sm", className)}
+      data-slot="popover-header"
       {...props}
     />
   )
 }
 
-function PopoverTitle({
+export function PopoverTitle({
   className,
   variant = "default",
   ...props
-}: PopoverPrimitive.Title.Props & { variant?: "default" | "compact" }) {
+}: PopoverPrimitive.Title.Props & {
+  /** `compact`: a one-line menu heading. */
+  variant?: "default" | "compact"
+}): React.ReactElement {
   return (
     <PopoverPrimitive.Title
-      data-slot="popover-title"
-      data-variant={variant}
       className={cn(
-        "text-base font-medium",
-        variant === "compact" && "truncate font-heading text-sm font-medium",
+        "text-lg leading-none font-medium",
+        variant === "compact" && "truncate font-heading text-sm",
         className
       )}
+      data-slot="popover-title"
+      data-variant={variant}
       {...props}
     />
   )
 }
 
-function PopoverDescription({
+export function PopoverDescription({
   className,
   ...props
-}: PopoverPrimitive.Description.Props) {
+}: PopoverPrimitive.Description.Props): React.ReactElement {
   return (
     <PopoverPrimitive.Description
+      className={cn("text-sm text-muted-foreground", className)}
       data-slot="popover-description"
-      className={cn("text-muted-foreground", className)}
       {...props}
     />
   )
 }
 
-export {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverTrigger,
-}
+export { PopoverPrimitive, PopoverPopup as PopoverContent }

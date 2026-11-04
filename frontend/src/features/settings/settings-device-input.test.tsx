@@ -181,9 +181,10 @@ describe("DeviceInputSection", () => {
     expect(
       screen.getByText("For receipts, choose 80 mm paper and no margins.")
     ).toBeVisible()
-    expect(
-      screen.getByRole("button", { name: "Open Catalog" })
-    ).toHaveAttribute("href", "/catalog")
+    expect(screen.getByRole("link", { name: "Open Catalog" })).toHaveAttribute(
+      "href",
+      "/catalog"
+    )
   })
 
   it("keeps the Print / PDF paper for this device and prints a test page on that paper", async () => {

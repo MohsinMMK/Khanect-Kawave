@@ -1,7 +1,8 @@
 import { Separator as SeparatorPrimitive } from "@base-ui/react/separator"
-import { cn } from "cn"
+import type React from "react"
+import { cn } from "@/lib/utils"
 
-function Separator({
+export function Separator({
   className,
   orientation = "horizontal",
   variant = "default",
@@ -9,20 +10,20 @@ function Separator({
 }: SeparatorPrimitive.Props & {
   /** `menu`: the rule between groups of rows in a compact popover menu. */
   variant?: "default" | "menu"
-}) {
+}): React.ReactElement {
   return (
     <SeparatorPrimitive
+      className={cn(
+        "shrink-0 bg-border data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:w-px data-[orientation=vertical]:not-[[class^='h-']]:not-[[class*='_h-']]:self-stretch",
+        variant === "menu" && "mx-2 my-1 data-[orientation=horizontal]:w-auto",
+        className
+      )}
       data-slot="separator"
       data-variant={variant}
       orientation={orientation}
-      className={cn(
-        "shrink-0 bg-border data-horizontal:h-px data-horizontal:w-full data-vertical:w-px data-vertical:self-stretch",
-        variant === "menu" && "mx-2 my-1 data-horizontal:w-auto",
-        className
-      )}
       {...props}
     />
   )
 }
 
-export { Separator }
+export { SeparatorPrimitive }

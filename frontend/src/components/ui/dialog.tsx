@@ -1,31 +1,23 @@
+"use client"
+
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
-import { cva } from "class-variance-authority"
 
 import { Button } from "@/components/ui/button"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 
-const commandDialogVariants = cva("", {
-  variants: {
-    variant: {
-      command:
-        "flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:top-[10dvh] sm:max-h-[80dvh] sm:max-w-xl sm:-translate-y-0 [&_[data-slot=command-list]]:min-h-0 [&_[data-slot=command-list]]:flex-1 [&_[data-slot=command-list]]:overflow-y-auto [&_[data-slot=command-list]]:overscroll-contain [&_[data-slot=command]]:flex [&_[data-slot=command]]:min-h-0 [&_[data-slot=command]]:flex-1 [&_[data-slot=command]]:flex-col",
-    },
-  },
-})
+export const DialogCreateHandle: typeof DialogPrimitive.createHandle =
+  DialogPrimitive.createHandle
 
-function Dialog({ ...props }: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
-}
+export const Dialog: typeof DialogPrimitive.Root = DialogPrimitive.Root
+
+export const DialogPortal: typeof DialogPrimitive.Portal =
+  DialogPrimitive.Portal
 
 function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
-}
-
-function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
 }
 
 function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
@@ -40,7 +32,23 @@ function DialogOverlay({
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-50 bg-black/30 duration-(--duration-quick) ease-(--ease-standard) supports-backdrop-filter:backdrop-blur-sm data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 z-50 bg-black/32 backdrop-blur-sm transition-all duration-(--duration-quick) ease-(--ease-standard) data-ending-style:opacity-0 data-starting-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute motion-reduce:duration-0",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+function DialogViewport({
+  className,
+  ...props
+}: DialogPrimitive.Viewport.Props) {
+  return (
+    <DialogPrimitive.Viewport
+      data-slot="dialog-viewport"
+      className={cn(
+        "fixed inset-0 z-50 grid grid-rows-[1fr_auto_3fr] justify-items-center p-4",
         className
       )}
       {...props}
@@ -97,6 +105,7 @@ function DialogContent({
   closeButtonProps,
   variant = "default",
   size = "default",
+  bottomStickOnMobile,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
@@ -113,50 +122,72 @@ function DialogContent({
     | "command"
   /** Width preset from DESIGN.md for the default variant. */
   size?: "default" | "lg"
+  /**
+   * Coss's phone layout: the default dialog sits on the bottom edge as a
+   * full-width panel. On by default for the default variant only; the sized
+   * variants stay centred.
+   */
+  bottomStickOnMobile?: boolean
 }) {
+  const stickToBottom = bottomStickOnMobile ?? variant === "default"
   return (
     <DialogPortal>
       <DialogOverlay />
-      <DialogPrimitive.Popup
-        data-slot="dialog-content"
-        data-variant={variant}
-        data-size={size}
+      <DialogViewport
         className={cn(
-          "fixed start-1/2 top-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 rounded-4xl bg-popover p-6 text-sm text-popover-foreground shadow-xl ring-1 ring-foreground/5 duration-(--duration-quick) ease-(--ease-enter) outline-none sm:max-w-(--dialog-width-default) rtl:translate-x-1/2 dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:ease-(--ease-exit) data-closed:fade-out-0 data-closed:zoom-out-95",
-          variant === "default" &&
-            "flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden",
-          size === "lg" && "sm:max-w-(--dialog-width-lg)",
-          variant === "workspace" &&
-            "flex h-[min(44rem,calc(100dvh-2rem))] w-[calc(100vw-2rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(60rem,calc(100vw-3rem))]",
-          variant === "print-preview" && "invoice-print-dialog",
-          variant === "label-print" && "catalog-label-dialog",
-          variant === "command" && commandDialogVariants({ variant }),
-          className
+          stickToBottom &&
+            "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
+          // The palette hangs from the top of the screen, not the middle.
+          variant === "command" && "sm:grid-rows-[auto_auto_1fr] sm:pt-[10dvh]"
         )}
-        {...props}
       >
-        {variant === "default" ? (
-          <DialogSections>{children}</DialogSections>
-        ) : (
-          children
-        )}
-        {showCloseButton && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            render={
-              <Button
-                variant="ghost"
-                className="absolute end-4 top-4 bg-secondary"
-                size="icon-sm"
-              />
-            }
-            {...closeButtonProps}
-          >
-            <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
-        )}
-      </DialogPrimitive.Popup>
+        <DialogPrimitive.Popup
+          data-slot="dialog-content"
+          data-variant={variant}
+          data-size={size}
+          className={cn(
+            "relative row-start-2 grid min-h-0 w-full max-w-(--dialog-width-default) min-w-0 origin-center gap-6 rounded-2xl border bg-popover p-6 text-sm text-popover-foreground opacity-[calc(1-var(--nested-dialogs))] shadow-lg/5 transition-[scale,opacity,translate] duration-(--duration-quick) ease-(--ease-enter) will-change-transform outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-2xl)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:ease-(--ease-exit) data-starting-style:opacity-0 motion-reduce:duration-0 sm:scale-[calc(1-0.1*var(--nested-dialogs))] sm:data-ending-style:scale-98 sm:data-starting-style:scale-98 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+            stickToBottom &&
+              "max-sm:max-w-none max-sm:origin-bottom max-sm:rounded-none max-sm:border-x-0 max-sm:border-t max-sm:border-b-0 max-sm:pb-[max(--spacing(6),env(safe-area-inset-bottom,0px))] max-sm:before:hidden max-sm:before:rounded-none max-sm:data-ending-style:translate-y-4 max-sm:data-starting-style:translate-y-4",
+            variant === "default" &&
+              "flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden",
+            variant === "default" &&
+              stickToBottom &&
+              "max-sm:max-h-[calc(100dvh-3rem)]",
+            size === "lg" && "max-w-(--dialog-width-lg)",
+            variant === "workspace" &&
+              "flex h-[min(44rem,calc(100dvh-2rem))] w-[calc(100vw-2rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(60rem,calc(100vw-3rem))]",
+            variant === "print-preview" && "invoice-print-dialog",
+            variant === "label-print" && "catalog-label-dialog",
+            variant === "command" &&
+              "flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[80dvh] sm:max-w-xl [&_[data-slot=command-list]]:min-h-0 [&_[data-slot=command-list]]:flex-1 [&_[data-slot=command-list]]:overflow-y-auto [&_[data-slot=command-list]]:overscroll-contain [&_[data-slot=command]]:flex [&_[data-slot=command]]:min-h-0 [&_[data-slot=command]]:flex-1 [&_[data-slot=command]]:flex-col",
+            className
+          )}
+          {...props}
+        >
+          {variant === "default" ? (
+            <DialogSections>{children}</DialogSections>
+          ) : (
+            children
+          )}
+          {showCloseButton && (
+            <DialogPrimitive.Close
+              data-slot="dialog-close"
+              render={
+                <Button
+                  variant="ghost"
+                  className="absolute end-4 top-4"
+                  size="icon"
+                />
+              }
+              {...closeButtonProps}
+            >
+              <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+              <span className="sr-only">Close</span>
+            </DialogPrimitive.Close>
+          )}
+        </DialogPrimitive.Popup>
+      </DialogViewport>
     </DialogPortal>
   )
 }
@@ -171,7 +202,7 @@ function DialogHeader({
       data-slot="dialog-header"
       data-variant={variant}
       className={cn(
-        "flex flex-col gap-1.5",
+        "flex flex-col gap-2",
         variant === "workspace" && "shrink-0 border-b px-4 py-4 sm:px-6",
         className
       )}
@@ -245,14 +276,14 @@ function DialogDescription({
 }
 
 export {
-  Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogOverlay,
-  DialogPortal,
+  DialogPrimitive,
   DialogTitle,
   DialogTrigger,
+  DialogViewport,
 }

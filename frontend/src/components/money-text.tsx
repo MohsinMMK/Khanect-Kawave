@@ -7,7 +7,7 @@ export function MoneyText({ value }: { value: string }) {
 }
 
 /**
- * A key total (DESIGN.md `figure-lg`): DM Sans, tabular numerals, one size.
+ * A key total (DESIGN.md `figure-lg`): tabular numerals, one size.
  * Callers pass the formatted value and keep their own layout and tone.
  */
 export function AmountFigure({ className, ...props }: ComponentProps<"span">) {

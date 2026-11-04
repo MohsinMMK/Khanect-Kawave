@@ -1,52 +1,59 @@
+"use client"
+
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+import type React from "react"
+import { cn } from "@/lib/utils"
 
-const toggleVariants = cva(
-  "group/toggle inline-flex items-center justify-center gap-1 rounded-3xl text-sm font-medium whitespace-nowrap transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 aria-pressed:bg-muted dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+export const toggleVariants = cva(
+  "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border text-base font-medium whitespace-nowrap text-foreground transition-shadow outline-none select-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 data-pressed:bg-input/64 data-pressed:text-accent-foreground sm:text-sm pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4",
   {
+    defaultVariants: {
+      size: "default",
+      variant: "default",
+    },
     variants: {
-      variant: {
-        default: "bg-transparent",
-        outline: "border border-input bg-transparent hover:bg-muted",
-        // An icon choice inside a menu (the account menu's theme): quiet
-        // until chosen, then a soft fill with a hairline.
-        "menu-choice":
-          "rounded-lg border border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 aria-pressed:border-border aria-pressed:bg-muted aria-pressed:text-foreground",
-        // One of a few short choices shown at once (a filter's Any, Paid,
-        // Unpaid): a soft pill until chosen, then filled with the text colour.
-        "choice-chip":
-          "rounded-full bg-muted font-normal text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground aria-pressed:hover:text-background",
-      },
       size: {
         default:
-          "h-9 min-w-9 px-3 has-data-[icon=inline-end]:pe-2.5 has-data-[icon=inline-start]:ps-2.5 max-md:h-11 max-md:min-w-11",
-        sm: "h-8 min-w-8 px-3 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2 max-md:h-11 max-md:min-w-11",
-        "menu-choice": "h-11 min-w-11 px-0 md:h-8 md:min-w-8",
-        "choice-chip": "h-8 px-3.5 max-md:h-11 max-md:px-4",
-        lg: "h-10 min-w-10 px-4 has-data-[icon=inline-end]:pe-3 has-data-[icon=inline-start]:ps-3 max-md:h-11 max-md:min-w-11",
+          "px-[calc(--spacing(2)-1px)] max-md:h-11 max-md:min-w-11 md:h-8 md:min-w-8",
+        lg: "px-[calc(--spacing(2.5)-1px)] max-md:h-11 max-md:min-w-11 md:h-9 md:min-w-9",
+        sm: "px-[calc(--spacing(1.5)-1px)] max-md:h-11 max-md:min-w-11 md:h-7 md:min-w-7",
+        // An icon choice inside a menu (the account menu's theme).
+        "menu-choice": "px-0 max-md:h-11 max-md:min-w-11 md:h-8 md:min-w-8",
+        // One of a few short choices shown at once (a filter's Any, Paid, Unpaid).
+        "choice-chip":
+          "px-[calc(--spacing(3.5)-1px)] max-md:h-11 max-md:px-[calc(--spacing(4)-1px)] md:h-8",
       },
-    },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
+      variant: {
+        default: "border-transparent",
+        outline:
+          "border-input bg-background shadow-xs/5 not-dark:bg-clip-padding not-disabled:not-active:not-data-pressed:before:shadow-[0_1px_--theme(--color-black/4%)] dark:bg-input/32 dark:not-disabled:not-data-pressed:before:shadow-[0_-1px_--theme(--color-white/2%)] dark:not-disabled:not-active:not-data-pressed:before:shadow-[0_-1px_--theme(--color-white/6%)] dark:hover:bg-input/64 dark:data-pressed:bg-input [:disabled,:active,[data-pressed]]:shadow-none",
+        // Quiet until chosen, then a soft fill with a hairline.
+        "menu-choice":
+          "border-transparent text-muted-foreground hover:text-foreground data-pressed:border-input data-pressed:bg-accent data-pressed:text-foreground",
+        // A soft chip until chosen, then filled with the text colour. The pill
+        // shape is the point: it reads as a chip, not a button.
+        "choice-chip":
+          "rounded-full border-transparent bg-secondary font-normal text-muted-foreground before:rounded-full hover:bg-secondary hover:text-foreground data-pressed:bg-foreground data-pressed:text-background data-pressed:hover:bg-foreground data-pressed:hover:text-background",
+      },
     },
   }
 )
 
-function Toggle({
+export function Toggle({
   className,
-  variant = "default",
-  size = "default",
+  variant,
+  size,
   ...props
-}: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
+}: TogglePrimitive.Props &
+  VariantProps<typeof toggleVariants>): React.ReactElement {
   return (
     <TogglePrimitive
+      className={cn(toggleVariants({ className, size, variant }))}
       data-slot="toggle"
-      className={cn(toggleVariants({ variant, size, className }))}
       {...props}
     />
   )
 }
 
-export { Toggle, toggleVariants }
+export { TogglePrimitive }
