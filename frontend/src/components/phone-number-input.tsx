@@ -1,19 +1,36 @@
 import { useState, type ComponentProps, type KeyboardEvent } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { UnfoldMoreIcon } from "@hugeicons/core-free-icons"
 
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { PHONE_COUNTRIES, composePhone, splitPhone } from "@/lib/phone-number"
+
+/** The picker's value for a number whose code is typed into the number. */
+const OTHER_DIAL = "other"
+
+/** What the closed picker shows: the code, or "Code" when it is typed in. */
+const DIAL_ITEMS = [
+  ...PHONE_COUNTRIES.map((country) => ({
+    value: country.dial,
+    label: `+${country.dial}`,
+  })),
+  { value: OTHER_DIAL, label: "Code" },
+]
 
 /**
  * One field for a mobile number: the country code (Qatar +974 unless the
  * number says otherwise) as a compact picker at the start, then the local
- * number. The picker is a native select laid over the code it shows, so it
- * stays a plain, accessible list on every device. `onChange` gets the whole
+ * number. The picker is coss's Select in the field's start addon, showing
+ * the code and listing countries. `onChange` gets the whole
  * number as saved ("+974 5555 1234", blank when the local part is blank).
  */
 export function PhoneNumberInput({
@@ -38,37 +55,41 @@ export function PhoneNumberInput({
   return (
     <InputGroup
       data-disabled={disabled ? true : undefined}
-      onKeyDown={onKeyDown}
+      onKeyDown={(event) => {
+        // The picker's list sits in a portal; its keys are not the field's.
+        if (event.currentTarget.contains(event.target as Node)) {
+          onKeyDown?.(event)
+        }
+      }}
     >
       <InputGroupAddon>
-        <span className="relative flex items-center gap-1 text-foreground">
-          <span aria-hidden="true">{dial ? `+${dial}` : "Code"}</span>
-          <HugeiconsIcon
-            icon={UnfoldMoreIcon}
-            aria-hidden="true"
-            className="text-muted-foreground"
-          />
-          <select
+        <Select
+          items={DIAL_ITEMS}
+          value={dial || OTHER_DIAL}
+          disabled={disabled}
+          onValueChange={(next) => {
+            if (next === null) return
+            const nextDial = next === OTHER_DIAL ? "" : next
+            setDial(nextDial)
+            onChange(composePhone(nextDial, national))
+          }}
+        >
+          <SelectTrigger
             data-slot="input-group-control"
             aria-label="Country code"
-            disabled={disabled}
-            value={dial}
-            className="absolute inset-0 cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed"
-            // The addon focuses the number on click; the picker keeps focus.
-            onClick={(event) => event.stopPropagation()}
-            onChange={(event) => {
-              setDial(event.target.value)
-              onChange(composePhone(event.target.value, national))
-            }}
+            size="inline"
           >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup alignItemWithTrigger={false}>
             {PHONE_COUNTRIES.map((country) => (
-              <option key={country.dial} value={country.dial}>
+              <SelectItem key={country.dial} value={country.dial}>
                 {country.name} +{country.dial}
-              </option>
+              </SelectItem>
             ))}
-            <option value="">Other (type the code)</option>
-          </select>
-        </span>
+            <SelectItem value={OTHER_DIAL}>Other (type the code)</SelectItem>
+          </SelectPopup>
+        </Select>
       </InputGroupAddon>
       <InputGroupInput
         {...inputProps}

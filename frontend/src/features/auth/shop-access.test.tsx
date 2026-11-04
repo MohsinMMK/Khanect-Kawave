@@ -205,14 +205,14 @@ describe("access code", () => {
     )
     renderAt("/access", () => <AccessCodeForm />)
     const user = userEvent.setup()
-    const input = await screen.findByLabelText("Access code")
+    const input = await screen.findByRole("textbox", { name: "Access code" })
     await user.type(input, "12a")
     await user.click(screen.getByRole("button", { name: "Open my shop" }))
     expect(screen.getByText("Enter the 6-digit access code.")).toBeVisible()
     expect(calls).toHaveLength(0)
 
-    await user.clear(input)
-    await user.type(input, "123 456")
+    await user.click(input)
+    await user.paste("123 456")
     await user.click(screen.getByRole("button", { name: "Open my shop" }))
     expect(
       await screen.findByText("That code isn’t right. Check it and try again.")
@@ -225,7 +225,10 @@ describe("access code", () => {
     const calls = mockFetch(json({ access_pending: false }))
     const router = renderAt("/access", () => <AccessCodeForm />)
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText("Access code"), "123-456")
+    await user.type(
+      await screen.findByRole("textbox", { name: "Access code" }),
+      "123-456"
+    )
     await user.click(screen.getByRole("button", { name: "Open my shop" }))
     await waitFor(() => expect(router.state.location.pathname).toBe("/"))
     expect(calls[0]?.url).toContain("/api/business/access")
@@ -247,7 +250,10 @@ describe("access code", () => {
     mockFetch(json({ access_pending: false }))
     const router = renderAt("/access", () => <AccessCodeForm />)
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText("Access code"), "123456")
+    await user.type(
+      await screen.findByRole("textbox", { name: "Access code" }),
+      "123456"
+    )
     readCurrentSession.mockResolvedValue(owner(false))
     await user.click(screen.getByRole("button", { name: "Open my shop" }))
     await waitFor(() => expect(router.state.location.pathname).toBe("/"))
@@ -283,7 +289,7 @@ describe("access code", () => {
       readCurrentSession.mockResolvedValue(session)
       mockFetch()
       renderAt("/access", () => <AccessCodeForm />)
-      await screen.findByLabelText("Access code")
+      await screen.findByRole("textbox", { name: "Access code" })
       await new Promise((resolve) => setTimeout(resolve, 20))
       expect(toast.success).not.toHaveBeenCalled()
       resetRenderedCase()

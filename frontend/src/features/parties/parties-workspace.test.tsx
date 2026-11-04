@@ -895,7 +895,7 @@ describe("Customers and Suppliers registers", () => {
       within(added.closest("dd")!).getByRole("combobox", {
         name: "Country code",
       })
-    ).toHaveValue("974")
+    ).toHaveTextContent("+974")
     await user.keyboard("{Escape}")
     expect(within(contact).queryByText("Mobile 2")).not.toBeInTheDocument()
 

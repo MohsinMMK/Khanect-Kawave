@@ -6,12 +6,20 @@ import {
   useState,
   useSyncExternalStore,
 } from "react"
+import { ArrowDown02Icon, ArrowUp02Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 
 import { Button } from "@/components/ui/button"
-import { CommandGroup, CommandItem } from "@/components/ui/command"
-import { Kbd } from "@/components/ui/kbd"
+import {
+  CommandFooter,
+  CommandGroup,
+  CommandGroupLabel,
+  CommandItem,
+  CommandShortcut,
+} from "@/components/ui/command"
+import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { catalogIdentity } from "@/features/devices/device-identity"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 import type { MoneyActionId } from "@/features/money/money-model"
@@ -24,6 +32,7 @@ import {
   fetchSalesWorkPage,
   fetchVariants,
 } from "@/lib/api"
+import { useT } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import type {
   DeviceView,
@@ -156,6 +165,7 @@ export function CommandPalette({
     desktopSnapshot
   )
   const navigate = useNavigate()
+  const t = useT()
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   })
@@ -602,41 +612,57 @@ export function CommandPalette({
       finalFocus={lastFocused}
       footer={
         !phone ? (
-          <div className="flex items-center justify-center gap-3 border-t border-border px-3 py-2 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <Hint>↑↓</Hint> to move
-            </span>
-            <span className="flex items-center gap-1">
-              <Hint>↵</Hint> to open
-            </span>
-            <span className="flex items-center gap-1">
-              <Hint>esc</Hint> to close
-            </span>
-          </div>
+          <CommandFooter>
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <KbdGroup dir="ltr">
+                  <Kbd>
+                    <HugeiconsIcon icon={ArrowUp02Icon} strokeWidth={2} />
+                  </Kbd>
+                  <Kbd>
+                    <HugeiconsIcon icon={ArrowDown02Icon} strokeWidth={2} />
+                  </Kbd>
+                </KbdGroup>
+                <span>to move</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Hint>↵</Hint>
+                <span>to open</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Hint>esc</Hint>
+              <span>to close</span>
+            </div>
+          </CommandFooter>
         ) : null
       }
     >
       {matchingShortcuts.length > 0 ? (
-        <CommandGroup heading="Shortcuts">
+        <CommandGroup>
+          <CommandGroupLabel>{t("palette.shortcuts")}</CommandGroupLabel>
           {matchingShortcuts.map((item) => (
             <CommandItem
               key={item.id}
               value={item.id}
-              onSelect={() => runShortcut(item)}
+              onClick={() => runShortcut(item)}
             >
               {item.label}
-              {item.hint && !phone ? <Hint>{item.hint}</Hint> : null}
+              {item.hint && !phone ? (
+                <CommandShortcut dir="ltr">{item.hint}</CommandShortcut>
+              ) : null}
             </CommandItem>
           ))}
         </CommandGroup>
       ) : null}
       {matchingSettings.length > 0 ? (
-        <CommandGroup heading="Settings">
+        <CommandGroup>
+          <CommandGroupLabel>{t("palette.settings")}</CommandGroupLabel>
           {matchingSettings.map((item) => (
             <CommandItem
               key={item.id}
               value={item.id}
-              onSelect={() => runSetting(item)}
+              onClick={() => runSetting(item)}
             >
               {item.label}
             </CommandItem>
@@ -644,7 +670,8 @@ export function CommandPalette({
         </CommandGroup>
       ) : null}
       {searching ? (
-        <CommandGroup heading="Invoices">
+        <CommandGroup>
+          <CommandGroupLabel>{t("palette.invoices")}</CommandGroupLabel>
           {!invoiceView || invoiceView.status === "pending"
             ? statusRow("invoices-loading", "Searching invoices…")
             : invoiceView.status === "error"
@@ -655,7 +682,7 @@ export function CommandPalette({
                     <CommandItem
                       key={row.id}
                       value={`invoice-${row.id}`}
-                      onSelect={() =>
+                      onClick={() =>
                         closeThenRun(
                           () =>
                             void navigate({
@@ -672,7 +699,8 @@ export function CommandPalette({
         </CommandGroup>
       ) : null}
       {searching ? (
-        <CommandGroup heading="Quotes">
+        <CommandGroup>
+          <CommandGroupLabel>{t("palette.quotes")}</CommandGroupLabel>
           {!quoteView || quoteView.status === "pending"
             ? statusRow("quotes-loading", "Searching quotes…")
             : quoteView.status === "error"
@@ -683,7 +711,7 @@ export function CommandPalette({
                     <CommandItem
                       key={item.id}
                       value={`quote-${item.id}`}
-                      onSelect={() =>
+                      onClick={() =>
                         closeThenRun(
                           () =>
                             void navigate({
@@ -700,7 +728,8 @@ export function CommandPalette({
         </CommandGroup>
       ) : null}
       {searching ? (
-        <CommandGroup heading="Customers & suppliers">
+        <CommandGroup>
+          <CommandGroupLabel>{t("palette.parties")}</CommandGroupLabel>
           {partiesQuery.isPending
             ? statusRow("parties-loading", "Searching customers…")
             : partiesQuery.isError
@@ -714,7 +743,7 @@ export function CommandPalette({
                     <CommandItem
                       key={party.id}
                       value={`party-${party.id}`}
-                      onSelect={() =>
+                      onClick={() =>
                         closeThenRun(
                           () =>
                             void navigate(
@@ -737,7 +766,8 @@ export function CommandPalette({
         </CommandGroup>
       ) : null}
       {searching ? (
-        <CommandGroup heading="Products">
+        <CommandGroup>
+          <CommandGroupLabel>{t("palette.products")}</CommandGroupLabel>
           {productsQuery.isPending || variantsQuery.isPending
             ? statusRow("products-loading", "Searching products…")
             : productsQuery.isError || variantsQuery.isError
@@ -752,7 +782,7 @@ export function CommandPalette({
                       <CommandItem
                         key={row.id}
                         value={`product-${row.id}`}
-                        onSelect={() =>
+                        onClick={() =>
                           closeThenRun(() => void navigate({ to: "/catalog" }))
                         }
                       >
@@ -763,7 +793,7 @@ export function CommandPalette({
                       <CommandItem
                         key={row.id}
                         value={`variant-${row.id}`}
-                        onSelect={() =>
+                        onClick={() =>
                           closeThenRun(() => void navigate({ to: "/catalog" }))
                         }
                       >
@@ -774,7 +804,8 @@ export function CommandPalette({
         </CommandGroup>
       ) : null}
       {showDevices ? (
-        <CommandGroup heading="Devices">
+        <CommandGroup>
+          <CommandGroupLabel>{t("palette.devices")}</CommandGroupLabel>
           {!deviceView || deviceView.status === "pending"
             ? statusRow("devices-loading", "Searching devices…")
             : deviceView.status === "error"
@@ -785,7 +816,7 @@ export function CommandPalette({
                     <CommandItem
                       key={device.id}
                       value={`device-${device.id}`}
-                      onSelect={() =>
+                      onClick={() =>
                         closeThenRun(
                           () =>
                             void navigate({

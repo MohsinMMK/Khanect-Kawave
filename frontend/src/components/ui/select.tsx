@@ -27,6 +27,10 @@ export const selectTriggerVariants = cva(
         default: "",
         lg: "min-h-11 md:min-h-9",
         md: "min-h-8 gap-1.5 px-[calc(--spacing(2.5)-1px)] md:min-h-7",
+        // The value alone, for a start addon inside an input group: the
+        // group draws the border and the focus ring.
+        inline:
+          "h-auto min-h-0 w-auto min-w-0 gap-1 border-transparent bg-transparent px-0 shadow-none before:hidden focus-visible:border-transparent focus-visible:ring-0 md:min-h-0 dark:bg-transparent",
       },
     },
   }

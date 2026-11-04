@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useRef,
   useState,
@@ -18,7 +19,11 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import {
+  OTPField,
+  OTPFieldInput,
+  OTPFieldSeparator,
+} from "@/components/ui/otp-field"
 import { Spinner } from "@/components/ui/spinner"
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
@@ -30,6 +35,7 @@ import { enterAccessCode, waitingForAccess } from "./shop-access"
 
 /** The waiting page checks for the owner's approval this often. */
 export const ACCESS_RECHECK_MS = 10_000
+const ACCESS_CODE_DIGITS = 6
 const CODE_FORMAT = "Enter the 6-digit access code."
 /** One id, so the code path and the approval watcher show one toast. */
 const APPROVED_TOAST = "shop-access-approved"
@@ -150,25 +156,39 @@ export function AccessCodeForm({ children }: { children?: ReactNode } = {}) {
       <FieldGroup density="form-compact">
         <Field data-invalid={Boolean(shownProblem) || undefined}>
           <FieldLabel htmlFor="shop-access-code">Access code</FieldLabel>
-          <Input
-            ref={input}
+          <OTPField
             id="shop-access-code"
             name="access_code"
+            dir="ltr"
+            length={ACCESS_CODE_DIGITS}
             value={code}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={9}
-            autoFocus
             disabled={pending}
-            aria-invalid={Boolean(shownProblem)}
-            aria-describedby={
-              shownProblem ? "shop-access-code-error" : undefined
-            }
-            onChange={(event) => {
-              setCode(event.target.value)
+            onValueChange={(next) => {
+              setCode(next)
               setWrong(null)
             }}
-          />
+          >
+            {Array.from({ length: ACCESS_CODE_DIGITS }, (_, index) => (
+              <Fragment key={index}>
+                {index === ACCESS_CODE_DIGITS / 2 ? (
+                  <OTPFieldSeparator />
+                ) : null}
+                <OTPFieldInput
+                  ref={index === 0 ? input : undefined}
+                  autoFocus={index === 0}
+                  aria-invalid={Boolean(shownProblem) || undefined}
+                  aria-describedby={
+                    shownProblem ? "shop-access-code-error" : undefined
+                  }
+                  aria-label={
+                    index === 0
+                      ? undefined
+                      : `Digit ${index + 1} of ${ACCESS_CODE_DIGITS}`
+                  }
+                />
+              </Fragment>
+            ))}
+          </OTPField>
           {shownProblem ? (
             <FieldError id="shop-access-code-error">{shownProblem}</FieldError>
           ) : null}

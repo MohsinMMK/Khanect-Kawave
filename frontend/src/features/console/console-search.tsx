@@ -6,8 +6,8 @@ import { useNavigate } from "@tanstack/react-router"
 
 import { PaletteDialog } from "@/components/command-palette/palette-dialog"
 import {
-  CommandEmpty,
   CommandGroup,
+  CommandGroupLabel,
   CommandItem,
 } from "@/components/ui/command"
 import { useT } from "@/lib/i18n/i18n"
@@ -83,12 +83,13 @@ export function ConsoleSearch({
       onQueryChange={setQuery}
     >
       {matchingPages.length > 0 ? (
-        <CommandGroup heading={t("console.search.pages")}>
+        <CommandGroup>
+          <CommandGroupLabel>{t("console.search.pages")}</CommandGroupLabel>
           {matchingPages.map((page) => (
             <CommandItem
               key={page.key}
               value={`page-${page.key}`}
-              onSelect={() => choose(page.open)}
+              onClick={() => choose(page.open)}
             >
               <HugeiconsIcon
                 icon={page.icon}
@@ -101,12 +102,13 @@ export function ConsoleSearch({
         </CommandGroup>
       ) : null}
       {matchingShops.length > 0 ? (
-        <CommandGroup heading={t("console.nav.shops")}>
+        <CommandGroup>
+          <CommandGroupLabel>{t("console.nav.shops")}</CommandGroupLabel>
           {matchingShops.map((shop) => (
             <CommandItem
               key={shop.business_id}
               value={`shop-${shop.business_id}`}
-              onSelect={() => choose(() => openShop(shop))}
+              onClick={() => choose(() => openShop(shop))}
             >
               <HugeiconsIcon
                 icon={Store01Icon}
@@ -126,9 +128,18 @@ export function ConsoleSearch({
           ))}
         </CommandGroup>
       ) : null}
-      <CommandEmpty>
-        {shops.isPending ? t("console.home.loading") : t("console.search.none")}
-      </CommandEmpty>
+      {matchingPages.length === 0 && matchingShops.length === 0 ? (
+        // Pages and shops are filtered here, so the list itself is empty (the
+        // built-in empty state needs the Command's own items).
+        <p
+          role="status"
+          className="py-6 text-center text-base text-muted-foreground md:text-sm"
+        >
+          {shops.isPending
+            ? t("console.home.loading")
+            : t("console.search.none")}
+        </p>
+      ) : null}
     </PaletteDialog>
   )
 }
