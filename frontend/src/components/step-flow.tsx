@@ -234,9 +234,7 @@ export function StepFlow({
           min={0}
           max={steps.length}
           value={activeStep + 1}
-          getAriaValueText={() =>
-            `Step ${activeStep + 1} of ${steps.length}`
-          }
+          getAriaValueText={() => `Step ${activeStep + 1} of ${steps.length}`}
           className="w-24 shrink-0"
         >
           <ProgressValue>

@@ -206,12 +206,12 @@ export function SettingsMediaRow({
           {title}
         </ItemTitle>
         {description ? (
-          <ItemDescription dir="auto">
-            {description}
-          </ItemDescription>
+          <ItemDescription dir="auto">{description}</ItemDescription>
         ) : null}
       </ItemContent>
-      {actions ? <ItemActions className="flex-wrap">{actions}</ItemActions> : null}
+      {actions ? (
+        <ItemActions className="flex-wrap">{actions}</ItemActions>
+      ) : null}
     </Item>
   )
 }

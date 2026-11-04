@@ -24,9 +24,7 @@ describe("RecordStatusField", () => {
     const field = screen.getByRole("combobox", { name: "Status" })
     await user.click(field)
     await user.click(await screen.findByRole("option", { name: "Archived" }))
-    await user.click(
-      await screen.findByRole("button", { name: "Keep active" })
-    )
+    await user.click(await screen.findByRole("button", { name: "Keep active" }))
 
     await waitFor(() => expect(field).toHaveFocus())
     expect(field).toHaveTextContent("Active")
