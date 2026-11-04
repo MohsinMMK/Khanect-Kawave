@@ -253,7 +253,7 @@ export function RegisterItemPicker<V extends string>({
   onPick: (value: V, added: boolean) => void
   onRemove: (value: V) => void
   /**
-   * Sized like the record action chips beside it (44px on phones), its
+   * Sized like the record action chips beside it (36px on phones), its
    * label dropped only when the row's labels do not fit (or, on a full
    * record page, when that alone keeps the chips to fewer lines).
    */

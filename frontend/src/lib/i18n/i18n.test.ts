@@ -43,6 +43,15 @@ describe("interface text catalogs", () => {
     expect(translate("ar", KEY)).toBe("تعذّر تأكيد تغيير الفريق")
   })
 
+  it("loads Calendar text with its route, except the record menu's word", async () => {
+    const { loadMessages, translate } = await freshI18n()
+    expect(translate("ar", "shell.showOnCalendar")).toBe("إظهار في التقويم")
+    expect(translate("en", "calendar.retry")).toBe("calendar.retry")
+
+    await loadMessages("calendar", "ar")
+    expect(translate("ar", "calendar.retry")).toBe("حاول مرة أخرى")
+  })
+
   it("loads the saved language for a route loader", async () => {
     writeAppearancePreferences({
       ...DEFAULT_APPEARANCE_PREFERENCES,

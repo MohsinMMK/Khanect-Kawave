@@ -22,19 +22,19 @@ export function stocktakeColumns({
       id: "name",
       header: "Count",
       sortKey: "name",
+      media: () => (
+        <IconTile size="sm">
+          <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
+        </IconTile>
+      ),
       cell: (row) => {
         const name = stocktakeName(row)
         return (
-          <span className="flex max-w-56 min-w-0 items-center gap-2 sm:max-w-80 xl:max-w-96">
-            <IconTile size="sm">
-              <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
-            </IconTile>
-            <RecordLinkCell
-              label={name}
-              accessibleLabel={`Open stock count ${name}`}
-              onOpen={() => onOpen(row)}
-            />
-          </span>
+          <RecordLinkCell
+            label={name}
+            accessibleLabel={`Open stock count ${name}`}
+            onOpen={() => onOpen(row)}
+          />
         )
       },
     },

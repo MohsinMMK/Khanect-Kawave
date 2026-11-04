@@ -4,6 +4,21 @@ import { useEffect } from "react"
 import { ApiRequestError, apiCsv, apiRequest } from "@/lib/http"
 import { confirmOnce } from "@/lib/account-lifecycle"
 
+import { consoleGone, consoleKeys } from "./console-me"
+import type { ConsoleActivityFilter } from "./console-route-search"
+
+export {
+  consoleGone,
+  consoleKeys,
+  consoleSignedOut,
+  fetchConsoleMe,
+} from "./console-me"
+export {
+  CONSOLE_ACTIVITY_KINDS,
+  type ConsoleActivityFilter,
+  type ConsoleActivityKind,
+} from "./console-route-search"
+
 /**
  * The Console: its own operator accounts, sessions and cookies, apart from
  * every shop. `GET /api/console/auth/me` answers 401 without a Console
@@ -186,41 +201,6 @@ type ConsoleSummary = { waiting: number }
 /** Shops that finished setup and wait for the owner. */
 export function isWaitingForApproval(shop: ConsoleShop): boolean {
   return shop.access_status === "pending" && shop.setup_finished
-}
-
-/**
- * The Console endpoints answer 404 without a live Console session, so a 404
- * on a reread means the session ended (signed out elsewhere, idle too long).
- * Retrying cannot help: polling stops and `me` is reread.
- */
-export function consoleGone(error: unknown): boolean {
-  return error instanceof ApiRequestError && error.status === 404
-}
-
-export const consoleKeys = {
-  me: ["console", "me"] as const,
-  security: ["console", "security"] as const,
-  summary: ["console", "summary"] as const,
-  shops: ["console", "shops"] as const,
-  shop: (businessId: string) => ["console", "shops", businessId] as const,
-  notes: (businessId: string) =>
-    ["console", "shops", businessId, "notes"] as const,
-  plans: ["console", "plans"] as const,
-  /** Every Overview range, for invalidation. */
-  overviewAll: ["console", "overview"] as const,
-  overview: (days: ConsoleTrendDays) => ["console", "overview", days] as const,
-  activity: (filter: ConsoleActivityFilter) =>
-    ["console", "activity", filter] as const,
-  operators: ["console", "operators"] as const,
-  signIns: ["console", "sign-ins"] as const,
-  email: ["console", "email"] as const,
-  system: ["console", "system"] as const,
-  settings: ["console", "settings"] as const,
-  announcements: ["console", "announcements"] as const,
-  team: ["console", "team"] as const,
-  /** Every Support list, for invalidation. */
-  supportAll: ["console", "support"] as const,
-  support: (show: ConsoleSupportShow) => ["console", "support", show] as const,
 }
 
 const fetchConsoleSummary = (signal?: AbortSignal) =>
@@ -704,25 +684,6 @@ export const fetchConsoleOverview = (
     signal,
   })
 
-/** The kinds of action the Activity log filters by. */
-export const CONSOLE_ACTIVITY_KINDS = [
-  "shops",
-  "people",
-  "plans",
-  "console",
-] as const
-export type ConsoleActivityKind = (typeof CONSOLE_ACTIVITY_KINDS)[number]
-
-/** Dates are YYYY-MM-DD in the operator's time zone, both included. */
-export type ConsoleActivityFilter = {
-  operator?: string
-  shop?: string
-  person?: string
-  kind?: ConsoleActivityKind
-  from?: string
-  to?: string
-}
-
 function activityQuery(
   filter: ConsoleActivityFilter,
   cursor?: string,
@@ -1187,17 +1148,6 @@ export const updateConsoleNotifications = (
 
 /** Matches the `console_operators_display_name_valid` check. */
 export const CONSOLE_NAME_MAX_CHARS = 120
-
-/** The signed-in operator; 401 without a Console session. */
-export const fetchConsoleMe = (signal?: AbortSignal) =>
-  apiRequest<{ operator: ConsoleOperator }>("GET", "/api/console/auth/me", {
-    signal,
-  }).then((result) => result.operator)
-
-/** No Console session: the sign-in page shows. */
-export function consoleSignedOut(error: unknown): boolean {
-  return error instanceof ApiRequestError && error.status === 401
-}
 
 /** A right password without a code answers `two_factor_required`. */
 export const signInToConsole = (body: {

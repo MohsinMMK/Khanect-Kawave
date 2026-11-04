@@ -830,6 +830,9 @@ export const consolePagesEn = {
   "console.signup.blockedHint": "One per line, like example.com.",
   "console.signup.domainInvalid": "{domain} is not an email domain.",
   "console.signup.domainsTooMany": "Block up to {max} domains.",
+  "console.dateTime.placeholder": "Choose a date and time",
+  "console.dateTime.time": "{field} time",
+  "console.dateTime.clear": "Clear date and time",
   "console.signup.windowStarts": "Maintenance starts",
   "console.signup.windowEnds": "Maintenance ends",
   "console.signup.windowHint":

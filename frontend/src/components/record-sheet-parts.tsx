@@ -294,7 +294,7 @@ export function ShowOnCalendarItem({
       }
     >
       <HugeiconsIcon icon={Calendar03Icon} aria-hidden="true" />
-      {t("calendar.showOnCalendar")}
+      {t("shell.showOnCalendar")}
     </DropdownMenuItem>
   )
 }

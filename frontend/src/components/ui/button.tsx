@@ -47,8 +47,8 @@ export const buttonVariants = cva(
           "aspect-square h-auto w-full p-2 print:size-20",
         // A labelled view-row button (the reports Period): an icon alone only when
         // the row's labels would not fit on one line (useFitLabels marks the
-        // row; the label span carries `in-data-[labels=icons]:hidden`); a
-        // 44px target on phones, like the view chips beside it.
+        // row; the label span carries `in-data-[labels=icons]:hidden`); 36px
+        // on phones, like the view chips beside it.
         "fit-label":
           "h-8 gap-1.5 px-[calc(--spacing(3)-1px)] in-data-[labels=icons]:size-8 in-data-[labels=icons]:px-0 max-md:h-9 max-md:in-data-[labels=icons]:size-9",
         "header-action":
@@ -68,8 +68,8 @@ export const buttonVariants = cva(
           "-mx-1 h-7 gap-1 px-1 max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2 [&_svg:not([class*='size-'])]:size-3.5",
         "inline-edit-start":
           "-ms-2 h-auto min-h-8 gap-1.5 px-2 py-1 max-md:min-h-9",
-        // Matches a register view tab in the 44px view row; a 44px target
-        // on phones (DESIGN touch height).
+        // Matches a register view tab in the 44px view row; 36px on phones
+        // (coss's phone height).
         "view-chip":
           "gap-2 px-[calc(--spacing(2.5)-1px)] max-md:h-9 max-md:px-[calc(--spacing(3.5)-1px)] md:h-8",
         // The phone dock: a tab is an icon over a 10px label in the dock's

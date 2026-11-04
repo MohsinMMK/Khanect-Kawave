@@ -6,7 +6,6 @@ import {
   calendarDaysBetween,
   deriveInvoicePaymentState,
   formatDueDate,
-  invoiceDueText,
   invoiceReceivable,
   invoiceTermsDays,
   invoiceTermsError,
@@ -25,30 +24,8 @@ function receivable(original: string, open: string): DocumentBalance {
   }
 }
 
-describe("due date and terms", () => {
-  it("states recorded or changed terms, one fact, or that no due date was recorded", () => {
-    const provenance = "recorded"
-    expect(
-      invoiceDueText({
-        due_on: "2026-10-14",
-        payment_terms_days: 14,
-        provenance,
-      })
-    ).toBe("Due 14 Oct 2026 · 14-day terms")
-    expect(
-      invoiceDueText({
-        due_on: "2026-10-14",
-        payment_terms_days: null,
-        provenance,
-      })
-    ).toBe("Due 14 Oct 2026")
-    expect(
-      invoiceDueText({ due_on: null, payment_terms_days: 30, provenance })
-    ).toBe("30-day terms · No due date recorded")
-    expect(
-      invoiceDueText({ due_on: null, payment_terms_days: null, provenance })
-    ).toBe("No due date recorded")
-    expect(invoiceDueText(undefined)).toBe("No due date recorded")
+describe("due date", () => {
+  it("formats a recorded date and rejects anything else", () => {
     expect(formatDueDate("2026-10-14")).toBe("14 Oct 2026")
     expect(formatDueDate("2026-01-01")).toBe("1 Jan 2026")
     expect(formatDueDate("2026-13-01")).toBeNull()

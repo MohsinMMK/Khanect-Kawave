@@ -127,9 +127,6 @@ impl ActivityAccess {
             .filter(|doc_type| cashier_may_view_doc(doc_type))
             .map(|doc_type| format!("'{doc_type}'"))
             .collect();
-        if types.is_empty() {
-            return "FALSE".to_owned();
-        }
         format!("orig.doc_type IN ({})", types.join(", "))
     }
 }
@@ -178,10 +175,11 @@ macro_rules! stock_location {
     };
 }
 
-/// A posted or cancelled document of one type, on its effective date. The
-/// predicate keeps `transaction_date` bare, so `documents_effective_date_idx`
-/// serves the dated rows and the per-type `posted_at` index the older ones
-/// that never got a date.
+/// A live posted document of one type, on its effective date. A cancelled
+/// document counts nowhere (`docs/policies.md`): its `reversal` entry names and
+/// opens it instead. The predicate keeps `transaction_date` bare, so
+/// `documents_effective_date_idx` serves the dated rows and the per-type
+/// `posted_at` index the older ones that never got a date.
 macro_rules! document_source {
     ($doc_type:literal, $location:expr, $target:literal, $joins:literal) => {
         concat!(
@@ -197,7 +195,10 @@ macro_rules! document_source {
              LEFT JOIN parties p ON p.id = d.party_id ", $joins, "
              WHERE d.doc_type = '", $doc_type, "' AND d.status IN ('posted', 'reversed')
                AND ((d.transaction_date >= $1 AND d.transaction_date < $2)
-                    OR (d.transaction_date IS NULL AND ", in_range!("d.posted_at"), "))"
+                    OR (d.transaction_date IS NULL AND ", in_range!("d.posted_at"), "))
+               AND NOT EXISTS (SELECT 1 FROM documents rev
+                               WHERE rev.originating_document_id = d.id
+                                 AND rev.doc_type = 'reversal' AND rev.status = 'posted')"
         )
     };
 }
@@ -856,7 +857,7 @@ const ACTIVITY_SOURCES: &[ActivitySource] = &[
              LEFT JOIN device_warranties w ON w.id = wc.warranty_id
              LEFT JOIN documents sd ON sd.id = w.sale_document_id
              LEFT JOIN parties pa ON pa.id = sd.party_id
-             WHERE wce.from_status IS NOT NULL AND ", in_range!("wce.created_at")
+             WHERE wce.from_status <> wce.to_status AND ", in_range!("wce.created_at")
         ),
     },
 ];

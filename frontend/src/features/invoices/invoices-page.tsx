@@ -9,6 +9,7 @@ import {
   Calendar03Icon,
 } from "@hugeicons/core-free-icons"
 
+import type { RecordListFacts } from "@/components/record-list-model"
 import { RegisterContent } from "@/components/register-content"
 import { FilterChoice } from "@/components/filter-fields"
 import { IconTile } from "@/components/icon-tile"
@@ -274,6 +275,17 @@ export function InvoicesPage({
     const byId = registerColumns(invoices, openRow)
     return shownIds.map((id) => byId[id])
   }, [invoices, openRow, shownIds])
+  const listFacts = useMemo<RecordListFacts<DocumentSummary>>(() => {
+    const byId = registerColumns(invoices, openRow)
+    return {
+      media: byId.number.media,
+      title: byId.number,
+      details: [byId.customer, byId.date],
+      value: byId.total,
+      // Whether it is paid says more than Posted; returns have no payment.
+      status: invoices ? byId.payment : byId.status,
+    }
+  }, [invoices, openRow])
   const exportColumns = useMemo(
     () => exportColumnsFromTable(columns),
     [columns]
@@ -462,6 +474,7 @@ export function InvoicesPage({
             view={view}
             viewProps={viewProps}
             columns={columns}
+            listFacts={listFacts}
             filtered={Boolean(settledSearch || dateApplied || payment.length)}
             onClearFilters={clearFilters}
             onNewSale={() => openSale()}
@@ -497,6 +510,7 @@ function RegisterViewContent({
   view,
   viewProps,
   columns,
+  listFacts,
   filtered,
   onClearFilters,
   onNewSale,
@@ -508,6 +522,7 @@ function RegisterViewContent({
   view: InvoiceView
   viewProps: RegisterViewProps
   columns: RecordsTableColumn<DocumentSummary>[]
+  listFacts: RecordListFacts<DocumentSummary>
   filtered: boolean
   onClearFilters: () => void
   onNewSale: () => void
@@ -539,6 +554,7 @@ function RegisterViewContent({
           key={view}
           {...viewProps}
           columns={columns}
+          listFacts={listFacts}
           empty={empty}
         />
       )
@@ -562,10 +578,12 @@ function RegisterViewContent({
 
 function InvoiceRegisterList({
   columns,
+  listFacts,
   empty,
   ...props
 }: RegisterViewProps & {
   columns: RecordsTableColumn<DocumentSummary>[]
+  listFacts: RecordListFacts<DocumentSummary>
   empty: ReactNode
 }) {
   const invoices = props.query.scope === "sale"
@@ -580,6 +598,7 @@ function InvoiceRegisterList({
     <RegisterRecords
       register={register}
       columns={columns}
+      listFacts={listFacts}
       caption={invoices ? "Invoices" : "Returns"}
       empty={empty}
       selectedId={props.selectedId}
@@ -723,26 +742,26 @@ function registerColumns(
       id: "number",
       header: invoices ? "Invoice" : "Return",
       sortKey: "number",
+      media: () => (
+        <IconTile size="xs">
+          <HugeiconsIcon
+            icon={invoices ? Invoice01Icon : ArrowTurnBackwardIcon}
+            aria-hidden="true"
+            className="size-4"
+          />
+        </IconTile>
+      ),
       cell: (row) => (
-        <span className="flex min-w-0 items-center gap-2">
-          <IconTile size="xs">
-            <HugeiconsIcon
-              icon={invoices ? Invoice01Icon : ArrowTurnBackwardIcon}
-              aria-hidden="true"
-              className="size-4"
-            />
-          </IconTile>
-          <Button
-            type="button"
-            variant="link"
-            size="text-link"
-            className="whitespace-nowrap"
-            aria-label={`Show ${row.doc_number}`}
-            onClick={() => onOpen(row)}
-          >
-            <bdi>{row.doc_number}</bdi>
-          </Button>
-        </span>
+        <Button
+          type="button"
+          variant="link"
+          size="text-link"
+          className="whitespace-nowrap"
+          aria-label={`Show ${row.doc_number}`}
+          onClick={() => onOpen(row)}
+        >
+          <bdi>{row.doc_number}</bdi>
+        </Button>
       ),
     },
     customer: {

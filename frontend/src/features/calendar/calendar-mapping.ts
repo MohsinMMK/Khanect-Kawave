@@ -10,7 +10,6 @@ import type {
   Lane,
   LaneAdapter,
 } from "@/components/kloq"
-import { calendarAr, calendarEn } from "@/lib/i18n/messages/calendar"
 
 import {
   CALENDAR_COLORS,
@@ -71,12 +70,10 @@ function withoutUndefined<T extends object>(value: T): T {
 /**
  * The stand-in titles an untitled event is saved with (the API needs a
  * title). They read back as no title, so kloq shows its own placeholder and
- * an event drawn and then named does not start with this word.
+ * an event drawn and then named does not start with this word. Written out
+ * because each language's catalog loads alone; the tests check they match.
  */
-const UNTITLED_TITLES: ReadonlySet<string> = new Set([
-  calendarEn["calendar.untitled"],
-  calendarAr["calendar.untitled"],
-])
+const UNTITLED_TITLES: ReadonlySet<string> = new Set(["Untitled", "بدون عنوان"])
 
 /** A server event as a kloq event. Server bookkeeping (version, authors) stays out. */
 export function serverEventToCalEvent(view: CalendarEventView): ShopCalEvent {

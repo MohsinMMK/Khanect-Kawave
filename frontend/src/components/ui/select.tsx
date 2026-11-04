@@ -30,7 +30,7 @@ export const selectTriggerVariants = cva(
         // The value alone, for a start addon inside an input group: the
         // group draws the border and the focus ring.
         inline:
-          "h-auto min-h-0 w-auto min-w-0 gap-1 border-transparent bg-transparent px-0 text-base shadow-none before:hidden focus-visible:border-transparent focus-visible:ring-0 sm:text-sm md:min-h-0 dark:bg-transparent",
+          "h-auto min-h-0 w-auto min-w-0 gap-1 border-transparent bg-transparent px-0 text-sm shadow-none before:hidden focus-visible:border-transparent focus-visible:ring-0 md:min-h-0 dark:bg-transparent",
       },
     },
   }

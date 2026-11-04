@@ -24,9 +24,11 @@ export function RegisterContent({
   tableOnly?: boolean
 }) {
   const stored = useStoredRegisterLayout()
+  const shown = tableOnly ? "table" : (layout ?? stored)
   return (
-    <RegisterLayoutContext value={tableOnly ? "table" : (layout ?? stored)}>
+    <RegisterLayoutContext value={shown}>
       <section
+        data-register-layout={shown}
         className={cn("flex min-w-0 flex-col gap-4 pt-4", className)}
         {...props}
       />

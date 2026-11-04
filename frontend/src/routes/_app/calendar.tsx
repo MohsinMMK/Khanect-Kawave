@@ -5,6 +5,7 @@ import {
   type CalendarSearch,
 } from "@/features/calendar/calendar-search"
 import { CalendarWorkspace } from "@/features/calendar/calendar-workspace"
+import { loadMessages } from "@/lib/i18n/i18n"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**
@@ -14,6 +15,8 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  */
 export const Route = createFileRoute("/_app/calendar")({
   validateSearch: validateCalendarSearch,
+  // Calendar text loads with the page, in the saved language only.
+  loader: () => loadMessages("calendar"),
   component: CalendarRoute,
 })
 

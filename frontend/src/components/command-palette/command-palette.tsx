@@ -175,10 +175,16 @@ export function CommandPalette({
   const [searchNonce, setSearchNonce] = useState(0)
   const [remote, setRemote] = useState<RemoteResults>(IDLE_REMOTE)
   const lastFocused = useRef<HTMLElement | null>(null)
+  const openRef = useRef(open)
+  useEffect(() => {
+    openRef.current = open
+  }, [open])
   /** Action queued while the palette dismisses; runs after React commits. */
   const pendingRun = useRef<(() => void) | null>(null)
 
   const openPalette = useCallback((returnFocus?: HTMLElement | null) => {
+    // Already open: its search and where focus returns stay as they are.
+    if (openRef.current) return
     if (
       typeof document !== "undefined" &&
       document.activeElement instanceof HTMLElement

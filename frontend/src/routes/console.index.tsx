@@ -4,7 +4,7 @@ import { ConsoleHome } from "@/features/console/console-home"
 import {
   validateConsoleSearch,
   type ConsoleSearch,
-} from "@/features/console/console-register"
+} from "@/features/console/console-route-search"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**

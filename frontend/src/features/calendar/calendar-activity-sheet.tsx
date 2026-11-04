@@ -7,7 +7,7 @@ import { LoadMoreRecords } from "@/components/load-more-records"
 import { QueryGate } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { CompactEmpty } from "@/components/compact-empty"
 import {
   Item,
   ItemContent,
@@ -62,7 +62,7 @@ function ActivityRow({
   showKind: boolean
 }) {
   const t = useT()
-  const destination = activityDestination(entry.target)
+  const destination = activityDestination(entry.target, entry.kind)
   const content = (
     <>
       <ItemContent>
@@ -164,13 +164,7 @@ export function CalendarActivitySheet({
               ))}
             </RecordPanel>
           ) : (
-            <Empty variant="compact">
-              <EmptyHeader>
-                <EmptyDescription>
-                  {t("calendar.activity.empty")}
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <CompactEmpty>{t("calendar.activity.empty")}</CompactEmpty>
           )}
           <LoadMoreRecords
             hasMore={activity.hasNextPage}

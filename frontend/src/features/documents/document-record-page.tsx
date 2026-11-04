@@ -51,7 +51,7 @@ import {
 } from "@/components/record-sheet-parts"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { CompactEmpty } from "@/components/compact-empty"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -703,13 +703,7 @@ function DocumentSections({
 /** Each line with its quantity, price and amount. */
 function DocumentLines({ document }: { document: DocumentView }) {
   if (!document.lines.length)
-    return (
-      <Empty variant="compact" kind="nothing-yet">
-        <EmptyHeader>
-          <EmptyDescription>No item lines.</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
+    return <CompactEmpty kind="nothing-yet">No item lines.</CompactEmpty>
   return (
     <ul className="flex min-w-0 flex-col divide-y divide-border">
       {document.lines.map((line) => {

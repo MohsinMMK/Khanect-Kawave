@@ -13,6 +13,11 @@ import {
 import { formatDateOnly, parseDateOnly } from "@/lib/date-only"
 import { cn } from "cn"
 
+/** The month picker's reach when a field sets no limit of its own. */
+function yearsFrom(years: number) {
+  return new Date(new Date().getFullYear() + years, 0, 1)
+}
+
 export function DatePickerField({
   id,
   label,
@@ -25,6 +30,7 @@ export function DatePickerField({
   clearable = true,
   minDate,
   maxDate,
+  today,
   disabled = false,
   labelHidden = false,
   externalLabel = false,
@@ -43,6 +49,8 @@ export function DatePickerField({
   /** Earliest and latest choosable YYYY-MM-DD dates; the calendar opens on the earliest when empty. */
   minDate?: string
   maxDate?: string
+  /** The shop's today as YYYY-MM-DD, for the calendar's today dot; the device's otherwise. */
+  today?: string
   disabled?: boolean
   /** Keeps the label for screen readers only, beside a visible row label. */
   labelHidden?: boolean
@@ -129,7 +137,11 @@ export function DatePickerField({
           <Calendar
             mode="single"
             selected={selectedDate}
+            captionLayout="dropdown"
+            startMonth={earliest ?? yearsFrom(-20)}
+            endMonth={latest ?? yearsFrom(10)}
             defaultMonth={selectedDate ?? earliest}
+            today={today ? parseDateOnly(today) : undefined}
             disabled={[
               ...(earliest ? [{ before: earliest }] : []),
               ...(latest ? [{ after: latest }] : []),

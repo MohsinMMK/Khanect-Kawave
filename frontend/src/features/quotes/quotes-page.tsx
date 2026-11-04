@@ -520,26 +520,26 @@ function quoteColumns(
       id: "number",
       header: "Quote",
       sortKey: "number",
+      media: () => (
+        <IconTile size="xs">
+          <HugeiconsIcon
+            icon={FileDollarIcon}
+            aria-hidden="true"
+            className="size-4"
+          />
+        </IconTile>
+      ),
       cell: (row) => (
-        <span className="flex min-w-0 items-center gap-2">
-          <IconTile size="xs">
-            <HugeiconsIcon
-              icon={FileDollarIcon}
-              aria-hidden="true"
-              className="size-4"
-            />
-          </IconTile>
-          <Button
-            type="button"
-            variant="link"
-            size="text-link"
-            className="whitespace-nowrap"
-            aria-label={`Show ${row.work_number}`}
-            onClick={() => onOpen(row)}
-          >
-            <bdi>{row.work_number}</bdi>
-          </Button>
-        </span>
+        <Button
+          type="button"
+          variant="link"
+          size="text-link"
+          className="whitespace-nowrap"
+          aria-label={`Show ${row.work_number}`}
+          onClick={() => onOpen(row)}
+        >
+          <bdi>{row.work_number}</bdi>
+        </Button>
       ),
     },
     customer: {

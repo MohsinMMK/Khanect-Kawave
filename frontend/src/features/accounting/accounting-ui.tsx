@@ -2,7 +2,7 @@ import { MoneyText } from "@/components/money-text"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { CompactEmpty } from "@/components/compact-empty"
 import {
   Table,
   TableBody,
@@ -45,11 +45,7 @@ export function StatementTable({
         {title}
       </SectionTitle>
       {rows.length === 0 ? (
-        <Empty variant="compact" kind="nothing-yet">
-          <EmptyHeader>
-            <EmptyDescription>No balances yet.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <CompactEmpty kind="nothing-yet">No balances yet.</CompactEmpty>
       ) : (
         <Table grid>
           <TableHeader>

@@ -7,4 +7,6 @@ await Promise.all([
   loadMessages("settings", "ar"),
   loadMessages("console", "en"),
   loadMessages("console", "ar"),
+  loadMessages("calendar", "en"),
+  loadMessages("calendar", "ar"),
 ])

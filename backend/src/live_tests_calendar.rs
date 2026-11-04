@@ -1497,6 +1497,13 @@ async fn live_tests_calendar_activity_documents_access_dates_and_privacy() {
             Some("act-supplier"),
             Some("act-bill-cancel"),
         ),
+        (
+            "act-bill-split",
+            "supplier_purchase",
+            "PO-SPLIT",
+            Some("act-supplier"),
+            None,
+        ),
         ("act-wc", "warranty_claim", "WC-1", None, None),
         ("act-journal", "accountant_journal", "AJ-1", None, None),
     ] {
@@ -1513,8 +1520,8 @@ async fn live_tests_calendar_activity_documents_access_dates_and_privacy() {
     // Stock at one place shows that place; stock at two shows none.
     for (id, document, location) in [
         ("act-ev-1", "act-bill", "act-loc-a"),
-        ("act-ev-2", "act-bill-cancel", "act-loc-a"),
-        ("act-ev-3", "act-bill-cancel", "act-loc-b"),
+        ("act-ev-2", "act-bill-split", "act-loc-a"),
+        ("act-ev-3", "act-bill-split", "act-loc-b"),
     ] {
         sqlx::query(
             "INSERT INTO stock_cost_events (
@@ -1546,7 +1553,8 @@ async fn live_tests_calendar_activity_documents_access_dates_and_privacy() {
             .map(|(_, _, count)| *count)
     };
     assert_eq!(on(old_day, "sale"), Some(1), "{owner_counts:?}");
-    assert_eq!(on(today, "sale"), Some(2));
+    // A cancelled sale or purchase counts nowhere; only its cancellation shows.
+    assert_eq!(on(today, "sale"), Some(1));
     assert_eq!(on(today, "supplier_purchase"), Some(2));
     assert_eq!(on(today, "reversal"), Some(2));
     assert_eq!(on(today, "warranty_claim"), Some(1));
@@ -1589,8 +1597,16 @@ async fn live_tests_calendar_activity_documents_access_dates_and_privacy() {
         "Act Shelf A"
     );
     assert_eq!(
-        entry(&owner_today, "supplier_purchase:act-bill-cancel")["location_name"],
+        entry(&owner_today, "supplier_purchase:act-bill-split")["location_name"],
         Value::Null
+    );
+    // A cancelled document leaves its own kind; its cancellation opens it.
+    assert!(
+        owner_today
+            .iter()
+            .all(|entry| entry["id"] != json!("sale:act-sale-cancel")
+                && entry["id"] != json!("supplier_purchase:act-bill-cancel")),
+        "{owner_today:?}"
     );
     // No claim row: nothing to open.
     assert_eq!(
@@ -1654,7 +1670,6 @@ async fn live_tests_calendar_activity_documents_access_dates_and_privacy() {
         ids,
         BTreeSet::from([
             "sale:act-sale",
-            "sale:act-sale-cancel",
             "reversal:act-rev",
             "warranty_claim:act-wc",
             "customer_added:act-customer",
@@ -1668,10 +1683,6 @@ async fn live_tests_calendar_activity_documents_access_dates_and_privacy() {
         json!({"type": "document", "id": "act-sale-cancel"})
     );
     assert_eq!(cancelled["label"], "SI-CANCEL");
-    assert_eq!(
-        entry(&cashier_today, "sale:act-sale-cancel")["target"],
-        json!({"type": "document", "id": "act-sale-cancel"})
-    );
     for kind in ["supplier_purchase", "reversal"] {
         let hidden = activity_entries(&router, &people.cashier, today, Some(kind)).await;
         assert!(
@@ -2105,7 +2116,8 @@ async fn live_tests_calendar_activity_records_catalog_edits_and_targets() {
             VALUES ('act-claim','act-warranty','act-wc2','closed','SECRET-NOTE',(SELECT id FROM users WHERE username='owner'));
          INSERT INTO warranty_claim_events(id,claim_id,from_status,to_status,notes_snapshot,actor_user_id) VALUES
             ('act-wce-1','act-claim',NULL,'open','SECRET-NOTE',(SELECT id FROM users WHERE username='owner')),
-            ('act-wce-2','act-claim','open','closed','SECRET-NOTE',(SELECT id FROM users WHERE username='owner'));
+            ('act-wce-2','act-claim','open','closed','SECRET-NOTE',(SELECT id FROM users WHERE username='owner')),
+            ('act-wce-3','act-claim','closed','closed','SECRET-NOTE',(SELECT id FROM users WHERE username='owner'));
          INSERT INTO device_identifier_corrections(id,device_id,identifier_id,identifier_type,old_value,new_value,reason,actor_user_id)
             VALUES ('act-fix','act-dev','act-imei','imei','356000000000001','356000000000009','SECRET-REASON',
                     (SELECT id FROM users WHERE username='owner'));

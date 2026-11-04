@@ -2,7 +2,6 @@ import type { DocumentBalances } from "@/lib/document-balances"
 import type { PaymentState } from "@/lib/document-status"
 import { moneyAtLeast, moneyEqual, sumMoney } from "@/lib/money"
 import { MAX_PAYMENT_TERMS_DAYS, parseTermsDays } from "@/lib/payment-terms"
-import type { RenderDocument } from "@/lib/render-document"
 
 const SHORT_MONTHS = [
   "Jan",
@@ -29,31 +28,6 @@ export function formatDueDate(value: string | null | undefined): string | null {
   const day = Number(match[3])
   if (!month || day < 1 || day > 31) return null
   return `${day} ${month} ${match[1]}`
-}
-
-/**
- * Recorded due date and payment terms, e.g. "Due 14 Oct 2026 · 14-day terms".
- * Only frozen snapshot facts are used; nothing is inferred from the posting
- * date or today's customer profile. Terms a staff member changed for this
- * invoice (provenance `invoice_override`, 0081) say so.
- */
-export function invoiceDueText(
-  terms: RenderDocument["terms"] | null | undefined
-): string {
-  const due = formatDueDate(terms?.due_on)
-  const days = terms?.payment_terms_days
-  const termsText =
-    typeof days === "number" && Number.isInteger(days) && days >= 0
-      ? `${days}-day terms`
-      : null
-  const changed =
-    terms?.provenance === "invoice_override"
-      ? " (changed for this invoice)"
-      : ""
-  if (due && termsText) return `Due ${due} · ${termsText}${changed}`
-  if (due) return `Due ${due}${changed}`
-  if (termsText) return `${termsText}${changed} · No due date recorded`
-  return "No due date recorded"
 }
 
 function utcDate(value: string): Date | null {

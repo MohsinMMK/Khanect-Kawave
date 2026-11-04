@@ -48,7 +48,7 @@ import {
 } from "@/components/record-sheet-model"
 import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { CompactEmpty } from "@/components/compact-empty"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -1320,11 +1320,7 @@ function PanelLines({ document }: { document: DocumentView }) {
       })}
     </ul>
   ) : (
-    <Empty variant="compact" kind="nothing-yet">
-      <EmptyHeader>
-        <EmptyDescription>No item lines.</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <CompactEmpty kind="nothing-yet">No item lines.</CompactEmpty>
   )
 }
 

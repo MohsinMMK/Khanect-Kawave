@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge"
 import { StatusDot } from "@/components/register-cells"
 import { staffLabel } from "@/lib/staff-labels"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { CompactEmpty } from "@/components/compact-empty"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Table, TableCell, TableFooter, TableRow } from "@/components/ui/table"
@@ -477,13 +477,9 @@ export function ReportsPanel({
               Stock by location
             </SectionTitle>
             {data.locations.length === 0 ? (
-              <Empty variant="compact" kind="nothing-yet">
-                <EmptyHeader>
-                  <EmptyDescription>
-                    No valued stock by location.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
+              <CompactEmpty kind="nothing-yet">
+                No valued stock by location.
+              </CompactEmpty>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {data.locations.map((location) => (

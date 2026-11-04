@@ -57,13 +57,19 @@ export function rowClickTarget(event: MouseEvent<Element>) {
   return !window.getSelection()?.toString()
 }
 
+/** Whether a cell's text says nothing: blank, or already the "—" for it. */
+function blankText(text: string | null | undefined) {
+  const said = text?.trim()
+  return !said || said === "—"
+}
+
 /** Whether a shared cell will only draw "—". */
 function emptyCell(node: ReactNode) {
   if (!isValidElement<{ value?: string | null; main?: string | null }>(node)) {
     return false
   }
-  if (node.type === TextCell) return !node.props.value?.trim()
-  if (node.type === ContactListCell) return !node.props.main?.trim()
+  if (node.type === TextCell) return blankText(node.props.value)
+  if (node.type === ContactListCell) return blankText(node.props.main)
   return false
 }
 

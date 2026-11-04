@@ -1,6 +1,5 @@
 import { pageSearchPatch } from "@/lib/route-search"
 import { sessionRuntime } from "@/lib/session-runtime"
-import { RecordPanel } from "@/components/ui/record-panel"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
@@ -952,183 +951,111 @@ function ReorderPlanning({
           </Empty>
         ) : (
           <>
-            <RecordPanel scroll="horizontal" className="hidden md:block">
-              <RecordsTable
-                fit={false}
-                rows={suggestions.map((item) => ({
-                  ...item,
-                  id: item.variant_id,
-                }))}
-                caption="Reorder rules"
-                emptyTitle="No reorder rules yet"
-                emptyDescription="Set up an accessory to see when it needs reordering."
-                columns={[
-                  {
-                    id: "item",
-                    header: "Item",
-                    width: "identity",
-                    cell: (item) => (
-                      <div>
-                        <p className="font-medium">
-                          {item.product_name} · {item.variant_name}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {item.sku} · {item.base_unit_symbol}
-                        </p>
-                        {!item.item_eligible ? (
-                          <p className="text-xs font-medium text-destructive">
-                            {item.item_unavailable_reason ??
-                              "Item is unavailable"}
-                          </p>
-                        ) : null}
-                      </div>
-                    ),
-                  },
-                  {
-                    id: "on-hand",
-                    header: "On hand",
-                    numeric: true,
-                    cell: (item) => item.on_hand,
-                  },
-                  {
-                    id: "outstanding",
-                    header: "On order",
-                    numeric: true,
-                    cell: (item) => item.outstanding_quantity,
-                  },
-                  {
-                    id: "position",
-                    header: "Position",
-                    numeric: true,
-                    cell: (item) => item.inventory_position,
-                  },
-                  {
-                    id: "threshold",
-                    header: "Point / target",
-                    numeric: true,
-                    cell: (item) =>
-                      `${displayQuantity(item.reorder_point)} / ${displayQuantity(item.target_quantity)}`,
-                  },
-                  {
-                    id: "suggested",
-                    header: "Suggested",
-                    numeric: true,
-                    cell: (item) => (
-                      <span
-                        className={
-                          item.needs_reorder
-                            ? "font-medium text-foreground"
-                            : "text-muted-foreground"
-                        }
-                      >
-                        {displayQuantity(item.suggested_quantity)}
-                        {item.suggested_transaction_quantity &&
-                        item.active_pack_symbol
-                          ? ` · ${displayQuantity(item.suggested_transaction_quantity)} ${item.active_pack_symbol}`
-                          : ""}
-                      </span>
-                    ),
-                  },
-                ]}
-                rowActions={(item) => (
-                  <div className="flex justify-end gap-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => editPolicy(item)}
-                    >
-                      Configure
-                    </Button>
-                    {onPlan && item.needs_reorder && item.item_eligible ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => onPlan(item)}
-                      >
-                        Plan order
-                      </Button>
-                    ) : null}
-                  </div>
-                )}
-              />
-            </RecordPanel>
-            <div className="flex flex-col gap-3 md:hidden">
-              {suggestions.map((item) => (
-                <RecordPanel
-                  key={item.variant_id}
-                  render={<article />}
-                  padding="default"
-                  spacing="compact"
-                  className="flex flex-col"
-                >
-                  <div>
-                    <p className="font-medium">
-                      {item.product_name} · {item.variant_name}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {item.sku} · {item.base_unit_symbol}
-                    </p>
-                    {!item.item_eligible ? (
-                      <p className="mt-1 text-xs font-medium text-destructive">
-                        {item.item_unavailable_reason ?? "Item is unavailable"}
+            <RecordsTable
+              fit={false}
+              rows={suggestions.map((item) => ({
+                ...item,
+                id: item.variant_id,
+              }))}
+              caption="Reorder rules"
+              columns={[
+                {
+                  id: "item",
+                  header: "Item",
+                  width: "identity",
+                  cell: (item) => (
+                    <div>
+                      <p className="font-medium">
+                        {item.product_name} · {item.variant_name}
                       </p>
-                    ) : null}
-                  </div>
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm tabular-nums">
-                    <div>
-                      <dt className="text-muted-foreground">On hand</dt>
-                      <dd>{item.on_hand}</dd>
+                      <p className="text-xs text-muted-foreground">
+                        {item.sku} · {item.base_unit_symbol}
+                      </p>
+                      {!item.item_eligible ? (
+                        <p className="text-xs font-medium text-destructive">
+                          {item.item_unavailable_reason ??
+                            "Item is unavailable"}
+                        </p>
+                      ) : null}
                     </div>
-                    <div>
-                      <dt className="text-muted-foreground">On order</dt>
-                      <dd>{displayQuantity(item.outstanding_quantity)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Point / target</dt>
-                      <dd>
-                        {displayQuantity(item.reorder_point)} /{" "}
-                        {displayQuantity(item.target_quantity)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Suggested</dt>
-                      <dd className="font-medium">
-                        {displayQuantity(item.suggested_quantity)}
-                        {item.suggested_transaction_quantity &&
-                        item.active_pack_symbol
-                          ? ` · ${displayQuantity(item.suggested_transaction_quantity)} ${item.active_pack_symbol}`
-                          : ""}
-                      </dd>
-                    </div>
-                  </dl>
-                  <p className="text-xs text-muted-foreground">
-                    {item.preferred_supplier_name
+                  ),
+                },
+                {
+                  id: "on-hand",
+                  header: "On hand",
+                  numeric: true,
+                  cell: (item) => displayQuantity(item.on_hand),
+                },
+                {
+                  id: "outstanding",
+                  header: "On order",
+                  numeric: true,
+                  cell: (item) => displayQuantity(item.outstanding_quantity),
+                },
+                {
+                  id: "position",
+                  header: "Position",
+                  numeric: true,
+                  cell: (item) => displayQuantity(item.inventory_position),
+                },
+                {
+                  id: "threshold",
+                  header: "Point / target",
+                  numeric: true,
+                  cell: (item) =>
+                    `${displayQuantity(item.reorder_point)} / ${displayQuantity(item.target_quantity)}`,
+                },
+                {
+                  id: "suggested",
+                  header: "Suggested",
+                  numeric: true,
+                  cell: (item) => (
+                    <span
+                      className={
+                        item.needs_reorder
+                          ? "font-medium text-foreground"
+                          : "text-muted-foreground"
+                      }
+                    >
+                      {displayQuantity(item.suggested_quantity)}
+                      {item.suggested_transaction_quantity &&
+                      item.active_pack_symbol
+                        ? ` · ${displayQuantity(item.suggested_transaction_quantity)} ${item.active_pack_symbol}`
+                        : ""}
+                    </span>
+                  ),
+                },
+                {
+                  id: "supplier",
+                  header: "Supplier",
+                  cell: (item) =>
+                    item.preferred_supplier_name
                       ? `${item.preferred_supplier_name}${item.preferred_supplier_eligible ? "" : " · unavailable"}`
-                      : "No preferred supplier"}
-                  </p>
-                  <div className="flex flex-wrap justify-end gap-2">
+                      : "No preferred supplier",
+                },
+              ]}
+              rowActions={(item) => (
+                <div className="flex justify-end gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => editPolicy(item)}
+                  >
+                    Configure
+                  </Button>
+                  {onPlan && item.needs_reorder && item.item_eligible ? (
                     <Button
                       type="button"
-                      variant="ghost"
                       size="sm"
-                      onClick={() => editPolicy(item)}
+                      onClick={() => onPlan(item)}
                     >
-                      Configure
+                      Plan order
                     </Button>
-                    {onPlan && item.needs_reorder && item.item_eligible ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => onPlan(item)}
-                      >
-                        Plan order
-                      </Button>
-                    ) : null}
-                  </div>
-                </RecordPanel>
-              ))}
-            </div>
+                  ) : null}
+                </div>
+              )}
+            />
             {suggestions.some(
               (item) =>
                 item.preferred_supplier_id && !item.preferred_supplier_eligible

@@ -202,6 +202,7 @@ export function RecordsTable<T extends { id: string }>({
         <RecordList
           rows={rows}
           facts={listFacts ?? recordListFacts(columns)}
+          caption={caption}
           onRowClick={onRowClick}
           selectedRowId={selectedRowId}
           rowActions={rowActions}

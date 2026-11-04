@@ -819,6 +819,9 @@ export const consolePagesAr: Record<keyof typeof consolePagesEn, string> = {
   "console.signup.blockedHint": "نطاق في كل سطر، مثل example.com.",
   "console.signup.domainInvalid": "{domain} ليس نطاق بريد إلكتروني.",
   "console.signup.domainsTooMany": "يمكن حظر {max} نطاق كحد أقصى.",
+  "console.dateTime.placeholder": "اختر التاريخ والوقت",
+  "console.dateTime.time": "وقت {field}",
+  "console.dateTime.clear": "مسح التاريخ والوقت",
   "console.signup.windowStarts": "بداية الصيانة",
   "console.signup.windowEnds": "نهاية الصيانة",
   "console.signup.windowHint":

@@ -10,7 +10,7 @@ import {
   consoleKeys,
   consoleSignedOut,
   fetchConsoleMe,
-} from "@/features/console/console-api"
+} from "@/features/console/console-me"
 import { ConsolePageFrame } from "@/features/console/console-page-frame"
 import { loadMessages } from "@/lib/i18n/i18n"
 

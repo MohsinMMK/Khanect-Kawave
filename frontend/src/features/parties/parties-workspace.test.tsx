@@ -1528,10 +1528,10 @@ describe("Party statement document lookup", () => {
     const search = screen.getByLabelText("Search customer documents")
 
     // Every word must match a number, a document type or an entry kind;
-    // ids and amounts are not searched. Table and phone list both render.
+    // ids and amounts are not searched.
     await user.type(search, "1042 owes")
     expect(await screen.findByText("1 of 3 lines")).toBeInTheDocument()
-    expect(screen.getAllByText("INV-1042")).toHaveLength(2)
+    expect(screen.getByText("INV-1042")).toBeInTheDocument()
     expect(screen.queryAllByText("DEP-021")).toHaveLength(0)
     expect(screen.getByText("2 lines")).toBeInTheDocument()
     for (const [query, count] of [
@@ -1566,8 +1566,8 @@ describe("Party statement document lookup", () => {
     expect(await screen.findByText("3 lines")).toBeInTheDocument()
     expect(search).toHaveValue("")
     expect(search).toHaveFocus()
-    expect(screen.getAllByText("QAR 2,300.00")).toHaveLength(2)
-    expect(screen.getAllByText("QAR 800.00")).toHaveLength(2)
+    expect(screen.getByText("QAR 2,300.00")).toBeInTheDocument()
+    expect(screen.getByText("QAR 800.00")).toBeInTheDocument()
 
     // A failed refetch and Retry keep both typed searches.
     await user.type(search, "dep")
@@ -1589,12 +1589,12 @@ describe("Party statement document lookup", () => {
     expect(screen.getByLabelText("Search customer documents")).toHaveValue(
       "dep"
     )
-    expect(screen.getAllByText("DEP-021")).toHaveLength(2)
+    expect(screen.getByText("DEP-021")).toBeInTheDocument()
     expect(screen.getByLabelText("Search supplier documents")).toHaveValue(
       "adv"
     )
     expect(screen.getByText("1 of 2 lines")).toBeInTheDocument()
-    expect(screen.getAllByText("ADV-009")).toHaveLength(2)
+    expect(screen.getByText("ADV-009")).toBeInTheDocument()
     focusManager.setFocused(undefined)
   })
 })

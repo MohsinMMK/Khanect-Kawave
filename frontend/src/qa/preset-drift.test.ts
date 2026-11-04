@@ -11,8 +11,9 @@ import {
 
 // The classes coss ui installed are the baseline (docs/development.md, Preset
 // drift check). A component adapted to the app lists exactly which of them it
-// left out and why, so nothing drifts unnoticed: any other difference fails
-// this test, and DESIGN.md (Component fidelity) describes them for people.
+// left out and why, so nothing goes missing unnoticed: an unlisted missing class
+// fails this test, and DESIGN.md (Component fidelity) describes them for people.
+// Classes added to a component are not checked here.
 
 /** Official classes each adapted component leaves out, and the reason. */
 const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
@@ -442,6 +443,8 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "selectTriggerVariants: sm:min-h-7",
       "selectTriggerVariants: sm:min-h-8",
       "selectTriggerVariants: sm:min-h-9",
+      "selectTriggerVariants: sm:text-sm",
+      "selectTriggerVariants: text-base",
     ],
     reason:
       "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm; long options wrap",

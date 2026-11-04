@@ -210,6 +210,7 @@ export const shellEn = {
   "shell.quantity.field": "Quantity for {label}",
   "shell.quantity.decrease": "Decrease quantity for {label}",
   "shell.quantity.increase": "Increase quantity for {label}",
+  "shell.showOnCalendar": "Show on calendar",
 } satisfies Record<string, string>
 
 export const shellAr: Record<keyof typeof shellEn, string> = {
@@ -423,4 +424,5 @@ export const shellAr: Record<keyof typeof shellEn, string> = {
   "shell.quantity.field": "الكمية: {label}",
   "shell.quantity.decrease": "إنقاص الكمية: {label}",
   "shell.quantity.increase": "زيادة الكمية: {label}",
+  "shell.showOnCalendar": "إظهار في التقويم",
 }

@@ -1,10 +1,4 @@
 import {
-  createMemoryHistory,
-  createRootRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router"
-import {
   cleanup,
   render,
   screen,
@@ -18,7 +12,6 @@ import { formatQatarPostedOn } from "@/lib/posted-on"
 import { unrecordedLineIdentity, type DocumentView } from "@/lib/types"
 import { CustomerInvoice } from "./customer-invoice"
 import { InvoicePrint } from "./invoice-print"
-import { SalesInvoice } from "./sales-invoice"
 
 function invoice(overrides: Partial<DocumentView> = {}): DocumentView {
   return {
@@ -94,25 +87,6 @@ function invoice(overrides: Partial<DocumentView> = {}): DocumentView {
     ],
     ...overrides,
   }
-}
-
-async function renderScreen(document: DocumentView, showItems = true) {
-  const root = createRootRoute({
-    component: () => (
-      <SalesInvoice
-        document={document}
-        partyName="Customer name today"
-        showItems={showItems}
-      />
-    ),
-  })
-  const router = createRouter({
-    routeTree: root,
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  })
-  const result = render(<RouterProvider router={router} />)
-  await screen.findByRole("region", { name: "Invoice facts" })
-  return result
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -238,7 +212,7 @@ describe("CustomerInvoice", () => {
     expect(screen.getByText(/2 kg ×/)).toBeInTheDocument()
   })
 
-  it("shows frozen customer reference and notes on detailed paper and screen, and on Simple only with the frozen flag", async () => {
+  it("shows frozen customer reference and notes on detailed paper, and on Simple only with the frozen flag", () => {
     const plain = render(<CustomerInvoice document={frozenInvoice()} />)
     const withoutPresentation = plain.container.innerHTML
     plain.unmount()
@@ -290,63 +264,6 @@ describe("CustomerInvoice", () => {
     })
     expect(receiptFacts).toHaveTextContent("Customer referencePO-7781")
     expect(receiptFacts).toHaveTextContent("NotesCall first.")
-    cleanup()
-
-    // Staff see them in the facts only when the snapshot records them.
-    const doc = frozenInvoice()
-    const { unmount } = await renderScreen(doc)
-    expect(screen.queryByText("Customer reference")).not.toBeInTheDocument()
-    expect(screen.queryByText("Customer notes")).not.toBeInTheDocument()
-    unmount()
-    doc.render_document!.presentation = {
-      customer_reference: "PO-7781",
-      customer_notes: "Deliver to the back office.",
-    }
-    await renderScreen(doc)
-    const facts = screen.getByRole("region", { name: "Invoice facts" })
-    expect(facts).toHaveTextContent("Customer referencePO-7781")
-    expect(facts).toHaveTextContent("Customer notesDeliver to the back office.")
-  })
-})
-
-describe("SalesInvoice", () => {
-  it("states recorded due date, terms and customer details as facts, and omits redacted staff fields without a misleading settlement bar", async () => {
-    const { unmount } = await renderScreen(frozenInvoice())
-    const facts = screen.getByRole("region", { name: "Invoice facts" })
-    expect(facts).toHaveTextContent("Due date and terms")
-    expect(facts).toHaveTextContent("Due 27 Sep 2026 · 14-day terms")
-    expect(facts).toHaveTextContent("Customer at issue")
-    expect(facts).toHaveTextContent(
-      "Shop and customer details as they were when saved."
-    )
-    expect(facts).toHaveTextContent("Customer details")
-    expect(facts).toHaveTextContent("Original customer address")
-    expect(facts).toHaveTextContent("+974 4000 0000")
-    expect(facts).toHaveTextContent("customer@original.test")
-    unmount()
-    await renderScreen(invoice())
-    expect(
-      screen.getByRole("region", { name: "Invoice facts" })
-    ).toHaveTextContent("No due date recorded")
-    expect(screen.queryByText("Customer details")).not.toBeInTheDocument()
-    cleanup()
-
-    // Redacted staff fields stay out and no misleading settlement bar shows
-    // when the facts do not reconcile.
-    const document = invoice({
-      journal_lines: [],
-      original_on_account: "350.00",
-    })
-    document.lines = document.lines.map((line) => ({
-      ...line,
-      unit_cost: null,
-    }))
-    const { container } = await renderScreen(document)
-    expect(screen.queryByText("Staff accounting")).not.toBeInTheDocument()
-    expect(container.querySelector(".invoice-payment-bar")).toBeNull()
-    expect(
-      screen.getByRole("region", { name: "Invoice totals when saved" })
-    ).toHaveTextContent("QAR 350.00")
   })
 })
 
@@ -697,21 +614,7 @@ describe("frozen economic date in document preview/print", () => {
       },
     }
   }
-  it("ties screen facts, both templates and every print copy to the frozen June date and actual October recorded time", async () => {
-    const { container, unmount: unmountScreen } =
-      await renderScreen(datedInvoice())
-    const header = screen.getByRole("region", { name: "Invoice facts" })
-    expect(header).toHaveTextContent("Date1 June 2026")
-    expect(header).toHaveTextContent("Saved at")
-    expect(header).toHaveTextContent(
-      formatQatarPostedOn("2026-10-02T10:00:00Z")
-    )
-    expect(container.querySelector(".invoice-timeline")).toHaveTextContent(
-      formatQatarPostedOn("2026-10-02T10:00:00Z")
-    )
-    expect(header).not.toHaveTextContent("2030")
-    unmountScreen()
-
+  it("ties both templates and every print copy to the frozen June date and actual October recorded time", async () => {
     for (const template of ["simple", "detailed"] as const) {
       const doc = datedInvoice()
       const before = JSON.stringify(doc.render_document)
@@ -808,8 +711,8 @@ describe("frozen issuer presentation (0079)", () => {
   })
 })
 
-describe("invoice terms override and line discounts (0081)", () => {
-  it("prints a frozen line discount under the price and says when terms were changed", async () => {
+describe("line discounts (0081)", () => {
+  it("prints a frozen line discount under the price", () => {
     const document = frozenInvoice()
     const snapshot = document.render_document!
     snapshot.lines[0] = {
@@ -818,11 +721,6 @@ describe("invoice terms override and line discounts (0081)", () => {
       line_discount_amount: "2.10",
       line_discount_percent: "10.00",
     }
-    snapshot.terms = {
-      payment_terms_days: 45,
-      due_on: "2026-10-28",
-      provenance: "invoice_override",
-    }
     const paper = render(
       <CustomerInvoice document={document} template="detailed" />
     )
@@ -830,13 +728,5 @@ describe("invoice terms override and line discounts (0081)", () => {
       screen.getByText("Line discount −QAR 2.10 (10%)")
     ).toBeInTheDocument()
     expect(paper.container).toHaveTextContent("QAR 18.90")
-    paper.unmount()
-
-    await renderScreen(document)
-    expect(
-      screen.getByRole("region", { name: "Invoice facts" })
-    ).toHaveTextContent(
-      "Due 28 Oct 2026 · 45-day terms (changed for this invoice)"
-    )
   })
 })

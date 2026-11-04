@@ -237,7 +237,10 @@ export function CustomersPage({
   )
 
   function openView(next: CustomerView) {
-    onSearchChange({ view: next === "table" ? undefined : next })
+    onSearchChange({
+      view: next === "table" ? undefined : next,
+      page: undefined,
+    })
   }
 
   function setBalance(next: CustomerBalance[]) {

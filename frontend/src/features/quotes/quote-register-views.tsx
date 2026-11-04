@@ -1,12 +1,15 @@
-import type { CSSProperties, ReactNode } from "react"
+import type { ReactNode } from "react"
 import { Board, BoardCard, BoardColumn } from "@/components/board-column"
-import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
-import { QueryGate } from "@/components/query-state"
 import { StatusDotMark } from "@/components/register-cells"
+import {
+  RegisterCards,
+  RegisterCount,
+  RegisterShortList,
+  RegisterSplitBar,
+} from "@/components/register-summary-parts"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Item } from "@/components/ui/item"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -19,7 +22,6 @@ import type {
   SalesWorkSummary,
   SalesWorkTotals,
 } from "@/lib/types"
-import { cn } from "@/lib/utils"
 import { QuoteStatusDot } from "@/features/sales-documents/document-status-dots"
 import { kindLabel } from "./quote-lines"
 import { useQuotePages, type QuoteRegisterQuery } from "./quote-register-query"
@@ -98,31 +100,6 @@ function QuoteCard({
   )
 }
 
-/** The count beside a board column: the server count, or what has loaded. */
-function StageCount({
-  bucket,
-  loaded,
-  hasMore,
-}: {
-  bucket: SalesWorkBucket | undefined
-  loaded: number
-  hasMore: boolean
-}) {
-  if (bucket)
-    return (
-      <span className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-        <Badge variant="outline">{bucket.count}</Badge>
-        <MoneyText value={bucket.total} />
-      </span>
-    )
-  return (
-    <Badge variant="outline">
-      {loaded}
-      {hasMore ? "+" : ""}
-    </Badge>
-  )
-}
-
 /**
  * Board: one column per lifecycle stage, from draft to invoiced, each
  * loading its own pages in the chosen order. A Stage filter keeps only its
@@ -170,7 +147,11 @@ function StageBoardColumn({
       aria-label={`${label} quotes`}
       title={label}
       count={
-        <StageCount bucket={bucket} loaded={rows.length} hasMore={hasMore} />
+        <RegisterCount
+          total={bucket && { count: bucket.count, amount: bucket.total }}
+          loaded={rows.length}
+          hasMore={hasMore}
+        />
       }
       pages={pages}
       rows={rows}
@@ -197,42 +178,19 @@ export function QuoteCardsView({
     limit: REGISTER_PAGE_SIZE,
   })
   return (
-    <QueryGate
-      isPending={pages.isPending}
-      error={pages.isFetchNextPageError ? null : pages.error}
-      onRetry={() => void pages.refetch()}
-    >
-      {rows.length ? (
-        <ul
-          aria-label="Quote cards"
-          className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
-        >
-          {rows.map((row) => (
-            <li key={row.id} className="flex">
-              <QuoteCard
-                row={row}
-                onOpen={onOpen}
-                selected={selectedId === row.id}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        empty
+    <RegisterCards
+      label="Quote cards"
+      pages={pages}
+      rows={rows}
+      hasMore={hasMore}
+      empty={empty}
+      renderCard={(row) => (
+        <QuoteCard row={row} onOpen={onOpen} selected={selectedId === row.id} />
       )}
-      <LoadMoreRecords
-        hasMore={hasMore}
-        pending={pages.isFetchingNextPage}
-        onLoad={() => void pages.fetchNextPage()}
-        label="Load more quotes"
-        pendingLabel="Loading quotes…"
-      />
-      {pages.isFetchNextPageError ? (
-        <p role="alert" className="text-sm text-destructive">
-          More quotes could not be loaded. Use Load more quotes to retry.
-        </p>
-      ) : null}
-    </QueryGate>
+      loadMoreLabel="Load more quotes"
+      loadingLabel="Loading quotes…"
+      loadError="More quotes could not be loaded. Use Load more quotes to retry."
+    />
   )
 }
 
@@ -477,49 +435,20 @@ const SPLIT: readonly {
 
 /** Overview split: how many records sit at each stage, from the totals. */
 function StageSplit({ totals }: { totals: SalesWorkTotals }) {
-  const total = SPLIT.reduce((sum, part) => sum + totals[part.bucket].count, 0)
-  if (total === 0) return null
   return (
-    <RecordPanel
-      render={<section />}
-      aria-label="Quotes by stage"
-      padding="default"
-      spacing="compact"
-      className="flex flex-col"
-    >
-      <div className="flex items-baseline justify-between gap-3">
-        <SectionTitle size="sm">Stages</SectionTitle>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {countText(total)}
-        </span>
-      </div>
-      <div aria-hidden="true" className="flex h-2 w-full gap-1 overflow-hidden">
-        {SPLIT.map((part) =>
-          totals[part.bucket].count ? (
-            <span
-              key={part.bucket}
-              className={cn("h-full grow-(--split-share)", part.fill)}
-              style={
-                {
-                  "--split-share": totals[part.bucket].count,
-                } as CSSProperties
-              }
-            />
-          ) : null
-        )}
-      </div>
-      <ul className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
-        {SPLIT.map((part) => (
-          <li key={part.bucket} className="flex min-w-0 items-center gap-2">
-            <StatusDotMark fill={part.fill} />
-            <span className="truncate">{part.label}</span>
-            <span className="ms-auto text-muted-foreground tabular-nums">
-              {Math.round((totals[part.bucket].count / total) * 100)}%
-            </span>
-          </li>
-        ))}
-      </ul>
-    </RecordPanel>
+    <RegisterSplitBar
+      label="Quotes by stage"
+      title="Stages"
+      unit={{ one: "record", many: "records" }}
+      columns={5}
+      parts={SPLIT.map((part) => ({
+        key: part.bucket,
+        label: part.label,
+        count: totals[part.bucket].count,
+        fill: part.fill,
+        mark: <StatusDotMark fill={part.fill} />,
+      }))}
+    />
   )
 }
 
@@ -547,66 +476,28 @@ function QuoteShortList({
 }) {
   const { pages, rows } = useQuotePages({ ...query, stage, sort, limit: 5 })
   return (
-    <RecordPanel
-      render={<section />}
-      aria-label={title}
-      padding="default"
-      spacing="compact"
-      className="flex flex-col"
-    >
-      <SectionTitle size="sm">{title}</SectionTitle>
-      <QueryGate
-        isPending={pages.isPending}
-        error={pages.error}
-        onRetry={() => void pages.refetch()}
-      >
-        {rows.length ? (
-          <ul className="flex flex-col divide-y divide-border">
-            {rows.slice(0, 5).map((row) => {
-              const expired = quoteExpired(row)
-              return (
-                <li key={row.id}>
-                  <Item
-                    render={<button type="button" />}
-                    variant="list-row"
-                    size="row-flush"
-                    interactive="text"
-                    className="justify-between"
-                    aria-pressed={selectedId === row.id}
-                    onClick={() => onOpen(row)}
-                  >
-                    <span className="flex min-w-0 flex-col gap-1">
-                      <span className="flex min-w-0 items-center gap-2">
-                        <bdi className="font-medium">{row.work_number}</bdi>
-                        <QuoteStatusDot
-                          status={row.status}
-                          revisionState={row.quote_state}
-                          expired={expired}
-                        />
-                      </span>
-                      <bdi
-                        dir="auto"
-                        className="truncate text-xs text-muted-foreground"
-                      >
-                        {salesWorkPartyName(row)} · {cardDate(row, expired)}
-                      </bdi>
-                    </span>
-                    <span className="shrink-0 tabular-nums">
-                      <MoneyText value={row.total} />
-                    </span>
-                  </Item>
-                </li>
-              )
-            })}
-          </ul>
-        ) : (
-          <Empty variant="compact" kind="nothing-yet">
-            <EmptyHeader>
-              <EmptyDescription>{empty}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
-      </QueryGate>
-    </RecordPanel>
+    <RegisterShortList
+      title={title}
+      pages={pages}
+      rows={rows}
+      empty={empty}
+      selectedId={selectedId}
+      onOpen={onOpen}
+      describe={(row) => {
+        const expired = quoteExpired(row)
+        return {
+          number: row.work_number,
+          status: (
+            <QuoteStatusDot
+              status={row.status}
+              revisionState={row.quote_state}
+              expired={expired}
+            />
+          ),
+          detail: `${salesWorkPartyName(row)} · ${cardDate(row, expired)}`,
+          amount: row.total,
+        }
+      }}
+    />
   )
 }

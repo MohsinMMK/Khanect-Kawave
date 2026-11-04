@@ -53,6 +53,8 @@ export function DateTimePickerField({
   labelHidden = false,
   externalLabel = false,
   defaultTime = "12:00",
+  timeLabel,
+  clearLabel = "Clear date and time",
 }: {
   id: string
   label: string
@@ -75,6 +77,9 @@ export function DateTimePickerField({
   externalLabel?: boolean
   /** The time a newly chosen date starts with, as HH:mm. */
   defaultTime?: string
+  /** Names the time box; defaults to `label` plus "time". */
+  timeLabel?: string
+  clearLabel?: string
 }) {
   const [open, setOpen] = useState(false)
   const [pendingTime, setPendingTime] = useState(defaultTime)
@@ -164,7 +169,7 @@ export function DateTimePickerField({
             <InputGroup>
               <InputGroupInput
                 type="time"
-                aria-label={`${label} time`}
+                aria-label={timeLabel ?? `${label} time`}
                 value={time}
                 onChange={(event) => {
                   const next = event.target.value
@@ -200,7 +205,7 @@ export function DateTimePickerField({
                   data-icon="inline-start"
                   aria-hidden="true"
                 />
-                Clear date and time
+                {clearLabel}
               </Button>
             </div>
           ) : null}

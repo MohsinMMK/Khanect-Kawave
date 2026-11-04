@@ -8,6 +8,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
+import { CompactEmpty } from "@/components/compact-empty"
 import { DatePickerField } from "@/components/date-picker-field"
 import { InlineField } from "@/components/inline-field"
 import {
@@ -214,11 +215,7 @@ export function PartyNotes({ party }: { party: Party }) {
                 ))}
               </RecordPanel>
             ) : (
-              <Empty variant="compact">
-                <EmptyHeader>
-                  <EmptyDescription>No other notes.</EmptyDescription>
-                </EmptyHeader>
-              </Empty>
+              <CompactEmpty>No other notes.</CompactEmpty>
             )}
           </section>
         )}

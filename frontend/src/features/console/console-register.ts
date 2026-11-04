@@ -1,33 +1,35 @@
 /**
- * The Console shops register: its URL search contract (`/console`), views,
- * sort orders, columns and where each shop stands. Defaults (All shops,
- * newest first, any activity, no open sheet) stay out of the URL. The list
- * is not paged, so views, search and sort apply in the browser.
+ * The Console shops register: its views, sort orders, columns and where each
+ * shop stands, with the URL search contract (`/console`) from
+ * `console-route-search`. Defaults (All shops, newest first, any activity, no
+ * open sheet) stay out of the URL. The list is not paged, so views, search and
+ * sort apply in the browser.
  */
 import { HourglassIcon, Store01Icon } from "@hugeicons/core-free-icons"
 
 import type { MessageKey } from "@/lib/i18n/i18n"
 import type { StatusTone } from "@/lib/status-tones"
-import { sortValues, splitSort } from "@/lib/register-state"
-import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
+import { splitSort } from "@/lib/register-state"
 
 import { isWaitingForApproval, type ConsoleShop } from "./console-api"
+import {
+  DEFAULT_CONSOLE_SORT,
+  type ConsoleActivity,
+  type ConsoleSearch,
+  type ConsoleSortKey,
+  type ConsoleView,
+} from "./console-route-search"
 
-/** Every view; `all` is the default and stays out of the URL. */
-const CONSOLE_VIEWS = [
-  "all",
-  "waiting",
-  "approved",
-  "setup",
-  "stalled",
-  "declined",
-  "suspended",
-  "failed",
-] as const
-export type ConsoleView = (typeof CONSOLE_VIEWS)[number]
-const CONSOLE_URL_VIEWS = CONSOLE_VIEWS.filter(
-  (view): view is Exclude<ConsoleView, "all"> => view !== "all"
-)
+export {
+  CONSOLE_ACTIVITIES,
+  DEFAULT_CONSOLE_SORT,
+  validateConsoleSearch,
+  type ConsoleActivity,
+  type ConsoleSearch,
+  type ConsoleSort,
+  type ConsoleSortKey,
+  type ConsoleView,
+} from "./console-route-search"
 
 /**
  * The Console's sidebar pages and the views each one switches between with
@@ -61,39 +63,6 @@ export function consoleSection(view: ConsoleView): ConsoleSection {
 /** The URL search that opens a view (All shops is the bare `/console`). */
 export function consoleViewSearch(view: ConsoleView): ConsoleSearch {
   return view === "all" ? {} : { view }
-}
-
-const CONSOLE_SORT_KEYS = ["created", "name", "active"] as const
-export type ConsoleSortKey = (typeof CONSOLE_SORT_KEYS)[number]
-export type ConsoleSort = `${ConsoleSortKey}_${"asc" | "desc"}`
-const CONSOLE_SORTS: readonly ConsoleSort[] = sortValues(CONSOLE_SORT_KEYS)
-/** Newest shops first, kept out of the URL. */
-export const DEFAULT_CONSOLE_SORT: ConsoleSort = "created_desc"
-
-/** Has anyone from the shop opened it yet. */
-export const CONSOLE_ACTIVITIES = ["opened", "never"] as const
-export type ConsoleActivity = (typeof CONSOLE_ACTIVITIES)[number]
-
-export type ConsoleSearch = {
-  view?: Exclude<ConsoleView, "all">
-  q?: string
-  sort?: ConsoleSort
-  activity?: ConsoleActivity
-  /** Shows this shop in the record sheet. */
-  shop?: string
-}
-
-export function validateConsoleSearch(
-  search: Record<string, unknown>
-): ConsoleSearch {
-  const sort = optionalSearchChoice(search.sort, CONSOLE_SORTS)
-  return {
-    view: optionalSearchChoice(search.view, CONSOLE_URL_VIEWS),
-    q: optionalSearchText(search.q),
-    sort: sort === DEFAULT_CONSOLE_SORT ? undefined : sort,
-    activity: optionalSearchChoice(search.activity, CONSOLE_ACTIVITIES),
-    shop: optionalSearchText(search.shop),
-  }
 }
 
 export function consoleSort(search: ConsoleSearch): {

@@ -17,7 +17,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 
 import { ConsoleActivity } from "./console-activity"
 import { ConsoleEmail } from "./console-email"
-import { validateActivitySearch } from "./console-activity-format"
+import { validateActivitySearch } from "./console-route-search"
 import type {
   ConsoleActivityEntry,
   ConsoleActivityFilter,

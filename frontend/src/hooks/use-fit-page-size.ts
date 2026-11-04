@@ -9,6 +9,8 @@ export const FIT_ROWS_MIN = 5
 export const FIT_ROWS_MAX = 100
 /** A register row (DESIGN.md), used before a row can be measured. */
 const ROW_HEIGHT = 44
+/** A List row (`RecordList`), used before a row can be measured. */
+const LIST_ROW_HEIGHT = 56
 /** The pager bar under the frame, used before the frame exists. */
 const PAGER_HEIGHT = 56
 /** Waits for a resize to settle, so dragging a window does not refetch. */
@@ -36,13 +38,26 @@ export function fitRowCount(
  * until a register has been drawn), which keeps that guess close and the
  * first load to one fetch.
  */
-const learned = { row: ROW_HEIGHT, heading: ROW_HEIGHT, chrome: PAGER_HEIGHT }
+const learned = {
+  row: ROW_HEIGHT,
+  listRow: LIST_ROW_HEIGHT,
+  heading: ROW_HEIGHT,
+  chrome: PAGER_HEIGHT,
+}
 
 /** Forgets what was measured (tests). */
 export function forgetFitMeasurements() {
   learned.row = ROW_HEIGHT
+  learned.listRow = LIST_ROW_HEIGHT
   learned.heading = ROW_HEIGHT
   learned.chrome = PAGER_HEIGHT
+}
+
+/** A List's columns at a width, before one is drawn; see `RecordList`'s grid. */
+function listColumnsFor(width: number) {
+  if (width >= 1280) return 4
+  if (width >= 896) return 3
+  return width >= 672 ? 2 : 1
 }
 
 /** The rows that fit in `area`, or null while it has no height. */
@@ -54,23 +69,33 @@ function measure(area: HTMLElement): number | null {
     // Learn the real sizes: a row, the heading, and the room the area
     // keeps for the pager under the frame.
     learned.row = height("tbody tr") || learned.row
+    learned.listRow =
+      height('[data-slot="record-list-entry"]') || learned.listRow
     learned.heading = height("thead") || learned.heading
     if (frame.clientHeight > 0 && area.clientHeight > frame.clientHeight)
       learned.chrome = area.clientHeight - frame.clientHeight
-    const list = frame.querySelector('[data-slot="record-list"]')
-    if (list && frame.clientHeight > 0)
-      return fitRowCount(
-        frame.clientHeight,
-        height('[data-slot="record-list-entry"]'),
-        0,
-        getComputedStyle(list).gridTemplateColumns.split(" ").length
-      )
   }
   // Before the frame is drawn (loading) the area less the pager is its height.
   const available = frame
     ? frame.clientHeight
     : area.clientHeight - learned.chrome
   if (available <= 0) return null
+  const list = frame?.querySelector('[data-slot="record-list"]')
+  // A List still loading is sized as one, so the first load is one fetch. A
+  // table inside a List register (a page with a row link) stays a table.
+  if (
+    list ||
+    (area.closest('[data-register-layout="list"]') &&
+      !frame?.querySelector("table"))
+  )
+    return fitRowCount(
+      available,
+      learned.listRow,
+      0,
+      list
+        ? getComputedStyle(list).gridTemplateColumns.split(" ").length
+        : listColumnsFor(area.clientWidth)
+    )
   // A table footer takes room from the rows too.
   return fitRowCount(available, learned.row, learned.heading + height("tfoot"))
 }

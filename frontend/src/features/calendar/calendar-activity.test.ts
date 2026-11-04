@@ -3,7 +3,8 @@ import { describe, expect, it } from "vite-plus/test"
 import type { PlacedEvent } from "@/components/kloq"
 import { layoutMonth } from "@/components/kloq/lib/month-grid"
 import type { Translate } from "@/lib/i18n/i18n"
-import { calendarAr, calendarEn } from "@/lib/i18n/messages/calendar"
+import { calendarAr } from "@/lib/i18n/messages/calendar-ar"
+import { calendarEn } from "@/lib/i18n/messages/calendar-en"
 
 import {
   activityDayToCalEvent,
@@ -134,6 +135,16 @@ describe("activityDestination", () => {
     ],
   ])("opens a %s on its own page", (type, destination) => {
     expect(activityDestination({ type, id: "x" })).toEqual(destination)
+  })
+
+  it("opens someone added as a supplier on the supplier sheet", () => {
+    expect(
+      activityDestination({ type: "party", id: "x" }, "supplier_added")
+    ).toEqual({
+      to: "/parties/$partyId",
+      params: { partyId: "x" },
+      search: { from: "supplier" },
+    })
   })
 
   it("gives no link without a target or for an unknown one", () => {

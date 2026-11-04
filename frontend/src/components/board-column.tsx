@@ -13,7 +13,7 @@ import { SectionTitle } from "@/components/workspace-heading"
  */
 export function Board(props: ComponentProps<"div">) {
   return (
-    <div data-table-area className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div data-table-area className="flex min-h-40 min-w-0 flex-1 flex-col">
       <div
         role="region"
         className="flex min-h-0 min-w-0 flex-1 snap-x snap-mandatory flex-row gap-3 overflow-x-auto overscroll-x-contain"
@@ -24,7 +24,7 @@ export function Board(props: ComponentProps<"div">) {
 }
 
 /** The part of an infinite query a column reads. */
-type BoardColumnPages = {
+export type BoardColumnPages = {
   isPending: boolean
   error: unknown
   isFetchNextPageError: boolean

@@ -1,11 +1,10 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
-import { ArrowRight01Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { Link, useNavigate } from "@tanstack/react-router"
 
 import { MoneyText } from "@/components/money-text"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"
+import { RecordsTable } from "@/components/records-table"
 import { DropdownMenuGroup } from "@/components/ui/dropdown-menu"
 import { MoreActionItems } from "@/components/workspace-toolbar"
 import { useRegisterDownload } from "@/hooks/use-register-download"
@@ -14,6 +13,7 @@ import { QueryGate } from "@/components/query-state"
 import { SearchField } from "@/components/search-field"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { CompactEmpty } from "@/components/compact-empty"
 import {
   Empty,
   EmptyContent,
@@ -21,16 +21,6 @@ import {
   EmptyHeader,
 } from "@/components/ui/empty"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Item } from "@/components/ui/item"
-import { RecordPanel } from "@/components/ui/record-panel"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import { fetchPartyStatement } from "@/lib/api"
 import { formatPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
@@ -104,6 +94,7 @@ function PartyStatementSection({
   onQueryChange: (value: string) => void
   headingLevel?: 2 | 3
 }) {
+  const navigate = useNavigate()
   const tokens = useMemo(() => tokenizeStatementQuery(query), [query])
   const visibleRows = useMemo(
     () => rows.filter((row) => matchesStatementRow(row, tokens)),
@@ -156,109 +147,69 @@ function PartyStatementSection({
             <bdi>{countLabel}</bdi>
           </p>
           {visibleRows.length ? (
-            <>
-              <RecordPanel className="hidden md:block">
-                <Table grid className="w-full">
-                  <TableHeader variant="muted">
-                    <TableRow>
-                      <TableHead>Document</TableHead>
-                      <TableHead>Type</TableHead>
-                      <TableHead variant="records" numeric>
-                        Amount
-                      </TableHead>
-                      <TableHead variant="records" numeric>
-                        Still owed
-                      </TableHead>
-                      <TableHead className="w-10">
-                        <span className="sr-only">Open</span>
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {visibleRows.map((row) => (
-                      <TableRow key={`${row.document_id}:${row.entry_kind}`}>
-                        <TableCell wrap>
-                          <Link
-                            to="/documents/$documentId"
-                            params={{ documentId: row.document_id }}
-                            className={buttonVariants({
-                              variant: "link",
-                              size: "text-link",
-                            })}
-                          >
-                            <bdi>{row.doc_number}</bdi>
-                          </Link>
-                          <span className="mt-0.5 block text-xs text-foreground/60">
-                            <bdi dir="ltr">{formatPostedOn(row.posted_at)}</bdi>
-                          </span>
-                        </TableCell>
-                        <TableCell wrap>
-                          <span>{staffLabel(row.doc_type)}</span>
-                          <span className="mt-0.5 block text-xs text-foreground/60">
-                            {statementKindLabel(row.entry_kind)}
-                          </span>
-                        </TableCell>
-                        <TableCell variant="records" numeric wrap>
-                          <MoneyText value={row.amount} />
-                        </TableCell>
-                        <TableCell variant="records" numeric wrap>
-                          <MoneyText value={row.open_amount} />
-                        </TableCell>
-                        <TableCell variant="records" numeric wrap>
-                          <HugeiconsIcon
-                            icon={ArrowRight01Icon}
-                            size={17}
-                            strokeWidth={1.8}
-                            className="ms-auto rtl:rotate-180"
-                            aria-hidden="true"
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </RecordPanel>
-              <RecordPanel render={<ul />} divided className="md:hidden">
-                {visibleRows.map((row) => (
-                  <li key={`${row.document_id}:${row.entry_kind}`}>
-                    <Item
-                      render={
-                        <Link
-                          to="/documents/$documentId"
-                          params={{ documentId: row.document_id }}
-                          aria-label={`Open ${row.doc_number}`}
-                        />
-                      }
-                      variant="list-row"
-                      size="row"
-                      interactive="button"
-                      className="justify-between"
-                    >
-                      <span className="min-w-0">
-                        <span className="block font-medium">
-                          <bdi>{row.doc_number}</bdi>
-                        </span>
-                        <span className="mt-1 block text-xs text-foreground/65">
-                          {staffLabel(row.doc_type)} ·{" "}
-                          {statementKindLabel(row.entry_kind)}
-                        </span>
-                        <span className="mt-1 block text-xs text-foreground/60">
-                          <bdi dir="ltr">{formatPostedOn(row.posted_at)}</bdi>
-                        </span>
+            <RecordsTable
+              fit={false}
+              caption={title}
+              rows={visibleRows.map((row) => ({
+                ...row,
+                id: `${row.document_id}:${row.entry_kind}`,
+              }))}
+              onRowClick={(row) =>
+                void navigate({
+                  to: "/documents/$documentId",
+                  params: { documentId: row.document_id },
+                })
+              }
+              columns={[
+                {
+                  id: "document",
+                  header: "Document",
+                  wrap: true,
+                  cell: (row) => (
+                    <>
+                      <Link
+                        to="/documents/$documentId"
+                        params={{ documentId: row.document_id }}
+                        className={buttonVariants({
+                          variant: "link",
+                          size: "text-link",
+                        })}
+                      >
+                        <bdi>{row.doc_number}</bdi>
+                      </Link>
+                      <span className="mt-0.5 block text-xs text-foreground/60">
+                        <bdi dir="ltr">{formatPostedOn(row.posted_at)}</bdi>
                       </span>
-                      <span className="text-end tabular-nums">
-                        <span className="block font-medium">
-                          <MoneyText value={row.amount} />
-                        </span>
-                        <span className="mt-1 block text-xs text-foreground/65">
-                          Open <MoneyText value={row.open_amount} />
-                        </span>
+                    </>
+                  ),
+                },
+                {
+                  id: "type",
+                  header: "Type",
+                  wrap: true,
+                  cell: (row) => (
+                    <>
+                      <span>{staffLabel(row.doc_type)}</span>
+                      <span className="mt-0.5 block text-xs text-foreground/60">
+                        {statementKindLabel(row.entry_kind)}
                       </span>
-                    </Item>
-                  </li>
-                ))}
-              </RecordPanel>
-            </>
+                    </>
+                  ),
+                },
+                {
+                  id: "amount",
+                  header: "Amount",
+                  numeric: true,
+                  cell: (row) => <MoneyText value={row.amount} />,
+                },
+                {
+                  id: "still-owed",
+                  header: "Still owed",
+                  numeric: true,
+                  cell: (row) => <MoneyText value={row.open_amount} />,
+                },
+              ]}
+            />
           ) : (
             <Empty variant="compact">
               <EmptyHeader>
@@ -277,11 +228,7 @@ function PartyStatementSection({
           )}
         </>
       ) : (
-        <Empty variant="compact">
-          <EmptyHeader>
-            <EmptyDescription>{emptyDescription}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <CompactEmpty>{emptyDescription}</CompactEmpty>
       )}
     </section>
   )

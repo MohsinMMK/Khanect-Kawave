@@ -358,6 +358,7 @@ Local edits, the only differences from the registry source (each needed by the a
 | `calendar/nav.tsx`, `calendar/month-year-picker.tsx` | The range title is a `Button size="sm"` at 14px on every screen, and `TITLE_METRICS` measures that box | The app's one header title size (owner direction, 4 Nov 2026); upstream's is an `xs` button, 12px on desktop |
 | `calendar/settings-dialog.tsx` | Section tabs use the default variant, not `underline` | No underlined tabs anywhere in the app (owner decision, 4 Nov 2026); the Calendar page does not show this dialog today |
 | `ui/*`, `lib/segmented-control.ts` | Controls that are not typed into use 14px text and 16px icons on phones, with coss's desktop checkbox and radio sizes | Same phone sizes as the rest of the app (owner direction, 5 Nov 2026); upstream's are 16px and 18px |
+| `calendar/event-panel.tsx` | The event description field is 16px on phones and 12px from `sm` | A typed field stays 16px on phones so iOS does not zoom into it (owner direction, 5 Nov 2026); upstream's is 14px on phones |
 | `calendar/month-view.tsx` | The unused weekday-header parameter `d` is `_d` | `noUnusedParameters` |
 | `lib/calendar-store.ts` | Constructor parameter properties (`private adapter`, `private seam`) become declared fields assigned in the constructor | `erasableSyntaxOnly` |
 | `lib/density.ts` | Removes the unused `DENSITY_STORAGE_KEY` and `ZOOM_STORAGE_KEY` constants | `noUnusedLocals` |

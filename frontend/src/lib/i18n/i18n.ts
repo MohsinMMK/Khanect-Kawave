@@ -7,7 +7,7 @@ import {
 } from "@/lib/appearance"
 import { useOptionalAppearance } from "@/lib/appearance-context"
 
-import { calendarAr, calendarEn } from "./messages/calendar"
+import type { calendarEn } from "./messages/calendar-en"
 import { consoleAr, consoleEn } from "./messages/console"
 import type { consolePagesEn } from "./messages/console-pages-en"
 import { homeAr, homeEn } from "./messages/home"
@@ -34,7 +34,6 @@ const CORE_MESSAGES = {
     ...permissionsEn,
     ...homeEn,
     ...consoleEn,
-    ...calendarEn,
   },
   ar: {
     ...shellAr,
@@ -43,11 +42,13 @@ const CORE_MESSAGES = {
     ...permissionsAr,
     ...homeAr,
     ...consoleAr,
-    ...calendarAr,
   },
 } satisfies Record<AppearanceLanguage, Record<string, string>>
 
-type LazyKey = keyof typeof settingsPagesEn | keyof typeof consolePagesEn
+type LazyKey =
+  | keyof typeof settingsPagesEn
+  | keyof typeof consolePagesEn
+  | keyof typeof calendarEn
 
 /** Both languages of one screen catalog carry every English key. */
 type LazyCatalog<English> = Record<
@@ -77,9 +78,16 @@ const LAZY_MESSAGES = {
         (module) => module.consolePagesAr
       ),
   },
+  calendar: {
+    en: () =>
+      import("./messages/calendar-en").then((module) => module.calendarEn),
+    ar: () =>
+      import("./messages/calendar-ar").then((module) => module.calendarAr),
+  },
 } satisfies {
   settings: LazyCatalog<typeof settingsPagesEn>
   console: LazyCatalog<typeof consolePagesEn>
+  calendar: LazyCatalog<typeof calendarEn>
 }
 
 export type MessageKey = keyof (typeof CORE_MESSAGES)["en"] | LazyKey

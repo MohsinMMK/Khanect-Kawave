@@ -21,7 +21,7 @@ import { RecordPageTabs } from "@/components/record-page"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { CompactEmpty } from "@/components/compact-empty"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
 import { displayQuantity } from "@/lib/money"
@@ -436,13 +436,7 @@ export function QuoteSections({
 function QuoteLines({ work }: { work: SalesWorkItem }) {
   const closed = work.status === "fulfilled" || work.status === "cancelled"
   if (!work.lines.length)
-    return (
-      <Empty variant="compact" kind="nothing-yet">
-        <EmptyHeader>
-          <EmptyDescription>No item lines.</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
+    return <CompactEmpty kind="nothing-yet">No item lines.</CompactEmpty>
   return (
     <ul
       aria-label="Lines"

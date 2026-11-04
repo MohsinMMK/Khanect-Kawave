@@ -15,7 +15,7 @@ import {
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { CompactEmpty } from "@/components/compact-empty"
 import { Item } from "@/components/ui/item"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { formatBusinessDate } from "@/lib/qatar"
@@ -199,13 +199,7 @@ export function CustomerDocuments({
             ))}
           </RecordPanel>
         ) : hasMore ? null : (
-          <Empty variant="compact">
-            <EmptyHeader>
-              <EmptyDescription>
-                No invoices, quotes or orders yet.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <CompactEmpty>No invoices, quotes or orders yet.</CompactEmpty>
         )}
         {hasMore ? (
           <div>

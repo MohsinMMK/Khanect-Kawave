@@ -71,8 +71,11 @@ const NO_EVENTS: CalEvent[] = []
 const IGNORE_EVENTS_CHANGE = () => undefined
 /** A click that kloq reports and the page also sees opens the record once. */
 const CLICK_DEDUPE_MS = 400
-/** A sale rung up on another till reaches an open calendar within this long. */
-const ACTIVITY_REFRESH_MS = 60_000
+/**
+ * A sale rung up on another till reaches an open calendar within this long.
+ * Each reread scans the audit log, so it stays slow until that has an index.
+ */
+const ACTIVITY_REFRESH_MS = 5 * 60_000
 
 /**
  * kloq opens its event panel on any chip click. A record date or an activity

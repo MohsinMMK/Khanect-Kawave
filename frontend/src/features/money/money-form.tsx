@@ -585,6 +585,7 @@ export function MoneyForm({
                   value={allocDoc}
                   onChange={chooseAllocDoc}
                   placeholder="Not applied"
+                  clearLabel={allocDoc ? "Not applied" : undefined}
                   options={(openDocs.data ?? []).map((row) => ({
                     value: row.document_id,
                     label: `${row.doc_number} · still owed ${row.open_amount}`,

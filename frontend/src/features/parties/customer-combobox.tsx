@@ -139,6 +139,7 @@ export function CustomerCombobox({
           id={inputId}
           placeholder={placeholder}
           showClear={clearable && Boolean(value)}
+          clearProps={{ "aria-label": "Clear customer" }}
           disabled={disabled}
           className="w-full"
           triggerLabel="Show customers"

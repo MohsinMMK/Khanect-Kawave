@@ -1,9 +1,4 @@
-import {
-  useState,
-  type CSSProperties,
-  type DragEvent,
-  type ReactNode,
-} from "react"
+import { useState, type DragEvent, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Alert02Icon,
@@ -14,6 +9,7 @@ import type { IconSvgElement } from "@hugeicons/react"
 import { toast } from "@/lib/toast"
 
 import { Board, BoardCard, BoardColumn } from "@/components/board-column"
+import { CompactEmpty } from "@/components/compact-empty"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
@@ -23,17 +19,19 @@ import {
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
 import { registerFooter } from "@/components/records-table-notices"
-import { Badge } from "@/components/ui/badge"
+import {
+  RegisterCards,
+  RegisterCount,
+  RegisterShortList,
+  RegisterSplitBar,
+} from "@/components/register-summary-parts"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleIndicator,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
-import { Item } from "@/components/ui/item"
 import { RecordPanel } from "@/components/ui/record-panel"
-import { SectionTitle } from "@/components/workspace-heading"
 import { useAuth } from "@/lib/auth"
 import { moneyPositive } from "@/lib/money"
 import { can } from "@/lib/permissions"
@@ -95,39 +93,6 @@ function shownGroups(payment: readonly InvoicePaymentFilter[]) {
   return INVOICE_PAYMENT_FILTERS.filter(
     (state) => payment.length === 0 || payment.includes(state)
   ).map((state) => PAYMENT_GROUPS[state])
-}
-
-/**
- * The count beside a group: the server total when nothing narrows the list
- * beyond the summary's date scope, otherwise what has loaded.
- */
-function GroupCount({
-  group,
-  summary,
-  searched,
-  loaded,
-  hasMore,
-}: {
-  group: PaymentGroup
-  summary: SalesSummary | undefined
-  searched: boolean
-  loaded: number
-  hasMore: boolean
-}) {
-  const bucket = searched ? undefined : summary?.[group.value]
-  if (bucket)
-    return (
-      <span className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-        <Badge variant="outline">{bucket.count}</Badge>
-        <MoneyText value={bucket.amount} />
-      </span>
-    )
-  return (
-    <Badge variant="outline">
-      {loaded}
-      {hasMore ? "+" : ""}
-    </Badge>
-  )
 }
 
 function GroupIcon({ group }: { group: PaymentGroup }) {
@@ -334,10 +299,8 @@ function PaymentBoardColumn({
       title={group.label}
       icon={<GroupIcon group={group} />}
       count={
-        <GroupCount
-          group={group}
-          summary={summary}
-          searched={Boolean(query.settledSearch)}
+        <RegisterCount
+          total={query.settledSearch ? undefined : summary?.[group.value]}
           loaded={rows.length}
           hasMore={hasMore}
         />
@@ -402,37 +365,22 @@ export function InvoiceCardsView({
     limit: REGISTER_PAGE_SIZE,
   })
   return (
-    <QueryGate
-      isPending={pages.isPending}
-      error={pages.isFetchNextPageError ? null : pages.error}
-      onRetry={() => void pages.refetch()}
-    >
-      {rows.length ? (
-        <ul
-          aria-label="Invoice cards"
-          className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
-        >
-          {rows.map((row) => (
-            <li key={row.id} className="flex">
-              <InvoiceCard
-                row={row}
-                onOpen={onOpen}
-                selected={selectedId === row.id}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        empty
+    <RegisterCards
+      label="Invoice cards"
+      pages={pages}
+      rows={rows}
+      hasMore={hasMore}
+      empty={empty}
+      renderCard={(row) => (
+        <InvoiceCard
+          row={row}
+          onOpen={onOpen}
+          selected={selectedId === row.id}
+        />
       )}
-      <LoadMoreRecords
-        hasMore={hasMore}
-        pending={pages.isFetchingNextPage}
-        onLoad={() => void pages.fetchNextPage()}
-        label="Load more invoices"
-        pendingLabel="Loading invoices…"
-      />
-    </QueryGate>
+      loadMoreLabel="Load more invoices"
+      loadingLabel="Loading invoices…"
+    />
   )
 }
 
@@ -498,10 +446,8 @@ function GroupedSection({
         <GroupIcon group={group} />
         <span className="text-sm font-medium">{group.label}</span>
         <span className="ms-auto">
-          <GroupCount
-            group={group}
-            summary={summary}
-            searched={Boolean(query.settledSearch)}
+          <RegisterCount
+            total={query.settledSearch ? undefined : summary?.[group.value]}
             loaded={rows.length}
             hasMore={hasMore}
           />
@@ -542,11 +488,7 @@ function GroupedSection({
                 )}
               />
             ) : (
-              <Empty variant="compact">
-                <EmptyHeader>
-                  <EmptyDescription>{group.empty}</EmptyDescription>
-                </EmptyHeader>
-              </Empty>
+              <CompactEmpty>{group.empty}</CompactEmpty>
             )}
             <LoadMoreRecords
               hasMore={hasMore}
@@ -590,69 +532,27 @@ export function InvoiceShortList({
     limit: 5,
   })
   return (
-    <RecordPanel
-      render={<section />}
-      aria-label={title}
-      padding="default"
-      spacing="compact"
-      className="flex flex-col"
-    >
-      <SectionTitle size="sm">{title}</SectionTitle>
-      <QueryGate
-        isPending={pages.isPending}
-        error={pages.error}
-        onRetry={() => void pages.refetch()}
-      >
-        {rows.length ? (
-          <ul className="flex flex-col divide-y divide-border">
-            {rows.slice(0, 5).map((row) => (
-              <li key={row.id}>
-                <Item
-                  render={<button type="button" />}
-                  variant="list-row"
-                  size="row-flush"
-                  interactive="text"
-                  className="justify-between"
-                  aria-pressed={selectedId === row.id}
-                  onClick={() => onOpen(row)}
-                >
-                  <span className="flex min-w-0 flex-col gap-1">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <bdi className="font-medium">{row.doc_number}</bdi>
-                      <PaymentStatusDot state={row.payment_state} />
-                    </span>
-                    <bdi
-                      dir="auto"
-                      className="truncate text-xs text-muted-foreground"
-                    >
-                      {registerCustomerName(row)}
-                      {row.due_on && row.payment_state !== "paid"
-                        ? ` · Due ${formatBusinessDate(row.due_on)}`
-                        : ""}
-                    </bdi>
-                  </span>
-                  <span className="shrink-0 tabular-nums">
-                    <MoneyText
-                      value={
-                        row.payment_state === "paid"
-                          ? row.total
-                          : (row.outstanding_amount ?? row.total)
-                      }
-                    />
-                  </span>
-                </Item>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Empty variant="compact" kind="nothing-yet">
-            <EmptyHeader>
-              <EmptyDescription>{empty}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
-      </QueryGate>
-    </RecordPanel>
+    <RegisterShortList
+      title={title}
+      pages={pages}
+      rows={rows}
+      empty={empty}
+      selectedId={selectedId}
+      onOpen={onOpen}
+      describe={(row) => ({
+        number: row.doc_number,
+        status: <PaymentStatusDot state={row.payment_state} />,
+        detail: `${registerCustomerName(row)}${
+          row.due_on && row.payment_state !== "paid"
+            ? ` · Due ${formatBusinessDate(row.due_on)}`
+            : ""
+        }`,
+        amount:
+          row.payment_state === "paid"
+            ? row.total
+            : (row.outstanding_amount ?? row.total),
+      })}
+    />
   )
 }
 
@@ -662,48 +562,20 @@ export function InvoiceShortList({
  * still owed while paid is invoice totals, so their amounts do not add up.
  */
 export function PaymentSplit({ summary }: { summary: SalesSummary }) {
-  const total = INVOICE_PAYMENT_FILTERS.reduce(
-    (sum, state) => sum + summary[state].count,
-    0
-  )
-  if (total === 0) return null
   return (
-    <RecordPanel
-      render={<section />}
-      aria-label="Invoices by payment status"
-      padding="default"
-      spacing="compact"
-      className="flex flex-col"
-    >
-      <div className="flex items-baseline justify-between gap-3">
-        <SectionTitle size="sm">Payment status</SectionTitle>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {total} {total === 1 ? "invoice" : "invoices"}
-        </span>
-      </div>
-      <div aria-hidden="true" className="flex h-2 w-full gap-1 overflow-hidden">
-        {INVOICE_PAYMENT_FILTERS.map((state) =>
-          summary[state].count ? (
-            <span
-              key={state}
-              className={cn("h-full grow-(--split-share)", SPLIT_FILL[state])}
-              style={{ "--split-share": summary[state].count } as CSSProperties}
-            />
-          ) : null
-        )}
-      </div>
-      <ul className="grid grid-cols-3 gap-2 text-sm">
-        {INVOICE_PAYMENT_FILTERS.map((state) => (
-          <li key={state} className="flex min-w-0 items-center gap-2">
-            <GroupIcon group={PAYMENT_GROUPS[state]} />
-            <span className="truncate">{PAYMENT_GROUPS[state].label}</span>
-            <span className="ms-auto text-muted-foreground tabular-nums">
-              {Math.round((summary[state].count / total) * 100)}%
-            </span>
-          </li>
-        ))}
-      </ul>
-    </RecordPanel>
+    <RegisterSplitBar
+      label="Invoices by payment status"
+      title="Payment status"
+      unit={{ one: "invoice", many: "invoices" }}
+      columns={3}
+      parts={INVOICE_PAYMENT_FILTERS.map((state) => ({
+        key: state,
+        label: PAYMENT_GROUPS[state].label,
+        count: summary[state].count,
+        fill: SPLIT_FILL[state],
+        mark: <GroupIcon group={PAYMENT_GROUPS[state]} />,
+      }))}
+    />
   )
 }
 

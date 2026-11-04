@@ -189,7 +189,11 @@ export function parseActivityEventId(
 /** Where a listed entry opens: the record's own page or register sheet. */
 export type ActivityDestination =
   | { to: "/documents/$documentId"; params: { documentId: string } }
-  | { to: "/parties/$partyId"; params: { partyId: string } }
+  | {
+      to: "/parties/$partyId"
+      params: { partyId: string }
+      search?: { from: "supplier" }
+    }
   | { to: "/quotes/$workId"; params: { workId: string } }
   | { to: "/devices/$deviceId"; params: { deviceId: string } }
   | { to: "/catalog"; search: { product: string } | { service: string } }
@@ -200,7 +204,8 @@ export type ActivityDestination =
 
 /** Null when no page opens it (tills, periods) or the target is unknown. */
 export function activityDestination(
-  target: ActivityEntry["target"]
+  target: ActivityEntry["target"],
+  kind?: ActivityEntry["kind"]
 ): ActivityDestination | null {
   if (!target) return null
   const { id } = target
@@ -208,7 +213,14 @@ export function activityDestination(
     case "document":
       return { to: "/documents/$documentId", params: { documentId: id } }
     case "party":
-      return { to: "/parties/$partyId", params: { partyId: id } }
+      return {
+        to: "/parties/$partyId",
+        params: { partyId: id },
+        // Someone who is both a customer and a supplier opens as what was added.
+        ...(kind === "supplier_added"
+          ? { search: { from: "supplier" as const } }
+          : {}),
+      }
     case "quote":
       return { to: "/quotes/$workId", params: { workId: id } }
     case "device":

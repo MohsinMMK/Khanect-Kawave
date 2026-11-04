@@ -1104,32 +1104,25 @@ export function CatalogWorkspace({
                   caption="Categories"
                   rows={categoryPaging.rows}
                   selectedRowId={addedCategoryId}
-                  columns={[
-                    ...pick(categoryLayout.shownIds, categoryCols),
-                    ...(canWrite
-                      ? [
-                          {
-                            id: "rename",
-                            header: "Actions",
-                            kind: "actions" as const,
-                            cell: (row: (typeof categoryRows)[number]) => (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={`Rename ${row.category.name}`}
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  setRenamingCategory(row.category)
-                                }}
-                              >
-                                Rename
-                              </Button>
-                            ),
-                          },
-                        ]
-                      : []),
-                  ]}
+                  columns={pick(categoryLayout.shownIds, categoryCols)}
+                  rowActions={
+                    canWrite
+                      ? (row) => (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Rename ${row.category.name}`}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              setRenamingCategory(row.category)
+                            }}
+                          >
+                            Rename
+                          </Button>
+                        )
+                      : undefined
+                  }
                   sort={categoryLayout.sort}
                   columnMenu={categoryLayout.columnMenu}
                   onRowClick={(row) => showCategoryProducts(row.id)}

@@ -149,7 +149,7 @@ function SheetContent({
           variant === "content-height" &&
             "max-h-(--drawer-height-tall) data-[side=left]:top-1/2 data-[side=left]:bottom-auto data-[side=left]:h-auto data-[side=left]:-translate-y-1/2 data-[side=right]:top-1/2 data-[side=right]:bottom-auto data-[side=right]:h-auto data-[side=right]:-translate-y-1/2 data-[side=left]:lg:top-1/2 data-[side=left]:lg:bottom-auto data-[side=left]:lg:h-auto data-[side=right]:lg:top-1/2 data-[side=right]:lg:bottom-auto data-[side=right]:lg:h-auto",
           motion === "layered" &&
-            "duration-(--duration-slow) ease-(--ease-enter) data-ending-style:duration-(--duration-moderate) data-ending-style:ease-(--ease-exit) data-[side=left]:data-starting-style:translate-x-[calc(-100%-0.75rem)] data-[side=right]:data-starting-style:translate-x-[calc(100%+0.75rem)] motion-reduce:transition-none rtl:data-[side=left]:data-starting-style:-translate-x-[calc(-100%-0.75rem)] rtl:data-[side=right]:data-starting-style:-translate-x-[calc(100%+0.75rem)]",
+            "duration-(--duration-slow) ease-(--ease-enter) data-ending-style:duration-(--duration-moderate) data-ending-style:ease-(--ease-exit) data-[side=left]:data-starting-style:translate-x-[calc(-100%-0.75rem)] data-[side=right]:data-starting-style:translate-x-[calc(100%+0.75rem)] motion-reduce:transition-none rtl:data-[side=left]:data-starting-style:translate-x-[calc(-100%-0.75rem)] rtl:data-[side=right]:data-starting-style:translate-x-[calc(100%+0.75rem)]",
           className
         )}
         {...props}

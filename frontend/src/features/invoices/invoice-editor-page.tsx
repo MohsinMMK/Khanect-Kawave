@@ -14,10 +14,9 @@ import { AppSelect } from "@/components/app-select"
 import { AutosaveIndicator } from "@/components/autosave-indicator"
 import { DocumentActionsMenu } from "@/components/document-actions-menu"
 import { DocumentEditorLayout } from "@/components/document-editor-layout"
+import { DocumentEditorTotalBar } from "@/components/document-editor-total-bar"
 import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
-import { MoneyText } from "@/components/money-text"
 import { ErrorAlert } from "@/components/query-state"
-import { TaskActionBar } from "@/components/task-action-bar"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1170,15 +1169,7 @@ export function InvoiceEditorPage({
   )
 
   const actionBar = (
-    <div className="md:hidden">
-      <TaskActionBar layout="paired">
-        <span className="flex flex-col px-2 text-sm">
-          <span className="text-xs text-muted-foreground">Total</span>
-          {net ? <MoneyText value={net} /> : "—"}
-        </span>
-        {primaryButton}
-      </TaskActionBar>
-    </div>
+    <DocumentEditorTotalBar total={net} primary={primaryButton} />
   )
 
   return (

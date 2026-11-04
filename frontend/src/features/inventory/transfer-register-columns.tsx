@@ -25,22 +25,22 @@ export function transferColumns({
       id: "route",
       header: "From → To",
       sortKey: "route",
+      media: () => (
+        <IconTile size="sm">
+          <HugeiconsIcon icon={DeliveryReturn01Icon} aria-hidden="true" />
+        </IconTile>
+      ),
       cell: (row) => {
         const from = locationName(row.source_location_id)
         const to = locationName(row.dest_location_id)
         const route = transferRoute(row, locationName)
         return (
-          <span className="flex max-w-56 min-w-0 items-center gap-2 sm:max-w-80 xl:max-w-96">
-            <IconTile size="sm">
-              <HugeiconsIcon icon={DeliveryReturn01Icon} aria-hidden="true" />
-            </IconTile>
-            <RecordLinkCell
-              label={route}
-              accessibleLabel={`Open transfer ${from} to ${to}`}
-              disabled={openDisabled}
-              onOpen={() => onOpen(row)}
-            />
-          </span>
+          <RecordLinkCell
+            label={route}
+            accessibleLabel={`Open transfer ${from} to ${to}`}
+            disabled={openDisabled}
+            onOpen={() => onOpen(row)}
+          />
         )
       },
     },

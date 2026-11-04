@@ -1,8 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
 import { ConsoleActivity } from "@/features/console/console-activity"
-import { validateActivitySearch } from "@/features/console/console-activity-format"
-import type { ConsoleActivityFilter } from "@/features/console/console-api"
+import {
+  validateActivitySearch,
+  type ConsoleActivityFilter,
+} from "@/features/console/console-route-search"
 import { useConsoleOperator } from "@/features/console/console-session"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 

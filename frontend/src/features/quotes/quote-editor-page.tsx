@@ -16,11 +16,10 @@ import { AutosaveIndicator } from "@/components/autosave-indicator"
 import { DatePickerField } from "@/components/date-picker-field"
 import { DocumentActionsMenu } from "@/components/document-actions-menu"
 import { DocumentEditorLayout } from "@/components/document-editor-layout"
+import { DocumentEditorTotalBar } from "@/components/document-editor-total-bar"
 import { QuoteStatusBadge } from "@/components/document-status-badges"
 import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
-import { MoneyText } from "@/components/money-text"
 import { ErrorAlert } from "@/components/query-state"
-import { TaskActionBar } from "@/components/task-action-bar"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
@@ -1116,15 +1115,7 @@ export function QuoteEditorPage({
   )
 
   const actionBar = (
-    <div className="md:hidden">
-      <TaskActionBar layout="paired">
-        <span className="flex flex-col px-2 text-sm">
-          <span className="text-xs text-muted-foreground">Total</span>
-          {total ? <MoneyText value={total} /> : "—"}
-        </span>
-        {primaryButton}
-      </TaskActionBar>
-    </div>
+    <DocumentEditorTotalBar total={total} primary={primaryButton} />
   )
 
   const conflictWork = freshWork ?? work

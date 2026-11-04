@@ -12,6 +12,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import type React from "react"
 import { cn } from "@/lib/utils"
 import { buttonVariants } from "@/components/ui/button"
+import { useDirection } from "@/components/ui/direction"
 
 type ToastIconProps = { className?: string }
 
@@ -75,7 +76,10 @@ type ToastData = {
   tooltipStyle?: boolean
 }
 
-function getSwipeDirection(position: ToastPosition): SwipeDirection[] {
+function getSwipeDirection(
+  position: ToastPosition,
+  direction: "ltr" | "rtl"
+): SwipeDirection[] {
   const verticalDirection: SwipeDirection = position.startsWith("top")
     ? "up"
     : "down"
@@ -84,11 +88,9 @@ function getSwipeDirection(position: ToastPosition): SwipeDirection[] {
     return [verticalDirection]
   }
 
-  if (position.includes("left")) {
-    return ["left", verticalDirection]
-  }
-
-  return ["right", verticalDirection]
+  // The viewport places toasts with start and end, so Arabic mirrors the sides.
+  const towardRight = position.includes("right") === (direction === "ltr")
+  return [towardRight ? "right" : "left", verticalDirection]
 }
 
 function Toasts({
@@ -99,7 +101,7 @@ function Toasts({
   portalProps?: React.ComponentProps<typeof Toast.Portal>
 }): React.ReactElement {
   const { toasts } = Toast.useToastManager()
-  const swipeDirection = getSwipeDirection(position)
+  const swipeDirection = getSwipeDirection(position, useDirection())
 
   return (
     <Toast.Portal data-slot="toast-portal" {...portalProps}>

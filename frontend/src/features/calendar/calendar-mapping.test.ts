@@ -8,6 +8,8 @@ import {
   nextOccurrence,
 } from "@/components/kloq"
 import { controlledStore } from "@/components/kloq/lib/calendar-store"
+import { calendarAr } from "@/lib/i18n/messages/calendar-ar"
+import { calendarEn } from "@/lib/i18n/messages/calendar-en"
 
 import type { CalendarAppDate, CalendarEventView } from "./calendar-api"
 import {
@@ -64,7 +66,10 @@ describe("serverEventToCalEvent", () => {
   })
 
   it("reads the saved stand-in title as no title", () => {
-    for (const title of ["Untitled", "بدون عنوان"])
+    for (const title of [
+      calendarEn["calendar.untitled"],
+      calendarAr["calendar.untitled"],
+    ])
       expect(serverEventToCalEvent({ ...SERVER_BASE, title }).title).toBe("")
   })
 

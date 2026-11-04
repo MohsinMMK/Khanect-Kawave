@@ -1115,7 +1115,10 @@ describe("PurchaseOrdersWorkspace", () => {
       await screen.findByRole("menuitem", { name: "Reorder planning" })
     )
     expect(await screen.findAllByText("5")).not.toHaveLength(0)
-    await user.click(screen.getAllByRole("button", { name: "Configure" })[0])
+    // One table on every screen: supplier and a trimmed on-order quantity.
+    expect(screen.getByRole("cell", { name: "Gulf Supplier" })).toBeVisible()
+    expect(screen.getByRole("cell", { name: "0" })).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Configure" }))
     await user.clear(screen.getByLabelText("Reorder point"))
     // A point above the target is not sent; Enter keeps a valid one.
     await user.type(screen.getByLabelText("Reorder point"), "9{Enter}")
@@ -1162,7 +1165,7 @@ describe("PurchaseOrdersWorkspace", () => {
       ).toBe(true)
     )
 
-    await user.click(screen.getAllByRole("button", { name: "Plan order" })[0])
+    await user.click(screen.getByRole("button", { name: "Plan order" }))
     expect(screen.getByLabelText("Quantity")).toHaveValue("5.0000")
     expect(screen.getByLabelText("Unit cost")).toHaveValue("")
     // A missing cost shows on its line and nothing is sent.

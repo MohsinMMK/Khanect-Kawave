@@ -1,11 +1,6 @@
 import type { MessageKey, Translate } from "@/lib/i18n/i18n"
 
-import {
-  CONSOLE_ACTIVITY_KINDS,
-  type ConsoleActivityEntry,
-  type ConsoleActivityFilter,
-  type ConsoleActivityKind,
-} from "./console-api"
+import type { ConsoleActivityEntry, ConsoleActivityKind } from "./console-api"
 import { readableValue } from "./console-format"
 
 /** Each recorded Console action's plain name. */
@@ -115,31 +110,4 @@ export function activityTarget(entry: ConsoleActivityEntry): string {
     .map((part) => part?.trim())
     .filter((part): part is string => Boolean(part))
   return [...new Set(parts)].join(" · ")
-}
-
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
-const ID_MAX_CHARS = 64
-
-function idParam(value: unknown): string | undefined {
-  return typeof value === "string" && value && value.length <= ID_MAX_CHARS
-    ? value
-    : undefined
-}
-
-function dateParam(value: unknown): string | undefined {
-  return typeof value === "string" && DATE_ONLY.test(value) ? value : undefined
-}
-
-/** The Activity log's filters as the URL keeps them; anything else is dropped. */
-export function validateActivitySearch(
-  search: Record<string, unknown>
-): ConsoleActivityFilter {
-  return {
-    operator: idParam(search.operator),
-    shop: idParam(search.shop),
-    person: idParam(search.person),
-    kind: CONSOLE_ACTIVITY_KINDS.find((kind) => kind === search.kind),
-    from: dateParam(search.from),
-    to: dateParam(search.to),
-  }
 }

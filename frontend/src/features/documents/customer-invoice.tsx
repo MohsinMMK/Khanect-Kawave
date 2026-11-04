@@ -53,9 +53,7 @@ export type CustomerInvoiceProps = {
   logoSrc?: string | null
 }
 
-export function InvoiceItems({
-  document,
-}: Pick<CustomerInvoiceProps, "document">) {
+function InvoiceItems({ document }: Pick<CustomerInvoiceProps, "document">) {
   const documentNumber =
     document.render_document?.document_number ?? document.doc_number
   const totals = invoiceTotals(document)

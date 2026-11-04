@@ -114,7 +114,7 @@ const inputGroupButtonVariants = cva("shadow-none", {
     size: "xs",
   },
   variants: {
-    // The field grows to 44px below 768px around a button that keeps the
+    // The field grows to 36px below 768px around a button that keeps the
     // preset size, and Button gives the small sizes a 44px touch area. `icon`
     // fills the phone field and steps down to fit the 32px field.
     size: {

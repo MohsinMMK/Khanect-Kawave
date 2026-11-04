@@ -28,8 +28,7 @@ import {
   useDocumentPdfDownload,
   type DocumentPdfDownload,
 } from "./use-document-pdf-download"
-// The dialog, paper and hidden print copy are styled here; pages such as the
-// invoice register open this dialog without rendering a SalesInvoice.
+// The dialog, paper and hidden print copy are styled here.
 import "./sales-invoice.css"
 
 const paperLabels: Record<InvoicePaper, string> = {

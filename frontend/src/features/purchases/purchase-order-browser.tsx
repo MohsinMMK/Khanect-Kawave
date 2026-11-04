@@ -499,21 +499,21 @@ function orderColumns(
       id: "order",
       header: "Order",
       sortKey: "number",
-      cell: (row) => (
-        <span className="flex min-w-0 items-center gap-2">
-          <IconTile size="xs">
-            <HugeiconsIcon
-              icon={Task01Icon}
-              aria-hidden="true"
-              className="size-4"
-            />
-          </IconTile>
-          <RecordLinkCell
-            label={row.order_number}
-            accessibleLabel={`Show ${row.order_number}`}
-            onOpen={() => onOpen(row)}
+      media: () => (
+        <IconTile size="xs">
+          <HugeiconsIcon
+            icon={Task01Icon}
+            aria-hidden="true"
+            className="size-4"
           />
-        </span>
+        </IconTile>
+      ),
+      cell: (row) => (
+        <RecordLinkCell
+          label={row.order_number}
+          accessibleLabel={`Show ${row.order_number}`}
+          onOpen={() => onOpen(row)}
+        />
       ),
     },
     supplier: {

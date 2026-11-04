@@ -8,7 +8,7 @@ import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { CompactEmpty } from "@/components/compact-empty"
 import { Item } from "@/components/ui/item"
 import { fetchPartyActivity } from "@/lib/api"
 import type { DocumentSummary } from "@/lib/types"
@@ -99,15 +99,11 @@ export function PartyActivity({
             ))}
           </RecordPanel>
         ) : (
-          <Empty variant="compact">
-            <EmptyHeader>
-              <EmptyDescription>
-                {offset === 0
-                  ? "No transactions yet."
-                  : "No older transactions on this page."}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <CompactEmpty>
+            {offset === 0
+              ? "No transactions yet."
+              : "No older transactions on this page."}
+          </CompactEmpty>
         )}
         {offset > 0 || activity.data?.has_more ? (
           <div className="mt-4 flex items-center justify-between gap-3">

@@ -54,8 +54,7 @@
   padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
 }
 
-/* A footer as tall as the record header band (4rem on phones), above the
-   home indicator. */
+/* A footer 4rem tall on phones, above the home indicator. */
 @utility safe-area-footer-band {
   min-height: calc(4rem + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);

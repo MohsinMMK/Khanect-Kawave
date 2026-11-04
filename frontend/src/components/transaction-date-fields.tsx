@@ -54,6 +54,7 @@ export function TransactionDateFields({
           value={value.date || rules?.businessToday || ""}
           minDate={earliest}
           maxDate={latest}
+          today={rules?.businessToday}
           disabled={
             pending || !rules || !state.effectiveDate || !rules.canBackdate
           }

@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useId, useState } from "react"
 import { toast } from "@/lib/toast"
 
-import { DateTimePickerField } from "@/components/date-time-picker-field"
 import { AppSelect } from "@/components/app-select"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
@@ -69,6 +68,7 @@ import {
   type ConsoleWords,
 } from "./console-format"
 import { useConsoleDownload } from "./use-console-download"
+import { ConsoleDateTimeField } from "./console-date-time-field"
 import { useConsoleEnded } from "./console-session"
 import {
   ConsoleActionDialog,
@@ -725,7 +725,7 @@ function CreateDialog({
               <FieldLabel htmlFor={`${id}-starts`}>
                 {t("console.notices.starts")}
               </FieldLabel>
-              <DateTimePickerField
+              <ConsoleDateTimeField
                 id={`${id}-starts`}
                 label={t("console.notices.starts")}
                 externalLabel
@@ -741,7 +741,7 @@ function CreateDialog({
               <FieldLabel htmlFor={`${id}-ends`}>
                 {t("console.notices.ends")}
               </FieldLabel>
-              <DateTimePickerField
+              <ConsoleDateTimeField
                 id={`${id}-ends`}
                 label={t("console.notices.ends")}
                 externalLabel

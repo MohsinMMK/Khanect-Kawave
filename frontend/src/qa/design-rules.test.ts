@@ -345,11 +345,6 @@ const NATIVE_EXCEPTIONS: readonly {
     reason: "Screen-reader version of the chart beside it; never shown.",
   },
   {
-    file: "features/documents/sales-invoice.tsx",
-    control: "table",
-    reason: "Printed invoice lines, styled by the paper's own stylesheet.",
-  },
-  {
     file: "features/sales-documents/paper-parts.tsx",
     control: "table",
     reason: "Printed document lines, styled by the paper's own stylesheet.",

@@ -164,6 +164,7 @@ export function TradeInsPage({
     (next: TradeInView) =>
       onSearchChange({
         view: next === "table" ? undefined : next,
+        page: undefined,
         status: undefined,
         trade: undefined,
       }),

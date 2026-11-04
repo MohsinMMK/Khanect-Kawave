@@ -87,6 +87,39 @@ describe("useFitPageSize with ResizeObserver", () => {
     })
     expect(screen.getByText("rows 20")).toBeInTheDocument()
   })
+  it("sizes a List still loading as a List, with its columns on a wide screen", () => {
+    function ListArea({ width }: { width: number }) {
+      const { attach, fitRows } = useFitPageSize()
+      return (
+        <div data-register-layout="list">
+          <div
+            ref={(element) => {
+              if (element) {
+                Object.defineProperty(element, "clientHeight", {
+                  configurable: true,
+                  get: () => 56 + 56 * 10,
+                })
+                Object.defineProperty(element, "clientWidth", {
+                  configurable: true,
+                  get: () => width,
+                })
+              }
+              attach(element)
+            }}
+          >
+            <p>{`rows ${fitRows}`}</p>
+          </div>
+        </div>
+      )
+    }
+    // Table rows would give 11; ten 56px List rows fit under the pager.
+    const phone = render(<ListArea width={390} />)
+    expect(screen.getByText("rows 10")).toBeInTheDocument()
+    phone.unmount()
+    render(<ListArea width={900} />)
+    expect(screen.getByText("rows 30")).toBeInTheDocument()
+  })
+
   function Framed({ withFrame }: { withFrame: boolean }) {
     const { attach, fitRows, ready } = useFitPageSize()
     return (

@@ -397,6 +397,7 @@ export function SalesReservationsPanel({
                   label="Expiry (optional, Qatar time)"
                   externalLabel
                   placeholder="No expiry"
+                  defaultTime="23:59"
                   disabled={pending}
                   value={expiresAt}
                   onChange={setExpiresAt}

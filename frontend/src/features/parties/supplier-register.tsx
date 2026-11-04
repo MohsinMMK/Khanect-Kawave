@@ -285,7 +285,10 @@ export function SuppliersPage({
   )
 
   function openView(next: SupplierView) {
-    onSearchChange({ view: next === "table" ? undefined : next })
+    onSearchChange({
+      view: next === "table" ? undefined : next,
+      page: undefined,
+    })
   }
 
   function setSort(next: SupplierSort) {
@@ -330,9 +333,9 @@ export function SuppliersPage({
   const listFacts = useMemo(
     () => ({
       ...partyListFacts<Party>("supplier", openRow),
-      value: supplierColumns(openRow).terms,
+      value: books ? supplierColumns(openRow).terms : undefined,
     }),
-    [openRow]
+    [openRow, books]
   )
   const columns = useMemo(() => {
     const byId = supplierColumns(openRow)
