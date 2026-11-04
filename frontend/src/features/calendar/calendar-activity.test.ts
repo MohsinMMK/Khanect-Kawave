@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test"
 
+import type { PlacedEvent } from "@/components/kloq"
+import { layoutMonth } from "@/components/kloq/lib/month-grid"
 import type { Translate } from "@/lib/i18n/i18n"
 import { calendarAr, calendarEn } from "@/lib/i18n/messages/calendar"
 
@@ -14,6 +16,39 @@ import { shopLaneAdapter } from "./calendar-mapping"
 import { validateCalendarSearch } from "./calendar-search"
 
 const words: Translate = (key) => key
+
+describe("kloq's month layout", () => {
+  const allDay = (id: string, title: string): PlacedEvent =>
+    ({
+      id,
+      title,
+      allDay: true,
+      dayIndex: 0,
+      endDayIndex: 0,
+      startMin: 0,
+      segment: { i: 0, n: 1 },
+    }) as PlacedEvent
+
+  it("keeps the host's order for all-day events, not the alphabet", () => {
+    const { byDay, chips, overflow } = layoutMonth(
+      [
+        allDay("sale", "Sale · 6"),
+        allDay("payment", "Customer payment · 1"),
+        allDay("bill", "Bill KW-PO-00000001 due"),
+      ],
+      { dayCount: 1, slots: 2 }
+    )
+
+    expect(byDay[0].map((event) => event.id)).toEqual([
+      "sale",
+      "payment",
+      "bill",
+    ])
+    expect(chips.map((chip) => chip.event.id)).toContain("sale")
+    expect(chips.map((chip) => chip.event.id)).not.toContain("bill")
+    expect(overflow[0]).toBeGreaterThan(0)
+  })
+})
 
 describe("activityDayToCalEvent", () => {
   const chip = activityDayToCalEvent(

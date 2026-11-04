@@ -69,7 +69,7 @@ export function EventOverflow<E extends PlacedEvent = PlacedEvent>({
       >
         +{count} more
       </PopoverTrigger>
-      <PopoverPopup className="w-56" padding="sm" side={side} align={align}>
+      <PopoverPopup data-cal-overflow className="w-56" padding="sm" side={side} align={align}>
         <div className="flex w-full flex-col gap-0.5">
           <div className="px-1.5 py-1 text-xs font-medium text-muted-foreground">{heading}</div>
           {hidden.map((event) => {
@@ -77,6 +77,7 @@ export function EventOverflow<E extends PlacedEvent = PlacedEvent>({
             return (
               <Button
                 key={event.id}
+                data-cal-overflow-event={event.id}
                 variant="ghost"
                 size="xs"
                 aria-label={rowLabel?.(event)}

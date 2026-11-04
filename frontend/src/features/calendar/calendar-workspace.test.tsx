@@ -536,6 +536,41 @@ describe("CalendarWorkspace activity", () => {
     )
   }
 
+  it("opens the day's list from a row of kloq's +N more list", async () => {
+    await renderWithChip()
+    const row = document.createElement("button")
+    row.dataset.calOverflowEvent = SALES_CHIP
+    screen.getByText("Sale · 3").parentElement?.append(row)
+
+    await userEvent.click(row)
+
+    await waitFor(() =>
+      expect(latestSearch).toMatchObject({
+        day: "2026-11-03",
+        activity: "sale",
+      })
+    )
+    row.remove()
+  })
+
+  it("draws what happened before what is due, sales first", async () => {
+    api.fetchCalendarActivity.mockResolvedValue({
+      days: [
+        { date: "2026-11-03", kind: "product_added", count: 2 },
+        { date: "2026-11-03", kind: "sale", count: 3 },
+      ],
+    })
+    await renderWithChip()
+
+    const order = titles()
+    expect(order.indexOf("Sale · 3")).toBeLessThan(
+      order.indexOf("Product added · 2")
+    )
+    expect(order.indexOf("Product added · 2")).toBeLessThan(
+      order.indexOf("Invoice INV-0042 due")
+    )
+  })
+
   it("shows each day's count as a read-only chip", async () => {
     await renderWithChip()
 

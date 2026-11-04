@@ -33,6 +33,7 @@ import { shopTimeZone } from "@/lib/shop-location"
 import { CalendarActivitySheet } from "./calendar-activity-sheet"
 import {
   activityDayToCalEvent,
+  byActivityOrder,
   activityKindLabel,
   parseActivityEventId,
 } from "./calendar-activity"
@@ -156,11 +157,9 @@ export function CalendarWorkspace({
     () =>
       data
         ? [
-            ...data.events.map(serverEventToCalEvent),
-            ...data.dates.map((date) =>
-              appDateToCalEvent(date, appDateTitle(date, t))
-            ),
-            ...(activityDays ?? []).map((day) =>
+            // kloq draws all-day events in this order and hides the rest
+            // behind "+N more", so what happened comes before what is due.
+            ...[...(activityDays ?? [])].sort(byActivityOrder).map((day) =>
               activityDayToCalEvent(
                 day,
                 t("calendar.activity.chip", {
@@ -168,6 +167,10 @@ export function CalendarWorkspace({
                   count: day.count.toLocaleString("en-US"),
                 })
               )
+            ),
+            ...data.events.map(serverEventToCalEvent),
+            ...data.dates.map((date) =>
+              appDateToCalEvent(date, appDateTitle(date, t))
             ),
           ]
         : NO_EVENTS,
@@ -210,8 +213,8 @@ export function CalendarWorkspace({
   const onViewChange = (view: KloqView) => onSearchChange({ view })
 
   // Record dates open their record and activity chips their day's list. kloq
-  // reports clicks in the day and week grids; month, agenda and timeline are
-  // read from the page's own click.
+  // reports clicks in the day and week grids; month, agenda, timeline and the
+  // "+N more" lists are read from the page's own click.
   const lastOpened = useRef({ id: "", at: 0 })
   const openAppDate = useCallback(
     (eventId: string) => {
@@ -238,8 +241,11 @@ export function CalendarWorkspace({
   )
   function eventIdOf(target: EventTarget | null): string | null {
     if (!(target instanceof Element)) return null
+    const element = target.closest<HTMLElement>(
+      "[data-cal-event], [data-cal-overflow-event]"
+    )
     return (
-      target.closest<HTMLElement>("[data-cal-event]")?.dataset.calEvent ?? null
+      element?.dataset.calEvent ?? element?.dataset.calOverflowEvent ?? null
     )
   }
   function onPageClick(event: MouseEvent<HTMLDivElement>) {
