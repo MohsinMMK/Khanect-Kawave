@@ -114,7 +114,7 @@ export function TabsList({
       </TabsListContext.Provider>
       <TabsPrimitive.Indicator
         className={cn(
-          "absolute start-0 bottom-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom) transition-[width,translate] duration-(--duration-moderate) ease-(--ease-standard) motion-reduce:transition-none rtl:-translate-x-(--active-tab-left)",
+          "absolute start-0 bottom-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom) transition-[width,translate] duration-(--duration-moderate) ease-(--ease-standard) motion-reduce:transition-none rtl:-translate-x-(--active-tab-right)",
           underline
             ? "z-10 bg-primary data-[orientation=horizontal]:h-0.5 data-[orientation=horizontal]:translate-y-px data-[orientation=vertical]:w-0.5 data-[orientation=vertical]:-translate-x-px rtl:data-[orientation=vertical]:translate-x-px"
             : variant === "views"

@@ -139,8 +139,9 @@ const adaptedClasses: Record<string, { count: number; reason: string }> = {
     reason: "cells keep the app's line height for wrapped text",
   },
   "tabs.tsx": {
-    count: 8,
-    reason: "the app's bar, views and toolbar tab styles",
+    count: 9,
+    reason:
+      "the app's bar, views and toolbar tab styles; in right to left the indicator reads --active-tab-right, since coss's --active-tab-left puts it on the wrong tab",
   },
   "textarea.tsx": {
     count: 4,
