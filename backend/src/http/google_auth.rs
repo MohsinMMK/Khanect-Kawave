@@ -450,10 +450,20 @@ async fn callback_inner(
             Ok(tagged_failure_redirect(
                 jar,
                 purpose,
-                Failure::Unavailable,
+                unexpected_failure(&error),
                 window.as_deref(),
             ))
         }
+    }
+}
+
+/// The page's code for an error after Google answered. A paused or closed
+/// shop is named, because Google worked; anything else stays `unavailable`.
+fn unexpected_failure(error: &AppError) -> Failure {
+    if error.code == AppError::shop_suspended().code {
+        Failure::ShopSuspended
+    } else {
+        Failure::Unavailable
     }
 }
 
@@ -787,6 +797,27 @@ pub async fn password_set(
                 "session after first password was not issued"
             );
             Ok(signed_out(&state, jar))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_paused_shop_is_named_after_google_answered() {
+        assert_eq!(
+            unexpected_failure(&AppError::shop_suspended()),
+            Failure::ShopSuspended
+        );
+        for other in [
+            AppError::unavailable(),
+            AppError::internal(),
+            AppError::forbidden(),
+            AppError::saturated(),
+        ] {
+            assert_eq!(unexpected_failure(&other), Failure::Unavailable);
         }
     }
 }

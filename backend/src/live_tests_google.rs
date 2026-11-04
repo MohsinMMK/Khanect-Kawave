@@ -3,8 +3,8 @@
 //!
 //! Run: `cargo test live_tests_google -- --ignored --test-threads=1`
 //!
-//! Covers signup provisioning once, sign-in, flow replay and binding, the
-//! email authority rule, the duplicate-business and invite-takeover
+//! Covers signup provisioning once, sign-in, a paused or closed only shop,
+//! flow replay and binding, the email authority rule, the duplicate-business and invite-takeover
 //! regressions, invite acceptance with Google, link/confirm/unlink,
 //! first password (fresh sign-in or confirmation) and the server gate before
 //! it, concurrent signups, the last-admin rule, business switch and a
@@ -354,6 +354,31 @@ async fn signup_provisions_once_and_flows_cannot_be_replayed() {
     mock.answer_token(503, "{}".into());
     let (location, _) = callback(&router, &flow.state, Some(&flow.binding), "").await;
     assert_eq!(location, "/login?google=unavailable");
+
+    // Google worked but the only shop is paused, then closed: the page says
+    // so and no session starts. Reopened, the same account signs in again.
+    for pause in [
+        "UPDATE kawave_control.businesses
+         SET suspended_at = clock_timestamp(), suspended_reason = 'Test'",
+        "UPDATE kawave_control.businesses SET closed_at = clock_timestamp()",
+    ] {
+        sqlx::query(pause).execute(&pool).await.unwrap();
+        let flow = start(&router, serde_json::json!({"purpose": "sign_in"})).await;
+        let (location, refused) = finish(&router, &mock, &flow, "2001", "owner@gmail.com").await;
+        assert_eq!(location, "/login?google=shop_suspended");
+        assert!(refused.csrf.is_empty());
+    }
+    sqlx::query(
+        "UPDATE kawave_control.businesses
+         SET suspended_at = NULL, suspended_reason = NULL, closed_at = NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let flow = start(&router, serde_json::json!({"purpose": "sign_in"})).await;
+    let (location, reopened) = finish(&router, &mock, &flow, "2001", "owner@gmail.com").await;
+    assert_eq!(location, "/");
+    me(&router, &reopened).await;
 
     // Validation and closed registration. The shop is named during
     // onboarding, so sign-up starts without a name; a name that is sent

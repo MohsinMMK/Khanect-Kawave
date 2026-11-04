@@ -45,6 +45,14 @@ describe("Google result codes", () => {
       titles.add(title)
     }
     expect(titles.size).toBe(GOOGLE_RESULT_CODES.length)
+    // A paused shop keeps password sign-in's words and never blames Google.
+    expect(googleSearch({ google: "shop_suspended" })).toEqual({
+      google: "shop_suspended",
+    })
+    expect(googleResultMessage("shop_suspended")).toEqual({
+      title: "Shop paused",
+      message: "This shop is paused. Contact Kawave.",
+    })
   })
 })
 

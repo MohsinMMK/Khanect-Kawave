@@ -495,6 +495,19 @@ describe("LoginForm with Google", () => {
     expect(
       screen.queryByRole("button", { name: "Try again" })
     ).not.toBeInTheDocument()
+
+    // A paused or closed only shop says so instead of blaming Google.
+    resetRenderedCase()
+    stubLoginApi(true)
+    renderLogin("shop_suspended")
+    expect(await screen.findByText("Shop paused")).toBeInTheDocument()
+    expect(
+      screen.getByText("This shop is paused. Contact Kawave.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/reach Google/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Try again" })
+    ).not.toBeInTheDocument()
   })
 })
 

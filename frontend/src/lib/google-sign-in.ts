@@ -19,6 +19,7 @@ export const GOOGLE_RESULT_CODES = [
   "email_mismatch",
   "link_required",
   "already_linked",
+  "shop_suspended",
   "unavailable",
 ] as const
 export type GoogleResultCode = (typeof GOOGLE_RESULT_CODES)[number]
@@ -87,6 +88,11 @@ export function googleResultMessage(code: GoogleResultCode): {
         title: "Google account already in use",
         message:
           "This Google account or email is already connected to another sign-in.",
+      }
+    case "shop_suspended":
+      return {
+        title: "Shop paused",
+        message: "This shop is paused. Contact Kawave.",
       }
     case "unavailable":
       return {

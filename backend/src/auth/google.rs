@@ -107,6 +107,8 @@ pub enum Failure {
     EmailMismatch,
     LinkRequired,
     AlreadyLinked,
+    /// The person's only shop is paused or closed (Console); Google worked.
+    ShopSuspended,
     Unavailable,
 }
 
@@ -121,6 +123,7 @@ impl Failure {
             Self::EmailMismatch => "email_mismatch",
             Self::LinkRequired => "link_required",
             Self::AlreadyLinked => "already_linked",
+            Self::ShopSuspended => "shop_suspended",
             Self::Unavailable => "unavailable",
         }
     }
@@ -1552,6 +1555,7 @@ mod tests {
             (Failure::EmailMismatch, "email_mismatch"),
             (Failure::LinkRequired, "link_required"),
             (Failure::AlreadyLinked, "already_linked"),
+            (Failure::ShopSuspended, "shop_suspended"),
             (Failure::Unavailable, "unavailable"),
         ];
         for (failure, code) in all {
