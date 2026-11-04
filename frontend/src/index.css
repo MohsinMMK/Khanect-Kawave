@@ -420,7 +420,8 @@
  * its children out in a grid or a row is left alone, so it keeps its layout
  * (its table then takes its own height), and so is a box hidden with
  * `hidden` or a breakpoint's `md:hidden`, which an unlayered rule would
- * otherwise show again.
+ * otherwise show again. Horizontal Tabs stack their parts; only the vertical
+ * orientation in their classes makes a row.
  */
 [data-slot="sidebar-inset"]:has(
   > .page-frame :is([data-slot="table-fit"], [data-table-area])
@@ -445,7 +446,7 @@
     [class*=":hidden"],
     .grid,
     .inline-flex,
-    [class*="flex-row"]
+    [class*="flex-row"]:not([data-slot="tabs"][data-orientation="horizontal"])
   ) {
   display: flex;
   flex-direction: column;
