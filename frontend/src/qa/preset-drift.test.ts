@@ -52,10 +52,6 @@ const adaptedClasses: Record<string, { count: number; reason: string }> = {
     reason:
       "menus open at once and 44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
-  "command.tsx": {
-    count: 17,
-    reason: "keeps cmdk and the app's command palette parts",
-  },
   "context-menu.tsx": {
     count: 10,
     reason:

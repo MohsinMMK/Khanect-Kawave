@@ -12,6 +12,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
@@ -257,118 +258,122 @@ function QuoteCommandForm({
         <DialogTitle>{TITLES[action]}</DialogTitle>
         <DialogDescription>{work.work_number}</DialogDescription>
       </DialogHeader>
-      {command.error ? (
-        <ErrorAlert
-          error={command.error}
-          recovery={
-            command.needsReview
-              ? "Reload the quote and check the latest details before another action."
-              : command.uncertain
-                ? action === "issue" || action === "send"
-                  ? UNCERTAIN_SEND_MESSAGE
-                  : UNCERTAIN_OUTCOME_MESSAGE
-                : undefined
-          }
-        />
-      ) : null}
-      {command.needsReview ? (
-        <Button
-          variant="outline"
-          onClick={async () => {
-            try {
-              await onChanged()
-              const latest = await refetchRevision()
-              if (!latest.error) {
-                command.reviewed()
-                onActionChange(null)
+      <DialogPanel>
+        <div className="flex flex-col gap-4">
+          {command.error ? (
+            <ErrorAlert
+              error={command.error}
+              recovery={
+                command.needsReview
+                  ? "Reload the quote and check the latest details before another action."
+                  : command.uncertain
+                    ? action === "issue" || action === "send"
+                      ? UNCERTAIN_SEND_MESSAGE
+                      : UNCERTAIN_OUTCOME_MESSAGE
+                    : undefined
               }
-            } catch (failure) {
-              setValidation(
-                failure instanceof Error
-                  ? failure.message
-                  : "The latest quote could not be loaded. Try again."
-              )
-            }
-          }}
-        >
-          Reload for review
-        </Button>
-      ) : null}
-      {validation ? (
-        <p role="alert" className="text-sm text-destructive">
-          {validation}
-        </p>
-      ) : null}
-      <fieldset disabled={command.frozen} className="flex flex-col gap-4">
-        <FieldGroup density="form-compact">
-          {action === "issue" ? (
-            showPriceChoice ? (
-              <Field>
-                <Label id="quote-pricing-label">Prices</Label>
-                <RadioGroup
-                  aria-labelledby="quote-pricing-label"
-                  value={priceAction}
-                  onValueChange={(value) => {
-                    if (value === "keep" || value === "refresh")
-                      setPriceAction(value)
-                  }}
-                >
-                  <PriceChoice
-                    value="keep"
-                    label="Keep saved prices"
-                    net={work.keep_preview?.net ?? work.total}
+            />
+          ) : null}
+          {command.needsReview ? (
+            <Button
+              variant="outline"
+              onClick={async () => {
+                try {
+                  await onChanged()
+                  const latest = await refetchRevision()
+                  if (!latest.error) {
+                    command.reviewed()
+                    onActionChange(null)
+                  }
+                } catch (failure) {
+                  setValidation(
+                    failure instanceof Error
+                      ? failure.message
+                      : "The latest quote could not be loaded. Try again."
+                  )
+                }
+              }}
+            >
+              Reload for review
+            </Button>
+          ) : null}
+          {validation ? (
+            <p role="alert" className="text-sm text-destructive">
+              {validation}
+            </p>
+          ) : null}
+          <fieldset disabled={command.frozen} className="flex flex-col gap-4">
+            <FieldGroup density="form-compact">
+              {action === "issue" ? (
+                showPriceChoice ? (
+                  <Field>
+                    <Label id="quote-pricing-label">Prices</Label>
+                    <RadioGroup
+                      aria-labelledby="quote-pricing-label"
+                      value={priceAction}
+                      onValueChange={(value) => {
+                        if (value === "keep" || value === "refresh")
+                          setPriceAction(value)
+                      }}
+                    >
+                      <PriceChoice
+                        value="keep"
+                        label="Keep saved prices"
+                        net={work.keep_preview?.net ?? work.total}
+                      />
+                      <PriceChoice
+                        value="refresh"
+                        label="Use current prices"
+                        net={work.refresh_preview?.net ?? work.total}
+                      />
+                    </RadioGroup>
+                  </Field>
+                ) : (
+                  <p className="text-sm">
+                    Total · <MoneyText value={keepNet} />
+                  </p>
+                )
+              ) : action === "send" ? (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor="quote-recipient">
+                      Recipient email
+                    </FieldLabel>
+                    <RecipientEmailInput
+                      id="quote-recipient"
+                      value={email}
+                      partyId={work.party_id}
+                      onChange={setEmail}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="quote-expiry">
+                      Link expires (Qatar time)
+                    </FieldLabel>
+                    <DateTimePickerField
+                      id="quote-expiry"
+                      label="Link expires (Qatar time)"
+                      externalLabel
+                      value={expires}
+                      onChange={setExpires}
+                    />
+                  </Field>
+                </>
+              ) : (
+                <Field>
+                  <FieldLabel htmlFor="quote-reason">Reason</FieldLabel>
+                  <Textarea
+                    id="quote-reason"
+                    value={reason}
+                    maxLength={1000}
+                    onChange={(event) => setReason(event.target.value)}
                   />
-                  <PriceChoice
-                    value="refresh"
-                    label="Use current prices"
-                    net={work.refresh_preview?.net ?? work.total}
-                  />
-                </RadioGroup>
-              </Field>
-            ) : (
-              <p className="text-sm">
-                Total · <MoneyText value={keepNet} />
-              </p>
-            )
-          ) : action === "send" ? (
-            <>
-              <Field>
-                <FieldLabel htmlFor="quote-recipient">
-                  Recipient email
-                </FieldLabel>
-                <RecipientEmailInput
-                  id="quote-recipient"
-                  value={email}
-                  partyId={work.party_id}
-                  onChange={setEmail}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="quote-expiry">
-                  Link expires (Qatar time)
-                </FieldLabel>
-                <DateTimePickerField
-                  id="quote-expiry"
-                  label="Link expires (Qatar time)"
-                  externalLabel
-                  value={expires}
-                  onChange={setExpires}
-                />
-              </Field>
-            </>
-          ) : (
-            <Field>
-              <FieldLabel htmlFor="quote-reason">Reason</FieldLabel>
-              <Textarea
-                id="quote-reason"
-                value={reason}
-                maxLength={1000}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </Field>
-          )}
-        </FieldGroup>
-      </fieldset>
+                </Field>
+              )}
+            </FieldGroup>
+          </fieldset>
+        </div>
+      </DialogPanel>
       <DialogFooter>
         <Button
           variant="outline"

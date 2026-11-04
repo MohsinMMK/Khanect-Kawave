@@ -278,7 +278,7 @@ function stubMatchMedia() {
 beforeEach(() => {
   stubMatchMedia()
   // jsdom has no ResizeObserver (Base UI overlays observe their popup) and
-  // no scrollIntoView (cmdk scrolls the active item into view).
+  // no scrollIntoView (the list scrolls the active item into view).
   vi.stubGlobal(
     "ResizeObserver",
     class {

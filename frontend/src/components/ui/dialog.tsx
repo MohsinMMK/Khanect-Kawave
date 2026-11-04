@@ -64,7 +64,6 @@ type DialogContentVariant =
   | "workspace"
   | "print-preview"
   | "label-print"
-  | "command"
 
 /**
  * Header and footer read the popup's variant: the default variant lays them
@@ -133,7 +132,6 @@ function DialogContent({
     DialogPrimitive.Close.Props,
     "disabled" | "aria-describedby"
   >
-  /** command bounds the popup; a data-slot="command-list" region scrolls internally. */
   variant?: DialogContentVariant
   /** Width preset from DESIGN.md for the default variant. */
   size?: "default" | "lg"
@@ -150,10 +148,7 @@ function DialogContent({
       <DialogOverlay />
       <DialogViewport
         className={cn(
-          stickToBottom &&
-            "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
-          // The palette hangs from the top of the screen, not the middle.
-          variant === "command" && "sm:grid-rows-[auto_auto_1fr] sm:pt-[10dvh]"
+          stickToBottom && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12"
         )}
       >
         <DialogPrimitive.Popup
@@ -174,8 +169,6 @@ function DialogContent({
             // The print previews keep their own padded, gapped layout.
             variant === "print-preview" && "invoice-print-dialog gap-6 p-6",
             variant === "label-print" && "catalog-label-dialog gap-6 p-6",
-            variant === "command" &&
-              "max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-h-[80dvh] sm:max-w-xl [&_[data-slot=command-list]]:min-h-0 [&_[data-slot=command-list]]:flex-1 [&_[data-slot=command-list]]:overflow-y-auto [&_[data-slot=command-list]]:overscroll-contain [&_[data-slot=command]]:flex [&_[data-slot=command]]:min-h-0 [&_[data-slot=command]]:flex-1 [&_[data-slot=command]]:flex-col",
             className
           )}
           {...props}
