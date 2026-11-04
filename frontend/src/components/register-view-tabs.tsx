@@ -1,23 +1,21 @@
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react"
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
-import { Add01Icon, Cancel01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import {
+  Add01Icon,
+  Cancel01Icon,
+  Search01Icon,
+} from "@hugeicons/core-free-icons"
 
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import {
-  Popover,
-  PopoverContent,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/components/ui/popover"
+  Combobox,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxTrigger,
+} from "@/components/ui/combobox"
 import { TabsList, TabsTrigger, TabsTriggerRemove } from "@/components/ui/tabs"
 import { useT, type Translate } from "@/lib/i18n/i18n"
 import {
@@ -216,6 +214,12 @@ function viewPickerWords(t: Translate): RegisterPickerWords {
  * The + picker beside a row of register chips: find an item, add it or
  * remove it. At least one item always stays. Register view tabs use it as
  * + View; a record header uses it for its one-tap actions.
+ *
+ * Built from coss's Combobox with a button trigger and the search inside the
+ * popup (its "select with search" pattern), in multiple mode: the ticks mark
+ * the items that are shown. Choosing a row opens that item (adding it first
+ * when it was not shown) and closes the list; the value stays controlled, so
+ * only the caller changes which items are shown.
  */
 export function RegisterItemPicker<V extends string>({
   items: views,
@@ -242,22 +246,41 @@ export function RegisterItemPicker<V extends string>({
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
-  const searchId = useId()
-  const needle = query.trim().toLocaleLowerCase()
-  const matches = views.filter(
-    (view) =>
-      !needle ||
-      `${view.label} ${view.description}`.toLocaleLowerCase().includes(needle)
-  )
+  const shown = views.filter((view) => tabs.includes(view.value))
   return (
-    <Popover
+    <Combobox
+      multiple
+      items={views}
+      value={shown}
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
         if (!next) setQuery("")
       }}
+      inputValue={query}
+      onInputValueChange={setQuery}
+      autoHighlight
+      itemToStringLabel={(view) => view.label}
+      isItemEqualToValue={(view, other) => view.value === other.value}
+      // The name and the one-line description both count as a match.
+      filter={(view, text) =>
+        `${view.label} ${view.description}`
+          .toLocaleLowerCase()
+          .includes(text.trim().toLocaleLowerCase())
+      }
+      onValueChange={(next) => {
+        // The value is controlled: the row that was chosen is the one the
+        // new selection adds, or the one it would have dropped.
+        const kept = next.map((view) => view.value)
+        const gained = kept.find((value) => !tabs.includes(value))
+        const lost = tabs.find((value) => !kept.includes(value))
+        if (gained !== undefined) onPick(gained, false)
+        else if (lost !== undefined) onPick(lost, true)
+        setOpen(false)
+        setQuery("")
+      }}
     >
-      <PopoverTrigger
+      <ComboboxTrigger
         render={
           <Button
             type="button"
@@ -283,57 +306,36 @@ export function RegisterItemPicker<V extends string>({
         >
           {words.button}
         </span>
-      </PopoverTrigger>
-      <PopoverContent align="start" variant="compact-menu" className="w-80">
-        <PopoverHeader className="sr-only">
-          <PopoverTitle>{words.title}</PopoverTitle>
-        </PopoverHeader>
-        <label htmlFor={searchId} className="sr-only">
-          {words.find}
-        </label>
-        <Input
-          id={searchId}
-          type="search"
-          value={query}
-          placeholder={words.find}
-          autoComplete="off"
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <ul className="mt-2 flex flex-col gap-1" aria-label={words.title}>
-          {matches.map((view) => {
+      </ComboboxTrigger>
+      <ComboboxPopup align="start" className="w-80" aria-label={words.title}>
+        <div className="border-b p-2">
+          <ComboboxInput
+            aria-label={words.find}
+            placeholder={words.find}
+            showTrigger={false}
+            startAddon={<HugeiconsIcon icon={Search01Icon} strokeWidth={2} />}
+          />
+        </div>
+        <ComboboxEmpty>{words.noMatch}</ComboboxEmpty>
+        <ComboboxList>
+          {(view: RegisterViewDefinition<V>) => {
             const added = tabs.includes(view.value)
             const last = added && tabs.length === 1
             return (
-              <li key={view.value} className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  variant="menu-row"
-                  size="menu-row"
-                  className="min-w-0 flex-1"
-                  aria-label={
-                    added ? words.open(view.label) : words.add(view.label)
-                  }
-                  onClick={() => {
-                    onPick(view.value, added)
-                    setOpen(false)
-                    setQuery("")
-                  }}
-                >
-                  <HugeiconsIcon icon={view.icon} aria-hidden="true" />
-                  <span className="flex min-w-0 flex-1 flex-col items-start">
-                    <span>{view.label}</span>
-                    <span className="truncate text-xs font-normal text-muted-foreground">
-                      {view.description}
-                    </span>
+              <ComboboxItem
+                key={view.value}
+                value={view}
+                aria-label={
+                  added ? words.open(view.label) : words.add(view.label)
+                }
+              >
+                <HugeiconsIcon icon={view.icon} aria-hidden="true" />
+                <span className="flex min-w-0 flex-1 flex-col items-start">
+                  <span>{view.label}</span>
+                  <span className="truncate text-xs font-normal text-muted-foreground">
+                    {view.description}
                   </span>
-                  {added ? (
-                    <HugeiconsIcon
-                      icon={Tick02Icon}
-                      aria-hidden="true"
-                      className="text-primary"
-                    />
-                  ) : null}
-                </Button>
+                </span>
                 {added ? (
                   <Tooltip>
                     <TooltipTrigger
@@ -344,7 +346,11 @@ export function RegisterItemPicker<V extends string>({
                           size="icon-sm"
                           aria-label={words.remove(view.label)}
                           disabled={last}
-                          onClick={() => onRemove(view.value)}
+                          // The row itself opens the item; this only removes it.
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            onRemove(view.value)
+                          }}
                         />
                       }
                     >
@@ -354,22 +360,12 @@ export function RegisterItemPicker<V extends string>({
                       {last ? words.keepOne : words.removeHint}
                     </TooltipContent>
                   </Tooltip>
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    className="size-8 shrink-0 max-md:size-11"
-                  />
-                )}
-              </li>
+                ) : null}
+              </ComboboxItem>
             )
-          })}
-          {matches.length === 0 ? (
-            <li className="px-3 py-2 text-sm text-muted-foreground">
-              {words.noMatch}
-            </li>
-          ) : null}
-        </ul>
-      </PopoverContent>
-    </Popover>
+          }}
+        </ComboboxList>
+      </ComboboxPopup>
+    </Combobox>
   )
 }

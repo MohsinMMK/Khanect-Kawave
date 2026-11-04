@@ -78,12 +78,12 @@ describe("RegisterViewTabs", () => {
     expect(tabNames()).toEqual(["List", "Board"])
 
     await user.click(
-      screen.getByRole("button", { name: "Add or remove views" })
+      screen.getByRole("combobox", { name: "Add or remove views" })
     )
-    const find = await screen.findByRole("searchbox", { name: "Find a view" })
+    const find = await screen.findByRole("combobox", { name: "Find a view" })
     await user.type(find, "group")
-    expect(screen.queryByRole("button", { name: "Open Board" })).toBeNull()
-    await user.click(screen.getByRole("button", { name: "Add Grouped view" }))
+    expect(screen.queryByRole("option", { name: "Open Board" })).toBeNull()
+    await user.click(screen.getByRole("option", { name: "Add Grouped view" }))
 
     expect(tabNames()).toEqual(["List", "Board", "Grouped"])
     expect(screen.getByRole("tab", { name: "Grouped" })).toHaveAttribute(
@@ -92,10 +92,10 @@ describe("RegisterViewTabs", () => {
     )
 
     await user.click(
-      screen.getByRole("button", { name: "Add or remove views" })
+      screen.getByRole("combobox", { name: "Add or remove views" })
     )
     await user.type(
-      await screen.findByRole("searchbox", { name: "Find a view" }),
+      await screen.findByRole("combobox", { name: "Find a view" }),
       "nothing like it"
     )
     expect(screen.getByText("No view matches.")).toBeInTheDocument()
@@ -106,7 +106,7 @@ describe("RegisterViewTabs", () => {
     render(<Register initialTabs={["list", "board"]} initialActive="board" />)
 
     await user.click(
-      screen.getByRole("button", { name: "Add or remove views" })
+      screen.getByRole("combobox", { name: "Add or remove views" })
     )
     await user.click(
       await screen.findByRole("button", { name: "Remove Board tab" })
@@ -118,7 +118,7 @@ describe("RegisterViewTabs", () => {
     )
     // A removed view can be added back; the last one cannot be removed.
     expect(
-      screen.getByRole("button", { name: "Add Board view" })
+      screen.getByRole("option", { name: "Add Board view" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Remove List tab" })
@@ -154,7 +154,7 @@ describe("RegisterViewTabs", () => {
       "aria-keyshortcuts"
     )
     expect(
-      screen.getByRole("button", { name: "Add or remove views" })
+      screen.getByRole("combobox", { name: "Add or remove views" })
     ).toBeDisabled()
   })
 })

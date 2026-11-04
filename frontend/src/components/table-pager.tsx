@@ -9,6 +9,7 @@ import {
   Pagination,
   PaginationButton,
   PaginationContent,
+  PaginationEllipsis,
   PaginationFirst,
   PaginationItem,
   PaginationLast,
@@ -171,11 +172,8 @@ export function TablePager({
                   <PaginationItem
                     key={`gap-${index}`}
                     className="max-md:hidden"
-                    aria-hidden="true"
                   >
-                    <span className="flex size-8 items-center justify-center text-muted-foreground">
-                      …
-                    </span>
+                    <PaginationEllipsis />
                   </PaginationItem>
                 ) : (
                   <PaginationItem key={n} className="max-md:hidden">

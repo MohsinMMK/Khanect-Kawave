@@ -840,10 +840,10 @@ describe("InvoicesPage", () => {
     expect(tabNames()).toEqual(["List", "Board", "Drafts", "Returns"])
 
     await user.click(
-      screen.getByRole("button", { name: "Add or remove views" })
+      screen.getByRole("combobox", { name: "Add or remove views" })
     )
     await user.click(
-      await screen.findByRole("button", { name: "Add Grouped view" })
+      await screen.findByRole("option", { name: "Add Grouped view" })
     )
     await waitFor(() =>
       expect(first.router.state.location.search).toEqual({ view: "grouped" })

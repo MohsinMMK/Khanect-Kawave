@@ -60,15 +60,37 @@ export function SectionTitle({
   )
 }
 
+/**
+ * The two full-width rules of a register header meet the page frame's
+ * gutter, so they take the sidebar colour and read as part of the shell. Dark
+ * mode keeps the border token, which already sits on the gutter's tone (owner
+ * direction, 18 Oct 2026).
+ */
+export const REGISTER_RULE = "border-b border-sidebar dark:border-border"
+
 export function WorkspaceHeader({
   className,
+  rule = false,
+  band = false,
   ...props
-}: ComponentProps<"header">) {
+}: ComponentProps<"header"> & {
+  /** The header ends in the register rule (compact layouts). */
+  rule?: boolean
+  /**
+   * The tablet and desktop title band: 56px with the rule, reaching the page
+   * frame's edges (it cancels the frame's padding), so its buttons sit level
+   * with the sidebar rail's toggle.
+   */
+  band?: boolean
+}) {
   return (
     <header
       data-slot="workspace-header"
       className={cn(
         "no-print sticky top-0 z-20 -mx-4 -mt-6 flex min-h-16 items-center gap-3 bg-background px-4 py-2 sm:-mx-6 sm:-mt-8 sm:px-6 md:static md:z-auto md:mx-0 md:mt-0 md:min-h-9 md:flex-wrap md:justify-between md:gap-4 md:px-0 md:py-0",
+        (rule || band) && REGISTER_RULE,
+        band &&
+          "md:-mx-6 md:-mt-8 md:h-14 md:px-6 md:pt-px md:pb-0 xl:-mx-10 xl:px-10",
         className
       )}
       {...props}

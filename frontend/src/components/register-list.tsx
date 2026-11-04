@@ -52,6 +52,7 @@ export function RegisterList<R extends { id: string }>({
   return (
     <div ref={area} className="flex flex-col gap-4">
       <QueryGate
+        loading="table"
         isPending={query.isPending}
         error={error}
         onRetry={() => void query.refetch()}

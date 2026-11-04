@@ -20,15 +20,21 @@ export function Frame({
 
 export function FramePanel({
   className,
+  variant = "default",
   ...props
-}: React.ComponentProps<"div">): React.ReactElement {
+}: React.ComponentProps<"div"> & {
+  /** `flush`: no padding, for a panel that holds a table or a list (coss's stacked panel). */
+  variant?: "default" | "flush"
+}): React.ReactElement {
   return (
     <div
       className={cn(
         "relative rounded-xl border bg-background bg-clip-padding p-5 shadow-xs/5 before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-xl)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+        variant === "flush" && "p-0",
         className
       )}
       data-slot="frame-panel"
+      data-variant={variant}
       {...props}
     />
   )
@@ -75,12 +81,17 @@ export function FrameDescription({
 
 export function FrameFooter({
   className,
+  variant = "default",
   ...props
-}: React.ComponentProps<"footer">): React.ReactElement {
+}: React.ComponentProps<"footer"> & {
+  /** `compact`: the tight footer coss puts under a table (its pager bar). */
+  variant?: "default" | "compact"
+}): React.ReactElement {
   return (
     <footer
-      className={cn("px-5 py-4", className)}
+      className={cn("px-5 py-4", variant === "compact" && "p-2", className)}
       data-slot="frame-panel-footer"
+      data-variant={variant}
       {...props}
     />
   )

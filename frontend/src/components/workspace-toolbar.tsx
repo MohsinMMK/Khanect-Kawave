@@ -21,7 +21,11 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { cn } from "cn"
 
 import { SearchField } from "@/components/search-field"
-import { WorkspaceHeader, WorkspaceTitle } from "@/components/workspace-heading"
+import {
+  REGISTER_RULE,
+  WorkspaceHeader,
+  WorkspaceTitle,
+} from "@/components/workspace-heading"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
@@ -70,13 +74,6 @@ import { useT } from "@/lib/i18n/i18n"
  * rows on phones and in narrow panes).
  */
 const WORKSPACE_TOOLBAR_ONE_LINE_MIN_WIDTH = 704
-/**
- * The two full-width rules of the `viewRow` register header meet the page
- * frame's gutter, so they take the sidebar colour and read as part of the
- * shell. Dark mode keeps the border token, which already sits on the gutter's
- * tone (owner direction, 18 Oct 2026).
- */
-const REGISTER_RULE = "border-b border-sidebar dark:border-border"
 /** From this header width the Filters label and the full search hint fit. */
 const WORKSPACE_TOOLBAR_ROOMY_MIN_WIDTH = 880
 
@@ -174,7 +171,7 @@ export type WorkspaceToolbarPrimaryAction = {
 
 export type WorkspaceToolbarProps = Omit<
   ComponentProps<typeof WorkspaceHeader>,
-  "title" | "children"
+  "title" | "children" | "rule" | "band"
 > & {
   title: ReactNode
   /**
@@ -827,12 +824,9 @@ export function WorkspaceToolbar({
               without views (`titleBand`) keeps the title band alone. */}
           <WorkspaceHeader
             ref={setHeader}
+            band
             data-layout={tabsRow ? "view-row" : "title-band"}
-            className={cn(
-              REGISTER_RULE,
-              "md:-mx-6 md:-mt-8 md:h-14 md:px-6 md:pt-px md:pb-0 xl:-mx-10 xl:px-10",
-              className
-            )}
+            className={className}
             {...headerProps}
           >
             {leading}
@@ -859,11 +853,12 @@ export function WorkspaceToolbar({
               className={cn(
                 REGISTER_RULE,
                 "-mt-2 -mb-2 flex min-h-11 min-w-0 flex-nowrap items-center gap-2 md:-mx-6 md:px-6 xl:-mx-10 xl:px-10",
-                // The view row never shows on a phone, so its tabs, buttons and
-                // search field drop to 32px, 7px clear of each rule in the
-                // 44px band. The tabs need ! to beat the list's own height. Buttons match on data-size because popover and
-                // tooltip triggers replace their data-slot.
-                "[&_[data-slot=input-group]]:h-8 [&_[data-slot=tabs-list]]:h-8! [&_button[data-size=default]]:h-8 [&_button[data-size=icon]]:size-8"
+                // The view row never shows on a phone, so its buttons, search
+                // field and view tabs are already the 32px desktop controls.
+                // Only a segmented list (a `default` or `toolbar` view switch,
+                // not RegisterViewTabs) is 34px with its padding, so it is
+                // held to the row's 32px; the `!` beats the list's own size.
+                "[&_[data-slot=tabs-list]]:h-8!"
               )}
             >
               {/* The views keep their width: a row short of room narrows the
@@ -928,7 +923,8 @@ export function WorkspaceToolbar({
           <WorkspaceHeader
             ref={setHeader}
             data-layout="compact"
-            className={cn((viewRow || titleBand) && REGISTER_RULE, className)}
+            rule={viewRow || titleBand}
+            className={className}
             {...headerProps}
           >
             {compactSearchOpen && search ? (
