@@ -121,7 +121,7 @@ it("re-reads retired Me through real logout, auth query and login guard without 
     await user.click(
       await screen.findByRole("button", { name: "Account menu for gate_staff" })
     )
-    await user.click(await screen.findByRole("button", { name: "Sign out" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }))
     await waitFor(() => expect(retiredReads).toHaveLength(1))
     expect(sessionRuntime.getSnapshot().epoch).toBe(initialEpoch + 1)
     expect(sessionRuntime.getSnapshot().user).toBeNull()

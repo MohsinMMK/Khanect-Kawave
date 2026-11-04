@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router"
 import {
   Add01Icon,
   Store01Icon,
-  Tick02Icon,
   UnfoldMoreIcon,
   UserAdd01Icon,
 } from "@hugeicons/core-free-icons"
@@ -18,13 +17,17 @@ import { SwitchShopDialog } from "@/components/business-switcher"
 import { CreateShopDialog } from "@/components/create-shop-dialog"
 import { IconTile } from "@/components/icon-tile"
 import { ErrorAlert } from "@/components/query-state"
-import { Button } from "@/components/ui/button"
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import { Separator } from "@/components/ui/separator"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -96,7 +99,6 @@ export function SidebarShopMenu({
 }) {
   const t = useT()
   const auth = useAuth()
-  const [open, setOpen] = useState(false)
   const [switchTo, setSwitchTo] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const managed = auth.user?.identity?.kind === "managed"
@@ -112,16 +114,11 @@ export function SidebarShopMenu({
   const showTeam = visible.some((section) => section.value === "team")
   const showShops = shops.length > 1
 
-  function follow() {
-    setOpen(false)
-    onNavigate()
-  }
-
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger
+        <DropdownMenu>
+          <DropdownMenuTrigger
             render={
               <SidebarMenuButton
                 size="account"
@@ -144,142 +141,110 @@ export function SidebarShopMenu({
               aria-hidden="true"
               className="text-sidebar-foreground/65"
             />
-          </PopoverTrigger>
-          <PopoverContent
-            variant="compact-menu"
-            side="bottom"
-            align="start"
-            sideOffset={6}
-            className="w-(--anchor-width) min-w-56"
-          >
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="bottom" align="start" sideOffset={6}>
             {showShops ? (
-              <>
-                <p className="px-2.5 py-1.5 text-xs text-muted-foreground">
-                  {t("shell.shops")}
-                </p>
-                {shops.map((shop) => {
-                  const current = shop.business_id === business?.business_id
-                  const shopName =
-                    shop.display_name?.trim() || t("shell.shopFallback")
-                  const roleLabel = t(MEMBERSHIP_ROLE_LABELS[shop.role])
-                  return (
-                    <Button
-                      key={shop.business_id}
-                      type="button"
-                      variant="menu-row"
-                      size="menu-row"
-                      aria-current={current ? "true" : undefined}
-                      onClick={() => {
-                        setOpen(false)
-                        if (!current) setSwitchTo(shop.business_id)
-                      }}
-                      // A <button> centres text by default; the label fills the row.
-                      className="text-start"
-                    >
-                      {/* Each shop shows as itself: its own logo, name and
-                          the person's role there. */}
-                      <ShopMark
-                        name={shopName}
-                        logoSrc={
-                          current ? logoSrc : businessLogoUrl(shop.business_id)
-                        }
-                      />
-                      <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                        <span dir="auto" className="truncate">
-                          {shopName}
-                        </span>
-                        <span className="truncate text-xs text-muted-foreground">
-                          {shop.suspended
-                            ? t("shell.shopRolePaused", { role: roleLabel })
-                            : shop.access_pending
-                              ? t("shell.shopRoleWaiting", { role: roleLabel })
-                              : roleLabel}
-                        </span>
-                      </span>
-                      {current ? (
-                        <HugeiconsIcon
-                          icon={Tick02Icon}
-                          strokeWidth={2}
-                          data-icon="inline-end"
-                          aria-hidden="true"
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{t("shell.shops")}</DropdownMenuLabel>
+                {/* Each shop shows as itself: its own logo, name and the
+                    person's role there; the tick marks the current one and
+                    picking another asks before switching. */}
+                <DropdownMenuRadioGroup
+                  value={business?.business_id ?? ""}
+                  onValueChange={(value: string) => setSwitchTo(value)}
+                >
+                  {shops.map((shop) => {
+                    const current = shop.business_id === business?.business_id
+                    const shopName =
+                      shop.display_name?.trim() || t("shell.shopFallback")
+                    const roleLabel = t(MEMBERSHIP_ROLE_LABELS[shop.role])
+                    return (
+                      <DropdownMenuRadioItem
+                        key={shop.business_id}
+                        value={shop.business_id}
+                        closeOnClick
+                      >
+                        <ShopMark
+                          name={shopName}
+                          logoSrc={
+                            current
+                              ? logoSrc
+                              : businessLogoUrl(shop.business_id)
+                          }
                         />
-                      ) : null}
-                    </Button>
-                  )
-                })}
-              </>
+                        <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                          <span dir="auto" className="truncate">
+                            {shopName}
+                          </span>
+                          <span className="truncate text-xs text-muted-foreground">
+                            {shop.suspended
+                              ? t("shell.shopRolePaused", { role: roleLabel })
+                              : shop.access_pending
+                                ? t("shell.shopRoleWaiting", {
+                                    role: roleLabel,
+                                  })
+                                : roleLabel}
+                          </span>
+                        </span>
+                      </DropdownMenuRadioItem>
+                    )
+                  })}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuGroup>
             ) : null}
             {managed && business ? (
               <>
-                <Button
-                  type="button"
-                  variant="menu-row"
-                  size="menu-row"
-                  onClick={() => {
-                    setOpen(false)
-                    setCreating(true)
-                  }}
-                >
+                {showShops ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuItem onClick={() => setCreating(true)}>
                   <HugeiconsIcon
                     icon={Add01Icon}
                     strokeWidth={2}
-                    data-icon="inline-start"
                     aria-hidden="true"
                   />
                   {t("shell.addShop")}
-                </Button>
-                {showProfile || showTeam ? <Separator variant="menu" /> : null}
+                </DropdownMenuItem>
+                {showProfile || showTeam ? <DropdownMenuSeparator /> : null}
               </>
             ) : null}
             {showProfile ? (
-              <Button
-                role="link"
-                nativeButton={false}
-                variant="menu-row"
-                size="menu-row"
+              <DropdownMenuItem
                 render={
                   <Link
                     to="/settings/$section"
                     params={{ section: "shop" }}
-                    onClick={follow}
+                    onClick={onNavigate}
                   />
                 }
               >
                 <HugeiconsIcon
                   icon={Store01Icon}
                   strokeWidth={2}
-                  data-icon="inline-start"
                   aria-hidden="true"
                 />
                 {t("shell.shopProfile")}
-              </Button>
+              </DropdownMenuItem>
             ) : null}
             {showTeam ? (
-              <Button
-                role="link"
-                nativeButton={false}
-                variant="menu-row"
-                size="menu-row"
+              <DropdownMenuItem
                 render={
                   <Link
                     to="/settings/$section"
                     params={{ section: "team" }}
                     search={{ create: true }}
-                    onClick={follow}
+                    onClick={onNavigate}
                   />
                 }
               >
                 <HugeiconsIcon
                   icon={UserAdd01Icon}
                   strokeWidth={2}
-                  data-icon="inline-start"
                   aria-hidden="true"
                 />
                 {t("shell.addTeamMember")}
-              </Button>
+              </DropdownMenuItem>
             ) : null}
-          </PopoverContent>
-        </Popover>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {auth.switchError ? (
           <ErrorAlert
             error={auth.switchError}

@@ -80,16 +80,18 @@ describe("SidebarShopMenu", () => {
     await user.click(
       screen.getByRole("button", { name: "Shop menu for Doha Mobile" })
     )
-    const menu = screen.getByRole("dialog")
-    const current = within(menu).getByRole("button", { name: /Doha Mobile/ })
-    expect(current).toHaveAttribute("aria-current", "true")
+    const menu = await screen.findByRole("menu")
+    const current = within(menu).getByRole("menuitemradio", {
+      name: /Doha Mobile/,
+    })
+    expect(current).toHaveAttribute("aria-checked", "true")
     expect(current).toHaveTextContent("Owner")
     // The current shop reuses its saved logo; the others ask for theirs.
     expect(current.querySelector("img")).toHaveAttribute(
       "src",
       "/api/settings/logo?v=1"
     )
-    const branch = within(menu).getByRole("button", { name: /Al Wakra/ })
+    const branch = within(menu).getByRole("menuitemradio", { name: /Al Wakra/ })
     expect(branch).toHaveTextContent("Cashier")
     const branchLogo = branch.querySelector("img")
     expect(branchLogo).toHaveAttribute("src", "/api/auth/businesses/b-2/logo")
@@ -97,7 +99,7 @@ describe("SidebarShopMenu", () => {
     expect(branch).toHaveTextContent("A")
     fireEvent.error(branchLogo!)
     expect(branch).toHaveTextContent("A")
-    const waiting = within(menu).getByRole("button", { name: /Lusail/ })
+    const waiting = within(menu).getByRole("menuitemradio", { name: /Lusail/ })
     expect(waiting).toHaveTextContent("Owner · Waiting")
   })
 

@@ -61,6 +61,23 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+/* The phone dock's floating surface, shared by the section dock, its create
+   button and a page's task action bar: the muted tone behind coss's hairline
+   border and soft shadow, with the page blurred through it. Reduced
+   transparency, forced colours and browsers without backdrop-filter get it
+   solid. */
+@utility dock-surface {
+  @apply border border-border bg-muted/80 shadow-lg/5 backdrop-blur-xl backdrop-saturate-115;
+  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    @apply bg-muted backdrop-blur-none backdrop-saturate-100;
+  }
+  @supports not (
+    (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+  ) {
+    @apply bg-muted;
+  }
+}
+
 :root {
   /* Native scrollbars, form controls and autofill follow the active theme. */
   color-scheme: light;

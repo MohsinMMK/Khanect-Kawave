@@ -73,6 +73,12 @@ export const buttonVariants = cva(
         // on phones (DESIGN touch height).
         "view-chip":
           "gap-2 px-[calc(--spacing(2.5)-1px)] max-md:h-11 max-md:px-[calc(--spacing(3.5)-1px)] md:h-8",
+        // The phone dock: a tab is an icon over a 10px label in the dock's
+        // segmented pill; the create button is a 60px circle beside it.
+        "dock-tab":
+          "h-auto gap-0.5 px-1 text-[10px] leading-tight sm:text-[10px] [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-5",
+        "dock-create":
+          "size-15 p-0 [&_svg:not([class*='size-'])]:size-6 sm:[&_svg:not([class*='size-'])]:size-6",
         // Matches Avatar `default`, the record header's picture.
         avatar: "size-8",
         // Matches Avatar `hero`, the picture under a full record page's header.
@@ -125,6 +131,13 @@ export const buttonVariants = cva(
         // the row reads like the Customers page's List and Board.
         "view-chip":
           "border-transparent bg-secondary text-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_6%)] aria-expanded:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_6%)] data-pressed:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_6%)] *:data-[slot=button-loading-indicator]:text-foreground",
+        // A tab in the phone dock's segmented pill, coss's Tabs look: quiet
+        // until it is the current page, then the page-coloured segment.
+        "dock-tab":
+          "min-w-0 flex-1 flex-col rounded-full border-transparent text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm/5 *:data-[slot=button-loading-indicator]:text-foreground dark:aria-[current=page]:bg-input/30",
+        // The phone dock's round create button on the dock's own surface.
+        "dock-create":
+          "rounded-full dock-surface text-foreground *:data-[slot=button-loading-indicator]:text-foreground",
         // A record's profile picture that opens its profile editor (the
         // customer sheet header): a ring on hover or while open, no fill; a
         // 44px pointer target around the 32px picture on phones.

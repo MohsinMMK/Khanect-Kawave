@@ -1349,37 +1349,41 @@ function MobileSectionDock({
 
   return (
     <div
-      className="mobile-section-dock no-print"
+      // `mobile-section-dock` is the hook the page's task action bar stacks
+      // against (mobile-section-dock.css).
+      className="mobile-section-dock no-print pointer-events-none fixed inset-x-0 bottom-[calc(0.875rem+env(safe-area-inset-bottom))] z-40 mx-auto flex w-[min(390px,calc(100vw-24px))] items-center gap-2.5 *:pointer-events-auto data-[count=1]:w-[min(225px,calc(100vw-24px))] data-[count=2]:w-[min(300px,calc(100vw-24px))] md:hidden"
       data-section={section}
       data-count={primaryItems.length + (overflowItems.length > 0 ? 1 : 0)}
     >
       <nav
         aria-label={t("shell.dock.pages", { section: sectionLabel })}
-        className="mobile-section-dock__tabs mobile-section-dock__glass"
+        className="flex h-15 min-w-0 flex-1 items-stretch gap-0.5 rounded-full dock-surface p-0.75"
       >
         {primaryItems.map((item) => {
           const active = pathIsActive(pathname, item.to)
           return (
-            <Link
+            <Button
               key={item.to}
-              to={item.to}
+              variant="dock-tab"
+              size="dock-tab"
+              render={<Link to={item.to} />}
               aria-label={t(item.label)}
               aria-current={active ? "page" : undefined}
-              className="mobile-section-dock__tab"
-              data-active={active ? "" : undefined}
             >
               <HugeiconsIcon
                 icon={item.icon}
                 strokeWidth={1.8}
                 aria-hidden="true"
               />
-              <span aria-hidden="true" className="mobile-section-dock__label">
+              <span aria-hidden="true" className="max-w-full truncate">
                 {item.to === "/purchase-orders" ? (
+                  // Four tabs, or a very narrow phone, leave Purchase orders
+                  // too little room: it reads Orders.
                   <>
-                    <span className="mobile-section-dock__label-full">
+                    <span className="in-data-[count=4]:hidden max-[350px]:hidden">
                       {t(item.label)}
                     </span>
-                    <span className="mobile-section-dock__label-short">
+                    <span className="hidden in-data-[count=4]:inline max-[350px]:inline">
                       {t("nav.purchaseOrdersShort")}
                     </span>
                   </>
@@ -1387,20 +1391,18 @@ function MobileSectionDock({
                   t(item.label)
                 )}
               </span>
-            </Link>
+            </Button>
           )
         })}
         {overflowItems.length > 0 ? (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <button
-                  type="button"
+                <Button
+                  variant="dock-tab"
+                  size="dock-tab"
                   aria-label={t("shell.dock.moreInventory")}
                   aria-current={overflowActive ? "page" : undefined}
-                  // oxlint-disable-next-line shadcn/no-restyle -- Mobile dock tab: styled by mobile-section-dock.css, which owns the glass dock.
-                  className="mobile-section-dock__tab"
-                  data-active={overflowActive ? "" : undefined}
                 />
               }
             >
@@ -1409,7 +1411,7 @@ function MobileSectionDock({
                 strokeWidth={1.8}
                 aria-hidden="true"
               />
-              <span className="mobile-section-dock__label" aria-hidden="true">
+              <span aria-hidden="true" className="max-w-full truncate">
                 {t("shell.dock.more")}
               </span>
             </DropdownMenuTrigger>
@@ -1427,7 +1429,7 @@ function MobileSectionDock({
                     aria-current={
                       pathIsActive(pathname, item.to) ? "page" : undefined
                     }
-                    onClick={() => void navigate({ to: item.to })}
+                    render={<Link to={item.to} />}
                   >
                     <HugeiconsIcon
                       icon={item.icon}
@@ -1443,319 +1445,275 @@ function MobileSectionDock({
         ) : null}
       </nav>
       {isSales ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <button
-                type="button"
-                aria-label={t("shell.dock.create", { section: t("nav.sales") })}
-                onPointerEnter={warmSale}
-                onFocus={warmSale}
-                // oxlint-disable-next-line shadcn/no-restyle -- Mobile dock create button: styled by mobile-section-dock.css, which owns the glass dock.
-                className="mobile-section-dock__create mobile-section-dock__glass"
+        <DockCreateMenu
+          label={t("shell.dock.create", { section: t("nav.sales") })}
+          rtl={rtl}
+          onWarm={warmSale}
+        >
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => openSale()}>
+              <HugeiconsIcon
+                icon={ShoppingCart01Icon}
+                strokeWidth={1.8}
+                aria-hidden="true"
               />
-            }
-          >
-            <HugeiconsIcon
-              icon={Add01Icon}
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align={rtl ? "start" : "end"}
-            side="top"
-            sideOffset={12}
-            className="w-56"
-          >
-            <DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => openSale()}>
-                <HugeiconsIcon
-                  icon={ShoppingCart01Icon}
-                  strokeWidth={1.8}
-                  aria-hidden="true"
-                />
-                {t("shell.newSale")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => void navigate(newInvoiceLink())}>
-                <HugeiconsIcon
-                  icon={Invoice01Icon}
-                  strokeWidth={1.8}
-                  aria-hidden="true"
-                />
-                {t("shell.newInvoice")}
-              </DropdownMenuItem>
+              {t("shell.newSale")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void navigate(newInvoiceLink())}>
+              <HugeiconsIcon
+                icon={Invoice01Icon}
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+              {t("shell.newInvoice")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => void navigate({ to: "/quotes/new", search: {} })}
+            >
+              <HugeiconsIcon
+                icon={FileDollarIcon}
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+              {t("shell.newQuote")}
+            </DropdownMenuItem>
+            {canAddParty ? (
               <DropdownMenuItem
-                onClick={() => void navigate({ to: "/quotes/new", search: {} })}
+                onClick={() =>
+                  void navigate({
+                    to: "/customers",
+                    search: { create: true },
+                  })
+                }
               >
                 <HugeiconsIcon
-                  icon={FileDollarIcon}
+                  icon={UserGroupIcon}
                   strokeWidth={1.8}
                   aria-hidden="true"
                 />
-                {t("shell.newQuote")}
+                {t("shell.addCustomer")}
               </DropdownMenuItem>
-              {canAddParty ? (
+            ) : null}
+          </DropdownMenuGroup>
+        </DockCreateMenu>
+      ) : isFinance ? (
+        financeActions.length === 0 && !canRole(role, BOOKS_ROLES) ? null : (
+          <DockCreateMenu
+            label={t("shell.dock.create", { section: t("nav.money") })}
+            rtl={rtl}
+            menuClassName="w-64"
+          >
+            <DropdownMenuGroup>
+              {financeActions.map((action) => (
                 <DropdownMenuItem
+                  key={action.id}
                   onClick={() =>
                     void navigate({
-                      to: "/customers",
-                      search: { create: true },
+                      to: "/money",
+                      search: { task: action.id, party: undefined },
                     })
                   }
                 >
                   <HugeiconsIcon
-                    icon={UserGroupIcon}
+                    icon={action.icon}
                     strokeWidth={1.8}
                     aria-hidden="true"
                   />
-                  {t("shell.addCustomer")}
+                  {t(FINANCE_QUICK_ACTION_LABELS[action.id] ?? "nav.money")}
                 </DropdownMenuItem>
-              ) : null}
+              ))}
             </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : isFinance ? (
-        financeActions.length === 0 && !canRole(role, BOOKS_ROLES) ? null : (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={t("shell.dock.create", {
-                    section: t("nav.money"),
-                  })}
-                  // oxlint-disable-next-line shadcn/no-restyle -- Mobile dock create button: styled by mobile-section-dock.css, which owns the glass dock.
-                  className="mobile-section-dock__create mobile-section-dock__glass"
-                />
-              }
-            >
-              <HugeiconsIcon
-                icon={Add01Icon}
-                strokeWidth={2}
-                aria-hidden="true"
-              />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align={rtl ? "start" : "end"}
-              side="top"
-              sideOffset={12}
-              className="w-64"
-            >
+            {canRole(role, BOOKS_ROLES) ? (
               <DropdownMenuGroup>
-                {financeActions.map((action) => (
-                  <DropdownMenuItem
-                    key={action.id}
-                    onClick={() =>
-                      void navigate({
-                        to: "/money",
-                        search: { task: action.id, party: undefined },
-                      })
-                    }
-                  >
-                    <HugeiconsIcon
-                      icon={action.icon}
-                      strokeWidth={1.8}
-                      aria-hidden="true"
-                    />
-                    {t(FINANCE_QUICK_ACTION_LABELS[action.id] ?? "nav.money")}
-                  </DropdownMenuItem>
-                ))}
+                <DropdownMenuItem
+                  onClick={() =>
+                    void navigate({
+                      to: "/accounting",
+                      search: { task: "new-period" },
+                    })
+                  }
+                >
+                  <HugeiconsIcon
+                    icon={Invoice01Icon}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                  {t("shell.newPeriod")}
+                </DropdownMenuItem>
               </DropdownMenuGroup>
-              {canRole(role, BOOKS_ROLES) ? (
-                <DropdownMenuGroup>
-                  <DropdownMenuItem
-                    onClick={() =>
-                      void navigate({
-                        to: "/accounting",
-                        search: { task: "new-period" },
-                      })
-                    }
-                  >
-                    <HugeiconsIcon
-                      icon={Invoice01Icon}
-                      strokeWidth={1.8}
-                      aria-hidden="true"
-                    />
-                    {t("shell.newPeriod")}
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
+            ) : null}
+          </DockCreateMenu>
         )
       ) : isInventory ? (
         inventoryCreate ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={t("shell.dock.create", {
-                    section: t("nav.inventory"),
-                  })}
-                  // oxlint-disable-next-line shadcn/no-restyle -- Mobile dock create button: styled by mobile-section-dock.css, which owns the glass dock.
-                  className="mobile-section-dock__create mobile-section-dock__glass"
-                />
-              }
-            >
-              <HugeiconsIcon
-                icon={Add01Icon}
-                strokeWidth={2}
-                aria-hidden="true"
-              />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align={rtl ? "start" : "end"}
-              side="top"
-              sideOffset={12}
-              className="w-56"
-            >
-              <DropdownMenuGroup>
-                {canAddCatalogItem ? (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      void navigate({
-                        to: "/catalog",
-                        search: { create: true },
-                      })
-                    }
-                  >
-                    <HugeiconsIcon icon={GridViewIcon} aria-hidden="true" />
-                    {t("shell.addCatalogItem")}
-                  </DropdownMenuItem>
-                ) : null}
-                {canManageStock ? (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      void navigate({
-                        to: "/stocktakes",
-                        search: { create: true },
-                      })
-                    }
-                  >
-                    <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
-                    {t("shell.startStockCount")}
-                  </DropdownMenuItem>
-                ) : null}
-                {role === "owner" ? (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      void navigate({
-                        to: "/adjustments",
-                        search: { create: true },
-                      })
-                    }
-                  >
-                    <HugeiconsIcon icon={Settings02Icon} aria-hidden="true" />
-                    {t("shell.newStockCorrection")}
-                  </DropdownMenuItem>
-                ) : null}
-                {canManageStock ? (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      void navigate({
-                        to: "/transfers",
-                        search: { create: true },
-                      })
-                    }
-                  >
-                    <HugeiconsIcon
-                      icon={DeliveryReturn01Icon}
-                      aria-hidden="true"
-                    />
-                    {t("shell.newTransfer")}
-                  </DropdownMenuItem>
-                ) : null}
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null
-      ) : purchasingCreateItems.length === 0 && !canAddSupplier ? null : (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <button
-                type="button"
-                aria-label={t("shell.dock.create", {
-                  section: t("nav.purchasing"),
-                })}
-                // oxlint-disable-next-line shadcn/no-restyle -- Mobile dock create button: styled by mobile-section-dock.css, which owns the glass dock.
-                className="mobile-section-dock__create mobile-section-dock__glass"
-              />
-            }
-          >
-            <HugeiconsIcon
-              icon={Add01Icon}
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align={rtl ? "start" : "end"}
-            side="top"
-            sideOffset={12}
-            className="w-56"
+          <DockCreateMenu
+            label={t("shell.dock.create", { section: t("nav.inventory") })}
+            rtl={rtl}
           >
             <DropdownMenuGroup>
-              {purchasingCreateItems.map((item) => (
-                <DropdownMenuItem
-                  key={item.to}
-                  onClick={() => {
-                    if (item.to === "/purchases") {
-                      void navigate({
-                        to: "/purchases",
-                        search: { create: true },
-                      })
-                    } else if (item.to === "/purchase-orders") {
-                      void navigate({
-                        to: "/purchase-orders",
-                        search: { create: true },
-                      })
-                    } else {
-                      void navigate({
-                        to: "/trade-ins",
-                        search: { create: true },
-                      })
-                    }
-                  }}
-                >
-                  <HugeiconsIcon
-                    icon={item.icon}
-                    strokeWidth={1.8}
-                    aria-hidden="true"
-                  />
-                  {t(
-                    item.to === "/purchase-orders"
-                      ? "shell.newPurchaseOrder"
-                      : item.to === "/purchases"
-                        ? "shell.newPurchase"
-                        : "shell.startTradeIn"
-                  )}
-                </DropdownMenuItem>
-              ))}
-              {canAddSupplier ? (
+              {canAddCatalogItem ? (
                 <DropdownMenuItem
                   onClick={() =>
                     void navigate({
-                      to: "/suppliers",
+                      to: "/catalog",
+                      search: { create: true },
+                    })
+                  }
+                >
+                  <HugeiconsIcon icon={GridViewIcon} aria-hidden="true" />
+                  {t("shell.addCatalogItem")}
+                </DropdownMenuItem>
+              ) : null}
+              {canManageStock ? (
+                <DropdownMenuItem
+                  onClick={() =>
+                    void navigate({
+                      to: "/stocktakes",
+                      search: { create: true },
+                    })
+                  }
+                >
+                  <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
+                  {t("shell.startStockCount")}
+                </DropdownMenuItem>
+              ) : null}
+              {role === "owner" ? (
+                <DropdownMenuItem
+                  onClick={() =>
+                    void navigate({
+                      to: "/adjustments",
+                      search: { create: true },
+                    })
+                  }
+                >
+                  <HugeiconsIcon icon={Settings02Icon} aria-hidden="true" />
+                  {t("shell.newStockCorrection")}
+                </DropdownMenuItem>
+              ) : null}
+              {canManageStock ? (
+                <DropdownMenuItem
+                  onClick={() =>
+                    void navigate({
+                      to: "/transfers",
                       search: { create: true },
                     })
                   }
                 >
                   <HugeiconsIcon
-                    icon={DeliveryTruck01Icon}
-                    strokeWidth={1.8}
+                    icon={DeliveryReturn01Icon}
                     aria-hidden="true"
                   />
-                  {t("shell.addSupplier")}
+                  {t("shell.newTransfer")}
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          </DockCreateMenu>
+        ) : null
+      ) : purchasingCreateItems.length === 0 && !canAddSupplier ? null : (
+        <DockCreateMenu
+          label={t("shell.dock.create", { section: t("nav.purchasing") })}
+          rtl={rtl}
+        >
+          <DropdownMenuGroup>
+            {purchasingCreateItems.map((item) => (
+              <DropdownMenuItem
+                key={item.to}
+                onClick={() => {
+                  if (item.to === "/purchases") {
+                    void navigate({
+                      to: "/purchases",
+                      search: { create: true },
+                    })
+                  } else if (item.to === "/purchase-orders") {
+                    void navigate({
+                      to: "/purchase-orders",
+                      search: { create: true },
+                    })
+                  } else {
+                    void navigate({
+                      to: "/trade-ins",
+                      search: { create: true },
+                    })
+                  }
+                }}
+              >
+                <HugeiconsIcon
+                  icon={item.icon}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                {t(
+                  item.to === "/purchase-orders"
+                    ? "shell.newPurchaseOrder"
+                    : item.to === "/purchases"
+                      ? "shell.newPurchase"
+                      : "shell.startTradeIn"
+                )}
+              </DropdownMenuItem>
+            ))}
+            {canAddSupplier ? (
+              <DropdownMenuItem
+                onClick={() =>
+                  void navigate({
+                    to: "/suppliers",
+                    search: { create: true },
+                  })
+                }
+              >
+                <HugeiconsIcon
+                  icon={DeliveryTruck01Icon}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                {t("shell.addSupplier")}
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
+        </DockCreateMenu>
       )}
     </div>
+  )
+}
+
+/** The dock's round + button and the menu of what it creates. */
+function DockCreateMenu({
+  label,
+  rtl,
+  onWarm,
+  menuClassName = "w-56",
+  children,
+}: {
+  label: string
+  rtl: boolean
+  /** Starts loading what the first choice opens, on hover and focus. */
+  onWarm?: () => void
+  menuClassName?: string
+  children: ReactNode
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="dock-create"
+            size="dock-create"
+            aria-label={label}
+            onPointerEnter={onWarm}
+            onFocus={onWarm}
+          />
+        }
+      >
+        <HugeiconsIcon icon={Add01Icon} strokeWidth={2} aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align={rtl ? "start" : "end"}
+        side="top"
+        sideOffset={12}
+        className={menuClassName}
+      >
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

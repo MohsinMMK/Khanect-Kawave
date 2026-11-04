@@ -14,20 +14,22 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { errorMessage } from "@/components/form-utils"
 import { useTheme } from "@/components/theme-provider"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Button } from "@/components/ui/button"
 import {
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import { Separator } from "@/components/ui/separator"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSegment,
+  DropdownMenuSegmented,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { personInitials } from "@/features/settings/team-access"
 import {
   accountQueryKeys,
@@ -158,8 +160,8 @@ export function AccountMenu({
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger
+        <DropdownMenu open={open} onOpenChange={setOpen}>
+          <DropdownMenuTrigger
             render={
               <SidebarMenuButton
                 size="account"
@@ -188,23 +190,17 @@ export function AccountMenu({
               aria-hidden="true"
               className="text-sidebar-foreground/65"
             />
-          </PopoverTrigger>
-          <PopoverContent
-            variant="compact-menu"
-            side="top"
-            align="start"
-            sideOffset={6}
-            className="w-(--anchor-width) min-w-56"
-          >
-            <div className="flex min-w-0 items-center gap-2.5 px-2.5 py-2">
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" sideOffset={6}>
+            <div className="flex min-w-0 items-center gap-2.5 px-2 py-1.5">
               <Avatar aria-hidden="true">
                 {avatarImage}
                 <AvatarFallback variant="brand">{initials}</AvatarFallback>
               </Avatar>
-              <div className="min-w-0">
-                <PopoverTitle dir="auto" variant="compact">
+              <div className="min-w-0 leading-tight">
+                <p dir="auto" className="truncate text-sm font-medium">
                   {name}
-                </PopoverTitle>
+                </p>
                 <p
                   dir="auto"
                   className="truncate text-xs text-muted-foreground"
@@ -213,48 +209,38 @@ export function AccountMenu({
                 </p>
               </div>
             </div>
-            <Separator variant="menu" />
+            <DropdownMenuSeparator />
             {links.map((link) => (
-              <Button
+              <DropdownMenuItem
                 key={link.label}
-                role="link"
-                nativeButton={false}
-                variant="menu-row"
-                size="menu-row"
                 render={cloneElement(link.render, { onClick: follow })}
               >
                 <HugeiconsIcon
                   icon={link.icon}
                   strokeWidth={2}
-                  data-icon="inline-start"
                   aria-hidden="true"
                 />
                 {link.label}
-              </Button>
+              </DropdownMenuItem>
             ))}
-            <p className="px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
-              {t("shell.theme")}
-            </p>
-            <div className="px-1 pb-1">
-              <ToggleGroup
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{t("shell.theme")}</DropdownMenuLabel>
+              {/* Light, Dark and System as icons; the menu stays open while
+                  one is chosen. */}
+              <DropdownMenuSegmented
                 aria-label={t("shell.colorTheme")}
-                variant="menu-choice"
-                size="menu-choice"
-                spacing={1}
-                className="grid w-full grid-cols-3"
-                value={[theme]}
-                onValueChange={(values) => {
+                value={theme}
+                onValueChange={(value: string) => {
                   const choice = THEME_CHOICES.find(
-                    (option) => option.value === values[0]
+                    (option) => option.value === value
                   )
-                  // Choosing the active theme again keeps it.
                   if (!choice) return
                   setTheme(choice.value)
                   onTheme?.(choice.value)
                 }}
               >
                 {THEME_CHOICES.map((option) => (
-                  <ToggleGroupItem
+                  <DropdownMenuSegment
                     key={option.value}
                     value={option.value}
                     aria-label={t(option.label)}
@@ -264,33 +250,31 @@ export function AccountMenu({
                       strokeWidth={2}
                       aria-hidden="true"
                     />
-                  </ToggleGroupItem>
+                  </DropdownMenuSegment>
                 ))}
-              </ToggleGroup>
-            </div>
-            <Separator variant="menu" />
-            <Button
-              type="button"
-              variant="menu-row"
-              size="menu-row"
+              </DropdownMenuSegmented>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            {/* Stays open until the sign-out finishes, so a failure can say so. */}
+            <DropdownMenuItem
+              closeOnClick={false}
               disabled={signingOut}
               onClick={() => void handleSignOut()}
             >
               <HugeiconsIcon
                 icon={Logout01Icon}
                 strokeWidth={2}
-                data-icon="inline-start"
                 aria-hidden="true"
               />
               {signingOut ? t("shell.signingOut") : t("shell.signOut")}
-            </Button>
+            </DropdownMenuItem>
             {signOutError ? (
-              <p role="alert" className="px-2 pb-1 text-xs text-destructive">
+              <p role="alert" className="px-2 py-1 text-xs text-destructive">
                 {signOutError}
               </p>
             ) : null}
-          </PopoverContent>
-        </Popover>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </SidebarMenuItem>
     </SidebarMenu>
   )

@@ -976,16 +976,16 @@ describe("AppShell desktop collapse", () => {
     expect(document.getElementById("sidebar-panel")).toContainElement(account)
 
     await user.click(account)
-    const menu = screen.getByRole("dialog")
+    const menu = await screen.findByRole("menu")
     expect(
-      within(menu).getByRole("link", { name: "Profile settings" })
+      within(menu).getByRole("menuitem", { name: "Profile settings" })
     ).toHaveAttribute("href", "/settings/profile")
     expect(
       within(menu).getByRole("group", { name: "Color theme" })
     ).toBeInTheDocument()
     const themes = within(
       within(menu).getByRole("group", { name: "Color theme" })
-    ).getAllByRole("button")
+    ).getAllByRole("menuitemradio")
     expect(themes.map((button) => button.getAttribute("aria-label"))).toEqual([
       "Light",
       "Dark",
@@ -993,11 +993,13 @@ describe("AppShell desktop collapse", () => {
     ])
     // Help moved to the command palette; language lives in Settings › Profile.
     expect(
-      within(menu).queryByRole("button", { name: "Help & shortcuts" })
+      within(menu).queryByRole("menuitem", { name: "Help & shortcuts" })
     ).toBeNull()
-    expect(within(menu).queryByRole("button", { name: "Settings" })).toBeNull()
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Settings" })
+    ).toBeNull()
     expect(within(menu).queryByRole("switch")).toBeNull()
-    await user.click(within(menu).getByRole("button", { name: "Sign out" }))
+    await user.click(within(menu).getByRole("menuitem", { name: "Sign out" }))
     await waitFor(() => {
       expect(authMock.logout).toHaveBeenCalledOnce()
       expect(history.location.pathname).toBe("/login")
@@ -1010,12 +1012,12 @@ describe("AppShell desktop collapse", () => {
     renderShell({ role: "owner", username: "testowner" })
     const shop = await screen.findByRole("button", { name: /^Shop menu for / })
     await user.click(shop)
-    const menu = screen.getByRole("dialog")
+    const menu = await screen.findByRole("menu")
     expect(
-      within(menu).getByRole("link", { name: "Shop profile" })
+      within(menu).getByRole("menuitem", { name: "Shop profile" })
     ).toHaveAttribute("href", "/settings/shop")
     expect(
-      within(menu).getByRole("link", { name: "Add team member" })
+      within(menu).getByRole("menuitem", { name: "Add team member" })
     ).toHaveAttribute("href", "/settings/team?create=true")
     // A single shop lists no shops to switch between.
     expect(within(menu).queryByText("Shops")).toBeNull()
@@ -1039,8 +1041,10 @@ describe("AppShell desktop collapse", () => {
     await user.click(
       await screen.findByRole("button", { name: "Account menu for Owner" })
     )
-    const menu = await screen.findByRole("dialog")
-    expect(within(menu).queryByRole("link", { name: /^Console/ })).toBeNull()
+    const menu = await screen.findByRole("menu")
+    expect(
+      within(menu).queryByRole("menuitem", { name: /^Console/ })
+    ).toBeNull()
     expect(
       fetchMock.mock.calls.filter(
         ([url]) => typeof url === "string" && url.includes("/api/console")
@@ -1511,7 +1515,7 @@ describe("AppShell Inventory mobile dock", () => {
       ).toHaveAttribute("href", "/stocktakes")
       expect(
         within(dock).getByRole("button", { name: "More Inventory pages" })
-      ).toHaveAttribute("data-active")
+      ).toHaveAttribute("aria-current", "page")
 
       await user.click(
         within(dock).getByRole("button", { name: "More Inventory pages" })
@@ -1527,7 +1531,7 @@ describe("AppShell Inventory mobile dock", () => {
       expect(history.location.pathname).toBe("/adjustments")
       expect(
         within(dock).getByRole("button", { name: "More Inventory pages" })
-      ).toHaveAttribute("data-active")
+      ).toHaveAttribute("aria-current", "page")
 
       await user.click(within(dock).getByRole("link", { name: "Stock counts" }))
       expect(await screen.findByText("Stocktakes body")).toBeInTheDocument()
@@ -1536,7 +1540,7 @@ describe("AppShell Inventory mobile dock", () => {
       ).toHaveAttribute("aria-current", "page")
       expect(
         within(dock).getByRole("button", { name: "More Inventory pages" })
-      ).not.toHaveAttribute("data-active")
+      ).not.toHaveAttribute("aria-current")
     }
     cleanup()
     window.localStorage.clear()
@@ -1681,7 +1685,7 @@ describe("AppShell unauth layout", () => {
     await user.click(
       screen.getByRole("button", { name: "Account menu for owner" })
     )
-    await user.click(screen.getByRole("button", { name: "Sign out" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }))
 
     await waitFor(() => expect(history.location.pathname).toBe("/login"))
     expect(screen.queryByText("Money body")).toBeNull()
@@ -1773,9 +1777,10 @@ describe("AppShell authenticated chrome", () => {
       name: `Account menu for ${LONGEST_USERNAME}`,
     })
     await user.click(trigger)
+    const menu = await screen.findByRole("menu")
+    expect(within(menu).getByText(LONGEST_USERNAME)).toBeVisible()
     expect(
-      screen.getByRole("heading", { name: LONGEST_USERNAME })
+      within(menu).getByRole("menuitem", { name: "Sign out" })
     ).toBeVisible()
-    expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible()
   })
 })

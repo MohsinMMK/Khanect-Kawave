@@ -13,10 +13,17 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogTitle,
 } from "./ui/dialog"
 import { Field, FieldDescription, FieldLabel } from "./ui/field"
-import { NativeSelect, NativeSelectOption } from "./ui/native-select"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/select"
 import { ErrorAlert, LoadingBlock } from "./query-state"
 
 /** The role, marked when the shop is paused or still waiting for approval. */
@@ -28,6 +35,14 @@ function shopRoleLabel(
   if (choice.suspended) return t("shell.shopRolePaused", { role })
   if (choice.access_pending) return t("shell.shopRoleWaiting", { role })
   return role
+}
+
+/** One choice's text: the shop's name and the person's role there. */
+function shopChoiceLabel(
+  choice: BusinessChoice,
+  t: ReturnType<typeof useT>
+): string {
+  return `${choice.display_name || t("shell.switchShop.unnamed")} · ${shopRoleLabel(choice, t)}`
 }
 
 /**
@@ -74,46 +89,57 @@ export function SwitchShopDialog({
           <DialogTitle>{t("shell.switchShop.title")}</DialogTitle>
           <DialogDescription>{t("shell.switchShop.help")}</DialogDescription>
         </DialogHeader>
-        {choices.isPending ? (
-          <LoadingBlock label={t("shell.switchShop.loading")} />
-        ) : choices.isError ? (
-          <ErrorAlert
-            error={choices.error}
-            title={t("shell.switchShop.unavailable")}
-            onRetry={() => void choices.refetch()}
-            retryLabel={t("shell.switchShop.retry")}
-          />
-        ) : shops.length === 0 ? (
-          <p className="text-sm">{t("shell.switchShop.none")}</p>
-        ) : (
-          <Field>
-            <FieldLabel htmlFor="business-choice">
-              {t("shell.switchShop.shop")}
-            </FieldLabel>
-            <NativeSelect
-              id="business-choice"
-              value={selected}
-              disabled={pending}
-              onChange={(event) => setSelected(event.target.value)}
-            >
-              {shops.map((choice) => (
-                <NativeSelectOption
-                  key={choice.business_id}
-                  value={choice.business_id}
-                  disabled={choice.suspended === true}
-                >
-                  {choice.display_name || t("shell.switchShop.unnamed")} ·{" "}
-                  {shopRoleLabel(choice, t)}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            {selectedPaused ? (
-              <FieldDescription>
-                {t("shell.switchShop.paused")}
-              </FieldDescription>
-            ) : null}
-          </Field>
-        )}
+        <DialogPanel>
+          {choices.isPending ? (
+            <LoadingBlock label={t("shell.switchShop.loading")} />
+          ) : choices.isError ? (
+            <ErrorAlert
+              error={choices.error}
+              title={t("shell.switchShop.unavailable")}
+              onRetry={() => void choices.refetch()}
+              retryLabel={t("shell.switchShop.retry")}
+            />
+          ) : shops.length === 0 ? (
+            <p className="text-sm">{t("shell.switchShop.none")}</p>
+          ) : (
+            <Field>
+              <FieldLabel htmlFor="business-choice">
+                {t("shell.switchShop.shop")}
+              </FieldLabel>
+              <Select
+                value={selected}
+                disabled={pending}
+                onValueChange={(value) => {
+                  if (value) setSelected(value)
+                }}
+                items={shops.map((choice) => ({
+                  value: choice.business_id,
+                  label: shopChoiceLabel(choice, t),
+                }))}
+              >
+                <SelectTrigger id="business-choice">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false}>
+                  {shops.map((choice) => (
+                    <SelectItem
+                      key={choice.business_id}
+                      value={choice.business_id}
+                      disabled={choice.suspended === true}
+                    >
+                      {shopChoiceLabel(choice, t)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {selectedPaused ? (
+                <FieldDescription>
+                  {t("shell.switchShop.paused")}
+                </FieldDescription>
+              ) : null}
+            </Field>
+          )}
+        </DialogPanel>
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onClose}>
             {t("shell.switchShop.cancel")}

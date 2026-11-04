@@ -437,15 +437,14 @@ describe("ConsoleHome", () => {
         name: "Account menu for Product Owner",
       })
     )
-    const menu = await screen.findByRole("dialog")
-    expect(within(menu).getByRole("link", { name: "Profile" })).toHaveAttribute(
-      "href",
-      "/console/profile"
-    )
+    const menu = await screen.findByRole("menu")
+    expect(
+      within(menu).getByRole("menuitem", { name: "Profile" })
+    ).toHaveAttribute("href", "/console/profile")
     await user.click(
       within(
         within(menu).getByRole("group", { name: "Color theme" })
-      ).getByRole("button", { name: "Dark" })
+      ).getByRole("menuitemradio", { name: "Dark" })
     )
     await waitFor(() =>
       expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({
@@ -453,7 +452,7 @@ describe("ConsoleHome", () => {
       })
     )
     // The menu stays open after a theme choice.
-    await user.click(within(menu).getByRole("button", { name: "Sign out" }))
+    await user.click(within(menu).getByRole("menuitem", { name: "Sign out" }))
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/console/sign-in")
     )
