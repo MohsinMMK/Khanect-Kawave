@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 356.039,
+      "estimated_seconds": 344.539,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -352,18 +352,6 @@
           "estimated_seconds": 4.5
         },
         {
-          "name": "live_tests_calendar::live_tests_calendar_activity_paging_neither_repeats_nor_skips",
-          "estimated_seconds": 4.5
-        },
-        {
-          "name": "live_tests_calendar::live_tests_calendar_activity_records_catalog_edits_and_targets",
-          "estimated_seconds": 4.5
-        },
-        {
-          "name": "domain::subledger::live_tests_payments_upgrade::cancelled_invoice_refuses_a_new_or_waiting_credit_note",
-          "estimated_seconds": 2.5
-        },
-        {
           "name": "live_tests_period_rollover::next_period_opens_once_near_the_end_of_the_latest",
           "estimated_seconds": 2.5
         },
@@ -383,7 +371,7 @@
     },
     {
       "index": 1,
-      "estimated_seconds": 344.52,
+      "estimated_seconds": 349.02,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -736,12 +724,16 @@
         {
           "name": "live_tests_period_rollover::next_period_follows_a_month_or_runs_twelve_months",
           "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_calendar::live_tests_calendar_activity_paging_neither_repeats_nor_skips",
+          "estimated_seconds": 4.5
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 343.046,
+      "estimated_seconds": 347.546,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -1118,12 +1110,16 @@
         {
           "name": "live_tests_period_rollover::next_period_waits_without_periods_and_far_from_the_end",
           "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_calendar::live_tests_calendar_activity_records_catalog_edits_and_targets",
+          "estimated_seconds": 4.5
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 346.117,
+      "estimated_seconds": 348.617,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1488,6 +1484,10 @@
         {
           "name": "live_tests_daily_money::cash_shared_open_till_lists_preserve_cashier_handler_boundaries",
           "estimated_seconds": 4.02
+        },
+        {
+          "name": "domain::subledger::live_tests_payments_upgrade::cancelled_invoice_refuses_a_new_or_waiting_credit_note",
+          "estimated_seconds": 2.5
         }
       ]
     }
