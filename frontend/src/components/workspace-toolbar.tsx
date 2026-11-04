@@ -852,12 +852,12 @@ export function WorkspaceToolbar({
               className={cn(
                 REGISTER_RULE,
                 "-mt-2 -mb-2 flex min-h-11 min-w-0 flex-nowrap items-center gap-2 md:-mx-6 md:px-6 xl:-mx-10 xl:px-10",
-                // The view row never shows on a phone, so its buttons, search
-                // field and view tabs are already the 32px desktop controls.
-                // Only a segmented list (a `default` or `toolbar` view switch,
-                // not RegisterViewTabs) is 34px with its padding, so it is
-                // held to the row's 32px; the `!` beats the list's own size.
-                "[&_[data-slot=tabs-list]]:h-8!"
+                // The view row never shows on a phone, so its buttons and
+                // search field are already the 32px desktop controls. A tab
+                // list is 34px with its padding, so its tabs are held to 28px
+                // and the list to the row's 32px, or the raised button would
+                // sit 1px off its tab; the `!` beats their own sizes.
+                "[&_[data-slot=tabs-list]]:h-8! [&_[data-slot=tabs-trigger]]:h-7!"
               )}
             >
               {/* The views keep their width: a row short of room narrows the
@@ -1022,8 +1022,9 @@ export function WorkspaceToolbar({
               className={cn(
                 "mb-2 flex min-w-0 items-center gap-2",
                 // The phone view row keeps the same two rules, edge to edge,
-                // and the header's spacing: its 44px controls sit 10px clear
-                // of each rule (-mt-2 takes back the Tabs root's gap).
+                // and the header's spacing: its 48px tab tray sits 10px clear
+                // of each rule, with its 44px controls centred beside it
+                // (-mt-2 takes back the Tabs root's gap).
                 viewRow &&
                   cn(REGISTER_RULE, "-mx-4 -mt-2 px-4 py-2.5 sm:-mx-6 sm:px-6")
               )}

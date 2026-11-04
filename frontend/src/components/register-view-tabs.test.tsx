@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it, vi } from "vite-plus/test"
 import {
   DashboardSquare01Icon,
   LayoutGridIcon,
@@ -72,6 +72,29 @@ const tabNames = () =>
     .map((tab) => tab.getAttribute("aria-label"))
 
 describe("RegisterViewTabs", () => {
+  it("scrolls the open tab fully into view when a tab is opened", async () => {
+    const user = userEvent.setup()
+    const scrollIntoView = vi.fn()
+    // jsdom has no scrollIntoView.
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      render(<Register />)
+      scrollIntoView.mockClear()
+
+      await user.click(screen.getByRole("tab", { name: "Board" }))
+
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: "nearest",
+        inline: "nearest",
+      })
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(
+        screen.getByRole("tab", { name: "Board" })
+      )
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
   it("finds a view in the + View picker, adds it and opens it", async () => {
     const user = userEvent.setup()
     render(<Register />)

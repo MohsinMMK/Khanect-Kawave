@@ -17,15 +17,13 @@ import {
  * shapes:
  * - `toolbar`: a page view switch; the raised pill slides between tabs.
  * - `scroll`: coss's default look for lists that may not fit, such as a
- *   record's sections: tabs keep their own width and the list scrolls sideways
- *   and fades at its edges.
- * - `views`: register views; plain tabs with a flat highlight that slides
- *   between them, scrolling sideways (with edge fades) when they overflow.
+ *   record's sections or a register's views: tabs keep their own width and the
+ *   list scrolls sideways and fades at its edges.
  *
  * Tabs are never stretched to fill a row, and the app's lists never use
  * `underline` (owner direction, 4 Nov 2026).
  */
-type TabsVariant = "default" | "underline" | "toolbar" | "scroll" | "views"
+type TabsVariant = "default" | "underline" | "toolbar" | "scroll"
 type TabsSize = SegmentedControlSize
 
 type TabsListState = { size: TabsSize; variant: TabsVariant }
@@ -40,17 +38,7 @@ const tabsListVariantClassNames: Record<TabsVariant, string> = {
   toolbar: "rounded-lg bg-muted p-0.5 text-foreground/72",
   // The focus ring sits inside each tab, or the scrolling list would clip it.
   scroll:
-    "max-w-full justify-start overflow-x-auto overflow-y-hidden rounded-lg bg-muted p-0.5 text-foreground/72 scroll-fade-x [scrollbar-width:none] [&>button]:min-w-max [&>button]:flex-none [&>button]:grow-0 [&>button]:focus-visible:ring-inset",
-  // No underline here: it would hang below the list and let it scroll up
-  // and down.
-  views:
-    "max-w-full justify-start gap-0.5 overflow-x-auto overflow-y-hidden rounded-none bg-transparent p-0 scroll-fade-x [scrollbar-width:none]",
-}
-
-/** Per-shape tab classes, for shapes that do not use the segmented sizes. */
-const tabsTriggerVariantClassNames: Partial<Record<TabsVariant, string>> = {
-  views:
-    "grow-0 flex-none px-[calc(--spacing(2.5)-1px)] focus-visible:ring-inset max-md:h-11 md:h-8",
+    "max-w-full justify-start overflow-x-auto overflow-y-hidden rounded-lg bg-muted p-0.5 text-foreground/72 scroll-fade-x [scrollbar-width:none] [&>button]:flex-none [&>button]:grow-0 [&>button]:focus-visible:ring-inset",
 }
 
 export function Tabs({
@@ -107,9 +95,7 @@ export function TabsList({
           "absolute bottom-0 left-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom) transition-[width,translate] duration-(--duration-moderate) ease-(--ease-standard) motion-reduce:transition-none",
           variant === "underline"
             ? "z-10 bg-primary data-[orientation=horizontal]:h-0.5 data-[orientation=horizontal]:translate-y-px data-[orientation=vertical]:w-0.5 data-[orientation=vertical]:-translate-x-px rtl:data-[orientation=vertical]:translate-x-px"
-            : variant === "views"
-              ? "-z-1 rounded-md bg-muted"
-              : cn("-z-1", segmentedControlIndicatorSurfaceClassName)
+            : cn("-z-1", segmentedControlIndicatorSurfaceClassName)
         )}
         data-slot="tabs-indicator"
       />
@@ -126,15 +112,13 @@ export function TabsTab({
 }): React.ReactElement {
   const list: TabsListState = React.useContext(TabsListContext)
   const resolvedSize: TabsSize = size ?? list.size
-  const variantClassName: string | undefined =
-    tabsTriggerVariantClassNames[list.variant]
 
   return (
     <TabsPrimitive.Tab
       className={cn(
         "group/tabs-trigger relative flex shrink-0 grow cursor-pointer items-center justify-center rounded-md border border-transparent text-base font-medium whitespace-nowrap transition-[color,background-color,box-shadow] outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start max-md:min-w-11 sm:text-sm data-disabled:pointer-events-none data-disabled:opacity-64 data-active:text-foreground",
         segmentedControlItemLayoutClassName,
-        variantClassName ?? segmentedControlItemSizeClassNames[resolvedSize],
+        segmentedControlItemSizeClassNames[resolvedSize],
         className
       )}
       data-size={resolvedSize}
@@ -145,10 +129,11 @@ export function TabsTab({
 }
 
 /**
- * The remove mark inside a `views` tab: it slides in while the tab is hovered
- * and removes the tab without opening it. It is a pointer shortcut only, so
- * it stays out of the accessibility tree; keyboard users press Delete on the
- * focused tab (the trigger sets `aria-keyshortcuts`) or use the view picker.
+ * The remove mark inside a register view's tab: it slides in while the tab is
+ * hovered and removes the tab without opening it. It is a pointer shortcut
+ * only, so it stays out of the accessibility tree; keyboard users press Delete
+ * on the focused tab (the trigger sets `aria-keyshortcuts`) or use the view
+ * picker.
  */
 export function TabsTriggerRemove({
   onRemove,

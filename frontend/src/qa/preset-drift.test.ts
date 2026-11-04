@@ -416,6 +416,7 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
   "tabs.tsx": {
     missing: [
       "TabsList: *:data-[slot=tabs-tab]:hover:bg-accent",
+      "TabsList: bg-muted",
       "TabsList: data-[orientation=horizontal]:py-1",
       "TabsList: data-[orientation=vertical]:px-1",
       "TabsList: p-0.5",
@@ -428,7 +429,7 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "TabsTab: tabs-tab",
     ],
     reason:
-      "the app's scroll, views and toolbar tab styles; unselected names use foreground/72, since coss's grey misses AA (2.85:1); the indicator is anchored left in both directions, since coss's start-0 puts it on the wrong tab in right to left",
+      "the app's scroll and toolbar tab styles; unselected names use foreground/72, since coss's grey misses AA (2.85:1); the indicator is anchored left in both directions, since coss's start-0 puts it on the wrong tab in right to left",
   },
   "textarea.tsx": {
     missing: [

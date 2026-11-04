@@ -87,6 +87,22 @@ export function RegisterViewTabs<V extends string>({
       tab.focus()
     }
   })
+  // The open tab grows to show its name, so a list short of room scrolls to
+  // bring all of it into view. The row settles its width after the first
+  // paint, so this also runs when the list changes size.
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const reveal = () =>
+      list
+        .querySelector<HTMLElement>(`[data-view="${active}"]`)
+        ?.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+    reveal()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [active])
   // The open view always has a tab, even after it was removed from the set.
   const shown = tabs.includes(active)
     ? tabs
@@ -111,7 +127,7 @@ export function RegisterViewTabs<V extends string>({
 
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <TabsList ref={listRef} variant="views" aria-label={label}>
+      <TabsList ref={listRef} variant="scroll" aria-label={label}>
         {shown.map((value) => {
           const view = definition(value)
           const removable = !locked && tabs.includes(value) && tabs.length > 1

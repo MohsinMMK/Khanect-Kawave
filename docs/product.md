@@ -100,7 +100,7 @@ Settled; do not re-ask. New decisions are added here.
 | 4 Nov 2026 | Closing the sidebar no longer hides the panel: an icons-only strip stays (shop menu opening to its side, search, the main task, the section's pages), and the rail shows each section's icon with its name. |
 | 4 Nov 2026 | One header size everywhere, taken from the Calendar's header: a 45px band with its rule on the sidebar, rail, pages, record pages and sheets, with a 14px title on every screen. |
 | 4 Nov 2026 | One text scale from coss's own components: 10, 12, 14, 18 and 20px, plus 16px in phone controls only, so 24px and 30px are gone. The owner asked for 13px if coss uses it; coss has no 13px, its main size is 14px, so header titles are 14px. Weights stay 400 and 500. |
-| 4 Nov 2026 | Tabs use coss's default style everywhere: a muted tray with a raised button on the open tab, each tab only as wide as its name. Underlined and stretched tabs are gone, and a list too long for a phone scrolls sideways. Register view tabs keep their flat highlight for now. |
+| 4 Nov 2026 | Tabs use coss's default style everywhere: a muted tray with a raised button on the open tab, each tab only as wide as its name. Underlined and stretched tabs are gone, and a list too long for a phone scrolls sideways. Register view tabs take the same raised button. |
 
 Anything that changes a financial or stock invariant, a migration contract or a DESIGN.md rule not listed here needs an owner decision first.
 
