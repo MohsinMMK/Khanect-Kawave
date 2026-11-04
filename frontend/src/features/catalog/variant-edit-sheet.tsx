@@ -10,6 +10,7 @@ import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { RecordAddSheet } from "@/components/record-add-sheet"
 import {
+  RECORD_ROW_VALUE,
   RecordFieldRow,
   RecordFieldSection,
   RecordSections,
@@ -212,7 +213,7 @@ export function VariantEditSheet({
             label="Available in Catalog"
             htmlFor="variant-edit-active"
           >
-            <span className="flex min-h-9 items-center">
+            <span className={RECORD_ROW_VALUE}>
               <Checkbox
                 id="variant-edit-active"
                 checked={draft.is_active}

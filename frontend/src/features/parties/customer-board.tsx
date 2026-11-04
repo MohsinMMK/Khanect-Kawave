@@ -107,7 +107,7 @@ function BoardColumn({
       spacing="compact"
       className="flex w-[82vw] max-w-96 min-w-64 shrink-0 snap-start flex-col sm:w-72 lg:w-auto lg:flex-1"
     >
-      <div className="-mb-1 flex min-h-11 items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-2">
           <HugeiconsIcon
             icon={column.icon}

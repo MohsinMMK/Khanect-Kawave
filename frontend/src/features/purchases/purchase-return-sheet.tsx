@@ -12,7 +12,7 @@ import {
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
-import { ErrorAlert } from "@/components/query-state"
+import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
   RecordFieldRow,
   RecordFieldSection,
@@ -437,7 +437,7 @@ export function SupplierReturnSheet({
                 </EmptyHeader>
               </Empty>
             ) : original.isPending ? (
-              <p className="text-sm text-muted-foreground">Loading purchase…</p>
+              <LoadingBlock label="Loading purchase" />
             ) : original.isError ? (
               <ErrorAlert
                 error={original.error}
@@ -446,9 +446,7 @@ export function SupplierReturnSheet({
               />
             ) : null}
             {original.data && priorReturnsQuery.isPending ? (
-              <p className="text-sm text-muted-foreground">
-                Loading prior returns…
-              </p>
+              <LoadingBlock label="Loading prior returns" />
             ) : priorReturnsQuery.isError ? (
               <ErrorAlert
                 error={priorReturnsQuery.error}
@@ -634,7 +632,7 @@ export function SupplierReturnSheet({
                             </div>
                           </TableCell>
                           <TableCell variant="line-item-quantity">
-                            <div className="flex min-h-9 items-center gap-2">
+                            <div className="flex items-center gap-2">
                               <Checkbox
                                 id={fieldId}
                                 aria-label={label}

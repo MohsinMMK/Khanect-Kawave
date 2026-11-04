@@ -10,6 +10,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { FormSheet } from "@/components/form-sheet"
+import { LoadingBlock } from "@/components/query-state"
 import { InlineField } from "@/components/inline-field"
 import { MoneyText } from "@/components/money-text"
 import {
@@ -218,9 +219,7 @@ export function CatalogProductSheet({
 
   const missing =
     viewId && loading ? (
-      <p role="status" className="text-sm text-foreground/70">
-        Loading product…
-      </p>
+      <LoadingBlock label="Loading product" />
     ) : viewId ? (
       <p role="alert" className="text-sm text-foreground/70">
         This product could not be found. It may have been removed.

@@ -3,6 +3,14 @@ import { useContext, type ReactNode, type Ref } from "react"
 import { createPortal } from "react-dom"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import {
   WorkspaceToolbar,
   type WorkspaceToolbarMoreAction,
   type WorkspaceToolbarPrimaryAction,
@@ -87,30 +95,28 @@ export function ComparisonRows({
   const t = useT()
   return (
     <RecordPanel>
-      <div className="grid grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground">
-        <span>{t("settings.chrome.setting")}</span>
-        <span>{t("settings.chrome.saved")}</span>
-        <span>{t("settings.chrome.proposed")}</span>
-      </div>
-      <dl className="divide-y">
-        {rows.map((row) => (
-          <div
-            key={row.label}
-            className="grid grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 px-3 py-3 text-sm"
-          >
-            <dt className="font-medium">{row.label}</dt>
-            <dd
-              className="min-w-0 break-words text-muted-foreground"
-              dir="auto"
-            >
-              {row.saved}
-            </dd>
-            <dd className="min-w-0 break-words" dir="auto">
-              {row.proposed}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <Table>
+        <TableHeader variant="muted">
+          <TableRow>
+            <TableHead scope="col">{t("settings.chrome.setting")}</TableHead>
+            <TableHead scope="col">{t("settings.chrome.saved")}</TableHead>
+            <TableHead scope="col">{t("settings.chrome.proposed")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => (
+            <TableRow key={row.label}>
+              <TableCell wrap>{row.label}</TableCell>
+              <TableCell wrap dir="auto">
+                {row.saved}
+              </TableCell>
+              <TableCell wrap dir="auto">
+                {row.proposed}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </RecordPanel>
   )
 }

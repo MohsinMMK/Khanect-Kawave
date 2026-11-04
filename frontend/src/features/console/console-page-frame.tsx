@@ -252,7 +252,7 @@ function ConsoleSidebar({
       >
         <SidebarHeader size="compact">
           <div className="flex h-11 min-w-0 items-center gap-1">
-            <SidebarTrigger className="size-11 shrink-0 max-md:hidden" />
+            <SidebarTrigger className="shrink-0 max-md:hidden" />
             <Link
               to="/console"
               className="flex min-w-0 flex-1 items-center gap-2 ps-1 outline-hidden group-data-[collapsible=icon]:hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"

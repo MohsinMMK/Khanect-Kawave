@@ -1,6 +1,8 @@
 "use client"
 
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible"
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import type React from "react"
 import { cn } from "@/lib/utils"
 
@@ -44,6 +46,9 @@ export function CollapsibleTrigger({
   return (
     <CollapsiblePrimitive.Trigger
       className={cn(
+        // The chevron (CollapsibleIndicator) turns over while the panel is open,
+        // as in the Accordion.
+        "data-panel-open:*:data-[slot=collapsible-indicator]:rotate-180",
         // A group heading in a register: one 44px row step on a tablet
         // or desktop, like the records under it; 44px on a phone.
         variant === "register-row" &&
@@ -56,6 +61,32 @@ export function CollapsibleTrigger({
       )}
       data-slot="collapsible-trigger"
       data-variant={variant}
+      {...props}
+    />
+  )
+}
+
+/**
+ * The Accordion's chevron for a trigger: place it as a direct child of
+ * CollapsibleTrigger and it turns over while the panel is open.
+ */
+export function CollapsibleIndicator({
+  className,
+  ...props
+}: Omit<
+  React.ComponentProps<typeof HugeiconsIcon>,
+  "icon" | "ref"
+>): React.ReactElement {
+  return (
+    <HugeiconsIcon
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none size-4 shrink-0 opacity-80 transition-transform duration-(--duration-quick) ease-(--ease-standard) motion-reduce:transition-none",
+        className
+      )}
+      data-slot="collapsible-indicator"
+      icon={ArrowDown01Icon}
+      strokeWidth={2}
       {...props}
     />
   )

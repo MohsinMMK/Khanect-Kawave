@@ -11,6 +11,7 @@ import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert } from "@/components/query-state"
 import {
+  RECORD_ROW_VALUE,
   RecordFieldRow,
   RecordFieldSection,
   RecordSections,
@@ -409,12 +410,12 @@ export function PurchaseOrderReceiptSheet({
       <RecordSections>
         <RecordFieldSection title="Receipt">
           <RecordFieldRow label="Supplier" htmlFor="receipt-supplier">
-            <output id="receipt-supplier" className="flex min-h-9 items-center">
+            <output id="receipt-supplier" className={RECORD_ROW_VALUE}>
               {order.supplier_name}
             </output>
           </RecordFieldRow>
           <RecordFieldRow label="Order" htmlFor="receipt-order">
-            <output id="receipt-order" className="flex min-h-9 items-center">
+            <output id="receipt-order" className={RECORD_ROW_VALUE}>
               {order.supplier_reference
                 ? `${order.order_number} · ${order.supplier_reference}`
                 : order.order_number}

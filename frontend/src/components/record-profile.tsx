@@ -67,6 +67,13 @@ export const RECORD_ROWS =
  */
 export const RECORD_ROW_STACK = "group/field flex min-w-0 flex-col gap-1.5"
 
+/**
+ * A read-only value standing where a field would be: the field's height
+ * (44px on phones, 32px from md) so a row does not jump between reading and
+ * editing.
+ */
+export const RECORD_ROW_VALUE = "flex min-h-11 min-w-0 items-center md:min-h-8"
+
 /** The label's colour while its row is marked `data-invalid`. */
 export const RECORD_ROW_INVALID_LABEL =
   "group-data-[invalid=true]/field:text-destructive"
@@ -105,7 +112,7 @@ export function RecordRow({
       <dt id={labelId} className={RECORD_ROW_LABEL}>
         <span className="truncate">{label}</span>
       </dt>
-      <dd className="flex min-h-9 min-w-0 items-center gap-1">
+      <dd className={cn(RECORD_ROW_VALUE, "gap-1")}>
         {hint ? (
           <span className="flex min-w-0 flex-1 flex-col">
             <span

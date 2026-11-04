@@ -56,7 +56,7 @@ export function FilterSection({
       data-slot="filter-section"
       className="flex min-w-0 flex-col gap-2.5 [[data-slot=filter-section]+&]:border-t [[data-slot=filter-section]+&]:border-border/60 [[data-slot=filter-section]+&]:pt-3"
     >
-      <div className="flex min-h-9 min-w-0 items-center gap-2.5 max-md:min-h-11">
+      <div className="flex min-w-0 items-center gap-2.5 py-1.5">
         <HugeiconsIcon
           icon={icon}
           aria-hidden="true"

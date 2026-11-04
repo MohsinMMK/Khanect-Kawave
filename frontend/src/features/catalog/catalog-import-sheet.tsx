@@ -19,6 +19,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { commitCatalogImport, previewCatalogImport } from "@/lib/api"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { shopCurrency } from "@/lib/shop-location"
@@ -320,20 +328,30 @@ export function CatalogImportSheet({
                 role="region"
                 aria-label="Import row errors"
               >
-                {preview.issues.map((issue, index) => (
-                  <div
-                    key={`${issue.row_number}-${issue.field}-${index}`}
-                    className="grid gap-1 border-b px-3 py-2 text-sm last:border-b-0 sm:grid-cols-[5rem_8rem_1fr]"
-                  >
-                    <span className="font-medium">Row {issue.row_number}</span>
-                    <span className="text-muted-foreground">
-                      <bdi>{issue.field}</bdi>
-                    </span>
-                    <span className="text-destructive">
-                      <bdi>{issue.message}</bdi>
-                    </span>
-                  </div>
-                ))}
+                <Table>
+                  <TableHeader variant="muted">
+                    <TableRow>
+                      <TableHead scope="col">Row</TableHead>
+                      <TableHead scope="col">Field</TableHead>
+                      <TableHead scope="col">Problem</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {preview.issues.map((issue, index) => (
+                      <TableRow
+                        key={`${issue.row_number}-${issue.field}-${index}`}
+                      >
+                        <TableCell>Row {issue.row_number}</TableCell>
+                        <TableCell wrap>
+                          <bdi>{issue.field}</bdi>
+                        </TableCell>
+                        <TableCell tone="destructive" wrap>
+                          <bdi>{issue.message}</bdi>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </RecordPanel>
             ) : (
               <Alert role="status">
@@ -348,32 +366,39 @@ export function CatalogImportSheet({
               role="region"
               aria-label="Import row actions"
             >
-              {preview.rows.map((previewRow) => {
-                const sourceRow = rows.find(
-                  (row) => row.row_number === previewRow.row_number
-                )
-                return (
-                  <div
-                    key={previewRow.row_number}
-                    className="grid gap-1 border-b px-3 py-2 text-sm last:border-b-0 sm:grid-cols-[4rem_minmax(0,1fr)_minmax(0,1fr)_8rem]"
-                  >
-                    <span className="font-medium">
-                      Row {previewRow.row_number}
-                    </span>
-                    <span className="truncate">
-                      <bdi>{sourceRow?.product_name ?? "—"}</bdi>
-                    </span>
-                    <span className="truncate text-muted-foreground">
-                      <bdi>{sourceRow?.sku ?? "—"}</bdi>
-                    </span>
-                    <span className="text-muted-foreground">
-                      {previewRow.product_action === "use_existing"
-                        ? "Use product"
-                        : "Create product"}
-                    </span>
-                  </div>
-                )
-              })}
+              <Table>
+                <TableHeader variant="muted">
+                  <TableRow>
+                    <TableHead scope="col">Row</TableHead>
+                    <TableHead scope="col">Product</TableHead>
+                    <TableHead scope="col">Item code</TableHead>
+                    <TableHead scope="col">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {preview.rows.map((previewRow) => {
+                    const sourceRow = rows.find(
+                      (row) => row.row_number === previewRow.row_number
+                    )
+                    return (
+                      <TableRow key={previewRow.row_number}>
+                        <TableCell>Row {previewRow.row_number}</TableCell>
+                        <TableCell>
+                          <bdi>{sourceRow?.product_name ?? "—"}</bdi>
+                        </TableCell>
+                        <TableCell>
+                          <bdi>{sourceRow?.sku ?? "—"}</bdi>
+                        </TableCell>
+                        <TableCell>
+                          {previewRow.product_action === "use_existing"
+                            ? "Use product"
+                            : "Create product"}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
             </RecordPanel>
             {services.length > 0 ? (
               <RecordPanel
@@ -382,29 +407,35 @@ export function CatalogImportSheet({
                 role="region"
                 aria-label="Import service rows"
               >
-                {services.map((service) => (
-                  <div
-                    key={`service-${service.row_number}`}
-                    className="grid gap-1 border-b px-3 py-2 text-sm last:border-b-0 sm:grid-cols-[4rem_minmax(0,1fr)_8rem]"
-                  >
-                    <span className="font-medium">
-                      Row {service.row_number}
-                    </span>
-                    <span className="truncate">
-                      <bdi>{service.name}</bdi>
-                    </span>
-                    <span className="text-muted-foreground">
-                      {(service.base_selling_price ?? "").trim() ? (
-                        <bdi>
-                          {(service.base_selling_price ?? "").trim()}{" "}
-                          {shopCurrency()}
-                        </bdi>
-                      ) : (
-                        "Manual"
-                      )}
-                    </span>
-                  </div>
-                ))}
+                <Table>
+                  <TableHeader variant="muted">
+                    <TableRow>
+                      <TableHead scope="col">Row</TableHead>
+                      <TableHead scope="col">Service</TableHead>
+                      <TableHead scope="col">Price</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {services.map((service) => (
+                      <TableRow key={`service-${service.row_number}`}>
+                        <TableCell>Row {service.row_number}</TableCell>
+                        <TableCell>
+                          <bdi>{service.name}</bdi>
+                        </TableCell>
+                        <TableCell>
+                          {(service.base_selling_price ?? "").trim() ? (
+                            <bdi>
+                              {(service.base_selling_price ?? "").trim()}{" "}
+                              {shopCurrency()}
+                            </bdi>
+                          ) : (
+                            "Manual"
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </RecordPanel>
             ) : null}
           </section>

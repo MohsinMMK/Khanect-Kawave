@@ -10,11 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react"
-import {
-  ArrowDown01Icon,
-  MinusSignIcon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons"
+import { MinusSignIcon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { AccountPasswordInput } from "@/components/account-fields"
@@ -44,6 +40,7 @@ import { Button } from "@/components/ui/button"
 import {
   Collapsible,
   CollapsibleContent,
+  CollapsibleIndicator,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import {
@@ -344,22 +341,10 @@ export function RoleDefaultsDisclosure({ role }: { role: Role }) {
   return (
     <Collapsible>
       <CollapsibleTrigger
-        render={
-          <Button
-            type="button"
-            variant="link"
-            size="text-link"
-            className="group/role-defaults"
-          />
-        }
+        render={<Button type="button" variant="link" size="text-link" />}
       >
         {t("settings.team.roles.seeDefaults")}
-        <HugeiconsIcon
-          icon={ArrowDown01Icon}
-          data-icon="inline-end"
-          aria-hidden="true"
-          className="transition-transform group-data-[panel-open]/role-defaults:rotate-180"
-        />
+        <CollapsibleIndicator data-icon="inline-end" />
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="pt-2">

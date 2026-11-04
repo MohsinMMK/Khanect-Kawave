@@ -241,8 +241,7 @@ const ATTENTION: readonly AttentionItem[] = [
   },
 ]
 
-const ROW =
-  "flex min-h-11 min-w-0 items-center gap-3 px-3 py-2 text-sm md:min-h-9"
+const ROW = "flex min-w-0 items-center gap-3 px-3 py-3 text-sm"
 const LINK_ROW = `${ROW} outline-hidden hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset`
 
 function AttentionList({

@@ -1,5 +1,14 @@
 import { MoneyText } from "@/components/money-text"
 import { Badge } from "@/components/ui/badge"
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { SectionTitle } from "@/components/workspace-heading"
 import { formatShop } from "@/lib/qatar"
 import type { QuoteRevision } from "@/lib/quote-approval"
@@ -76,47 +85,40 @@ export function QuoteSnapshotView({
           )
         })}
       </div>
-      <div className="min-w-0 overflow-x-auto">
-        <table className="w-full text-sm">
-          <caption className="sr-only">Quote items and totals</caption>
-          <thead>
-            <tr>
-              <th scope="col" className="py-2 text-start">
-                Item
-              </th>
-              <th scope="col" className="px-2 py-2 text-end">
-                Quantity
-              </th>
-              <th scope="col" className="py-2 text-end">
-                Net
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {snapshot.lines.map((line) => (
-              <tr key={line.line_no}>
-                <th
-                  scope="row"
-                  className="py-2 text-start font-normal break-words"
-                >
-                  {line.description}
-                  {line.sku ? (
-                    <span className="block text-muted-foreground">
-                      {line.sku}
-                    </span>
-                  ) : null}
-                </th>
-                <td className="px-2 py-2 text-end whitespace-nowrap">
-                  {line.quantity} {line.unit_symbol}
-                </td>
-                <td className="py-2 text-end whitespace-nowrap">
-                  <MoneyText value={line.net} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Table>
+        <TableCaption className="sr-only">Quote items and totals</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">Item</TableHead>
+            <TableHead scope="col" variant="records" numeric>
+              Quantity
+            </TableHead>
+            <TableHead scope="col" variant="records" numeric>
+              Net
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {snapshot.lines.map((line) => (
+            <TableRow key={line.line_no}>
+              <TableCell wrap>
+                {line.description}
+                {line.sku ? (
+                  <span className="block text-muted-foreground">
+                    {line.sku}
+                  </span>
+                ) : null}
+              </TableCell>
+              <TableCell variant="numeric">
+                {line.quantity} {line.unit_symbol}
+              </TableCell>
+              <TableCell variant="numeric">
+                <MoneyText value={line.net} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
       <dl className="flex flex-col gap-2 text-sm">
         {[
           ["Subtotal", snapshot.gross],

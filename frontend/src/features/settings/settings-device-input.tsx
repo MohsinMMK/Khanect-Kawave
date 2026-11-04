@@ -256,11 +256,7 @@ function ScannerGroup() {
             className="grid grid-cols-2"
           >
             {(["enter", "tab"] as const).map((value) => (
-              <FieldLabel
-                key={value}
-                htmlFor={`scanner-suffix-${value}`}
-                className="*:data-[slot=field]:min-h-11"
-              >
+              <FieldLabel key={value} htmlFor={`scanner-suffix-${value}`}>
                 <Field orientation="horizontal">
                   <RadioGroupItem
                     id={`scanner-suffix-${value}`}
@@ -426,11 +422,7 @@ function PrinterGroup() {
               className="grid sm:grid-cols-3"
             >
               {PRINT_PAPERS.map((value) => (
-                <FieldLabel
-                  key={value}
-                  htmlFor={`print-paper-${value}`}
-                  className="*:data-[slot=field]:min-h-11"
-                >
+                <FieldLabel key={value} htmlFor={`print-paper-${value}`}>
                   <Field orientation="horizontal">
                     <RadioGroupItem id={`print-paper-${value}`} value={value} />
                     <span className="font-medium">{paperLabel(value, t)}</span>

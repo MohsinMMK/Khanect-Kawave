@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  ArrowDown01Icon,
   ArrowRight01Icon,
   BarCode01Icon,
   CreditCardIcon,
@@ -30,6 +29,7 @@ import { Button } from "@/components/ui/button"
 import {
   Collapsible,
   CollapsibleContent,
+  CollapsibleIndicator,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 
@@ -273,11 +273,7 @@ function Faq() {
             <h3>
               <CollapsibleTrigger variant="faq">
                 {item.question}
-                <HugeiconsIcon
-                  icon={ArrowDown01Icon}
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180 motion-reduce:transition-none"
-                />
+                <CollapsibleIndicator />
               </CollapsibleTrigger>
             </h3>
             <CollapsibleContent variant="faq">{item.answer}</CollapsibleContent>

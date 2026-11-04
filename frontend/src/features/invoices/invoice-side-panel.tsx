@@ -28,6 +28,7 @@ import { RecordPageTabs } from "@/components/record-page"
 import { useOpenRecordPage } from "@/components/record-page-model"
 import {
   NotAdded,
+  RECORD_ROW_VALUE,
   RecordOpenRow,
   RecordRow,
   RecordSection,
@@ -389,9 +390,7 @@ function InvoiceDateEdit({
   if (bounds.isError || bounds.data?.refusal || bounds.data?.earliest === null)
     return (
       <>
-        <span className="flex min-h-9 items-center">
-          {formatBusinessDate(value)}
-        </span>
+        <span className={RECORD_ROW_VALUE}>{formatBusinessDate(value)}</span>
         <span className="text-xs text-muted-foreground">
           {bounds.data?.refusal ??
             "The allowed dates could not be loaded. Try again in a moment."}

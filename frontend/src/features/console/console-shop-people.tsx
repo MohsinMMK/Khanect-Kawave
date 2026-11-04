@@ -302,7 +302,7 @@ export function ShopPeople({
             {pending.map((invitation) => (
               <li
                 key={invitation.invitation_id}
-                className="flex min-h-11 min-w-0 items-start gap-2 py-2"
+                className="flex min-w-0 items-start gap-2 py-2"
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <bdi dir="ltr" className="min-w-0 break-all text-foreground">
@@ -375,7 +375,7 @@ function PersonRow({
   const inShop = member.status === "active"
   const locked = member.sign_in_locked || member.two_factor_locked
   return (
-    <li className="flex min-h-11 min-w-0 items-start gap-2 py-2">
+    <li className="flex min-w-0 items-start gap-2 py-2">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex min-w-0 flex-wrap items-center gap-2">
           <bdi className="min-w-0 break-words text-foreground">{name}</bdi>

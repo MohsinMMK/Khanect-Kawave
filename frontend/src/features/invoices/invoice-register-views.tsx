@@ -7,7 +7,6 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Alert02Icon,
-  ArrowDown01Icon,
   CheckmarkCircle02Icon,
   Clock01Icon,
 } from "@hugeicons/core-free-icons"
@@ -27,6 +26,7 @@ import { Badge } from "@/components/ui/badge"
 import {
   Collapsible,
   CollapsibleContent,
+  CollapsibleIndicator,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
@@ -357,7 +357,7 @@ function BoardColumn({
       interactive="dropTarget"
       className="flex w-[82vw] max-w-96 min-w-64 shrink-0 snap-start flex-col sm:w-72 lg:w-auto lg:flex-1"
     >
-      <div className="-mb-1 flex min-h-11 items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-2">
           <GroupIcon group={group} />
           <SectionTitle size="sm" level={3}>
@@ -529,14 +529,7 @@ function GroupedSection({
         variant="register-row"
         aria-label={`${open ? "Collapse" : "Expand"} ${group.label}`}
       >
-        <HugeiconsIcon
-          icon={ArrowDown01Icon}
-          aria-hidden="true"
-          className={cn(
-            "size-4 shrink-0 transition-transform duration-(--duration-quick) motion-reduce:transition-none",
-            !open && "-rotate-90 rtl:rotate-90"
-          )}
-        />
+        <CollapsibleIndicator />
         <GroupIcon group={group} />
         <span className="text-sm font-medium">{group.label}</span>
         <span className="ms-auto">

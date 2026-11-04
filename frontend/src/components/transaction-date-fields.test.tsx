@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
+import { pickCalendarDate, shownDate } from "@/test/calendar"
 import type {
   TransactionDateDraft,
   TransactionDateRules,
@@ -15,9 +17,15 @@ const rules: TransactionDateRules = {
   historicalUnsupportedReason: null,
   reasonCharacterLimit: 100,
 }
-function Form({ serverError }: { serverError?: string }) {
+function Form({
+  serverError,
+  date = "2026-06-15",
+}: {
+  serverError?: string
+  date?: string
+}) {
   const [value, setValue] = useState<TransactionDateDraft>({
-    date: "2026-06-15",
+    date,
     reason: "Recorded late",
   })
   return (
@@ -52,8 +60,34 @@ describe("shared transaction date fields", () => {
     expect(date).toHaveAccessibleDescription(
       expect.stringContaining("Accounting period: 2026-06-01 to 2026-10-31")
     )
-    expect(date).toHaveAttribute("min", "2026-06-10")
-    expect(date).toHaveAttribute("max", "2026-10-02")
+  })
+  it("offers only the days inside the period and the earliest allowed date", async () => {
+    const user = userEvent.setup()
+    const view = render(
+      <TransactionDateFields
+        idPrefix="test"
+        rules={rules}
+        value={{ date: "2026-06-09", reason: "" }}
+        onChange={vi.fn()}
+      />
+    )
+    await user.click(screen.getByLabelText("Date"))
+    const dayButton = (iso: string) =>
+      document.querySelector<HTMLButtonElement>(`button[data-day="${iso}"]`)
+    expect(dayButton("2026-06-09")).toBeDisabled()
+    expect(dayButton("2026-06-10")).toBeEnabled()
+    await user.keyboard("{Escape}")
+    view.rerender(
+      <TransactionDateFields
+        idPrefix="test"
+        rules={rules}
+        value={{ date: "2026-10-01", reason: "" }}
+        onChange={vi.fn()}
+      />
+    )
+    await user.click(screen.getByLabelText("Date"))
+    expect(dayButton("2026-10-02")).toBeEnabled()
+    expect(dayButton("2026-10-03")).toBeDisabled()
   })
   it("retains edits, presents server rejection as failure and states unsupported history while preserving the earlier date", () => {
     const view = render(<Form />)
@@ -66,7 +100,9 @@ describe("shared transaction date fields", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "The business already has later activity."
     )
-    expect(screen.getByLabelText("Date")).toHaveValue("2026-06-15")
+    expect(screen.getByLabelText("Date")).toHaveTextContent(
+      shownDate("2026-06-15")
+    )
     expect(screen.getByLabelText("Reason for earlier date")).toHaveValue(
       "Retained explanation"
     )
@@ -84,7 +120,9 @@ describe("shared transaction date fields", () => {
         onChange={vi.fn()}
       />
     )
-    expect(screen.getByLabelText("Date")).toHaveValue("2026-06-15")
+    expect(screen.getByLabelText("Date")).toHaveTextContent(
+      shownDate("2026-06-15")
+    )
     expect(
       screen.getByText("Returns support today's transaction date only.")
     ).toBeInTheDocument()
@@ -102,7 +140,9 @@ describe("shared transaction date fields", () => {
       />
     )
     expect(screen.getByLabelText("Date")).toBeDisabled()
-    expect(screen.getByLabelText("Date")).toHaveValue("2026-06-15")
+    expect(screen.getByLabelText("Date")).toHaveTextContent(
+      shownDate("2026-06-15")
+    )
     expect(screen.getByLabelText("Date")).toHaveAccessibleDescription(
       expect.stringContaining("You do not have permission")
     )
@@ -117,7 +157,9 @@ describe("shared transaction date fields", () => {
         onChange={changed}
       />
     )
-    expect(screen.getByLabelText("Date")).toHaveValue("2026-10-02")
+    expect(screen.getByLabelText("Date")).toHaveTextContent(
+      shownDate("2026-10-02")
+    )
     expect(screen.getByRole("status")).toHaveTextContent(
       "Saving with today’s date means you cannot enter an earlier date afterward."
     )
@@ -152,12 +194,15 @@ describe("shared transaction date fields", () => {
   })
 })
 
-it("keeps the earlier reason visible and clearable after selecting today or the default", () => {
+it("keeps the earlier reason visible and clearable after selecting today or the default", async () => {
+  const user = userEvent.setup()
   for (const date of ["2026-10-02", ""]) {
     const view = render(<Form />)
-    fireEvent.change(screen.getByLabelText("Date"), {
-      target: { value: date },
-    })
+    if (date) await pickCalendarDate(user, screen.getByLabelText("Date"), date)
+    else {
+      view.unmount()
+      render(<Form date="" />)
+    }
     const reason = screen.getByLabelText("Reason for earlier date")
     expect(reason).toHaveValue("Recorded late")
     expect(reason).not.toBeRequired()
@@ -170,6 +215,6 @@ it("keeps the earlier reason visible and clearable after selecting today or the 
       screen.queryByLabelText("Reason for earlier date")
     ).not.toBeInTheDocument()
     expect(screen.queryByText(/Clear the reason/)).not.toBeInTheDocument()
-    view.unmount()
+    cleanup()
   }
 })

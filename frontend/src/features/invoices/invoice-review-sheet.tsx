@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { Invoice01Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { cn } from "cn"
 
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { MoneyText } from "@/components/money-text"
@@ -8,6 +9,7 @@ import { PostingDateRows } from "@/components/posting-date-row"
 import { ErrorAlert } from "@/components/query-state"
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
+  RECORD_ROW_VALUE,
   RecordFieldRow,
   RecordFieldSection,
   RecordSections,
@@ -310,7 +312,10 @@ export function InvoiceReviewSheet({
             <RecordFieldRow label="Customer" htmlFor="invoice-customer">
               <span
                 id="invoice-customer"
-                className="flex min-h-9 flex-col justify-center"
+                className={cn(
+                  RECORD_ROW_VALUE,
+                  "flex-col items-start justify-center"
+                )}
               >
                 <span>{customerLabel ?? "Walk-in"}</span>
                 {customerHasOverdue ? (
@@ -342,7 +347,7 @@ export function InvoiceReviewSheet({
                 htmlFor="invoice-terms"
                 invalid={Boolean(termsError)}
               >
-                <span id="invoice-terms" className="flex min-h-9 items-center">
+                <span id="invoice-terms" className={RECORD_ROW_VALUE}>
                   {termsText}
                 </span>
                 {termsError ? <FieldError>{termsError}</FieldError> : null}

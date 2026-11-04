@@ -5,7 +5,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { InlineField } from "@/components/inline-field"
-import { ErrorAlert } from "@/components/query-state"
+import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { MoneyText } from "@/components/money-text"
 import {
   RecordPage,
@@ -142,9 +142,7 @@ export function CatalogServiceSheet({
 
   const missing =
     viewId && loading ? (
-      <p role="status" className="text-sm text-muted-foreground">
-        Loading service…
-      </p>
+      <LoadingBlock label="Loading service" />
     ) : viewId && loadError ? (
       <ErrorAlert
         error={loadError}

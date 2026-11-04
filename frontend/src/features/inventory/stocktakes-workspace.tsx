@@ -27,6 +27,7 @@ import {
   QueryGate,
 } from "@/components/query-state"
 import {
+  RECORD_ROW_VALUE,
   RecordFieldRow,
   RecordFieldSection,
   RecordRow,
@@ -1066,10 +1067,7 @@ export function StocktakesWorkspace({
             <RecordSections>
               <RecordFieldSection title="Stock count">
                 <RecordFieldRow label="Location" htmlFor="stocktake-location">
-                  <output
-                    id="stocktake-location"
-                    className="flex min-h-9 items-center"
-                  >
+                  <output id="stocktake-location" className={RECORD_ROW_VALUE}>
                     {currentLocationName}
                   </output>
                 </RecordFieldRow>

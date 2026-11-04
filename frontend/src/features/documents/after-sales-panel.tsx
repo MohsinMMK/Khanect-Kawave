@@ -4,7 +4,7 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
-import { ErrorAlert } from "@/components/query-state"
+import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -210,11 +210,7 @@ export function AfterSalesPanel({
   })
 
   if (workspace.isPending) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Loading delivery and return history…
-      </p>
-    )
+    return <LoadingBlock label="Loading delivery and return history" />
   }
   if (workspace.error) return <ErrorAlert error={workspace.error} />
   if (!workspace.data) return null

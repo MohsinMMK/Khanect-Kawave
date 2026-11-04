@@ -13,6 +13,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "@/lib/toast"
 
 import { FormSheet } from "@/components/form-sheet"
+import { LoadingBlock } from "@/components/query-state"
 import { InlineField } from "@/components/inline-field"
 import { RecordAddSheet } from "@/components/record-add-sheet"
 import { errorMessage } from "@/components/form-utils"
@@ -404,9 +405,7 @@ export function CatalogBrandSheet({
 
   const missing =
     viewId && loading ? (
-      <p role="status" className="text-sm text-foreground/70">
-        Loading brand…
-      </p>
+      <LoadingBlock label="Loading brand" />
     ) : viewId ? (
       <p role="alert" className="text-sm text-foreground/70">
         This brand could not be found. It may have been removed.

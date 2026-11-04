@@ -20,7 +20,7 @@ function StockRow({
   muted?: boolean
 }) {
   return (
-    <li className="flex min-h-9 items-center justify-between gap-3 py-1">
+    <li className="flex items-center justify-between gap-3 py-2">
       <span className="min-w-0 break-words">
         <bdi className={muted ? "text-muted-foreground" : undefined}>
           {label}

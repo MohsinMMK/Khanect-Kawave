@@ -1,10 +1,11 @@
 import { AppSelect } from "@/components/app-select"
 import { DatePickerField } from "@/components/date-picker-field"
 import { ErrorAlert } from "@/components/query-state"
-import { RecordFieldRow } from "@/components/record-profile"
+import { RECORD_ROW_VALUE, RecordFieldRow } from "@/components/record-profile"
 import { FieldError } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import type { useTransactionDate } from "@/lib/use-transaction-date"
+import { cn } from "cn"
 import type { OpenPeriod, Period } from "@/lib/types"
 
 /**
@@ -84,7 +85,10 @@ export function PostingDateRows({
         invalid={Boolean(dateError)}
       >
         {fixedToday ? (
-          <output id={dateId} className="flex h-9 items-center text-foreground">
+          <output
+            id={dateId}
+            className={cn(RECORD_ROW_VALUE, "text-foreground")}
+          >
             Today
           </output>
         ) : (

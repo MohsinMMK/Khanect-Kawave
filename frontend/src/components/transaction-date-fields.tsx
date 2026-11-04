@@ -1,3 +1,4 @@
+import { DatePickerField } from "@/components/date-picker-field"
 import {
   Field,
   FieldDescription,
@@ -5,7 +6,6 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
   transactionDateState,
@@ -45,18 +45,21 @@ export function TransactionDateFields({
     <FieldGroup density="form-compact">
       <Field data-invalid={Boolean(state.dateError) || undefined}>
         <FieldLabel htmlFor={dateId}>Date</FieldLabel>
-        <Input
+        <DatePickerField
           id={dateId}
-          type="date"
+          label="Date"
+          externalLabel
+          clearable={false}
+          placeholder="Choose a date"
           value={value.date || rules?.businessToday || ""}
-          min={earliest}
-          max={latest}
+          minDate={earliest}
+          maxDate={latest}
           disabled={
             pending || !rules || !state.effectiveDate || !rules.canBackdate
           }
           aria-invalid={Boolean(state.dateError)}
           aria-describedby={`${dateId}-help${state.dateError ? ` ${dateId}-error` : ""}`}
-          onChange={(event) => onChange({ ...value, date: event.target.value })}
+          onChange={(date) => onChange({ ...value, date })}
         />
         <FieldDescription id={`${dateId}-help`}>
           {value.date
