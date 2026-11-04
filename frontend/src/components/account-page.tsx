@@ -72,7 +72,7 @@ export function AccountPage({
         }
       />
       <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 pb-8 sm:px-6 lg:min-h-0 lg:justify-center lg:py-8">
-        <div className="flex w-full overflow-hidden lg:max-h-[50rem] lg:min-h-0 lg:flex-1 lg:rounded-4xl lg:border lg:border-border">
+        <div className="flex w-full overflow-hidden lg:max-h-[50rem] lg:min-h-0 lg:flex-1 lg:rounded-2xl lg:border">
           <section className="flex min-w-0 flex-1 justify-center lg:w-1/2 lg:flex-none lg:bg-card lg:px-14">
             <div
               data-slot="account-page-body"

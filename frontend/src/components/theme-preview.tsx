@@ -69,7 +69,9 @@ function ThemePreview({ theme }: { theme: "light" | "dark" | "system" }) {
 
 /**
  * One theme as a radio card inside a `RadioGroup`: the drawing, then an icon
- * and the theme's name. The chosen card carries the primary ring.
+ * and the theme's name. It takes the coss choice-card look (the one
+ * `FieldLabel` gives a card): a rounded border, filled and primary-edged when
+ * chosen.
  */
 export function ThemeChoiceCard({
   value,
@@ -87,7 +89,7 @@ export function ThemeChoiceCard({
       value={value}
       data-slot="theme-choice-card"
       className={cn(
-        "flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-2 text-start transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/30 data-checked:border-primary data-checked:ring-2 data-checked:ring-primary/30",
+        "flex min-w-0 flex-col gap-2 rounded-lg border bg-background p-2 text-start transition-colors duration-(--duration-instant) outline-none hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/24 data-checked:border-primary/48 data-checked:bg-accent/50",
         className
       )}
       {...props}

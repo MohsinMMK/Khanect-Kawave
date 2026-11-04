@@ -10,6 +10,12 @@ import {
 } from "react"
 
 import { Button } from "@/components/ui/button"
+import {
+  Progress,
+  ProgressIndicator,
+  ProgressTrack,
+  ProgressValue,
+} from "@/components/ui/progress"
 import { TaskActionBar } from "@/components/task-action-bar"
 import { useStepSheetClose } from "@/hooks/use-step-sheet-close"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -223,30 +229,23 @@ export function StepFlow({
           </SectionTitle>
           {current.titleAction}
         </div>
-        <div
-          role="progressbar"
+        <Progress
           aria-label="Task progress"
-          aria-valuemin={0}
-          aria-valuemax={steps.length}
-          aria-valuenow={activeStep + 1}
-          aria-valuetext={`Step ${activeStep + 1} of ${steps.length}`}
-          className="flex shrink-0 flex-col items-center gap-1.5 rounded-full border px-3 py-2"
+          min={0}
+          max={steps.length}
+          value={activeStep + 1}
+          getAriaValueText={() =>
+            `Step ${activeStep + 1} of ${steps.length}`
+          }
+          className="w-24 shrink-0"
         >
-          <span aria-hidden="true" className="text-xs font-medium tabular-nums">
-            {activeStep + 1} / {steps.length}
-          </span>
-          <span aria-hidden="true" className="flex gap-1">
-            {steps.map((step, index) => (
-              <span
-                key={step.title}
-                className={cn(
-                  "h-1 w-4 rounded-full transition-colors duration-(--duration-moderate) motion-reduce:transition-none",
-                  index <= activeStep ? "bg-primary" : "bg-muted-foreground/25"
-                )}
-              />
-            ))}
-          </span>
-        </div>
+          <ProgressValue>
+            {() => `${activeStep + 1} / ${steps.length}`}
+          </ProgressValue>
+          <ProgressTrack>
+            <ProgressIndicator />
+          </ProgressTrack>
+        </Progress>
       </header>
       {fields}
       {hint}
@@ -334,8 +333,8 @@ export function StepPanel({
 }
 
 /**
- * Progress for a `setup` StepFlow, drawn by the page under the form: one dot
- * per step, filled up to the active one, read out as “Step n of N”.
+ * Progress for a `setup` StepFlow, drawn by the page under the form: the coss
+ * Progress bar, filled up to the active step and read out as “Step n of N”.
  */
 export function StepDots({
   step,
@@ -348,25 +347,13 @@ export function StepDots({
   label: string
 }) {
   return (
-    <div
-      role="progressbar"
+    <Progress
       aria-label={label}
-      aria-valuemin={1}
-      aria-valuemax={count}
-      aria-valuenow={step + 1}
-      aria-valuetext={`Step ${step + 1} of ${count}`}
-      className="flex items-center justify-center gap-2"
-    >
-      {Array.from({ length: count }, (_, index) => (
-        <span
-          key={index}
-          aria-hidden="true"
-          className={cn(
-            "size-2 rounded-full transition-colors duration-(--duration-moderate) motion-reduce:transition-none",
-            index <= step ? "bg-primary" : "bg-muted-foreground/25"
-          )}
-        />
-      ))}
-    </div>
+      min={0}
+      max={count}
+      value={step + 1}
+      getAriaValueText={() => `Step ${step + 1} of ${count}`}
+      className="mx-auto max-w-40"
+    />
   )
 }

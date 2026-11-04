@@ -10,12 +10,14 @@ import {
 } from "@/components/ui/field"
 import { Button } from "@/components/ui/button"
 import {
+  Item,
   ItemActions,
   ItemContent,
   ItemDescription,
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item"
+import { RecordPanel } from "@/components/ui/record-panel"
 import { Spinner } from "@/components/ui/spinner"
 import { useT } from "@/lib/i18n/i18n"
 import { cn } from "@/lib/utils"
@@ -190,28 +192,27 @@ export function SettingsMediaRow({
   actions?: ReactNode
 }) {
   return (
-    <div
+    // coss Item with no side padding (`row-flush`), so the picture lines up
+    // with the rows above and below it.
+    <Item
+      size="row-flush"
       data-slot="settings-media-row"
-      className={cn("flex min-w-0 flex-wrap items-center gap-3", className)}
+      className={cn("min-w-0", className)}
       {...props}
     >
-      <div className="flex shrink-0">{media}</div>
-      <div className="flex min-w-40 flex-1 flex-col gap-0.5">
-        <p className="truncate text-sm font-medium" dir="auto">
+      <ItemMedia>{media}</ItemMedia>
+      <ItemContent className="min-w-40">
+        <ItemTitle dir="auto" className="max-w-full">
           {title}
-        </p>
+        </ItemTitle>
         {description ? (
-          <p className="text-xs text-muted-foreground" dir="auto">
+          <ItemDescription dir="auto">
             {description}
-          </p>
+          </ItemDescription>
         ) : null}
-      </div>
-      {actions ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {actions}
-        </div>
-      ) : null}
-    </div>
+      </ItemContent>
+      {actions ? <ItemActions className="flex-wrap">{actions}</ItemActions> : null}
+    </Item>
   )
 }
 
@@ -444,7 +445,9 @@ export function SettingsSaveBar({
       data-visible={visible}
       className={cn(
         visible &&
-          "sticky bottom-4 z-10 mx-auto flex w-full flex-col gap-2 rounded-3xl bg-popover px-4 py-3 text-popover-foreground shadow-lg ring-1 ring-foreground/5 max-md:bottom-2 dark:ring-foreground/10",
+          // The coss floating surface (popover, toast): a hairline border
+          // and a soft shadow.
+          "sticky bottom-4 z-10 mx-auto flex w-full flex-col gap-2 rounded-xl border bg-popover px-4 py-3 text-popover-foreground shadow-lg/5 not-dark:bg-clip-padding max-md:bottom-2",
         className
       )}
     >
@@ -521,13 +524,11 @@ export function SettingsList({
   ...props
 }: Omit<ComponentProps<"div">, "role">) {
   return (
-    <div
+    <RecordPanel
       role="list"
+      divided
       data-slot="settings-list"
-      className={cn(
-        "flex w-full flex-col divide-y overflow-hidden rounded-2xl border",
-        className
-      )}
+      className={cn("flex w-full flex-col", className)}
       {...props}
     />
   )
@@ -539,12 +540,9 @@ export function SettingsList({
  */
 export function SettingsPanel({ className, ...props }: ComponentProps<"div">) {
   return (
-    <div
+    <RecordPanel
       data-slot="settings-panel"
-      className={cn(
-        "w-full min-w-0 overflow-hidden rounded-2xl border",
-        className
-      )}
+      className={cn("w-full", className)}
       {...props}
     />
   )
@@ -563,7 +561,7 @@ export function SettingsListIcon({
       aria-hidden="true"
       data-slot="settings-list-icon"
       className={cn(
-        "flex size-8 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground [&>svg]:size-4",
+        "flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground [&>svg]:size-4",
         className
       )}
       {...props}
@@ -591,13 +589,14 @@ export function SettingsListItem({
   details?: ReactNode
 }) {
   return (
-    <div
+    // coss Item as a row of a divided list (`list-row`): the list draws the
+    // edges. It wraps so `details` can take the full row beneath.
+    <Item
       role="listitem"
+      variant="list-row"
+      size="row"
       data-slot="settings-list-item"
-      className={cn(
-        "flex min-h-11 w-full flex-wrap items-center gap-3 px-3 py-2.5 text-sm",
-        className
-      )}
+      className={cn("min-h-11 flex-wrap", className)}
       {...props}
     >
       {media ? <ItemMedia variant="icon">{media}</ItemMedia> : null}
@@ -610,6 +609,6 @@ export function SettingsListItem({
       </ItemContent>
       {actions ? <ItemActions>{actions}</ItemActions> : null}
       {details ? <div className="min-w-0 basis-full">{details}</div> : null}
-    </div>
+    </Item>
   )
 }

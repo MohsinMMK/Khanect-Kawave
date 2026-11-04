@@ -33,7 +33,7 @@ import { Button } from "@/components/ui/button"
  * It is a marketing page family, not a staff workspace: display headings,
  * roomy sections and rounded panels live here so feature code only arranges
  * content (docs/workspaces.md "Public landing page"). Colors, fonts and the
- * base radius are the app's own Luma tokens.
+ * base radius are the app's own tokens, set on the coss ui preset.
  */
 
 /**
