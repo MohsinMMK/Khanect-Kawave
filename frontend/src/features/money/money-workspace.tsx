@@ -19,6 +19,7 @@ import {
 } from "@tanstack/react-query"
 import { toast } from "@/lib/toast"
 
+import { AppSelect } from "@/components/app-select"
 import { AccountField } from "@/components/account-field"
 import { errorMessage } from "@/components/form-utils"
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
@@ -68,7 +69,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -1212,54 +1212,51 @@ export function MoneyWorkspace({
     !sharedOpenSession && (openSessions.length > 0 || selectedSessionId) ? (
       <RecordFieldSection title="Till">
         <RecordFieldRow label="Which till" htmlFor="lifecycle-session">
-          <NativeSelect
+          <AppSelect
             id="lifecycle-session"
-            className="w-full min-w-0"
             dir="ltr"
             value={selectedSessionId}
             disabled={
               lifecycleLocked || !sessions.isSuccess || sessions.isFetching
             }
             aria-describedby="lifecycle-session-hint"
-            onChange={(event) => {
+            placeholder="Choose an open till"
+            onChange={(next) => {
               if (
                 lifecycleGuarded() ||
                 !sessions.isSuccess ||
                 sessions.isFetching
               )
                 return
-              if (
-                openSessions.some(
-                  (session) => session.id === event.target.value
-                )
-              ) {
-                setSelectedSessionId(event.target.value)
+              if (openSessions.some((session) => session.id === next)) {
+                setSelectedSessionId(next)
                 setHasSelectedSession(true)
               }
             }}
-          >
-            <NativeSelectOption value="" disabled>
-              Choose an open till
-            </NativeSelectOption>
-            {selectedSessionId && !openSession ? (
-              <NativeSelectOption value={selectedSessionId}>
-                This till is no longer open
-              </NativeSelectOption>
-            ) : null}
-            {openSessions.map((session, index) => {
-              const when = formatShop(session.opened_at)
-              const shared = openSessions.filter(
-                (item) => formatShop(item.opened_at) === when
-              ).length
-              return (
-                <NativeSelectOption key={session.id} value={session.id}>
-                  {shared > 1
-                    ? `Opened ${when} (${index + 1})`
-                    : `Opened ${when}`}
-                </NativeSelectOption>
-              )
-            })}
-          </NativeSelect>
+            options={[
+              ...(selectedSessionId && !openSession
+                ? [
+                    {
+                      value: selectedSessionId,
+                      label: "This till is no longer open",
+                    },
+                  ]
+                : []),
+              ...openSessions.map((session, index) => {
+                const when = formatShop(session.opened_at)
+                const shared = openSessions.filter(
+                  (item) => formatShop(item.opened_at) === when
+                ).length
+                return {
+                  value: session.id,
+                  label:
+                    shared > 1
+                      ? `Opened ${when} (${index + 1})`
+                      : `Opened ${when}`,
+                }
+              }),
+            ]}
+          />
           <p
             id="lifecycle-session-hint"
             className="text-sm text-muted-foreground empty:hidden"
@@ -1990,31 +1987,25 @@ export function MoneyWorkspace({
         <fieldset disabled={expenseLocked} className="contents">
           <RecordFieldSection title="Expense">
             <RecordFieldRow label="Expense category" htmlFor="ex-category">
-              <NativeSelect
+              <AppSelect
                 id="ex-category"
-                className="w-full"
                 value={expenseCategory}
-                onChange={(event) => {
-                  const categoryId = event.target.value
+                placeholder="Manual account / uncategorized"
+                clearLabel="Manual account / uncategorized"
+                onChange={(categoryId) => {
                   setExpenseCategory(categoryId)
                   const category = categories.data?.find(
                     (item) => item.id === categoryId
                   )
                   if (category) setExpenseAccount(category.account_id)
                 }}
-              >
-                <NativeSelectOption value="">
-                  Manual account / uncategorized
-                </NativeSelectOption>
-                {(categories.data ?? [])
+                options={(categories.data ?? [])
                   .filter((category) => category.is_active)
-                  .map((category) => (
-                    <NativeSelectOption key={category.id} value={category.id}>
-                      {category.name} · {category.account_code}{" "}
-                      {category.account_name}
-                    </NativeSelectOption>
-                  ))}
-              </NativeSelect>
+                  .map((category) => ({
+                    value: category.id,
+                    label: `${category.name} · ${category.account_code} ${category.account_name}`,
+                  }))}
+              />
             </RecordFieldRow>
             <AccountField
               id="ex-account"

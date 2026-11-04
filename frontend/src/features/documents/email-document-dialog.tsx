@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/toast"
 
+import { AppSelect } from "@/components/app-select"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,7 +15,6 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
   deliveryStatusLabel,
   requestDocumentDelivery,
@@ -193,42 +193,38 @@ export function EmailDocumentDialog({
           <FieldGroup density="compact" layout="responsive-two-column">
             <Field>
               <FieldLabel htmlFor="email-template">PDF style</FieldLabel>
-              <NativeSelect
+              <AppSelect
                 id="email-template"
                 value={selection.template}
                 disabled={command.frozen}
-                onChange={(event) => {
-                  const next = event.target.value
+                onChange={(next) => {
                   if (next === "simple" || next === "detailed")
                     setSelection({ ...selection, template: next })
                 }}
-              >
-                <NativeSelectOption value="simple">
-                  Simple receipt
-                </NativeSelectOption>
-                <NativeSelectOption value="detailed">
-                  Detailed invoice
-                </NativeSelectOption>
-              </NativeSelect>
+                placeholder="PDF style"
+                options={[
+                  { value: "simple", label: "Simple receipt" },
+                  { value: "detailed", label: "Detailed invoice" },
+                ]}
+              />
             </Field>
             <Field>
               <FieldLabel htmlFor="email-paper">PDF paper</FieldLabel>
-              <NativeSelect
+              <AppSelect
                 id="email-paper"
                 value={selection.paper}
                 disabled={command.frozen}
-                onChange={(event) => {
-                  const next = event.target.value
+                onChange={(next) => {
                   if (next === "a4" || next === "a5" || next === "thermal")
                     setSelection({ ...selection, paper: next })
                 }}
-              >
-                <NativeSelectOption value="a4">A4</NativeSelectOption>
-                <NativeSelectOption value="a5">A5</NativeSelectOption>
-                <NativeSelectOption value="thermal">
-                  80 mm thermal
-                </NativeSelectOption>
-              </NativeSelect>
+                placeholder="PDF paper"
+                options={[
+                  { value: "a4", label: "A4" },
+                  { value: "a5", label: "A5" },
+                  { value: "thermal", label: "80 mm thermal" },
+                ]}
+              />
             </Field>
           </FieldGroup>
           <p className="text-sm text-muted-foreground">

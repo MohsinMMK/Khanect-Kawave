@@ -405,11 +405,14 @@ describe("InvoicePage", () => {
     await user.click(await screen.findByRole("button", { name: "Print / PDF" }))
     const dialog = await screen.findByRole("dialog", { name: "Print / PDF" })
     expect(within(dialog).getByRole("button", { name: "Print" })).toBeEnabled()
-    await user.selectOptions(
-      within(dialog).getByLabelText("Document style"),
-      "simple"
+    await user.click(within(dialog).getByLabelText("Document style"))
+    await user.click(
+      await screen.findByRole("option", { name: "Simple receipt" })
     )
-    await user.selectOptions(within(dialog).getByLabelText("Paper size"), "a5")
+    await user.click(within(dialog).getByLabelText("Paper size"))
+    await user.click(
+      await screen.findByRole("option", { name: "A5 · 148 × 210 mm" })
+    )
     expect(dialog.querySelector(".invoice-paper-a5")).not.toBeNull()
     await user.click(
       within(dialog).getByRole("button", { name: "Download PDF" })

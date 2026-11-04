@@ -205,10 +205,8 @@ describe("inline company buyer", () => {
     expect(
       within(sheet).queryByRole("region", { name: "Contact person" })
     ).not.toBeInTheDocument()
-    await user.selectOptions(
-      within(sheet).getByRole("combobox", { name: "Type" }),
-      "company"
-    )
+    await user.click(within(sheet).getByRole("combobox", { name: "Type" }))
+    await user.click(await screen.findByRole("option", { name: "Company" }))
     const company = within(sheet).getByRole("region", { name: "Company" })
     const contact = within(sheet).getByRole("region", {
       name: "Contact person",

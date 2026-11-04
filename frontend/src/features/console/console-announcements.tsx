@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useId, useState } from "react"
 import { toast } from "@/lib/toast"
 
+import { DateTimePickerField } from "@/components/date-time-picker-field"
+import { AppSelect } from "@/components/app-select"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
   RecordsTable,
@@ -32,7 +34,6 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -580,41 +581,35 @@ function CreateDialog({
               <FieldLabel htmlFor={`${id}-kind`}>
                 {t("console.notices.kind")}
               </FieldLabel>
-              <NativeSelect
+              <AppSelect
                 id={`${id}-kind`}
                 value={current.kind}
-                onChange={(event) =>
-                  update({ kind: event.target.value as ConsoleNoticeKind })
-                }
-              >
-                {CONSOLE_NOTICE_KINDS.map((kind) => (
-                  <NativeSelectOption key={kind} value={kind}>
-                    {t(KIND_KEYS[kind])}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                onChange={(kind) => update({ kind: kind as ConsoleNoticeKind })}
+                placeholder={t("console.notices.kind")}
+                options={CONSOLE_NOTICE_KINDS.map((kind) => ({
+                  value: kind,
+                  label: t(KIND_KEYS[kind]),
+                }))}
+              />
             </Field>
             <Field>
               <FieldLabel htmlFor={`${id}-audience`}>
                 {t("console.notices.audience")}
               </FieldLabel>
-              <NativeSelect
+              <AppSelect
                 id={`${id}-audience`}
                 value={current.audience}
-                onChange={(event) => {
-                  update({
-                    audience: event.target.value as ConsoleNoticeAudience,
-                  })
+                onChange={(audience) => {
+                  update({ audience: audience as ConsoleNoticeAudience })
                   clear("shops")
                   clear("country")
                 }}
-              >
-                {CONSOLE_NOTICE_AUDIENCES.map((audience) => (
-                  <NativeSelectOption key={audience} value={audience}>
-                    {t(AUDIENCE_KEYS[audience])}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                placeholder={t("console.notices.audience")}
+                options={CONSOLE_NOTICE_AUDIENCES.map((audience) => ({
+                  value: audience,
+                  label: t(AUDIENCE_KEYS[audience]),
+                }))}
+              />
             </Field>
           </FieldGroup>
           {current.audience === "shops" ? (
@@ -732,13 +727,14 @@ function CreateDialog({
               <FieldLabel htmlFor={`${id}-starts`}>
                 {t("console.notices.starts")}
               </FieldLabel>
-              <Input
+              <DateTimePickerField
                 id={`${id}-starts`}
-                type="datetime-local"
+                label={t("console.notices.starts")}
+                externalLabel
                 value={current.starts}
                 aria-invalid={problems.window ? true : undefined}
-                onChange={(event) => {
-                  update({ starts: event.target.value })
+                onChange={(starts) => {
+                  update({ starts })
                   clear("window")
                 }}
               />
@@ -747,16 +743,17 @@ function CreateDialog({
               <FieldLabel htmlFor={`${id}-ends`}>
                 {t("console.notices.ends")}
               </FieldLabel>
-              <Input
+              <DateTimePickerField
                 id={`${id}-ends`}
-                type="datetime-local"
+                label={t("console.notices.ends")}
+                externalLabel
                 value={current.ends}
                 aria-invalid={problems.window ? true : undefined}
                 aria-describedby={
                   problems.window ? `${id}-window-error` : undefined
                 }
-                onChange={(event) => {
-                  update({ ends: event.target.value })
+                onChange={(ends) => {
+                  update({ ends })
                   clear("window")
                 }}
               />

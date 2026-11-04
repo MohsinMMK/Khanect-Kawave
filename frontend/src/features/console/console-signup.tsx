@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useId, useState } from "react"
 import { toast } from "@/lib/toast"
 
+import { DateTimePickerField } from "@/components/date-time-picker-field"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { RecordRow, RecordSection } from "@/components/record-profile"
 import {
@@ -24,7 +25,6 @@ import {
   FieldError,
   FieldLabel,
 } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -562,14 +562,15 @@ function SignupDialog({
             <FieldLabel htmlFor={`${id}-starts`}>
               {t("console.signup.windowStarts")}
             </FieldLabel>
-            <Input
+            <DateTimePickerField
               id={`${id}-starts`}
-              type="datetime-local"
+              label={t("console.signup.windowStarts")}
+              externalLabel
               value={current.starts}
-              readOnly={locked}
+              disabled={locked}
               aria-invalid={problems.window ? true : undefined}
-              onChange={(event) => {
-                update({ starts: event.target.value })
+              onChange={(starts) => {
+                update({ starts })
                 clear("window")
               }}
             />
@@ -578,17 +579,18 @@ function SignupDialog({
             <FieldLabel htmlFor={`${id}-ends`}>
               {t("console.signup.windowEnds")}
             </FieldLabel>
-            <Input
+            <DateTimePickerField
               id={`${id}-ends`}
-              type="datetime-local"
+              label={t("console.signup.windowEnds")}
+              externalLabel
               value={current.ends}
-              readOnly={locked}
+              disabled={locked}
               aria-invalid={problems.window ? true : undefined}
               aria-describedby={
                 problems.window ? `${id}-window-error` : undefined
               }
-              onChange={(event) => {
-                update({ ends: event.target.value })
+              onChange={(ends) => {
+                update({ ends })
                 clear("window")
               }}
             />

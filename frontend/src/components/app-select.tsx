@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from "react"
 import { Add01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { cn } from "cn"
 
 import {
   Select,
@@ -24,8 +25,11 @@ export function AppSelect({
   disabled,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
+  "aria-label": ariaLabel,
   clearLabel,
   action,
+  dir,
+  width = "full",
 }: {
   id: string
   value: string
@@ -36,6 +40,8 @@ export function AppSelect({
   disabled?: boolean
   "aria-invalid"?: boolean
   "aria-describedby"?: string
+  /** Names the select when no visible label points at its `id` (a row of repeated selects). */
+  "aria-label"?: string
   clearLabel?: string
   /**
    * A last choice that starts something instead of choosing a value (New
@@ -43,18 +49,25 @@ export function AppSelect({
    * the focus, and the chosen value stays as it was.
    */
   action?: { label: string; onSelect: () => void }
+  /** Forces the text direction of the field and its list (ids and amounts that must read left to right). */
+  dir?: "ltr" | "rtl"
+  /** `fit` sizes the field to its choices for a toolbar row; `full` (default) fills its column. */
+  width?: "full" | "fit"
 }) {
   const emptyValue = "__app_select_empty__"
   const actionChosen = useRef(false)
   const selectableOptions: typeof options = clearLabel
     ? [{ value: emptyValue, label: clearLabel }, ...options]
     : options
-  const selectedMedia = value
-    ? options.find((option) => option.value === value)?.media
-    : null
+  const selected = value
+    ? options.find((option) => option.value === value)
+    : undefined
+  const selectedMedia = selected?.media
   return (
     <Select
-      value={value || null}
+      // A value no choice carries (a list still loading, a choice since
+      // removed) shows the placeholder, never its raw id.
+      value={selected ? value : null}
       onValueChange={(next) => {
         if (next === SELECT_ACTION_VALUE) {
           actionChosen.current = true
@@ -79,14 +92,16 @@ export function AppSelect({
     >
       <SelectTrigger
         id={id}
-        className="w-full min-w-0"
+        className={cn("min-w-0", width === "fit" ? "w-fit" : "w-full")}
+        dir={dir}
         aria-invalid={ariaInvalid}
         aria-describedby={ariaDescribedBy}
+        aria-label={ariaLabel}
       >
         {selectedMedia}
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false} align="start">
+      <SelectContent alignItemWithTrigger={false} align="start" dir={dir}>
         <SelectGroup>
           {selectableOptions.map((option) => (
             <SelectItem key={option.value} value={option.value}>

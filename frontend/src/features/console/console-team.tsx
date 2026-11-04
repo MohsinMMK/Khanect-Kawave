@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useId, useState } from "react"
 import { toast } from "@/lib/toast"
 
+import { AppSelect } from "@/components/app-select"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"
 import {
@@ -28,7 +29,6 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import type { MessageKey } from "@/lib/i18n/i18n"
 import { characterCount, hasControlCharacter } from "@/lib/profile-api"
@@ -358,20 +358,19 @@ function RoleSelect({
   return (
     <Field data-invalid={problem ? true : undefined}>
       <FieldLabel htmlFor={id}>{t("console.team.role")}</FieldLabel>
-      <NativeSelect
+      <AppSelect
         id={id}
         value={value}
         disabled={locked}
         aria-invalid={problem ? true : undefined}
         aria-describedby={problem ? `${id}-hint ${id}-error` : `${id}-hint`}
-        onChange={(event) => onChange(event.target.value as ConsoleRole)}
-      >
-        {CONSOLE_ROLES.map((role) => (
-          <NativeSelectOption key={role} value={role}>
-            {operatorRoleLabel(role, t)}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+        onChange={(role) => onChange(role as ConsoleRole)}
+        placeholder={t("console.team.role")}
+        options={CONSOLE_ROLES.map((role) => ({
+          value: role,
+          label: operatorRoleLabel(role, t),
+        }))}
+      />
       <FieldDescription id={`${id}-hint`}>
         {t(ROLE_HINT_KEYS[value])}
       </FieldDescription>

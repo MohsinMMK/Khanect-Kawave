@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect, useId, useState } from "react"
 import { toast } from "@/lib/toast"
 
+import { AppSelect } from "@/components/app-select"
 import { DatePickerField } from "@/components/date-picker-field"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { RecordRow, RecordSection } from "@/components/record-profile"
@@ -19,7 +20,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { QATAR_ZONE } from "@/lib/qatar"
 
 import {
@@ -310,19 +310,17 @@ function ChangePlanDialog({
               <FieldLabel htmlFor={`${id}-plan`}>
                 {t("console.limits.changePlan.plan")}
               </FieldLabel>
-              <NativeSelect
+              <AppSelect
                 id={`${id}-plan`}
-                className="w-full"
                 value={planId}
                 disabled={locked}
-                onChange={(event) => setPlanId(event.target.value)}
-              >
-                {plans.data.plans.map((plan) => (
-                  <NativeSelectOption key={plan.plan_id} value={plan.plan_id}>
-                    {plan.name}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                onChange={setPlanId}
+                placeholder={t("console.limits.changePlan.plan")}
+                options={plans.data.plans.map((plan) => ({
+                  value: plan.plan_id,
+                  label: plan.name,
+                }))}
+              />
             </Field>
             <div className="flex min-w-0 flex-col gap-2">
               <DatePickerField

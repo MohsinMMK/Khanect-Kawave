@@ -1,4 +1,5 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
+import { pickCalendarDate } from "@/test/calendar"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { useEffect, useState, type ComponentProps } from "react"
 import {
@@ -214,12 +215,16 @@ describe("AccountingWorkspace", () => {
     await waitFor(() => expect(nameInput).not.toHaveValue(""))
     await user.clear(nameInput)
     await user.type(nameInput, "February")
-    fireEvent.change(within(sheet).getByLabelText("Starts"), {
-      target: { value: "2026-02-01" },
-    })
-    fireEvent.change(within(sheet).getByLabelText("Ends"), {
-      target: { value: "2026-02-28" },
-    })
+    await pickCalendarDate(
+      user,
+      within(sheet).getByLabelText("Starts"),
+      "2026-02-01"
+    )
+    await pickCalendarDate(
+      user,
+      within(sheet).getByLabelText("Ends"),
+      "2026-02-28"
+    )
     await user.click(
       within(sheet).getByRole("button", { name: "Open the books" })
     )

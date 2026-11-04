@@ -140,9 +140,11 @@ describe("DocumentPage invoice Print / PDF", () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole("button", { name: "Print / PDF" }))
     const dialog = await screen.findByRole("dialog", { name: "Print / PDF" })
-    expect(within(dialog).getByLabelText("Document style")).toHaveValue(
-      "simple"
+    expect(within(dialog).getByLabelText("Document style")).toHaveTextContent(
+      "Simple receipt"
     )
-    expect(within(dialog).getByLabelText("Paper size")).toHaveValue("a5")
+    expect(within(dialog).getByLabelText("Paper size")).toHaveTextContent(
+      "A5 · 148 × 210 mm"
+    )
   })
 })

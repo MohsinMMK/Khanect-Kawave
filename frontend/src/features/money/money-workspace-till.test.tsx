@@ -82,6 +82,19 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     gates: ReturnType<typeof deferred<Response>>[]
   }
   const tillLabel = "Which till"
+  /** What the till field shows for each open till and for no choice. */
+  const tillText = {
+    "till-a": "Opened 15 Jan 2026, 11:00",
+    "till-b": "Opened 15 Jan 2026, 12:00",
+  }
+  const noTillText = "Choose an open till"
+  /** The till the field holds, read from the select's own value. */
+  function chosenTill() {
+    return screen
+      .getByLabelText(tillLabel)
+      .closest('[data-slot="record-field-row"]')
+      ?.querySelector<HTMLInputElement>('input[aria-hidden="true"]')?.value
+  }
   const tillA: CashSessionView = {
     id: "till-a",
     status: "open",
@@ -244,7 +257,12 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     user: ReturnType<typeof userEvent.setup>,
     sessionId = tillA.id
   ) {
-    await user.selectOptions(await screen.findByLabelText(tillLabel), sessionId)
+    await user.click(await screen.findByLabelText(tillLabel))
+    await user.click(
+      await screen.findByRole("option", {
+        name: tillText[sessionId as keyof typeof tillText],
+      })
+    )
   }
   /** The single open period holding today is picked without asking. */
   async function periodSettled() {
@@ -346,15 +364,18 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     const user = userEvent.setup()
     renderMoney("cash-shift")
     const selector = await screen.findByLabelText(tillLabel)
-    expect(selector).toHaveValue("")
+    expect(selector).toHaveTextContent(noTillText)
+    await user.click(selector)
+    const choices = await screen.findByRole("listbox")
     expect(
-      within(selector).getByRole("option", { name: /15 Jan 2026, 11:00/ })
+      within(choices).getByRole("option", { name: /15 Jan 2026, 11:00/ })
     ).toBeInTheDocument()
     expect(
-      within(selector).getByRole("option", { name: /15 Jan 2026, 12:00/ })
+      within(choices).getByRole("option", { name: /15 Jan 2026, 12:00/ })
     ).toBeInTheDocument()
-    expect(within(selector).queryByText(/till-a/)).not.toBeInTheDocument()
-    expect(within(selector).queryByText(/staff-a/)).not.toBeInTheDocument()
+    expect(within(choices).queryByText(/till-a/)).not.toBeInTheDocument()
+    expect(within(choices).queryByText(/staff-a/)).not.toBeInTheDocument()
+    await user.keyboard("{Escape}")
     await user.type(screen.getByLabelText("Counted cash"), "10.01")
     await periodSettled()
     const action = screen.getByRole("button", { name: "Close and print" })
@@ -376,7 +397,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     )
     ledger.sessions = [tillB, tillA]
     await refreshTills(queryClient)
-    expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
+    expect(chosenTill()).toBe("till-a")
     expectDraftAmount("cash-shift", "10.01")
     await dispatchTill(user, "cash-shift")
     await waitFor(() => expect(ledger.posts).toHaveLength(1))
@@ -407,7 +428,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     ledger.sessions = [tillB]
     await refreshTills(queryClient)
     await waitFor(() => {
-      expect(screen.getByLabelText(tillLabel)).toHaveValue("")
+      expect(chosenTill()).toBe("")
       expect(
         screen.queryByRole("option", { name: "Unavailable till · till-a" })
       ).not.toBeInTheDocument()
@@ -447,7 +468,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(
       await screen.findByText("Tills couldn’t be loaded. Your choice is kept.")
     ).toBeVisible()
-    expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
+    expect(chosenTill()).toBe("till-a")
     expect(screen.getByLabelText(tillLabel)).toBeDisabled()
     expect(ledger.posts).toEqual([])
     ledger.failSessions = false
@@ -457,7 +478,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
       expect(screen.getByLabelText("Amount")).toHaveValue("123.45")
     )
     expectPeriodAutomatic()
-    expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
+    expect(chosenTill()).toBe("till-a")
     expect(reconciliationReads(ledger)).not.toContain(
       "/api/cash-sessions/till-b/reconciliation"
     )
@@ -492,9 +513,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     const ledger = stubTillLifecycle([tillA])
     const user = userEvent.setup()
     renderMoney("cash-shift")
-    await waitFor(() =>
-      expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
-    )
+    await waitFor(() => expect(chosenTill()).toBe("till-a"))
     // Notes and coins fill the counted cash; their counts are never posted.
     await user.click(
       screen.getByRole("button", { name: "Count notes and coins" })
@@ -602,9 +621,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     await user.click(screen.getByRole("button", { name: "Done" }))
     expect(onTaskClosed).toHaveBeenCalledTimes(2)
     await reopen(first.rerenderMoney, onTaskClosed)
-    await waitFor(() =>
-      expect(screen.getByLabelText(tillLabel)).toHaveValue(tillB.id)
-    )
+    await waitFor(() => expect(chosenTill()).toBe("till-b"))
     expect(screen.getByLabelText("Counted cash")).toHaveValue("")
     first.unmount()
 
@@ -622,7 +639,8 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(ledger.posts).toEqual([])
     ledger.sessions = [tillB]
     await refreshTills(queryClient)
-    expect(await screen.findByLabelText(tillLabel)).toHaveValue("")
+    await screen.findByLabelText(tillLabel)
+    expect(chosenTill()).toBe("")
     expect(
       screen.getByRole("button", { name: "Close and print" })
     ).toBeDisabled()
@@ -657,9 +675,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     })
     stubTillLifecycle([tillA])
     const kuwait = renderMoney("cash-shift")
-    await waitFor(() =>
-      expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
-    )
+    await waitFor(() => expect(chosenTill()).toBe("till-a"))
     await user.click(
       screen.getByRole("button", { name: "Count notes and coins" })
     )
@@ -676,9 +692,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     })
     stubTillLifecycle([tillA])
     renderMoney("cash-shift")
-    await waitFor(() =>
-      expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
-    )
+    await waitFor(() => expect(chosenTill()).toBe(tillA.id))
     expect(screen.getByLabelText("Counted cash")).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Count notes and coins" })
@@ -714,7 +728,8 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     await confirmDiscard(user)
     expect(onTaskClosed).toHaveBeenCalledTimes(1)
     await reopen(rerenderMoney, onTaskClosed)
-    expect(await screen.findByLabelText(tillLabel)).toHaveValue(tillA.id)
+    await screen.findByLabelText(tillLabel)
+    expect(chosenTill()).toBe("till-a")
     expect(screen.queryByText("Till action not done")).not.toBeInTheDocument()
     expect(
       screen.queryByText(/Previous cash action rejected/)
@@ -761,9 +776,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     const ledger = stubTillLifecycle([tillA])
     const user = userEvent.setup()
     renderMoney("cash-movement")
-    await waitFor(() =>
-      expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
-    )
+    await waitFor(() => expect(chosenTill()).toBe("till-a"))
     await periodSettled()
     for (const amount of ["0", "-0.01", "1.001", "1e2", "invalid"]) {
       fireEvent.change(screen.getByLabelText("Amount"), {
@@ -821,16 +834,16 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     await waitFor(() => expect(ledger.posts).toHaveLength(1))
     ledger.sessions = [closedTill(tillA), tillB]
     await refreshTills(queryClient)
-    expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
+    expect(chosenTill()).toBe("till-a")
     expectTillFrozen("cash-shift")
-    fireEvent.change(screen.getByLabelText(tillLabel), {
-      target: { value: tillB.id },
-    })
+    // The locked field cannot open, so a different till cannot be chosen.
+    await user.click(screen.getByLabelText(tillLabel))
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText("Counted cash"), {
       target: { value: "999" },
     })
     await attemptDismissal(user, "cash-shift")
-    expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
+    expect(chosenTill()).toBe("till-a")
     expectDraftAmount("cash-shift", "10.01")
     expect(ledger.posts).toHaveLength(1)
     await act(async () =>
@@ -859,15 +872,15 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(ledger.posts).toHaveLength(1)
     ledger.sessions = [tillB]
     await refreshTills(queryClient)
-    expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
+    expect(chosenTill()).toBe("till-a")
     expectDraftAmount("cash-movement", "25.1")
-    fireEvent.change(screen.getByLabelText(tillLabel), {
-      target: { value: tillB.id },
-    })
+    // The locked field cannot open, so a different till cannot be chosen.
+    await user.click(screen.getByLabelText(tillLabel))
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText("Amount"), {
       target: { value: "999" },
     })
-    expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
+    expect(chosenTill()).toBe("till-a")
     expectDraftAmount("cash-movement", "25.1")
     for (const [status, code] of [
       [400, "validation_failed"],
@@ -948,7 +961,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
       ).not.toBeInTheDocument()
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
       expectTillFrozen("cash-shift")
-      expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
+      expect(chosenTill()).toBe("till-a")
       await attemptDismissal(user, "cash-shift")
       if (index === 0) {
         ledger.sessions = [closedTill(tillA), tillB]
@@ -1008,9 +1021,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     // With a till open, a typed count is guarded the same way.
     stubTillLifecycle([tillA])
     const counting = renderMoney("cash-shift", { open: true, onTaskClosed })
-    await waitFor(() =>
-      expect(screen.getByLabelText(tillLabel)).toHaveValue(tillA.id)
-    )
+    await waitFor(() => expect(chosenTill()).toBe("till-a"))
     await user.type(screen.getByLabelText("Counted cash"), "12.30")
     await user.click(screen.getByRole("button", { name: "Close" }))
     const countDialog = await screen.findByRole("alertdialog", {
@@ -1066,9 +1077,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     await waitFor(() => expect(ledger.posts).toHaveLength(1))
     ledger.sessions = [tillB]
     act(() => sessionRuntime.adopt(sessionOwnerB, true))
-    await waitFor(() =>
-      expect(screen.getByLabelText(tillLabel)).toHaveValue(tillB.id)
-    )
+    await waitFor(() => expect(chosenTill()).toBe("till-b"))
     expect(screen.getByLabelText("Amount")).toHaveValue("")
     // Business B picks its own only open period afresh.
     await periodSettled()
@@ -1083,7 +1092,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expectTillFrozen("cash-movement")
     await attemptDismissal(user, "cash-movement")
     expect(ledger.posts).toHaveLength(2)
-    expect(screen.getByLabelText(tillLabel)).toHaveValue(tillB.id)
+    expect(chosenTill()).toBe("till-b")
     expect(screen.getByLabelText("Amount")).toHaveValue("22.02")
     expect(toasts.success).not.toHaveBeenCalled()
     expect(screen.queryByText("Till action not done")).not.toBeInTheDocument()

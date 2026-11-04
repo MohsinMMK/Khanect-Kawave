@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { keys } from "@/lib/query-keys"
+import { pickCalendarDateTime, shownDateTime } from "@/test/calendar"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import type { AuthUser, SalesWorkItem } from "@/lib/types"
 import {
@@ -417,8 +418,9 @@ describe("Quote record page", () => {
       "1"
     )
     // Wall time entered as Asia/Qatar: 23:00 Qatar submits 20:00Z.
-    await user.type(
-      within(sheet).getByLabelText(/Expiry \(optional, Qatar time\)/),
+    await pickCalendarDateTime(
+      user,
+      within(sheet).getByLabelText("Expiry (optional, Qatar time)"),
       "2026-10-01T23:00"
     )
     await user.click(within(sheet).getByRole("button", { name: "Reserve" }))
@@ -473,10 +475,8 @@ describe("Quote record page", () => {
     // for the new date.
     const extend = await within(sheet).findByRole("button", { name: "Extend" })
     expect(extend).toBeDisabled()
-    const expiry = within(sheet).getByLabelText(
-      /Expiry \(optional, Qatar time\)/
-    )
-    await user.type(expiry, "2026-10-02T23:00")
+    const expiry = within(sheet).getByLabelText("Expiry (optional, Qatar time)")
+    await pickCalendarDateTime(user, expiry, "2026-10-02T23:00")
     expect(extend).toBeEnabled()
     await user.click(extend)
     await waitFor(() => expect(posts()).toHaveLength(1))
@@ -487,7 +487,7 @@ describe("Quote record page", () => {
         expires_at: "2026-10-02T20:00:00.000Z",
       },
     })
-    await waitFor(() => expect(expiry).toHaveValue(""))
+    await waitFor(() => expect(expiry).toHaveTextContent("No expiry"))
   })
 
   it("values the remainder by legacy movement or net entitlement, saves a zero total without payment and refreshes what the sale changed", async () => {
@@ -762,7 +762,7 @@ describe("Quote record page", () => {
       // the browser's timezone: 20:00 UTC is 23:00 in Qatar.
       expect(
         within(dialog).getByLabelText("Link expires (Qatar time)")
-      ).toHaveValue("2026-10-30T23:00")
+      ).toHaveTextContent(shownDateTime("2026-10-30T23:00"))
       cleanup()
       authMock.user = { id: "owner-1", username: "owner", role: "owner" }
       const item = plannedSale()

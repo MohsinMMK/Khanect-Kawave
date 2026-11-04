@@ -16,6 +16,7 @@ import {
   PackageReceive01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { DatePickerField } from "@/components/date-picker-field"
 import { AppSelect } from "@/components/app-select"
 import { FilterChoice } from "@/components/filter-fields"
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
@@ -1111,17 +1112,15 @@ export function AdjustmentsWorkspace({
                     label="Expiry"
                     htmlFor={`adjust-expiry-${index}`}
                   >
-                    <Input
+                    <DatePickerField
                       id={`adjust-expiry-${index}`}
-                      type="date"
-                      aria-label={`Expiry row ${index + 1}`}
+                      label={`Expiry row ${index + 1}`}
+                      externalLabel
+                      placeholder="No expiry"
                       disabled={busy}
                       value={line.expiry_date}
-                      onChange={(event) =>
-                        updateLine(index, (row) => ({
-                          ...row,
-                          expiry_date: event.target.value,
-                        }))
+                      onChange={(expiry_date) =>
+                        updateLine(index, (row) => ({ ...row, expiry_date }))
                       }
                     />
                   </RecordFieldRow>

@@ -4,6 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Copy01Icon, WhatsappIcon } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
+import { AppSelect } from "@/components/app-select"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
@@ -37,7 +38,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { ContactChoiceText } from "@/features/parties/contact-choice-text"
 import {
   partyPhoneChoices,
@@ -302,20 +302,17 @@ export function ShareLinkDialog({
                   <FieldLabel htmlFor="share-link-expiry">
                     Expires after
                   </FieldLabel>
-                  <NativeSelect
+                  <AppSelect
                     id="share-link-expiry"
                     value={String(expiryDays)}
                     disabled={create.frozen}
-                    onChange={(event) =>
-                      setExpiryDays(Number(event.target.value))
-                    }
-                  >
-                    {SHARE_LINK_EXPIRY_DAYS.map((days) => (
-                      <NativeSelectOption key={days} value={String(days)}>
-                        {days} days
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
+                    onChange={(next) => setExpiryDays(Number(next))}
+                    placeholder="Expires after"
+                    options={SHARE_LINK_EXPIRY_DAYS.map((days) => ({
+                      value: String(days),
+                      label: `${days} days`,
+                    }))}
+                  />
                 </Field>
               </FieldGroup>
               <Button

@@ -3,6 +3,7 @@ import { PackageAddIcon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "@/lib/toast"
 
+import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
@@ -20,7 +21,6 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { BrandPicker } from "@/features/catalog/brand-picker"
 import {
@@ -499,25 +499,20 @@ export function ModelFamilySheet({
               ) : null}
             </RecordFieldRow>
             <RecordFieldRow label="Counted as" htmlFor="family-tracking">
-              <NativeSelect
+              <AppSelect
                 id="family-tracking"
-                className="w-full"
                 value={tracking}
                 disabled={pending !== null}
-                onChange={(event) => {
+                onChange={(next) => {
                   const choice = TRACKING_CHOICES.find(
-                    (entry) => entry.value === event.target.value
+                    (entry) => entry.value === next
                   )
                   if (choice) setTracking(choice.value)
                   edited()
                 }}
-              >
-                {TRACKING_CHOICES.map((choice) => (
-                  <NativeSelectOption key={choice.value} value={choice.value}>
-                    {choice.label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                placeholder="Counted as"
+                options={TRACKING_CHOICES}
+              />
             </RecordFieldRow>
           </RecordFieldPair>
         </RecordFieldSection>

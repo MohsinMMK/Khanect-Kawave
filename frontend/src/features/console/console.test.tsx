@@ -1858,7 +1858,9 @@ describe("Console plans and limits", () => {
 
     failing = false
     await user.click(within(dialog).getByRole("button", { name: "Try again" }))
-    expect(await within(dialog).findByLabelText("Plan")).toHaveValue("starter")
+    expect(await within(dialog).findByLabelText("Plan")).toHaveTextContent(
+      "Starter"
+    )
   })
 })
 

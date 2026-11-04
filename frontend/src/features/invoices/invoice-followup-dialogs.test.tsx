@@ -399,10 +399,8 @@ describe("ShareLinkDialog", () => {
     expect(
       await within(dialog).findByText("No links created yet.")
     ).toBeInTheDocument()
-    await user.selectOptions(
-      within(dialog).getByLabelText("Expires after"),
-      "14"
-    )
+    await user.click(within(dialog).getByLabelText("Expires after"))
+    await user.click(await screen.findByRole("option", { name: "14 days" }))
     await user.click(
       within(dialog).getByRole("button", { name: "Create link" })
     )

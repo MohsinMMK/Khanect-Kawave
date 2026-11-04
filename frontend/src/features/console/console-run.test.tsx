@@ -245,7 +245,8 @@ describe("Console Team", () => {
     expect(within(invite).getByText("Enter a name.")).toBeInTheDocument()
     await user.type(within(invite).getByLabelText("Email"), "omar@example.test")
     await user.type(within(invite).getByLabelText("Name"), "Omar Saeed")
-    await user.selectOptions(within(invite).getByLabelText("Role"), "viewer")
+    await user.click(within(invite).getByLabelText("Role"))
+    await user.click(await screen.findByRole("option", { name: "Viewer" }))
     await user.type(within(invite).getByLabelText("Reason"), "New hire")
     await user.click(
       within(invite).getByRole("button", { name: "Send invitation" })

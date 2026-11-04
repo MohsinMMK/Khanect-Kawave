@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useId, useState, type FormEvent } from "react"
 import { toast } from "@/lib/toast"
 
+import { AppSelect } from "@/components/app-select"
 import { ErrorAlert } from "@/components/query-state"
 import {
   SettingsCharacterCount,
@@ -12,7 +13,6 @@ import {
 } from "@/components/settings-rows"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
@@ -108,17 +108,16 @@ export function SupportSection() {
             htmlFor={`${id}-topic`}
             control="compact"
           >
-            <NativeSelect
+            <AppSelect
               id={`${id}-topic`}
               value={topic}
-              onChange={(event) => setTopic(event.target.value as SupportTopic)}
-            >
-              {SUPPORT_TOPICS.map((value) => (
-                <NativeSelectOption key={value} value={value}>
-                  {t(TOPIC_LABELS[value])}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+              onChange={(next) => setTopic(next as SupportTopic)}
+              placeholder={t("settings.support.topic")}
+              options={SUPPORT_TOPICS.map((value) => ({
+                value,
+                label: t(TOPIC_LABELS[value]),
+              }))}
+            />
           </SettingsRow>
           <SettingsRow
             label={t("settings.support.message")}

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
+import { DatePickerField } from "@/components/date-picker-field"
 import { AppSelect } from "@/components/app-select"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -83,19 +84,13 @@ export function ExtraStockCostEditor({
                 }
               />
             </Field>
-            <Field>
-              <FieldLabel htmlFor={`${idPrefix}-expiry`}>
-                Expiry date (optional)
-              </FieldLabel>
-              <Input
-                id={`${idPrefix}-expiry`}
-                type="date"
-                value={entry.expiry_date}
-                onChange={(event) =>
-                  update({ expiry_date: event.target.value })
-                }
-              />
-            </Field>
+            <DatePickerField
+              id={`${idPrefix}-expiry`}
+              label="Expiry date (optional)"
+              placeholder="No expiry"
+              value={entry.expiry_date}
+              onChange={(expiry_date) => update({ expiry_date })}
+            />
             <Field>
               <FieldLabel htmlFor={`${idPrefix}-supplier`}>
                 Supplier (optional)

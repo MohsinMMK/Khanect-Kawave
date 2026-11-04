@@ -6,6 +6,7 @@ import {
   UserIcon,
 } from "@hugeicons/core-free-icons"
 
+import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { PhoneNumberInput } from "@/components/phone-number-input"
 import {
@@ -25,7 +26,6 @@ import {
 } from "@/components/ui/collapsible"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { createParty, fetchParties, updateParty } from "@/lib/api"
 import {
   emptyPartyProfile,
@@ -363,20 +363,19 @@ export function usePartyAdd({
               required: true,
             })}
             <RecordFieldRow label="Type" htmlFor={`${idPrefix}-type`}>
-              <NativeSelect
+              <AppSelect
                 id={`${idPrefix}-type`}
-                className="w-full"
                 value={type}
                 disabled={pending}
-                onChange={(event) =>
-                  setType(
-                    event.target.value === "company" ? "company" : "person"
-                  )
+                onChange={(next) =>
+                  setType(next === "company" ? "company" : "person")
                 }
-              >
-                <NativeSelectOption value="person">Person</NativeSelectOption>
-                <NativeSelectOption value="company">Company</NativeSelectOption>
-              </NativeSelect>
+                placeholder="Type"
+                options={[
+                  { value: "person", label: "Person" },
+                  { value: "company", label: "Company" },
+                ]}
+              />
             </RecordFieldRow>
           </SettingsFieldPair>
           {row("phone", {

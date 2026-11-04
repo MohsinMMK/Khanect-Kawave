@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import { AppSelect } from "@/components/app-select"
 import { PeriodField } from "@/components/period-field"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
@@ -10,7 +11,6 @@ import { Badge } from "@/components/ui/badge"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
   Dialog,
   DialogContent,
@@ -264,24 +264,28 @@ export function CreditNotesPanel({
                     <FieldLabel htmlFor="allowance-disposition">
                       Credit goes to
                     </FieldLabel>
-                    <NativeSelect
+                    <AppSelect
                       id="allowance-disposition"
                       value={disposition}
-                      onChange={(event) => {
+                      onChange={(next) => {
                         if (
-                          event.target.value === "reduce_receivable" ||
-                          event.target.value === "customer_credit"
+                          next === "reduce_receivable" ||
+                          next === "customer_credit"
                         )
-                          setDisposition(event.target.value)
+                          setDisposition(next)
                       }}
-                    >
-                      <NativeSelectOption value="reduce_receivable">
-                        Reduce what this invoice still owes
-                      </NativeSelectOption>
-                      <NativeSelectOption value="customer_credit">
-                        Give the customer store credit
-                      </NativeSelectOption>
-                    </NativeSelect>
+                      placeholder="Credit goes to"
+                      options={[
+                        {
+                          value: "reduce_receivable",
+                          label: "Reduce what this invoice still owes",
+                        },
+                        {
+                          value: "customer_credit",
+                          label: "Give the customer store credit",
+                        },
+                      ]}
+                    />
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="allowance-reason">Reason</FieldLabel>

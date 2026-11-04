@@ -1,10 +1,10 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { AppSelect } from "@/components/app-select"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
   Dialog,
   DialogContent,
@@ -172,42 +172,39 @@ export function DocumentDeliveryPanel({
           <fieldset disabled={frozen} className="flex flex-wrap gap-4">
             <Field>
               <FieldLabel htmlFor="artifact-template">PDF style</FieldLabel>
-              <NativeSelect
+              <AppSelect
                 id="artifact-template"
                 value={selection.template}
-                onChange={(event) => {
-                  if (
-                    event.target.value === "simple" ||
-                    event.target.value === "detailed"
-                  )
-                    setSelection({ ...selection, template: event.target.value })
+                onChange={(next) => {
+                  if (next === "simple" || next === "detailed")
+                    setSelection({ ...selection, template: next })
                 }}
-              >
-                <NativeSelectOption value="simple">Simple</NativeSelectOption>
-                <NativeSelectOption value="detailed">
-                  Detailed
-                </NativeSelectOption>
-              </NativeSelect>
+                placeholder="PDF style"
+                options={[
+                  { value: "simple", label: "Simple" },
+                  { value: "detailed", label: "Detailed" },
+                ]}
+              />
             </Field>
             <Field>
               <FieldLabel htmlFor="artifact-paper">PDF paper</FieldLabel>
-              <NativeSelect
+              <AppSelect
                 id="artifact-paper"
                 value={selection.paper}
-                onChange={(event) => {
-                  if (["a4", "a5", "thermal"].includes(event.target.value))
+                onChange={(next) => {
+                  if (["a4", "a5", "thermal"].includes(next))
                     setSelection({
                       ...selection,
-                      paper: event.target.value as typeof selection.paper,
+                      paper: next as typeof selection.paper,
                     })
                 }}
-              >
-                <NativeSelectOption value="a4">A4</NativeSelectOption>
-                <NativeSelectOption value="a5">A5</NativeSelectOption>
-                <NativeSelectOption value="thermal">
-                  80 mm thermal
-                </NativeSelectOption>
-              </NativeSelect>
+                placeholder="PDF paper"
+                options={[
+                  { value: "a4", label: "A4" },
+                  { value: "a5", label: "A5" },
+                  { value: "thermal", label: "80 mm thermal" },
+                ]}
+              />
             </Field>
           </fieldset>
           <div className="flex flex-wrap gap-2">

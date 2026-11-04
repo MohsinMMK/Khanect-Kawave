@@ -134,8 +134,11 @@ describe("EmailDocumentDialog", () => {
     expect(within(dialog).getByLabelText("Recipient email")).toHaveValue(
       "buyer@example.test"
     )
-    expect(within(dialog).getByLabelText("PDF style")).toHaveValue("simple")
-    await user.selectOptions(within(dialog).getByLabelText("PDF paper"), "a4")
+    expect(within(dialog).getByLabelText("PDF style")).toHaveTextContent(
+      "Simple receipt"
+    )
+    await user.click(within(dialog).getByLabelText("PDF paper"))
+    await user.click(await screen.findByRole("option", { name: "A4" }))
     await user.click(within(dialog).getByRole("button", { name: "Send email" }))
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()

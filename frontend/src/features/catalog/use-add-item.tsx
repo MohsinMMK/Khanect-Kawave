@@ -37,7 +37,6 @@ import {
 } from "@/components/ui/collapsible"
 import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import {
   createProduct,
   createService,
@@ -1517,24 +1516,20 @@ export function useAddItem({
   const typeRow =
     kind === null ? null : (
       <RecordFieldRow label="Type" htmlFor="new-item-kind">
-        <NativeSelect
+        <AppSelect
           id="new-item-kind"
-          className="w-full"
           value={kind}
           disabled={pending || contextual}
-          onChange={(event) => {
-            const choice = kindChoices.find(
-              (entry) => entry.value === event.target.value
-            )
+          onChange={(next) => {
+            const choice = kindChoices.find((entry) => entry.value === next)
             if (choice) chooseKind(choice.value)
           }}
-        >
-          {kindChoices.map((choice) => (
-            <NativeSelectOption key={choice.value} value={choice.value}>
-              {choice.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+          placeholder="Type"
+          options={kindChoices.map((choice) => ({
+            value: choice.value,
+            label: choice.label,
+          }))}
+        />
       </RecordFieldRow>
     )
 
@@ -1721,22 +1716,19 @@ export function useAddItem({
         {priceRow}
         {kind === "device" ? (
           <RecordFieldRow label="Recorded by" htmlFor="new-item-identifier">
-            <NativeSelect
+            <AppSelect
               id="new-item-identifier"
-              className="w-full"
               value={identifierKind}
               disabled={pending}
-              onChange={(event) =>
-                setIdentifierChoice(
-                  event.target.value === "serial" ? "serial" : "imei"
-                )
+              onChange={(next) =>
+                setIdentifierChoice(next === "serial" ? "serial" : "imei")
               }
-            >
-              <NativeSelectOption value="imei">IMEI</NativeSelectOption>
-              <NativeSelectOption value="serial">
-                Serial number
-              </NativeSelectOption>
-            </NativeSelect>
+              placeholder="Recorded by"
+              options={[
+                { value: "imei", label: "IMEI" },
+                { value: "serial", label: "Serial number" },
+              ]}
+            />
           </RecordFieldRow>
         ) : null}
         {kind === "accessory" && unitOptions.length > 0 ? (
@@ -1792,22 +1784,19 @@ export function useAddItem({
           ) : null}
         </RecordFieldRow>
         <RecordFieldRow label="Barcode" htmlFor="new-item-barcode">
-          <NativeSelect
+          <AppSelect
             id="new-item-barcode"
-            className="w-full"
             value={barcodeSource}
             disabled={pending}
-            onChange={(event) =>
-              setBarcodeSource(event.target.value === "box" ? "box" : "shop")
+            onChange={(next) =>
+              setBarcodeSource(next === "box" ? "box" : "shop")
             }
-          >
-            <NativeSelectOption value="shop">
-              Print a shop barcode
-            </NativeSelectOption>
-            <NativeSelectOption value="box">
-              Use the barcode on the box
-            </NativeSelectOption>
-          </NativeSelect>
+            placeholder="Barcode"
+            options={[
+              { value: "shop", label: "Print a shop barcode" },
+              { value: "box", label: "Use the barcode on the box" },
+            ]}
+          />
         </RecordFieldRow>
       </RecordFieldPair>
       {barcodeSource === "box" ? (

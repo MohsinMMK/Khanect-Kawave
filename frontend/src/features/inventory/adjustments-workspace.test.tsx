@@ -21,6 +21,7 @@ import {
   within,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { pickCalendarDate } from "@/test/calendar"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser } from "@/lib/types"
@@ -589,10 +590,8 @@ describe("AdjustmentsWorkspace", () => {
     await chooseItem(user, 1, "Cable · CAB")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-4")
     await user.click(screen.getByRole("button", { name: "Add batch" }))
-    await user.selectOptions(
-      await screen.findByLabelText("Shortage row 1 batch 1"),
-      "lot-b"
-    )
+    await user.click(await screen.findByLabelText("Shortage row 1 batch 1"))
+    await user.click(await screen.findByRole("option", { name: /B-77/ }))
     await user.type(screen.getByLabelText("Shortage row 1 quantity 1"), "4")
     await user.click(screen.getByRole("button", { name: "Save correction" }))
     await waitFor(() => expect(posts).toHaveLength(1))
@@ -709,9 +708,10 @@ describe("AdjustmentsWorkspace", () => {
     await user.type(screen.getByLabelText("Quantity change row 2"), "2")
     await user.type(screen.getByLabelText("Unit cost row 2"), "5")
     await user.type(screen.getByLabelText("Supplier batch row 2"), "B-9")
-    expect(screen.getByLabelText("Expiry row 2")).toHaveAttribute(
-      "type",
-      "date"
+    await pickCalendarDate(
+      user,
+      screen.getByLabelText("Expiry row 2"),
+      "2026-12-15"
     )
     await user.click(screen.getByRole("combobox", { name: "Batch supplier" }))
     expect(
@@ -728,6 +728,7 @@ describe("AdjustmentsWorkspace", () => {
         quantity_change: "2",
         unit_cost: "5",
         supplier_lot_code: "B-9",
+        expiry_date: "2026-12-15",
         supplier_id: "sup-1",
       },
     ])

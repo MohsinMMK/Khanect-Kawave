@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/toast"
 
+import { DateTimePickerField } from "@/components/date-time-picker-field"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
@@ -14,7 +15,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
@@ -347,11 +347,12 @@ function QuoteCommandForm({
                 <FieldLabel htmlFor="quote-expiry">
                   Link expires (Qatar time)
                 </FieldLabel>
-                <Input
+                <DateTimePickerField
                   id="quote-expiry"
-                  type="datetime-local"
+                  label="Link expires (Qatar time)"
+                  externalLabel
                   value={expires}
-                  onChange={(event) => setExpires(event.target.value)}
+                  onChange={setExpires}
                 />
               </Field>
             </>

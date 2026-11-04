@@ -78,9 +78,9 @@ describe("QuotePdfDialog paper", () => {
     const release = stubSettings()
     show()
     const paper = screen.getByLabelText("Quote PDF paper")
-    expect(paper).toHaveValue("a4")
+    expect(paper).toHaveTextContent("A4")
     release()
-    await waitFor(() => expect(paper).toHaveValue("a5"))
+    await waitFor(() => expect(paper).toHaveTextContent("A5"))
     cleanup()
 
     // A paper chosen before the settings arrive is kept.
@@ -88,7 +88,10 @@ describe("QuotePdfDialog paper", () => {
     const user = userEvent.setup()
     show()
     const chosen = screen.getByLabelText("Quote PDF paper")
-    await user.selectOptions(chosen, "thermal")
+    await user.click(chosen)
+    await user.click(
+      await screen.findByRole("option", { name: "80 mm thermal" })
+    )
     releaseLate()
     await waitFor(() =>
       expect(
@@ -98,6 +101,6 @@ describe("QuotePdfDialog paper", () => {
       ).toBe(true)
     )
     await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(chosen).toHaveValue("thermal")
+    expect(chosen).toHaveTextContent("80 mm thermal")
   })
 })

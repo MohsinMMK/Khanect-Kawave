@@ -350,6 +350,23 @@ describe("SalesInvoice", () => {
   })
 })
 
+const PAPER_OPTION_NAMES = {
+  a4: "A4 · 210 × 297 mm",
+  a5: "A5 · 148 × 210 mm",
+  thermal: "80 mm thermal receipt",
+} as const
+
+async function choosePaper(
+  user: ReturnType<typeof userEvent.setup>,
+  select: HTMLElement,
+  format: keyof typeof PAPER_OPTION_NAMES
+) {
+  await user.click(select)
+  await user.click(
+    await screen.findByRole("option", { name: PAPER_OPTION_NAMES[format] })
+  )
+}
+
 describe("InvoicePrint", () => {
   it("switches paper for the preview and print copy, prints, and cleans up after route unmount", async () => {
     const user = userEvent.setup()
@@ -360,8 +377,8 @@ describe("InvoicePrint", () => {
     await user.click(screen.getByRole("button", { name: "Print / PDF" }))
     const dialog = await screen.findByRole("dialog", { name: "Print / PDF" })
     const select = within(dialog).getByRole("combobox", { name: "Paper size" })
-    for (const format of ["a5", "thermal", "a4"]) {
-      await user.selectOptions(select, format)
+    for (const format of ["a5", "thermal", "a4"] as const) {
+      await choosePaper(user, select, format)
       expect(dialog.querySelector(`.invoice-paper-${format}`)).not.toBeNull()
       expect(
         document.querySelector(`.invoice-print-root.invoice-paper-${format}`)
@@ -719,8 +736,9 @@ describe("frozen economic date in document preview/print", () => {
     const { unmount } = render(<InvoicePrint document={datedInvoice()} />)
     await user.click(screen.getByRole("button", { name: "Print / PDF" }))
     const dialog = await screen.findByRole("dialog")
-    for (const paper of ["a4", "a5", "thermal"]) {
-      await user.selectOptions(
+    for (const paper of ["a4", "a5", "thermal"] as const) {
+      await choosePaper(
+        user,
         within(dialog).getByLabelText("Paper size"),
         paper
       )

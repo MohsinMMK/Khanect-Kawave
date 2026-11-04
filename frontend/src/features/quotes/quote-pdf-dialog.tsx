@@ -1,3 +1,4 @@
+import { AppSelect } from "@/components/app-select"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import {
@@ -9,7 +10,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import type { ArtifactSelection } from "@/lib/document-delivery"
 import { PDF_NOT_READY_MESSAGE } from "@/lib/plain-messages"
 import type { QuoteArtifactRevision } from "./quote-delivery-history"
@@ -49,21 +49,21 @@ export function QuotePdfDialog({
           <FieldLabel htmlFor={`quote-pdf-paper-${quote.revision_id}`}>
             Quote PDF paper
           </FieldLabel>
-          <NativeSelect
+          <AppSelect
             id={`quote-pdf-paper-${quote.revision_id}`}
             value={pdf.paper}
             disabled={locked}
-            onChange={(event) => {
-              if (["a4", "a5", "thermal"].includes(event.target.value))
-                pdf.setPaper(event.target.value as ArtifactSelection["paper"])
+            onChange={(next) => {
+              if (["a4", "a5", "thermal"].includes(next))
+                pdf.setPaper(next as ArtifactSelection["paper"])
             }}
-          >
-            <NativeSelectOption value="a4">A4</NativeSelectOption>
-            <NativeSelectOption value="a5">A5</NativeSelectOption>
-            <NativeSelectOption value="thermal">
-              80 mm thermal
-            </NativeSelectOption>
-          </NativeSelect>
+            placeholder="Quote PDF paper"
+            options={[
+              { value: "a4", label: "A4" },
+              { value: "a5", label: "A5" },
+              { value: "thermal", label: "80 mm thermal" },
+            ]}
+          />
         </Field>
         {pdf.command.error ? (
           <ErrorAlert

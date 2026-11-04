@@ -5,6 +5,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Package01Icon, SmartPhone01Icon } from "@hugeicons/core-free-icons"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
+import { DateTimePickerField } from "@/components/date-time-picker-field"
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { IconTile } from "@/components/icon-tile"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
@@ -214,8 +215,8 @@ export function SalesReservationsPanel({
       }
       return reserveOrderLines(work.id, {
         idempotency_key: reserveKey.key,
-        // datetime-local wall time is entered in the shop's time zone, never
-        // the browser's.
+        // The date-and-time field holds wall time in the shop's time zone,
+        // never the browser's.
         expires_at: expiresAt ? shopWallToUtc(expiresAt) : null,
         lines,
       })
@@ -393,13 +394,14 @@ export function SalesReservationsPanel({
             </RecordFieldSection>
             <RecordFieldSection title="Hold">
               <RecordFieldRow label="Expires" htmlFor="reserve-expires">
-                <Input
+                <DateTimePickerField
                   id="reserve-expires"
-                  aria-label="Expiry (optional, Qatar time)"
-                  type="datetime-local"
+                  label="Expiry (optional, Qatar time)"
+                  externalLabel
+                  placeholder="No expiry"
                   disabled={pending}
                   value={expiresAt}
-                  onChange={(event) => setExpiresAt(event.target.value)}
+                  onChange={setExpiresAt}
                 />
                 <p className="text-xs text-muted-foreground">
                   Optional to reserve · needed to extend · Qatar time

@@ -1,9 +1,9 @@
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useEffect, useId, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Download01Icon, PrinterIcon } from "@hugeicons/core-free-icons"
 
+import { AppSelect } from "@/components/app-select"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import type { DocumentTemplate } from "@/lib/render-document"
@@ -187,39 +187,36 @@ function InvoicePrintDialog({
           </DialogHeader>
           <div className="invoice-print-toolbar">
             <label htmlFor="invoice-template">Document style</label>
-            <NativeSelect
+            <AppSelect
               id="invoice-template"
+              width="fit"
               value={template}
               disabled={selectionFrozen}
-              onChange={(event) => {
-                const next = event.target.value
+              onChange={(next) => {
                 if (next === "simple" || next === "detailed") setTemplate(next)
               }}
-            >
-              <NativeSelectOption value="simple">
-                Simple receipt
-              </NativeSelectOption>
-              <NativeSelectOption value="detailed">
-                Detailed invoice
-              </NativeSelectOption>
-            </NativeSelect>
+              placeholder="Document style"
+              options={[
+                { value: "simple", label: "Simple receipt" },
+                { value: "detailed", label: "Detailed invoice" },
+              ]}
+            />
             <label htmlFor="invoice-paper">Paper size</label>
-            <NativeSelect
+            <AppSelect
               id="invoice-paper"
+              width="fit"
               value={paper}
               disabled={selectionFrozen}
-              onChange={(event) => {
-                const next = event.target.value
+              onChange={(next) => {
                 if (next === "a4" || next === "a5" || next === "thermal")
                   setPaper(next)
               }}
-            >
-              {Object.entries(paperLabels).map(([value, label]) => (
-                <NativeSelectOption key={value} value={value}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+              placeholder="Paper size"
+              options={Object.entries(paperLabels).map(([value, label]) => ({
+                value,
+                label,
+              }))}
+            />
             <p>
               {paper === "thermal"
                 ? "80 mm roll · length follows the invoice"

@@ -7,6 +7,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
+import { DatePickerField } from "@/components/date-picker-field"
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage, requiredTrimmed } from "@/components/form-utils"
 import { IconTile } from "@/components/icon-tile"
@@ -325,23 +326,29 @@ export function NewPeriodSheet({
             htmlFor="period-start"
             invalid={invalid}
           >
-            <Input
+            <DatePickerField
               id="period-start"
-              type="date"
+              label="Starts"
+              externalLabel
+              placeholder="Choose a date"
+              clearable={false}
               value={start}
               disabled={pending}
               aria-invalid={invalid}
               aria-describedby={describedBy}
-              onChange={(event) => {
-                setStart(event.target.value)
+              onChange={(next) => {
+                setStart(next)
                 setError(null)
               }}
             />
           </RecordFieldRow>
           <RecordFieldRow label="Ends" htmlFor="period-end" invalid={invalid}>
-            <Input
+            <DatePickerField
               id="period-end"
-              type="date"
+              label="Ends"
+              externalLabel
+              placeholder="Choose a date"
+              clearable={false}
               value={end}
               disabled={pending}
               aria-invalid={invalid}
@@ -350,8 +357,8 @@ export function NewPeriodSheet({
                   ? `${describedBy} period-dates-hint`
                   : "period-dates-hint"
               }
-              onChange={(event) => {
-                setEnd(event.target.value)
+              onChange={(next) => {
+                setEnd(next)
                 setError(null)
               }}
             />

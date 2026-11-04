@@ -55,4 +55,28 @@ describe("date-only picker interaction", () => {
     expect(currentDay).toBe(day)
     expect(trigger).toHaveAttribute("aria-expanded", "false")
   })
+
+  it("names itself for a visible row label and stays locked inside a disabled fieldset", async () => {
+    const onChange = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <fieldset disabled>
+        <label htmlFor="expiry">Expiry date</label>
+        <DatePickerField
+          id="expiry"
+          label="Expiry date"
+          externalLabel
+          value="2026-10-20"
+          onChange={onChange}
+        />
+      </fieldset>
+    )
+    const trigger = screen.getByLabelText("Expiry date")
+    expect(trigger).toBeDisabled()
+    // One label names it, not the row's and a second hidden one.
+    expect(screen.getAllByText("Expiry date")).toHaveLength(1)
+    await user.click(trigger)
+    expect(screen.queryByRole("grid")).not.toBeInTheDocument()
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })

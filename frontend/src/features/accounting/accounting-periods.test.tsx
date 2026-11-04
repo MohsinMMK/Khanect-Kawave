@@ -14,6 +14,7 @@ import {
   PeriodsRegister,
 } from "./accounting-periods"
 import { suggestedPeriod } from "./suggested-period"
+import { pickCalendarDate, shownDate } from "@/test/calendar"
 
 vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
@@ -237,14 +238,16 @@ async function fillCreateForm(
   await waitFor(() =>
     expect(within(sheet).getByLabelText("Name")).not.toHaveValue("")
   )
-  for (const [label, value] of [
-    ["Name", values.name],
-    ["Starts", values.start],
-    ["Ends", values.end],
-  ] as const) {
-    await user.clear(within(sheet).getByLabelText(label))
-    if (value) await user.type(within(sheet).getByLabelText(label), value)
+  await user.clear(within(sheet).getByLabelText("Name"))
+  if (values.name) {
+    await user.type(within(sheet).getByLabelText("Name"), values.name)
   }
+  await pickCalendarDate(
+    user,
+    within(sheet).getByLabelText("Starts"),
+    values.start
+  )
+  await pickCalendarDate(user, within(sheet).getByLabelText("Ends"), values.end)
 }
 
 async function openPeriodSheet(user: User, name: string) {
@@ -348,11 +351,15 @@ describe("NewPeriodSheet", () => {
     await waitFor(() =>
       expect(within(sheet).getByLabelText("Name")).toHaveValue(suggestion.name)
     )
-    expect(within(sheet).getByLabelText("Starts")).toHaveValue(suggestion.start)
-    expect(within(sheet).getByLabelText("Ends")).toHaveValue(suggestion.end)
+    expect(within(sheet).getByLabelText("Starts")).toHaveTextContent(
+      shownDate(suggestion.start)
+    )
+    expect(within(sheet).getByLabelText("Ends")).toHaveTextContent(
+      shownDate(suggestion.end)
+    )
   })
 
-  it("rejects a blank name, missing dates or an end before the start before any request", async () => {
+  it("rejects a blank name or an end before the start before any request", async () => {
     const user = userEvent.setup()
     const calls = setupApi({ periods: basePeriods() })
     renderPeriods()
@@ -375,17 +382,13 @@ describe("NewPeriodSheet", () => {
       "aria-invalid",
       "true"
     )
-    expect(within(sheet).getByLabelText("Starts")).toHaveValue("2026-02-01")
+    expect(within(sheet).getByLabelText("Starts")).toHaveTextContent(
+      shownDate("2026-02-01")
+    )
 
     // Typing clears the message.
     await user.type(within(sheet).getByLabelText("Name"), "February")
     expect(within(sheet).queryByRole("alert")).not.toBeInTheDocument()
-
-    await user.clear(within(sheet).getByLabelText("Ends"))
-    await user.click(submit)
-    expect(await within(sheet).findByRole("alert")).toHaveTextContent(
-      "Start and end dates are required"
-    )
 
     await fillCreateForm(user, sheet, {
       name: "February",
@@ -428,8 +431,12 @@ describe("NewPeriodSheet", () => {
     expect(alert).toHaveTextContent("Overlaps January")
     expect(postCalls(calls, "/api/periods")).toHaveLength(1)
     expect(within(sheet).getByLabelText("Name")).toHaveValue("Overlap")
-    expect(within(sheet).getByLabelText("Starts")).toHaveValue("2026-01-15")
-    expect(within(sheet).getByLabelText("Ends")).toHaveValue("2026-02-15")
+    expect(within(sheet).getByLabelText("Starts")).toHaveTextContent(
+      shownDate("2026-01-15")
+    )
+    expect(within(sheet).getByLabelText("Ends")).toHaveTextContent(
+      shownDate("2026-02-15")
+    )
     expect(screen.getByRole("dialog", { name: "Open books" })).toBeVisible()
     expect(toast.success).not.toHaveBeenCalled()
   })

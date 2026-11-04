@@ -800,7 +800,9 @@ describe("CatalogWorkspace", () => {
     expect(screen.getByLabelText("Item name")).toHaveValue("256 GB · Black")
     await user.type(screen.getByLabelText("Selling price"), "3499")
     expect(screen.getByLabelText("Item code")).toHaveValue("IP16-256-BLC")
-    expect(screen.getByLabelText("Barcode")).toHaveValue("shop")
+    expect(screen.getByLabelText("Barcode")).toHaveTextContent(
+      "Print a shop barcode"
+    )
     await user.click(screen.getByRole("button", { name: "Save item" }))
 
     const profile = await screen.findByRole("dialog", {
@@ -946,7 +948,7 @@ describe("CatalogWorkspace", () => {
         "Filled the product, storage, color and price from Apple · iPhone 15 128 GB Black (IP15-128-BLK). That item is already in the catalog, so change what differs."
       )
     ).toBeInTheDocument()
-    expect(screen.getByLabelText("Type")).toHaveValue("device")
+    expect(screen.getByLabelText("Type")).toHaveTextContent("Device")
     expect(
       screen.getByText(/Already in the catalog: 128 GB Black/)
     ).toBeVisible()
@@ -963,7 +965,7 @@ describe("CatalogWorkspace", () => {
         "Filled the product, storage, color and price from another phone of this model (Apple · iPhone 15 128 GB Black). Check the storage and color. Record the IMEI itself when the phone is received."
       )
     ).toBeInTheDocument()
-    expect(screen.getByLabelText("Recorded by")).toHaveValue("imei")
+    expect(screen.getByLabelText("Recorded by")).toHaveTextContent("IMEI")
 
     // An IMEI-shaped code with no valid check digit is never a box barcode.
     await user.clear(scan)
@@ -973,12 +975,16 @@ describe("CatalogWorkspace", () => {
         "This looks like an IMEI. No phone with it is in the shop, so enter its details. Record the IMEI itself when the phone is received."
       )
     ).toBeInTheDocument()
-    expect(screen.getByLabelText("Barcode")).not.toHaveValue("box")
+    expect(screen.getByLabelText("Barcode")).not.toHaveTextContent(
+      "Use the barcode on the box"
+    )
 
     // A code the shop doesn't know becomes the barcode on the box.
     await user.clear(screen.getByLabelText("Scan to fill"))
     await user.type(screen.getByLabelText("Scan to fill"), "NEWBOX-1{Enter}")
-    expect(screen.getByLabelText("Barcode")).toHaveValue("box")
+    expect(screen.getByLabelText("Barcode")).toHaveTextContent(
+      "Use the barcode on the box"
+    )
     expect(screen.getByLabelText("Barcode on the box")).toHaveValue("NEWBOX-1")
     expect(
       screen.getByText(
@@ -1304,7 +1310,7 @@ describe("CatalogWorkspace", () => {
         `${code}{Enter}`
       )
       expect(await screen.findByText(/Filled the product/)).toBeVisible()
-      expect(screen.getByLabelText("Type")).toHaveValue("device")
+      expect(screen.getByLabelText("Type")).toHaveTextContent("Device")
       // The form was rebuilt around the chosen type; a scanner's next code
       // still lands in the field.
       expect(screen.getByLabelText("Scan to fill")).toHaveFocus()
@@ -1387,11 +1393,11 @@ describe("CatalogWorkspace", () => {
     ).toBeInTheDocument()
     // Only the model code leaves the shop, never the full IMEI.
     expect(asked).toEqual([{ tac: "49015420" }])
-    expect(screen.getByLabelText("Type")).toHaveValue("device")
+    expect(screen.getByLabelText("Type")).toHaveTextContent("Device")
     expect(screen.getByRole("combobox", { name: "Product" })).toHaveValue(
       "Apple · iPhone 15"
     )
-    expect(screen.getByLabelText("Recorded by")).toHaveValue("imei")
+    expect(screen.getByLabelText("Recorded by")).toHaveTextContent("IMEI")
     expect(writes).toHaveLength(0)
   })
 
@@ -1479,7 +1485,7 @@ describe("CatalogWorkspace", () => {
         "This code is set as the barcode on the box. Filled the product name and color from Open Products Facts. Check the details before you save. Nothing isn’t one of your brands yet; add it with New brand."
       )
     ).toBeInTheDocument()
-    expect(screen.getByLabelText("Type")).toHaveValue("accessory")
+    expect(screen.getByLabelText("Type")).toHaveTextContent("Accessory")
     expect(screen.getByLabelText("Product name")).toHaveValue("Ear (a)")
     expect(screen.getByLabelText("Color")).toHaveValue("Yellow")
     await user.click(screen.getByRole("combobox", { name: "Brand" }))

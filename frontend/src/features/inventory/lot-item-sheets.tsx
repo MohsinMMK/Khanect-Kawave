@@ -3,6 +3,7 @@ import { Settings02Icon, Tag01Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/toast"
 
+import { DatePickerField } from "@/components/date-picker-field"
 import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
@@ -534,11 +535,13 @@ export function LotAssignSheet({
             {fieldError("batchNumber")}
           </RecordFieldRow>
           <RecordFieldRow label="Expiry date" htmlFor={ids.expiryDate}>
-            <Input
+            <DatePickerField
               id={ids.expiryDate}
-              type="date"
+              label="Expiry date"
+              externalLabel
+              placeholder="No expiry"
               value={draft.expiryDate}
-              onChange={(event) => set("expiryDate")(event.target.value)}
+              onChange={set("expiryDate")}
             />
           </RecordFieldRow>
           <RecordFieldRow

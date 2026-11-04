@@ -1,7 +1,7 @@
 import { businessQueryKey } from "@/lib/session-runtime"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useQuery } from "@tanstack/react-query"
 
+import { AppSelect } from "@/components/app-select"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -84,33 +84,29 @@ export function ShortageLotEditor({
       ) : null}
       {value.map((row, rowIndex) => (
         <div key={rowIndex} className="flex gap-2">
-          <NativeSelect
-            aria-label={`${idPrefix} batch ${rowIndex + 1}`}
-            className="min-w-0 flex-1"
-            disabled={disabled}
-            value={row.lot_id}
-            onChange={(event) =>
-              onChange(
-                value.map((current, currentIndex) =>
-                  currentIndex === rowIndex
-                    ? { ...current, lot_id: event.target.value }
-                    : current
+          <div className="min-w-0 flex-1">
+            <AppSelect
+              id={`${idPrefix}-batch-${rowIndex + 1}`}
+              aria-label={`${idPrefix} batch ${rowIndex + 1}`}
+              disabled={disabled}
+              value={row.lot_id}
+              onChange={(lotId) =>
+                onChange(
+                  value.map((current, currentIndex) =>
+                    currentIndex === rowIndex
+                      ? { ...current, lot_id: lotId }
+                      : current
+                  )
                 )
-              )
-            }
-          >
-            <NativeSelectOption value="">
-              Older stock with no batch
-            </NativeSelectOption>
-            {options.map((option) => (
-              <NativeSelectOption
-                key={option.lot_id ?? "legacy"}
-                value={option.lot_id ?? ""}
-              >
-                {balanceLabel(option)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+              }
+              placeholder="Older stock with no batch"
+              clearLabel="Older stock with no batch"
+              options={options.map((option) => ({
+                value: option.lot_id ?? "",
+                label: balanceLabel(option),
+              }))}
+            />
+          </div>
           <Input
             aria-label={`${idPrefix} quantity ${rowIndex + 1}`}
             placeholder="Quantity"

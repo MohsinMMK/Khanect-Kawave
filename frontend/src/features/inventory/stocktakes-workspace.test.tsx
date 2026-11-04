@@ -16,6 +16,7 @@ import {
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { toast } from "@/lib/toast"
+import { pickCalendarDate } from "@/test/calendar"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser, StocktakeSession, StocktakeSummary } from "@/lib/types"
@@ -631,7 +632,8 @@ describe("StocktakesWorkspace", () => {
       within(section).getByLabelText("Batch number (optional)"),
       "LOT-REAL"
     )
-    await user.type(
+    await pickCalendarDate(
+      user,
       within(section).getByLabelText("Expiry date (optional)"),
       "2027-01-31"
     )

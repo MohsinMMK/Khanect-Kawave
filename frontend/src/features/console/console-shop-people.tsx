@@ -17,6 +17,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
+import { AppSelect } from "@/components/app-select"
 import { StatusDot } from "@/components/register-cells"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"
 import { Badge } from "@/components/ui/badge"
@@ -32,7 +33,6 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Switch } from "@/components/ui/switch"
 import { SectionTitle } from "@/components/workspace-heading"
 import {
@@ -686,21 +686,17 @@ function useActionFields(
         <FieldLabel htmlFor={`${id}-role`}>
           {t("console.person.changeRole.field")}
         </FieldLabel>
-        <NativeSelect
+        <AppSelect
           id={`${id}-role`}
-          className="w-full"
           value={current.role}
           disabled={locked}
-          onChange={(event) =>
-            update({ role: event.target.value as ConsoleMemberRole })
-          }
-        >
-          {STAFF_ROLES.map((role) => (
-            <NativeSelectOption key={role} value={role}>
-              {memberRoleLabel(role, t)}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+          onChange={(role) => update({ role: role as ConsoleMemberRole })}
+          placeholder={t("console.person.changeRole.field")}
+          options={STAFF_ROLES.map((role) => ({
+            value: role,
+            label: memberRoleLabel(role, t),
+          }))}
+        />
       </Field>
     )
   } else if (member && kind === "permissions" && current.snapshot) {
@@ -756,48 +752,37 @@ function useActionFields(
             <FieldLabel htmlFor={`${id}-former`}>
               {t("console.person.makeOwner.former")}
             </FieldLabel>
-            <NativeSelect
+            <AppSelect
               id={`${id}-former`}
-              className="w-full"
               value={current.formerOwner}
               disabled={locked}
-              onChange={(event) => update({ formerOwner: event.target.value })}
-            >
-              <NativeSelectOption value="">
-                {t("console.person.makeOwner.keepOwners")}
-              </NativeSelectOption>
-              {owners.map((owner) => (
-                <NativeSelectOption
-                  key={owner.identity_id}
-                  value={owner.identity_id}
-                >
-                  {personName(owner)}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+              onChange={(formerOwner) => update({ formerOwner })}
+              placeholder={t("console.person.makeOwner.keepOwners")}
+              clearLabel={t("console.person.makeOwner.keepOwners")}
+              options={owners.map((owner) => ({
+                value: owner.identity_id,
+                label: personName(owner),
+              }))}
+            />
           </Field>
           {current.formerOwner ? (
             <Field>
               <FieldLabel htmlFor={`${id}-former-role`}>
                 {t("console.person.makeOwner.formerRole")}
               </FieldLabel>
-              <NativeSelect
+              <AppSelect
                 id={`${id}-former-role`}
-                className="w-full"
                 value={current.formerRole}
                 disabled={locked}
-                onChange={(event) =>
-                  update({
-                    formerRole: event.target.value as ConsoleMemberRole,
-                  })
+                onChange={(formerRole) =>
+                  update({ formerRole: formerRole as ConsoleMemberRole })
                 }
-              >
-                {STAFF_ROLES.map((role) => (
-                  <NativeSelectOption key={role} value={role}>
-                    {memberRoleLabel(role, t)}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                placeholder={t("console.person.makeOwner.formerRole")}
+                options={STAFF_ROLES.map((role) => ({
+                  value: role,
+                  label: memberRoleLabel(role, t),
+                }))}
+              />
             </Field>
           ) : null}
         </>
