@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` at `25dadae` (3 November 2026; the commit on top only records this release on this page), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by the [manual release](operations.md#manual-release) because it adds migrations |
+| Source | `main` at `edd4cde` (5 November 2026; the commit on top only records this release on this page), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by the [automatic deploy](operations.md#automatic-deploys) because it adds no migrations |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within about 5 minutes |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0096_calendar_events` (control plane at `0022_no_country_default`) |
@@ -210,6 +210,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-11-05 | `edd4cde` | none | coss design across the app: shared 14px header band, rail labels, icon strip when the sidebar is closed, text scale 10/12/14/18/20, raised tabs, phone sizes. Registers get a real List view beside Table, boards fit above the dock and phone tables swipe. Calendar shows shop activity; cancelled sales show only as the reversal. Dead sales screen removed, Console and Calendar words load with their pages. Installed by automatic deploy. |
 | 2026-11-03 | `25dadae` | 0096 | Shop calendar on vendored kloq (0096). Backend fixes: warranty expiry, cancelled-sale effects, phone buy-back, staff names and period rollover. Frontend fixes: server reasons shown, cancelled documents, full device lists and spendable store credit; release-review follow-ups recorded in the backlog. Manual release (CI run 41673150398, artifact sha256 `4811c0ba…6b3a`, `releases/20261103-main-25dadae`); both ready managed businesses upgraded with `--production` to 0096; encrypted pre- and post-release backups both restore-checked against production row counts |
 | 2026-10-31 | `fd8c0ed` | 0093–0095 (control 0022) | Backend pass: lookup indexes (0093), one location lock per shop (0094), journal entries must balance (0095), Console operators get no default country (control 0022), clear answers for pool exhaustion and timeouts, financial CSV downloads need `financial_export`, stock movements page by cursor. Frontend pass: screens show the shop currency, Sell finders and a quantity stepper, the avatar Name is an open field, the phone view tabs fade at their edge, archive wording is the same everywhere; overlapping tests merged (frontend 1663 to 1541). Manual release (CI run 41126946003, artifact sha256 `1f602c8b…47d8`, `releases/20261031-main-fd8c0ed`); both ready managed businesses upgraded with `--production` to 0095; encrypted pre- and post-release backups both restore-checked against production row counts |
 | 2026-10-29 | `0a1645c` | none | Dependencies and toolchain to latest: Node 26.13.0, pnpm 12.16.1, read-excel-file 9.3.13, ctutils 0.4.7; CI installs pnpm with `pnpm/setup` v3; the pre-push hook's checks no longer inherit the hook's `GIT_DIR`. Automatic deploy |
