@@ -574,7 +574,11 @@ describe("StockMovementsWorkspace", () => {
       })
     ).toHaveAttribute("href", "/documents/document-2")
     expect(within(sheet).getByText("Restock")).toBeInTheDocument()
-    expect(within(sheet).getByText("journal-2")).toBeInTheDocument()
+    expect(within(sheet).getByText("journal-2")).not.toBeVisible()
+    await user.click(
+      within(sheet).getByRole("button", { name: "Technical details" })
+    )
+    expect(within(sheet).getByText("journal-2")).toBeVisible()
     expect(
       within(within(sheet).getByRole("region", { name: "Details" })).getByText(
         "Sale"

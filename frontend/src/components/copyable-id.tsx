@@ -37,7 +37,8 @@ export function CopyableId({
           className="group-aria-expanded:rotate-180"
         />
       </CollapsibleTrigger>
-      <CollapsibleContent variant="supporting-text">
+      {/* Stays findable with the browser's page search, which opens it. */}
+      <CollapsibleContent hiddenUntilFound variant="supporting-text">
         <p className="font-mono text-xs break-all">
           <span className="font-sans text-muted-foreground">{label}: </span>
           {value}
