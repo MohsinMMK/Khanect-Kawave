@@ -156,7 +156,7 @@ export function AppearanceSection() {
                 )
                 if (option) change("theme", option.value)
               }}
-              className="grid-cols-3"
+              className="grid grid-cols-3"
             >
               {THEME_OPTIONS.map((option) => (
                 <ThemeChoiceCard

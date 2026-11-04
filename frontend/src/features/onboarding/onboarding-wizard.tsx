@@ -855,7 +855,7 @@ function WizardEditor({
                 What you sell
               </FieldLegend>
               <RadioGroup
-                className="grid-cols-2"
+                className="grid grid-cols-2"
                 value={profile}
                 disabled={frozen}
                 onValueChange={(value) => {
@@ -1013,7 +1013,7 @@ function WizardEditor({
             <FieldSet>
               <FieldLegend variant="label">Document style</FieldLegend>
               <RadioGroup
-                className="grid-cols-2"
+                className="grid grid-cols-2"
                 value={template}
                 disabled={frozen}
                 onValueChange={(value) => {

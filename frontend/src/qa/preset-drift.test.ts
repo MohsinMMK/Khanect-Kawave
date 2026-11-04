@@ -84,9 +84,9 @@ const adaptedClasses: Record<string, { count: number; reason: string }> = {
     reason: "titles use the app's medium weight",
   },
   "input-group.tsx": {
-    count: 4,
+    count: 11,
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm; the error border needs aria-invalid=true, since coss's bare [aria-invalid] also turns valid fields red",
   },
   "input.tsx": {
     count: 13,
