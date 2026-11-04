@@ -590,11 +590,17 @@ export function CommandPalette({
     })
   }
 
+  // Plain text, not a disabled item: the list highlights its first item, so an
+  // item here would keep Enter from opening the first real result.
   function statusRow(key: string, text: string) {
     return (
-      <CommandItem key={key} disabled value={key}>
+      <div
+        key={key}
+        data-slot="command-status"
+        className="flex min-h-8 items-center px-2 py-1 text-sm text-muted-foreground sm:min-h-7"
+      >
         {text}
-      </CommandItem>
+      </div>
     )
   }
 

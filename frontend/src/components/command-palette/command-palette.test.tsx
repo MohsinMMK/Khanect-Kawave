@@ -710,9 +710,11 @@ describe("search groups", () => {
       expect.any(AbortSignal)
     )
     expect(apiMock.fetchDevices).not.toHaveBeenCalled()
+    expect(await screen.findByText(/No matching invoices/)).toBeInTheDocument()
+    // A status line is not a choice, so Enter still reaches the first result.
     expect(
-      await screen.findByRole("option", { name: /No matching invoices/ })
-    ).toBeInTheDocument()
+      screen.queryByRole("option", { name: /No matching invoices/ })
+    ).toBeNull()
   })
 
   it("looks devices up by IMEI or serial only with the device_identity capability", async () => {
@@ -786,7 +788,7 @@ describe("search groups", () => {
       })
       await openPalette()
       fireEvent.change(paletteInput(), { target: { value: "355123456789012" } })
-      await screen.findByRole("option", { name: /No matching invoices/ })
+      await screen.findByText(/No matching invoices/)
       expect(apiMock.fetchDevices).not.toHaveBeenCalled()
       expect(screen.queryByText("Devices")).toBeNull()
     }
@@ -825,9 +827,7 @@ describe("search groups", () => {
     await openPalette()
     fireEvent.change(paletteInput(), { target: { value: "Q-9" } })
     expect(
-      await screen.findByRole("option", {
-        name: "Invoice search is unavailable.",
-      })
+      await screen.findByText("Invoice search is unavailable.")
     ).toBeInTheDocument()
     expect(
       await screen.findByRole("option", { name: /Q-9/ })
@@ -842,15 +842,13 @@ describe("search groups", () => {
     await openPalette()
     fireEvent.change(paletteInput(), { target: { value: "sara" } })
     expect(
-      await screen.findByRole("option", {
-        name: "Customers are unavailable. Use Retry search below.",
-      })
+      await screen.findByText(
+        "Customers are unavailable. Use Retry search below."
+      )
     ).toBeInTheDocument()
     // Wait out the search debounce so the remote failure has settled too.
     expect(
-      await screen.findByRole("option", {
-        name: "Invoice search is unavailable.",
-      })
+      await screen.findByText("Invoice search is unavailable.")
     ).toBeInTheDocument()
     const partiesCalls = apiMock.fetchParties.mock.calls.length
     const remoteCalls = apiMock.fetchDocumentPage.mock.calls.length
