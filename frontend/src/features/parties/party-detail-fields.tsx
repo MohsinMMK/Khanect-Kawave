@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useId, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/toast"
 
@@ -79,6 +79,8 @@ export function usePartyDetailFields(
   const books = user ? isBooksRole(user.role) : false
   const owner = user?.role === "owner"
   const [archiveOpen, setArchiveOpen] = useState(false)
+  const statusFieldId = useId()
+  const alsoFieldId = useId()
   // The role being removed while its "Stop treating..." question is open.
   const [roleRemoval, setRoleRemoval] = useState<{
     role: PartyRecordKind
@@ -106,7 +108,10 @@ export function usePartyDetailFields(
         if (!next) answerRoleRemoval(false)
       }}
     >
-      <AlertDialogContent size="sm">
+      <AlertDialogContent
+        size="sm"
+        finalFocus={() => document.getElementById(alsoFieldId) ?? true}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>
             Stop treating {party.display_name} as a{" "}
@@ -197,6 +202,7 @@ export function usePartyDetailFields(
       }
       canEdit={canEdit && (!party.is_customer || canRemoveCustomerRole)}
       editor={{ kind: "select", options: SUPPLIER_ROLE_OPTIONS }}
+      id={alsoFieldId}
       confirm={party.is_customer ? askToRemove("customer") : undefined}
       onSave={(value) =>
         saveField({ field: "is_customer", value: value === "also" })
@@ -218,6 +224,7 @@ export function usePartyDetailFields(
       }
       canEdit={canEdit && (!party.is_supplier || canRemoveSupplierRole)}
       editor={{ kind: "select", options: CUSTOMER_ROLE_OPTIONS }}
+      id={alsoFieldId}
       confirm={party.is_supplier ? askToRemove("supplier") : undefined}
       onSave={(value) =>
         saveField({ field: "is_supplier", value: value === "also" })
@@ -251,6 +258,7 @@ export function usePartyDetailFields(
     status: (
       <>
         <RecordStatusField
+          id={statusFieldId}
           active={party.is_active}
           canEdit={canEdit && owner}
           name={party.display_name}
@@ -267,6 +275,7 @@ export function usePartyDetailFields(
             party={party}
             open={archiveOpen}
             onOpenChange={setArchiveOpen}
+            returnFocusId={statusFieldId}
             onArchived={async () => {
               toast.success("Archived. Find it in the Archived view.")
               await refreshPartyViews(queryClient, party.id)

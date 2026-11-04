@@ -74,6 +74,7 @@ const CODE_INPUT_PROPS = {
  * `display` form of the value, or "Not added").
  */
 export function InlineField({
+  id,
   label,
   value,
   display,
@@ -91,6 +92,8 @@ export function InlineField({
   onRemove,
   onUnsavedChange,
 }: {
+  /** The field's control, for a question that returns the focus to it. */
+  id?: string
   label: string
   /** The saved value the field starts from. */
   value: string
@@ -130,7 +133,8 @@ export function InlineField({
    */
   onUnsavedChange?: (unsaved: boolean) => void
 }) {
-  const controlId = useId()
+  const generatedId = useId()
+  const controlId = id ?? generatedId
   const errorId = useId()
   const [draft, setDraft] = useState(value)
   // The phone field keeps its own parts, so a value put back from outside

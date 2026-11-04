@@ -22,11 +22,14 @@ export function PartyArchiveDialog({
   open,
   onOpenChange,
   onArchived,
+  returnFocusId,
 }: {
   party: Party
   open: boolean
   onOpenChange: (open: boolean) => void
   onArchived: () => Promise<void>
+  /** The field that opened the steps, which keeps the focus after them. */
+  returnFocusId?: string
 }) {
   const [step, setStep] = useState(0)
   const [reason, setReason] = useState("")
@@ -52,7 +55,11 @@ export function PartyArchiveDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent
+        finalFocus={() =>
+          (returnFocusId && document.getElementById(returnFocusId)) || true
+        }
+      >
         <DialogHeader>
           <DialogTitle>Archive {party.display_name}</DialogTitle>
           <DialogDescription>

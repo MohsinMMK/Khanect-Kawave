@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useId, useState } from "react"
 
 import { InlineField } from "@/components/inline-field"
 import { StatusDot } from "@/components/register-cells"
@@ -28,6 +28,7 @@ const INACTIVE_STEP = {
  * Inactive (brands, services) keep that word with `inactiveLabel`.
  */
 export function RecordStatusField({
+  id,
   active,
   canEdit,
   name,
@@ -38,6 +39,8 @@ export function RecordStatusField({
   half = false,
   third = false,
 }: {
+  /** The field's control, for the record's own archive steps to return to. */
+  id?: string
   active: boolean
   canEdit: boolean
   /** The record's name, in the question before archiving. */
@@ -54,6 +57,8 @@ export function RecordStatusField({
 }) {
   // The answer to the open "Archive …?" question, while it is open.
   const step = INACTIVE_STEP[inactiveLabel]
+  const generatedId = useId()
+  const fieldId = id ?? generatedId
   const [question, setQuestion] = useState<{
     answer: (confirmed: boolean) => void
   } | null>(null)
@@ -64,6 +69,7 @@ export function RecordStatusField({
   return (
     <>
       <InlineField
+        id={fieldId}
         label="Status"
         value={active ? "active" : "archived"}
         display={
@@ -99,7 +105,10 @@ export function RecordStatusField({
           if (!next) answer(false)
         }}
       >
-        <AlertDialogContent size="sm">
+        <AlertDialogContent
+          size="sm"
+          finalFocus={() => document.getElementById(fieldId) ?? true}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {step} <bdi>{name}</bdi>?
