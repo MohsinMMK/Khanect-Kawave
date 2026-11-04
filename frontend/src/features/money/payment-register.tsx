@@ -173,14 +173,12 @@ export function paymentColumns(
       header: "Date",
       sortKey: "date",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatBusinessDate(row.transaction_date),
     },
     type: {
       id: "type",
       header: "Type",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => paymentKindLabel(row.doc_type),
     },
     party: {
@@ -188,7 +186,6 @@ export function paymentColumns(
       header: "Customer or supplier",
       sortKey: "party",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={partyText(row)} />,
     },
     amount: {
@@ -205,28 +202,24 @@ export function paymentColumns(
       id: "method",
       header: "Paid by",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => methodsText(row.methods),
     },
     covers: {
       id: "covers",
       header: "Paid for",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={coversText(row)} />,
     },
     note: {
       id: "note",
       header: "Note",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.memo} />,
     },
     staff: {
       id: "staff",
       header: "Saved by",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.staff_name} />,
     },
     status: {

@@ -158,19 +158,16 @@ export function AccountsRegister({
               {
                 id: "nature",
                 header: "Nature",
-                hideOnMobile: true,
                 cell: (row) => natureLabel(row.nature),
               },
               {
                 id: "purpose",
                 header: "Purpose",
-                hideOnMobile: true,
                 cell: (row) => row.account_purpose,
               },
               {
                 id: "control",
                 header: "Control",
-                hideOnMobile: true,
                 cell: (row) => (row.is_control ? "Yes" : "No"),
               },
             ]}

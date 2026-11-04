@@ -105,7 +105,6 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
       id: "waiting",
       header: t("console.email.waiting"),
       numeric: true,
-      hideOnMobile: true,
       cell: (row) => formatConsoleNumber(row.waiting, language),
     },
     {
@@ -162,7 +161,6 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
     {
       id: "why",
       header: t("console.email.why"),
-      hideOnMobile: true,
       cell: (row) => (
         <span className="flex min-w-0 items-center gap-2">
           <Badge variant="secondary">
@@ -181,7 +179,6 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
     {
       id: "when",
       header: t("console.email.when"),
-      hideOnMobile: true,
       cell: (row) => (
         <span className="whitespace-nowrap tabular-nums">
           {formatConsoleDateTime(row.created_at, language, operator.time_zone)}

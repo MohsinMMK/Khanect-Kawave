@@ -127,7 +127,6 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
     {
       id: "shops",
       header: t("console.signIns.shops"),
-      hideOnMobile: true,
       cell: (person) => <TextCell value={person.shops.join(", ")} />,
     },
     {
@@ -191,7 +190,6 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
       id: "sessions",
       header: t("console.signIns.sessions"),
       numeric: true,
-      hideOnMobile: true,
       cell: (shop) => formatConsoleNumber(shop.sessions, language),
     },
     {

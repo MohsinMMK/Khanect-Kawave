@@ -71,14 +71,12 @@ export function partyRegisterColumns<R extends Party>(
       id: "type",
       header: "Type",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => entityTypeLabel(partyEntityType(row)),
     },
     phone: {
       id: "phone",
       header: "Mobile",
       hideable: true,
-      hideOnMobile: customer,
       exportValue: (row) =>
         contactList(row.phone, row.extra_phones, formatPhone),
       cell: (row) => (
@@ -93,7 +91,6 @@ export function partyRegisterColumns<R extends Party>(
       id: "email",
       header: "Email",
       hideable: true,
-      hideOnMobile: true,
       exportValue: (row) => contactList(row.email, row.extra_emails),
       cell: (row) => (
         <ContactListCell main={row.email} extras={row.extra_emails} />
@@ -103,28 +100,24 @@ export function partyRegisterColumns<R extends Party>(
       id: "legal",
       header: "Legal name",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.legal_name} />,
     },
     contact: {
       id: "contact",
       header: "Contact person",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.contact_name} />,
     },
     role: {
       id: "role",
       header: "Job title",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.contact_role} />,
     },
     contactPhone: {
       id: "contactPhone",
       header: "Contact mobile",
       hideable: true,
-      hideOnMobile: true,
       exportValue: (row) =>
         contactList(row.contact_phone, row.contact_extra_phones, formatPhone),
       cell: (row) => (
@@ -139,7 +132,6 @@ export function partyRegisterColumns<R extends Party>(
       id: "contactEmail",
       header: "Contact email",
       hideable: true,
-      hideOnMobile: true,
       exportValue: (row) =>
         contactList(row.contact_email, row.contact_extra_emails),
       cell: (row) => (
@@ -153,7 +145,6 @@ export function partyRegisterColumns<R extends Party>(
       id: "location",
       header: "Location",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) =>
         row.map_url ? (
           <TextCell value={mapLinkLabel(row.map_url, row.address).label} />
@@ -165,14 +156,12 @@ export function partyRegisterColumns<R extends Party>(
       id: "address",
       header: "Address",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.address} />,
     },
     about: {
       id: "about",
       header: "About",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.notes} />,
     },
     added: {
@@ -180,7 +169,6 @@ export function partyRegisterColumns<R extends Party>(
       header: "Added",
       sortKey: "added",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatPostedOn(row.created_at),
     },
   }

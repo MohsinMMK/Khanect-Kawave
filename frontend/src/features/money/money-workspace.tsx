@@ -1183,7 +1183,6 @@ export function MoneyWorkspace({
               {
                 id: "exp",
                 header: "Should be",
-                hideOnMobile: true,
                 cell: (row) =>
                   row.expected_cash ? (
                     <MoneyText value={row.expected_cash} />
@@ -1194,7 +1193,6 @@ export function MoneyWorkspace({
               {
                 id: "var",
                 header: "Difference",
-                hideOnMobile: true,
                 cell: (row) =>
                   row.variance_amount ? (
                     <MoneyText value={row.variance_amount} />

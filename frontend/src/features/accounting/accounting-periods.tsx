@@ -184,7 +184,6 @@ export function PeriodsRegister({
               {
                 id: "range",
                 header: "Dates",
-                hideOnMobile: true,
                 cell: (row) => periodRange(row),
               },
               {

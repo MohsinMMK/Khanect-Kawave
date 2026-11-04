@@ -551,7 +551,6 @@ function quoteColumns(
       id: "type",
       header: "Type",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => kindLabel(row.kind),
     },
     status: {
@@ -571,7 +570,6 @@ function quoteColumns(
       id: "created",
       header: "Created",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatShopDay(row.created_at),
     },
     expires: {
@@ -579,7 +577,6 @@ function quoteColumns(
       header: "Valid until",
       sortKey: "expires",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatShopDay(row.expires_at),
     },
     updated: {
@@ -587,7 +584,6 @@ function quoteColumns(
       header: "Last change",
       sortKey: "date",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatShopDay(row.updated_at),
     },
     total: {

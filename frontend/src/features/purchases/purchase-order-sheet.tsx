@@ -604,7 +604,6 @@ function OrderLines({ order }: { order: PurchaseOrder }) {
           id: "ordered",
           header: "Ordered",
           numeric: true,
-          hideOnMobile: true,
           cell: (line) =>
             `${displayQuantity(line.quantity)}${unit(line.base_unit_symbol)}`,
         },
@@ -612,7 +611,6 @@ function OrderLines({ order }: { order: PurchaseOrder }) {
           id: "received",
           header: "Received",
           numeric: true,
-          hideOnMobile: true,
           cell: (line) =>
             `${displayQuantity(line.received_quantity)}${unit(line.base_unit_symbol)}`,
         },
@@ -627,7 +625,6 @@ function OrderLines({ order }: { order: PurchaseOrder }) {
           id: "cost",
           header: "Unit cost",
           numeric: true,
-          hideOnMobile: true,
           cell: (line) => <MoneyText value={line.unit_cost} />,
         },
       ]}

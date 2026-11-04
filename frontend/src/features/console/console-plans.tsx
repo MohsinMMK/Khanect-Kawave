@@ -71,14 +71,6 @@ const FEATURE_LABEL_KEYS = {
   document_email: "console.plans.feature.document_email",
 } as const satisfies Record<ConsolePlanFeature, MessageKey>
 
-/** Limits hidden on phones, where the table keeps the main ones. */
-const PHONE_HIDDEN: readonly ConsoleLimit[] = [
-  "accountants",
-  "cashiers",
-  "products",
-  "document_emails",
-]
-
 type PlanRow = ConsolePlan & { id: string }
 type Editing = { kind: "create" } | { kind: "edit"; plan: ConsolePlan }
 
@@ -130,7 +122,6 @@ export function ConsolePlans({ operator }: { operator: ConsoleOperator }) {
       id: limit,
       header: t(LIMIT_LABEL_KEYS[limit]),
       numeric: true,
-      hideOnMobile: PHONE_HIDDEN.includes(limit),
       cell: (plan) => limitText(plan[CONSOLE_LIMIT_FIELDS[limit]], words),
     })),
     {

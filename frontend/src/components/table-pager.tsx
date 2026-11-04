@@ -18,6 +18,7 @@ import { useResetTableScroll } from "@/hooks/use-reset-table-scroll"
 import { useT } from "@/lib/i18n/i18n"
 import { formatCount } from "@/lib/money"
 import { pageWindow } from "@/lib/page-window"
+import { cn } from "@/lib/utils"
 import {
   PAGE_SIZE_OPTIONS,
   type PageSizeChoice,
@@ -60,15 +61,15 @@ export type TablePagerProps = {
 }
 
 /**
- * The bar under a register's table: the rows shown ("1–25 of 340"), First,
- * Previous, page numbers, Next and Last, and the rows per page including
- * Fit. A route without a total shows no "of N", no numbers and no Last; a
- * cursor route shows Previous and Next only. Below the tablet breakpoint the
- * numbers give way to "Page X of Y". A control the page cannot use (Next on
- * the last page, any control while a page loads) turns `aria-disabled`
- * instead of `disabled`, so the one you pressed keeps focus; a failed page
- * puts "Try again" where the range was and holds Next. A new first
- * row or scope scrolls the table frame back to the top.
+ * The bar under a register's table, always one row: the rows shown ("1–25 of
+ * 340"), First, Previous, page numbers, Next and Last, and the rows per page
+ * including Fit. A bar narrower than 768px keeps the rows shown, Previous,
+ * Next and the size. A route without a total shows no "of N", no numbers and
+ * no Last; a cursor route shows Previous and Next only. A control the page
+ * cannot use (Next on the last page, any control while a page loads) turns
+ * `aria-disabled` instead of `disabled`, so the one you pressed keeps focus;
+ * a failed page puts "Try again" where the range was and holds Next. A new
+ * first row or scope scrolls the table frame back to the top.
  */
 export function TablePager({
   page,
@@ -114,133 +115,133 @@ export function TablePager({
     }
   }
   return (
-    <div
-      data-slot="table-pager"
-      className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2"
-    >
-      {failure ? (
-        <div className="flex items-center gap-2 text-sm text-destructive">
-          <p role="alert">{t("table.loadFailed")}</p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            {...control(false, failure.onRetry)}
+    <div data-slot="table-pager" className="@container w-full shrink-0">
+      <div className="flex items-center justify-between gap-3 @3xl:gap-4">
+        {failure ? (
+          <div className="flex min-w-0 items-center gap-2 text-sm text-destructive">
+            <p role="alert" className="min-w-0 truncate">
+              {t("table.loadFailed")}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              {...control(false, failure.onRetry)}
+            >
+              {t("table.tryAgain")}
+            </Button>
+          </div>
+        ) : (
+          <p
+            role="status"
+            aria-live="polite"
+            className="min-w-0 truncate text-sm text-muted-foreground tabular-nums"
           >
-            {t("table.tryAgain")}
-          </Button>
-        </div>
-      ) : (
-        <p
-          role="status"
-          aria-live="polite"
-          className="text-sm text-muted-foreground tabular-nums"
+            {count}
+          </p>
+        )}
+        <Pagination
+          aria-label={label ?? t("table.pagination")}
+          aria-busy={pending}
+          className="mx-0 w-auto shrink-0"
         >
-          {count}
-        </p>
-      )}
-      <Pagination
-        aria-label={label ?? t("table.pagination")}
-        aria-busy={pending}
-        className="mx-0 w-auto"
-      >
-        <PaginationContent>
-          {jumps ? (
-            <PaginationItem className="max-md:hidden">
-              <PaginationFirst
-                label={t("table.firstPage")}
-                {...control(!canPrevious, () => onPageChange(1))}
-              />
+          <PaginationContent>
+            {jumps ? (
+              <PaginationItem className="@max-3xl:hidden">
+                <PaginationFirst
+                  label={t("table.firstPage")}
+                  {...control(!canPrevious, () => onPageChange(1))}
+                />
+              </PaginationItem>
+            ) : null}
+            <PaginationItem>
+              <PaginationButton
+                aria-label={t("table.previousPage")}
+                {...control(!canPrevious, () => onPageChange(page - 1))}
+              >
+                <HugeiconsIcon
+                  icon={ArrowLeft01Icon}
+                  strokeWidth={2}
+                  className="rtl:rotate-180"
+                  aria-hidden="true"
+                />
+              </PaginationButton>
             </PaginationItem>
-          ) : null}
-          <PaginationItem>
-            <PaginationButton
-              aria-label={t("table.previousPage")}
-              {...control(!canPrevious, () => onPageChange(page - 1))}
-            >
-              <HugeiconsIcon
-                icon={ArrowLeft01Icon}
-                strokeWidth={2}
-                className="rtl:rotate-180"
-                aria-hidden="true"
-              />
-            </PaginationButton>
-          </PaginationItem>
-          {jumps && pages !== undefined
-            ? pageWindow(page, pages).map((n, index) =>
-                n === null ? (
-                  <PaginationItem
-                    key={`gap-${index}`}
-                    className="max-md:hidden"
-                  >
-                    <PaginationEllipsis />
-                  </PaginationItem>
-                ) : (
-                  <PaginationItem key={n} className="max-md:hidden">
-                    <PaginationButton
-                      isActive={n === page}
-                      aria-label={t("table.goToPage", { page: n })}
-                      {...control(false, () => onPageChange(n))}
+            {jumps && pages !== undefined
+              ? pageWindow(page, pages).map((n, index) =>
+                  n === null ? (
+                    <PaginationItem
+                      key={`gap-${index}`}
+                      className="@max-3xl:hidden"
                     >
-                      {n}
-                    </PaginationButton>
-                  </PaginationItem>
+                      <PaginationEllipsis />
+                    </PaginationItem>
+                  ) : (
+                    <PaginationItem key={n} className="@max-3xl:hidden">
+                      <PaginationButton
+                        isActive={n === page}
+                        aria-label={t("table.goToPage", { page: n })}
+                        {...control(false, () => onPageChange(n))}
+                      >
+                        {n}
+                      </PaginationButton>
+                    </PaginationItem>
+                  )
                 )
-              )
-            : null}
-          <PaginationItem className="md:hidden">
-            <span className="text-sm text-muted-foreground tabular-nums">
-              {pages === undefined
-                ? t("table.goToPage", { page })
-                : t("table.pageOf", { page, pages })}
-            </span>
-          </PaginationItem>
-          <PaginationItem>
-            <PaginationButton
-              aria-label={t("table.nextPage")}
-              {...control(!canNext, () => onPageChange(page + 1))}
-            >
-              <HugeiconsIcon
-                icon={ArrowRight01Icon}
-                strokeWidth={2}
-                className="rtl:rotate-180"
-                aria-hidden="true"
-              />
-            </PaginationButton>
-          </PaginationItem>
-          {jumps && pages !== undefined ? (
-            <PaginationItem className="max-md:hidden">
-              <PaginationLast
-                label={t("table.lastPage")}
-                {...control(!canNext, () => onPageChange(pages))}
-              />
+              : null}
+            <PaginationItem>
+              <PaginationButton
+                aria-label={t("table.nextPage")}
+                {...control(!canNext, () => onPageChange(page + 1))}
+              >
+                <HugeiconsIcon
+                  icon={ArrowRight01Icon}
+                  strokeWidth={2}
+                  className="rtl:rotate-180"
+                  aria-hidden="true"
+                />
+              </PaginationButton>
             </PaginationItem>
-          ) : null}
-        </PaginationContent>
-      </Pagination>
-      <div className="flex items-center gap-2">
-        <label
-          htmlFor={sizeId}
-          className="text-sm text-muted-foreground max-md:sr-only"
+            {jumps && pages !== undefined ? (
+              <PaginationItem className="@max-3xl:hidden">
+                <PaginationLast
+                  label={t("table.lastPage")}
+                  {...control(!canNext, () => onPageChange(pages))}
+                />
+              </PaginationItem>
+            ) : null}
+          </PaginationContent>
+        </Pagination>
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-2",
+            // A narrow bar gives the size's room to the reason the page failed.
+            failure && "@max-3xl:hidden"
+          )}
         >
-          {t("table.rowsPerPage")}
-        </label>
-        <div className="w-24">
-          <AppSelect
-            id={sizeId}
-            value={String(sizeChoice)}
-            placeholder={t("table.rowsPerPage")}
-            options={[
-              { value: "fit", label: t("table.fit") },
-              ...PAGE_SIZE_OPTIONS.map((size) => ({
-                value: String(size),
-                label: String(size),
-              })),
-            ]}
-            onChange={(value) =>
-              onSizeChange(value === "fit" ? "fit" : Number(value))
-            }
-          />
+          <label
+            htmlFor={sizeId}
+            className="text-sm whitespace-nowrap text-muted-foreground @max-3xl:sr-only"
+          >
+            {t("table.rowsPerPage")}
+          </label>
+          <div className="w-20 @3xl:w-24">
+            <AppSelect
+              id={sizeId}
+              value={String(sizeChoice)}
+              placeholder={t("table.rowsPerPage")}
+              options={[
+                { value: "fit", label: t("table.fit") },
+                ...PAGE_SIZE_OPTIONS.map((size) => ({
+                  value: String(size),
+                  label: String(size),
+                })),
+              ]}
+              onChange={(value) =>
+                onSizeChange(value === "fit" ? "fit" : Number(value))
+              }
+            />
+          </div>
         </div>
       </div>
     </div>

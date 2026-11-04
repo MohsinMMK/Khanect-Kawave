@@ -62,7 +62,6 @@ export function adjustmentColumns({
       id: "location",
       header: "Location",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => locationName(row.location_id),
     },
     lines: {
@@ -72,7 +71,6 @@ export function adjustmentColumns({
       width: "compact",
       sortKey: "lines",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => `${row.line_count}`,
     },
     value: {
@@ -89,7 +87,6 @@ export function adjustmentColumns({
       id: "note",
       header: "Note",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.note} />,
     },
     document: {
@@ -97,7 +94,6 @@ export function adjustmentColumns({
       header: "Document",
       width: "compact",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => documentLink(row.document_id),
     },
   }

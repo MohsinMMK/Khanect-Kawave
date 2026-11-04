@@ -611,7 +611,6 @@ function customerColumns(
       id: "group",
       header: "Group",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) =>
         row.customer_group_name ? (
           <span dir="auto">{row.customer_group_name}</span>
@@ -640,7 +639,6 @@ function customerColumns(
       header: "Overdue",
       hideable: true,
       numeric: true,
-      hideOnMobile: true,
       exportValue: (row) => numberCell(row.overdue_amount),
       cell: (row) => <MoneyText value={row.overdue_amount} />,
     },
@@ -649,7 +647,6 @@ function customerColumns(
       header: "Last activity",
       sortKey: "activity",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatBusinessDate(row.last_activity_on),
     },
   }

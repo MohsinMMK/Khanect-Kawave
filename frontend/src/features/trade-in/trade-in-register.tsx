@@ -142,7 +142,6 @@ export function tradeInColumns(
       header: "Date",
       sortKey: "date",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatBusinessDate(row.transaction_date),
     },
     party: {
@@ -150,7 +149,6 @@ export function tradeInColumns(
       header: "Customer",
       sortKey: "party",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={partyText(row)} />,
     },
     value: {
@@ -167,28 +165,24 @@ export function tradeInColumns(
       id: "bought",
       header: "Bought",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={itemsText(row.purchase)} />,
     },
     sold: {
       id: "sold",
       header: "Sold",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={itemsText(row.sale)} />,
     },
     note: {
       id: "note",
       header: "Note",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={tradeInNote(row)} />,
     },
     staff: {
       id: "staff",
       header: "Saved by",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.staff_name} />,
     },
     status: {

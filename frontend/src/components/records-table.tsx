@@ -49,9 +49,6 @@ export type RecordsTableColumn<T> = {
   id: string
   header: string
   cell: (row: T) => ReactNode
-  hideOnMobile?: boolean
-  /** Hidden below 1280px; fold its value into another cell there. */
-  hideBelowWide?: boolean
   kind?: "status" | "actions" | "default"
   width?: "identity" | "compact" | "money"
   wrap?: boolean
@@ -219,8 +216,6 @@ export function RecordsTable<T extends { id: string }>({
               key={column.id}
               variant="records"
               columnWidth={column.width}
-              hideOnMobile={column.hideOnMobile}
-              hideBelowWide={column.hideBelowWide}
               numeric={column.numeric}
               pinned={pinFirstColumn && !rowLink && index === 0}
               aria-sort={
@@ -305,8 +300,6 @@ export function RecordsTable<T extends { id: string }>({
                   key={column.id}
                   variant="records"
                   columnWidth={column.width}
-                  hideOnMobile={column.hideOnMobile}
-                  hideBelowWide={column.hideBelowWide}
                   numeric={column.numeric}
                   pinned={pinFirstColumn && !rowLink && index === 0}
                   wrap={

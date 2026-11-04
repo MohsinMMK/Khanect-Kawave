@@ -184,7 +184,6 @@ export function InvoiceDraftsList({
                 {
                   id: "lines",
                   header: "Items",
-                  hideOnMobile: true,
                   numeric: true,
                   cell: (draft) => draft.line_count,
                 },
@@ -202,13 +201,11 @@ export function InvoiceDraftsList({
                 {
                   id: "created-by",
                   header: "Created by",
-                  hideOnMobile: true,
                   cell: (draft) => draft.created_by_name ?? "—",
                 },
                 {
                   id: "updated",
                   header: "Updated",
-                  hideOnMobile: true,
                   cell: (draft) => (
                     <time dateTime={draft.updated_at}>
                       {formatShop(draft.updated_at)}

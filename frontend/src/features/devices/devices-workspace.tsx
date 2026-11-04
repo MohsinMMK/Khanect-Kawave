@@ -157,21 +157,18 @@ function deviceColumns({
     sku: {
       id: "sku",
       header: "Item code",
-      hideOnMobile: true,
       hideable: true,
       cell: (row) => <TextCell value={row.sku} />,
     },
     condition: {
       id: "condition",
       header: "Condition",
-      hideOnMobile: true,
       hideable: true,
       cell: (row) => staffLabel(row.condition_at_acquisition),
     },
     location: {
       id: "location",
       header: "Location",
-      hideOnMobile: true,
       hideable: true,
       cell: (row) => (
         <TextCell
@@ -191,7 +188,6 @@ function deviceColumns({
       id: "status",
       header: "Status",
       kind: "status",
-      hideOnMobile: true,
       cell: (row) => (
         <StatusDot tone={statusTone("device", row.status)}>
           {deviceStatusLabel(row.status)}
@@ -203,7 +199,6 @@ function deviceColumns({
       header: "Cost",
       numeric: true,
       width: "money",
-      hideOnMobile: true,
       hideable: true,
       exportValue: (row) => numberCell(row.current_cost),
       cell: (row) =>

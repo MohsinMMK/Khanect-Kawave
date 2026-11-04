@@ -750,14 +750,12 @@ function BillLines({ bill }: { bill: DocumentView }) {
           id: "quantity",
           header: "Quantity",
           numeric: true,
-          hideOnMobile: true,
           cell: ({ line }) => <bdi dir="ltr">{lineQuantityLabel(line)}</bdi>,
         },
         {
           id: "cost",
           header: "Unit cost",
           numeric: true,
-          hideOnMobile: true,
           cell: ({ line }) => (
             <MoneyText value={line.unit_cost ?? line.unit_price} />
           ),

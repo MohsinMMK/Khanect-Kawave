@@ -124,7 +124,6 @@ export function expenseColumns(
       header: "Date",
       sortKey: "date",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatBusinessDate(row.transaction_date),
     },
     category: {
@@ -132,14 +131,12 @@ export function expenseColumns(
       header: "Category",
       sortKey: "category",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.category_name} />,
     },
     account: {
       id: "account",
       header: "Account",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={accountText(row)} />,
     },
     amount: {
@@ -156,21 +153,18 @@ export function expenseColumns(
       id: "method",
       header: "Paid by",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => methodsText(row.methods),
     },
     note: {
       id: "note",
       header: "Note",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.memo} />,
     },
     staff: {
       id: "staff",
       header: "Saved by",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.staff_name} />,
     },
     status: {

@@ -184,13 +184,11 @@ export function ConsoleActivity({
     {
       id: "who",
       header: t("console.activity.who"),
-      hideOnMobile: true,
       cell: (row) => <TextCell value={activityActor(row, t)} />,
     },
     {
       id: "reason",
       header: t("console.activity.reason"),
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.reason} />,
     },
   ]

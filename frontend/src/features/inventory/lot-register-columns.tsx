@@ -51,7 +51,6 @@ export function lotColumns(
       id: "sku",
       header: "Item code",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.sku} />,
     },
     expiry: {
@@ -78,7 +77,6 @@ export function lotColumns(
       id: "status",
       header: "Status",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => {
         const status = lotStatus(row.status)
         return <StatusDot tone={status.tone}>{status.label}</StatusDot>
@@ -88,14 +86,12 @@ export function lotColumns(
       id: "location",
       header: "Location",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={lotPlacesSummary(row.locations)} />,
     },
     supplier: {
       id: "supplier",
       header: "Supplier",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.supplier_name ?? ""} />,
     },
     created: {
@@ -103,7 +99,6 @@ export function lotColumns(
       header: "Received",
       sortKey: "created",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatShop(row.created_at),
     },
   }

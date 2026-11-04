@@ -92,7 +92,6 @@ export function HeldCartsList({
       id: "status",
       header: "Status",
       kind: "status",
-      hideOnMobile: true,
       // The sale on screen came from this held sale; discarding it clears it.
       cell: (cart) =>
         cart.id === activeId ? (
@@ -105,7 +104,6 @@ export function HeldCartsList({
       id: "lines",
       header: "Lines",
       numeric: true,
-      hideOnMobile: true,
       cell: (cart) =>
         `${cart.line_count} ${cart.line_count === 1 ? "line" : "lines"}`,
     },
@@ -126,7 +124,6 @@ export function HeldCartsList({
           {
             id: "heldBy",
             header: "Held by",
-            hideOnMobile: true,
             cell: (cart: PosHeldCartSummary) => (
               <bdi className="truncate">{cart.created_by_name}</bdi>
             ),
@@ -136,7 +133,6 @@ export function HeldCartsList({
     {
       id: "heldOn",
       header: "Held on",
-      hideOnMobile: true,
       cell: (cart) => (
         <time dateTime={cart.created_at}>
           {formatQatarPostedOn(cart.created_at)}

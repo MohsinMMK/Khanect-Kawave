@@ -573,7 +573,6 @@ function supplierColumns(
       id: "terms",
       header: "Pay within",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => {
         const days = row.effective_supplier_payment_terms_days
         return days === null || days === undefined ? "—" : termsLabel(days)

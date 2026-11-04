@@ -58,14 +58,12 @@ export function productColumns(
       header: "Brand",
       sortKey: "brand",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={productBrandName(row.product)} />,
     },
     category: {
       id: "category",
       header: "Category",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.product.category_name} />,
     },
     items: {
@@ -81,7 +79,6 @@ export function productColumns(
       header: "Price",
       sortKey: "price",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <PriceRange summary={row} />,
     },
     status: {
@@ -89,7 +86,6 @@ export function productColumns(
       header: "Status",
       kind: "status",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <ActiveStatus active={row.product.is_active} />,
     },
   }
@@ -123,7 +119,6 @@ export function itemColumns(
       header: "Product",
       sortKey: "product",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => (
         <TextCell
           value={[productBrandName(row.product), row.product?.name]
@@ -136,7 +131,6 @@ export function itemColumns(
       id: "edition",
       header: "Edition",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.trim_name} />,
     },
     price: {
@@ -144,7 +138,6 @@ export function itemColumns(
       header: "Selling price",
       sortKey: "price",
       hideable: true,
-      hideOnMobile: true,
       numeric: true,
       cell: (row) =>
         row.base_selling_price ? (
@@ -157,14 +150,12 @@ export function itemColumns(
       id: "tracking",
       header: "Tracking",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => staffLabel(row.tracking_mode),
     },
     unit: {
       id: "unit",
       header: "Unit",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) =>
         row.tracking_mode === "quantity"
           ? row.base_unit_symbol || "Not recorded"
@@ -174,7 +165,6 @@ export function itemColumns(
       id: "ident",
       header: "IMEI or serial",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) =>
         row.required_identifier_kind
           ? staffLabel(row.required_identifier_kind)
@@ -185,7 +175,6 @@ export function itemColumns(
       header: "Status",
       kind: "status",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <ActiveStatus active={row.is_active} />,
     },
   }
@@ -227,7 +216,6 @@ export function brandColumns(
       sortKey: "items",
       hideable: true,
       numeric: true,
-      hideOnMobile: true,
       cell: (row) => formatCount(row.items),
     },
     status: {
@@ -235,7 +223,6 @@ export function brandColumns(
       header: "Status",
       kind: "status",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => (
         <ActiveStatus active={row.brand.is_active} inactiveLabel="Inactive" />
       ),
@@ -276,7 +263,6 @@ export function categoryColumns(
       header: "Items",
       hideable: true,
       numeric: true,
-      hideOnMobile: true,
       cell: (row) => formatCount(row.items),
     },
     status: {
@@ -284,7 +270,6 @@ export function categoryColumns(
       header: "Status",
       kind: "status",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => (
         <ActiveStatus
           active={row.category.is_active}
@@ -332,7 +317,6 @@ export function serviceColumns(
       id: "notes",
       header: "Notes",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.notes} />,
     },
     status: {
@@ -340,7 +324,6 @@ export function serviceColumns(
       header: "Status",
       kind: "status",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => (
         <ActiveStatus active={row.is_active} inactiveLabel="Inactive" />
       ),

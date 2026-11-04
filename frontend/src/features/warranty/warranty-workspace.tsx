@@ -179,14 +179,12 @@ function claimColumns(
     note: {
       id: "note",
       header: "Note",
-      hideOnMobile: true,
       hideable: true,
       cell: (row) => <TextCell value={row.claim.notes} />,
     },
     warranty: {
       id: "warranty",
       header: "Warranty",
-      hideOnMobile: true,
       hideable: true,
       cell: (row) =>
         row.snapshot ? <WarrantyStatusDot value={row.snapshot.status} /> : "—",
@@ -194,14 +192,12 @@ function claimColumns(
     ends: {
       id: "ends",
       header: "Warranty ends",
-      hideOnMobile: true,
       hideable: true,
       cell: (row) => (row.snapshot ? formatDate(row.snapshot.ends_on) : "—"),
     },
     recorded: {
       id: "recorded",
       header: "Recorded",
-      hideOnMobile: true,
       hideable: true,
       sortKey: "recorded",
       cell: (row) => formatShopDay(row.claim.created_at),
@@ -209,7 +205,6 @@ function claimColumns(
     updated: {
       id: "updated",
       header: "Last changed",
-      hideOnMobile: true,
       hideable: true,
       cell: (row) => formatShopDay(row.claim.updated_at),
     },
@@ -241,14 +236,12 @@ function deviceColumns(
     starts: {
       id: "starts",
       header: "Starts",
-      hideOnMobile: true,
       hideable: true,
       cell: (row) => formatDate(row.snapshot.starts_on),
     },
     ends: {
       id: "ends",
       header: "Ends",
-      hideOnMobile: true,
       hideable: true,
       sortKey: "ends",
       cell: (row) => formatDate(row.snapshot.ends_on),
@@ -256,7 +249,6 @@ function deviceColumns(
     coverage: {
       id: "coverage",
       header: "Coverage",
-      hideOnMobile: true,
       hideable: true,
       cell: (row) => (
         <TextCell
@@ -267,7 +259,6 @@ function deviceColumns(
     sale: {
       id: "sale",
       header: "Sale",
-      hideOnMobile: true,
       hideable: true,
       cell: (row) =>
         row.snapshot.sale_document_id ? (
@@ -315,7 +306,6 @@ function policyColumns(): Record<
     duration: {
       id: "duration",
       header: "Duration",
-      hideOnMobile: true,
       hideable: true,
       sortKey: "duration",
       cell: (policy) =>
@@ -326,7 +316,6 @@ function policyColumns(): Record<
     coverage: {
       id: "coverage",
       header: "Coverage",
-      hideOnMobile: true,
       hideable: true,
       cell: (policy) => (
         <TextCell

@@ -6,12 +6,9 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { formatBusinessDate } from "@/lib/qatar"
-import { LoadMoreRecords } from "@/components/load-more-records"
+import { Board, BoardCard, BoardColumn } from "@/components/board-column"
 import { MoneyText } from "@/components/money-text"
-import { QueryGate } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
-import { RecordPanel } from "@/components/ui/record-panel"
-import { SectionTitle } from "@/components/workspace-heading"
 import { formatPhone } from "@/lib/phone-number"
 import type { CustomerBalance, CustomerRegisterRow } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -72,19 +69,15 @@ export function CustomerBoard({ balance, ...props }: CustomerBoardProps) {
     ? CUSTOMER_BALANCES.filter((state) => balance.includes(state))
     : CUSTOMER_BALANCES
   return (
-    <div
-      className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3"
-      role="region"
-      aria-label="Customer board"
-    >
+    <Board aria-label="Customer board">
       {shown.map((state) => (
-        <BoardColumn key={state} column={COLUMNS[state]} {...props} />
+        <BalanceBoardColumn key={state} column={COLUMNS[state]} {...props} />
       ))}
-    </div>
+    </Board>
   )
 }
 
-function BoardColumn({
+function BalanceBoardColumn({
   column,
   query,
   selectedId,
@@ -99,58 +92,29 @@ function BoardColumn({
   // Search or filters can empty a column; Clear filters sits in the header.
   const filtered = Boolean(query.settledSearch || query.type || query.group)
   return (
-    <RecordPanel
-      render={<section />}
+    <BoardColumn
       aria-label={`${label} customers`}
-      variant="muted"
-      padding="column"
-      spacing="compact"
-      className="flex w-[82vw] max-w-96 min-w-64 shrink-0 snap-start flex-col sm:w-72 lg:w-auto lg:flex-1"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2">
-          <HugeiconsIcon
-            icon={column.icon}
-            aria-hidden="true"
-            className={cn("size-4 shrink-0", column.iconClassName)}
-          />
-          <SectionTitle size="sm" level={3}>
-            {label}
-          </SectionTitle>
-        </span>
-        <Badge variant="outline">{total}</Badge>
-      </div>
-      <QueryGate
-        isPending={pages.isPending}
-        error={pages.isFetchNextPageError ? null : pages.error}
-        onRetry={() => void pages.refetch()}
-      >
-        {rows.length ? (
-          <ul className="flex flex-col gap-2">
-            {rows.map((row) => (
-              <li key={row.id}>
-                <CustomerCard
-                  row={row}
-                  onOpen={onOpen}
-                  selected={selectedId === row.id}
-                />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <RecordPanel render={<p />} padding="sm" tone="subdued">
-            {filtered ? "No matching customers." : column.empty}
-          </RecordPanel>
-        )}
-        <LoadMoreRecords
-          hasMore={hasMore}
-          pending={pages.isFetchingNextPage}
-          onLoad={() => void pages.fetchNextPage()}
-          label="Load more"
-          pendingLabel="Loading…"
+      title={label}
+      icon={
+        <HugeiconsIcon
+          icon={column.icon}
+          aria-hidden="true"
+          className={cn("size-4 shrink-0", column.iconClassName)}
         />
-      </QueryGate>
-    </RecordPanel>
+      }
+      count={<Badge variant="outline">{total}</Badge>}
+      pages={pages}
+      rows={rows}
+      hasMore={hasMore}
+      empty={filtered ? "No matching customers." : column.empty}
+      renderCard={(row) => (
+        <CustomerCard
+          row={row}
+          onOpen={onOpen}
+          selected={selectedId === row.id}
+        />
+      )}
+    />
   )
 }
 
@@ -170,14 +134,9 @@ function CustomerCard({
   // the contact, what is owed and the last activity, not just the name.
   // The card opens the side sheet; the open customer is marked current.
   return (
-    <RecordPanel
-      render={<button type="button" />}
+    <BoardCard
       aria-current={selected ? "true" : undefined}
       onClick={() => onOpen(row)}
-      padding="sm"
-      spacing="tight"
-      interactive="card"
-      className="flex min-h-28 w-full flex-col text-start"
     >
       <span className="flex max-w-full min-w-0 items-center gap-2">
         <PartyAvatar party={row} size="sm" />
@@ -205,6 +164,6 @@ function CustomerCard({
             : "No activity yet"}
         </span>
       </span>
-    </RecordPanel>
+    </BoardCard>
   )
 }

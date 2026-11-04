@@ -51,20 +51,14 @@ const identity = (cell: ReportCell["cell"]): ReportCell => ({
   cell,
 })
 const location: ReportCell = {
-  hideOnMobile: true,
   cell: reportLocation,
 }
 const quantityCell: ReportCell = {
   numeric: true,
-  hideOnMobile: true,
   cell: quantity,
 }
-const moneyCell = (
-  field: keyof OperationalReportRow,
-  hideOnMobile = false
-): ReportCell => ({
+const moneyCell = (field: keyof OperationalReportRow): ReportCell => ({
   width: "money",
-  hideOnMobile,
   cell: (row) => money(row[field]),
   exportValue: (row) => {
     const value = row[field]
@@ -76,7 +70,6 @@ const moneyCell = (
 const REPORT_CELLS: Record<string, ReportCell> = {
   "sales.item": identity((row) => text(row.item_name)),
   "sales.category": {
-    hideOnMobile: true,
     cell: (row) =>
       text(
         row.category_name,
@@ -88,11 +81,10 @@ const REPORT_CELLS: Record<string, ReportCell> = {
   "sales.location": location,
   "sales.quantity": quantityCell,
   "sales.net": moneyCell("net_sales"),
-  "sales.margin": moneyCell("margin", true),
+  "sales.margin": moneyCell("margin"),
 
   "purchases.item": identity((row) => text(row.item_name)),
   "purchases.supplier": {
-    hideOnMobile: true,
     cell: (row) => text(row.supplier_name),
   },
   "purchases.location": location,
@@ -100,7 +92,7 @@ const REPORT_CELLS: Record<string, ReportCell> = {
   "purchases.value": moneyCell("purchase_value"),
 
   "returns.item": identity((row) => text(row.item_name)),
-  "returns.kind": { hideOnMobile: true, cell: (row) => text(row.doc_type) },
+  "returns.kind": { cell: (row) => text(row.doc_type) },
   "returns.location": location,
   "returns.quantity": quantityCell,
   "returns.net": moneyCell("net_return"),
@@ -108,10 +100,9 @@ const REPORT_CELLS: Record<string, ReportCell> = {
   "dues.party": identity((row) => text(row.party_name)),
   "dues.status": {
     kind: "status",
-    hideOnMobile: true,
     cell: (row) => status(row.due_status, "overdue"),
   },
-  "dues.due": { hideOnMobile: true, cell: (row) => text(row.due_on) },
+  "dues.due": { cell: (row) => text(row.due_on) },
   "dues.open": moneyCell("open_amount"),
 
   "shifts.staff": identity((row) => text(row.opened_by)),
@@ -119,18 +110,16 @@ const REPORT_CELLS: Record<string, ReportCell> = {
     kind: "status",
     cell: (row) => status(row.status, "open"),
   },
-  "shifts.opening": moneyCell("opening_cash", true),
-  "shifts.expected": moneyCell("expected_cash", true),
-  "shifts.variance": moneyCell("variance", true),
+  "shifts.opening": moneyCell("opening_cash"),
+  "shifts.expected": moneyCell("expected_cash"),
+  "shifts.variance": moneyCell("variance"),
 
   "audit.action": identity((row) => text(row.action)),
   "audit.actor": { cell: (row) => text(row.actor) },
   "audit.entity": {
-    hideOnMobile: true,
     cell: (row) => `${text(row.entity_type)} · ${text(row.entity_id)}`,
   },
   "audit.occurred": {
-    hideOnMobile: true,
     cell: (row) => text(row.occurred_at),
   },
 
@@ -146,10 +135,9 @@ const REPORT_CELLS: Record<string, ReportCell> = {
         : `${row.age_days} days`,
   },
   "stock_age.expiry": {
-    hideOnMobile: true,
     cell: () => "Unavailable — no expiry saved",
   },
-  "stock_age.cost": moneyCell("current_cost", true),
+  "stock_age.cost": moneyCell("current_cost"),
 }
 
 /**

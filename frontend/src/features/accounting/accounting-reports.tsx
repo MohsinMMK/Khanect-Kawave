@@ -109,7 +109,6 @@ function PartyBalancesTable({
           {
             id: "kind",
             header: "Entry",
-            hideOnMobile: true,
             cell: (row) => row.entry_kind,
           },
           {

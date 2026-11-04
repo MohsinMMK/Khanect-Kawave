@@ -81,8 +81,8 @@ export function Table({
             "max-md:[&_td]:p-2 max-md:[&_th]:px-2",
           // A register under a view row: from the tablet breakpoint every
           // row is 44px, the sidebar's row height, with small muted headings
-          // like the sidebar's group labels. Phones tighten the cell sides so
-          // the phone columns fit the screen instead of sliding sideways.
+          // like the sidebar's group labels. Phones tighten the cell sides,
+          // and every column stays one swipe away.
           density === "register" &&
             "max-md:[&_td]:px-2 md:[&_td]:h-11 md:[&_td]:py-0 max-md:[&_th]:px-2 md:[&_th]:h-11 md:[&_th]:text-xs md:[&_th]:text-muted-foreground",
           columnFit && "[&_th]:w-px [&_th:last-child]:w-auto",
@@ -248,9 +248,6 @@ const pinnedRowFill =
 
 type RecordColumnProps = {
   columnWidth?: "identity" | "compact" | "money"
-  hideOnMobile?: boolean
-  /** Shown from 1280px only; for detail columns a caller folds into another cell. */
-  hideBelowWide?: boolean
   numeric?: boolean
   /** The column a `pinStart` table keeps in view (its first). */
   pinned?: boolean
@@ -260,8 +257,6 @@ export function TableHead({
   className,
   variant = "default",
   columnWidth,
-  hideOnMobile = false,
-  hideBelowWide = false,
   numeric = false,
   pinned = false,
   printHidden = false,
@@ -275,11 +270,6 @@ export function TableHead({
     <th
       className={cn(
         "h-10 px-2.5 text-start align-middle leading-none font-medium whitespace-nowrap text-muted-foreground has-[[role=checkbox]]:w-px first:has-[[role=checkbox]]:pe-0 last:has-[[role=checkbox]]:ps-0 max-md:h-11",
-        variant === "records" &&
-          hideOnMobile &&
-          !hideBelowWide &&
-          "hidden md:table-cell",
-        variant === "records" && hideBelowWide && "hidden xl:table-cell",
         variant === "records" && columnWidth === "identity" && "min-w-56",
         variant === "records" && columnWidth === "compact" && "w-28",
         variant === "records" && columnWidth === "money" && "w-32",
@@ -302,8 +292,6 @@ export function TableCell({
   className,
   variant = "default",
   columnWidth,
-  hideOnMobile = false,
-  hideBelowWide = false,
   numeric = false,
   pinned = false,
   wrap = false,
@@ -378,11 +366,6 @@ export function TableCell({
         // A pinned cell draws its shade past its edge, so its content
         // truncates itself instead (the customer name does).
         variant === "records" && !wrap && !pinned && "max-w-[16rem] truncate",
-        variant === "records" &&
-          hideOnMobile &&
-          !hideBelowWide &&
-          "hidden md:table-cell",
-        variant === "records" && hideBelowWide && "hidden xl:table-cell",
         wrap && "whitespace-normal",
         tone === "destructive" && "font-medium text-destructive-foreground",
         variant === "records" &&

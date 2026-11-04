@@ -54,7 +54,6 @@ export function transferColumns({
       id: "note",
       header: "Note",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.note} />,
     },
     created: {
@@ -62,7 +61,6 @@ export function transferColumns({
       header: "Created",
       sortKey: "created",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatShop(row.created_at),
     },
     sent: {
@@ -70,7 +68,6 @@ export function transferColumns({
       header: "Sent",
       sortKey: "sent",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => (
         <TextCell
           value={row.dispatched_at ? formatShop(row.dispatched_at) : ""}

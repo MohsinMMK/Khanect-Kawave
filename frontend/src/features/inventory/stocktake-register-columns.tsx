@@ -42,7 +42,6 @@ export function stocktakeColumns({
       id: "location",
       header: "Location",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <bdi>{sessionLocation(row)}</bdi>,
     },
     status: {
@@ -56,7 +55,6 @@ export function stocktakeColumns({
       header: "Counted",
       numeric: true,
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => (
         <bdi dir="ltr">
           {formatCount(row.counted_lines)}{" "}
@@ -69,7 +67,6 @@ export function stocktakeColumns({
       header: "Count started",
       sortKey: "started",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatShop(row.snapshot_at),
     },
     updated: {
@@ -77,7 +74,6 @@ export function stocktakeColumns({
       header: "Updated",
       sortKey: "updated",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatShop(row.updated_at),
     },
   }

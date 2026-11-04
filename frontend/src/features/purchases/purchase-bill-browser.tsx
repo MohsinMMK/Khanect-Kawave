@@ -494,21 +494,18 @@ function billColumns(
       id: "party",
       header: view === "returns" ? "Supplier" : "Supplier or customer",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={partyName(row)} />,
     },
     type: {
       id: "type",
       header: "Type",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => billTypeLabel(row.doc_type),
     },
     items: {
       id: "items",
       header: "Items",
       hideable: true,
-      hideOnMobile: true,
       numeric: true,
       cell: (row) => {
         const count = itemCount(row)
@@ -520,7 +517,6 @@ function billColumns(
       header: "Date",
       sortKey: "date",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => purchaseDate(row),
     },
     status: {
@@ -528,7 +524,6 @@ function billColumns(
       header: "Status",
       kind: "status",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => {
         const status = billStatus(row)
         return (

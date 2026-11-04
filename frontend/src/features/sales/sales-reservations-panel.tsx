@@ -93,7 +93,6 @@ function holdColumns(
     {
       id: "held",
       header: "Held at",
-      hideOnMobile: true,
       cell: (hold) => (
         <span>
           {hold.location_code ?? "Location not shown"}
@@ -109,7 +108,6 @@ function holdColumns(
     columns.push({
       id: "reason",
       header: "Reason",
-      hideOnMobile: true,
       wrap: true,
       cell: (hold) =>
         hold.status === "released" && hold.release_reason

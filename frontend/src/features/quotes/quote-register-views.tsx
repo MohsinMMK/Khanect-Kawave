@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react"
+import { Board, BoardCard, BoardColumn } from "@/components/board-column"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
@@ -65,15 +66,10 @@ function QuoteCard({
 }) {
   const expired = quoteExpired(row)
   return (
-    <RecordPanel
-      render={<button type="button" />}
+    <BoardCard
       aria-label={`Show ${row.work_number}, ${kindLabel(row.kind)} for ${salesWorkPartyName(row)}`}
       aria-pressed={selected}
       onClick={() => onOpen(row)}
-      padding="sm"
-      spacing="tight"
-      interactive="card"
-      className="flex min-h-28 w-full flex-col text-start"
     >
       <span className="flex w-full items-start justify-between gap-2">
         <bdi className="font-medium break-all">{row.work_number}</bdi>
@@ -98,7 +94,7 @@ function QuoteCard({
           {cardDate(row, expired)}
         </span>
       </span>
-    </RecordPanel>
+    </BoardCard>
   )
 }
 
@@ -137,24 +133,20 @@ export function QuoteBoardView(props: QuoteViewProps) {
   const filtered = props.stage ? quoteStageDefinition(props.stage) : undefined
   const columns = filtered ? [filtered] : QUOTE_BOARD_STAGES
   return (
-    <div
-      className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3"
-      role="region"
-      aria-label="Quote board"
-    >
+    <Board aria-label="Quote board">
       {columns.map((stage) => (
-        <BoardColumn
+        <StageBoardColumn
           key={stage.value}
           label={stage.label}
           server={stage.server}
           {...props}
         />
       ))}
-    </div>
+    </Board>
   )
 }
 
-function BoardColumn({
+function StageBoardColumn({
   label,
   server,
   query,
@@ -174,56 +166,20 @@ function BoardColumn({
   const bucketKey = server === "expiring" ? "expiring_soon" : server
   const bucket = totals?.[bucketKey as keyof SalesWorkTotals]
   return (
-    <RecordPanel
-      render={<section />}
+    <BoardColumn
       aria-label={`${label} quotes`}
-      variant="muted"
-      padding="column"
-      spacing="compact"
-      className="flex w-[82vw] max-w-96 min-w-64 shrink-0 snap-start flex-col sm:w-72 lg:w-auto lg:flex-1"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <SectionTitle size="sm" level={3}>
-          {label}
-        </SectionTitle>
+      title={label}
+      count={
         <StageCount bucket={bucket} loaded={rows.length} hasMore={hasMore} />
-      </div>
-      <QueryGate
-        isPending={pages.isPending}
-        error={pages.isFetchNextPageError ? null : pages.error}
-        onRetry={() => void pages.refetch()}
-      >
-        {rows.length ? (
-          <ul className="flex flex-col gap-2">
-            {rows.map((row) => (
-              <li key={row.id}>
-                <QuoteCard
-                  row={row}
-                  onOpen={onOpen}
-                  selected={selectedId === row.id}
-                />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <RecordPanel render={<p />} padding="sm" tone="subdued">
-            Nothing at this stage.
-          </RecordPanel>
-        )}
-        <LoadMoreRecords
-          hasMore={hasMore}
-          pending={pages.isFetchingNextPage}
-          onLoad={() => void pages.fetchNextPage()}
-          label="Load more"
-          pendingLabel="Loading…"
-        />
-        {pages.isFetchNextPageError ? (
-          <p role="alert" className="text-sm text-destructive">
-            More could not be loaded. Use Load more to retry.
-          </p>
-        ) : null}
-      </QueryGate>
-    </RecordPanel>
+      }
+      pages={pages}
+      rows={rows}
+      hasMore={hasMore}
+      empty="Nothing at this stage."
+      renderCard={(row) => (
+        <QuoteCard row={row} onOpen={onOpen} selected={selectedId === row.id} />
+      )}
+    />
   )
 }
 

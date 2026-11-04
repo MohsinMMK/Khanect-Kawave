@@ -13,6 +13,7 @@ import {
 import type { IconSvgElement } from "@hugeicons/react"
 import { toast } from "@/lib/toast"
 
+import { Board, BoardCard, BoardColumn } from "@/components/board-column"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
@@ -154,15 +155,10 @@ function InvoiceCard({
     !row.reversed &&
     row.payment_state !== "paid"
   return (
-    <RecordPanel
-      render={<button type="button" />}
+    <BoardCard
       aria-label={`Show ${row.doc_number}, ${registerCustomerName(row)}`}
       aria-pressed={selected}
       onClick={() => onOpen(row)}
-      padding="sm"
-      spacing="tight"
-      interactive="card"
-      className="flex min-h-28 w-full flex-col text-start"
     >
       <span className="flex w-full items-start justify-between gap-2">
         <bdi className="font-medium break-all">{row.doc_number}</bdi>
@@ -185,7 +181,7 @@ function InvoiceCard({
           </span>
         )}
       </span>
-    </RecordPanel>
+    </BoardCard>
   )
 }
 
@@ -261,14 +257,12 @@ export function InvoiceBoardView(props: RegisterViewProps) {
 
   return (
     <>
-      <div
-        className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3"
-        role="region"
+      <Board
         aria-label="Invoice board"
         aria-describedby={canPay ? "invoice-board-hint" : undefined}
       >
         {shownGroups(props.payment).map((group) => (
-          <BoardColumn
+          <PaymentBoardColumn
             key={group.value}
             group={group}
             {...props}
@@ -279,7 +273,7 @@ export function InvoiceBoardView(props: RegisterViewProps) {
             onDrop={() => drop(group.value)}
           />
         ))}
-      </div>
+      </Board>
       {canPay ? (
         <p id="invoice-board-hint" className="sr-only">
           Drag an invoice to Paid to record its payment, or open it and choose
@@ -296,7 +290,7 @@ export function InvoiceBoardView(props: RegisterViewProps) {
   )
 }
 
-function BoardColumn({
+function PaymentBoardColumn({
   group,
   query,
   summary,
@@ -335,12 +329,47 @@ function BoardColumn({
     if (!over) setOver(true)
   }
   return (
-    <RecordPanel
-      render={<section />}
+    <BoardColumn
       aria-label={`${group.label} invoices`}
-      variant="muted"
-      padding="column"
-      spacing="compact"
+      title={group.label}
+      icon={<GroupIcon group={group} />}
+      count={
+        <GroupCount
+          group={group}
+          summary={summary}
+          searched={Boolean(query.settledSearch)}
+          loaded={rows.length}
+          hasMore={hasMore}
+        />
+      }
+      pages={pages}
+      rows={rows}
+      hasMore={hasMore}
+      empty={group.empty}
+      renderCard={(row) => (
+        <InvoiceCard
+          row={row}
+          onOpen={onOpen}
+          selected={selectedId === row.id}
+        />
+      )}
+      itemProps={(row) => {
+        const draggable = canDrag && boardPayable(row)
+        return {
+          draggable: draggable || undefined,
+          "data-dragging": drag?.row.id === row.id || undefined,
+          className: cn(
+            draggable && "cursor-grab active:cursor-grabbing",
+            "data-dragging:opacity-50"
+          ),
+          onDragStart: (event) => {
+            event.dataTransfer.effectAllowed = "move"
+            event.dataTransfer.setData("text/plain", row.doc_number)
+            onDragStart(row)
+          },
+          onDragEnd,
+        }
+      }}
       data-drop={dropState}
       data-over={(over && target) || undefined}
       onDragEnter={acceptDrag}
@@ -355,71 +384,7 @@ function BoardColumn({
         onDrop()
       }}
       interactive="dropTarget"
-      className="flex w-[82vw] max-w-96 min-w-64 shrink-0 snap-start flex-col sm:w-72 lg:w-auto lg:flex-1"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2">
-          <GroupIcon group={group} />
-          <SectionTitle size="sm" level={3}>
-            {group.label}
-          </SectionTitle>
-        </span>
-        <GroupCount
-          group={group}
-          summary={summary}
-          searched={Boolean(query.settledSearch)}
-          loaded={rows.length}
-          hasMore={hasMore}
-        />
-      </div>
-      <QueryGate
-        isPending={pages.isPending}
-        error={pages.isFetchNextPageError ? null : pages.error}
-        onRetry={() => void pages.refetch()}
-      >
-        {rows.length ? (
-          <ul className="flex flex-col gap-2">
-            {rows.map((row) => {
-              const draggable = canDrag && boardPayable(row)
-              return (
-                <li
-                  key={row.id}
-                  draggable={draggable || undefined}
-                  data-dragging={drag?.row.id === row.id || undefined}
-                  className={cn(
-                    draggable && "cursor-grab active:cursor-grabbing",
-                    "data-dragging:opacity-50"
-                  )}
-                  onDragStart={(event) => {
-                    event.dataTransfer.effectAllowed = "move"
-                    event.dataTransfer.setData("text/plain", row.doc_number)
-                    onDragStart(row)
-                  }}
-                  onDragEnd={onDragEnd}
-                >
-                  <InvoiceCard
-                    row={row}
-                    onOpen={onOpen}
-                    selected={selectedId === row.id}
-                  />
-                </li>
-              )
-            })}
-          </ul>
-        ) : (
-          <RecordPanel render={<p />} padding="sm" tone="subdued">
-            {group.empty}
-          </RecordPanel>
-        )}
-        <LoadMoreRecords
-          hasMore={hasMore}
-          pending={pages.isFetchingNextPage}
-          onLoad={() => void pages.fetchNextPage()}
-          label="Load more"
-          pendingLabel="Loading…"
-        />
-      </QueryGate>
-    </RecordPanel>
+    />
   )
 }
 

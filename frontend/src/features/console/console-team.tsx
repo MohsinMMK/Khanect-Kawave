@@ -161,7 +161,6 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
     {
       id: "authenticator",
       header: t("console.team.authenticator"),
-      hideOnMobile: true,
       cell: (member) =>
         t(
           member.has_authenticator
@@ -172,7 +171,6 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
     {
       id: "signedIn",
       header: t("console.team.lastSignIn"),
-      hideOnMobile: true,
       cell: (member) =>
         member.last_sign_in_at
           ? formatRelativeTime(member.last_sign_in_at, now, words)

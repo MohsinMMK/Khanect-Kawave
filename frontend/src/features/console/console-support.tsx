@@ -147,7 +147,6 @@ export function ConsoleSupport({ operator }: { operator: ConsoleOperator }) {
     {
       id: "when",
       header: t("console.support.when"),
-      hideOnMobile: true,
       cell: (row) => (
         <span className="whitespace-nowrap tabular-nums">
           {formatConsoleDateTime(row.created_at, language, operator.time_zone)}

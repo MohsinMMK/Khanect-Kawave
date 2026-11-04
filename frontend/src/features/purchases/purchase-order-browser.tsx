@@ -520,7 +520,6 @@ function orderColumns(
       header: "Supplier",
       sortKey: "supplier",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.supplier_name} />,
     },
     // The one fact a phone keeps beside the number.
@@ -540,7 +539,6 @@ function orderColumns(
       header: "Receiving",
       kind: "status",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) =>
         row.status === "confirmed" || row.receipt_status !== "not_received" ? (
           <StatusDot tone={statusTone("receiving", row.receipt_status)}>
@@ -554,7 +552,6 @@ function orderColumns(
       id: "lines",
       header: "Lines",
       hideable: true,
-      hideOnMobile: true,
       numeric: true,
       cell: (row) => formatCount(row.line_count),
     },
@@ -562,7 +559,6 @@ function orderColumns(
       id: "reference",
       header: "Supplier reference",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.supplier_reference} />,
     },
     updated: {
@@ -570,7 +566,6 @@ function orderColumns(
       header: "Last changed",
       sortKey: "updated",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatPostedOn(row.updated_at),
     },
     total: {
@@ -578,7 +573,6 @@ function orderColumns(
       header: "Total",
       sortKey: "total",
       hideable: true,
-      hideOnMobile: true,
       numeric: true,
       cell: (row) => <MoneyText value={row.total} />,
     },

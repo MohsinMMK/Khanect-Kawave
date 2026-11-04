@@ -59,7 +59,6 @@ export function movementColumns({
       id: "date",
       hideable: true,
       header: "Date (Qatar time)",
-      hideOnMobile: true,
       cell: (row) => (
         <span className="tabular-nums" dir="ltr">
           {formatShop(row.occurred_at)}
@@ -79,7 +78,6 @@ export function movementColumns({
       id: "code",
       hideable: true,
       header: "Item code",
-      hideOnMobile: true,
       cell: (row) => (
         <TextCell
           value={`${row.sku}${row.device_id ? ` · ${deviceLabel(row.device_id)}` : ""}`}
@@ -90,7 +88,6 @@ export function movementColumns({
       id: "location",
       hideable: true,
       header: "Location",
-      hideOnMobile: true,
       cell: (row) => <TextCell value={movementLocation(row)} />,
     },
     quantity: {
@@ -106,14 +103,12 @@ export function movementColumns({
       header: "Value",
       numeric: true,
       width: "money",
-      hideOnMobile: true,
       cell: (row) => <MoneyText value={row.value_amount} />,
     },
     source: {
       id: "source",
       hideable: true,
       header: "Source",
-      hideOnMobile: true,
       cell: (row) =>
         row.document_id ? (
           <Link

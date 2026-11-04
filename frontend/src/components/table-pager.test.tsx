@@ -45,12 +45,9 @@ describe("TablePager with a total", () => {
     expect(
       within(nav).getByRole("button", { name: "Page 14" })
     ).not.toHaveAttribute("aria-current")
-    expect(screen.getByText("Page 2 of 14").closest("li")).toHaveClass(
-      "md:hidden"
-    )
     expect(
       screen.getByRole("button", { name: "First page" }).closest("li")
-    ).toHaveClass("max-md:hidden")
+    ).toHaveClass("@max-3xl:hidden")
 
     await user.click(within(nav).getByRole("button", { name: "First page" }))
     expect(props.onPageChange).toHaveBeenLastCalledWith(1)

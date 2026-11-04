@@ -336,7 +336,6 @@ export function CatalogBrandSheet({
           id: "status",
           header: "Status",
           kind: "status",
-          hideOnMobile: true,
           cell: (row) => (
             <StatusDot tone={row.product.is_active ? "success" : "muted"}>
               {row.product.is_active ? "Active" : "Archived"}

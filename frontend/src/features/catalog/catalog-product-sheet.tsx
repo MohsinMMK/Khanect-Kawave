@@ -432,7 +432,6 @@ function ProductSections({
         {
           id: "sku",
           header: "Item code",
-          hideOnMobile: true,
           cell: (row) => <bdi dir="ltr">{row.sku}</bdi>,
         },
         {
@@ -449,14 +448,12 @@ function ProductSections({
         {
           id: "tracking",
           header: "Tracking",
-          hideOnMobile: true,
           cell: (row) => staffLabel(row.tracking_mode),
         },
         {
           id: "status",
           header: "Status",
           kind: "status",
-          hideOnMobile: true,
           cell: (row) => (
             <StatusDot tone={row.is_active ? "success" : "muted"}>
               {row.is_active ? "Active" : "Archived"}

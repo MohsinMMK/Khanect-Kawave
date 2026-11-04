@@ -207,7 +207,6 @@ export function ConsoleAnnouncements({
     {
       id: "window",
       header: t("console.notices.window"),
-      hideOnMobile: true,
       wrap: true,
       cell: (notice) =>
         notice.ends_at
@@ -234,7 +233,6 @@ export function ConsoleAnnouncements({
       id: "dismissed",
       header: t("console.notices.dismissed"),
       numeric: true,
-      hideOnMobile: true,
       cell: (notice) =>
         notice.dismissible
           ? formatConsoleNumber(notice.dismissed, language)

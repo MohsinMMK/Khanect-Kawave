@@ -754,7 +754,6 @@ function registerColumns(
       header: "Date",
       sortKey: "date",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatBusinessDate(registerBusinessDay(row)),
     },
     due: {
@@ -762,7 +761,6 @@ function registerColumns(
       header: "Due",
       sortKey: "due",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatBusinessDate(row.due_on),
     },
     status: {
@@ -770,7 +768,6 @@ function registerColumns(
       header: "Status",
       kind: "status",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => (
         <span className="flex items-center gap-2">
           <DocumentStatusDot
@@ -806,7 +803,6 @@ function registerColumns(
       id: "outstanding",
       header: "Still owed",
       hideable: true,
-      hideOnMobile: true,
       numeric: true,
       cell: (row) =>
         row.outstanding_amount === null || reversed(row) ? (

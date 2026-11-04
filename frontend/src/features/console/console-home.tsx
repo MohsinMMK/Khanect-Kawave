@@ -622,21 +622,18 @@ function shopColumns(
       id: "owner",
       header: t("console.detail.owner"),
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <TextCell value={row.owner_name.trim() || null} />,
     },
     email: {
       id: "email",
       header: t("console.register.ownerEmail"),
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => <bdi dir="ltr">{row.owner_email}</bdi>,
     },
     users: {
       id: "users",
       header: t("console.detail.users"),
       hideable: true,
-      hideOnMobile: true,
       cell: (row) =>
         t("console.detail.usersActive", {
           active: row.members_active,
@@ -648,7 +645,6 @@ function shopColumns(
       header: t("console.detail.lastActive"),
       sortKey: "active",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => lastActiveWhen(row.last_seen_at, now, words),
     },
     created: {
@@ -656,14 +652,12 @@ function shopColumns(
       header: t("console.detail.created"),
       sortKey: "created",
       hideable: true,
-      hideOnMobile: true,
       cell: (row) => formatConsoleDate(row.created_at, language),
     },
     finished: {
       id: "finished",
       header: t("console.detail.finishedSetup"),
       hideable: true,
-      hideOnMobile: true,
       cell: (row) =>
         row.setup_finished
           ? row.requested_at
