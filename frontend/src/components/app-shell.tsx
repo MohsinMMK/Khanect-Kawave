@@ -1212,7 +1212,7 @@ function AppSidebar({
                                 ))}
                               </SidebarMenu>
                             ) : (
-                              <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground/70">
+                              <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground">
                                 {t("shell.pinnedEmpty")}
                               </p>
                             )}
@@ -1234,7 +1234,7 @@ function AppSidebar({
                               ))}
                             </SidebarMenu>
                           ) : (
-                            <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground/70">
+                            <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground">
                               {t("shell.recentEmpty")}
                             </p>
                           )}

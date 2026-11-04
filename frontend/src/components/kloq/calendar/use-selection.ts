@@ -245,7 +245,8 @@ export function useSelectionController({
 
   const copy = useCallback(
     (ids?: readonly string[]) => {
-      const events = resolveForCopy(ids);
+      // iCalendar can't carry `readOnly`: pasted, a read-only event would become an ordinary one
+      const events = resolveForCopy(ids).filter((e) => !e.readOnly);
       if (events.length === 0) return;
       void writeEventsToClipboard(events, {
         locale: latest.current.g.locale,
@@ -283,7 +284,7 @@ export function useSelectionController({
 
   // deliberately never touches the clipboard
   const duplicate = useCallback(() => {
-    const events = resolveForCopy();
+    const events = resolveForCopy().filter((e) => !e.readOnly);
     if (events.length === 0) return;
     // copies land below the whole selection's span; if that doesn't fit the day, exactly on top
     const anchor = events[0]!;

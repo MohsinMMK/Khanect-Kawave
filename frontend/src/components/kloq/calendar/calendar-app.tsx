@@ -995,7 +995,7 @@ function CalendarAppInner({
         announce(announceColor(selection.selectedEvents(), color));
       },
       duplicate: () => {
-        const events = selection.selectedEvents();
+        const events = selection.selectedEvents().filter((e) => !e.readOnly);
         selection.duplicate();
         if (events.length === 1) announce(announceDuplicated(events[0], {}));
         else if (events.length > 1) announce(`${events.length} events duplicated`);

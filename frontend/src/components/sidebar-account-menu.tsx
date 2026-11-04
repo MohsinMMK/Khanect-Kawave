@@ -179,7 +179,7 @@ export function AccountMenu({
               </span>
               <span
                 dir="auto"
-                className="truncate text-xs text-sidebar-foreground/65"
+                className="truncate text-xs text-sidebar-foreground"
               >
                 {detail}
               </span>
@@ -188,7 +188,7 @@ export function AccountMenu({
               icon={UnfoldMoreIcon}
               strokeWidth={2}
               aria-hidden="true"
-              className="text-sidebar-foreground/65"
+              className="text-sidebar-foreground"
             />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" sideOffset={6}>

@@ -337,3 +337,33 @@ describe("register height", () => {
     )
   })
 })
+
+describe("contrast", () => {
+  it("adds no opacity to the sidebar text, already muted to the contrast limit", () => {
+    const dimmed = fs
+      .readdirSync(SOURCE_ROOT, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .filter((file) =>
+        /sidebar-foreground\/\d/.test(
+          fs.readFileSync(path.join(SOURCE_ROOT, file), "utf8")
+        )
+      )
+    expect(dimmed).toEqual([])
+  })
+
+  it("gives the dock an opaque surface when it can't blur the page", () => {
+    const stylesheet = fs.readFileSync(
+      path.join(SOURCE_ROOT, "index.css"),
+      "utf8"
+    )
+    const dock = /@utility dock-surface \{(?<body>[\s\S]*?)\n\}/.exec(
+      stylesheet
+    )?.groups?.body
+    // `bg-muted` is only 4% ink, so it would leave the page showing through.
+    const fallbacks = dock?.match(/\n {4}@apply [^;]+;/g)
+    expect(fallbacks).toHaveLength(2)
+    for (const fallback of fallbacks ?? []) {
+      expect(fallback).toContain("bg-popover")
+    }
+  })
+})

@@ -131,7 +131,7 @@ export function SidebarShopMenu({
               <span dir="auto" className="truncate font-medium">
                 {name}
               </span>
-              <span className="truncate text-xs text-sidebar-foreground/65">
+              <span className="truncate text-xs text-sidebar-foreground">
                 {t(ROLE_LABELS[role])}
               </span>
             </span>
@@ -139,7 +139,7 @@ export function SidebarShopMenu({
               icon={UnfoldMoreIcon}
               strokeWidth={2}
               aria-hidden="true"
-              className="text-sidebar-foreground/65"
+              className="text-sidebar-foreground"
             />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="bottom" align="start" sideOffset={6}>

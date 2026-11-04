@@ -440,6 +440,93 @@ describe("InlineField", () => {
     expect(onCancel).toHaveBeenCalledOnce()
   })
 
+  it("keeps a blank phone row open while its country code list is open", async () => {
+    const user = userEvent.setup()
+    const onCancel = vi.fn()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField
+        label="Mobile 2"
+        value=""
+        editor={{ kind: "phone" }}
+        canEdit
+        startEditing
+        onCancel={onCancel}
+        onSave={onSave}
+      />
+    )
+    await user.click(screen.getByRole("combobox", { name: "Country code" }))
+    await user.click(await screen.findByRole("option", { name: /India/ }))
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(onSave).not.toHaveBeenCalled()
+
+    await user.type(
+      screen.getByRole("textbox", { name: "Mobile 2" }),
+      "55551234"
+    )
+    expect(onSave).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce())
+    expect(onSave).toHaveBeenCalledWith("+91 55551234")
+    expect(onCancel).not.toHaveBeenCalled()
+  })
+
+  it("saves a typed number once, with the code chosen after typing it", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField
+        label="Mobile"
+        value="+974 5555 1234"
+        editor={{ kind: "phone" }}
+        canEdit
+        onSave={onSave}
+      />
+    )
+    const number = screen.getByRole("textbox", { name: "Mobile" })
+    await user.clear(number)
+    await user.type(number, "66667777")
+
+    await user.click(screen.getByRole("combobox", { name: "Country code" }))
+    expect(await screen.findByRole("option", { name: /India/ })).toBeVisible()
+    expect(onSave).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("option", { name: /India/ }))
+    expect(onSave).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce())
+    expect(onSave).toHaveBeenCalledWith("+91 66667777")
+  })
+
+  it("still keeps a typed number when the list is closed and the row is left", async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    renderField(
+      <InlineField
+        label="Mobile"
+        value="+974 5555 1234"
+        editor={{ kind: "phone" }}
+        canEdit
+        onSave={onSave}
+      />
+    )
+    const number = screen.getByRole("textbox", { name: "Mobile" })
+    await user.clear(number)
+    await user.type(number, "66667777")
+    await user.click(screen.getByRole("combobox", { name: "Country code" }))
+    await screen.findByRole("option", { name: /India/ })
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByRole("option", { name: /India/ })).toBeNull()
+    )
+    expect(onSave).not.toHaveBeenCalled()
+    expect(number).toHaveValue("66667777")
+
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce())
+    expect(onSave).toHaveBeenCalledWith("+974 66667777")
+  })
+
   it("shows a unit after the number", () => {
     renderField(
       <InlineField

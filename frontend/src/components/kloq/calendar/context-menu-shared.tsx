@@ -198,6 +198,8 @@ export function EventMenuItems({
     repeating ? `${repeating} repeating` : "",
   ].filter(Boolean);
   const readOnly = bulk ? editable === 0 : event.readOnly === true;
+  // a pasted copy is an ordinary event, so read-only events never reach the clipboard
+  const copyable = bulk ? n - locked : event.readOnly === true ? 0 : 1;
 
   const clearPreview = () => {
     restore.current?.();
@@ -292,7 +294,7 @@ export function EventMenuItems({
   };
 
   const duplicateItem = (
-    <ContextMenuItem onClick={duplicate} disabled={bulk ? editable === 0 : false}>
+    <ContextMenuItem onClick={duplicate} disabled={readOnly}>
       <CopyPlus />
       {bulk ? `Duplicate ${count(editable)}` : "Duplicate"}
       {bulk ? <Hint keys={["⌘", "D"]} /> : duplicateHint ? <Hint keys={duplicateHint} /> : null}
@@ -321,9 +323,9 @@ export function EventMenuItems({
 
       <ContextMenuSeparator />
 
-      <ContextMenuItem onClick={copy} disabled={!selection}>
+      <ContextMenuItem onClick={copy} disabled={!selection || copyable === 0}>
         <Clipboard />
-        {bulk ? `Copy ${count(n)}` : "Copy"}
+        {bulk ? `Copy ${count(copyable)}` : "Copy"}
         <Hint keys={["⌘", "C"]} />
       </ContextMenuItem>
       <ContextMenuItem onClick={cut} disabled={!selection || readOnly}>
@@ -384,6 +386,7 @@ export function EventMenuItems({
         <>
           <ContextMenuSeparator />
           <ContextMenuItem
+            disabled={copyable === 0}
             onClick={() => {
               void navigator.clipboard?.writeText(toICS(event)).catch(() => {});
             }}

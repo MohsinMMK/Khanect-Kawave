@@ -57,6 +57,9 @@ export type InlineEditor =
   /** Country code (Qatar unless the number says otherwise) and number. */
   | { kind: "phone" }
 
+/** The trigger of a list open in the row: the plain list or a phone code. */
+const OPEN_LIST_TRIGGER = '[role="combobox"][data-popup-open]'
+
 /** How long the saved tick stays beside the label. */
 const SAVED_TICK_MS = 1600
 
@@ -242,11 +245,13 @@ export function InlineField({
     remove.reset()
   }
 
-  // Leaving the row (not moving to its own shortcuts) keeps the change; a
-  // just-added row left blank goes away.
+  // Leaving the row (not moving to its own shortcuts or into its own list)
+  // keeps the change; a just-added row left blank goes away.
   function onRowBlur(event: FocusEvent<HTMLElement>) {
     const next = event.relatedTarget
     if (next instanceof Node && event.currentTarget.contains(next)) return
+    // An open list's popup sits outside the row but is still part of it.
+    if (event.currentTarget.querySelector(OPEN_LIST_TRIGGER)) return
     if (onCancel && !value.trim() && !draft.trim()) {
       onCancel()
       return

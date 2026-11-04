@@ -86,7 +86,7 @@ function ConsolePicture() {
               {t("console.title")}
             </span>
           </div>
-          <span className="mt-2 px-2 text-xs text-sidebar-foreground/65">
+          <span className="mt-2 px-2 text-xs text-sidebar-foreground">
             {t("console.nav.run")}
           </span>
           <span className="flex h-8 items-center gap-2 rounded-lg bg-sidebar-accent px-2 font-medium">
@@ -99,7 +99,7 @@ function ConsolePicture() {
               <Placeholder className={width} />
             </span>
           ))}
-          <span className="mt-4 px-2 text-xs text-sidebar-foreground/65">
+          <span className="mt-4 px-2 text-xs text-sidebar-foreground">
             {t("console.nav.watch")}
           </span>
           {["w-28", "w-16"].map((width, index) => (
@@ -187,18 +187,18 @@ function ShopPicture({
                 dir="auto"
                 className={cn(
                   "truncate font-medium",
-                  !shopName.trim() && "text-sidebar-foreground/65"
+                  !shopName.trim() && "text-sidebar-foreground"
                 )}
               >
                 {shownShop}
               </span>
-              <span className="truncate text-xs text-sidebar-foreground/65">
+              <span className="truncate text-xs text-sidebar-foreground">
                 Owner
               </span>
             </span>
             <HugeiconsIcon
               icon={UnfoldMoreIcon}
-              className="text-sidebar-foreground/65"
+              className="text-sidebar-foreground"
             />
           </div>
           <div className="flex h-8 items-center justify-between ps-2">

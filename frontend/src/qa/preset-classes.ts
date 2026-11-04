@@ -7,6 +7,8 @@ const classToken = /^[!a-z*@[\-(]/
 const utility = /[-:[/]/
 // Module paths (`from "@/components/ui/button"`) are not classes.
 const importLine = /^\s*import\s+"|\bfrom\s+"/
+// A class quoted in a comment is not on the component.
+const commentLine = /^\s*(?:\/\/|\/\*|\*|\{\/\*)/
 
 /** Quoted tokens per top-level declaration, keyed by its name. */
 export function tokensByDeclaration(
@@ -17,6 +19,7 @@ export function tokensByDeclaration(
   for (const line of source.split("\n")) {
     const name = line.match(declaration)?.[1]
     if (name) current = name
+    if (commentLine.test(line)) continue
     const group = (groups[current] ??= new Set())
     for (const match of line.matchAll(quotedString)) {
       for (const token of match[1]!.split(/\s+/)) if (token) group.add(token)
@@ -36,7 +39,7 @@ export function classesByDeclaration(source: string): Record<string, string[]> {
   for (const line of source.split("\n")) {
     const name = line.match(declaration)?.[1]
     if (name) current = name
-    if (importLine.test(line)) continue
+    if (importLine.test(line) || commentLine.test(line)) continue
     for (const match of line.matchAll(quotedString)) {
       const tokens = match[1]!.split(/\s+/).filter(Boolean)
       if (

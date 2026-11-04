@@ -264,7 +264,9 @@ macro_rules! transfer_step {
     };
 }
 
-/// A quote step, read from its audit row (the payload is never read).
+/// A quote step, read from its audit row (the payload is never read). An
+/// approved quote becomes a sales order on the same row, so the kind cannot
+/// tell a quote's steps apart: each source names actions only a quote has.
 macro_rules! quote_step {
     ($condition:literal) => {
         concat!(
@@ -275,7 +277,7 @@ macro_rules! quote_step {
                     ae.actor_user_id AS actor_user_id, NULL::text AS location_name,
                     FALSE AS backdated, swi.id AS target_id
              FROM audit_events ae
-             JOIN sales_work_items swi ON swi.id = ae.entity_id AND swi.kind = 'quotation'
+             JOIN sales_work_items swi ON swi.id = ae.entity_id
              LEFT JOIN parties p ON p.id = swi.party_id
              WHERE ae.entity_type = 'sales_work_item' AND ",
             $condition,
@@ -636,7 +638,11 @@ const ACTIVITY_SOURCES: &[ActivitySource] = &[
         kind: "quote_approved",
         target_type: Some("quote"),
         audience: Audience::SalesDocuments,
-        sql: quote_step!("ae.action = 'quote.approve'"),
+        // Accepting also confirms a draft sales order, which was never sent.
+        sql: quote_step!(
+            "(ae.action = 'quote.approve'
+                  OR (ae.action = 'sales_work.accept' AND swi.issued_at IS NOT NULL))"
+        ),
     },
     ActivitySource {
         kind: "quote_declined",
@@ -650,6 +656,7 @@ const ACTIVITY_SOURCES: &[ActivitySource] = &[
         audience: Audience::SalesDocuments,
         sql: quote_step!(
             "ae.action = 'sales_work.cancel'
+             AND swi.kind = 'quotation'
              AND (swi.quote_revision_id IS NOT NULL OR swi.issued_at IS NOT NULL)"
         ),
     },

@@ -2111,15 +2111,18 @@ async fn live_tests_calendar_activity_records_catalog_edits_and_targets() {
                     (SELECT id FROM users WHERE username='owner'));
          INSERT INTO sales_work_items (id, work_number, kind, status, party_id, created_by_user_id,
                 issued_at, cancelled_at, idempotency_key, payload_hash) VALUES
-            ('act-q1','QT-1','quotation','issued','act-customer',(SELECT id FROM users WHERE username='owner'),now(),NULL,'q1','h'),
+            ('act-q1','QT-1','sales_order','accepted','act-customer',(SELECT id FROM users WHERE username='owner'),now(),NULL,'q1','h'),
             ('act-q2','QT-2','quotation','issued','act-customer',(SELECT id FROM users WHERE username='owner'),now(),NULL,'q2','h'),
             ('act-q3','QT-3','quotation','cancelled','act-customer',(SELECT id FROM users WHERE username='owner'),now(),now(),'q3','h'),
             ('act-q4','QT-4','quotation','cancelled','act-customer',(SELECT id FROM users WHERE username='owner'),NULL,now(),'q4','h'),
             ('act-q5','QT-5','quotation','issued','act-customer',(SELECT id FROM users WHERE username='owner'),now(),NULL,'q5','h'),
-            ('act-o1','SO-1','sales_order','cancelled','act-customer',(SELECT id FROM users WHERE username='owner'),NULL,now(),'o1','h');
+            ('act-q6','QT-6','sales_order','accepted','act-customer',(SELECT id FROM users WHERE username='owner'),now(),NULL,'q6','h'),
+            ('act-q7','QT-7','sales_order','cancelled','act-customer',(SELECT id FROM users WHERE username='owner'),now(),now(),'q7','h'),
+            ('act-o1','SO-1','sales_order','cancelled','act-customer',(SELECT id FROM users WHERE username='owner'),NULL,now(),'o1','h'),
+            ('act-o2','SO-2','sales_order','accepted','act-customer',(SELECT id FROM users WHERE username='owner'),NULL,NULL,'o2','h');
          INSERT INTO quote_revisions (id, work_item_id, business_id, revision_number, issued_work_version,
                 snapshot_hash, public_snapshot, state, expires_at, issued_by_user_id, issued_at)
-            VALUES ('act-rev-1','act-q1','legacy-public',1,1,repeat('a',64),'{}','pending',
+            VALUES ('act-rev-1','act-q1','legacy-public',1,1,repeat('a',64),'{}','accepted',
                     now() + interval '30 days',(SELECT id FROM users WHERE username='owner'),now());
          UPDATE sales_work_items SET quote_revision_id = 'act-rev-1' WHERE id = 'act-q1';
          INSERT INTO purchase_orders(id,order_number,supplier_id,status,created_by_user_id,confirmed_by_user_id,
@@ -2222,6 +2225,34 @@ async fn live_tests_calendar_activity_records_catalog_edits_and_targets() {
             "sales_work.issue",
             "sales_work_item",
             "act-q5",
+        ),
+        (
+            "a-q6-issue",
+            me,
+            "sales_work.issue",
+            "sales_work_item",
+            "act-q6",
+        ),
+        (
+            "a-q6-accept",
+            me,
+            "sales_work.accept",
+            "sales_work_item",
+            "act-q6",
+        ),
+        (
+            "a-q7-cancel",
+            me,
+            "sales_work.cancel",
+            "sales_work_item",
+            "act-q7",
+        ),
+        (
+            "a-o2-accept",
+            me,
+            "sales_work.accept",
+            "sales_work_item",
+            "act-o2",
         ),
         (
             "a-tr-create",
@@ -2333,8 +2364,8 @@ async fn live_tests_calendar_activity_records_catalog_edits_and_targets() {
         ("service_edited", 1),
         ("customer_added", 1),
         ("supplier_added", 1),
-        ("quote_issued", 2),
-        ("quote_approved", 1),
+        ("quote_issued", 3),
+        ("quote_approved", 2),
         ("quote_declined", 1),
         ("quote_cancelled", 1),
         ("purchase_order", 2),
@@ -2410,6 +2441,26 @@ async fn live_tests_calendar_activity_records_catalog_edits_and_targets() {
         by_id("quote_issued:a-q1-issue")["party_name"],
         "Act Customer"
     );
+    // A quote the customer approved is a sales order on the same row now: its
+    // sent and approved steps stay listed and still open the quote.
+    assert_eq!(
+        by_id("quote_approved:a-q1-approve")["target"],
+        json!({"type": "quote", "id": "act-q1"})
+    );
+    assert_eq!(by_id("quote_approved:a-q6-accept")["label"], "QT-6");
+    assert_eq!(by_id("quote_issued:a-q6-issue")["label"], "QT-6");
+    // Confirming a draft order and cancelling the order a quote became are
+    // not quote steps.
+    let order_steps: Vec<&Value> = owner_today
+        .iter()
+        .filter(|entry| {
+            let id = entry["id"].as_str().unwrap_or_default();
+            id.ends_with(":a-o1-cancel")
+                || id.ends_with(":a-o2-accept")
+                || id.ends_with(":a-q7-cancel")
+        })
+        .collect();
+    assert!(order_steps.is_empty(), "{order_steps:?}");
     assert!(
         owner_today
             .iter()

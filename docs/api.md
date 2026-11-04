@@ -617,7 +617,7 @@ Kinds, who reads each, and what `target` opens:
 | `supplier_added` | A supplier's record is made | Owner, accountant | `party` |
 | `product_added`, `service_added` | The catalog record is made | Everyone | `product`, `service` |
 | `product_edited`, `service_edited` | A saved edit (audit rows `product.update`, `variant.update`, `service.update`); an item edit is labelled with the item and opens its product | Everyone | `product`, `service` |
-| `quote_issued`, `quote_approved`, `quote_declined`, `quote_cancelled` | A quote is sent, approved, declined, or cancelled after it was sent. Drafts and orders are not listed | `sales_document_read` | `quote` |
+| `quote_issued`, `quote_approved`, `quote_declined`, `quote_cancelled` | A quote is sent, approved, declined, or cancelled after it was sent. A quote's steps stay listed after approval makes it a sales order; drafts, and steps of an order itself (confirming a draft order, cancelling any order) are not listed | `sales_document_read` | `quote` |
 | `purchase_order`, `purchase_order_confirmed`, `purchase_order_cancelled` | The order is created, confirmed, cancelled | Owner, accountant | `purchase_order` |
 | `transfer`, `transfer_dispatched`, `transfer_received`, `transfer_returned`, `transfer_cancelled` | The matching transfer step (a loss is an `inventory_adjustment` document) | Owner, accountant | `transfer` |
 | `stocktake`, `stocktake_approved` | A count is started, approved | Owner, accountant | `stocktake` |

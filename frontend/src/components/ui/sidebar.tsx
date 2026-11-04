@@ -440,7 +440,7 @@ function SidebarGroupLabel({
     props: mergeProps<"div">(
       {
         className: cn(
-          "flex h-8 shrink-0 items-center rounded-lg px-3 text-xs font-medium text-sidebar-foreground/70 ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-(--duration-moderate) ease-(--ease-standard) group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
+          "flex h-8 shrink-0 items-center rounded-lg px-3 text-xs font-medium text-sidebar-foreground ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-(--duration-moderate) ease-(--ease-standard) group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
           className
         ),
       },
@@ -500,19 +500,19 @@ const sidebarMenuButtonVariants = cva(
         outline:
           "bg-background shadow-[0_0_0_1px_var(--sidebar-border)] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:shadow-[0_0_0_1px_var(--sidebar-accent)]",
       },
-      // Navigation rows are muted until hovered, open or active, so the
-      // current place stands out (owner direction, 18 Oct 2026). The large
-      // account rows keep full contrast.
+      // Navigation rows stay in the muted sidebar text until hovered, open or
+      // active, so the current place stands out (owner direction, 18 Oct
+      // 2026). That token is already muted to the contrast limit: no opacity.
       size: {
-        default: "h-11 text-sm text-sidebar-foreground/65",
-        sm: "h-8 text-xs text-sidebar-foreground/65",
+        default: "h-11 text-sm text-sidebar-foreground",
+        sm: "h-8 text-xs text-sidebar-foreground",
         lg: "h-14 px-3 text-sm group-data-[collapsible=icon]:p-0!",
         // The shop and account rows at the panel's top and foot: a mark,
-        // two lines and a chevron in one 44px row, at full contrast.
+        // two lines and a chevron in one 44px row.
         account: "h-11 gap-2.5 px-1.5 text-sm text-sidebar-foreground",
         // Icon-only section buttons in a two-column sidebar's rail: the same
         // row height and 16px icons as the panel rows beside them.
-        rail: "size-11 justify-center p-0 text-sidebar-foreground/65 group-data-[collapsible=icon]:size-11!",
+        rail: "size-11 justify-center p-0 text-sidebar-foreground group-data-[collapsible=icon]:size-11!",
       },
     },
     defaultVariants: {

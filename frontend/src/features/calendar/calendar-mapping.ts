@@ -293,6 +293,11 @@ function planSingle(
   switch (change.type) {
     case "add":
       checkWritableId(change.event.id)
+      if (change.event.readOnly)
+        throw new CalendarPlanError(
+          "read_only",
+          "Read-only events can't be changed."
+        )
       return [{ kind: "create", id: change.event.id, event: change.event }]
     case "update": {
       checkWritableId(change.id)

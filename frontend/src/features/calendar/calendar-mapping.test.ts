@@ -359,6 +359,10 @@ describe("planChange", () => {
     expect(() =>
       planChange({ type: "add", event: { ...event, id: "short" } })
     ).toThrow(CalendarPlanError)
+    // A copy of a record date has a fresh, valid id but is still read-only.
+    expect(() =>
+      planChange({ type: "add", event: { ...event, readOnly: true } })
+    ).toThrow(CalendarPlanError)
   })
 })
 
