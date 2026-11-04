@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react"
+import { useRef, type ComponentProps, type ReactNode } from "react"
 
 import {
   Command,
@@ -42,9 +42,13 @@ export function PaletteDialog({
   footer?: ReactNode
   children: ReactNode
 }) {
+  // The dialog places focus, not the input's autoFocus: a sheet closing as the
+  // palette opens (the phone sidebar) hands focus back to its trigger just
+  // after autoFocus runs, and the dialog skips an input that already has focus.
+  const inputRef = useRef<HTMLInputElement>(null)
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <CommandDialogPopup finalFocus={finalFocus}>
+      <CommandDialogPopup initialFocus={inputRef} finalFocus={finalFocus}>
         <CommandDialogPrimitive.Title className="sr-only">
           {title}
         </CommandDialogPrimitive.Title>
@@ -58,6 +62,8 @@ export function PaletteDialog({
           onValueChange={onQueryChange}
         >
           <CommandInput
+            ref={inputRef}
+            autoFocus={false}
             // Automatic direction keeps English placeholders readable in RTL.
             dir="auto"
             placeholder={placeholder}
