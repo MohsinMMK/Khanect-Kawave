@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import { Invoice01Icon } from "@hugeicons/core-free-icons"
 
+import { RegisterContent } from "@/components/register-content"
 import { PermissionAlert } from "@/components/query-state"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
@@ -229,7 +230,7 @@ export function AccountingWorkspace({
             primaryAction={primaryAction}
           />
 
-          <section className="flex min-w-0 flex-col gap-4 pt-4">
+          <RegisterContent tableOnly>
             {view === "reports" ? (
               <ReportsPanel onDownloadAction={setDownload} />
             ) : null}
@@ -257,7 +258,7 @@ export function AccountingWorkspace({
             {view === "opening" ? (
               <OpeningPanel onBusyChange={updateBusy} />
             ) : null}
-          </section>
+          </RegisterContent>
 
           {accountPageOpen ? null : accountSheet}
           {periodPageOpen ? null : periodSheet}

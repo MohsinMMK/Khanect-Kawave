@@ -40,17 +40,11 @@ export function productColumns(
       id: "name",
       header: "Product",
       sortKey: "name",
+      media: (row) => (
+        <CatalogProductTile product={row.product} serialized={row.serialized} />
+      ),
       cell: (row) => (
-        <NameCell
-          tile={
-            <CatalogProductTile
-              product={row.product}
-              serialized={row.serialized}
-            />
-          }
-          name={row.product.name}
-          onOpen={() => onOpen(row)}
-        />
+        <NameCell name={row.product.name} onOpen={() => onOpen(row)} />
       ),
     },
     brand: {
@@ -99,13 +93,8 @@ export function itemColumns(
       id: "name",
       header: "Item",
       sortKey: "name",
-      cell: (row) => (
-        <NameCell
-          tile={<CatalogItemTile variant={row} product={row.product} />}
-          name={row.name}
-          onOpen={() => onOpen(row)}
-        />
-      ),
+      media: (row) => <CatalogItemTile variant={row} product={row.product} />,
+      cell: (row) => <NameCell name={row.name} onOpen={() => onOpen(row)} />,
     },
     sku: {
       id: "sku",
@@ -188,18 +177,15 @@ export function brandColumns(
       id: "name",
       header: "Brand",
       sortKey: "name",
-      cell: (row) => (
-        <NameCell
-          tile={
-            <CatalogBrandTile
-              brandId={row.brand.id}
-              hasLogo={row.brand.has_logo}
-              name={row.brand.name}
-            />
-          }
+      media: (row) => (
+        <CatalogBrandTile
+          brandId={row.brand.id}
+          hasLogo={row.brand.has_logo}
           name={row.brand.name}
-          onOpen={() => onOpen(row)}
         />
+      ),
+      cell: (row) => (
+        <NameCell name={row.brand.name} onOpen={() => onOpen(row)} />
       ),
     },
     products: {
@@ -238,16 +224,13 @@ export function categoryColumns(
       id: "name",
       header: "Category",
       sortKey: "name",
+      media: () => (
+        <IconTile size="sm" aria-hidden="true">
+          <HugeiconsIcon icon={Folder01Icon} aria-hidden="true" />
+        </IconTile>
+      ),
       cell: (row) => (
-        <NameCell
-          tile={
-            <IconTile size="sm" aria-hidden="true">
-              <HugeiconsIcon icon={Folder01Icon} aria-hidden="true" />
-            </IconTile>
-          }
-          name={row.category.name}
-          onOpen={() => onOpen(row)}
-        />
+        <NameCell name={row.category.name} onOpen={() => onOpen(row)} />
       ),
     },
     products: {
@@ -288,17 +271,12 @@ export function serviceColumns(
       id: "name",
       header: "Service",
       sortKey: "name",
-      cell: (row) => (
-        <NameCell
-          tile={
-            <IconTile size="sm" aria-hidden="true">
-              <HugeiconsIcon icon={Wrench01Icon} aria-hidden="true" />
-            </IconTile>
-          }
-          name={row.name}
-          onOpen={() => onOpen(row)}
-        />
+      media: () => (
+        <IconTile size="sm" aria-hidden="true">
+          <HugeiconsIcon icon={Wrench01Icon} aria-hidden="true" />
+        </IconTile>
       ),
+      cell: (row) => <NameCell name={row.name} onOpen={() => onOpen(row)} />,
     },
     price: {
       id: "price",

@@ -8,9 +8,9 @@ import {
 /* URL search contract                                                       */
 /* ------------------------------------------------------------------------ */
 
-const SUPPLIER_URL_VIEWS = ["archived"] as const
+const SUPPLIER_URL_VIEWS = ["list", "archived"] as const
 type SupplierUrlView = (typeof SUPPLIER_URL_VIEWS)[number]
-export type SupplierView = "list" | SupplierUrlView
+export type SupplierView = "table" | SupplierUrlView
 
 export const SUPPLIER_TYPES = ["person", "company"] as const
 export type SupplierType = (typeof SUPPLIER_TYPES)[number]

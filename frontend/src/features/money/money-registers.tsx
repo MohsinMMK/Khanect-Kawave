@@ -11,6 +11,7 @@ import {
   Tag01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice, FilterDateRange } from "@/components/filter-fields"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
@@ -72,7 +73,7 @@ import {
 import { RegisterEmpty } from "@/components/register-empty"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { collectRegisterRows, exportColumnsFromTable } from "@/lib/export-table"
-import { RegisterList } from "@/components/register-list"
+import { RegisterRecords } from "@/components/register-records"
 import { EXPENSE_LAYOUT_STORAGE_KEY, ExpenseSheet } from "./expense-sheet"
 import { PAYMENT_LAYOUT_STORAGE_KEY, PaymentSheet } from "./payment-sheet"
 
@@ -424,12 +425,12 @@ export function PaymentsRegister({
           moreActions={[download, ...moreActions]}
           primaryAction={primaryAction}
         />
-        <section
+        <RegisterContent
           aria-label={words.caption}
-          className="flex min-w-0 flex-col gap-4 pt-4"
+
           data-view={view}
         >
-          <RegisterList
+          <RegisterRecords
             register={register}
             columns={columns}
             caption={words.caption}
@@ -455,7 +456,7 @@ export function PaymentsRegister({
             columnMenu={columnState.menu}
             recovery="Payments could not be loaded. Check the connection and try again."
           />
-        </section>
+        </RegisterContent>
       </div>
       {pageOpen ? null : sheet}
     </>
@@ -752,12 +753,12 @@ export function ExpensesRegister({
           moreActions={[download, ...moreActions]}
           primaryAction={primaryAction}
         />
-        <section
+        <RegisterContent
           aria-label="Expenses"
-          className="flex min-w-0 flex-col gap-4 pt-4"
+
           data-view="expenses"
         >
-          <RegisterList
+          <RegisterRecords
             register={register}
             columns={columns}
             caption="Expenses"
@@ -783,7 +784,7 @@ export function ExpensesRegister({
             columnMenu={columnState.menu}
             recovery="Expenses could not be loaded. Check the connection and try again."
           />
-        </section>
+        </RegisterContent>
       </div>
       {pageOpen ? null : sheet}
     </>

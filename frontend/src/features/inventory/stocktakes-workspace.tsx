@@ -13,6 +13,7 @@ import {
   Settings02Icon,
 } from "@hugeicons/core-free-icons"
 
+import { RegisterContent } from "@/components/register-content"
 import { AppSelect } from "@/components/app-select"
 import { FilterChoice } from "@/components/filter-fields"
 import { FormSheet } from "@/components/form-sheet"
@@ -1091,11 +1092,7 @@ export function StocktakesWorkspace({
             </RecordSections>
           </RecordAddSheet>
 
-          <section
-            ref={pagingArea}
-            aria-label="Stock counts"
-            className="flex min-w-0 flex-col gap-4 pt-4"
-          >
+          <RegisterContent ref={pagingArea} aria-label="Stock counts">
             {formError && !createOpen && !editing ? (
               <Alert variant="destructive">
                 <AlertTitle>Stock count action failed</AlertTitle>
@@ -1153,7 +1150,7 @@ export function StocktakesWorkspace({
                 />
               )}
             </QueryGate>
-          </section>
+          </RegisterContent>
 
           {pageOpen ? null : stocktakeSheet}
 

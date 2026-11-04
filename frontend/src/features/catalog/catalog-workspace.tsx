@@ -17,6 +17,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 
+import { RegisterContent } from "@/components/register-content"
 import { PermissionAlert, QueryGate } from "@/components/query-state"
 import {
   RecordsTable,
@@ -989,11 +990,7 @@ export function CatalogWorkspace({
           primaryAction={primaryAction}
         />
         <TabsContent value="products" motion="fade">
-          <section
-            ref={productPagingArea}
-            aria-label="Products"
-            className="flex min-w-0 flex-col gap-4 pt-4"
-          >
+          <RegisterContent ref={productPagingArea} aria-label="Products">
             <CategoriesAlert
               failed={Boolean(categories.error)}
               retrying={categories.isFetching}
@@ -1034,14 +1031,10 @@ export function CatalogWorkspace({
               )}
             </QueryGate>
             {canWrite ? null : <PermissionAlert action="write catalog" />}
-          </section>
+          </RegisterContent>
         </TabsContent>
         <TabsContent value="brands" motion="fade">
-          <section
-            ref={brandPagingArea}
-            aria-label="Brands"
-            className="flex min-w-0 flex-col gap-4 pt-4"
-          >
+          <RegisterContent ref={brandPagingArea} aria-label="Brands">
             <QueryGate
               isPending={brands.isPending || catalogLoading}
               error={brands.error ?? products.error ?? variants.error}
@@ -1077,14 +1070,10 @@ export function CatalogWorkspace({
                 />
               )}
             </QueryGate>
-          </section>
+          </RegisterContent>
         </TabsContent>
         <TabsContent value="categories" motion="fade">
-          <section
-            ref={categoryPagingArea}
-            aria-label="Categories"
-            className="flex min-w-0 flex-col gap-4 pt-4"
-          >
+          <RegisterContent ref={categoryPagingArea} aria-label="Categories">
             <QueryGate
               isPending={categories.isPending || catalogLoading}
               error={categories.error ?? products.error ?? variants.error}
@@ -1148,14 +1137,10 @@ export function CatalogWorkspace({
                 />
               )}
             </QueryGate>
-          </section>
+          </RegisterContent>
         </TabsContent>
         <TabsContent value="variants" motion="fade">
-          <section
-            ref={itemPagingArea}
-            aria-label="Items"
-            className="flex min-w-0 flex-col gap-4 pt-4"
-          >
+          <RegisterContent ref={itemPagingArea} aria-label="Items">
             <QueryGate
               isPending={catalogLoading}
               error={variants.error ?? products.error}
@@ -1190,14 +1175,10 @@ export function CatalogWorkspace({
                 />
               )}
             </QueryGate>
-          </section>
+          </RegisterContent>
         </TabsContent>
         <TabsContent value="services" motion="fade">
-          <section
-            ref={servicePagingArea}
-            aria-label="Services"
-            className="flex min-w-0 flex-col gap-4 pt-4"
-          >
+          <RegisterContent ref={servicePagingArea} aria-label="Services">
             <QueryGate
               isPending={services.isPending}
               error={services.error}
@@ -1229,7 +1210,7 @@ export function CatalogWorkspace({
                 />
               )}
             </QueryGate>
-          </section>
+          </RegisterContent>
         </TabsContent>
       </Tabs>
       {pageLevel === "service" ? null : serviceSheet}

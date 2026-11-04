@@ -553,6 +553,38 @@ body {
   }
 }
 
+/* A record's row outside a table: the same shades as a table row. */
+@utility record-row-tint {
+  &:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--background),
+      var(--color-black) 2%
+    );
+  }
+  &[data-state="selected"] {
+    background-color: color-mix(
+      in srgb,
+      var(--background),
+      var(--color-black) 4%
+    );
+  }
+  &:is(.dark *):hover {
+    background-color: color-mix(
+      in srgb,
+      var(--background),
+      var(--color-white) 2%
+    );
+  }
+  &:is(.dark *)[data-state="selected"] {
+    background-color: color-mix(
+      in srgb,
+      var(--background),
+      var(--color-white) 4%
+    );
+  }
+}
+
 @utility pinned-edge {
   --pinned-fill: var(--background);
   background-color: var(--background);

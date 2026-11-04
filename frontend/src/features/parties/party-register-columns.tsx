@@ -1,3 +1,4 @@
+import type { RecordListFacts } from "@/components/record-list-model"
 import { type RecordsTableColumn } from "@/components/records-table"
 import {
   ContactListCell,
@@ -35,6 +36,40 @@ type SharedPartyColumn =
 export const PARTY_SEARCH_PLACEHOLDER = "Find name, phone, email or contact"
 
 /**
+ * What a party's row says in a List: picture, name, person or company and the
+ * best way to reach them. Each page adds its own, such as a customer's balance.
+ */
+export function partyListFacts<R extends Party>(
+  kind: PartyRecordKind,
+  onOpen: (row: R) => void
+): RecordListFacts<R> {
+  const columns = partyRegisterColumns<R>(kind, onOpen)
+  return {
+    media: columns.name.media,
+    title: {
+      header: columns.name.header,
+      cell: (row) => (
+        <RecordLinkCell
+          label={row.display_name}
+          accessibleLabel={`Show ${row.display_name}`}
+          onOpen={() => onOpen(row)}
+        />
+      ),
+    },
+    details: [
+      columns.type,
+      {
+        header: "Contact",
+        cell: (row) =>
+          (row.phone ? formatPhone(row.phone) : "") ||
+          row.email ||
+          row.contact_name,
+      },
+    ],
+  }
+}
+
+/**
  * The party columns of the Customers and Suppliers registers, by id. Each
  * page adds its own (customer group and balance, supplier terms). A long
  * name truncates within its cell; the full name stays in the title and the
@@ -51,9 +86,9 @@ export function partyRegisterColumns<R extends Party>(
       id: "name",
       header: customer ? "Customer" : "Supplier",
       sortKey: "name",
+      media: (row) => <PartyAvatar party={row} size="sm" />,
       cell: (row) => (
-        <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-          <PartyAvatar party={row} size="sm" />
+        <>
           <RecordLinkCell
             label={row.display_name}
             accessibleLabel={`Show ${row.display_name}`}
@@ -64,7 +99,7 @@ export function partyRegisterColumns<R extends Party>(
               {customer ? "Also a supplier" : "Also a customer"}
             </Badge>
           ) : null}
-        </span>
+        </>
       ),
     },
     type: {

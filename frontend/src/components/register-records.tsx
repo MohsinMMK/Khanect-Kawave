@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
 import { QueryGate } from "@/components/query-state"
+import type { RecordListFacts } from "@/components/record-list-model"
 import {
   RecordsTable,
   type RecordsTableColumn,
@@ -10,7 +11,7 @@ import {
 import { SettlingRows } from "@/components/settling-rows"
 import { TablePager, type TablePagerProps } from "@/components/table-pager"
 
-/** What `useRegisterPage` and `useCursorPages` return for a paged List. */
+/** What `useRegisterPage` and `useCursorPages` return for a paged register. */
 export type PagedRegister<R> = {
   query: { isPending: boolean; refetch: () => unknown }
   rows: R[]
@@ -22,12 +23,12 @@ export type PagedRegister<R> = {
 }
 
 /**
- * A register's List, shared by the Customers standard: loading and retry,
- * then the table (or the empty state) with its pager. A page that fails
- * after rows were shown keeps them and the pager (Try again sits in the
- * pager) instead of replacing the register with an alert.
+ * A register's paged records, shared by the Customers standard: loading and
+ * retry, then the Table or List (or the empty state) with its pager. A page
+ * that fails after rows were shown keeps them and the pager (Try again sits
+ * in the pager) instead of replacing the register with an alert.
  */
-export function RegisterList<R extends { id: string }>({
+export function RegisterRecords<R extends { id: string }>({
   register,
   columns,
   caption,
@@ -37,6 +38,7 @@ export function RegisterList<R extends { id: string }>({
   sort,
   columnMenu,
   recovery,
+  listFacts,
 }: {
   register: PagedRegister<R>
   columns: RecordsTableColumn<R>[]
@@ -47,6 +49,8 @@ export function RegisterList<R extends { id: string }>({
   sort?: RecordsTableSort
   columnMenu?: RecordsTableColumnMenu
   recovery: string
+  /** What a row says in the List; left out, it comes from `columns`. */
+  listFacts?: RecordListFacts<R>
 }) {
   const { query, rows, settling, pager, area, error } = register
   return (
@@ -73,6 +77,7 @@ export function RegisterList<R extends { id: string }>({
               columnMenu={columnMenu}
               columnFit
               pinFirstColumn
+              listFacts={listFacts}
               pager={<TablePager {...pager} />}
             />
           </SettlingRows>

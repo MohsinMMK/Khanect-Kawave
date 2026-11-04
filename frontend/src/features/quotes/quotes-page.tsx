@@ -10,6 +10,7 @@ import {
   Tag01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice } from "@/components/filter-fields"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
@@ -20,7 +21,7 @@ import {
 } from "@/components/records-table"
 import { announceHiddenColumn } from "@/components/records-table-notices"
 import { TextCell } from "@/components/register-cells"
-import { RegisterList } from "@/components/register-list"
+import { RegisterRecords } from "@/components/register-records"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
@@ -178,7 +179,7 @@ export function QuotesPage({
     onSearchChange(
       next === "overview"
         ? { view: next, stage: undefined, page: undefined }
-        : { view: next === "list" ? undefined : next, page: undefined }
+        : { view: next === "table" ? undefined : next, page: undefined }
     )
   }
 
@@ -305,7 +306,8 @@ export function QuotesPage({
                 direction={sortDirection}
                 options={QUOTE_SORT_OPTIONS}
                 onSortChange={(key, next) => setSort(`${key}_${next}`)}
-                columns={view === "list" ? OPTIONAL_QUOTE_COLUMNS : undefined}
+                columns={view === "table" ? OPTIONAL_QUOTE_COLUMNS : undefined}
+                layouts={false}
                 hiddenColumns={hiddenColumns}
                 onToggleColumn={toggleColumn}
               />
@@ -370,10 +372,9 @@ export function QuotesPage({
             render: <Link to="/quotes/new" search={{}} />,
           }}
         />
-        <section
+        <RegisterContent
+          layout={view === "list" ? "list" : "table"}
           aria-label="Quotes"
-          // Every view keeps 16px clear of the view row's rule, as on Invoices.
-          className="flex min-w-0 flex-col gap-4 pt-4"
           data-view={view}
         >
           <QuoteViewContent
@@ -388,7 +389,7 @@ export function QuotesPage({
               onSearchChange({ view: undefined, stage: next })
             }
           />
-        </section>
+        </RegisterContent>
       </Tabs>
       <QuoteSidePanel
         workId={search.quote}
@@ -436,6 +437,7 @@ function QuoteViewContent({
     />
   )
   switch (view) {
+    case "table":
     case "list":
       return (
         <QuoteList
@@ -486,7 +488,7 @@ function QuoteList({
     { page, onPageChange, size }
   )
   return (
-    <RegisterList
+    <RegisterRecords
       register={register}
       columns={columns}
       caption="Quotes"

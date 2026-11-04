@@ -1,3 +1,4 @@
+import { RegisterContent } from "@/components/register-content"
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { FilterChoice } from "@/components/filter-fields"
 import { useEffect, useRef, useState } from "react"
@@ -766,12 +767,7 @@ export function TransfersWorkspace({
               : null
           }
         />
-        <section
-          ref={pagingArea}
-          aria-label="Transfers"
-          // 16px clear of the view row's rule, as the Customers register.
-          className="flex min-w-0 flex-col gap-4 pt-4"
-        >
+        <RegisterContent ref={pagingArea} aria-label="Transfers">
           {sheetOpen ? null : actionAlerts}
           {needsSecondLocation && allRows.length > 0 ? (
             <p
@@ -855,7 +851,7 @@ export function TransfersWorkspace({
               />
             )}
           </QueryGate>
-        </section>
+        </RegisterContent>
       </Tabs>
       {canManage ? (
         <TransferDraftSheet

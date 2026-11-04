@@ -1018,13 +1018,18 @@ export function WorkspaceToolbar({
               ref={viewRow ? setViewRowElement : undefined}
               data-slot="workspace-toolbar-row"
               className={cn(
-                "mb-2 flex min-w-0 items-center gap-2",
+                "flex min-w-0 items-center gap-2",
                 // The phone view row keeps the same two rules, edge to edge,
                 // and the header band's size: its 36px tab tray and controls
-                // sit 6px clear of each rule (-mt-2 takes back the Tabs root's
-                // gap).
-                viewRow &&
-                  cn(REGISTER_RULE, "-mx-4 -mt-2 px-4 py-1.5 sm:-mx-6 sm:px-6")
+                // sit 6px clear of each rule (-mt-2 and -mb-2 take back the
+                // Tabs root's gap, so what follows starts at the rule, as on
+                // desktop).
+                viewRow
+                  ? cn(
+                      REGISTER_RULE,
+                      "-mx-4 -mt-2 -mb-2 px-4 py-1.5 sm:-mx-6 sm:px-6"
+                    )
+                  : "mb-2"
               )}
             >
               {viewNode}
@@ -1038,7 +1043,12 @@ export function WorkspaceToolbar({
         <div
           role="group"
           aria-label={t("toolbar.appliedFilters")}
-          className="mb-2 flex min-w-0 flex-wrap items-center gap-2"
+          // Under a view band the chips keep the same 16px from the rule, and
+          // the Tabs root's gap goes, so the view under them keeps its 16px.
+          className={cn(
+            "flex min-w-0 flex-wrap items-center gap-2",
+            viewRow ? "mt-4 -mb-2" : "mb-2"
+          )}
         >
           {allChips.map((chip) => (
             <Button

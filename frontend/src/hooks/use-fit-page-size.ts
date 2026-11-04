@@ -14,16 +14,20 @@ const PAGER_HEIGHT = 56
 /** Waits for a resize to settle, so dragging a window does not refetch. */
 const SETTLE_MS = 150
 
-/** Whole rows that fit `available` pixels under a heading row, kept within the page limits. */
+/**
+ * Whole rows that fit `available` pixels under a heading row, kept within the
+ * page limits. A List with several `columns` holds that many records a row.
+ */
 export function fitRowCount(
   available: number,
   rowHeight: number,
-  headingHeight: number
+  headingHeight: number,
+  columns = 1
 ): number {
   const rows = Math.floor(
     (available - headingHeight) / (rowHeight || ROW_HEIGHT)
   )
-  return Math.min(FIT_ROWS_MAX, Math.max(FIT_ROWS_MIN, rows))
+  return Math.min(FIT_ROWS_MAX, Math.max(FIT_ROWS_MIN, rows * columns))
 }
 
 /**
@@ -53,6 +57,14 @@ function measure(area: HTMLElement): number | null {
     learned.heading = height("thead") || learned.heading
     if (frame.clientHeight > 0 && area.clientHeight > frame.clientHeight)
       learned.chrome = area.clientHeight - frame.clientHeight
+    const list = frame.querySelector('[data-slot="record-list"]')
+    if (list && frame.clientHeight > 0)
+      return fitRowCount(
+        frame.clientHeight,
+        height('[data-slot="record-list-entry"]'),
+        0,
+        getComputedStyle(list).gridTemplateColumns.split(" ").length
+      )
   }
   // Before the frame is drawn (loading) the area less the pager is its height.
   const available = frame

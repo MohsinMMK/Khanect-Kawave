@@ -8,6 +8,7 @@ import {
 import { useQuery } from "@tanstack/react-query"
 import { useMemo, useRef, useState } from "react"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice, FilterSection } from "@/components/filter-fields"
 import { DatePickerField } from "@/components/date-picker-field"
 import {
@@ -648,12 +649,7 @@ export function StockMovementsWorkspace({
           moreActions={[download]}
         />
 
-        <section
-          ref={area}
-          aria-label="Stock history"
-          // 16px clear of the view row's rule, as the Customers register.
-          className="flex min-w-0 flex-col gap-4 pt-4"
-        >
+        <RegisterContent ref={area} aria-label="Stock history">
           <QueryGate
             isPending={movements.isPending}
             error={movementsError}
@@ -713,7 +709,7 @@ export function StockMovementsWorkspace({
               </SettlingRows>
             )}
           </QueryGate>
-        </section>
+        </RegisterContent>
       </Tabs>
       {pageOpen ? null : movementSheet}
     </>

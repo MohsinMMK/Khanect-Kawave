@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react"
+import { useContext, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowDown01Icon,
@@ -15,6 +15,12 @@ import {
 import { Link } from "@tanstack/react-router"
 
 import { DataTableFrame } from "@/components/data-table-frame"
+import { RecordList } from "@/components/record-list"
+import {
+  recordListFacts,
+  rowClickTarget,
+  type RecordListFacts,
+} from "@/components/record-list-model"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -44,11 +50,14 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { useLanguage, useT, type Translate } from "@/lib/i18n/i18n"
+import { RegisterLayoutContext } from "@/lib/register-layout"
 
 export type RecordsTableColumn<T> = {
   id: string
   header: string
   cell: (row: T) => ReactNode
+  /** The record's picture: before the cell in a table, beside both lines in a List. */
+  media?: (row: T) => ReactNode
   kind?: "status" | "actions" | "default"
   width?: "identity" | "compact" | "money"
   wrap?: boolean
@@ -82,18 +91,6 @@ type RecordsTableRowLink =
   | { to: "/documents/$documentId"; params: { documentId: string } }
   | { to: "/devices/$deviceId"; params: { deviceId: string } }
 
-/** Controls inside a row keep their own click; the row ignores them. */
-const ROW_CLICK_IGNORE =
-  "a, button, input, select, textarea, label, [role='menuitem'], [role='checkbox'], [data-row-click='ignore']"
-
-function rowClickTarget(event: MouseEvent<HTMLTableRowElement>) {
-  const target = event.target
-  if (!(target instanceof Element)) return false
-  if (target.closest(ROW_CLICK_IGNORE)) return false
-  // Selecting text in a row is not a click on it.
-  return !window.getSelection()?.toString()
-}
-
 export function RecordsTable<T extends { id: string }>({
   rows,
   columns,
@@ -117,6 +114,7 @@ export function RecordsTable<T extends { id: string }>({
   footer,
   columnFit,
   pinFirstColumn,
+  listFacts,
 }: {
   rows: T[]
   columns: RecordsTableColumn<T>[]
@@ -174,8 +172,14 @@ export function RecordsTable<T extends { id: string }>({
    * scroll sideways, and the far edge fades (see `Table`'s `pinStart`).
    */
   pinFirstColumn?: boolean
+  /**
+   * What a row says when the viewer shows this register as a List; left out,
+   * it comes from `columns`.
+   */
+  listFacts?: RecordListFacts<T>
 }) {
   const t = useT()
+  const layout = useContext(RegisterLayoutContext)
   if (rows.length === 0)
     return emptyTitle === undefined ? null : (
       <Empty className="min-h-64" kind={emptyKind}>
@@ -190,6 +194,20 @@ export function RecordsTable<T extends { id: string }>({
         </EmptyHeader>
         {emptyAction ? <EmptyContent>{emptyAction}</EmptyContent> : null}
       </Empty>
+    )
+
+  if (fit && layout === "list" && !rowLink)
+    return (
+      <DataTableFrame label={caption} sideways={false} pager={pager}>
+        <RecordList
+          rows={rows}
+          facts={listFacts ?? recordListFacts(columns)}
+          onRowClick={onRowClick}
+          selectedRowId={selectedRowId}
+          rowActions={rowActions}
+          footer={footer}
+        />
+      </DataTableFrame>
     )
 
   // Pinning needs the first column to lead; with a row link column in
@@ -309,7 +327,14 @@ export function RecordsTable<T extends { id: string }>({
                   }
                 >
                   {/* Call render callbacks directly to retain input identity. */}
-                  {column.cell(row)}
+                  {column.media ? (
+                    <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
+                      {column.media(row)}
+                      {column.cell(row)}
+                    </span>
+                  ) : (
+                    column.cell(row)
+                  )}
                 </TableCell>
               ))}
               {rowActions ? (

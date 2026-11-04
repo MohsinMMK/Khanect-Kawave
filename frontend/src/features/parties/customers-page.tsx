@@ -13,9 +13,11 @@ import { useNavigate } from "@tanstack/react-router"
 import { UserGroupIcon, UserIcon } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice } from "@/components/filter-fields"
 import { MoneyText } from "@/components/money-text"
 import { useSheetLayout } from "@/components/record-sheet-model"
+import type { RecordListFacts } from "@/components/record-list-model"
 import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
@@ -26,7 +28,7 @@ import type { StatusTone } from "@/lib/status-tones"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterEmpty } from "@/components/register-empty"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
-import { RegisterList } from "@/components/register-list"
+import { RegisterRecords } from "@/components/register-records"
 import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -94,6 +96,7 @@ import {
 } from "./party-sheet-model"
 import {
   PARTY_SEARCH_PLACEHOLDER,
+  partyListFacts,
   partyRegisterColumns,
 } from "./party-register-columns"
 import { PartyImportSheet } from "./party-import-sheet"
@@ -115,7 +118,7 @@ function CustomerBalanceStatus({ state }: { state: CustomerBalance }) {
 }
 
 /**
- * `/customers`: the customer register in views the viewer picks (List,
+ * `/customers`: the customer register in views the viewer picks (Table, List,
  * Board, Archived), with server search, balance, type and group filters and
  * server sort. View, search, filters, sort and the customer shown in the
  * side sheet live in the URL (defaults omitted).
@@ -234,7 +237,7 @@ export function CustomersPage({
   )
 
   function openView(next: CustomerView) {
-    onSearchChange({ view: next === "list" ? undefined : next })
+    onSearchChange({ view: next === "table" ? undefined : next })
   }
 
   function setBalance(next: CustomerBalance[]) {
@@ -310,6 +313,14 @@ export function CustomersPage({
     () => order.filter((id) => !hidden.includes(id as OptionalCustomerColumn)),
     [order, hidden]
   )
+  const listFacts = useMemo(() => {
+    const byId = customerColumns(openRow)
+    return {
+      ...partyListFacts<CustomerRegisterRow>("customer", openRow),
+      value: byId.owed,
+      status: byId.balance,
+    }
+  }, [openRow])
   const columns = useMemo(() => {
     const byId = customerColumns(openRow)
     return shownIds.map((id) => byId[id])
@@ -379,7 +390,12 @@ export function CustomersPage({
               direction={direction}
               options={CUSTOMER_SORT_OPTIONS}
               onSortChange={(key, next) => setSort(`${key}_${next}`)}
-              columns={view === "board" ? undefined : OPTIONAL_CUSTOMER_COLUMNS}
+              columns={
+                view === "board" || view === "list"
+                  ? undefined
+                  : OPTIONAL_CUSTOMER_COLUMNS
+              }
+              layouts={view === "archived"}
               hiddenColumns={hidden}
               onToggleColumn={toggleColumn}
             />
@@ -459,11 +475,11 @@ export function CustomersPage({
               : null
           }
         />
-        <section
+        <RegisterContent
+          layout={
+            view === "list" ? "list" : view === "table" ? "table" : undefined
+          }
           aria-label={view === "archived" ? "Archived customers" : "Customers"}
-          // Every view keeps 16px clear of the view row's rule, matching
-          // the Invoices register.
-          className="flex min-w-0 flex-col gap-4 pt-4"
           data-view={view}
         >
           {view === "board" ? (
@@ -475,6 +491,7 @@ export function CustomersPage({
             />
           ) : (
             <CustomerList
+              listFacts={listFacts}
               query={{ ...query, balance }}
               page={search.page ?? 1}
               onPageChange={(page) => onSearchChange(pageSearchPatch(page))}
@@ -485,7 +502,7 @@ export function CustomersPage({
               columnMenu={columnMenu}
             />
           )}
-        </section>
+        </RegisterContent>
       </Tabs>
       <CustomerSideSheet
         partyId={search.customer ?? addedId ?? undefined}
@@ -537,6 +554,7 @@ function CustomerList({
   selectedId,
   onOpen,
   columnMenu,
+  listFacts,
 }: {
   query: Omit<CustomerRegisterQuery, "limit">
   page: number
@@ -546,11 +564,12 @@ function CustomerList({
   selectedId: string | undefined
   onOpen: (row: CustomerRegisterRow) => void
   columnMenu: RecordsTableColumnMenu
+  listFacts: RecordListFacts<CustomerRegisterRow>
 }) {
   const size = useTablePageSize(CUSTOMER_PAGE_SIZE_STORAGE_KEY)
   const register = useCustomerRegisterPage(query, { page, onPageChange, size })
   return (
-    <RegisterList
+    <RegisterRecords
       register={register}
       columns={columns}
       caption={query.archived ? "Archived customers" : "Customers"}
@@ -559,6 +578,7 @@ function CustomerList({
       onOpen={onOpen}
       sort={splitSort(query.sort)}
       columnMenu={columnMenu}
+      listFacts={listFacts}
       recovery="Customers could not be loaded. Check the connection and try again."
     />
   )

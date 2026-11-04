@@ -5,7 +5,7 @@ import { recordStatusLabel } from "./register-state"
 /**
  * The record status dot, shared by the Payments, Expenses and Trade-ins
  * registers (state and words live in `register-state.ts`; their List is
- * `RegisterList`).
+ * `RegisterRecords`).
  */
 
 /** Saved or Cancelled, as a dot and a word. */

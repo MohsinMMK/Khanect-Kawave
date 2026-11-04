@@ -149,8 +149,8 @@ describe("RegisterDisplayMenu", () => {
     )
   })
 
-  it("shows no button when there is nothing to sort or hide", () => {
-    render(<RegisterDisplayMenu />)
+  it("shows no button when there is nothing to sort, show or hide", () => {
+    render(<RegisterDisplayMenu layouts={false} />)
     expect(screen.queryByRole("button")).toBeNull()
   })
 })

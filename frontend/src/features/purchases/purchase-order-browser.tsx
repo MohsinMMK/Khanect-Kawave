@@ -12,6 +12,7 @@ import {
   Building03Icon,
 } from "@hugeicons/core-free-icons"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice } from "@/components/filter-fields"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { exportColumnsFromTable, type CollectedRows } from "@/lib/export-table"
@@ -37,7 +38,10 @@ import {
   type RegisterViewDefinition,
 } from "@/components/register-view-tabs"
 import { FieldGroup } from "@/components/ui/field"
-import { RegisterList, type PagedRegister } from "@/components/register-list"
+import {
+  RegisterRecords,
+  type PagedRegister,
+} from "@/components/register-records"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
@@ -405,11 +409,8 @@ export function PurchaseOrderRegister({
             : null
         }
       />
-      <section
-        aria-label="Purchase orders"
-        className="flex min-w-0 flex-col gap-4 pt-4"
-      >
-        <RegisterList
+      <RegisterContent aria-label="Purchase orders">
+        <RegisterRecords
           register={register}
           columns={columns}
           caption="Purchase orders"
@@ -426,7 +427,7 @@ export function PurchaseOrderRegister({
           columnMenu={columnMenu}
           recovery="Purchase orders could not be loaded. Check the connection and try again."
         />
-      </section>
+      </RegisterContent>
     </Tabs>
   )
 }

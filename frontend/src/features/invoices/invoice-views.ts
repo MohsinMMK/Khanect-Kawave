@@ -4,6 +4,7 @@ import {
   GridViewIcon,
   KanbanIcon,
   Layers01Icon,
+  LayoutTable01Icon,
   LeftToRightListBulletIcon,
   NoteEditIcon,
 } from "@hugeicons/core-free-icons"
@@ -23,9 +24,15 @@ import {
 /** Every register view, in picker order. */
 export const INVOICE_VIEWS: readonly RegisterViewDefinition<InvoiceView>[] = [
   {
+    value: "table",
+    label: "Table",
+    description: "Every invoice in a table",
+    icon: LayoutTable01Icon,
+  },
+  {
     value: "list",
     label: "List",
-    description: "Every invoice in a table",
+    description: "Every invoice in short rows",
     icon: LeftToRightListBulletIcon,
   },
   {
@@ -68,13 +75,14 @@ export const INVOICE_VIEWS: readonly RegisterViewDefinition<InvoiceView>[] = [
 
 /** Cards, Overview and Grouped stay a + View away. */
 export const DEFAULT_INVOICE_TABS: readonly InvoiceView[] = [
+  "table",
   "list",
   "board",
   "drafts",
   "returns",
 ]
 
-export const INVOICE_TABS_STORAGE_KEY = "kawave.invoices.tabs"
+export const INVOICE_TABS_STORAGE_KEY = "kawave.invoices.tabs.v2"
 export const INVOICE_COLUMNS_STORAGE_KEY = "kawave.invoices.hidden-columns"
 export const INVOICE_COLUMN_ORDER_STORAGE_KEY = "kawave.invoices.column-order"
 

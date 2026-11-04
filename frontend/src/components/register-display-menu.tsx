@@ -4,6 +4,7 @@ import {
   ArrowUp02Icon,
   ArrowUpDownIcon,
   LayoutTable01Icon,
+  LeftToRightListBulletIcon,
   Sorting05Icon,
 } from "@hugeicons/core-free-icons"
 
@@ -30,6 +31,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useT } from "@/lib/i18n/i18n"
+import {
+  useRegisterLayoutChoice,
+  type RegisterLayout,
+} from "@/lib/register-layout"
 
 export type SortDirection = "asc" | "desc"
 
@@ -43,15 +48,17 @@ export type RegisterSortOption<K extends string> = {
   initial: SortDirection
 }
 
-/** A column the viewer may hide from the List view. */
+/** A column the viewer may hide from the Table view. */
 export type RegisterColumnOption<C extends string> = { id: C; label: string }
 
 /**
  * The register Display menu every register uses: the server sort key (a row
  * naming the current key that opens the keys beside it) and order (a
  * two-part switch), left out for a register the server cannot sort, such as
- * Devices or Stock history; and, when `columns` is given, a Columns row that
- * opens a switch for each optional List column.
+ * Devices or Stock history; a Show as switch between its Table and List, left
+ * out with `layouts={false}` where the view tabs choose or there is no table;
+ * and, when `columns` is given and it shows as a Table, a Columns row that
+ * opens a switch for each optional column.
  */
 export function RegisterDisplayMenu<K extends string, C extends string>({
   sortKey,
@@ -61,18 +68,21 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
   columns,
   hiddenColumns = [],
   onToggleColumn,
+  layouts = true,
 }: {
   /** Leave the four sort props out for a columns-only menu. */
   sortKey?: K
   direction?: SortDirection
   options?: readonly RegisterSortOption<K>[]
   onSortChange?: (key: K, direction: SortDirection) => void
-  /** Optional List columns; leave out in views without columns. */
+  /** Optional Table columns; leave out in views without columns. */
   columns?: readonly RegisterColumnOption<C>[]
   hiddenColumns?: readonly C[]
   onToggleColumn?: (column: C, shown: boolean) => void
+  layouts?: boolean
 }) {
   const t = useT()
+  const [layout, chooseLayout] = useRegisterLayoutChoice()
   const current = options?.length
     ? (options.find((option) => option.key === sortKey) ?? options[0])
     : undefined
@@ -84,9 +94,11 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
           direction: current.directions[direction === "asc" ? 0 : 1],
         })
       : t("toolbar.display.options")
-  const showColumns = Boolean(columns?.length && onToggleColumn)
-  // Nothing to sort and no column to hide: no Display button at all.
-  if (!sortable && !showColumns) return null
+  const showColumns = Boolean(
+    columns?.length && onToggleColumn && !(layouts && layout === "list")
+  )
+  // Nothing to sort, show or hide: no Display button at all.
+  if (!sortable && !showColumns && !layouts) return null
   return (
     <DropdownMenu>
       {/* An icon with a tooltip, like Filters beside it (owner direction,
@@ -170,9 +182,36 @@ export function RegisterDisplayMenu<K extends string, C extends string>({
             </DropdownMenuGroup>
           </>
         ) : null}
-        {showColumns && columns && onToggleColumn ? (
+        {layouts ? (
           <>
             {sortable ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>
+                {t("toolbar.display.showAs")}
+              </DropdownMenuLabel>
+              <DropdownMenuSegmented
+                aria-label={t("toolbar.display.showAs")}
+                value={layout}
+                onValueChange={(next: RegisterLayout) => chooseLayout(next)}
+              >
+                <DropdownMenuSegment value="table">
+                  <HugeiconsIcon icon={LayoutTable01Icon} aria-hidden="true" />
+                  {t("toolbar.display.table")}
+                </DropdownMenuSegment>
+                <DropdownMenuSegment value="list">
+                  <HugeiconsIcon
+                    icon={LeftToRightListBulletIcon}
+                    aria-hidden="true"
+                  />
+                  {t("toolbar.display.list")}
+                </DropdownMenuSegment>
+              </DropdownMenuSegmented>
+            </DropdownMenuGroup>
+          </>
+        ) : null}
+        {showColumns && columns && onToggleColumn ? (
+          <>
+            {sortable || layouts ? <DropdownMenuSeparator /> : null}
             <DropdownMenuGroup>
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger

@@ -9,6 +9,7 @@ import {
   Calendar03Icon,
 } from "@hugeicons/core-free-icons"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice } from "@/components/filter-fields"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
@@ -21,7 +22,7 @@ import { announceHiddenColumn } from "@/components/records-table-notices"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"
 import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { TextCell } from "@/components/register-cells"
-import { RegisterList } from "@/components/register-list"
+import { RegisterRecords } from "@/components/register-records"
 import { Button } from "@/components/ui/button"
 import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
@@ -231,7 +232,7 @@ export function InvoicesPage({
 
   function openView(next: InvoiceView) {
     onSearchChange({
-      view: next === "list" ? undefined : next,
+      view: next === "table" ? undefined : next,
       page: undefined,
     })
   }
@@ -385,10 +386,11 @@ export function InvoicesPage({
                 options={invoiceSortOptions(invoices)}
                 onSortChange={(key, next) => setSort(`${key}_${next}`)}
                 columns={
-                  view === "list" || view === "grouped" || view === "returns"
+                  view === "table" || view === "grouped" || view === "returns"
                     ? invoiceColumnOptions(invoices)
                     : undefined
                 }
+                layouts={view === "returns"}
                 hiddenColumns={hiddenColumns}
                 onToggleColumn={toggleColumn}
               />
@@ -449,11 +451,11 @@ export function InvoicesPage({
             render: <Link {...newInvoiceLink()} />,
           }}
         />
-        <section
+        <RegisterContent
+          layout={
+            view === "list" ? "list" : view === "returns" ? undefined : "table"
+          }
           aria-label={`${view === "returns" ? "Returns" : view === "drafts" ? "Drafts" : "Invoices"}`}
-          // Every view keeps 16px clear of the view row's rule, so boards,
-          // cards, group headings and loading shapes never touch it.
-          className="flex min-w-0 flex-col gap-4 pt-4"
           data-view={view}
         >
           <RegisterViewContent
@@ -463,7 +465,7 @@ export function InvoicesPage({
             filtered={Boolean(settledSearch || dateApplied || payment.length)}
             onClearFilters={clearFilters}
             onNewSale={() => openSale()}
-            onBrowseInvoices={() => openView("list")}
+            onBrowseInvoices={() => openView("table")}
             onShowPayment={(state) =>
               onSearchChange({
                 view: undefined,
@@ -473,7 +475,7 @@ export function InvoicesPage({
             draftsSearch={draftsText}
             onDraftsSearchChange={setDraftsText}
           />
-        </section>
+        </RegisterContent>
       </Tabs>
       <InvoiceSidePanel
         documentId={search.invoice}
@@ -527,6 +529,7 @@ function RegisterViewContent({
     />
   )
   switch (view) {
+    case "table":
     case "list":
     case "returns":
       // One instance per view: Invoices and Returns keep no rows, page size or
@@ -574,7 +577,7 @@ function InvoiceRegisterList({
     { page: props.page, onPageChange: props.onPageChange, size }
   )
   return (
-    <RegisterList
+    <RegisterRecords
       register={register}
       columns={columns}
       caption={invoices ? "Invoices" : "Returns"}

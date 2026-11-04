@@ -9,6 +9,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { Link } from "@tanstack/react-router"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice } from "@/components/filter-fields"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
@@ -32,7 +33,10 @@ import {
   type RegisterViewDefinition,
 } from "@/components/register-view-tabs"
 import { FieldGroup } from "@/components/ui/field"
-import { RegisterList, type PagedRegister } from "@/components/register-list"
+import {
+  RegisterRecords,
+  type PagedRegister,
+} from "@/components/register-records"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
@@ -399,11 +403,11 @@ export function PurchaseBillRegister({
             : null
         }
       />
-      <section
+      <RegisterContent
         aria-label={view === "returns" ? "Returns" : "Purchases"}
-        className="no-print flex min-w-0 flex-col gap-4 pt-4"
+        className="no-print"
       >
-        <RegisterList
+        <RegisterRecords
           register={{ ...register, rows }}
           columns={columns}
           caption={view === "returns" ? "Returns" : "Purchases"}
@@ -420,7 +424,7 @@ export function PurchaseBillRegister({
           columnMenu={columnMenu}
           recovery="Purchases could not be loaded. Check the connection and try again."
         />
-      </section>
+      </RegisterContent>
     </Tabs>
   )
 }

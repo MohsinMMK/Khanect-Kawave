@@ -13,6 +13,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { useCallback, useMemo } from "react"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice } from "@/components/filter-fields"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
@@ -415,10 +416,10 @@ export function ConsoleHome({
             { label: t("console.register.refresh"), onSelect: retry },
           ]}
         />
-        <section
+        <RegisterContent
           ref={pagingArea}
           aria-label={t(VIEW_LABEL_KEYS[view])}
-          className="flex min-w-0 flex-col gap-4 pt-4"
+
           data-view={view}
         >
           {shops.isPending ? (
@@ -465,7 +466,7 @@ export function ConsoleHome({
               )}
             </>
           )}
-        </section>
+        </RegisterContent>
       </Tabs>
       {pageOpen ? null : shopSheet}
     </div>
@@ -594,20 +595,18 @@ function shopColumns(
       id: "name",
       header: t("console.detail.shop"),
       sortKey: "name",
+      media: () => <ShopTile size="row" />,
       cell: (row) => (
-        <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-          <ShopTile size="row" />
-          <RecordLinkCell
-            label={row.shop_name}
-            accessibleLabel={t(
-              isWaitingForApproval(row)
-                ? "console.home.reviewShop"
-                : "console.home.viewShop",
-              { name: row.shop_name }
-            )}
-            onOpen={() => onOpen(row)}
-          />
-        </span>
+        <RecordLinkCell
+          label={row.shop_name}
+          accessibleLabel={t(
+            isWaitingForApproval(row)
+              ? "console.home.reviewShop"
+              : "console.home.viewShop",
+            { name: row.shop_name }
+          )}
+          onOpen={() => onOpen(row)}
+        />
       ),
     },
     // Where the shop stands is the deciding fact, so it stays on phones.

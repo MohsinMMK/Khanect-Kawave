@@ -1,6 +1,7 @@
 import {
   Archive02Icon,
   KanbanIcon,
+  LayoutTable01Icon,
   LeftToRightListBulletIcon,
 } from "@hugeicons/core-free-icons"
 
@@ -18,9 +19,15 @@ import {
 /** Every Customers register view, in picker order. */
 export const CUSTOMER_VIEWS: readonly RegisterViewDefinition<CustomerView>[] = [
   {
+    value: "table",
+    label: "Table",
+    description: "Every active customer in a table",
+    icon: LayoutTable01Icon,
+  },
+  {
     value: "list",
     label: "List",
-    description: "Every active customer in a table",
+    description: "Every active customer in short rows",
     icon: LeftToRightListBulletIcon,
   },
   {
@@ -38,12 +45,13 @@ export const CUSTOMER_VIEWS: readonly RegisterViewDefinition<CustomerView>[] = [
 ]
 
 export const DEFAULT_CUSTOMER_TABS: readonly CustomerView[] = [
+  "table",
   "list",
   "board",
   "archived",
 ]
 
-export const CUSTOMER_TABS_STORAGE_KEY = "kawave.customers.tabs"
+export const CUSTOMER_TABS_STORAGE_KEY = "kawave.customers.tabs.v2"
 export const CUSTOMER_PAGE_SIZE_STORAGE_KEY = "kawave.customers.page-size"
 export const CUSTOMER_COLUMNS_STORAGE_KEY = "kawave.customers.hidden-columns"
 

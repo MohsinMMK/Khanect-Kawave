@@ -12,13 +12,16 @@ import { useNavigate } from "@tanstack/react-router"
 import {
   Archive02Icon,
   DeliveryTruck01Icon,
+  LayoutTable01Icon,
   LeftToRightListBulletIcon,
   Building03Icon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice } from "@/components/filter-fields"
 import { useSheetLayout } from "@/components/record-sheet-model"
+import type { RecordListFacts } from "@/components/record-list-model"
 import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
@@ -33,7 +36,7 @@ import {
   RegisterViewTabs,
   type RegisterViewDefinition,
 } from "@/components/register-view-tabs"
-import { RegisterList } from "@/components/register-list"
+import { RegisterRecords } from "@/components/register-records"
 import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -60,6 +63,7 @@ import { useRegisterDownload } from "@/hooks/use-register-download"
 import { exportColumnsFromTable } from "@/lib/export-table"
 import {
   PARTY_SEARCH_PLACEHOLDER,
+  partyListFacts,
   partyRegisterColumns,
 } from "./party-register-columns"
 import {
@@ -85,9 +89,15 @@ import { splitSort, useTablePageSize } from "@/lib/register-state"
 
 const SUPPLIER_VIEWS: readonly RegisterViewDefinition<SupplierView>[] = [
   {
+    value: "table",
+    label: "Table",
+    description: "Every active supplier in a table",
+    icon: LayoutTable01Icon,
+  },
+  {
     value: "list",
     label: "List",
-    description: "Every active supplier in a table",
+    description: "Every active supplier in short rows",
     icon: LeftToRightListBulletIcon,
   },
   {
@@ -98,7 +108,11 @@ const SUPPLIER_VIEWS: readonly RegisterViewDefinition<SupplierView>[] = [
   },
 ]
 
-const DEFAULT_SUPPLIER_TABS: readonly SupplierView[] = ["list", "archived"]
+const DEFAULT_SUPPLIER_TABS: readonly SupplierView[] = [
+  "table",
+  "list",
+  "archived",
+]
 
 const SUPPLIER_SORT_OPTIONS: readonly RegisterSortOption<SupplierSortKey>[] = [
   {
@@ -158,7 +172,7 @@ const OPTIONAL_SUPPLIER_COLUMN_IDS = OPTIONAL_SUPPLIER_COLUMNS.map(
 
 const DEFAULT_HIDDEN_SUPPLIER_COLUMNS: readonly OptionalSupplierColumn[] = []
 
-const TABS_STORAGE_KEY = "kawave.suppliers.tabs"
+const TABS_STORAGE_KEY = "kawave.suppliers.tabs.v2"
 const COLUMNS_STORAGE_KEY = "kawave.suppliers.hidden-columns"
 const COLUMN_ORDER_STORAGE_KEY = "kawave.suppliers.column-order"
 const PAGE_SIZE_STORAGE_KEY = "kawave.suppliers.page-size"
@@ -188,7 +202,7 @@ export function SuppliersPage({
   const canAdd = can(user, "party_write")
   const canImport = books && canAdd
   const queryClient = useQueryClient()
-  const view: SupplierView = search.view ?? "list"
+  const view: SupplierView = search.view ?? "table"
   const archived = view === "archived"
   const tabs = useRegisterTabs(
     TABS_STORAGE_KEY,
@@ -271,7 +285,7 @@ export function SuppliersPage({
   )
 
   function openView(next: SupplierView) {
-    onSearchChange({ view: next === "list" ? undefined : next })
+    onSearchChange({ view: next === "table" ? undefined : next })
   }
 
   function setSort(next: SupplierSort) {
@@ -312,6 +326,13 @@ export function SuppliersPage({
           (books || id !== "terms")
       ),
     [order, hidden, books]
+  )
+  const listFacts = useMemo(
+    () => ({
+      ...partyListFacts<Party>("supplier", openRow),
+      value: supplierColumns(openRow).terms,
+    }),
+    [openRow]
   )
   const columns = useMemo(() => {
     const byId = supplierColumns(openRow)
@@ -389,7 +410,8 @@ export function SuppliersPage({
               onSortChange={(key, next) =>
                 setSort(`${key}_${next}` as SupplierSort)
               }
-              columns={columnOptions}
+              columns={view === "list" ? undefined : columnOptions}
+              layouts={archived}
               hiddenColumns={hidden}
               onToggleColumn={toggleColumn}
             />
@@ -434,12 +456,15 @@ export function SuppliersPage({
               : null
           }
         />
-        <section
+        <RegisterContent
+          layout={
+            view === "list" ? "list" : view === "table" ? "table" : undefined
+          }
           aria-label={archived ? "Archived suppliers" : "Suppliers"}
-          className="flex min-w-0 flex-col gap-4 pt-4"
           data-view={view}
         >
           <SupplierList
+            listFacts={listFacts}
             query={query}
             page={search.page ?? 1}
             onPageChange={(page) => onSearchChange(pageSearchPatch(page))}
@@ -455,7 +480,7 @@ export function SuppliersPage({
             onOpen={openRow}
             columnMenu={columnMenu}
           />
-        </section>
+        </RegisterContent>
       </Tabs>
       <SupplierSideSheet
         partyId={search.supplier ?? addedId ?? undefined}
@@ -502,6 +527,7 @@ function SupplierList({
   selectedId,
   onOpen,
   columnMenu,
+  listFacts,
 }: {
   query: SupplierRegisterQuery
   page: number
@@ -511,11 +537,12 @@ function SupplierList({
   selectedId: string | undefined
   onOpen: (row: Party) => void
   columnMenu: RecordsTableColumnMenu
+  listFacts: RecordListFacts<Party>
 }) {
   const size = useTablePageSize(PAGE_SIZE_STORAGE_KEY)
   const register = useSupplierRegisterPage(query, { page, onPageChange, size })
   return (
-    <RegisterList
+    <RegisterRecords
       register={register}
       columns={columns}
       caption={query.archived ? "Archived suppliers" : "Suppliers"}
@@ -524,6 +551,7 @@ function SupplierList({
       onOpen={onOpen}
       sort={splitSort(query.sort)}
       columnMenu={columnMenu}
+      listFacts={listFacts}
       recovery="Suppliers could not be loaded. Check the connection and try again."
     />
   )

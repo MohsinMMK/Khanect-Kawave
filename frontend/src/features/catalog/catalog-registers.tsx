@@ -1,4 +1,3 @@
-import type { ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Package01Icon, SmartPhone01Icon } from "@hugeicons/core-free-icons"
 
@@ -92,32 +91,25 @@ export function CatalogProductTile({
   )
 }
 
-/** The register's first cell: picture, then the name as the open button. */
+/** The register's first cell: the name as the open button. */
 export function NameCell({
-  tile,
   name,
   onOpen,
 }: {
-  tile: ReactNode
   name: string
   onOpen?: () => void
 }) {
-  return (
-    <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-      {tile}
-      {onOpen ? (
-        <RecordLinkCell
-          label={name}
-          accessibleLabel={`Show ${name}`}
-          stopPropagation
-          onOpen={onOpen}
-        />
-      ) : (
-        <bdi className="min-w-0 truncate" title={name}>
-          {name}
-        </bdi>
-      )}
-    </span>
+  return onOpen ? (
+    <RecordLinkCell
+      label={name}
+      accessibleLabel={`Show ${name}`}
+      stopPropagation
+      onOpen={onOpen}
+    />
+  ) : (
+    <bdi className="min-w-0 truncate" title={name}>
+      {name}
+    </bdi>
   )
 }
 

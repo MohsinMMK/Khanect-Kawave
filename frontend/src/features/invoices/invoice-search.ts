@@ -21,6 +21,7 @@ import type { RegisterSort, RegisterSortKey } from "@/lib/types"
  * (invoice-views.ts) and a case in `RegisterViewContent` (invoices-page.tsx).
  */
 const INVOICE_URL_VIEWS = [
+  "list",
   "grouped",
   "board",
   "cards",
@@ -29,7 +30,7 @@ const INVOICE_URL_VIEWS = [
   "returns",
 ] as const
 type InvoiceUrlView = (typeof INVOICE_URL_VIEWS)[number]
-export type InvoiceView = "list" | InvoiceUrlView
+export type InvoiceView = "table" | InvoiceUrlView
 
 /** Views that list returns or drafts; every other view lists invoices. */
 export function viewListsInvoices(view: InvoiceView): boolean {
@@ -96,7 +97,7 @@ export function validateInvoicesSearch(
 }
 
 export function invoiceView(search: InvoicesSearch): InvoiceView {
-  return search.view ?? "list"
+  return search.view ?? "table"
 }
 
 /** The chosen payment states, in display order; empty means all. */

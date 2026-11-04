@@ -27,17 +27,17 @@ export function lotColumns(
       id: "batch",
       header: "Batch number",
       sortKey: "batch",
+      media: () => (
+        <IconTile size="sm">
+          <HugeiconsIcon icon={Tag01Icon} aria-hidden="true" />
+        </IconTile>
+      ),
       cell: (row) => (
-        <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-          <IconTile size="sm">
-            <HugeiconsIcon icon={Tag01Icon} aria-hidden="true" />
-          </IconTile>
-          <RecordLinkCell
-            label={row.supplier_lot_code}
-            accessibleLabel={`Show batch ${row.supplier_lot_code}`}
-            onOpen={() => onOpen(row)}
-          />
-        </span>
+        <RecordLinkCell
+          label={row.supplier_lot_code}
+          accessibleLabel={`Show batch ${row.supplier_lot_code}`}
+          onOpen={() => onOpen(row)}
+        />
       ),
     },
     item: {

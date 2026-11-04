@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router"
 import {
   Cancel01Icon,
   CardExchange01Icon,
+  LayoutTable01Icon,
   LeftToRightListBulletIcon,
   CheckmarkCircle02Icon,
   SmartPhone01Icon,
@@ -12,6 +13,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice, FilterDateRange } from "@/components/filter-fields"
 import { PermissionAlert } from "@/components/query-state"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
@@ -33,7 +35,7 @@ import {
 import { RegisterEmpty } from "@/components/register-empty"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { collectRegisterRows, exportColumnsFromTable } from "@/lib/export-table"
-import { RegisterList } from "@/components/register-list"
+import { RegisterRecords } from "@/components/register-records"
 import {
   fetchTradeInRegister,
   type TradeInRegisterRow,
@@ -77,9 +79,15 @@ import { TRADE_IN_LAYOUT_STORAGE_KEY, TradeInSheet } from "./trade-in-sheet"
 
 const TRADE_IN_VIEWS: readonly RegisterViewDefinition<TradeInView>[] = [
   {
+    value: "table",
+    label: "Table",
+    description: "Every trade-in in a table",
+    icon: LayoutTable01Icon,
+  },
+  {
     value: "list",
     label: "List",
-    description: "Every trade-in in a table",
+    description: "Every trade-in in short rows",
     icon: LeftToRightListBulletIcon,
   },
   {
@@ -89,7 +97,11 @@ const TRADE_IN_VIEWS: readonly RegisterViewDefinition<TradeInView>[] = [
     icon: Cancel01Icon,
   },
 ]
-const DEFAULT_TRADE_IN_TABS: readonly TradeInView[] = ["list", "cancelled"]
+const DEFAULT_TRADE_IN_TABS: readonly TradeInView[] = [
+  "table",
+  "list",
+  "cancelled",
+]
 
 export function TradeInsPage({
   search,
@@ -137,9 +149,9 @@ export function TradeInsPage({
     queryFn: fetchParties,
     enabled: customerSheet.open,
   })
-  const view: TradeInView = search.view ?? "list"
+  const view: TradeInView = search.view ?? "table"
   const tabs = useRegisterTabs(
-    "kawave.trade-ins.tabs",
+    "kawave.trade-ins.tabs.v2",
     TRADE_IN_VIEWS,
     DEFAULT_TRADE_IN_TABS
   )
@@ -151,7 +163,7 @@ export function TradeInsPage({
   const openView = useCallback(
     (next: TradeInView) =>
       onSearchChange({
-        view: next === "list" ? undefined : next,
+        view: next === "table" ? undefined : next,
         status: undefined,
         trade: undefined,
       }),
@@ -272,7 +284,7 @@ export function TradeInsPage({
     )
   }
 
-  const statusFilter = view === "list" ? search.status : undefined
+  const statusFilter = view === "cancelled" ? undefined : search.status
   const appliedCount =
     (statusFilter ? 1 : 0) + (search.from ? 1 : 0) + (search.to ? 1 : 0)
   const filtered = Boolean(settledSearch || appliedCount)
@@ -355,7 +367,8 @@ export function TradeInsPage({
               direction={sort.direction}
               options={TRADE_IN_SORT_OPTIONS}
               onSortChange={setSort}
-              columns={OPTIONAL_TRADE_IN_COLUMNS}
+              columns={view === "list" ? undefined : OPTIONAL_TRADE_IN_COLUMNS}
+              layouts={cancelledView}
               hiddenColumns={columnState.hidden}
               onToggleColumn={columnState.toggle}
             />
@@ -427,12 +440,14 @@ export function TradeInsPage({
               : null
           }
         />
-        <section
+        <RegisterContent
+          layout={
+            view === "list" ? "list" : view === "table" ? "table" : undefined
+          }
           aria-label={cancelledView ? "Cancelled trade-ins" : "Trade-ins"}
-          className="flex min-w-0 flex-col gap-4 pt-4"
           data-view={view}
         >
-          <RegisterList
+          <RegisterRecords
             register={register}
             columns={columns}
             caption={cancelledView ? "Cancelled trade-ins" : "Trade-ins"}
@@ -464,7 +479,7 @@ export function TradeInsPage({
             columnMenu={columnState.menu}
             recovery="Trade-ins could not be loaded. Check the connection and try again."
           />
-        </section>
+        </RegisterContent>
       </Tabs>
       {pageOpen ? null : tradeSheet}
       {canAddCustomer ? (

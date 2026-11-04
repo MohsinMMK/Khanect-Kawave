@@ -13,13 +13,13 @@ import type { RegisterRecordStatus } from "@/lib/api-registers"
  * `new`. Defaults stay out of the URL.
  */
 
-export type TradeInView = "list" | "cancelled"
+export type TradeInView = "table" | "list" | "cancelled"
 
 export type TradeInsSearch = {
   create?: boolean
   new?: boolean
-  /** `cancelled`; the List view stays out of the URL. */
-  view?: Exclude<TradeInView, "list">
+  /** `list` or `cancelled`; the Table view stays out of the URL. */
+  view?: Exclude<TradeInView, "table">
   q?: string
   status?: RegisterRecordStatus
   /** Inclusive Qatar business dates, `YYYY-MM-DD`. */

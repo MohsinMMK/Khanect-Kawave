@@ -106,17 +106,17 @@ export function expenseColumns(
       id: "number",
       header: "Expense",
       sortKey: "number",
+      media: () => (
+        <IconTile size="sm">
+          <HugeiconsIcon icon={ReceiptDollarIcon} aria-hidden="true" />
+        </IconTile>
+      ),
       cell: (row) => (
-        <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-          <IconTile size="sm">
-            <HugeiconsIcon icon={ReceiptDollarIcon} aria-hidden="true" />
-          </IconTile>
-          <RecordLinkCell
-            label={row.doc_number}
-            accessibleLabel={`Show expense ${row.doc_number}`}
-            onOpen={() => onOpen(row)}
-          />
-        </span>
+        <RecordLinkCell
+          label={row.doc_number}
+          accessibleLabel={`Show expense ${row.doc_number}`}
+          onOpen={() => onOpen(row)}
+        />
       ),
     },
     date: {

@@ -25,6 +25,7 @@ export function DataTableFrame({
   label,
   pinStart = false,
   scrollHint = false,
+  sideways = true,
   pager,
   className,
   children,
@@ -34,6 +35,8 @@ export function DataTableFrame({
   /** The table keeps its first column in view (see `Table`'s `pinStart`). */
   pinStart?: boolean
   scrollHint?: boolean
+  /** Off for a `RecordList`, whose rows always fit the width. */
+  sideways?: boolean
   /** The `TablePager` in the frame's footer. */
   pager?: ReactNode
   className?: string
@@ -67,13 +70,14 @@ export function DataTableFrame({
             className={cn(
               "size-full rounded-xl",
               settling && "opacity-60",
+              !sideways && "overflow-x-hidden!",
               tableScrollerClasses({ scrollHint, pinStart })
             )}
           >
             {children}
           </ScrollAreaPrimitive.Viewport>
           <ScrollBar />
-          <ScrollBar orientation="horizontal" />
+          {sideways ? <ScrollBar orientation="horizontal" /> : null}
           <ScrollAreaPrimitive.Corner />
         </ScrollAreaPrimitive.Root>
       </FramePanel>

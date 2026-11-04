@@ -12,7 +12,7 @@ describe("Customers register search", () => {
   it("keeps defaults and unknown values out of the URL and orders balances canonically", () => {
     expect(
       validateCustomersSearch({
-        view: "list",
+        view: "table",
         q: "  ",
         balance: "nope",
         type: "robot",

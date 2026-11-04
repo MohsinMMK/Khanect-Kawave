@@ -9,6 +9,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice, FilterDateRange } from "@/components/filter-fields"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
@@ -433,6 +434,7 @@ export function OperationalReportsWorkspace({
                 onChoose={choosePeriod}
               />
               <RegisterDisplayMenu<never, string>
+                layouts={false}
                 columns={specs.slice(1)}
                 hiddenColumns={hidden}
                 onToggleColumn={toggleColumn}
@@ -442,11 +444,11 @@ export function OperationalReportsWorkspace({
           moreLabel="More report actions"
           moreActions={[download]}
         />
-        <section
+        <RegisterContent
+          tableOnly
           ref={area}
           aria-label={view.label}
           aria-busy={report.isFetching}
-          className="flex min-w-0 flex-col gap-4 pt-4"
         >
           {report.isPending ? (
             <LoadingBlock label="Loading report" />
@@ -503,7 +505,7 @@ export function OperationalReportsWorkspace({
               )}
             </>
           ) : null}
-        </section>
+        </RegisterContent>
       </Tabs>
     </div>
   )

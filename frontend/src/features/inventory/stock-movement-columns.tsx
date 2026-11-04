@@ -39,19 +39,19 @@ export function movementColumns({
     item: {
       id: "item",
       header: "Item",
+      media: () => (
+        <IconTile size="sm">
+          <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
+        </IconTile>
+      ),
       cell: (row) => {
         const itemName = movementItemName(row)
         return (
-          <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-            <IconTile size="sm">
-              <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
-            </IconTile>
-            <RecordLinkCell
-              label={itemName}
-              accessibleLabel={`Show stock history for ${itemName} on ${formatShop(row.occurred_at)}`}
-              onOpen={() => onOpen(row)}
-            />
-          </span>
+          <RecordLinkCell
+            label={itemName}
+            accessibleLabel={`Show stock history for ${itemName} on ${formatShop(row.occurred_at)}`}
+            onOpen={() => onOpen(row)}
+          />
         )
       },
     },

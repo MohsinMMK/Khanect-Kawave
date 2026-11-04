@@ -42,19 +42,19 @@ export function adjustmentColumns({
       id: "reason",
       header: "Reason",
       sortKey: "reason",
+      media: () => (
+        <IconTile size="sm">
+          <HugeiconsIcon icon={Settings02Icon} aria-hidden="true" />
+        </IconTile>
+      ),
       cell: (row) => {
         const name = stockReasonName(row.reason_code)
         return (
-          <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-            <IconTile size="sm">
-              <HugeiconsIcon icon={Settings02Icon} aria-hidden="true" />
-            </IconTile>
-            <RecordLinkCell
-              label={name}
-              accessibleLabel={`Show ${name} stock correction`}
-              onOpen={() => onOpen(row)}
-            />
-          </span>
+          <RecordLinkCell
+            label={name}
+            accessibleLabel={`Show ${name} stock correction`}
+            onOpen={() => onOpen(row)}
+          />
         )
       },
     },

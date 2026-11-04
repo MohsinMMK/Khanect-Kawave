@@ -307,7 +307,7 @@ describe("QuotesPage", () => {
         view: "board",
       })
     )
-    await user.click(screen.getByRole("tab", { name: "List" }))
+    await user.click(screen.getByRole("tab", { name: "Table" }))
     expect(search).toHaveValue("Maya")
 
     await user.clear(search)

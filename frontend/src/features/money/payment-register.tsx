@@ -150,22 +150,20 @@ export function paymentColumns(
       id: "number",
       header: "Payment",
       sortKey: "number",
-      cell: (row) => (
-        <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-          <IconTile size="sm">
-            <HugeiconsIcon
-              icon={
-                row.direction === "in" ? MoneyReceive01Icon : MoneySend01Icon
-              }
-              aria-hidden="true"
-            />
-          </IconTile>
-          <RecordLinkCell
-            label={row.doc_number}
-            accessibleLabel={`Show payment ${row.doc_number}`}
-            onOpen={() => onOpen(row)}
+      media: (row) => (
+        <IconTile size="sm">
+          <HugeiconsIcon
+            icon={row.direction === "in" ? MoneyReceive01Icon : MoneySend01Icon}
+            aria-hidden="true"
           />
-        </span>
+        </IconTile>
+      ),
+      cell: (row) => (
+        <RecordLinkCell
+          label={row.doc_number}
+          accessibleLabel={`Show payment ${row.doc_number}`}
+          onOpen={() => onOpen(row)}
+        />
       ),
     },
     date: {

@@ -16,6 +16,7 @@ import {
   PackageReceive01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { RegisterContent } from "@/components/register-content"
 import { DatePickerField } from "@/components/date-picker-field"
 import { AppSelect } from "@/components/app-select"
 import { FilterChoice } from "@/components/filter-fields"
@@ -683,11 +684,7 @@ export function AdjustmentsWorkspace({
             onClick: () => setOpen(true),
           }}
         />
-        <section
-          ref={pagingArea}
-          aria-label="Stock corrections"
-          className="flex min-w-0 flex-col gap-4 pt-4"
-        >
+        <RegisterContent ref={pagingArea} aria-label="Stock corrections">
           <QueryGate
             isPending={list.isPending}
             error={list.error}
@@ -736,7 +733,7 @@ export function AdjustmentsWorkspace({
               />
             )}
           </QueryGate>
-        </section>
+        </RegisterContent>
       </Tabs>
       <FormSheet
         open={open}

@@ -27,9 +27,9 @@ const SALES_WORK_KINDS = [
  * a new view adds its value here, an entry in `QUOTE_VIEWS`
  * (quote-views.ts) and a case in `QuoteViewContent` (quotes-page.tsx).
  */
-const QUOTE_URL_VIEWS = ["board", "cards", "overview"] as const
+const QUOTE_URL_VIEWS = ["list", "board", "cards", "overview"] as const
 type QuoteUrlView = (typeof QUOTE_URL_VIEWS)[number]
-export type QuoteView = "list" | QuoteUrlView
+export type QuoteView = "table" | QuoteUrlView
 
 const QUOTE_SORT_KEYS: readonly SalesWorkSortKey[] = [
   "date",
@@ -82,7 +82,7 @@ export function validateQuotesSearch(
 }
 
 export function quoteView(search: QuotesSearch): QuoteView {
-  return search.view ?? "list"
+  return search.view ?? "table"
 }
 
 export function quoteSort(search: Pick<QuotesSearch, "sort">): SalesWorkSort {

@@ -26,9 +26,9 @@ import type {
  * `CustomersPage` (customers-page.tsx), which renders `CustomerBoard` or
  * `CustomerList`.
  */
-const CUSTOMER_URL_VIEWS = ["board", "archived"] as const
+const CUSTOMER_URL_VIEWS = ["list", "board", "archived"] as const
 type CustomerUrlView = (typeof CUSTOMER_URL_VIEWS)[number]
-export type CustomerView = "list" | CustomerUrlView
+export type CustomerView = "table" | CustomerUrlView
 
 /**
  * Server balance filter (`balance` on `/api/parties/customers`). Overdue owes
@@ -95,7 +95,7 @@ export function validateCustomersSearch(
 }
 
 export function customerView(search: CustomersSearch): CustomerView {
-  return search.view ?? "list"
+  return search.view ?? "table"
 }
 
 /** The chosen balances, in display order; empty means all. */

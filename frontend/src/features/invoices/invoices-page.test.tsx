@@ -398,7 +398,7 @@ describe("invoice register helpers", () => {
     expect(validateInvoicesSearch({})).toEqual({})
     expect(
       validateInvoicesSearch({
-        view: "list",
+        view: "table",
         tab: "archive",
         payment: "late",
         date: "yesterday",
@@ -781,7 +781,7 @@ describe("InvoicesPage", () => {
     ).toBeNull()
     await user.keyboard("{Escape}")
 
-    await user.click(screen.getByRole("tab", { name: "List" }))
+    await user.click(screen.getByRole("tab", { name: "Table" }))
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ q: "SR" })
     )
@@ -837,7 +837,7 @@ describe("InvoicesPage", () => {
       within(screen.getByRole("tablist", { name: "Invoice views" }))
         .getAllByRole("tab")
         .map((tab) => tab.getAttribute("aria-label"))
-    expect(tabNames()).toEqual(["List", "Board", "Drafts", "Returns"])
+    expect(tabNames()).toEqual(["Table", "List", "Board", "Drafts", "Returns"])
 
     await user.click(
       screen.getByRole("combobox", { name: "Add or remove views" })
@@ -852,8 +852,8 @@ describe("InvoicesPage", () => {
       await screen.findByRole("button", { name: "Collapse Overdue" })
     ).toBeInTheDocument()
     const kept = tabNames()
-    expect(kept).toEqual(expect.arrayContaining(["List", "Grouped"]))
-    expect(kept).toHaveLength(5)
+    expect(kept).toEqual(expect.arrayContaining(["Table", "List", "Grouped"]))
+    expect(kept).toHaveLength(6)
     first.unmount()
 
     // The tab set stays in this browser.

@@ -12,6 +12,7 @@ import {
   Task01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice } from "@/components/filter-fields"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
@@ -109,6 +110,15 @@ function deviceColumns({
     device: {
       id: "device",
       header: "Device",
+      media: () => (
+        <IconTile size="xs">
+          <HugeiconsIcon
+            icon={SmartPhone01Icon}
+            aria-hidden="true"
+            className="size-4"
+          />
+        </IconTile>
+      ),
       cell: (row) => {
         const { name } = catalogIdentity(row)
         const identity =
@@ -116,20 +126,11 @@ function deviceColumns({
             ? deviceIdentityLabel(row)
             : "No IMEI or serial number"
         return (
-          <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-            <IconTile size="xs">
-              <HugeiconsIcon
-                icon={SmartPhone01Icon}
-                aria-hidden="true"
-                className="size-4"
-              />
-            </IconTile>
-            <RecordLinkCell
-              label={name}
-              accessibleLabel={`Show ${name}, ${identity}`}
-              onOpen={() => onOpen(row)}
-            />
-          </span>
+          <RecordLinkCell
+            label={name}
+            accessibleLabel={`Show ${name}, ${identity}`}
+            onOpen={() => onOpen(row)}
+          />
         )
       },
     },
@@ -513,11 +514,7 @@ export function DevicesListPage({
               : []),
           ]}
         />
-        <section
-          ref={area}
-          aria-label="Devices"
-          className="flex min-w-0 flex-col gap-4 pt-4"
-        >
+        <RegisterContent ref={area} aria-label="Devices">
           <QueryGate
             isPending={devices.isPending}
             error={devicesError}
@@ -557,7 +554,7 @@ export function DevicesListPage({
               </SettlingRows>
             )}
           </QueryGate>
-        </section>
+        </RegisterContent>
       </Tabs>
       <DeviceSideSheet
         deviceId={search.device}

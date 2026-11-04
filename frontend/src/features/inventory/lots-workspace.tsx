@@ -8,6 +8,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice } from "@/components/filter-fields"
 import { PermissionAlert } from "@/components/query-state"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
@@ -18,7 +19,7 @@ import { FieldGroup } from "@/components/ui/field"
 import { Tabs } from "@/components/ui/tabs"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { RegisterEmpty } from "@/components/register-empty"
-import { RegisterList } from "@/components/register-list"
+import { RegisterRecords } from "@/components/register-records"
 import { fetchInventoryLocations, fetchLotRegister } from "@/lib/api"
 import { useRegisterDownload } from "@/hooks/use-register-download"
 import { collectRegisterRows, exportColumnsFromTable } from "@/lib/export-table"
@@ -385,12 +386,12 @@ export function LotsWorkspace({
               : []),
           ]}
         />
-        <section
+        <RegisterContent
           aria-label={caption}
-          className="flex min-w-0 flex-col gap-4 pt-4"
+
           data-view={view}
         >
-          <RegisterList
+          <RegisterRecords
             register={register}
             columns={columns}
             caption={caption}
@@ -412,7 +413,7 @@ export function LotsWorkspace({
             columnMenu={columnState.menu}
             recovery="Batches could not be loaded. Check the connection and try again."
           />
-        </section>
+        </RegisterContent>
       </Tabs>
       {pageOpen ? null : lotSheet}
       <LotSettingsSheet

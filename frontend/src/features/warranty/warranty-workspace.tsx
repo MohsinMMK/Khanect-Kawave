@@ -10,6 +10,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
+import { RegisterContent } from "@/components/register-content"
 import { FilterChoice } from "@/components/filter-fields"
 import { IconTile } from "@/components/icon-tile"
 import { QueryGate } from "@/components/query-state"
@@ -122,35 +123,12 @@ import { WarrantySnapshotSheet } from "./warranty-snapshot-sheet"
 type ClaimRow = ClaimRecord & { id: string }
 type DeviceRow = WarrantySnapshotPageRecord & { id: string }
 
-/** The register's name cell: an icon tile and the record's name. */
-function NameCell({
-  icon,
-  label,
-  accessibleLabel,
-  onOpen,
-}: {
-  icon: typeof Package01Icon
-  label: string
-  accessibleLabel?: string
-  onOpen?: () => void
-}) {
+/** The register's picture: an icon tile. */
+function nameTile(icon: typeof Package01Icon) {
   return (
-    <span className="flex max-w-40 min-w-0 items-center gap-2 sm:max-w-68 xl:max-w-88">
-      <IconTile size="xs">
-        <HugeiconsIcon icon={icon} aria-hidden="true" className="size-4" />
-      </IconTile>
-      {onOpen ? (
-        <RecordLinkCell
-          label={label}
-          accessibleLabel={accessibleLabel}
-          onOpen={onOpen}
-        />
-      ) : (
-        <bdi className="min-w-0 truncate" title={label}>
-          {label}
-        </bdi>
-      )}
-    </span>
+    <IconTile size="xs">
+      <HugeiconsIcon icon={icon} aria-hidden="true" className="size-4" />
+    </IconTile>
   )
 }
 
@@ -161,9 +139,9 @@ function claimColumns(
     name: {
       id: "name",
       header: "Device",
+      media: () => nameTile(Package01Icon),
       cell: (row) => (
-        <NameCell
-          icon={Package01Icon}
+        <RecordLinkCell
           label={primaryDeviceLabel(row.device)}
           accessibleLabel={`View ${deviceLabel(row.device)} claim — ${staffLabel(row.claim.status)}`}
           onOpen={() => open(row)}
@@ -218,9 +196,9 @@ function deviceColumns(
     name: {
       id: "name",
       header: "Device",
+      media: () => nameTile(SmartPhone01Icon),
       cell: (row) => (
-        <NameCell
-          icon={SmartPhone01Icon}
+        <RecordLinkCell
           label={primaryDeviceLabel(row.device)}
           accessibleLabel={`View ${deviceLabel(row.device)} warranty`}
           onOpen={() => open(row)}
@@ -291,7 +269,12 @@ function policyColumns(): Record<
       id: "name",
       header: "Name",
       sortKey: "name",
-      cell: (policy) => <NameCell icon={Agreement01Icon} label={policy.name} />,
+      media: () => nameTile(Agreement01Icon),
+      cell: (policy) => (
+        <bdi className="min-w-0 truncate" title={policy.name}>
+          {policy.name}
+        </bdi>
+      ),
     },
     status: {
       id: "status",
@@ -967,11 +950,7 @@ export function WarrantyWorkspace({
           }}
         />
         {activeTab === "claims" ? (
-          <section
-            ref={claimSizeArea}
-            aria-label="Claim notes"
-            className="flex min-w-0 flex-col gap-4 pt-4"
-          >
+          <RegisterContent ref={claimSizeArea} aria-label="Claim notes">
             <QueryGate
               isPending={claims.isPending}
               error={claimsError}
@@ -1017,14 +996,10 @@ export function WarrantyWorkspace({
                 />
               )}
             </QueryGate>
-          </section>
+          </RegisterContent>
         ) : null}
         {activeTab === "devices" ? (
-          <section
-            ref={deviceSizeArea}
-            aria-label="Device warranties"
-            className="flex min-w-0 flex-col gap-4 pt-4"
-          >
+          <RegisterContent ref={deviceSizeArea} aria-label="Device warranties">
             <QueryGate
               isPending={warrantyPages.isPending}
               error={warrantyPagesError}
@@ -1070,14 +1045,10 @@ export function WarrantyWorkspace({
                 />
               )}
             </QueryGate>
-          </section>
+          </RegisterContent>
         ) : null}
         {activeTab === "policies" ? (
-          <section
-            ref={policyPagingArea}
-            aria-label="Warranty terms"
-            className="flex min-w-0 flex-col gap-4 pt-4"
-          >
+          <RegisterContent ref={policyPagingArea} aria-label="Warranty terms">
             <QueryGate
               isPending={policies.isPending}
               error={policies.error}
@@ -1120,7 +1091,7 @@ export function WarrantyWorkspace({
                 />
               )}
             </QueryGate>
-          </section>
+          </RegisterContent>
         ) : null}
       </Tabs>
       {claimPageOpen ? null : claimSheet}

@@ -5,14 +5,21 @@ import { QueryGate } from "@/components/query-state"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 
-/** The sideways row of a board's columns; phones snap from one to the next. */
+/**
+ * A register's board: it fills the height the page leaves, as a table does
+ * (`data-table-area`, see index.css), so on a phone it ends above the dock.
+ * The columns sit in a row that scrolls sideways and snaps from one to the
+ * next on a phone; each column's cards scroll inside it.
+ */
 export function Board(props: ComponentProps<"div">) {
   return (
-    <div
-      role="region"
-      className="flex min-w-0 snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-3"
-      {...props}
-    />
+    <div data-table-area className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        role="region"
+        className="flex min-h-0 min-w-0 flex-1 snap-x snap-mandatory flex-row gap-3 overflow-x-auto overscroll-x-contain"
+        {...props}
+      />
+    </div>
   )
 }
 
@@ -29,8 +36,8 @@ type BoardColumnPages = {
 /**
  * One column of a register's board: a muted panel under a 44px heading row
  * (icon, name, count) on the column's own side padding, then its cards, the
- * words for an empty column and Load more. Other props, such as drop
- * handlers, go on the panel.
+ * words for an empty column and Load more, which scroll under the heading.
+ * Other props, such as drop handlers, go on the panel.
  */
 export function BoardColumn<T extends { id: string }>({
   title,
@@ -62,7 +69,7 @@ export function BoardColumn<T extends { id: string }>({
       variant="muted"
       padding="column"
       spacing="compact"
-      className="flex w-[82vw] max-w-96 min-w-64 shrink-0 snap-start flex-col sm:w-72 lg:w-auto lg:flex-1"
+      className="flex max-h-full min-h-0 w-[82vw] max-w-96 min-w-64 shrink-0 snap-start flex-col sm:w-72 lg:w-auto lg:flex-1"
       {...panel}
     >
       {/* The row's own space below replaces the panel's gap. */}
@@ -75,35 +82,38 @@ export function BoardColumn<T extends { id: string }>({
         </span>
         {count}
       </div>
-      <QueryGate
-        isPending={pages.isPending}
-        error={pages.isFetchNextPageError ? null : pages.error}
-        onRetry={() => void pages.refetch()}
-      >
-        {rows.length ? (
-          <ul className="flex flex-col gap-2">
-            {rows.map((row) => (
-              <li key={row.id} {...itemProps?.(row)}>
-                {renderCard(row)}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <RecordPanel render={<p />} padding="sm" tone="subdued">
-            {empty}
-          </RecordPanel>
-        )}
-        <LoadMoreRecords
-          hasMore={hasMore}
-          pending={pages.isFetchingNextPage}
-          onLoad={() => void pages.fetchNextPage()}
-        />
-        {pages.isFetchNextPageError ? (
-          <p role="alert" className="text-sm text-destructive">
-            More could not be loaded. Use Load more to retry.
-          </p>
-        ) : null}
-      </QueryGate>
+      {/* `relative` keeps screen-reader-only words inside this scroller. */}
+      <div className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain">
+        <QueryGate
+          isPending={pages.isPending}
+          error={pages.isFetchNextPageError ? null : pages.error}
+          onRetry={() => void pages.refetch()}
+        >
+          {rows.length ? (
+            <ul className="flex flex-col gap-2">
+              {rows.map((row) => (
+                <li key={row.id} {...itemProps?.(row)}>
+                  {renderCard(row)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <RecordPanel render={<p />} padding="sm" tone="subdued">
+              {empty}
+            </RecordPanel>
+          )}
+          <LoadMoreRecords
+            hasMore={hasMore}
+            pending={pages.isFetchingNextPage}
+            onLoad={() => void pages.fetchNextPage()}
+          />
+          {pages.isFetchNextPageError ? (
+            <p role="alert" className="text-sm text-destructive">
+              More could not be loaded. Use Load more to retry.
+            </p>
+          ) : null}
+        </QueryGate>
+      </div>
     </RecordPanel>
   )
 }

@@ -1,6 +1,7 @@
 import {
   GridViewIcon,
   KanbanIcon,
+  LayoutTable01Icon,
   LeftToRightListBulletIcon,
   PieChart01Icon,
 } from "@hugeicons/core-free-icons"
@@ -16,9 +17,15 @@ import type { QuoteView } from "./quote-search"
 /** Every register view, in picker order. */
 export const QUOTE_VIEWS: readonly RegisterViewDefinition<QuoteView>[] = [
   {
+    value: "table",
+    label: "Table",
+    description: "Every quote in a table",
+    icon: LayoutTable01Icon,
+  },
+  {
     value: "list",
     label: "List",
-    description: "Every quote in a table",
+    description: "Every quote in short rows",
     icon: LeftToRightListBulletIcon,
   },
   {
@@ -42,9 +49,13 @@ export const QUOTE_VIEWS: readonly RegisterViewDefinition<QuoteView>[] = [
 ]
 
 /** Cards and Overview stay a + View away. */
-export const DEFAULT_QUOTE_TABS: readonly QuoteView[] = ["list", "board"]
+export const DEFAULT_QUOTE_TABS: readonly QuoteView[] = [
+  "table",
+  "list",
+  "board",
+]
 
-export const QUOTE_TABS_STORAGE_KEY = "kawave.quotes.tabs"
+export const QUOTE_TABS_STORAGE_KEY = "kawave.quotes.tabs.v2"
 export const QUOTE_COLUMNS_STORAGE_KEY = "kawave.quotes.hidden-columns"
 
 export const QUOTE_COLUMN_ORDER_STORAGE_KEY = "kawave.quotes.column-order"
