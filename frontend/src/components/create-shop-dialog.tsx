@@ -10,6 +10,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -101,26 +102,32 @@ export function CreateShopDialog({
             <DialogTitle>{t("shell.addShop.title")}</DialogTitle>
             <DialogDescription>{t("shell.addShop.help")}</DialogDescription>
           </DialogHeader>
-          <Field data-invalid={nameMissing ? true : undefined}>
-            <FieldLabel htmlFor={nameId}>{t("shell.addShop.name")}</FieldLabel>
-            <Input
-              id={nameId}
-              dir="auto"
-              autoComplete="organization"
-              value={name}
-              disabled={pending}
-              aria-invalid={nameMissing ? true : undefined}
-              onChange={(event) => setName(event.target.value)}
-            />
-            {nameMissing ? (
-              <FieldError>{t("shell.addShop.nameRequired")}</FieldError>
-            ) : null}
-          </Field>
-          {problem ? (
-            <p role="alert" className="text-sm text-destructive">
-              {problem}
-            </p>
-          ) : null}
+          <DialogPanel>
+            <div className="grid gap-6">
+              <Field data-invalid={nameMissing ? true : undefined}>
+                <FieldLabel htmlFor={nameId}>
+                  {t("shell.addShop.name")}
+                </FieldLabel>
+                <Input
+                  id={nameId}
+                  dir="auto"
+                  autoComplete="organization"
+                  value={name}
+                  disabled={pending}
+                  aria-invalid={nameMissing ? true : undefined}
+                  onChange={(event) => setName(event.target.value)}
+                />
+                {nameMissing ? (
+                  <FieldError>{t("shell.addShop.nameRequired")}</FieldError>
+                ) : null}
+              </Field>
+              {problem ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {problem}
+                </p>
+              ) : null}
+            </div>
+          </DialogPanel>
           <DialogFooter>
             <Button
               type="button"

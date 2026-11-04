@@ -30,6 +30,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -339,24 +340,26 @@ function StepUpForm({
   return (
     <form
       noValidate
-      className="flex flex-col gap-4"
+      className="contents"
       onSubmit={(event) => void submit(event)}
     >
       <DialogHeader>
         <DialogTitle>{t("console.stepUp.title")}</DialogTitle>
         <DialogDescription>{t("console.stepUp.help")}</DialogDescription>
       </DialogHeader>
-      <CodeField
-        id={`${id}-code`}
-        value={code}
-        onChange={(value) => {
-          setCode(value)
-          setProblem(null)
-        }}
-        problem={problem}
-        allowRecovery
-        disabled={pending}
-      />
+      <DialogPanel>
+        <CodeField
+          id={`${id}-code`}
+          value={code}
+          onChange={(value) => {
+            setCode(value)
+            setProblem(null)
+          }}
+          problem={problem}
+          allowRecovery
+          disabled={pending}
+        />
+      </DialogPanel>
       <DialogFooter>
         <Button
           type="button"
@@ -384,9 +387,11 @@ function StepUpForm({
 function Starting() {
   const t = useT()
   return (
-    <div role="status" className="flex justify-center py-6">
-      <Spinner aria-label={t("settings.twoFactor.loading")} />
-    </div>
+    <DialogPanel>
+      <div role="status" className="flex justify-center py-6">
+        <Spinner aria-label={t("settings.twoFactor.loading")} />
+      </div>
+    </DialogPanel>
   )
 }
 
@@ -411,11 +416,13 @@ function NewCodesSteps({ onDone, onLockedChange }: StepControls) {
     )
   if (state.kind === "failed")
     return (
-      <ErrorAlert
-        title={t("settings.twoFactor.failed")}
-        error={state.error}
-        onRetry={() => void retry()}
-      />
+      <DialogPanel>
+        <ErrorAlert
+          title={t("settings.twoFactor.failed")}
+          error={state.error}
+          onRetry={() => void retry()}
+        />
+      </DialogPanel>
     )
   return (
     <>
@@ -425,7 +432,9 @@ function NewCodesSteps({ onDone, onLockedChange }: StepControls) {
           {t("settings.twoFactor.saveCodesHelp")}
         </DialogDescription>
       </DialogHeader>
-      <RecoveryCodeList codes={state.result.recovery_codes} />
+      <DialogPanel>
+        <RecoveryCodeList codes={state.result.recovery_codes} />
+      </DialogPanel>
       <DialogFooter>
         <Button type="button" onClick={onDone}>
           {t("settings.twoFactor.done")}
@@ -457,11 +466,13 @@ function ReplaceAppSteps({
     )
   if (state.kind === "failed")
     return (
-      <ErrorAlert
-        title={t("settings.twoFactor.failed")}
-        error={state.error}
-        onRetry={() => void retry()}
-      />
+      <DialogPanel>
+        <ErrorAlert
+          title={t("settings.twoFactor.failed")}
+          error={state.error}
+          onRetry={() => void retry()}
+        />
+      </DialogPanel>
     )
   return (
     <ConfirmNewApp
@@ -516,7 +527,7 @@ function ConfirmNewApp({
   return (
     <form
       noValidate
-      className="flex flex-col gap-4"
+      className="contents"
       onSubmit={(event) => void submit(event)}
     >
       <DialogHeader>
@@ -525,21 +536,25 @@ function ConfirmNewApp({
           {t("console.security.replaceHelp")}
         </DialogDescription>
       </DialogHeader>
-      <AuthenticatorKey
-        otpauthUri={authenticator.otpauth_uri}
-        secret={authenticator.secret}
-      />
-      <CodeField
-        id={`${id}-code`}
-        value={code}
-        onChange={(value) => {
-          setCode(value)
-          setProblem(null)
-        }}
-        problem={problem}
-        allowRecovery={false}
-        disabled={pending}
-      />
+      <DialogPanel>
+        <div className="flex flex-col gap-4">
+          <AuthenticatorKey
+            otpauthUri={authenticator.otpauth_uri}
+            secret={authenticator.secret}
+          />
+          <CodeField
+            id={`${id}-code`}
+            value={code}
+            onChange={(value) => {
+              setCode(value)
+              setProblem(null)
+            }}
+            problem={problem}
+            allowRecovery={false}
+            disabled={pending}
+          />
+        </div>
+      </DialogPanel>
       <DialogFooter>
         <Button
           type="button"

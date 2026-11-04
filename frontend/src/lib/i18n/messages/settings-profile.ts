@@ -71,6 +71,7 @@ export const settingsProfileEn = {
   "settings.twoFactor.newCodes": "New recovery codes",
   "settings.twoFactor.code": "6-digit code",
   "settings.twoFactor.codeOrRecovery": "6-digit code or recovery code",
+  "settings.twoFactor.digit": "Digit {number} of {count}",
   "settings.twoFactor.codeRequired": "Enter the code from your app.",
   "settings.twoFactor.codeInvalid":
     "That code did not work. Check the time on your phone and try the newest code.",

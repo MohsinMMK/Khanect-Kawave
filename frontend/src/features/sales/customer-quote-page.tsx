@@ -8,6 +8,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
@@ -536,51 +537,57 @@ export function CustomerQuotePage({
             }}
           >
             <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Decline this quote?</DialogTitle>
-                <DialogDescription>
-                  The shop will see that you declined this quote. It can no
-                  longer be accepted afterwards.
-                </DialogDescription>
-              </DialogHeader>
               <form
                 noValidate
-                className="flex flex-col gap-4"
+                className="contents"
                 onSubmit={(event) => {
                   event.preventDefault()
                   void decline()
                 }}
               >
-                {declineCommand.error &&
-                !linkUnavailable(declineCommand.error) ? (
-                  <ErrorAlert
-                    error={declineCommand.error}
-                    recovery={
-                      declineCommand.uncertain
-                        ? UNCERTAIN_OUTCOME_MESSAGE
-                        : declineCommand.needsReview
-                          ? "This quote has changed. Reload it to see the latest version."
-                          : undefined
-                    }
-                  />
-                ) : null}
-                <Field>
-                  <FieldLabel htmlFor="customer-quote-decline-reason">
-                    Reason (optional)
-                  </FieldLabel>
-                  <Textarea
-                    id="customer-quote-decline-reason"
-                    value={declineReason}
-                    maxLength={QUOTE_DECLINE_REASON_LIMIT}
-                    disabled={declineCommand.frozen}
-                    aria-describedby="customer-quote-decline-reason-hint"
-                    onChange={(event) => setDeclineReason(event.target.value)}
-                  />
-                  <FieldDescription id="customer-quote-decline-reason-hint">
-                    Shared with the shop only. {declineReason.length}/
-                    {QUOTE_DECLINE_REASON_LIMIT} characters.
-                  </FieldDescription>
-                </Field>
+                <DialogHeader>
+                  <DialogTitle>Decline this quote?</DialogTitle>
+                  <DialogDescription>
+                    The shop will see that you declined this quote. It can no
+                    longer be accepted afterwards.
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogPanel>
+                  <div className="grid gap-4">
+                    {declineCommand.error &&
+                    !linkUnavailable(declineCommand.error) ? (
+                      <ErrorAlert
+                        error={declineCommand.error}
+                        recovery={
+                          declineCommand.uncertain
+                            ? UNCERTAIN_OUTCOME_MESSAGE
+                            : declineCommand.needsReview
+                              ? "This quote has changed. Reload it to see the latest version."
+                              : undefined
+                        }
+                      />
+                    ) : null}
+                    <Field>
+                      <FieldLabel htmlFor="customer-quote-decline-reason">
+                        Reason (optional)
+                      </FieldLabel>
+                      <Textarea
+                        id="customer-quote-decline-reason"
+                        value={declineReason}
+                        maxLength={QUOTE_DECLINE_REASON_LIMIT}
+                        disabled={declineCommand.frozen}
+                        aria-describedby="customer-quote-decline-reason-hint"
+                        onChange={(event) =>
+                          setDeclineReason(event.target.value)
+                        }
+                      />
+                      <FieldDescription id="customer-quote-decline-reason-hint">
+                        Shared with the shop only. {declineReason.length}/
+                        {QUOTE_DECLINE_REASON_LIMIT} characters.
+                      </FieldDescription>
+                    </Field>
+                  </div>
+                </DialogPanel>
                 <DialogFooter>
                   {declineCommand.needsReview ? (
                     <Button

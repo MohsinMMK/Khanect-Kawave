@@ -2,9 +2,12 @@
 
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
+import { mergeProps } from "@base-ui/react/merge-props"
+import { useRender } from "@base-ui/react/use-render"
 import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 
@@ -56,11 +59,28 @@ function DialogViewport({
   )
 }
 
+type DialogContentVariant =
+  | "default"
+  | "workspace"
+  | "print-preview"
+  | "label-print"
+  | "command"
+
 /**
- * The default variant keeps leading `DialogHeader`s and trailing
- * `DialogFooter`s fixed and scrolls only what sits between them, so the title,
- * actions and close button stay in view on short screens. Content that wraps
- * its own header (for example a `<form>`) scrolls as one body.
+ * Header and footer read the popup's variant: the default variant lays them
+ * out as coss does (padded header, footer band); the sized variants keep
+ * their own padding and bare slots.
+ */
+const DialogVariantContext =
+  React.createContext<DialogContentVariant>("default")
+
+/**
+ * The default variant takes coss's structure: the popup has no padding, the
+ * leading `DialogHeader`s and trailing `DialogFooter`s stay fixed, and what
+ * sits between them scrolls in a `DialogPanel`. Children that already include
+ * a `DialogPanel`, or that hold no direct header or footer because a wrapper
+ * (for example a `<form className="contents">`) renders them, are left as
+ * written and place their own `DialogPanel`.
  */
 function DialogSections({ children }: { children: React.ReactNode }) {
   const items = React.Children.toArray(children)
@@ -74,18 +94,18 @@ function DialogSections({ children }: { children: React.ReactNode }) {
   while (bodyEnd > bodyStart && isDialogSlot(items[bodyEnd - 1], DialogFooter))
     bodyEnd -= 1
   const body = items.slice(bodyStart, bodyEnd)
+  // Without a direct header or footer the content is a wrapper (a form or a
+  // component that renders its own slots), so it keeps its own layout.
+  if (bodyStart === 0 && bodyEnd === items.length) return <>{items}</>
+  const hasPanel = body.some((item) => isDialogSlot(item, DialogPanel))
   return (
     <>
       {items.slice(0, bodyStart)}
-      {body.length > 0 ? (
-        // Negative margins give focus rings room inside the scroll clip.
-        <div
-          data-slot="dialog-body"
-          className="-mx-6 -my-1 grid min-h-0 gap-6 overflow-y-auto overscroll-contain px-6 py-1"
-        >
-          {body}
-        </div>
-      ) : null}
+      {body.length === 0 ? null : hasPanel ? (
+        body
+      ) : (
+        <DialogPanel className="grid gap-6">{body}</DialogPanel>
+      )}
       {items.slice(bodyEnd)}
     </>
   )
@@ -93,7 +113,7 @@ function DialogSections({ children }: { children: React.ReactNode }) {
 
 function isDialogSlot(
   node: React.ReactNode,
-  slot: typeof DialogHeader | typeof DialogFooter
+  slot: typeof DialogHeader | typeof DialogFooter | typeof DialogPanel
 ) {
   return React.isValidElement(node) && node.type === slot
 }
@@ -114,12 +134,7 @@ function DialogContent({
     "disabled" | "aria-describedby"
   >
   /** command bounds the popup; a data-slot="command-list" region scrolls internally. */
-  variant?:
-    | "default"
-    | "workspace"
-    | "print-preview"
-    | "label-print"
-    | "command"
+  variant?: DialogContentVariant
   /** Width preset from DESIGN.md for the default variant. */
   size?: "default" | "lg"
   /**
@@ -146,37 +161,39 @@ function DialogContent({
           data-variant={variant}
           data-size={size}
           className={cn(
-            "relative row-start-2 grid min-h-0 w-full max-w-(--dialog-width-default) min-w-0 origin-center gap-6 rounded-2xl border bg-popover p-6 text-sm text-popover-foreground opacity-[calc(1-var(--nested-dialogs))] shadow-lg/5 transition-[scale,opacity,translate] duration-(--duration-quick) ease-(--ease-enter) will-change-transform outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-2xl)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:ease-(--ease-exit) data-starting-style:opacity-0 motion-reduce:duration-0 sm:scale-[calc(1-0.1*var(--nested-dialogs))] sm:data-ending-style:scale-98 sm:data-starting-style:scale-98 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+            "relative row-start-2 flex min-h-0 w-full max-w-(--dialog-width-default) min-w-0 origin-center flex-col rounded-2xl border bg-popover text-sm text-popover-foreground opacity-[calc(1-var(--nested-dialogs))] shadow-lg/5 transition-[scale,opacity,translate] duration-(--duration-quick) ease-(--ease-enter) will-change-transform outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-2xl)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:ease-(--ease-exit) data-starting-style:opacity-0 motion-reduce:duration-0 sm:scale-[calc(1-0.1*var(--nested-dialogs))] sm:data-ending-style:scale-98 sm:data-starting-style:scale-98 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
             stickToBottom &&
-              "max-sm:max-w-none max-sm:origin-bottom max-sm:rounded-none max-sm:border-x-0 max-sm:border-t max-sm:border-b-0 max-sm:pb-[max(--spacing(6),env(safe-area-inset-bottom,0px))] max-sm:before:hidden max-sm:before:rounded-none max-sm:data-ending-style:translate-y-4 max-sm:data-starting-style:translate-y-4",
-            variant === "default" &&
-              "flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden",
+              "max-sm:max-w-none max-sm:origin-bottom max-sm:rounded-none max-sm:border-x-0 max-sm:border-t max-sm:border-b-0 max-sm:before:hidden max-sm:before:rounded-none max-sm:data-ending-style:translate-y-4 max-sm:data-starting-style:translate-y-4",
+            variant === "default" && "max-h-[calc(100dvh-2rem)]",
             variant === "default" &&
               stickToBottom &&
               "max-sm:max-h-[calc(100dvh-3rem)]",
             size === "lg" && "max-w-(--dialog-width-lg)",
             variant === "workspace" &&
-              "flex h-[min(44rem,calc(100dvh-2rem))] w-[calc(100vw-2rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(60rem,calc(100vw-3rem))]",
-            variant === "print-preview" && "invoice-print-dialog",
-            variant === "label-print" && "catalog-label-dialog",
+              "h-[min(44rem,calc(100dvh-2rem))] w-[calc(100vw-2rem)] max-w-none overflow-hidden sm:max-w-[min(60rem,calc(100vw-3rem))]",
+            // The print previews keep their own padded, gapped layout.
+            variant === "print-preview" && "invoice-print-dialog gap-6 p-6",
+            variant === "label-print" && "catalog-label-dialog gap-6 p-6",
             variant === "command" &&
-              "flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[80dvh] sm:max-w-xl [&_[data-slot=command-list]]:min-h-0 [&_[data-slot=command-list]]:flex-1 [&_[data-slot=command-list]]:overflow-y-auto [&_[data-slot=command-list]]:overscroll-contain [&_[data-slot=command]]:flex [&_[data-slot=command]]:min-h-0 [&_[data-slot=command]]:flex-1 [&_[data-slot=command]]:flex-col",
+              "max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-h-[80dvh] sm:max-w-xl [&_[data-slot=command-list]]:min-h-0 [&_[data-slot=command-list]]:flex-1 [&_[data-slot=command-list]]:overflow-y-auto [&_[data-slot=command-list]]:overscroll-contain [&_[data-slot=command]]:flex [&_[data-slot=command]]:min-h-0 [&_[data-slot=command]]:flex-1 [&_[data-slot=command]]:flex-col",
             className
           )}
           {...props}
         >
-          {variant === "default" ? (
-            <DialogSections>{children}</DialogSections>
-          ) : (
-            children
-          )}
+          <DialogVariantContext.Provider value={variant}>
+            {variant === "default" ? (
+              <DialogSections>{children}</DialogSections>
+            ) : (
+              children
+            )}
+          </DialogVariantContext.Provider>
           {showCloseButton && (
             <DialogPrimitive.Close
               data-slot="dialog-close"
               render={
                 <Button
                   variant="ghost"
-                  className="absolute end-4 top-4"
+                  className="absolute end-2 top-2"
                   size="icon"
                 />
               }
@@ -195,47 +212,75 @@ function DialogContent({
 function DialogHeader({
   className,
   variant = "default",
+  render,
   ...props
-}: React.ComponentProps<"div"> & { variant?: "default" | "workspace" }) {
-  return (
-    <div
-      data-slot="dialog-header"
-      data-variant={variant}
-      className={cn(
-        "flex flex-col gap-2",
-        variant === "workspace" && "shrink-0 border-b px-4 py-4 sm:px-6",
-        className
-      )}
-      {...props}
-    />
-  )
+}: useRender.ComponentProps<"div"> & { variant?: "default" | "workspace" }) {
+  const popupVariant = React.useContext(DialogVariantContext)
+  const coss = variant === "default" && popupVariant === "default"
+  const defaultProps = {
+    className: cn(
+      "flex flex-col gap-2",
+      coss &&
+        "p-6 in-[[data-slot=dialog-content]:has([data-slot=dialog-panel])]:pb-3 max-sm:pb-4",
+      variant === "workspace" && "shrink-0 border-b px-4 py-4 sm:px-6",
+      className
+    ),
+    "data-slot": "dialog-header",
+    "data-variant": variant,
+  }
+
+  return useRender({
+    defaultTagName: "div",
+    props: mergeProps<"div">(defaultProps, props),
+    render,
+  })
 }
 
 function DialogFooter({
   className,
+  variant = "default",
   showCloseButton = false,
   children,
+  render,
   ...props
-}: React.ComponentProps<"div"> & {
+}: useRender.ComponentProps<"div"> & {
+  /** `bare` drops the band and its border (coss). */
+  variant?: "default" | "bare"
   showCloseButton?: boolean
 }) {
-  return (
-    <div
-      data-slot="dialog-footer"
-      className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
-        className
-      )}
-      {...props}
-    >
-      {children}
-      {showCloseButton && (
-        <DialogPrimitive.Close render={<Button variant="outline" />}>
-          Close
-        </DialogPrimitive.Close>
-      )}
-    </div>
-  )
+  const coss = React.useContext(DialogVariantContext) === "default"
+  const defaultProps = {
+    className: cn(
+      "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+      // The default dialog is bottom-stuck on phones, so its footer, the
+      // bottom edge, clears the home indicator.
+      coss && "px-6 sm:rounded-b-[calc(var(--radius-2xl)-1px)]",
+      coss &&
+        variant === "default" &&
+        "border-t bg-muted/72 py-4 max-sm:pb-[max(--spacing(4),env(safe-area-inset-bottom,0px))]",
+      coss &&
+        variant === "bare" &&
+        "pt-4 pb-6 in-[[data-slot=dialog-content]:has([data-slot=dialog-panel])]:pt-3 max-sm:pb-[max(--spacing(6),env(safe-area-inset-bottom,0px))]",
+      className
+    ),
+    "data-slot": "dialog-footer",
+    children: (
+      <>
+        {children}
+        {showCloseButton && (
+          <DialogPrimitive.Close render={<Button variant="outline" />}>
+            Close
+          </DialogPrimitive.Close>
+        )}
+      </>
+    ),
+  }
+
+  return useRender({
+    defaultTagName: "div",
+    props: mergeProps<"div">(defaultProps, props),
+    render,
+  })
 }
 
 function DialogTitle({
@@ -275,6 +320,39 @@ function DialogDescription({
   )
 }
 
+/**
+ * The scrolling middle of a default dialog (coss). `DialogContent` wraps loose
+ * body content in one; use it directly when the header and footer sit inside a
+ * `<form className="contents">`.
+ */
+function DialogPanel({
+  className,
+  scrollFade = true,
+  render,
+  ...props
+}: useRender.ComponentProps<"div"> & {
+  scrollFade?: boolean
+}) {
+  const defaultProps = {
+    className: cn(
+      // With no footer, the panel is the bottom edge of the phone sheet.
+      "p-6 in-[[data-slot=dialog-content]:has([data-slot=dialog-footer]:not(.border-t))]:pb-1 in-[[data-slot=dialog-content]:has([data-slot=dialog-header])]:pt-1 in-[[data-slot=dialog-content]:not(:has([data-slot=dialog-footer]))]:max-sm:pb-[max(--spacing(6),env(safe-area-inset-bottom,0px))]",
+      className
+    ),
+    "data-slot": "dialog-panel",
+  }
+
+  return (
+    <ScrollArea overscrollContain scrollFade={scrollFade}>
+      {useRender({
+        defaultTagName: "div",
+        props: mergeProps<"div">(defaultProps, props),
+        render,
+      })}
+    </ScrollArea>
+  )
+}
+
 export {
   DialogClose,
   DialogContent,
@@ -282,6 +360,7 @@ export {
   DialogFooter,
   DialogHeader,
   DialogOverlay,
+  DialogPanel,
   DialogPrimitive,
   DialogTitle,
   DialogTrigger,

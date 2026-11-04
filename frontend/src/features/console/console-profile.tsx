@@ -35,6 +35,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
@@ -445,7 +446,7 @@ function ChangeEmailForm({ onClose }: { onClose: () => void }) {
     <form
       noValidate
       onSubmit={(event) => void submit(event)}
-      className="flex flex-col gap-4"
+      className="contents"
     >
       <DialogHeader>
         <DialogTitle>{t("console.profile.changeEmailTitle")}</DialogTitle>
@@ -453,50 +454,60 @@ function ChangeEmailForm({ onClose }: { onClose: () => void }) {
           {t("console.profile.changeEmailNote")}
         </DialogDescription>
       </DialogHeader>
-      <FieldGroup density="form">
-        <Field data-invalid={problems.email ? true : undefined}>
-          <FieldLabel htmlFor={`${id}-email`}>
-            {t("console.profile.newEmail")}
-          </FieldLabel>
-          <Input
-            id={`${id}-email`}
-            type="email"
-            dir="ltr"
-            autoComplete="email"
-            autoFocus
-            value={email}
-            disabled={pending}
-            aria-invalid={problems.email ? true : undefined}
-            onChange={(event) => {
-              setEmail(event.target.value)
-              setProblems((current) => ({ ...current, email: undefined }))
-            }}
-          />
-          <FieldError>{problems.email}</FieldError>
-        </Field>
-        <Field data-invalid={problems.password ? true : undefined}>
-          <FieldLabel htmlFor={`${id}-password`}>
-            {t("settings.profile.passwordDialog.current")}
-          </FieldLabel>
-          <AccountPasswordInput
-            id={`${id}-password`}
-            autoComplete="current-password"
-            value={password}
-            visible={visible}
-            onVisibilityChange={setVisible}
-            disabled={pending}
-            aria-invalid={problems.password ? true : undefined}
-            onChange={(event) => {
-              setPassword(event.target.value)
-              setProblems((current) => ({ ...current, password: undefined }))
-            }}
-          />
-          <FieldError>{problems.password}</FieldError>
-        </Field>
-      </FieldGroup>
-      {failure ? (
-        <ErrorAlert error={failure} title={t("console.profile.emailNotSent")} />
-      ) : null}
+      <DialogPanel>
+        <div className="grid gap-4">
+          <FieldGroup density="form">
+            <Field data-invalid={problems.email ? true : undefined}>
+              <FieldLabel htmlFor={`${id}-email`}>
+                {t("console.profile.newEmail")}
+              </FieldLabel>
+              <Input
+                id={`${id}-email`}
+                type="email"
+                dir="ltr"
+                autoComplete="email"
+                autoFocus
+                value={email}
+                disabled={pending}
+                aria-invalid={problems.email ? true : undefined}
+                onChange={(event) => {
+                  setEmail(event.target.value)
+                  setProblems((current) => ({ ...current, email: undefined }))
+                }}
+              />
+              <FieldError>{problems.email}</FieldError>
+            </Field>
+            <Field data-invalid={problems.password ? true : undefined}>
+              <FieldLabel htmlFor={`${id}-password`}>
+                {t("settings.profile.passwordDialog.current")}
+              </FieldLabel>
+              <AccountPasswordInput
+                id={`${id}-password`}
+                autoComplete="current-password"
+                value={password}
+                visible={visible}
+                onVisibilityChange={setVisible}
+                disabled={pending}
+                aria-invalid={problems.password ? true : undefined}
+                onChange={(event) => {
+                  setPassword(event.target.value)
+                  setProblems((current) => ({
+                    ...current,
+                    password: undefined,
+                  }))
+                }}
+              />
+              <FieldError>{problems.password}</FieldError>
+            </Field>
+          </FieldGroup>
+          {failure ? (
+            <ErrorAlert
+              error={failure}
+              title={t("console.profile.emailNotSent")}
+            />
+          ) : null}
+        </div>
+      </DialogPanel>
       <DialogFooter>
         <Button
           type="button"

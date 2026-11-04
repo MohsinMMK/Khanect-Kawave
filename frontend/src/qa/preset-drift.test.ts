@@ -62,9 +62,9 @@ const adaptedClasses: Record<string, { count: number; reason: string }> = {
       "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
   "dialog.tsx": {
-    count: 18,
+    count: 8,
     reason:
-      "keeps the app's sizes and print variants, sits at the bottom on phones",
+      "keeps the app's names (DialogContent, DialogOverlay) and its data-slot dialog-content, which the print styles select, so the header, footer and panel read that slot; titles use the app's size and medium weight",
   },
   "drawer.tsx": {
     count: 37,

@@ -13,6 +13,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
@@ -390,14 +391,18 @@ function ActionSteps({
     <form
       noValidate
       onSubmit={(event) => void action.submit(event)}
-      className="flex flex-col gap-4"
+      className="contents"
     >
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
-      <FieldGroup density="form">{action.controls}</FieldGroup>
-      {action.alert}
+      <DialogPanel>
+        <div className="grid gap-4">
+          <FieldGroup density="form">{action.controls}</FieldGroup>
+          {action.alert}
+        </div>
+      </DialogPanel>
       <DialogFooter>
         <Button
           type="button"

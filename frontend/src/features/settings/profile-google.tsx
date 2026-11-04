@@ -25,6 +25,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -175,7 +176,7 @@ function ConnectGoogleDialog({
         <form
           noValidate
           onSubmit={(event) => void submit(event)}
-          className="flex flex-col gap-4"
+          className="contents"
         >
           <DialogHeader>
             <DialogTitle>{t("settings.profile.googleConnect")}</DialogTitle>
@@ -183,31 +184,37 @@ function ConnectGoogleDialog({
               {t("settings.profile.googleConnectDescription")}
             </DialogDescription>
           </DialogHeader>
-          <Field data-invalid={Boolean(passwordError)}>
-            <FieldLabel htmlFor={`${id}-password`}>
-              {t("settings.profile.passwordDialog.current")}
-            </FieldLabel>
-            <AccountPasswordInput
-              id={`${id}-password`}
-              autoComplete="current-password"
-              value={password}
-              disabled={pending}
-              visible={visible}
-              onVisibilityChange={setVisible}
-              aria-invalid={Boolean(passwordError) || undefined}
-              aria-describedby={
-                passwordError ? `${id}-password-error` : undefined
-              }
-              onChange={(event) => setPassword(event.target.value)}
-            />
-            <FieldError id={`${id}-password-error`}>{passwordError}</FieldError>
-          </Field>
-          {failure ? (
-            <ErrorAlert
-              error={failure}
-              title={t("settings.profile.googleNotConnected")}
-            />
-          ) : null}
+          <DialogPanel>
+            <div className="grid gap-4">
+              <Field data-invalid={Boolean(passwordError)}>
+                <FieldLabel htmlFor={`${id}-password`}>
+                  {t("settings.profile.passwordDialog.current")}
+                </FieldLabel>
+                <AccountPasswordInput
+                  id={`${id}-password`}
+                  autoComplete="current-password"
+                  value={password}
+                  disabled={pending}
+                  visible={visible}
+                  onVisibilityChange={setVisible}
+                  aria-invalid={Boolean(passwordError) || undefined}
+                  aria-describedby={
+                    passwordError ? `${id}-password-error` : undefined
+                  }
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                <FieldError id={`${id}-password-error`}>
+                  {passwordError}
+                </FieldError>
+              </Field>
+              {failure ? (
+                <ErrorAlert
+                  error={failure}
+                  title={t("settings.profile.googleNotConnected")}
+                />
+              ) : null}
+            </div>
+          </DialogPanel>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close}>
               {t("settings.profile.googleCancel")}

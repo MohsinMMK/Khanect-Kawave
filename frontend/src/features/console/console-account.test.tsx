@@ -260,7 +260,11 @@ describe("Console setup link", () => {
     await user.type(screen.getByLabelText("Confirm new password"), chosen)
     await user.click(screen.getByRole("button", { name: "Continue" }))
 
-    await user.type(await screen.findByLabelText("6-digit code"), "123456")
+    // Six digit boxes: the first carries the label and typing moves along.
+    await user.type(
+      await screen.findByRole("textbox", { name: "6-digit code" }),
+      "123456"
+    )
     await user.click(screen.getByRole("button", { name: "Finish setup" }))
     expect(await screen.findByText("aaaa-bbbb")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Go to sign in" })).toHaveAttribute(

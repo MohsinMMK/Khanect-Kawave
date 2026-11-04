@@ -1,4 +1,10 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react"
+import {
+  Fragment,
+  useId,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react"
 import { Copy01Icon, Download01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -14,10 +20,16 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import {
+  OTPField,
+  OTPFieldInput,
+  OTPFieldSeparator,
+} from "@/components/ui/otp-field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
@@ -35,6 +47,9 @@ import { useT } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 
 import { codeProblem } from "./two-factor-code"
+
+/** An authenticator app code has six digits. */
+const TWO_FACTOR_DIGITS = 6
 
 type CodeDialog = "setup" | "disable" | "regenerate" | null
 
@@ -139,7 +154,11 @@ export function ProfileTwoFactor() {
   )
 }
 
-/** The six-digit (or recovery) code field shared by every step. */
+/**
+ * The code field shared by every step. A six-digit code is coss's `OTPField`,
+ * one box per digit with paste across the boxes; where a recovery code is also
+ * accepted (its length and characters vary) it stays one text field.
+ */
 export function CodeField({
   id,
   value,
@@ -163,22 +182,52 @@ export function CodeField({
           ? t("settings.twoFactor.codeOrRecovery")
           : t("settings.twoFactor.code")}
       </FieldLabel>
-      <Input
-        id={id}
-        value={value}
-        dir="ltr"
-        autoComplete="one-time-code"
-        inputMode={allowRecovery ? "text" : "numeric"}
-        maxLength={TWO_FACTOR_CODE_MAX_CHARS}
-        placeholder="123456"
-        // Read-only rather than disabled so focus stays here and a wrong
-        // code can be fixed without finding the field again.
-        readOnly={disabled}
-        aria-disabled={disabled || undefined}
-        autoFocus
-        aria-invalid={problem ? true : undefined}
-        onChange={(event) => onChange(event.target.value)}
-      />
+      {allowRecovery ? (
+        <Input
+          id={id}
+          value={value}
+          dir="ltr"
+          autoComplete="one-time-code"
+          inputMode="text"
+          maxLength={TWO_FACTOR_CODE_MAX_CHARS}
+          placeholder="123456"
+          // Read-only rather than disabled so focus stays here and a wrong
+          // code can be fixed without finding the field again.
+          readOnly={disabled}
+          aria-disabled={disabled || undefined}
+          autoFocus
+          aria-invalid={problem ? true : undefined}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : (
+        <OTPField
+          id={id}
+          dir="ltr"
+          length={TWO_FACTOR_DIGITS}
+          value={value}
+          // Read-only rather than disabled, as above.
+          readOnly={disabled}
+          onValueChange={onChange}
+        >
+          {Array.from({ length: TWO_FACTOR_DIGITS }, (_, index) => (
+            <Fragment key={index}>
+              {index === TWO_FACTOR_DIGITS / 2 ? <OTPFieldSeparator /> : null}
+              <OTPFieldInput
+                autoFocus={index === 0}
+                aria-invalid={problem ? true : undefined}
+                aria-label={
+                  index === 0
+                    ? undefined
+                    : t("settings.twoFactor.digit", {
+                        number: index + 1,
+                        count: TWO_FACTOR_DIGITS,
+                      })
+                }
+              />
+            </Fragment>
+          ))}
+        </OTPField>
+      )}
       {problem ? <FieldError>{problem}</FieldError> : null}
     </Field>
   )
@@ -371,7 +420,9 @@ function SetupSteps({
             {t("settings.twoFactor.saveCodesHelp")}
           </DialogDescription>
         </DialogHeader>
-        <RecoveryCodeList codes={codes} />
+        <DialogPanel>
+          <RecoveryCodeList codes={codes} />
+        </DialogPanel>
         <DialogFooter>
           <Button type="button" onClick={onDone}>
             {t("settings.twoFactor.done")}
@@ -389,32 +440,34 @@ function SetupSteps({
           {t("settings.twoFactor.setupHelp")}
         </DialogDescription>
       </DialogHeader>
-      {setup.isPending ? (
-        <div className="flex justify-center py-6">
-          <Spinner aria-label={t("settings.twoFactor.loading")} />
-        </div>
-      ) : setup.isError ? (
-        <ErrorAlert
-          title={t("settings.twoFactor.failed")}
-          error={setup.error}
-          onRetry={() => void setup.refetch()}
-        />
-      ) : (
-        <div className="flex flex-col gap-4">
-          <AuthenticatorKey
-            otpauthUri={setup.data.otpauth_uri}
-            secret={setup.data.secret}
+      <DialogPanel>
+        {setup.isPending ? (
+          <div className="flex justify-center py-6">
+            <Spinner aria-label={t("settings.twoFactor.loading")} />
+          </div>
+        ) : setup.isError ? (
+          <ErrorAlert
+            title={t("settings.twoFactor.failed")}
+            error={setup.error}
+            onRetry={() => void setup.refetch()}
           />
-          <CodeField
-            id={codeId}
-            value={code}
-            onChange={setCode}
-            problem={problem}
-            allowRecovery={false}
-            disabled={pending}
-          />
-        </div>
-      )}
+        ) : (
+          <div className="flex flex-col gap-4">
+            <AuthenticatorKey
+              otpauthUri={setup.data.otpauth_uri}
+              secret={setup.data.secret}
+            />
+            <CodeField
+              id={codeId}
+              value={code}
+              onChange={setCode}
+              problem={problem}
+              allowRecovery={false}
+              disabled={pending}
+            />
+          </div>
+        )}
+      </DialogPanel>
       <DialogFooter>
         <Button
           type="button"
@@ -489,7 +542,9 @@ function CodeSteps({
             {t("settings.twoFactor.newCodesSaved")}
           </DialogDescription>
         </DialogHeader>
-        <RecoveryCodeList codes={codes} />
+        <DialogPanel>
+          <RecoveryCodeList codes={codes} />
+        </DialogPanel>
         <DialogFooter>
           <Button type="button" onClick={onDone}>
             {t("settings.twoFactor.done")}
@@ -513,14 +568,16 @@ function CodeSteps({
             : t("settings.twoFactor.newCodesHelp")}
         </DialogDescription>
       </DialogHeader>
-      <CodeField
-        id={codeId}
-        value={code}
-        onChange={setCode}
-        problem={problem}
-        allowRecovery
-        disabled={pending}
-      />
+      <DialogPanel>
+        <CodeField
+          id={codeId}
+          value={code}
+          onChange={setCode}
+          problem={problem}
+          allowRecovery
+          disabled={pending}
+        />
+      </DialogPanel>
       <DialogFooter>
         <Button
           type="button"

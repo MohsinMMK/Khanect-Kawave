@@ -69,6 +69,7 @@ export const settingsProfileAr: Record<keyof typeof settingsProfileEn, string> =
     "settings.twoFactor.newCodes": "رموز استرداد جديدة",
     "settings.twoFactor.code": "رمز من 6 أرقام",
     "settings.twoFactor.codeOrRecovery": "رمز من 6 أرقام أو رمز استرداد",
+    "settings.twoFactor.digit": "الرقم {number} من {count}",
     "settings.twoFactor.codeRequired": "أدخل الرمز من التطبيق.",
     "settings.twoFactor.codeInvalid":
       "لم ينجح هذا الرمز. تحقّق من وقت هاتفك وجرّب أحدث رمز.",

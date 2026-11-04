@@ -11,6 +11,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
@@ -188,7 +189,7 @@ export function ConfirmCorrectionDialog({
         <form
           noValidate
           onSubmit={(event) => void submit(event)}
-          className="flex flex-col gap-4"
+          className="contents"
         >
           <DialogHeader>
             <DialogTitle>Save changes to {document.doc_number}?</DialogTitle>
@@ -200,70 +201,77 @@ export function ConfirmCorrectionDialog({
               record.
             </DialogDescription>
           </DialogHeader>
-          <FieldGroup density="form">
-            <Field data-invalid={Boolean(reasonProblem)}>
-              <FieldLabel htmlFor={`${id}-reason`}>Reason</FieldLabel>
-              <Textarea
-                ref={reasonRef}
-                id={`${id}-reason`}
-                value={reason}
-                maxLength={CORRECTION_REASON_MAX_LENGTH}
-                disabled={pending}
-                dir="auto"
-                aria-invalid={Boolean(reasonProblem) || undefined}
-                aria-describedby={
-                  reasonProblem ? `${id}-reason-error` : `${id}-reason-hint`
-                }
-                onChange={(event) => {
-                  setReason(event.target.value)
-                  setReasonProblem(null)
-                }}
-              />
-              {reasonProblem ? (
-                <FieldError id={`${id}-reason-error`}>
-                  {reasonProblem}
-                </FieldError>
-              ) : (
-                <FieldDescription id={`${id}-reason-hint`}>
-                  Kept with the change in the invoice activity.
-                </FieldDescription>
-              )}
-            </Field>
-            {withGoogle ? (
-              <GoogleStepUpNote />
-            ) : (
-              <Field data-invalid={Boolean(passwordProblem)}>
-                <FieldLabel htmlFor={`${id}-password`}>
-                  {t("settings.team.change.currentPassword")}
-                </FieldLabel>
-                <AccountPasswordInput
-                  ref={passwordRef}
-                  id={`${id}-password`}
-                  autoComplete="current-password"
-                  required
-                  maxLength={256}
-                  value={password}
-                  disabled={pending}
-                  visible={visible}
-                  onVisibilityChange={setVisible}
-                  aria-invalid={Boolean(passwordProblem) || undefined}
-                  aria-describedby={
-                    passwordProblem ? `${id}-password-error` : undefined
-                  }
-                  onChange={(event) => {
-                    setPassword(event.target.value)
-                    setPasswordProblem(null)
-                  }}
+          <DialogPanel>
+            <div className="grid gap-4">
+              <FieldGroup density="form">
+                <Field data-invalid={Boolean(reasonProblem)}>
+                  <FieldLabel htmlFor={`${id}-reason`}>Reason</FieldLabel>
+                  <Textarea
+                    ref={reasonRef}
+                    id={`${id}-reason`}
+                    value={reason}
+                    maxLength={CORRECTION_REASON_MAX_LENGTH}
+                    disabled={pending}
+                    dir="auto"
+                    aria-invalid={Boolean(reasonProblem) || undefined}
+                    aria-describedby={
+                      reasonProblem ? `${id}-reason-error` : `${id}-reason-hint`
+                    }
+                    onChange={(event) => {
+                      setReason(event.target.value)
+                      setReasonProblem(null)
+                    }}
+                  />
+                  {reasonProblem ? (
+                    <FieldError id={`${id}-reason-error`}>
+                      {reasonProblem}
+                    </FieldError>
+                  ) : (
+                    <FieldDescription id={`${id}-reason-hint`}>
+                      Kept with the change in the invoice activity.
+                    </FieldDescription>
+                  )}
+                </Field>
+                {withGoogle ? (
+                  <GoogleStepUpNote />
+                ) : (
+                  <Field data-invalid={Boolean(passwordProblem)}>
+                    <FieldLabel htmlFor={`${id}-password`}>
+                      {t("settings.team.change.currentPassword")}
+                    </FieldLabel>
+                    <AccountPasswordInput
+                      ref={passwordRef}
+                      id={`${id}-password`}
+                      autoComplete="current-password"
+                      required
+                      maxLength={256}
+                      value={password}
+                      disabled={pending}
+                      visible={visible}
+                      onVisibilityChange={setVisible}
+                      aria-invalid={Boolean(passwordProblem) || undefined}
+                      aria-describedby={
+                        passwordProblem ? `${id}-password-error` : undefined
+                      }
+                      onChange={(event) => {
+                        setPassword(event.target.value)
+                        setPasswordProblem(null)
+                      }}
+                    />
+                    <FieldError id={`${id}-password-error`}>
+                      {passwordProblem}
+                    </FieldError>
+                  </Field>
+                )}
+              </FieldGroup>
+              {failure ? (
+                <ErrorAlert
+                  error={failure}
+                  title="The invoice was not changed"
                 />
-                <FieldError id={`${id}-password-error`}>
-                  {passwordProblem}
-                </FieldError>
-              </Field>
-            )}
-          </FieldGroup>
-          {failure ? (
-            <ErrorAlert error={failure} title="The invoice was not changed" />
-          ) : null}
+              ) : null}
+            </div>
+          </DialogPanel>
           <DialogFooter>
             <Button
               type="button"
