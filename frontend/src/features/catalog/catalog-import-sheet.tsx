@@ -10,7 +10,7 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useRef, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Upload01Icon } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { FormSheet } from "@/components/form-sheet"
 import { IconTile } from "@/components/icon-tile"

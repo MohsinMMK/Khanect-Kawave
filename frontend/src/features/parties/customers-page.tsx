@@ -11,7 +11,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { UserGroupIcon, UserIcon } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { FilterChoice } from "@/components/filter-fields"
 import { MoneyText } from "@/components/money-text"

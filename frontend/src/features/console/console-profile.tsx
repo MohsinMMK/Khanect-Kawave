@@ -6,7 +6,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useId, useMemo, useRef, useState, type FormEvent } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { AccountPasswordInput } from "@/components/account-fields"
 import { AppSelect } from "@/components/app-select"

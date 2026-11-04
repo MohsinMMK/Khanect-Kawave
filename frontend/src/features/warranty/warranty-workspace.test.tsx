@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { useBatchedSearchPatch } from "@/lib/route-search"

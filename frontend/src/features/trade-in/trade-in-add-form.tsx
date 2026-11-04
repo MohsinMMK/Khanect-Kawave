@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { CardExchange01Icon } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
 import { DeviceIdentifierInput } from "@/components/device-identifier-input"

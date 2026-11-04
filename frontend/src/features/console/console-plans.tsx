@@ -1,7 +1,7 @@
 import { Layers01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useId, useState } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {

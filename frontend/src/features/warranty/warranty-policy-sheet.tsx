@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Agreement01Icon } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { errorMessage } from "@/components/form-utils"
 import {

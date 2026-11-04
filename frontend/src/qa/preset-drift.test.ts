@@ -151,6 +151,11 @@ const adaptedClasses: Record<string, { count: number; reason: string }> = {
     reason:
       "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
+  "toast.tsx": {
+    count: 2,
+    reason:
+      "no replaying shake or pulse when a toast updates (DESIGN.md Motion); the top edge reads --toast-top so toasts start below an open sheet's header",
+  },
   "toggle-group.tsx": {
     count: 1,
     reason: "the app's spacing prop sets the gap",

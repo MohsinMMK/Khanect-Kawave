@@ -2,7 +2,7 @@ import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Copy01Icon, WhatsappIcon } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"

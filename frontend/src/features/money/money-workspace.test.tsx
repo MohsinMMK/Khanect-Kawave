@@ -44,7 +44,7 @@ const toasts = vi.hoisted(() => ({
   warning: vi.fn(),
   error: vi.fn(),
 }))
-vi.mock("sonner", () => ({ toast: toasts }))
+vi.mock("@/lib/toast", () => ({ toast: toasts }))
 
 afterEach(() => {
   vi.unstubAllGlobals()

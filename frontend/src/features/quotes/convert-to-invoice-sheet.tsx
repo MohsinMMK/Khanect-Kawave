@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from "react"
 import { Invoice01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { MoneyText } from "@/components/money-text"
 import { PostingDateRows } from "@/components/posting-date-row"

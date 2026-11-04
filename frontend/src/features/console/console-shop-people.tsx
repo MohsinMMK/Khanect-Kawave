@@ -15,7 +15,7 @@ import {
   UserEdit01Icon,
   UserRemove01Icon,
 } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { StatusDot } from "@/components/register-cells"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"

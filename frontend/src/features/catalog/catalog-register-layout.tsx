@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import type { RecordsTableColumnMenu } from "@/components/records-table"
 import { RegisterDisplayMenu } from "@/components/register-display-menu"

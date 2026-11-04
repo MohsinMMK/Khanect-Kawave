@@ -2,14 +2,14 @@ import { useState } from "react"
 import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import {
   DeviceIdentifierInput,
   DeviceIdentifierValue,
 } from "./device-identifier-input"
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@/features/sell/identifier-camera-scanner", () => ({
   IdentifierCameraScanner: ({
     onScan,

@@ -10,7 +10,7 @@ import {
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ThemeProvider } from "@/components/theme-provider"
@@ -21,7 +21,7 @@ import { ConsoleSecurityPage } from "./console-security"
 import { ConsoleSetupFlow } from "./console-setup"
 import { ConsoleSignInForm } from "./console-sign-in"
 
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
 

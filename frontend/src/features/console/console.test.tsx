@@ -18,7 +18,7 @@ import {
   within,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ThemeProvider } from "@/components/theme-provider"
@@ -44,7 +44,7 @@ import { ConsolePlans } from "./console-plans"
 import { validateConsoleSearch, type ConsoleSearch } from "./console-register"
 import { ConsoleShopDetailPage } from "./console-shop-detail"
 
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),

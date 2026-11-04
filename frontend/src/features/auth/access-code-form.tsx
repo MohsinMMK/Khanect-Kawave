@@ -7,7 +7,7 @@ import {
 } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { AccountStep } from "@/components/account-page"
 import { ErrorAlert } from "@/components/query-state"

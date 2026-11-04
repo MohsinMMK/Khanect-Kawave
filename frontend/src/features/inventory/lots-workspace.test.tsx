@@ -30,7 +30,7 @@ vi.mock("@/lib/auth", () => ({
 const toasts = vi.hoisted(() =>
   Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() })
 )
-vi.mock("sonner", () => ({ toast: toasts }))
+vi.mock("@/lib/toast", () => ({ toast: toasts }))
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status })

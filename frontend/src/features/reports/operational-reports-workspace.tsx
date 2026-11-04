@@ -7,7 +7,7 @@ import {
   Location01Icon,
   Wallet01Icon,
 } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { FilterChoice, FilterDateRange } from "@/components/filter-fields"
 import { MoneyText } from "@/components/money-text"

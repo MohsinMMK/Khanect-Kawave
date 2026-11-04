@@ -27,7 +27,7 @@ import { registerBusinessDay } from "./invoice-register"
 
 const saleAction = vi.hoisted(() => ({ open: vi.fn() }))
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-vi.mock("sonner", () => ({ toast: toasts }))
+vi.mock("@/lib/toast", () => ({ toast: toasts }))
 vi.mock("@/features/sell/use-new-sale", () => ({
   useNewSale: () => ({ openSale: saleAction.open, warmSale: vi.fn() }),
 }))

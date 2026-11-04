@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { SheetLayoutChoice } from "@/components/record-sheet-model"
@@ -15,7 +15,7 @@ import {
 } from "./accounting-periods"
 import { suggestedPeriod } from "./suggested-period"
 
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }))
 

@@ -1,7 +1,7 @@
 import { useId, useState, type FocusEvent, type KeyboardEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { cn } from "cn"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { errorMessage } from "@/components/form-utils"
 import { InlineField } from "@/components/inline-field"

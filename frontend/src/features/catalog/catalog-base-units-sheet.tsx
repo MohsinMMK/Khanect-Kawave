@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { RulerIcon } from "@hugeicons/core-free-icons"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"

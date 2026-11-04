@@ -1,4 +1,4 @@
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 /** Copies the invoice id staff read out to support. */
 export async function copySupportReference(id: string) {

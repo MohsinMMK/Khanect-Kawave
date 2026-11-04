@@ -9,7 +9,7 @@ import { postAdvanceApplication, postDepositApplication } from "@/lib/api"
 import type { CreditApplicationRequest, DocumentView } from "@/lib/types"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }))
 

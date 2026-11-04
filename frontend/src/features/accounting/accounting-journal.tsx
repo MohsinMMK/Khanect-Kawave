@@ -1,7 +1,7 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { StepFlow, StepPanel } from "@/components/step-flow"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { AccountField } from "@/components/account-field"

@@ -3,7 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Money03Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
 import { FormSheet } from "@/components/form-sheet"

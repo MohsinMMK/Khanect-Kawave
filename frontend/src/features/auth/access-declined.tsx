@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { ErrorAlert } from "@/components/query-state"
 import { AccountAlert, AccountStep } from "@/components/account-page"

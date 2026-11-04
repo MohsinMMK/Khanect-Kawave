@@ -2,7 +2,7 @@ import { Camera01Icon, Delete02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRef, useState } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { SettingsMediaRow } from "@/components/settings-rows"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"

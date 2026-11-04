@@ -1,4 +1,4 @@
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { labelCodeOf, type LabelCode } from "@/lib/label-codes"
 

@@ -11,7 +11,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useId, useRef, useState, type RefObject } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { FormSheet } from "@/components/form-sheet"
 import { InlineField } from "@/components/inline-field"

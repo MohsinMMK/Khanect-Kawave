@@ -25,7 +25,7 @@ import { InvoiceSidePanel } from "./invoice-side-panel"
 
 const authMock = vi.hoisted(() => ({ user: null as AuthUser | null }))
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
-vi.mock("sonner", () => ({ toast: toasts }))
+vi.mock("@/lib/toast", () => ({ toast: toasts }))
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({ user: authMock.user, isLoading: false, isError: false }),
   useOptionalAuthUser: () => authMock.user,

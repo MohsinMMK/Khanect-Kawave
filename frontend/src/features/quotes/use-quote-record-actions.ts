@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { fetchSalesWorkItem } from "@/lib/api"
 import { useAuth } from "@/lib/auth"

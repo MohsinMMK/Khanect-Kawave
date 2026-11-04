@@ -8,7 +8,7 @@ import {
   Delete02Icon,
   Invoice01Icon,
 } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
 import { AutosaveIndicator } from "@/components/autosave-indicator"

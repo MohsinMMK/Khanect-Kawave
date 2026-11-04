@@ -34,7 +34,7 @@ const toasts = vi.hoisted(() => ({
   info: vi.fn(),
   message: vi.fn(),
 }))
-vi.mock("sonner", () => ({ toast: toasts }))
+vi.mock("@/lib/toast", () => ({ toast: toasts }))
 
 // jsdom can't draw pictures, so a scan's photo compresses to fixed bytes.
 const compress = vi.hoisted(() => ({

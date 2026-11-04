@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { downloadCsv, saveBlob } from "@/lib/csv-download"
 import { downloadMoreAction } from "@/components/download-more-action"

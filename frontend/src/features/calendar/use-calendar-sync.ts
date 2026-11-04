@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
 } from "react"
 import { type QueryClient, useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import type { CalEvent, KloqChange } from "@/components/kloq"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"

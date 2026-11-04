@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Folder01Icon } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { errorMessage } from "@/components/form-utils"
 import { RecordAddSheet } from "@/components/record-add-sheet"

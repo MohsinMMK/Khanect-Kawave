@@ -10,7 +10,7 @@ import {
   MoreHorizontalIcon,
   WhatsappIcon,
 } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { InlineField } from "@/components/inline-field"
 import {

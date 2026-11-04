@@ -6,7 +6,7 @@ import {
   Delete02Icon,
   MoreHorizontalIcon,
 } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { DatePickerField } from "@/components/date-picker-field"
 import { InlineField } from "@/components/inline-field"

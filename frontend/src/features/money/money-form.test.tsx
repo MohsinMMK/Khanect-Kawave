@@ -18,7 +18,7 @@ const toasts = vi.hoisted(() => ({
   warning: vi.fn(),
   error: vi.fn(),
 }))
-vi.mock("sonner", () => ({ toast: toasts }))
+vi.mock("@/lib/toast", () => ({ toast: toasts }))
 
 const REFRESH_WARNING =
   "Payment saved. Reload the page to see the latest details."

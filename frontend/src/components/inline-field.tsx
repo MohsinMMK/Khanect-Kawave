@@ -10,7 +10,7 @@ import {
 } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Delete02Icon } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { errorMessage } from "@/components/form-utils"
 import { PhoneNumberInput } from "@/components/phone-number-input"

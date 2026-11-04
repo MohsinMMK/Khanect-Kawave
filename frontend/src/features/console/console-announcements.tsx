@@ -1,7 +1,7 @@
 import { Megaphone01Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useId, useState } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {

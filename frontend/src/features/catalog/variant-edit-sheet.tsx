@@ -2,7 +2,7 @@ import { businessQueryKey } from "@/lib/session-runtime"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useState } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { PencilEdit02Icon } from "@hugeicons/core-free-icons"
 

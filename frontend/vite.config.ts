@@ -269,8 +269,6 @@ export default defineConfig({
             "paper-preview-frame",
             "paper-preview-sheet",
             "sales-invoice",
-            // The installed shadcn Sonner wrapper uses this root class hook.
-            "toaster",
           ],
         },
       ],

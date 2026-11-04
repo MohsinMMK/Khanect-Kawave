@@ -1,7 +1,7 @@
 import { useRef } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { useIdempotencyKey } from "@/lib/idempotency"
 import {

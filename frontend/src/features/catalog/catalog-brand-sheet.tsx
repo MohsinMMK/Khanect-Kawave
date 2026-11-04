@@ -10,7 +10,7 @@ import {
   Tag01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { FormSheet } from "@/components/form-sheet"
 import { InlineField } from "@/components/inline-field"

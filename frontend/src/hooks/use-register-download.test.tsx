@@ -7,7 +7,7 @@ const toastMocks = vi.hoisted(() => ({
   loading: vi.fn(() => "t1"),
   dismiss: vi.fn(),
 }))
-vi.mock("sonner", () => ({ toast: toastMocks }))
+vi.mock("@/lib/toast", () => ({ toast: toastMocks }))
 
 import { ApiRequestError } from "@/lib/http"
 

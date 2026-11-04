@@ -1,4 +1,4 @@
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 /** Copies a record's full address, for the sheet's More menu. */
 export async function copyRecordLink(path: string) {

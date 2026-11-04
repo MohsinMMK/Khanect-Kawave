@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { AccountPasswordInput } from "@/components/account-fields"
 import { ErrorAlert } from "@/components/query-state"

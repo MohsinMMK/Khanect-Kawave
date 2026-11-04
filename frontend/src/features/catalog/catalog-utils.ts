@@ -1,4 +1,4 @@
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { errorMessage } from "@/components/form-utils"
 import type { RecordPhoto } from "@/components/record-photo-hero"
 import { variantImageUrl } from "@/lib/api"

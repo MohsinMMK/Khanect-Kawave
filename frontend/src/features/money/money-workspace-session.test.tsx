@@ -3,7 +3,7 @@ import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import { SessionWorkspaceBoundary } from "@/lib/session-workspace"
 import { BusinessScopeChangedError } from "@/lib/business-scope"
 import { QueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import {
   act,
   fireEvent,

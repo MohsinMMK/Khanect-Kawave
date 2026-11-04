@@ -2,7 +2,7 @@ import { useBusinessAction } from "@/lib/use-business-action"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useId, useRef, useState } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import {
   SettingsGroup,

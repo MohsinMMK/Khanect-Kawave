@@ -43,7 +43,7 @@ const toasts = vi.hoisted(() => ({
   warning: vi.fn(),
   error: vi.fn(),
 }))
-vi.mock("sonner", () => ({ toast: toasts }))
+vi.mock("@/lib/toast", () => ({ toast: toasts }))
 
 // Close and print opens the browser print dialog once the close is shown.
 beforeEach(() => {

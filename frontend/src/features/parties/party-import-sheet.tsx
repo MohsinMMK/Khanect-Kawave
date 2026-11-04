@@ -1,6 +1,6 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { useRef, useState } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { FormSheet } from "@/components/form-sheet"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, renderHook, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { postSale, previewPromotions } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { keys, postingRefreshKeys } from "@/lib/query-keys"
@@ -18,7 +18,7 @@ vi.mock("@/lib/api", () => ({
   previewPromotions: vi.fn(),
 }))
 
-vi.mock("sonner", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }))
 

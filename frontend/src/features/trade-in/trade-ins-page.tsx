@@ -10,7 +10,7 @@ import {
   SmartPhone01Icon,
   UserAdd01Icon,
 } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { FilterChoice, FilterDateRange } from "@/components/filter-fields"
 import { PermissionAlert } from "@/components/query-state"

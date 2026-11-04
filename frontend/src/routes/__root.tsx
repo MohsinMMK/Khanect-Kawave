@@ -2,7 +2,7 @@ import { Outlet, createRootRouteWithContext } from "@tanstack/react-router"
 import type { QueryClient } from "@tanstack/react-query"
 
 import { AppShell } from "@/components/app-shell"
-import { Toaster } from "@/components/ui/sonner"
+import { ToastHost } from "@/components/toast-host"
 import type { AuthUser } from "@/lib/types"
 
 export type RouterContext = {
@@ -17,9 +17,10 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 
 function RootLayout() {
   return (
-    <AppShell>
-      <Outlet />
-      <Toaster />
-    </AppShell>
+    <ToastHost>
+      <AppShell>
+        <Outlet />
+      </AppShell>
+    </ToastHost>
   )
 }

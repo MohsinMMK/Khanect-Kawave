@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router"
 import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { Route as AccessRoute } from "@/routes/access"
@@ -25,7 +25,7 @@ import { waitingForAccess } from "./shop-access"
 
 import { WaitingOtherShops } from "./waiting-other-shops"
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const refreshSession = vi.hoisted(() => vi.fn(async () => null))
 const switchBusiness = vi.hoisted(() => vi.fn(async () => ({})))

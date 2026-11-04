@@ -1,11 +1,12 @@
 import { useEffect, useSyncExternalStore } from "react"
 
 /**
- * Keeps top-centre toasts clear of an open sheet's header.
+ * Keeps toasts clear of an open sheet's header.
  *
- * An open `FormSheet` registers its header (and header row); the Toaster
- * reads the lowest registered bottom edge and starts its stack below it, so
- * "Customer saved." never covers the sheet's title on desktop or phone.
+ * An open `FormSheet` registers its header (and header row); `ToastHost`
+ * reads the lowest registered bottom edge and starts the toast stack below
+ * it, so "Customer saved." never covers the sheet's title on desktop or
+ * phone.
  *
  * Only a header near the top of the viewport counts. A phone bottom drawer
  * sized to its content puts its header mid-screen; toasts then stay at the

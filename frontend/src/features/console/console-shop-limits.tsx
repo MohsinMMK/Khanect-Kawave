@@ -6,7 +6,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useId, useState } from "react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { DatePickerField } from "@/components/date-picker-field"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"

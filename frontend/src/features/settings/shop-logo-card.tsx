@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { Upload01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { ErrorAlert } from "@/components/query-state"
 import {

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { PackageAddIcon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { errorMessage } from "@/components/form-utils"
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"

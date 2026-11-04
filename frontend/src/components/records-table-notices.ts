@@ -1,4 +1,4 @@
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { translate, type Translate } from "@/lib/i18n/i18n"
 import { formatCount } from "@/lib/money"

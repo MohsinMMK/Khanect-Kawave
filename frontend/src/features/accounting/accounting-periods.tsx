@@ -5,7 +5,7 @@ import {
   Calendar03Icon,
   InformationCircleIcon,
 } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { FormSheet } from "@/components/form-sheet"
 import { errorMessage, requiredTrimmed } from "@/components/form-utils"

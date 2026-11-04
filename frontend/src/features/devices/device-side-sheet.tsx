@@ -13,7 +13,7 @@ import {
   Shield01Icon,
   SmartPhone01Icon,
 } from "@hugeicons/core-free-icons"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 import { IconTile } from "@/components/icon-tile"
 import { FormSheet } from "@/components/form-sheet"

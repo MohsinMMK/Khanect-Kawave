@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 import { useBlocker } from "@tanstack/react-router"
-import { toast } from "sonner"
+import { toast } from "@/lib/toast"
 
 /** Live predicates keep dispatch-to-render windows guarded. Owners unregister
  * on unmount inside the shell's session-generation boundary. */

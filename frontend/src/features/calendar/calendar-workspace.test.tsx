@@ -111,7 +111,7 @@ const toasts = vi.hoisted(() => ({
   success: vi.fn(),
   warning: vi.fn(),
 }))
-vi.mock("sonner", () => ({ toast: toasts }))
+vi.mock("@/lib/toast", () => ({ toast: toasts }))
 
 const NOVEMBER = { start: new Date(2026, 10, 1), end: new Date(2026, 11, 1) }
 const DECEMBER = { start: new Date(2026, 11, 1), end: new Date(2027, 0, 1) }
