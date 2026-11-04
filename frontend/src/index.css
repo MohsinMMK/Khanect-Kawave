@@ -134,6 +134,13 @@
   --drawer-height-full: 100dvh;
   --dialog-width-default: 28rem;
   --dialog-width-lg: 32rem;
+  /* The header size the whole app shares: the Calendar's 44px row and its
+     1px rule (DESIGN.md Layout). */
+  --header-band: 2.8125rem;
+  /* The shell's rail (icon over name), and the closed sidebar: the rail and one
+     column of 44px icons with the panel's 8px padding. */
+  --sidebar-rail-width: 4.5rem;
+  --sidebar-closed-width: 8.25rem;
   /* Motion (DESIGN.md Motion): four steps and four curves, nothing else. */
   --duration-instant: 100ms;
   --duration-quick: 150ms;
@@ -190,6 +197,9 @@
 }
 
 @theme inline {
+  /* The app's smallest text size, 10px: DESIGN.md › Typography. */
+  --text-3xs: 0.625rem;
+  --text-3xs--line-height: calc(0.875 / 0.625);
   /* A plain `transition` class moves at the quick step on the standard curve. */
   --default-transition-duration: var(--duration-quick);
   --default-transition-timing-function: var(--ease-standard);

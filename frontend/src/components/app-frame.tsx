@@ -6,7 +6,11 @@ import {
   type Ref,
 } from "react"
 
-import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
+import {
+  SIDEBAR_WIDTH_ICON,
+  SidebarInset,
+  SidebarProvider,
+} from "@/components/ui/sidebar"
 import { useAppearance } from "@/lib/appearance-context"
 import { cn } from "@/lib/utils"
 
@@ -21,6 +25,7 @@ import { cn } from "@/lib/utils"
 export function AppFrame({
   sidebar,
   width,
+  closedWidth = SIDEBAR_WIDTH_ICON,
   insetVariant,
   insetOverflow = "hidden",
   mainRef,
@@ -32,14 +37,16 @@ export function AppFrame({
   sidebar: ReactNode
   /** The open sidebar's width, e.g. `19rem`. */
   width: string
+  /** The closed sidebar's width, when it holds more than one icon column. */
+  closedWidth?: string
   insetVariant?: ComponentProps<typeof SidebarInset>["variant"]
   /** `clip` keeps a sticky page header working inside the page. */
   insetOverflow?: "hidden" | "clip"
   mainRef?: Ref<HTMLElement>
   mainClassName?: string
   /**
-   * Folds the sidebar to its rail on this page without touching the saved
-   * preference (Calendar). The rail and Ctrl/⌘+B still open the panel for a
+   * Closes the sidebar to its icons on this page without touching the saved
+   * preference (Calendar). Its toggle and Ctrl/⌘+B still open the panel for a
    * moment; leaving the page brings the preference back.
    */
   panelHidden?: boolean
@@ -66,7 +73,12 @@ export function AppFrame({
   }
   return (
     <SidebarProvider
-      style={{ "--sidebar-width": width } as CSSProperties}
+      style={
+        {
+          "--sidebar-width": width,
+          "--sidebar-width-icon": closedWidth,
+        } as CSSProperties
+      }
       open={panelHidden ? foldedPage.open : sidebarState.open}
       onOpenChange={(open) =>
         panelHidden

@@ -251,7 +251,7 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
                 {t("console.signIns.consoleFailedHint")}
               </span>
             </p>
-            <p className="text-base font-medium tabular-nums">
+            <p className="text-sm font-medium tabular-nums">
               {formatConsoleNumber(watch.data.console_failed_day, language)}
             </p>
           </div>

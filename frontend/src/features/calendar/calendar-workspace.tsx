@@ -329,7 +329,7 @@ export function CalendarWorkspace({
             rangePadding={RANGE_PADDING}
             onEventClick={onEventClick}
           >
-            <Kloq.Toolbar>
+            <Kloq.Toolbar className="min-h-(--header-band)">
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 {/* The calendar is LTR in an Arabic app too: keep the panel icon
                     unmirrored (the primitive's `rtl:rotate-180` matches any

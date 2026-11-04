@@ -15,7 +15,7 @@ export function WorkspaceTitle({
     <h1
       data-slot="workspace-title"
       className={cn(
-        "min-w-0 font-heading text-xl font-medium tracking-tight md:text-3xl",
+        "min-w-0 font-heading text-xl font-medium",
         compact && !wrapOnPhone
           ? "truncate text-nowrap md:text-balance md:break-words md:whitespace-normal"
           : "text-balance break-words",
@@ -28,7 +28,7 @@ export function WorkspaceTitle({
 
 const sectionTitleSizes = {
   default: "text-lg",
-  sm: "text-base",
+  sm: "text-sm",
 } as const
 
 /**
@@ -77,9 +77,9 @@ export function WorkspaceHeader({
   /** The header ends in the register rule (compact layouts). */
   rule?: boolean
   /**
-   * The tablet and desktop title band: 56px with the rule, reaching the page
-   * frame's edges (it cancels the frame's padding), so its buttons sit level
-   * with the sidebar rail's toggle.
+   * The tablet and desktop title band: the shared `--header-band`, rule
+   * included, reaching the page frame's edges (it cancels the frame's
+   * padding), so its buttons sit level with the sidebar rail's toggle.
    */
   band?: boolean
 }) {
@@ -90,7 +90,7 @@ export function WorkspaceHeader({
         "no-print sticky top-0 z-20 -mx-4 -mt-6 flex min-h-16 items-center gap-3 bg-background px-4 py-2 sm:-mx-6 sm:-mt-8 sm:px-6 md:static md:z-auto md:mx-0 md:mt-0 md:min-h-9 md:flex-wrap md:justify-between md:gap-4 md:px-0 md:py-0",
         (rule || band) && REGISTER_RULE,
         band &&
-          "md:-mx-6 md:-mt-8 md:h-14 md:px-6 md:pt-px md:pb-0 xl:-mx-10 xl:px-10",
+          "md:-mx-6 md:-mt-8 md:h-(--header-band) md:px-6 md:pb-0 xl:-mx-10 xl:px-10",
         className
       )}
       {...props}

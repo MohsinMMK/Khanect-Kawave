@@ -29,6 +29,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebarFolded,
 } from "@/components/ui/sidebar"
 import { personInitials } from "@/features/settings/team-access"
 import {
@@ -133,6 +134,7 @@ export function AccountMenu({
 }) {
   const t = useT()
   const { theme, setTheme } = useTheme()
+  const folded = useSidebarFolded()
   const [open, setOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [signOutError, setSignOutError] = useState<string | null>(null)
@@ -173,7 +175,7 @@ export function AccountMenu({
               {avatarImage}
               <AvatarFallback variant="brand">{initials}</AvatarFallback>
             </Avatar>
-            <span className="flex min-w-0 flex-1 flex-col text-start leading-tight">
+            <span className="flex min-w-0 flex-1 flex-col text-start leading-tight group-data-[collapsible=icon]:hidden">
               <span dir="auto" className="truncate font-medium">
                 {name}
               </span>
@@ -188,10 +190,15 @@ export function AccountMenu({
               icon={UnfoldMoreIcon}
               strokeWidth={2}
               aria-hidden="true"
-              className="text-sidebar-foreground"
+              className="text-sidebar-foreground group-data-[collapsible=icon]:hidden"
             />
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="start" sideOffset={6}>
+          {/* Closed to icons, the menu opens beside the sidebar. */}
+          <DropdownMenuContent
+            side={folded ? "inline-end" : "top"}
+            align={folded ? "end" : "start"}
+            sideOffset={6}
+          >
             <div className="flex min-w-0 items-center gap-2.5 px-2 py-1.5">
               <Avatar aria-hidden="true">
                 {avatarImage}

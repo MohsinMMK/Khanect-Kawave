@@ -69,9 +69,7 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "Calendar: sm:[&_svg:not([class*='size-'])]:size-4",
       "Calendar: sm:[--cell-size:--spacing(9)]",
       "Calendar: sm:h-8",
-      "Calendar: sm:text-sm",
       "buttonClassNames: sm:[&_svg:not([class*='size-'])]:size-4",
-      "buttonClassNames: sm:text-sm",
     ],
     reason:
       "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm; the day button keeps data-day for tests and focus",
@@ -103,9 +101,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "ComboboxChips: sm:has-data-[size=sm]:*:min-h-5",
       "ComboboxChips: sm:has-data-[size=sm]:min-h-7",
       "ComboboxChips: sm:min-h-8",
-      "ComboboxChips: sm:text-sm",
-      "ComboboxChipsInput: sm:text-sm",
-      "ComboboxEmpty: sm:text-sm",
       "ComboboxInput: size-8",
       "ComboboxInput: sm:*:data-[slot=combobox-input]:ps-[calc(--spacing(8)-1px)]",
       "ComboboxInput: sm:[&_svg:not([class*='size-'])]:size-4",
@@ -115,7 +110,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "ComboboxItem: min-h-8",
       "ComboboxItem: sm:[&_svg:not([class*='size-'])]:size-4",
       "ComboboxItem: sm:min-h-7",
-      "ComboboxItem: sm:text-sm",
       "ComboboxPopup: transition-[scale,opacity]",
     ],
     reason:
@@ -146,7 +140,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "DialogPanel: in-[[data-slot=dialog-popup]:has([data-slot=dialog-header])]:pt-1",
       "DialogPopup (part removed)",
       "DialogTitle: font-bold",
-      "DialogTitle: text-xl",
     ],
     reason:
       "keeps the app's names (DialogContent, DialogOverlay) and its data-slot dialog-content, which the print styles select, so the header, footer and panel read that slot; titles use the app's size and medium weight",
@@ -188,7 +181,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "DrawerSwipeArea (part removed)",
       "DrawerTitle: font-bold",
       "DrawerTitle: leading-none",
-      "DrawerTitle: text-xl",
       "DrawerViewport (part removed)",
     ],
     reason: "keeps the app's stacked drawers (photo-first and stacked sheets)",
@@ -232,7 +224,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "InputGroup: has-[input:focus-visible,textarea:focus-visible]:has-[input[aria-invalid],textarea[aria-invalid]]:ring-destructive/16",
       "InputGroup: has-[input[aria-invalid],textarea[aria-invalid]]:border-destructive/36",
       "InputGroup: not-has-[input:disabled,textarea:disabled]:not-has-[input:focus-visible,textarea:focus-visible]:not-has-[input[aria-invalid],textarea[aria-invalid]]:before:shadow-[0_1px_--theme(--color-black/4%)]",
-      "InputGroup: sm:text-sm",
       "InputGroupText: sm:in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4",
       "inputGroupAddonVariants: sm:in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4",
     ],
@@ -253,7 +244,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "Input: sm:leading-6.5",
       "Input: sm:leading-7.5",
       "Input: sm:leading-8.5",
-      "Input: sm:text-sm",
     ],
     reason:
       "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
@@ -276,7 +266,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
   },
   "number-field.tsx": {
     missing: [
-      "NumberFieldGroup: sm:text-sm",
       "NumberFieldInput: h-8.5",
       "NumberFieldInput: in-data-[size=lg]:h-9.5",
       "NumberFieldInput: in-data-[size=lg]:leading-9.5",
@@ -328,8 +317,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "SelectItem: min-h-8",
       "SelectItem: sm:[&_svg:not([class*='size-'])]:size-4",
       "SelectItem: sm:min-h-7",
-      "SelectItem: sm:text-sm",
-      "SelectLabel: sm:text-sm/4",
       "SelectPopup: sm:size-4",
       "selectTriggerIconClassName: sm:size-4",
       "selectTriggerVariants: min-h-10",
@@ -338,7 +325,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "selectTriggerVariants: sm:min-h-7",
       "selectTriggerVariants: sm:min-h-8",
       "selectTriggerVariants: sm:min-h-9",
-      "selectTriggerVariants: sm:text-sm",
     ],
     reason:
       "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm; long options wrap",
@@ -362,7 +348,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "SheetPopup (part removed)",
       "SheetTitle: font-bold",
       "SheetTitle: leading-none",
-      "SheetTitle: text-xl",
       "SheetViewport (part removed)",
     ],
     reason: "keeps the app's stacked sheets and floating side sheets",
@@ -446,7 +431,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "Textarea: max-sm:min-h-19.5",
       "Textarea: max-sm:min-h-20.5",
       "Textarea: max-sm:min-h-21.5",
-      "Textarea: sm:text-sm",
     ],
     reason:
       "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",

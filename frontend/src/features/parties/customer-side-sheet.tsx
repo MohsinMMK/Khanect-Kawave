@@ -388,7 +388,7 @@ function Metric({
       className="flex flex-col"
     >
       <dt className="text-xs text-foreground/70">{label}</dt>
-      <dd className="text-base font-medium tabular-nums">{children}</dd>
+      <dd className="text-sm font-medium tabular-nums">{children}</dd>
       {hint ? <dd className="text-xs text-foreground/70">{hint}</dd> : null}
     </RecordPanel>
   )

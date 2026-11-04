@@ -73,7 +73,7 @@ export function AvatarFallback({
         "absolute inset-0 flex size-full items-center justify-center rounded-[inherit] bg-border",
         variant === "brand" && "bg-primary text-primary-foreground",
         variant === "brand-compact" &&
-          "bg-primary text-[9px] text-primary-foreground",
+          "bg-primary text-3xs text-primary-foreground",
         className
       )}
       data-slot="avatar-fallback"

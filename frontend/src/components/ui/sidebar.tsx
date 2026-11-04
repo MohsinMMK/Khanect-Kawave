@@ -52,6 +52,12 @@ function useSidebar() {
   return context
 }
 
+/** On a computer with the sidebar closed to its icons. */
+function useSidebarFolded(): boolean {
+  const { isMobile, state } = useSidebar()
+  return !isMobile && state === "collapsed"
+}
+
 function SidebarProvider({
   defaultOpen = true,
   open: openProp,
@@ -153,6 +159,7 @@ function Sidebar({
   variant = "sidebar",
   collapsible = "offcanvas",
   printHidden = false,
+  mobileWidth = SIDEBAR_WIDTH_MOBILE,
   className,
   children,
   dir,
@@ -165,6 +172,8 @@ function Sidebar({
   variant?: "sidebar" | "floating" | "inset" | "frame"
   collapsible?: "offcanvas" | "icon" | "none"
   printHidden?: boolean
+  /** The phone sheet's width; the sheet is portalled, so it is set here. */
+  mobileWidth?: string
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
 
@@ -198,7 +207,7 @@ function Sidebar({
           )}
           style={
             {
-              "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
+              "--sidebar-width": mobileWidth,
               "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
             } as React.CSSProperties
           }
@@ -509,10 +518,17 @@ const sidebarMenuButtonVariants = cva(
         lg: "h-14 px-3 text-sm group-data-[collapsible=icon]:p-0!",
         // The shop and account rows at the panel's top and foot: a mark,
         // two lines and a chevron in one 44px row.
-        account: "h-11 gap-2.5 px-1.5 text-sm text-sidebar-foreground",
-        // Icon-only section buttons in a two-column sidebar's rail: the same
-        // row height and 16px icons as the panel rows beside them.
-        rail: "size-11 justify-center p-0 text-sidebar-foreground group-data-[collapsible=icon]:size-11!",
+        // Closed to icons (`sidebar-closed-width`), the mark alone stays.
+        account:
+          "h-11 gap-2.5 px-1.5 text-sm text-sidebar-foreground group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!",
+        // A page row in a two-column sidebar's panel: icon and words, and the
+        // icon alone at the rows' full size when the sidebar is closed. The
+        // words stay for screen readers.
+        panel:
+          "h-11 text-sm text-sidebar-foreground group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:[&>span]:sr-only",
+        // A section button in that sidebar's rail: the icon over its name, on
+        // the same 44px row as the panel rows beside it, open or closed.
+        rail: "h-11 w-16 flex-col justify-center gap-0.5 p-0 text-3xs leading-tight text-sidebar-foreground group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:w-16! group-data-[collapsible=icon]:p-0! [&>span]:max-w-full",
       },
     },
     defaultVariants: {
@@ -622,5 +638,7 @@ export {
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,
+  SIDEBAR_WIDTH_ICON,
   useSidebar,
+  useSidebarFolded,
 }

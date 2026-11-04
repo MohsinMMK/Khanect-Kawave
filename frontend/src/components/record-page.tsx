@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import type { UseQueryResult } from "@tanstack/react-query"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
+import { HEADER_BAND_TITLE, HeaderBand } from "@/components/header-band"
 import { ErrorAlert } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -23,7 +24,7 @@ const RECORD_PAGE_RULE = "border-sidebar dark:border-border"
 /**
  * The page frame: the left column (`children`, under the header band) and
  * the sections beside it (`aside`). The header band matches the register's
- * and the drawer's (64px on phones, 56px wider): Back and `label`, then the
+ * and the drawer's (64px on phones, the header band wider): Back and `label`, then the
  * record's header actions (layout and More menus).
  */
 export function RecordPage({
@@ -58,8 +59,8 @@ export function RecordPage({
         aria-label={label}
         className={`min-w-0 ${RECORD_PAGE_RULE} @4xl/page-frame:border-e`}
       >
-        <div
-          className={`flex h-16 items-center gap-3 border-b ${RECORD_PAGE_RULE} px-4 sm:px-6 md:h-14`}
+        <HeaderBand
+          className={`gap-3 ${RECORD_PAGE_RULE} px-4 max-md:h-16 sm:px-6`}
         >
           <Button
             type="button"
@@ -69,13 +70,13 @@ export function RecordPage({
           >
             {backLabel ?? t("shell.back")}
           </Button>
-          <p className="font-heading text-lg font-medium">{label}</p>
+          <p className={HEADER_BAND_TITLE}>{label}</p>
           {headerActions ? (
             <div className="ms-auto flex shrink-0 items-center gap-1">
               {headerActions}
             </div>
           ) : null}
-        </div>
+        </HeaderBand>
         {children}
       </section>
       {aside}
@@ -108,7 +109,7 @@ export function RecordPageIdentity({
       <div className="flex min-w-0 items-center gap-4">
         {leading}
         <div className="min-w-0">
-          <h1 className="font-heading text-2xl font-medium tracking-tight break-words">
+          <h1 className="font-heading text-xl font-medium break-words">
             {title}
           </h1>
           {description ? (
@@ -135,7 +136,7 @@ export function RecordPageDetails({ children }: { children: ReactNode }) {
 
 /**
  * A record's section tabs in either layout: in the sheet the list sits over
- * its panels; on the full page the list fills a 56px band ruled like the
+ * its panels; on the full page the list fills a header band ruled like the
  * Back band beside it, and the panels take the page's padding. `list` is the
  * `TabsList`, `children` the `TabsContent` panels; both sit inside the
  * caller's `Tabs` root.
@@ -158,13 +159,13 @@ export function RecordPageTabs({
     )
   return (
     <>
-      <div
-        className={`flex h-14 items-end border-b ${RECORD_PAGE_RULE} px-2 sm:px-4`}
+      <HeaderBand
+        className={`items-end gap-0 ${RECORD_PAGE_RULE} px-2 sm:px-4`}
       >
         {/* Packed at the start, as on a record page; phones share the
             width as in the sheet. */}
         <div className="min-w-0 max-sm:flex-1">{list}</div>
-      </div>
+      </HeaderBand>
       {/* With the tabs' own 8px gap, the panel starts 16px below the line,
           like the details beside it. */}
       <div className="px-4 pt-2 pb-6 sm:px-6">{children}</div>

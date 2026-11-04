@@ -92,7 +92,7 @@ function SheetContent({
 }: SheetPrimitive.Popup.Props & {
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
-  /** `band` centres the close button on a 56px record header band. */
+  /** `band` centres the close button on a record header band. */
   closePlacement?: "default" | "band"
   overlayClassName?: string
   variant?: "default" | "content-height" | "adaptive-width" | "catalog-profile"
@@ -163,7 +163,7 @@ function SheetContent({
                 variant="ghost"
                 className={cn(
                   "absolute end-4",
-                  closePlacement === "band" ? "top-3" : "top-4"
+                  closePlacement === "band" ? "top-3 md:top-1.5" : "top-4"
                 )}
                 size="icon"
               />
@@ -227,8 +227,7 @@ function SheetTitle({
       data-slot="sheet-title"
       data-variant={variant}
       className={cn(
-        "font-heading text-base font-medium text-foreground",
-        variant === "task" && "text-lg font-medium",
+        "font-heading text-xl font-medium text-foreground",
         className
       )}
       {...props}

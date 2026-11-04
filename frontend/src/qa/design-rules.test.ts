@@ -245,6 +245,55 @@ describe("DESIGN.md rules in feature code", () => {
 })
 
 /**
+ * One text scale, the sizes in coss's own component source (DESIGN.md
+ * Typography). coss has no 24px or 30px, changes size at one breakpoint, `sm`,
+ * and shows 16px on phones only. The public marketing site and the vendored
+ * Calendar keep their own sizes.
+ */
+describe("text scale", () => {
+  const files = ["features", "routes", "components"]
+    .flatMap((directory) => sourceFiles(path.join(SOURCE_ROOT, directory)))
+    .map((fullPath) =>
+      path.relative(SOURCE_ROOT, fullPath).split(path.sep).join("/")
+    )
+    .filter(
+      (file) =>
+        !file.startsWith("components/kloq/") &&
+        file !== "components/marketing.tsx"
+    )
+  const offScale = files.flatMap((file) =>
+    classTokens(fs.readFileSync(path.join(SOURCE_ROOT, file), "utf8"))
+      .filter((token) =>
+        /^(?:[a-z-]+:)*text-([2-9]xl|2xs|\[\d)|^(md|lg|xl|2xl):text-(3xs|xs|sm|base|lg|xl)$/.test(
+          token
+        )
+      )
+      .map((token) => `${file}: ${token}`)
+  )
+  // coss's small badge is its one 10px size, spelled as coss spells it.
+  const allowed = ["components/ui/badge.tsx: sm:text-[.625rem]"]
+
+  it("uses only coss's sizes and its one breakpoint", () => {
+    expect(offScale.filter((use) => !allowed.includes(use))).toEqual([])
+  })
+
+  it("keeps 16px on phones in feature code", () => {
+    const desktop16 = files
+      .filter((file) => !file.startsWith("components/ui/"))
+      .flatMap((file) =>
+        (
+          fs
+            .readFileSync(path.join(SOURCE_ROOT, file), "utf8")
+            .match(/"[^"\n]*\btext-base\b[^"\n]*"/g) ?? []
+        )
+          .filter((literal) => !literal.includes("sm:text-sm"))
+          .map((literal) => `${file}: ${literal}`)
+      )
+    expect(desktop16).toEqual([])
+  })
+})
+
+/**
  * Screens use the coss controls: a menu, select, date picker or table written
  * as a browser element skips the shared look, sizes and keyboard behavior. Each
  * pattern is searched in feature code, without test helpers; a deliberate use

@@ -20,6 +20,7 @@ import {
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { cn } from "cn"
 
+import { HEADER_BAND_TITLE } from "@/components/header-band"
 import { SearchField } from "@/components/search-field"
 import {
   REGISTER_RULE,
@@ -216,7 +217,7 @@ export type WorkspaceToolbarProps = Omit<
   /**
    * The register's title band without a view row, for every page that has
    * no views (Home, Settings, editors, Console pages; owner direction, 30 Oct
-   * 2026): the same 56px header and full-width rule, More beside the title,
+   * 2026): the same header band and full-width rule, More beside the title,
    * then Filters, the actions and the primary action at the end. No
    * `description`: the band holds one line.
    */
@@ -552,16 +553,14 @@ export function WorkspaceToolbar({
       {...titleProps}
       className={cn(
         oneLine || band
-          ? cn(
-              titleProps?.compact ? "min-w-0" : "shrink-0 whitespace-nowrap",
-              // The band's title is one size for every page, record titles included.
-              band && "md:text-lg"
-            )
+          ? cn(titleProps?.compact ? "min-w-0" : "shrink-0 whitespace-nowrap")
           : titleProps?.wrapOnPhone
             ? "min-w-0 flex-1"
             : moreBesideTitle
               ? "min-w-0 truncate text-nowrap"
               : "min-w-0 flex-1 truncate text-nowrap",
+        // One size for every page, record titles included.
+        moreBesideTitle && HEADER_BAND_TITLE,
         titleProps?.className
       )}
     >
@@ -592,7 +591,7 @@ export function WorkspaceToolbar({
       icon={titleIcon}
       aria-hidden="true"
       data-slot="workspace-title-icon"
-      className="size-6 shrink-0 text-muted-foreground max-md:hidden"
+      className="size-4 shrink-0 text-muted-foreground max-md:hidden"
     />
   ) : null
 
@@ -817,8 +816,8 @@ export function WorkspaceToolbar({
         <>
           {/* Two full-width rules frame the view row: one under the title,
               one under the views, reaching the page frame's edges. Both
-              bands follow the sidebar's rows: the title band (56px, rule
-              included) centres on the rail's toggle, and the view band
+              bands follow the sidebar's rows: the title band (the shared
+              header band) centres on the rail's toggle, and the view band
               (44px) stays one line at every width, so a record sheet's chip
               row lines up with it; records below are 44px rows. A page
               without views (`titleBand`) keeps the title band alone. */}

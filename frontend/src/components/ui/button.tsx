@@ -76,7 +76,7 @@ export const buttonVariants = cva(
         // The phone dock: a tab is an icon over a 10px label in the dock's
         // segmented pill; the create button is a 60px circle beside it.
         "dock-tab":
-          "h-auto gap-0.5 px-1 text-[10px] leading-tight sm:text-[10px] [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-5",
+          "h-auto gap-0.5 px-1 text-3xs leading-tight sm:text-3xs [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-5",
         "dock-create":
           "size-15 p-0 [&_svg:not([class*='size-'])]:size-6 sm:[&_svg:not([class*='size-'])]:size-6",
         // Matches Avatar `default`, the record header's picture.

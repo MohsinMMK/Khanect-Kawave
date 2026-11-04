@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react"
 
+import { HEADER_BAND_TITLE } from "@/components/header-band"
 import { cn } from "@/lib/utils"
 
 /**
@@ -10,10 +11,7 @@ export function SidebarTitle({ className, ...props }: ComponentProps<"span">) {
   return (
     <span
       data-slot="sidebar-title"
-      className={cn(
-        "min-w-0 truncate font-heading text-base font-medium",
-        className
-      )}
+      className={cn("min-w-0 truncate", HEADER_BAND_TITLE, className)}
       {...props}
     />
   )

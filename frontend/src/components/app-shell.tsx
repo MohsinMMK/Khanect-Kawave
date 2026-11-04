@@ -27,6 +27,7 @@ import {
 } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
+import { cn } from "cn"
 import {
   Analytics01Icon,
   Add01Icon,
@@ -90,8 +91,14 @@ import {
   SidebarRail,
   SidebarTrigger,
   useSidebar,
+  useSidebarFolded,
 } from "@/components/ui/sidebar"
-import { TooltipProvider } from "@/components/ui/tooltip"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { needsFirstPassword } from "@/features/auth/first-password"
 import { waitingForAccess } from "@/features/auth/shop-access"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
@@ -113,6 +120,7 @@ import { AppFrame } from "@/components/app-frame"
 import { RecordPeekProvider } from "@/components/record-peek"
 import { recordPeekTarget, useRecordPeek } from "@/components/record-peek-model"
 import { ShopNoticesBar } from "@/components/shop-notices"
+import { HeaderBand } from "@/components/header-band"
 import { SidebarTitle } from "@/components/sidebar-title"
 import { useSignOut } from "@/hooks/use-sign-out"
 import { useAuth } from "@/lib/auth"
@@ -661,10 +669,13 @@ function NavMemoryRow({
     peek?.target?.kind === peekTarget.kind &&
     peek.target.id === peekTarget.id
   const active = onPage || peeked
+  const label = navMemoryLabel(entry, t)
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         render={<a href={entry.href} />}
+        size="panel"
+        tooltip={{ children: label, side: "inline-end" }}
         isActive={active}
         aria-current={active ? "page" : undefined}
         onClick={(event) => {
@@ -688,14 +699,30 @@ function NavMemoryRow({
           strokeWidth={1.8}
           aria-hidden="true"
         />
-        <span dir="auto">{navMemoryLabel(entry, t)}</span>
+        <span dir="auto">{label}</span>
       </SidebarMenuButton>
       {action}
     </SidebarMenuItem>
   )
 }
 
-/** A heading that folds its rows in place, like Recent or Stock. */
+/** A heading in the panel; a closed sidebar shows only the rows' icons. */
+function PanelGroupLabel({
+  className,
+  ...props
+}: ComponentProps<typeof SidebarGroupLabel>) {
+  return (
+    <SidebarGroupLabel
+      className={cn("group-data-[collapsible=icon]:hidden", className)}
+      {...props}
+    />
+  )
+}
+
+/**
+ * A heading that folds its rows in place, like Recent or Stock. A closed
+ * sidebar has no heading to press, so its rows stay showing as icons.
+ */
 function FoldingGroup({
   label,
   open,
@@ -707,10 +734,11 @@ function FoldingGroup({
   onOpenChange: (open: boolean) => void
   children: ReactNode
 }) {
+  const folded = useSidebarFolded()
   return (
-    <Collapsible open={open} onOpenChange={onOpenChange}>
+    <Collapsible open={folded || open} onOpenChange={onOpenChange}>
       <SidebarGroup size="compact">
-        <SidebarGroupLabel render={<CollapsibleTrigger />}>
+        <PanelGroupLabel render={<CollapsibleTrigger />}>
           {label}
           <HugeiconsIcon
             icon={ArrowDown01Icon}
@@ -718,7 +746,7 @@ function FoldingGroup({
             aria-hidden="true"
             className={`ms-1 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
           />
-        </SidebarGroupLabel>
+        </PanelGroupLabel>
         <CollapsibleContent>
           <SidebarGroupContent>{children}</SidebarGroupContent>
         </CollapsibleContent>
@@ -749,7 +777,8 @@ function AppSidebar({
   capabilities?: RetailCapabilities
   onSignOut: () => Promise<void>
 }) {
-  const { isMobile, setOpenMobile, setOpen, state } = useSidebar()
+  const { isMobile, setOpenMobile } = useSidebar()
+  const folded = useSidebarFolded()
   const { openSale, warmSale } = useNewSale()
   const t = useT()
   const navigate = useNavigate()
@@ -765,12 +794,17 @@ function AppSidebar({
   const [selection, setSelection] = useState({
     pathname,
     panelId: routePanelId ?? ("home" as PanelId),
+    picked: false,
   })
   // The fold opens when a route lands inside it but stays closable there.
   const [stockOpen, setStockOpen] = useState(routeInGroup)
   // A page outside every panel (a document) keeps the panel that opened it.
   if (selection.pathname !== pathname) {
-    setSelection({ pathname, panelId: routePanelId ?? selection.panelId })
+    setSelection({
+      pathname,
+      panelId: routePanelId ?? selection.panelId,
+      picked: false,
+    })
     if (routeInGroup) setStockOpen(true)
   }
   const shownPanelId =
@@ -778,11 +812,12 @@ function AppSidebar({
       ? selection.panelId
       : (routePanelId ?? selection.panelId)
   const [recentOpen, setRecentOpen] = useState(true)
-  const panelVisible = isMobile || state === "expanded"
   const books = canRole(role, BOOKS_ROLES)
   // Create shortcuts follow the person's permissions as well as the role.
   const { user } = useAuth()
-  const commandKey = usesCommandKey() ? "⌘K" : "Ctrl K"
+  const searchLabel = t("shell.searchWithShortcut", {
+    shortcut: usesCommandKey() ? "⌘K" : "Ctrl K",
+  })
   const visiblePanels = NAV_PANELS.filter((panel) =>
     panelDestinations(panel).some((item) =>
       canAccessDestination(item, role, capabilities)
@@ -832,8 +867,7 @@ function AppSidebar({
   }
 
   function showPanel(panelId: PanelId) {
-    setSelection({ pathname, panelId })
-    if (!isMobile && state === "collapsed") setOpen(true)
+    setSelection({ pathname, panelId, picked: true })
   }
 
   function openSearch() {
@@ -898,6 +932,8 @@ function AppSidebar({
       <SidebarMenuItem key={item.to}>
         <SidebarMenuButton
           render={<Link to={item.to} />}
+          size="panel"
+          tooltip={{ children: label, side: "inline-end" }}
           isActive={active}
           aria-current={active ? "page" : undefined}
           onClick={closeMobile}
@@ -935,23 +971,19 @@ function AppSidebar({
 
   function renderRailButton(panel: NavPanel) {
     if (panel.fullPage) return renderFullPageRailButton(panel)
-    const selected = panelVisible
-      ? shownPanel.id === panel.id
-      : routePanelId === panel.id
+    // A full page (Calendar) keeps the last section's rows beside it, but
+    // the rail marks that page until another section is picked there.
+    const selected =
+      shownPanel.id === panel.id &&
+      (selection.picked || !isFullPagePath(pathname))
     return (
       <SidebarMenuItem key={panel.id}>
         <SidebarMenuButton
           type="button"
           size="rail"
           isActive={selected}
-          aria-label={t(panel.label)}
-          aria-pressed={panelVisible ? shownPanel.id === panel.id : false}
+          aria-pressed={selected}
           aria-controls="sidebar-panel"
-          tooltip={{
-            children: t(panel.label),
-            side: rtl ? "left" : "right",
-            hidden: isMobile,
-          }}
           onClick={() => {
             showPanel(panel.id)
             if (panel.id === "home" && pathname !== "/") {
@@ -976,6 +1008,7 @@ function AppSidebar({
           }}
         >
           <HugeiconsIcon icon={panel.icon} strokeWidth={2} aria-hidden="true" />
+          <span>{t(panel.label)}</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
     )
@@ -990,20 +1023,16 @@ function AppSidebar({
         <SidebarMenuButton
           type="button"
           size="rail"
-          isActive={active}
-          aria-label={t(panel.label)}
+          isActive={active && !selection.picked}
           aria-current={active ? "page" : undefined}
-          tooltip={{
-            children: t(panel.label),
-            side: rtl ? "left" : "right",
-            hidden: isMobile,
-          }}
           onClick={() => {
             closeMobile()
-            if (!active) void navigate({ to: destination.to })
+            if (active) setSelection({ ...selection, picked: false })
+            else void navigate({ to: destination.to })
           }}
         >
           <HugeiconsIcon icon={panel.icon} strokeWidth={2} aria-hidden="true" />
+          <span>{t(panel.label)}</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
     )
@@ -1015,15 +1044,19 @@ function AppSidebar({
         printHidden
         variant="frame"
         collapsible="icon"
+        mobileWidth="19rem"
         side={rtl ? "right" : "left"}
         dir={rtl ? "rtl" : "ltr"}
       >
         <div className="flex size-full min-h-0 overflow-hidden">
-          <div className="flex w-(--sidebar-width-icon) shrink-0 flex-col items-center gap-2 border-e border-sidebar-border py-2 group-data-[collapsible=icon]:border-e-0">
-            <SidebarTrigger className="size-11" />
+          {/* The rail stays as it is open or closed: icon and name. */}
+          <div className="flex w-(--sidebar-rail-width) shrink-0 flex-col border-e border-sidebar-border pb-2">
+            <HeaderBand className="justify-center border-sidebar-border">
+              <SidebarTrigger className="size-11" />
+            </HeaderBand>
             <nav
               aria-label={t("shell.sections")}
-              className="flex min-h-0 flex-1 flex-col justify-between gap-2"
+              className="flex min-h-0 flex-1 flex-col justify-between gap-2 pt-2"
             >
               <SidebarMenu className="items-center">
                 {railPanels.map(renderRailButton)}
@@ -1035,14 +1068,12 @@ function AppSidebar({
               ) : null}
             </nav>
           </div>
-          <div
-            id="sidebar-panel"
-            className="flex min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden"
-          >
+          <div id="sidebar-panel" className="flex min-w-0 flex-1 flex-col">
             {/* The shop row lines up with the rail's toggle and each row
-                below with a rail icon: 44px rows on a 48px step. */}
-            <SidebarHeader size="compact">
-              <div className="mb-1">
+                below with a rail icon: 44px rows on a 48px step. Closed, the
+                same rows show their icons alone. */}
+            <HeaderBand className="border-sidebar-border px-2">
+              <div className="min-w-0 flex-1">
                 <SidebarShopMenu
                   role={role}
                   shopName={shopName}
@@ -1050,26 +1081,43 @@ function AppSidebar({
                   onNavigate={closeMobile}
                 />
               </div>
-              <div className="flex h-11 min-w-0 items-center gap-2 ps-3">
-                <SidebarTitle id="sidebar-panel-title" className="flex-1">
+            </HeaderBand>
+            <SidebarHeader size="compact">
+              <div className="flex h-11 min-w-0 items-center gap-2 ps-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:ps-0">
+                <SidebarTitle
+                  id="sidebar-panel-title"
+                  className="flex-1 group-data-[collapsible=icon]:sr-only"
+                >
                   {t(shownPanel.label)}
                 </SidebarTitle>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("shell.searchWithShortcut", {
-                    shortcut: commandKey,
-                  })}
-                  onClick={openSearch}
-                >
-                  <HugeiconsIcon icon={SearchIcon} strokeWidth={2} />
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={searchLabel}
+                        onClick={openSearch}
+                      />
+                    }
+                  >
+                    <HugeiconsIcon icon={SearchIcon} strokeWidth={2} />
+                  </TooltipTrigger>
+                  <TooltipContent side="inline-end" hidden={!folded}>
+                    {searchLabel}
+                  </TooltipContent>
+                </Tooltip>
               </div>
               {panelAction ? (
                 <SidebarMenu>
                   <SidebarMenuItem>
                     <SidebarMenuButton
                       type="button"
+                      size="panel"
+                      tooltip={{
+                        children: panelAction.label,
+                        side: "inline-end",
+                      }}
                       onPointerEnter={panelAction.warm ? warmSale : undefined}
                       onFocus={panelAction.warm ? warmSale : undefined}
                       onClick={panelAction.onSelect}
@@ -1085,14 +1133,14 @@ function AppSidebar({
                 </SidebarMenu>
               ) : null}
             </SidebarHeader>
-            <SidebarContent>
+            <SidebarContent className="group-data-[collapsible=icon]:overflow-auto">
               <nav aria-labelledby="sidebar-panel-title">
                 {shownPanel.id === "settings" ? (
                   settingsGroups.map((group) => (
                     <SidebarGroup key={group.name} size="compact">
-                      <SidebarGroupLabel>
+                      <PanelGroupLabel>
                         {t(SECTION_GROUP_LABELS[group.name])}
-                      </SidebarGroupLabel>
+                      </PanelGroupLabel>
                       <SidebarGroupContent>
                         <SidebarMenu>
                           {group.sections.map((section) => {
@@ -1107,6 +1155,11 @@ function AppSidebar({
                                       params={{ section: section.value }}
                                     />
                                   }
+                                  size="panel"
+                                  tooltip={{
+                                    children: t(section.label),
+                                    side: "inline-end",
+                                  }}
                                   isActive={active}
                                   aria-current={active ? "page" : undefined}
                                   onClick={closeMobile}
@@ -1129,9 +1182,7 @@ function AppSidebar({
                   <>
                     {pinnedPanelItems.length > 0 ? (
                       <SidebarGroup size="compact">
-                        <SidebarGroupLabel>
-                          {t("shell.pinned")}
-                        </SidebarGroupLabel>
+                        <PanelGroupLabel>{t("shell.pinned")}</PanelGroupLabel>
                         <SidebarGroupContent>
                           <SidebarMenu>
                             {pinnedPanelItems.map((item) =>
@@ -1143,9 +1194,9 @@ function AppSidebar({
                     ) : null}
                     {shownPanel.group && pinnedGroupItems.length > 0 ? (
                       <SidebarGroup size="compact">
-                        <SidebarGroupLabel>
+                        <PanelGroupLabel>
                           {t(shownPanel.group.pinnedLabel)}
-                        </SidebarGroupLabel>
+                        </PanelGroupLabel>
                         <SidebarGroupContent>
                           <SidebarMenu>
                             {pinnedGroupItems.map((item) =>
@@ -1157,9 +1208,7 @@ function AppSidebar({
                     ) : null}
                     <SidebarGroup size="compact">
                       {hasPinnedPages && listItems.length > 0 ? (
-                        <SidebarGroupLabel>
-                          {t("shell.pages")}
-                        </SidebarGroupLabel>
+                        <PanelGroupLabel>{t("shell.pages")}</PanelGroupLabel>
                       ) : null}
                       <SidebarGroupContent>
                         <SidebarMenu>
@@ -1183,9 +1232,7 @@ function AppSidebar({
                     {shownPanel.id === "home" ? (
                       <>
                         <SidebarGroup size="compact">
-                          <SidebarGroupLabel>
-                            {t("shell.pinned")}
-                          </SidebarGroupLabel>
+                          <PanelGroupLabel>{t("shell.pinned")}</PanelGroupLabel>
                           <SidebarGroupContent>
                             {memory.pinned.length > 0 ? (
                               <SidebarMenu>
@@ -1212,33 +1259,36 @@ function AppSidebar({
                                 ))}
                               </SidebarMenu>
                             ) : (
-                              <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground">
+                              <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground group-data-[collapsible=icon]:hidden">
                                 {t("shell.pinnedEmpty")}
                               </p>
                             )}
                           </SidebarGroupContent>
                         </SidebarGroup>
-                        <FoldingGroup
-                          label={t("shell.recent")}
-                          open={recentOpen}
-                          onOpenChange={setRecentOpen}
-                        >
-                          {memory.recent.length > 0 ? (
-                            <SidebarMenu>
-                              {memory.recent.map((entry) => (
-                                <NavMemoryRow
-                                  key={entry.href}
-                                  entry={entry}
-                                  action={null}
-                                />
-                              ))}
-                            </SidebarMenu>
-                          ) : (
-                            <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground">
-                              {t("shell.recentEmpty")}
-                            </p>
-                          )}
-                        </FoldingGroup>
+                        {/* A run of look-alike icons would say nothing closed. */}
+                        {folded ? null : (
+                          <FoldingGroup
+                            label={t("shell.recent")}
+                            open={recentOpen}
+                            onOpenChange={setRecentOpen}
+                          >
+                            {memory.recent.length > 0 ? (
+                              <SidebarMenu>
+                                {memory.recent.map((entry) => (
+                                  <NavMemoryRow
+                                    key={entry.href}
+                                    entry={entry}
+                                    action={null}
+                                  />
+                                ))}
+                              </SidebarMenu>
+                            ) : (
+                              <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground group-data-[collapsible=icon]:hidden">
+                                {t("shell.recentEmpty")}
+                              </p>
+                            )}
+                          </FoldingGroup>
+                        )}
                       </>
                     ) : null}
                   </>
@@ -1825,7 +1875,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <RecordPeekProvider>
             <SkipLink />
             <AppFrame
-              width="19rem"
+              width="20rem"
+              closedWidth="var(--sidebar-closed-width)"
               sidebar={
                 <AppSidebar
                   role={user.role}
@@ -1900,9 +1951,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <SkipLink />
           <header className="no-print border-b border-border">
             <div className="flex items-center gap-2 px-4 py-3">
-              <p className="font-heading text-lg font-medium tracking-tight">
-                Khanect Kawave
-              </p>
+              <p className="font-heading text-sm font-medium">Khanect Kawave</p>
               <Badge variant="outline">{t("shell.signIn")}</Badge>
               <ChromeControls {...chrome} />
             </div>

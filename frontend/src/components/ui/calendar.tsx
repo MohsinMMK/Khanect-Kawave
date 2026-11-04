@@ -12,7 +12,7 @@ import { useWeekStartsOn } from "@/lib/appearance-context"
 import { cn } from "@/lib/utils"
 
 const buttonClassNames =
-  "relative flex size-(--cell-size) text-base md:text-sm items-center justify-center rounded-lg text-foreground not-in-data-selected:hover:bg-accent disabled:pointer-events-none disabled:opacity-64 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 md:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+  "relative flex size-(--cell-size) text-base sm:text-sm items-center justify-center rounded-lg text-foreground not-in-data-selected:hover:bg-accent disabled:pointer-events-none disabled:opacity-64 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 md:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0"
 
 function CalendarDayButton({
   day,
@@ -80,7 +80,7 @@ export function Calendar({
     button_next: buttonClassNames,
     button_previous: buttonClassNames,
     caption_label:
-      "text-base md:text-sm font-medium flex items-center gap-2 h-full",
+      "text-base sm:text-sm font-medium flex items-center gap-2 h-full",
     day: "size-(--cell-size) text-sm py-px",
     day_button: cn(
       buttonClassNames,
@@ -90,7 +90,7 @@ export function Calendar({
     dropdown_root:
       "relative has-focus:border-ring has-focus:ring-ring/50 has-focus:ring-[3px] border border-input shadow-xs/5 rounded-lg px-[calc(--spacing(3)-1px)] h-11 md:h-8 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 md:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-me-1",
     dropdowns:
-      "w-full flex items-center text-base md:text-sm justify-center h-(--cell-size) gap-1.5 *:[span]:font-medium",
+      "w-full flex items-center text-base sm:text-sm justify-center h-(--cell-size) gap-1.5 *:[span]:font-medium",
     hidden: "invisible",
     month: "w-full",
     month_caption:

@@ -18,12 +18,15 @@ import {
 } from "@hugeicons/core-free-icons"
 
 const rail = [
-  { icon: Home01Icon, active: true },
-  { icon: ShoppingCart01Icon },
-  { icon: ShoppingBag01Icon },
-  { icon: Package01Icon },
-  { icon: Money01Icon },
+  { icon: Home01Icon, label: "Home", active: true },
+  { icon: ShoppingCart01Icon, label: "Sales" },
+  { icon: ShoppingBag01Icon, label: "Purchasing" },
+  { icon: Package01Icon, label: "Inventory" },
+  { icon: Money01Icon, label: "Money" },
 ] as const
+
+const RAIL_PICTURE_ITEM =
+  "flex h-11 w-16 flex-col items-center justify-center gap-0.5 rounded-lg text-3xs leading-tight"
 
 /** Until a shop name is typed, the switcher shows where it will appear. */
 const PLACEHOLDER_SHOP_NAME = "Your shop"
@@ -82,7 +85,7 @@ function ConsolePicture() {
         <div className="flex w-60 shrink-0 flex-col gap-1 border-e border-sidebar-border bg-sidebar p-2 text-sm text-sidebar-foreground [&_svg]:size-4">
           <div className="flex h-12 items-center gap-2 px-2">
             <KawaveMark className="h-5 shrink-0" />
-            <span className="truncate font-heading text-base font-medium">
+            <span className="truncate font-heading text-sm font-medium">
               {t("console.title")}
             </span>
           </div>
@@ -111,7 +114,7 @@ function ConsolePicture() {
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-4 p-6">
           <div className="flex items-center justify-between gap-4">
-            <span className="flex items-center gap-2 font-heading text-lg font-medium [&_svg]:size-5">
+            <span className="flex items-center gap-2 font-heading text-sm font-medium [&_svg]:size-4">
               <HugeiconsIcon icon={DashboardSquare01Icon} />
               {t("console.nav.overview")}
             </span>
@@ -158,23 +161,25 @@ function ShopPicture({
       className={PICTURE}
     >
       <div aria-hidden="true" className="contents">
-        <div className="flex w-12 shrink-0 flex-col items-center gap-1 border-e border-sidebar-border bg-sidebar py-3 text-sidebar-foreground [&_svg]:size-4">
+        <div className="flex w-(--sidebar-rail-width) shrink-0 flex-col items-center gap-1 border-e border-sidebar-border bg-sidebar py-3 text-sidebar-foreground [&_svg]:size-4">
           <span className="grid size-8 place-items-center rounded-lg">
             <HugeiconsIcon icon={SidebarLeftIcon} />
           </span>
-          {rail.map((item, index) => (
+          {rail.map((item) => (
             <span
-              key={index}
+              key={item.label}
               className={cn(
-                "grid size-8 place-items-center rounded-lg",
+                RAIL_PICTURE_ITEM,
                 "active" in item && "bg-sidebar-accent"
               )}
             >
               <HugeiconsIcon icon={item.icon} />
+              {item.label}
             </span>
           ))}
-          <span className="mt-auto grid size-8 place-items-center rounded-lg">
+          <span className={cn(RAIL_PICTURE_ITEM, "mt-auto")}>
             <HugeiconsIcon icon={Settings01Icon} />
+            Settings
           </span>
         </div>
         <div className="flex w-60 shrink-0 flex-col gap-1 border-e border-sidebar-border bg-sidebar p-2 text-sm text-sidebar-foreground [&_svg]:size-4">
@@ -202,7 +207,7 @@ function ShopPicture({
             />
           </div>
           <div className="flex h-8 items-center justify-between ps-2">
-            <span className="font-heading text-base font-medium">Home</span>
+            <span className="font-heading text-sm font-medium">Home</span>
             <HugeiconsIcon icon={Search01Icon} />
           </div>
           <span className="flex h-8 items-center gap-2 px-2">
@@ -236,7 +241,7 @@ function ShopPicture({
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-4 p-6">
           <div className="flex items-center justify-between gap-4">
-            <span className="flex items-center gap-2 font-heading text-lg font-medium [&_svg]:size-5">
+            <span className="flex items-center gap-2 font-heading text-sm font-medium [&_svg]:size-4">
               <HugeiconsIcon icon={Home01Icon} />
               Home
             </span>

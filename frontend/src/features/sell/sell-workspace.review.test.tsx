@@ -463,7 +463,7 @@ describe("cashier sale review", () => {
     expect(changeDue).toHaveAttribute("aria-atomic", "true")
     expect(screen.getAllByRole("status")).toHaveLength(1)
     expect(within(changeDue).getByText("QAR 50.00")).toHaveClass(
-      "text-2xl",
+      "text-xl",
       "tabular-nums"
     )
     expect(

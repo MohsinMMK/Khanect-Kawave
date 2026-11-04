@@ -32,6 +32,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebarFolded,
 } from "@/components/ui/sidebar"
 import { useSettingsSections } from "@/features/settings/settings-sections"
 import { shopInitial } from "@/features/settings/shop-logo-model"
@@ -80,7 +81,7 @@ function ShopMark({
 
 /**
  * The shop's row at the top of the sidebar panel: logo or initial, name and
- * the person's role. Its menu lists the person's shops when there is more
+ * the person's role, or the mark alone when the sidebar is closed. Its menu lists the person's shops when there is more
  * than one, each with its own logo, name and role, and Add shop for a managed sign-in, then Shop profile and Add
  * team member for those allowed (owner direction, 21 Oct 2026).
  */
@@ -99,6 +100,7 @@ export function SidebarShopMenu({
 }) {
   const t = useT()
   const auth = useAuth()
+  const folded = useSidebarFolded()
   const [switchTo, setSwitchTo] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const managed = auth.user?.identity?.kind === "managed"
@@ -127,7 +129,7 @@ export function SidebarShopMenu({
             }
           >
             <ShopMark name={name} logoSrc={logoSrc} />
-            <span className="flex min-w-0 flex-1 flex-col text-start leading-tight">
+            <span className="flex min-w-0 flex-1 flex-col text-start leading-tight group-data-[collapsible=icon]:hidden">
               <span dir="auto" className="truncate font-medium">
                 {name}
               </span>
@@ -139,10 +141,15 @@ export function SidebarShopMenu({
               icon={UnfoldMoreIcon}
               strokeWidth={2}
               aria-hidden="true"
-              className="text-sidebar-foreground"
+              className="text-sidebar-foreground group-data-[collapsible=icon]:hidden"
             />
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="bottom" align="start" sideOffset={6}>
+          {/* Closed to icons, the menu opens beside the sidebar. */}
+          <DropdownMenuContent
+            side={folded ? "inline-end" : "bottom"}
+            align="start"
+            sideOffset={6}
+          >
             {showShops ? (
               <DropdownMenuGroup>
                 <DropdownMenuLabel>{t("shell.shops")}</DropdownMenuLabel>

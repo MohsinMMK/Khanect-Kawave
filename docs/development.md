@@ -355,6 +355,7 @@ Local edits, the only differences from the registry source (each needed by the a
 | `lib/month-grid.ts` | `compareForDay` keeps the host's order for all-day events instead of sorting them by title | Month and agenda views otherwise showed record dates alphabetically and hid the day's activity behind "+N more" |
 | `calendar/use-drag-engine.ts`, `timeline/use-timeline-drag.ts` | The lane and canvas pointer-down ignores `[data-cal-overflow]` | The list is portalled but its presses still bubble to the lane, which captured the pointer and took the row's click |
 | `calendar/use-selection.ts`, `calendar/context-menu-shared.tsx`, `calendar/calendar-app.tsx` | Copy, ⌘C, Duplicate and ⌘D skip read-only events, and their menu items are disabled when nothing else is selected | Upstream copies them, and a copy loses `readOnly` once pasted, so a record date or activity chip became a staff event |
+| `calendar/nav.tsx`, `calendar/month-year-picker.tsx` | The range title is a `Button size="sm"` at 14px on every screen, and `TITLE_METRICS` measures that box | The app's one header title size (owner direction, 4 Nov 2026); upstream's is an `xs` button, 12px on desktop |
 | `calendar/month-view.tsx` | The unused weekday-header parameter `d` is `_d` | `noUnusedParameters` |
 | `lib/calendar-store.ts` | Constructor parameter properties (`private adapter`, `private seam`) become declared fields assigned in the constructor | `erasableSyntaxOnly` |
 | `lib/density.ts` | Removes the unused `DENSITY_STORAGE_KEY` and `ZOOM_STORAGE_KEY` constants | `noUnusedLocals` |

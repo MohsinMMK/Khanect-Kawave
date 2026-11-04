@@ -140,7 +140,7 @@ function SummaryValue({
       <span className="sr-only">
         {`${formatMoney(bucket.amount)} ${caption}, ${countText(bucket.count)}`}
       </span>
-      <span aria-hidden="true" className="text-sm break-words sm:text-base">
+      <span aria-hidden="true" className="text-sm break-words">
         <MoneyText value={bucket.amount} />
       </span>
       <span aria-hidden="true" className="text-xs text-muted-foreground">

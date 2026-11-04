@@ -236,9 +236,7 @@ export const SellCart = memo(function SellCart({
               />
             </IconTile>
             <div className="min-w-0">
-              <p className="text-sm font-medium break-words sm:text-base">
-                {line.label}
-              </p>
+              <p className="text-sm font-medium break-words">{line.label}</p>
               {line.attention ? (
                 <p role="alert" className="text-sm text-destructive">
                   {line.attention}
@@ -547,7 +545,7 @@ function CartLineFields({
             placeholder="0.00"
           />
         </Field>
-        <span className="ms-auto flex flex-col items-end pb-2 text-sm font-medium sm:text-base">
+        <span className="ms-auto flex flex-col items-end pb-2 text-sm font-medium">
           {amount ? <MoneyText value={amount} /> : "Invalid amount"}
           <span
             role="status"

@@ -82,26 +82,19 @@ colors:
 typography:
   title-page:
     fontFamily: Inter Variable
-    fontSize: 1.875rem
-    fontWeight: 500
-    lineHeight: 1.2
-    letterSpacing: -0.025em
-  title-page-mobile:
-    fontFamily: Inter Variable
     fontSize: 1.25rem
     fontWeight: 500
     lineHeight: 1.4
-    letterSpacing: -0.025em
   title-section:
     fontFamily: Inter Variable
     fontSize: 1.125rem
     fontWeight: 500
     lineHeight: 1.556
-  title-card:
+  title-band:
     fontFamily: Inter Variable
-    fontSize: 1rem
+    fontSize: 0.875rem
     fontWeight: 500
-    lineHeight: 1.5
+    lineHeight: 1.43
   body-lg:
     fontFamily: Inter Variable
     fontSize: 1rem
@@ -127,6 +120,11 @@ typography:
     fontSize: 0.75rem
     fontWeight: 500
     lineHeight: 1.333
+  label-xs:
+    fontFamily: Inter Variable
+    fontSize: 0.625rem
+    fontWeight: 400
+    lineHeight: 1.4
   figure-md:
     fontFamily: Inter Variable
     fontSize: 0.875rem
@@ -135,9 +133,9 @@ typography:
     fontFeature: '"tnum"'
   figure-lg:
     fontFamily: Inter Variable
-    fontSize: 1.5rem
+    fontSize: 1.25rem
     fontWeight: 500
-    lineHeight: 1.333
+    lineHeight: 1.4
     fontFeature: '"tnum"'
 rounded:
   base: 0.625rem
@@ -164,8 +162,9 @@ spacing:
   control-height-sm: 28px
   control-height-xs: 24px
   control-height-lg: 36px
-  sidebar-width: 19rem
-  sidebar-rail-width: 3rem
+  sidebar-width: 20rem
+  sidebar-rail-width: 4.5rem
+  sidebar-closed-width: 8.25rem
   floating-panel-inset: 8px
   sheet-width-md: 28rem
   sheet-width-lg: 32rem
@@ -180,7 +179,7 @@ spacing:
   drawer-height-full: 100dvh
   dialog-width-default: 28rem
   dialog-width-lg: 32rem
-  header-band: 56px
+  header-band: 45px
   view-band: 44px
   register-row: 44px
   record-row: 44px
@@ -197,9 +196,6 @@ components:
   workspace-title:
     textColor: "{colors.foreground}"
     typography: "{typography.title-page}"
-  workspace-title-mobile:
-    textColor: "{colors.foreground}"
-    typography: "{typography.title-page-mobile}"
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.primary-foreground}"
@@ -324,7 +320,7 @@ components:
     rounded: "{rounded.2xl}"
   card-title:
     textColor: "{colors.card-foreground}"
-    typography: "{typography.title-card}"
+    typography: "{typography.title-section}"
   record-panel:
     backgroundColor: "{colors.background}"
     textColor: "{colors.foreground}"
@@ -431,7 +427,7 @@ components:
     textColor: "{colors.dark-muted-foreground}"
   empty-title:
     textColor: "{colors.foreground}"
-    typography: "{typography.title-section}"
+    typography: "{typography.title-page}"
   sidebar:
     backgroundColor: "{colors.sidebar}"
     textColor: "{colors.sidebar-foreground}"
@@ -536,7 +532,7 @@ Every page that lists records is built the same way, top to bottom.
 Opening any record from a register opens **its profile sheet over the register** — the register stays underneath and closing returns to it — or, when the viewer chose Full page in the Layout menu, **its [full page](#full-page)**. The record id is in the URL (`?customer=…`), so Back, refresh and links reopen it. Every record opens this way, stock history included; a document (invoice, quote, purchase) opens its document side panel the same way. Old customer and supplier profile links (`/parties/<id>`, saved sidebar entries) redirect to the register with the sheet open.
 
 - **Shell**: `FormSheet` with `headerLayout="record"`, `size="profile"` ({spacing.sheet-width-profile}, {spacing.sheet-width-profile-wide} from 1024px), `contentSizing="fill"`, `mobileDrawerSize="tall"` ({spacing.drawer-height-tall}), `mobileClosePlacement="header"` and `footer={null}`.
-- **Header band** ({spacing.header-band}, 55px on desktop to meet the rule): `titleLeading` is the record's picture (`Avatar`, photo or `IconTile`), then the name as the title (18px on desktop, 20px on phones, truncating), `description` for a state such as "Archived". At the end, `headerActions`: the **Layout** menu (`SheetLayoutMenu` + `useSheetLayout(storageKey, { onPhones: true })`: Drawer or Full page, kept per browser; phones get it too wherever the record has a full page) and **More** (`SheetMoreMenu`: Pin to sidebar and the record's rarer steps, destructive items last), then the close X. Archive and Restore are not in More: they are the record's Status row in Details.
+- **Header band** (the shared {spacing.header-band} on desktop, 64px on phones): `titleLeading` is the record's picture (`Avatar`, photo or `IconTile`), then the name as the title (14px on every screen, truncating), `description` for a state such as "Archived". At the end, `headerActions`: the **Layout** menu (`SheetLayoutMenu` + `useSheetLayout(storageKey, { onPhones: true })`: Drawer or Full page, kept per browser; phones get it too wherever the record has a full page) and **More** (`SheetMoreMenu`: Pin to sidebar and the record's rarer steps, destructive items last), then the close X. Archive and Restore are not in More: they are the record's Status row in Details.
 - **Action row** (`headerRow`, 44px): `RecordActionChips` — the record's one-tap next steps as `view-chip` buttons or links with an icon and a short label (Sale, Invoice, Quote, Call, WhatsApp, Email), then + Action to pick which show (kept per browser). An action the record cannot take is left out, not disabled. Until the viewer picks their own, at most four chips show: the first four of the record's defaults it can take (owner decision, 27 Oct 2026). On desktop every chip keeps its word and the row wraps onto a second line instead; on phones the row stays one line and, when the words do not fit, the chips keep only their icons, except the first chip, which keeps its word so the row always names its main step. Adding an item is `PackageAddIcon` with the word "Add item".
 - **Body**: `Tabs` with `TabsList variant="bar"` (icon over label on phones, underline), sections such as Details, Notes, Documents, Balance, Account; `TabsContent className="mt-2"`. A red `Badge variant="dot"` on a tab means something there needs attention.
 - **Details**: `RecordSections` of `RecordSection`s, each a small `SectionTitle` and a list of `RecordRow`s in the Settings form shape at every size (shadcn `Field`): the label over its value, then the value and its row actions (copy, call, open map) on one {spacing.record-row} line. Rows carry no icons and sit 16px apart, sections 24px apart ({spacing.record-sections-gap}); phones keep one column. Missing values read `NotAdded` ("Not added"). Rows shown without a heading sit in a `dl` with `RECORD_ROWS`; a custom row reuses `RECORD_ROW_STACK` and `RECORD_ROW_LABEL`. People who may edit see each detail as its open field under the label (`InlineField`), exactly as in the add form and Settings › Profile, with `half` pairing the same two short fields the add form pairs (owner decision, 21 Oct 2026) and `third` putting three short facts on one line of a wide sheet (Selling price, Condition and Status; owner decision, 27 Oct 2026).: leaving the field or Enter keeps a change (⌘/Ctrl+Enter in a multiline field), choosing an option keeps it at once, Escape puts the saved value back, a toast says it was saved and errors show under the field. Details carry no edit, save or cancel buttons; a remove button stays beside a removable extra. A field that cannot save on its own (the owner's audited invoice correction, which keeps one Save changes with a reason and password) sits in a `RecordOpenRow`, the same label-over-field row. People who may not edit see the value as text. Key figures are small `RecordPanel variant="muted"` metrics.
@@ -553,7 +549,7 @@ Full page is the same record laid out like a CRM contact, beside the sidebar lik
 
 - **Frame**: `RecordPage` with `label` (what is open: "Customer", "Stock count"), `onBack`, `headerActions` (the same Layout and More menus) and `aside`. From a 56rem page frame the left column is 28–34rem with a rule after it and the aside fills the rest; narrower frames, phones included, stack the two. The bands reach the frame's edges in the sidebar tone, like the register header.
 - **Left column**: the header band ({spacing.header-band}: Back as an `outline` Button, then the label, the header actions at the end) → `RecordPageIdentity` (the `hero` picture or `IconTile`, the name as the page's one `h1`, a short state under it, then the chips with `rows`) → `RecordPageDetails` (the Details sections).
-- **Right column**: the remaining section tabs through `RecordPageTabs layout="page"` (a 56px `bar` tab band ruled like the Back band); a record with one section beside its details uses `RecordPageSection` (that section as the band's only tab: a payment's Paid for, a transfer's Items, a stock count's Lines). A failed refresh keeps the last details with `StaleRecordAlert`.
+- **Right column**: the remaining section tabs through `RecordPageTabs layout="page"` (a `bar` tab band of the shared header height, ruled like the Back band); a record with one section beside its details uses `RecordPageSection` (that section as the band's only tab: a payment's Paid for, a transfer's Items, a stock count's Lines). A failed refresh keeps the last details with `StaleRecordAlert`.
 - **Where it opens**: a record with its own address opens the page there (customers `/customers/<id>`, suppliers `/suppliers/<id>`, devices `/devices/<id>`, invoices and purchases `/documents/<id>`, quotes `/quotes/<id>`), through `useOpenRecordPage`; its Back (`useRecordPageBack`) returns through history to the register as it was, or to the register when the page was opened from a link. Every other record (catalog products, items and brands, batches, payments, expenses, trade-ins, warranty claims, purchase orders, stock counts, corrections, transfers, stock history, the Console shop) shows its page in place of the register on the register's own route, with the register hidden but kept; `useInPlaceRecordPage` makes Back return through history when the page was opened from the register and close it in place otherwise.
 - Choosing Drawer on the page returns to the register with the sheet open. Task sheets (New sale, a stock count's counting, payments step by step) stay sheets; they have no full page.
 
@@ -572,11 +568,11 @@ The primary Add opens **the same sheet** in add mode, so adding feels like an em
 
 | Surface | Desktop and tablet | Phone |
 | --- | --- | --- |
-| Register header | 56px title band, 44px view band, 32px controls | compact two rows |
+| Register header | 45px title band, 44px view band, 32px controls | compact two rows |
 | Register row | 44px (`density="register"`) | 44px, fewer columns |
 | Record or add sheet | `profile` Sheet | `tall` Drawer, X in the header |
 | Record full page | 28–34rem details column + section tabs from a 56rem frame | columns stacked |
-| Record sheet header | 55px band + 44px action row | 64px band + 44px action row |
+| Record sheet header | 45px band + 44px action row | 64px band + 44px action row |
 | Detail row | label over a 44px value line | label over value |
 | Task sheet (New sale, purchase, stock) | `md` / `lg` / `xl` as listed under Overlay sizes | `short` or `tall` Drawer |
 
@@ -604,12 +600,23 @@ Color states a meaning, never a feature. Two business statuses may share a role 
 
 One family, two weights, nothing else.
 
-- **Inter** carries everything, with Noto Sans Arabic as the Arabic fallback. Titles differ by size and weight only: the page title ({typography.title-page}, {typography.title-page-mobile} below 768px, owned by `WorkspaceTitle`), section titles ({typography.title-section}, also Empty and AlertDialog titles) and card, dialog and sheet titles ({typography.title-card}). `h1`–`h3` take the heading font (`--font-heading`, also Inter) automatically. Printed documents and labels keep DM Sans and Montserrat in their own print stylesheets.
-- **Body text.** {typography.body-md} (14px) is the working size of the whole interface from 640px, as in every coss component; {typography.body-sm} is for captions, help text and secondary facts; {typography.body-lg} (16px) is used in controls on phones, as coss does, so iOS does not zoom.
-- **Labels** ({typography.label-md}, {typography.label-sm}) are the same sizes at weight 500: field labels, buttons, table headings, menu items, badges.
-- **Figures** ({typography.figure-md}, {typography.figure-lg}) are Inter with tabular numerals (`tabular-nums`) so amounts align in columns. Totals use `figure-lg`. Never round away recorded precision; QAR shows its decimals.
+- **Inter** carries everything, with Noto Sans Arabic as the Arabic fallback. `h1`–`h3` take the heading font (`--font-heading`, also Inter) automatically. Printed documents and labels keep DM Sans and Montserrat in their own print stylesheets.
+- **One text scale** (owner direction, 4 Nov 2026), from coss's own component source; the coss docs publish no type page, and 13px appears nowhere in its components:
 
-Weights are **400 and 500 only**. No `font-semibold` or `font-bold`; hierarchy comes from size and color (`muted-foreground`), not weight. Page titles are the only text larger than 18px apart from key totals. Feature code never sets the heading font, size above `text-lg`, letter spacing or line height itself: page titles use `WorkspaceTitle`, section titles `SectionTitle` (`size="sm"` for {typography.title-card}), card titles `CardTitle`, and key totals `AmountFigure`. Descriptive copy is `text-sm` at a comfortable measure. Long names wrap, or truncate only when the full value stays reachable. The interface is English or Arabic (owner decision, 12 Oct 2026): Arabic text uses Noto Sans Arabic as the fallback, and the layout follows the language. Feature text comes from `useT()` catalogs, never hard-coded in a translated screen; printed documents stay English. Kbd hints and identifiers (IMEI, invoice numbers) render left-to-right inside RTL.
+| Size | Class | Used for |
+| --- | --- | --- |
+| 10px | `text-3xs` | Rail labels and small badges ({typography.label-xs}) |
+| 12px | `text-xs` | Captions, help text, group labels, tooltips, Kbd, table headings ({typography.body-sm}, {typography.label-sm}) |
+| 14px | `text-sm` | Everything else: body, controls from 640px, buttons, menus, every header band title, sub-section titles ({typography.body-md}, {typography.label-md}, {typography.title-band}, {typography.figure-md}) |
+| 16px | `text-base sm:text-sm` | Controls on phones only, so iOS does not zoom ({typography.body-lg}) |
+| 18px | `text-lg` | Section and card titles, line totals ({typography.title-section}) |
+| 20px | `text-xl` | Page, dialog, alert and empty-state titles, key total figures ({typography.title-page}, {typography.figure-lg}) |
+
+Nothing else: no 24px or 30px, no `md:` or `lg:` size steps, no arbitrary sizes; a size changes only at coss's one phone breakpoint, `sm`. `src/qa/design-rules.test.ts` holds this. Exceptions: the marketing site, printed documents, the kloq calendar grid's own small sizes (`text-2xs` and its stylesheet), coss's avatar text, which scales with the avatar (0.375 × its size), and coss's own `Badge` and `xl` `Button` steps.
+- **Labels** ({typography.label-md}, {typography.label-sm}) are the same sizes at weight 500: field labels, buttons, table headings, menu items, badges.
+- **Figures** ({typography.figure-md}, {typography.figure-lg}) are Inter with tabular numerals (`tabular-nums`) so amounts align in columns. Key totals use `figure-lg`. Never round away recorded precision; QAR shows its decimals.
+
+Weights are **400 and 500 only** (coss's bold and semibold titles are kept at 500). No `font-semibold` or `font-bold`; hierarchy comes from size and color (`muted-foreground`), not weight. Feature code never sets the heading font, size above `text-lg`, letter spacing or line height itself: page titles use `WorkspaceTitle`, section titles `SectionTitle` (`size="sm"` for a 14px sub-section), card titles `CardTitle`, key totals `AmountFigure`, and a header band's title `HEADER_BAND_TITLE` through its shared component. Descriptive copy is `text-sm` at a comfortable measure. Long names wrap, or truncate only when the full value stays reachable. The interface is English or Arabic (owner decision, 12 Oct 2026): Arabic text uses Noto Sans Arabic as the fallback, and the layout follows the language. Feature text comes from `useT()` catalogs, never hard-coded in a translated screen; printed documents stay English. Kbd hints and identifiers (IMEI, invoice numbers) render left-to-right inside RTL.
 
 ## Layout
 
@@ -617,7 +624,9 @@ A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} 
 
 **Controls** are {spacing.control-height} tall from 768px and {spacing.control-height-touch} below it: buttons, inputs, selects, input groups, toggles and horizontal tabs. Coss's own controls are 36px on touch screens; 44px is the project's one deliberate change to its sizing, made for counter use with fingers. Keep the `sm` ({spacing.control-height-sm}), `xs` ({spacing.control-height-xs}) and `lg` ({spacing.control-height-lg}) sizes for inline and emphasized controls. **Every tap target is at least 44px below 768px** (owner decision, 30 Oct 2026): `sm` and `icon-sm` buttons, `sm` selects and toggles, and menu, select, combobox and command rows grow to 44px on phones; `xs` and `icon-xs` buttons, table heading sort buttons and the small buttons inside an `InputGroup` keep their look but carry an invisible 44px hit area. The primitives own this; feature code never sets its own phone size.
 
-**Shell**: a {spacing.sidebar-width} two-column sidebar, a {spacing.sidebar-rail-width} icon rail of sections beside the selected section's panel; the panel hides to leave the rail, and the sidebar moves to the right under RTL; on phones a floating dock replaces it per section. Rail icons and panel rows share one row step: 44px rows with 16px icons on a 48px pitch at every width, the panel title level with the rail's toggle and each panel row level with a rail icon; group headings and empty hints take one row. From the tablet breakpoint the page sits in a frame (`Sidebar variant="frame"`): an 8px gutter in the sidebar colour on the top, end and bottom with 14px (`rounded-xl`) corners and no border line (the gutter alone draws the edge), drawn as a fixed overlay so the page keeps the window scroll and content scrolls under it; the sidebar content starts on the same 8px gutter so its rows stay level with the page bands. Phones stay full-bleed. Details are in [Workspace directions](docs/workspaces.md#shell-and-navigation).
+**Shell**: a {spacing.sidebar-width} two-column sidebar, a {spacing.sidebar-rail-width} rail of sections, each an icon with its name under it, beside the selected section's panel. Closing the sidebar leaves {spacing.sidebar-closed-width} (owner direction, 4 Nov 2026): the rail keeps its names and the panel folds to a strip of icons only, each with a tooltip: the shop menu, which opens to the side, search, the main task and the section's pages. The sidebar moves to the right under RTL; on phones a floating dock replaces it per section. Rail icons and panel rows share one row step: 44px rows with 16px icons on a 48px pitch at every width, the panel title level with the rail's toggle and each panel row level with a rail icon; group headings and empty hints take one row. From the tablet breakpoint the page sits in a frame (`Sidebar variant="frame"`): an 8px gutter in the sidebar colour on the top, end and bottom with 14px (`rounded-xl`) corners and no border line (the gutter alone draws the edge), drawn as a fixed overlay so the page keeps the window scroll and content scrolls under it; the sidebar content starts on the same 8px gutter so its rows stay level with the page bands. Phones stay full-bleed. Details are in [Workspace directions](docs/workspaces.md#shell-and-navigation).
+
+**Header band**: every top band in the app is one size, taken from the Calendar's header (owner direction, 4 Nov 2026): `HeaderBand` and `--header-band`, a 44px row and its 1px rule with an 8px gap between controls, and a 14px weight-500 title (`HEADER_BAND_TITLE`). The rail, the sidebar panel, `WorkspaceToolbar`, record pages, record sheets, form sheets and the Calendar all end on the same line. Controls inside it keep their own size, 32px on desktop and 44px on phones, where the band is 64px.
 
 **Page families.** Every screen is one of six. This is a shared reading order, not one layout for every task.
 
@@ -631,7 +640,7 @@ A 4px grid ({spacing.unit}). Feature layout picks from five steps: {spacing.xs} 
 | Account entry | Brand header (one ghost action) → one card with the app picture on its end half → step title → one description line → fields → one full-width primary pinned at the bottom → one quiet link under it → progress dots only in multi-step flows (owner decision, 27 Oct 2026) | Sign in, sign up, forgot and reset password, invite, create password, confirm email, choose shop, shop access and approval, onboarding, and the Console's sign-in, confirm-email and setup; always `AccountPage` and `AccountStep`, default control sizes |
 
 - One level-one `WorkspaceTitle` per page, through `WorkspaceHeader` (sticky on phones). Lead with the record or task name; status, date and count follow at lower weight.
-- **One page header** for every workspace, Settings included: the shared `WorkspaceToolbar` (owner decisions, 13 Oct 2026; Settings 21 Oct 2026). **Every register uses the Customers header** (`viewRow` with `titleIcon`, More beside the title, Add at the end, then the view band of view tabs, search, Filters and Display), described in [The standard page](#the-standard-page-customers). Every page without views uses `titleBand` (owner direction, 30 Oct 2026): Home, Settings, the invoice and quote editors, Reorder planning, Technical checks, the Console pages and every no-access screen. It is the register's 56px ruled title band without a view row: Back in `leading` where the page has one, the section icon and an 18px title (record titles too), `meta` after it, no description, More beside the title, and Filters, page actions and the primary action at the end. On phones the title icon is hidden so the title keeps its width. On phones and in narrow panes the header folds to two rows: the sidebar trigger or Back link, title, More, a search button and the primary action's short label, then the view tabs, Filters and Display. Both rules under the bands take the sidebar colour in light mode and the border token in dark mode, and every view keeps 16px clear of the last rule. Applied filters are removable chips under the header. Pages pass their content into its slots and never restyle it; slot details are in [Workspace directions](docs/workspaces.md#page-header-workspacetoolbar).
+- **One page header** for every workspace, Settings included: the shared `WorkspaceToolbar` (owner decisions, 13 Oct 2026; Settings 21 Oct 2026). **Every register uses the Customers header** (`viewRow` with `titleIcon`, More beside the title, Add at the end, then the view band of view tabs, search, Filters and Display), described in [The standard page](#the-standard-page-customers). Every page without views uses `titleBand` (owner direction, 30 Oct 2026): Home, Settings, the invoice and quote editors, Reorder planning, Technical checks, the Console pages and every no-access screen. It is the register's ruled title band ({spacing.header-band}) without a view row: Back in `leading` where the page has one, the section icon and a 14px title (record titles too), `meta` after it, no description, More beside the title, and Filters, page actions and the primary action at the end. On phones the title icon is hidden so the title keeps its width. On phones and in narrow panes the header folds to two rows: the sidebar trigger or Back link, title, More, a search button and the primary action's short label, then the view tabs, Filters and Display. Both rules under the bands take the sidebar colour in light mode and the border token in dark mode, and every view keeps 16px clear of the last rule. Applied filters are removable chips under the header. Pages pass their content into its slots and never restyle it; slot details are in [Workspace directions](docs/workspaces.md#page-header-workspacetoolbar).
 - One direct primary action per page, in its header or the phone dock. Secondary actions go in a contextual menu or beside the content they affect. Never repeat the primary action in the filter row or empty state.
 - Browse toolbars: search first, then direct filters (status, type, date) behind the header's Filters, then view or export controls. Applied scope stays visible as chips. On phones, search opens over the header title and the view switch and Filters share one compact row.
 - Empty, loading, error, permission and no-match states occupy the same region as the records, so header and navigation stay put. An empty table hides its header row.

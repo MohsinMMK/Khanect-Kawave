@@ -394,7 +394,7 @@ export function ReportsPanel({
             rows={data.expenses}
             onOpenLedger={openGeneralLedger}
           />
-          <div className="flex items-center justify-between border-y-2 py-3 text-base font-medium">
+          <div className="flex items-center justify-between border-y-2 py-3 text-lg font-medium">
             <span>Net result</span>
             <MoneyText value={data.net_result} />
           </div>
@@ -434,7 +434,7 @@ export function ReportsPanel({
             </span>
             <MoneyText value={data.current_result} />
           </div>
-          <div className="flex items-center justify-between border-y-2 py-3 text-base font-medium">
+          <div className="flex items-center justify-between border-y-2 py-3 text-lg font-medium">
             <span>Total liabilities and equity</span>
             <MoneyText value={data.total_liabilities_and_equity} />
           </div>
@@ -582,7 +582,7 @@ export function ReportsPanel({
               ]}
             />
           </section>
-          <div className="flex items-center justify-between border-y-2 py-3 text-base font-medium lg:col-span-2">
+          <div className="flex items-center justify-between border-y-2 py-3 text-lg font-medium lg:col-span-2">
             <span>Total stock value</span>
             <MoneyText value={data.total} />
           </div>

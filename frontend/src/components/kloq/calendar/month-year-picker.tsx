@@ -52,8 +52,8 @@ export function MonthYearPicker({ date, onPick, label, locale, className }: Mont
         render={
           <Button
             variant="ghost"
-            size="xs"
-            className={cn("max-w-full data-popup-open:bg-accent", className)}
+            size="sm"
+            className={cn("max-w-full text-sm data-popup-open:bg-accent", className)}
           />
         }
         aria-label={`${label} — jump to a month`}

@@ -292,9 +292,7 @@ function DrawerTitle({
       data-slot="drawer-title"
       data-variant={variant}
       className={cn(
-        variant === "read-only-detail" || variant === "toolbar"
-          ? "font-heading text-lg font-medium text-foreground"
-          : "font-heading text-base font-medium text-foreground",
+        "font-heading text-xl font-medium text-foreground",
         className
       )}
       {...props}

@@ -130,7 +130,7 @@ function TaskLink({
         aria-hidden="true"
       />
       <span className="min-w-0 md:flex-1">
-        <span className="block text-sm font-medium md:text-base">{title}</span>
+        <span className="block text-sm font-medium">{title}</span>
         <span className="mt-1 hidden text-sm text-foreground/70 md:block">
           {description}
         </span>

@@ -3022,7 +3022,7 @@ export function SellWorkspace({
                       the terminal reference, never the card number.
                     </p>
                   </header>
-                  <div className="flex items-center justify-between gap-4 border-b pb-3 text-base font-medium">
+                  <div className="flex items-center justify-between gap-4 border-b pb-3 text-lg font-medium">
                     <span>Amount due</span>
                     {draftNet ? (
                       <MoneyText value={draftNet} />

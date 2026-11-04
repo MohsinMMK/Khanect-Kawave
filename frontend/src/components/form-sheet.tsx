@@ -1,4 +1,5 @@
 import { StepSheetCloseContext } from "@/hooks/use-step-sheet-close"
+import { HEADER_BAND_TITLE } from "@/components/header-band"
 import { TaskActionBarContainedContext } from "@/components/task-action-bar-context"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useFitLabels } from "@/hooks/use-fit-labels"
@@ -49,7 +50,7 @@ type FormSheetProps = {
   title: string
   description?: ReactNode
   /**
-   * A record header shaped like a register page header: a 56px band (64px
+   * A record header shaped like a register page header: the header band (64px
    * on phones) with the picture (`titleLeading`), the title at the page
    * title's size and any short description after it, then `headerRow` in a
    * 44px band below.
@@ -283,10 +284,11 @@ export function FormSheet({
             : cn(
                 "relative shrink-0 border-b border-border px-4 text-start sm:px-6",
                 // The record band centres its row on the sheet's close button.
-                // On a side sheet it is 55px under the sheet's 1px border, so
-                // its hairline lines up with the page header's (both 8px in).
+                // On a side sheet it is a pixel short of the header band, under
+                // the sheet's 1px border, so its hairline lines up with the
+                // page header's (both 8px in).
                 record
-                  ? "h-16 flex-row items-center gap-3 py-0 md:h-13.75"
+                  ? "h-16 flex-row items-center gap-3 py-0 md:h-[calc(var(--header-band)-1px)]"
                   : "py-6",
                 (!isMobile || mobileClosePlacement === "header") &&
                   (headerActions ? "pe-36 sm:pe-36" : "pe-16 sm:pe-16")
@@ -300,7 +302,7 @@ export function FormSheet({
               id={titleId}
               dir="auto"
               tabIndex={-1}
-              className="min-w-0 truncate font-heading text-xl font-medium tracking-tight outline-none md:text-lg"
+              className={cn("min-w-0 truncate outline-none", HEADER_BAND_TITLE)}
             >
               {title}
             </Title>
@@ -404,7 +406,7 @@ export function FormSheet({
               (footerDensity === "compact"
                 ? "px-4 py-3 safe-area-footer-compact"
                 : footerDensity === "band"
-                  ? "safe-area-footer-band justify-center px-4 py-0 sm:px-6 md:min-h-13.75 md:pb-0"
+                  ? "safe-area-footer-band justify-center px-4 py-0 sm:px-6 md:min-h-[calc(var(--header-band)-1px)] md:pb-0"
                   : "px-4 pt-6 safe-area-footer-roomy sm:px-6")
           )}
         >

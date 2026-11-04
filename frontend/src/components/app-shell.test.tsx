@@ -613,9 +613,7 @@ describe("AppShell role nav", () => {
     renderShell({ role: "owner" })
     const rail = await screen.findByRole("navigation", { name: "Sections" })
     const railButtons = within(rail).getAllByRole("button")
-    expect(
-      railButtons.map((button) => button.getAttribute("aria-label"))
-    ).toEqual([
+    expect(railButtons.map((button) => button.textContent)).toEqual([
       "Home",
       "Calendar",
       "Sales",

@@ -488,12 +488,12 @@ describe("WorkspaceToolbar", () => {
     )
     const header = screen.getByRole("banner")
     expect(header).toHaveAttribute("data-layout", "title-band")
-    expect(header).toHaveClass("md:h-14", "border-b")
+    expect(header).toHaveClass("md:h-(--header-band)", "border-b")
     const title = within(header).getByRole("heading", {
       level: 1,
       name: "Team",
     })
-    expect(title).toHaveClass("md:text-lg")
+    expect(title).toHaveClass("text-sm")
     // More sits in the title group, as on every register.
     expect(
       within(

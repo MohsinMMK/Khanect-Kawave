@@ -35,9 +35,9 @@ export const VIEW_OPTIONS: ViewOption[] = [
 
 const TIMELINE_OPTION: ViewOption = { key: "timeline", label: "Timeline" };
 
-// the box of a `Button size="xs"`, for measuring a title before it is shown
+// the box of a `Button size="sm"`, for measuring a title before it is shown
 const TITLE_METRICS =
-  "whitespace-nowrap border px-[calc(--spacing(2)-1px)] text-sm font-medium sm:text-xs";
+  "whitespace-nowrap border px-[calc(--spacing(2.5)-1px)] text-sm font-medium";
 
 const MONTH_DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
 const MONTH: Intl.DateTimeFormatOptions = { month: "short" };
