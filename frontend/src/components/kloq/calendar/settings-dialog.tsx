@@ -228,7 +228,6 @@ export function SettingsDialog({
             className="min-h-92 gap-4 px-6 pb-6"
           >
             <TabsList
-              variant="underline"
               aria-label="Settings sections"
               className="w-44 shrink-0 self-start"
             >

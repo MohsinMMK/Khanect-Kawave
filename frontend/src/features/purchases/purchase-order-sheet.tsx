@@ -436,7 +436,7 @@ function OrderSections({
       <RecordPageTabs
         layout={layout}
         list={
-          <TabsList variant="bar" aria-label="Purchase order sections">
+          <TabsList variant="scroll" aria-label="Purchase order sections">
             {fullPage ? null : (
               <TabsTrigger value="details">
                 <HugeiconsIcon

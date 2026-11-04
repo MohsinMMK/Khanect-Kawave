@@ -301,6 +301,8 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
   },
   "segmented-control.tsx": {
     missing: [
+      "SegmentedControlItem: hover:text-muted-foreground",
+      "SegmentedControlItem: text-muted-foreground/72",
       "segmentedControlItemSizeClassNames: h-7.5",
       "segmentedControlItemSizeClassNames: h-8.5",
       "segmentedControlItemSizeClassNames: h-9.5",
@@ -309,7 +311,7 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "segmentedControlItemSizeClassNames: sm:h-8.5",
     ],
     reason:
-      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm",
+      "44px phone targets and 32px desktop controls at the app's md breakpoint, not coss's sm; unselected names use foreground/72, as in tabs.tsx",
   },
   "select.tsx": {
     missing: [
@@ -419,12 +421,14 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "TabsList: p-0.5",
       "TabsList: rounded-lg",
       "TabsList: rtl:-translate-x-(--active-tab-left)",
+      "TabsList: start-0",
       "TabsList: tab-indicator",
       "TabsList: text-muted-foreground/72",
+      "TabsTab: hover:text-muted-foreground",
       "TabsTab: tabs-tab",
     ],
     reason:
-      "the app's bar, views and toolbar tab styles; in right to left the indicator reads --active-tab-right, since coss's --active-tab-left puts it on the wrong tab",
+      "the app's scroll, views and toolbar tab styles; unselected names use foreground/72, since coss's grey misses AA (2.85:1); the indicator is anchored left in both directions, since coss's start-0 puts it on the wrong tab in right to left",
   },
   "textarea.tsx": {
     missing: [

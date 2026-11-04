@@ -534,7 +534,7 @@ function BrandSections({
       <RecordPageTabs
         layout={layout}
         list={
-          <TabsList variant="bar" aria-label="Brand sections">
+          <TabsList variant="scroll" aria-label="Brand sections">
             <TabsTrigger value="products">
               <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
               Products

@@ -530,7 +530,7 @@ export function PurchaseSections({
   const content = fullPage ? "mt-0" : "mt-2"
   const list = (
     <TabsList
-      variant="bar"
+      variant="scroll"
       aria-label={
         bill.doc_type === "purchase_return"
           ? "Return sections"

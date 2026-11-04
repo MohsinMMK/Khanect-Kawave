@@ -778,7 +778,7 @@ function ClaimSections({
       <RecordPageTabs
         layout={layout}
         list={
-          <TabsList variant="bar" aria-label="Claim sections">
+          <TabsList variant="scroll" aria-label="Claim sections">
             {fullPage ? null : (
               <TabsTrigger value="details">
                 <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />

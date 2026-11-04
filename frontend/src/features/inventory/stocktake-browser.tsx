@@ -132,11 +132,7 @@ function LineReview({
           value={filter}
           onValueChange={(value) => setFilter(value as CountLineFilter)}
         >
-          <TabsList
-            aria-label="Filter count lines"
-            variant="scroll-filter"
-            className="w-full max-w-full justify-start overflow-x-auto"
-          >
+          <TabsList aria-label="Filter count lines" variant="scroll">
             <TabsTrigger value="all">All</TabsTrigger>
             <TabsTrigger value="uncounted">Not counted</TabsTrigger>
             <TabsTrigger value="variance">Difference</TabsTrigger>

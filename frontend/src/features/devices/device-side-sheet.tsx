@@ -488,7 +488,7 @@ export function DeviceSections({
   const warranties = device.warranties ?? []
 
   const list = (
-    <TabsList variant="bar" aria-label="Device sections">
+    <TabsList variant="scroll" aria-label="Device sections">
       {fullPage ? null : (
         <TabsTrigger value="details">
           <HugeiconsIcon icon={SmartPhone01Icon} aria-hidden="true" />

@@ -356,7 +356,7 @@ export function QuoteSections({
   )
 
   const list = (
-    <TabsList variant="bar" aria-label={`${noun} sections`}>
+    <TabsList variant="scroll" aria-label={`${noun} sections`}>
       {fullPage ? null : (
         <TabsTrigger value="details">
           <HugeiconsIcon icon={Note01Icon} aria-hidden="true" />

@@ -2457,9 +2457,9 @@ export function SellWorkspace({
                     }}
                   >
                     <TabsList
-                      variant="narrow"
+                      variant="scroll"
                       aria-label="Item to add"
-                      className="mb-4 w-full [&>button]:flex-1"
+                      className="mb-4"
                     >
                       <TabsTrigger value="device">Device</TabsTrigger>
                       <TabsTrigger value="accessory">Accessory</TabsTrigger>

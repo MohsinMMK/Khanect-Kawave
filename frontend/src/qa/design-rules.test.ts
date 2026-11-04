@@ -250,6 +250,27 @@ describe("DESIGN.md rules in feature code", () => {
  * and shows 16px on phones only. The public marketing site and the vendored
  * Calendar keep their own sizes.
  */
+describe("tabs", () => {
+  const lists = ["features", "routes", "components"]
+    .flatMap((directory) => sourceFiles(path.join(SOURCE_ROOT, directory)))
+    .filter((fullPath) => !fullPath.includes(`${path.sep}ui${path.sep}`))
+    .flatMap((fullPath) =>
+      (fs.readFileSync(fullPath, "utf8").match(/<TabsList\b[^>]*>/g) ?? []).map(
+        (list) => `${path.relative(SOURCE_ROOT, fullPath)}: ${list}`
+      )
+    )
+
+  it("never underlines a tab list", () => {
+    expect(lists.filter((list) => /variant="underline"/.test(list))).toEqual([])
+  })
+
+  it("never stretches a tab list or its tabs", () => {
+    expect(
+      lists.filter((list) => /\b(w-full|flex-1)\b|:grow\b/.test(list))
+    ).toEqual([])
+  })
+})
+
 describe("text scale", () => {
   const files = ["features", "routes", "components"]
     .flatMap((directory) => sourceFiles(path.join(SOURCE_ROOT, directory)))

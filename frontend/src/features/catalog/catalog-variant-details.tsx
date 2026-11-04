@@ -632,7 +632,7 @@ function SheetBody({
     fullPage && section === "details" ? "stock" : section
 
   const list = (
-    <TabsList variant="bar" aria-label="Item sections">
+    <TabsList variant="scroll" aria-label="Item sections">
       {fullPage ? null : (
         <TabsTrigger value="details">
           <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />

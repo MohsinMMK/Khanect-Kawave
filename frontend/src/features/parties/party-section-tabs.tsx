@@ -40,7 +40,7 @@ export function PartySectionTabs({
   const [section, setSection] = useState("details")
   const shownSection = fullPage && section === "details" ? "notes" : section
   const list = (
-    <TabsList variant="bar" aria-label={label}>
+    <TabsList variant="scroll" aria-label={label}>
       {fullPage ? null : (
         <TabsTrigger value="details">
           <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
@@ -98,7 +98,7 @@ export function PartyNotesTabTrigger({ partyId }: { partyId: string }) {
         {/* A due or overdue follow-up: a red dot, read out with the tab. */}
         {due.length ? (
           <>
-            <Badge variant="dot" className="absolute -end-2.5 top-0" />
+            <Badge variant="dot" className="absolute -end-2 top-0" />
             <span className="sr-only">, {due.length} due</span>
           </>
         ) : null}

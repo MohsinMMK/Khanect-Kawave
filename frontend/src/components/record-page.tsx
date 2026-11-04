@@ -136,7 +136,7 @@ export function RecordPageDetails({ children }: { children: ReactNode }) {
 
 /**
  * A record's section tabs in either layout: in the sheet the list sits over
- * its panels; on the full page the list fills a header band ruled like the
+ * its panels; on the full page the list sits in a header band ruled like the
  * Back band beside it, and the panels take the page's padding. `list` is the
  * `TabsList`, `children` the `TabsContent` panels; both sit inside the
  * caller's `Tabs` root.
@@ -160,11 +160,10 @@ export function RecordPageTabs({
   return (
     <>
       <HeaderBand
-        className={`items-end gap-0 ${RECORD_PAGE_RULE} px-2 sm:px-4`}
+        className={`gap-0 ${RECORD_PAGE_RULE} px-4 max-md:h-16 sm:px-6`}
       >
-        {/* Packed at the start, as on a record page; phones share the
-            width as in the sheet. */}
-        <div className="min-w-0 max-sm:flex-1">{list}</div>
+        {/* Starts where the panel's text does. */}
+        <div className="min-w-0">{list}</div>
       </HeaderBand>
       {/* With the tabs' own 8px gap, the panel starts 16px below the line,
           like the details beside it. */}
@@ -193,7 +192,7 @@ export function RecordPageSection({
       <RecordPageTabs
         layout="page"
         list={
-          <TabsList variant="bar" aria-label={`${label} section`}>
+          <TabsList variant="scroll" aria-label={`${label} section`}>
             <TabsTrigger value="section">
               <HugeiconsIcon icon={icon} aria-hidden="true" />
               {label}

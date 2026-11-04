@@ -468,7 +468,7 @@ function ProductSections({
   )
 
   const list = (
-    <TabsList variant="bar" aria-label="Product sections">
+    <TabsList variant="scroll" aria-label="Product sections">
       <TabsTrigger value="items">
         <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
         Items

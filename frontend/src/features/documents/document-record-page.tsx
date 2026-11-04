@@ -631,7 +631,7 @@ function DocumentSections({
   const shown: DocumentSection =
     section && available.includes(section) ? section : available[0]
   const list = (
-    <TabsList variant="bar" aria-label="Document sections">
+    <TabsList variant="scroll" aria-label="Document sections">
       {showItems ? (
         <TabsTrigger value="items">
           <HugeiconsIcon icon={PackageIcon} aria-hidden="true" />

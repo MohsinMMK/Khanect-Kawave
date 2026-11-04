@@ -1145,7 +1145,7 @@ export function InvoiceSections({
 
   const list = (
     <TabsList
-      variant="bar"
+      variant="scroll"
       aria-label={sale ? "Invoice sections" : "Return sections"}
     >
       {fullPage ? null : (

@@ -198,7 +198,7 @@ export function ShopSections({
       <RecordPageTabs
         layout={layout}
         list={
-          <TabsList variant="bar" aria-label={t("console.shop.sections")}>
+          <TabsList variant="scroll" aria-label={t("console.shop.sections")}>
             {fullPage ? null : (
               <TabsTrigger value="details">
                 <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />

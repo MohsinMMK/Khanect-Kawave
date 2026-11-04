@@ -75,7 +75,7 @@ export function DocumentEditorLayout({
           onValueChange={(next) => setView(next as EditorView)}
           className="min-w-0"
         >
-          <TabsList aria-label="Document view" className="w-full">
+          <TabsList aria-label="Document view">
             <TabsTrigger value="edit">Edit</TabsTrigger>
             <TabsTrigger value="preview">Preview</TabsTrigger>
           </TabsList>
