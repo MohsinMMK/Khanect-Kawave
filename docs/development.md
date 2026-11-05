@@ -35,12 +35,33 @@ The local code map is `graphify-out/graph.json`. If that file and the `graphify`
 ```sh
 graphify query "architecture development frontend backend" --budget 1500
 graphify query "posting" --dfs --budget 1500
+graphify query "tenancy" --seed backend/src/tenancy.rs --budget 1500   # start from a known file or node
 graphify explain "Posting model"
 graphify path "Node A" "Node B"   # exact node labels
+graphify affected "AppError"      # what depends on this node
 ```
 
-- The map can be stale or incomplete. Verify every returned location against current files.
-- If the CLI or map is missing, or a query finds nothing, use `rg` and the index in [README](../README.md). Do not rebuild the graph just to answer a navigation question.
+- Query with names that appear in the code or docs, not full sentences; a sentence matches unrelated helpers and tests. Exit code 3 means the name matched several nodes (candidates are listed) and 4 means no match.
+- The map can be stale or incomplete. Verify every returned location against current files. It does not include uncommitted edits until `graphify update .` runs.
+- If the CLI or map is missing, or a query finds nothing, use `rg` and the index in [README](../README.md). Do not rebuild the graph just to answer a navigation question. Linked worktrees have no map of their own, so use `rg` there or query the main checkout's map with `--graph`.
+- `.graphifyignore` keeps generated code, fixtures and shipped images out of the map. After changing it, run `graphify update . --force` once.
+
+Set up once per clone, after `core.hooksPath` (see [Verification and CI](#verification-and-ci)):
+
+```sh
+uv tool install "graphifyy[sql]"   # the sql extra indexes backend/migrations
+graphify install --platform claude # add --platform codex for Codex
+graphify update . --force          # build the code map, no model or API key
+graphify hook install
+graphify hook status
+```
+
+`hook install` writes `post-commit`, `post-checkout`, `post-merge` and `post-rewrite` into `.githooks/` and creates `.gitattributes`. They hold this machine's Python path and `graph.json` is git-ignored, so list those five paths in `.git/info/exclude` and do not commit them. The hooks rebuild the code map in the background without a model, skip linked worktrees, log to `~/.cache/graphify-rebuild.log` and can be skipped once with `GRAPHIFY_SKIP_HOOK=1`. Docs are re-read structurally the same way; `/graphify . --update` adds model-inferred links and is optional.
+
+Optional Claude Code search reminder: add the `graphify hook-guard search` (`Bash|Grep`) and `graphify hook-guard read` (`Read|Glob`) `PreToolUse` hooks to your own `.claude/settings.local.json`. Do not run `graphify claude install` here: it adds a root `CLAUDE.md` and a tracked `.claude/settings.json`, and this repository keeps agent rules in `AGENTS.md`.
+
+To upgrade: `uv tool upgrade graphifyy`, rerun `graphify install` for each platform, then rerun `graphify hook install` if `graphify hook status` says out of date.
+
 - Graphify is a development tool. There is no GraphQL endpoint or GraphiQL; the HTTP API is in [API contract](api.md).
 
 ## Isolated manual runtime

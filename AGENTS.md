@@ -36,7 +36,7 @@ Khanect Kawave is a browser-based staff POS and accounting product for independe
 - `backend/`: Rust + Axum + SQLx with PostgreSQL. The API owns authorization, business validation and transactional posting.
 - Start development with the [isolated manual runtime](docs/development.md#isolated-manual-runtime): disposable PostgreSQL, owner bootstrap/API, then frontend, in separate terminals. Follow its ports, environment and cleanup steps exactly.
 - **Protected:** database port **5433**, services **5173/8080** and `backend/.env`. API/bootstrap startup applies migrations; never run them against the protected database. Stop processes by PID, never by name pattern.
-- Graphify's local map is `graphify-out/graph.json`; see [Code navigation with Graphify](docs/development.md#code-navigation-with-graphify). Verify graph findings against current source. There is no GraphQL; use the HTTP API.
+- Graphify's local map is `graphify-out/graph.json`. For a codebase question, read the matching doc above, then run `graphify query` before your first broad search, and pass this rule to subagents that explore code; see [Code navigation with Graphify](docs/development.md#code-navigation-with-graphify). Verify graph findings against current source. There is no GraphQL; use the HTTP API.
 
 ## Working rules
 

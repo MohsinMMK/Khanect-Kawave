@@ -1,0 +1,11 @@
+# Keeps the local Graphify map to code and docs people navigate. Syntax: gitignore.
+
+# Generated code
+frontend/src/routeTree.gen.ts
+
+# Test fixtures and sample media
+backend/fixtures/
+backend/src/document_delivery/fixtures/
+
+# Images shipped with the app
+frontend/public/catalog-assets/
