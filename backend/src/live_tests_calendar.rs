@@ -1806,6 +1806,78 @@ async fn live_tests_calendar_activity_documents_access_dates_and_privacy() {
         );
     }
 
+    // New records and audit steps read their own indexes (rolled back as above).
+    for (kind, index) in [
+        ("customer_added", "parties_created_at_idx"),
+        ("product_added", "products_created_at_idx"),
+        ("service_added", "services_created_at_idx"),
+        ("period_closed", "audit_events_calendar_activity_idx"),
+        ("transfer_received", "audit_events_calendar_activity_idx"),
+    ] {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::raw_sql(
+            "SET LOCAL session_replication_role = replica;
+             INSERT INTO parties (id, display_name, is_customer, created_at)
+             SELECT 'bulk-' || g, 'Bulk', TRUE, now() - ((g % 400) || ' days')::interval
+             FROM generate_series(1, 20000) g;
+             INSERT INTO products (id, name, created_at)
+             SELECT 'bulk-' || g, 'Bulk', now() - ((g % 400) || ' days')::interval
+             FROM generate_series(1, 20000) g;
+             INSERT INTO services (id, name, created_at)
+             SELECT 'bulk-' || g, 'Bulk', now() - ((g % 400) || ' days')::interval
+             FROM generate_series(1, 20000) g;
+             INSERT INTO audit_events (id, occurred_at, action, entity_type, entity_id)
+             SELECT 'bulk-' || g, now() - ((g % 400) || ' days')::interval,
+                    CASE g % 40 WHEN 0 THEN 'period.close'
+                                WHEN 1 THEN 'inventory_transfer.receive'
+                                ELSE 'document.post' END,
+                    CASE g % 40 WHEN 0 THEN 'accounting_period'
+                                WHEN 1 THEN 'inventory_transfer'
+                                ELSE 'document' END,
+                    'bulk-' || g
+             FROM generate_series(1, 40000) g;
+             ANALYZE parties, products, services, audit_events;",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let sql = format!(
+            "EXPLAIN {}",
+            crate::domain::calendar_activity::source_query_for_test(kind)
+        );
+        let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(today - Duration::days(3))
+            .bind(today + Duration::days(4))
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        assert!(
+            plan.iter().any(|line| line.contains(index)),
+            "{kind} does not use {index}:\n{}",
+            plan.join("\n")
+        );
+    }
+
+    // The partial index holds exactly the actions the sources read.
+    let definition: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE indexname = 'audit_events_calendar_activity_idx'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let indexed: BTreeSet<String> = definition
+        .split('\'')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        indexed,
+        crate::domain::calendar_activity::audit_actions_for_test(),
+        "the index follows the sources"
+    );
+
     // Every document type the schema allows is a source.
     let constraint: String = sqlx::query_scalar(
         "SELECT pg_get_constraintdef(oid) FROM pg_constraint

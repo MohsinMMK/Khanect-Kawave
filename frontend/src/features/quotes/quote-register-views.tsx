@@ -24,8 +24,12 @@ import type {
 } from "@/lib/types"
 import { QuoteStatusDot } from "@/features/sales-documents/document-status-dots"
 import { kindLabel } from "./quote-lines"
-import { useQuotePages, type QuoteRegisterQuery } from "./quote-register-query"
-import { REGISTER_PAGE_SIZE } from "@/lib/register-state"
+import {
+  useQuotePage,
+  useQuotePages,
+  type QuoteRegisterQuery,
+} from "./quote-register-query"
+import { useTablePageSize } from "@/lib/register-state"
 import {
   QUOTE_BOARD_STAGES,
   quoteExpired,
@@ -44,7 +48,7 @@ export type QuoteViewProps = {
   onOpen: (row: SalesWorkSummary) => void
   /** A table heading chose this order (List view). */
   onSortChange?: (sort: SalesWorkSort) => void
-  /** The List page, from 1 (kept in the URL). */
+  /** The List and Cards page, from 1 (kept in the URL). */
   page: number
   onPageChange: (page: number) => void
 }
@@ -171,25 +175,26 @@ export function QuoteCardsView({
   selectedId,
   onOpen,
   empty,
+  page,
+  onPageChange,
 }: QuoteViewProps & { empty: ReactNode }) {
-  const { pages, rows, hasMore } = useQuotePages({
-    ...query,
-    stage: stage ? quoteStageDefinition(stage).server : undefined,
-    limit: REGISTER_PAGE_SIZE,
-  })
+  const size = useTablePageSize("kawave.quotes.cards.page-size", 25)
+  const register = useQuotePage(
+    {
+      ...query,
+      stage: stage ? quoteStageDefinition(stage).server : undefined,
+    },
+    { page, onPageChange, size }
+  )
   return (
     <RegisterCards
       label="Quote cards"
-      pages={pages}
-      rows={rows}
-      hasMore={hasMore}
+      register={register}
       empty={empty}
       renderCard={(row) => (
         <QuoteCard row={row} onOpen={onOpen} selected={selectedId === row.id} />
       )}
-      loadMoreLabel="Load more quotes"
-      loadingLabel="Loading quotes…"
-      loadError="More quotes could not be loaded. Use Load more quotes to retry."
+      recovery="Quotes could not be loaded. Check the connection and try again."
     />
   )
 }

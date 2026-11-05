@@ -1,4 +1,5 @@
-import JsBarcode from "jsbarcode"
+import { useEffect, useState } from "react"
+import type JsBarcode from "jsbarcode"
 
 /** Shared label geometry and Code 128 checks for printing and item setup. */
 
@@ -33,11 +34,14 @@ export function canPrintAsBarcode(value: string): boolean {
  * Whether `value` stays scannable as Code 128 on the standard 60 mm label,
  * using the same encoder and module rule as the print fit check.
  */
-export function fitsStandardLabel(value: string): boolean {
+export function fitsStandardLabel(
+  encode: typeof JsBarcode,
+  value: string
+): boolean {
   if (!isCode128Printable(value)) return false
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
   try {
-    JsBarcode(svg, value, {
+    encode(svg, value, {
       format: "CODE128",
       displayValue: false,
       width: 2,
@@ -53,4 +57,27 @@ export function fitsStandardLabel(value: string): boolean {
       CSS_PIXELS_PER_MM -
     2
   return availableWidth / moduleCount >= MIN_BARCODE_MODULE_CSS_PIXELS
+}
+
+/**
+ * Whether `value` fits the standard label, loading the encoder only once a
+ * code needs checking (`null`: nothing to check). Until it has loaded, or if
+ * it cannot load, the code passes: this only warns before a label is printed.
+ */
+export function useFitsStandardLabel(value: string | null): boolean {
+  const [encode, setEncode] = useState<typeof JsBarcode>()
+  const needed = value !== null
+  useEffect(() => {
+    if (!needed || encode) return
+    let current = true
+    import("jsbarcode")
+      .then((module) => {
+        if (current) setEncode(() => module.default)
+      })
+      .catch(() => undefined)
+    return () => {
+      current = false
+    }
+  }, [needed, encode])
+  return value === null || !encode || fitsStandardLabel(encode, value)
 }

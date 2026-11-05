@@ -1,3 +1,6 @@
+@reference "../../index.css";
+@import "../../components/kloq/styles/kloq.css";
+
 /*
  * The Calendar fills the window under the shell: the inset is one screen
  * tall, the page frame (unpadded on this page) lays its children out in a

@@ -2,9 +2,10 @@ import type { CSSProperties, ReactNode } from "react"
 
 import type { BoardColumnPages } from "@/components/board-column"
 import { CompactEmpty } from "@/components/compact-empty"
-import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
+import type { PagedRegister } from "@/components/register-records"
+import { TablePager } from "@/components/table-pager"
 import { Badge } from "@/components/ui/badge"
 import { Item } from "@/components/ui/item"
 import { RecordPanel } from "@/components/ui/record-panel"
@@ -13,7 +14,7 @@ import { cn } from "@/lib/utils"
 
 /**
  * The count beside a register group: the server's count and amount when they
- * cover what the group lists, otherwise what has loaded.
+ * cover what the group lists, otherwise what is showing.
  */
 export function RegisterCount({
   total,
@@ -39,62 +40,54 @@ export function RegisterCount({
   )
 }
 
-/** A register's Cards view: the filtered list as a grid of cards. */
+/**
+ * A register's Cards view: the page of records as a grid of cards, with the
+ * shared pager. A page that fails after cards were shown keeps them (Try again
+ * sits in the pager).
+ */
 export function RegisterCards<T extends { id: string }>({
   label,
-  pages,
-  rows,
-  hasMore,
+  register,
   empty,
   renderCard,
-  loadMoreLabel,
-  loadingLabel,
-  loadError,
+  recovery,
 }: {
   label: string
-  pages: BoardColumnPages
-  rows: readonly T[]
-  hasMore: boolean
+  register: PagedRegister<T>
   /** Shown when the list has no cards. */
   empty: ReactNode
   renderCard: (row: T) => ReactNode
-  loadMoreLabel: string
-  loadingLabel: string
-  /** Said when loading another page fails. */
-  loadError?: string
+  recovery: string
 }) {
+  const { query, rows, settling, pager, error } = register
   return (
     <QueryGate
-      isPending={pages.isPending}
-      error={pages.isFetchNextPageError ? null : pages.error}
-      onRetry={() => void pages.refetch()}
+      isPending={query.isPending}
+      error={error}
+      onRetry={() => void query.refetch()}
+      recovery={recovery}
     >
       {rows.length ? (
-        <ul
-          aria-label={label}
-          className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
-        >
-          {rows.map((row) => (
-            <li key={row.id} className="flex">
-              {renderCard(row)}
-            </li>
-          ))}
-        </ul>
+        <div className="flex min-w-0 flex-col gap-4">
+          <ul
+            aria-label={label}
+            aria-busy={settling || undefined}
+            className={cn(
+              "grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4",
+              settling && "opacity-60"
+            )}
+          >
+            {rows.map((row) => (
+              <li key={row.id} className="flex">
+                {renderCard(row)}
+              </li>
+            ))}
+          </ul>
+          <TablePager {...pager} />
+        </div>
       ) : (
         empty
       )}
-      <LoadMoreRecords
-        hasMore={hasMore}
-        pending={pages.isFetchingNextPage}
-        onLoad={() => void pages.fetchNextPage()}
-        label={loadMoreLabel}
-        pendingLabel={loadingLabel}
-      />
-      {loadError && pages.isFetchNextPageError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {loadError}
-        </p>
-      ) : null}
     </QueryGate>
   )
 }

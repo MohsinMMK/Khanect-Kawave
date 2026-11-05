@@ -890,6 +890,17 @@ pub(crate) fn source_query_for_test(kind: &str) -> String {
     source_sql(source, ActivityAccess::for_staff(false, true))
 }
 
+/// Every audit action a source reads, for the index check in live tests.
+#[cfg(test)]
+pub(crate) fn audit_actions_for_test() -> std::collections::BTreeSet<String> {
+    ACTIVITY_SOURCES
+        .iter()
+        .flat_map(|source| source.sql.split("ae.action = '").skip(1))
+        .filter_map(|rest| rest.split('\'').next())
+        .map(str::to_owned)
+        .collect()
+}
+
 /// One `SELECT` per source, joined, each projecting `columns` from the
 /// source's own query `s`. `kind` and `id` are added for every source. The
 /// text is built only from the static source table (kinds, queries and the

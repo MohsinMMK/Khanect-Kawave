@@ -20,7 +20,7 @@ import { KbdKeys } from "./kbd-keys";
 export const COMMAND_FIELD_ROW =
   "mx-2.5 my-1.5 rounded-lg ring-ring transition-shadow not-in-data-[slot=command-dialog-popup]:has-[input:focus-visible]:ring-2";
 export const COMMAND_FIELD =
-  "h-9.5 px-[calc(--spacing(3)-1px)] font-sans text-base leading-9.5 tracking-normal sm:h-8.5 sm:text-sm sm:leading-8.5";
+  "h-9.5 px-[calc(--spacing(3)-1px)] font-sans text-base leading-9.5 tracking-normal sm:h-8.5 sm:text-sm pointer-coarse:text-base sm:leading-8.5";
 
 const SPEAK_AFTER_MS = 700;
 

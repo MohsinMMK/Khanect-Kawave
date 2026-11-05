@@ -102,7 +102,7 @@ export function MoveToInput({
           aria-label={`Move ${eventTitle(event)} to`}
           autoComplete="off"
           spellCheck={false}
-          className="flex w-full text-base sm:text-sm"
+          className="flex w-full text-base sm:text-sm pointer-coarse:text-base"
         />
       </div>
 

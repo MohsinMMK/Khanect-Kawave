@@ -827,6 +827,28 @@ describe("InvoicesPage", () => {
     )
   })
 
+  it("pages Cards in the URL and each Grouped section on its own", async () => {
+    const { pageRequests } = stubRegister()
+    window.localStorage.setItem("kawave.invoices.cards.page-size", "10")
+    const cards = renderInvoices("/invoices?view=cards")
+    expect(
+      await screen.findByRole("navigation", { name: "Invoice pages" })
+    ).toBeInTheDocument()
+    expect(pageRequests.at(-1)?.limit).toBe(10)
+    expect(screen.queryByRole("button", { name: /load more/i })).toBeNull()
+    cards.unmount()
+
+    renderInvoices("/invoices?view=grouped")
+    expect(
+      await screen.findByRole("navigation", { name: "Overdue pages" })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("navigation", { name: "Open pages" })
+    ).toBeInTheDocument()
+    expect(pageRequests.at(-1)?.limit).toBe(25)
+    expect(screen.queryByRole("button", { name: /load more/i })).toBeNull()
+  })
+
   // The picker's own mechanics are covered in register-view-tabs.test.tsx.
   it("opens a view added from the + View picker in the URL and remembers the tabs", async () => {
     stubRegister()

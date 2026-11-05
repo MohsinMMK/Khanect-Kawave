@@ -794,7 +794,7 @@ export function EventPanel({
                 value={event.description ?? ""}
                 placeholder="Add description"
                 aria-label="Event description"
-                className="text-base sm:text-xs"
+                className="text-base sm:text-xs pointer-coarse:text-base"
                 onChange={(e) => calendarStore.update(storeId, { description: e.target.value })}
               />
             </InputGroup>

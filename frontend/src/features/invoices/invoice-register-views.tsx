@@ -10,7 +10,6 @@ import { toast } from "@/lib/toast"
 
 import { Board, BoardCard, BoardColumn } from "@/components/board-column"
 import { CompactEmpty } from "@/components/compact-empty"
-import { LoadMoreRecords } from "@/components/load-more-records"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import {
@@ -18,13 +17,14 @@ import {
   type RecordsTableColumn,
   type RecordsTableColumnMenu,
 } from "@/components/records-table"
-import { registerFooter } from "@/components/records-table-notices"
 import {
   RegisterCards,
   RegisterCount,
   RegisterShortList,
   RegisterSplitBar,
 } from "@/components/register-summary-parts"
+import { SettlingRows } from "@/components/settling-rows"
+import { TablePager } from "@/components/table-pager"
 import {
   Collapsible,
   CollapsibleContent,
@@ -47,8 +47,16 @@ import { payableFromRow, type PayableInvoice } from "./invoice-payment"
 import { InvoicePaymentSheet } from "./invoice-payment-sheet"
 import { registerCustomerName } from "./invoice-register"
 import { formatBusinessDate } from "@/lib/qatar"
-import { useInvoicePages, type RegisterQuery } from "./invoice-register-query"
-import { REGISTER_PAGE_SIZE, splitSort } from "@/lib/register-state"
+import {
+  useInvoicePage,
+  useInvoicePages,
+  type RegisterQuery,
+} from "./invoice-register-query"
+import {
+  splitSort,
+  useTablePageSize,
+  type TablePageSize,
+} from "@/lib/register-state"
 import {
   INVOICE_PAYMENT_FILTERS,
   nextInvoiceSort,
@@ -160,7 +168,7 @@ export type RegisterViewProps = {
   onSortChange?: (sort: RegisterSort) => void
   /** Heading menus (sort, move, hide) for the List, Grouped and Returns tables. */
   columnMenu?: RecordsTableColumnMenu
-  /** The List and Returns page, from 1 (kept in the URL). */
+  /** The List, Cards and Returns page, from 1 (kept in the URL). */
   page: number
   onPageChange: (page: number) => void
 }
@@ -358,18 +366,18 @@ export function InvoiceCardsView({
   selectedId,
   onOpen,
   empty,
+  page,
+  onPageChange,
 }: RegisterViewProps & { empty: ReactNode }) {
-  const { pages, rows, hasMore } = useInvoicePages({
-    ...query,
-    payment,
-    limit: REGISTER_PAGE_SIZE,
-  })
+  const size = useTablePageSize("kawave.invoices.cards.page-size", 25)
+  const register = useInvoicePage(
+    { ...query, payment },
+    { page, onPageChange, size }
+  )
   return (
     <RegisterCards
       label="Invoice cards"
-      pages={pages}
-      rows={rows}
-      hasMore={hasMore}
+      register={register}
       empty={empty}
       renderCard={(row) => (
         <InvoiceCard
@@ -378,8 +386,7 @@ export function InvoiceCardsView({
           selected={selectedId === row.id}
         />
       )}
-      loadMoreLabel="Load more invoices"
-      loadingLabel="Loading invoices…"
+      recovery="Invoices could not be loaded. Check the connection and try again."
     />
   )
 }
@@ -392,6 +399,7 @@ export function InvoiceGroupedView({
   columns: RecordsTableColumn<DocumentSummary>[]
 }) {
   const [closed, setClosed] = useState<InvoicePaymentFilter[]>([])
+  const size = useTablePageSize("kawave.invoices.grouped.page-size", 25)
   return (
     <RecordPanel aria-label="Invoices by payment status" className="min-w-0">
       {shownGroups(props.payment).map((group) => (
@@ -399,6 +407,7 @@ export function InvoiceGroupedView({
           key={group.value}
           group={group}
           columns={columns}
+          size={size}
           open={!closed.includes(group.value)}
           onOpenChange={(open) =>
             setClosed((current) =>
@@ -417,6 +426,7 @@ export function InvoiceGroupedView({
 function GroupedSection({
   group,
   columns,
+  size,
   open,
   onOpenChange,
   query,
@@ -428,14 +438,17 @@ function GroupedSection({
 }: RegisterViewProps & {
   group: PaymentGroup
   columns: RecordsTableColumn<DocumentSummary>[]
+  size: TablePageSize
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { pages, rows, hasMore } = useInvoicePages({
-    ...query,
-    payment: [group.value],
-    limit: 25,
-  })
+  // Each group keeps its own page; the URL's page belongs to the List.
+  const [page, setPage] = useState(1)
+  const register = useInvoicePage(
+    { ...query, payment: [group.value] },
+    { page, onPageChange: setPage, size, label: `${group.label} pages` }
+  )
+  const { rows } = register
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} variant="register-row">
       <CollapsibleTrigger
@@ -448,55 +461,46 @@ function GroupedSection({
         <span className="ms-auto">
           <RegisterCount
             total={query.settledSearch ? undefined : summary?.[group.value]}
-            loaded={rows.length}
-            hasMore={hasMore}
+            loaded={(register.pager.offset ?? 0) + rows.length}
+            hasMore={Boolean(register.pager.hasNext)}
           />
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="flex min-w-0 flex-col gap-3">
           <QueryGate
-            isPending={pages.isPending}
-            error={pages.isFetchNextPageError ? null : pages.error}
-            onRetry={() => void pages.refetch()}
+            isPending={register.query.isPending}
+            error={register.error}
+            onRetry={() => void register.query.refetch()}
           >
             {rows.length ? (
-              <RecordsTable
-                fit={false}
-                density="register"
-                rows={rows}
-                columns={columns}
-                caption={`${group.label} invoices`}
-                onRowClick={onOpen}
-                selectedRowId={selectedId}
-                sort={splitSort(query.sort)}
-                onSortChange={
-                  onSortChange
-                    ? (key) =>
-                        onSortChange(
-                          nextInvoiceSort(query.sort, key as RegisterSortKey)
-                        )
-                    : undefined
-                }
-                columnMenu={columnMenu}
-                columnFit
-                pinFirstColumn
-                footer={registerFooter(
-                  rows.length,
-                  { one: "invoice", many: "invoices" },
-                  hasMore
-                )}
-              />
+              <SettlingRows settling={register.settling}>
+                <RecordsTable
+                  fit={false}
+                  density="register"
+                  rows={rows}
+                  columns={columns}
+                  caption={`${group.label} invoices`}
+                  onRowClick={onOpen}
+                  selectedRowId={selectedId}
+                  sort={splitSort(query.sort)}
+                  onSortChange={
+                    onSortChange
+                      ? (key) =>
+                          onSortChange(
+                            nextInvoiceSort(query.sort, key as RegisterSortKey)
+                          )
+                      : undefined
+                  }
+                  columnMenu={columnMenu}
+                  columnFit
+                  pinFirstColumn
+                />
+                <TablePager {...register.pager} />
+              </SettlingRows>
             ) : (
               <CompactEmpty>{group.empty}</CompactEmpty>
             )}
-            <LoadMoreRecords
-              hasMore={hasMore}
-              pending={pages.isFetchingNextPage}
-              onLoad={() => void pages.fetchNextPage()}
-              label={`Load more ${group.label.toLocaleLowerCase()}`}
-              pendingLabel="Loading…"
-            />
           </QueryGate>
         </div>
       </CollapsibleContent>

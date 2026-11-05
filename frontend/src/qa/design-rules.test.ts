@@ -298,6 +298,26 @@ describe("text scale", () => {
     expect(offScale.filter((use) => !allowed.includes(use))).toEqual([])
   })
 
+  it("keeps typed fields 16px on every touch screen, so iOS does not zoom", () => {
+    for (const file of [
+      "components/ui/input.tsx",
+      "components/ui/textarea.tsx",
+      "components/ui/input-group.tsx",
+      "components/ui/combobox.tsx",
+      "components/ui/otp-field.tsx",
+      "components/kloq/ui/input.tsx",
+      "components/kloq/ui/textarea.tsx",
+      "components/kloq/ui/input-group.tsx",
+      "components/kloq/ui/number-field.tsx",
+      "components/kloq/calendar/event-panel.tsx",
+      "components/kloq/calendar/move-to-input.tsx",
+      "components/kloq/calendar/quick-add-input.tsx",
+    ]) {
+      const source = fs.readFileSync(path.join(SOURCE_ROOT, file), "utf8")
+      expect.soft(source, file).toContain("pointer-coarse:text-base")
+    }
+  })
+
   it("keeps 16px on phones in feature code", () => {
     const desktop16 = files
       .filter((file) => !file.startsWith("components/ui/"))

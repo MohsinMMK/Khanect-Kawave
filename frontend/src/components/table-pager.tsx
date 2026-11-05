@@ -47,6 +47,8 @@ export type TablePagerProps = {
   cursorOnly?: boolean
   onPageChange: (page: number) => void
   onSizeChange: (choice: PageSizeChoice) => void
+  /** Offer Fit beside the fixed sizes (default true). */
+  canFit?: boolean
   /** A page is loading: the controls wait (and keep keyboard focus). */
   pending?: boolean
   /** The page asked for could not be loaded; the rows on screen are the last good page. */
@@ -80,6 +82,7 @@ export function TablePager({
   total,
   hasNext,
   cursorOnly = false,
+  canFit = true,
   onPageChange,
   onSizeChange,
   pending = false,
@@ -231,7 +234,7 @@ export function TablePager({
               value={String(sizeChoice)}
               placeholder={t("table.rowsPerPage")}
               options={[
-                { value: "fit", label: t("table.fit") },
+                ...(canFit ? [{ value: "fit", label: t("table.fit") }] : []),
                 ...PAGE_SIZE_OPTIONS.map((size) => ({
                   value: String(size),
                   label: String(size),

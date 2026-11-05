@@ -57,7 +57,7 @@ import {
 import { CatalogCategorySheet } from "./catalog-category-sheet"
 import { brandTemplate } from "./catalog-brand-model"
 import { CatalogImportSheet } from "./catalog-import-sheet"
-import { CatalogLabelPrint } from "./catalog-label-print"
+import { CatalogLabelPrint } from "./catalog-label-print-lazy"
 import { CatalogPricingSheet } from "./catalog-pricing-sheet"
 import {
   CatalogServiceSheet,

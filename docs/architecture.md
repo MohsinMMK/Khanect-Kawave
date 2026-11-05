@@ -130,8 +130,8 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 
 ## Migrations
 
-- `backend/migrations/` holds business migrations (85 files, latest `0096_calendar_events.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0022_no_country_default.sql`).
-- **Next free business number: 0097.** Next free control number: 0023.
+- `backend/migrations/` holds business migrations (86 files, latest `0097_calendar_activity_indexes.sql`). `backend/control_migrations/` holds control-plane migrations (latest `0022_no_country_default.sql`).
+- **Next free business number: 0098.** Next free control number: 0023.
 - Never edit, renumber, collapse or delete an applied migration; checksums are immutable and migrations are forward-only (no down migrations).
 - Unused gaps stay unused: business 0054–0056, 0059–0060, 0062–0064, 0066–0068; control 0007–0009.
 - Reserve a number by adding it to the table below in the same change that adds the SQL. Check `backend/migrations/` first.
@@ -166,6 +166,7 @@ Public pages: `/` (landing page when signed out; Home when signed in), `/login`,
 | 0094 | Per-shop location lock (REV-2): the 0018/0019 trigger functions take the advisory lock `(hashtext(current_schema()), hashtext('location_state'))` instead of the database-wide `740017`, the same key `locations::lock_location_state` takes, so shops no longer queue on each other's stock postings. Functions only; no table or row change |
 | 0095 | Journal balance backstop (BE-1): deferred constraint trigger `journal_lines_balanced` checks at commit that each journal the transaction wrote lines for has equal debits and credits (`23514`). Existing rows are not rescanned. No `UPDATE OF` column list, so the 0092 money-scale `ALTER COLUMN TYPE` still works |
 | 0096 | Shop calendar: `calendar_events` (client-made id, title and optional text, link, colour, lane person `resource_user_id`, all-day flag, `start_value`/`end_value` kept as sent, `range_start`/`range_end` instants with all-day dates at shop-zone midnight, repeat rule with `recurrence_until` (a generous upper bound on the series end from UNTIL or COUNT, `NULL` when open-ended or not safely boundable), skipped dates, reminders and guests as JSON arrays, `version`, creator, last changer, removal facts, `idempotency_key`/`request_hash` unique per author). Trigger `calendar_events_guard` refuses DELETE, any change to a removed row and changes to id, author, creation time or request key; TRUNCATE is refused. Nothing financial or stock-related reads it |
+| 0097 | Calendar activity indexes only: `created_at` on parties, products and services, and a partial `audit_events (action, occurred_at)` over the actions the activity sources read. No data, constraint or trigger change |
 | Control 0010 | External sign-in: `kawave_control.identity_links` (Google subject per identity), `kawave_control.oidc_flows` (single-use sign-in flows, indexed by identity and session for the first-password proof) |
 | Control 0011 | Shop access approval: `kawave_control.businesses` gains `access_status` (existing shops `approved`), hashed access code and approve link, failure lockout and approval time and route |
 | Control 0012 | Account security: nullable `kawave_control.sessions.user_agent`; `kawave_control.identity_two_factor` (one authenticator factor per identity, covering every shop) |

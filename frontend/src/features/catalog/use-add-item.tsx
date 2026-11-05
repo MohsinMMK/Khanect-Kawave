@@ -66,8 +66,8 @@ import { useBusinessAction } from "@/lib/use-business-action"
 
 import { BrandPicker } from "./brand-picker"
 import { CategoryPicker } from "./category-picker"
-import { CatalogLabelSample } from "./catalog-label-print"
-import { canPrintAsBarcode, fitsStandardLabel } from "./label-barcode"
+import { CatalogLabelSample } from "./catalog-label-print-lazy"
+import { canPrintAsBarcode, useFitsStandardLabel } from "./label-barcode"
 import { suggestItemCode, uniqueItemCode } from "./item-code"
 import {
   capacityText,
@@ -451,8 +451,9 @@ export function useAddItem({
         : barcodeSource === "shop" && !canPrintAsBarcode(code)
           ? "Use English letters, numbers and dashes so the code prints as a barcode."
           : null
-  const codeTooLong =
-    barcodeSource === "shop" && !codeError && !fitsStandardLabel(code)
+  const codeTooLong = !useFitsStandardLabel(
+    barcodeSource === "shop" && !codeError ? code : null
+  )
 
   const box = boxBarcode.trim()
   const boxOwner = box

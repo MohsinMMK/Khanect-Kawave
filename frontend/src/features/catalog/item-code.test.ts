@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 
+import JsBarcode from "jsbarcode"
 import { fitsStandardLabel } from "./label-barcode"
 import { suggestItemCode, uniqueItemCode } from "./item-code"
 
@@ -56,7 +57,7 @@ describe("suggestItemCode", () => {
     expect(code).toBe("REN13PP-512-ARR")
     expect(code.length).toBeLessThanOrEqual(15)
     expect(code).toMatch(/^[A-Z0-9-]+$/)
-    expect(fitsStandardLabel(code)).toBe(true)
+    expect(fitsStandardLabel(JsBarcode, code)).toBe(true)
 
     expect(
       suggestItemCode({ brand: "سامسونج", product: "Galaxy A55", color: "" })

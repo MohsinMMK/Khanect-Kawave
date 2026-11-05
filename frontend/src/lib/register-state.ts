@@ -29,9 +29,6 @@ import {
  * in the URL.
  */
 
-/** Rows per server page for boards and card views (Load more). */
-export const REGISTER_PAGE_SIZE = 50
-
 /**
  * Rows in order, each record once: with offset paging a row that moved
  * between page loads can come back on a later page.
@@ -93,15 +90,18 @@ export function useRegisterPages<R extends { id: string }>({
  * A register's rows per page. `area` goes on the box that holds the table
  * (see `useFitPageSize`); `pageSize` is the viewer's stored count, or the
  * rows that fit the page while their choice is Fit; `ready` is false until
- * Fit has measured, so a query waits for it.
+ * Fit has measured, so a query waits for it. `fixedSize` is for a view Fit cannot
+ * measure (cards, a table in a collapsible group): it starts at that count and
+ * the pager does not offer Fit.
  */
-export function useTablePageSize(storageKey: string) {
+export function useTablePageSize(storageKey: string, fixedSize?: number) {
   const fit = useFitPageSize()
-  const { choice, choose } = useStoredPageSize(storageKey)
+  const { choice, choose } = useStoredPageSize(storageKey, fixedSize ?? "fit")
   return {
     area: fit.attach,
     choice,
     choose,
+    canFit: fixedSize === undefined,
     pageSize: choice === "fit" ? fit.fitRows : choice,
     ready: choice !== "fit" || fit.ready,
   }
@@ -335,6 +335,7 @@ export function useRegisterPage<R extends { id: string }>({
     page,
     pageSize: size.pageSize,
     sizeChoice: size.choice,
+    canFit: size.canFit,
     rowCount: rows.length,
     offset: shown.offset,
     total,

@@ -3,8 +3,9 @@
 //!
 //! Run: `cargo test live_tests_google -- --ignored --test-threads=1`
 //!
-//! Covers signup provisioning once, sign-in, a paused or closed only shop,
-//! flow replay and binding, the email authority rule, the duplicate-business and invite-takeover
+//! Covers signup provisioning once, sign-in, a paused or closed only shop, a
+//! deactivated account, Console sign-up settings changing mid-flow, flow replay
+//! and binding, the email authority rule, the duplicate-business and invite-takeover
 //! regressions, invite acceptance with Google, link/confirm/unlink,
 //! first password (fresh sign-in or confirmation) and the server gate before
 //! it, concurrent signups, the last-admin rule, business switch and a
@@ -379,6 +380,82 @@ async fn signup_provisions_once_and_flows_cannot_be_replayed() {
     let (location, reopened) = finish(&router, &mock, &flow, "2001", "owner@gmail.com").await;
     assert_eq!(location, "/");
     me(&router, &reopened).await;
+
+    // A deactivated account cannot use Google at all: not with the linked
+    // Google account, not with another Google account on the same email, and
+    // signing up instead does not make it a new shop. Reactivated, it works.
+    sqlx::query(
+        "UPDATE kawave_control.identities SET is_active = false
+         WHERE email_normalized = 'owner@gmail.com'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    for subject in ["2001", "2003"] {
+        let flow = start(&router, serde_json::json!({"purpose": "sign_in"})).await;
+        let (location, refused) = finish(&router, &mock, &flow, subject, "owner@gmail.com").await;
+        assert_eq!(location, "/login?google=no_account", "subject {subject}");
+        assert!(refused.csrf.is_empty());
+    }
+    let flow = start(&router, serde_json::json!({"purpose": "sign_up"})).await;
+    let (location, refused) = finish(&router, &mock, &flow, "2001", "owner@gmail.com").await;
+    assert!(location.starts_with("/signup?google="), "{location}");
+    assert!(refused.csrf.is_empty());
+    assert_eq!(businesses(&pool).await, 1);
+    sqlx::query(
+        "UPDATE kawave_control.identities SET is_active = true
+         WHERE email_normalized = 'owner@gmail.com'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let flow = start(&router, serde_json::json!({"purpose": "sign_in"})).await;
+    let (location, _) = finish(&router, &mock, &flow, "2001", "owner@gmail.com").await;
+    assert_eq!(location, "/");
+
+    // The Console changes its mind while the person is at Google: a blocked
+    // email domain and Google sign-up turned off each stop a flow already
+    // started, and neither stops an account that exists from signing in.
+    let blocked_flow = start(&router, serde_json::json!({"purpose": "sign_up"})).await;
+    let closed_flow = start(&router, serde_json::json!({"purpose": "sign_up"})).await;
+    let existing_flow = start(&router, serde_json::json!({"purpose": "sign_in"})).await;
+    sqlx::query(
+        "UPDATE kawave_control.console_settings
+         SET blocked_email_domains = ARRAY['blocked.test']",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    state.console_settings.clear();
+    let (location, refused) = finish(
+        &router,
+        &mock,
+        &blocked_flow,
+        "2004",
+        "new@shop.blocked.test",
+    )
+    .await;
+    assert_eq!(location, "/signup?google=email_blocked");
+    assert!(refused.csrf.is_empty());
+    sqlx::query(
+        "UPDATE kawave_control.console_settings
+         SET blocked_email_domains = '{}', google_signup_open = false",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    state.console_settings.clear();
+    let (location, refused) = finish(&router, &mock, &closed_flow, "2005", "new@gmail.com").await;
+    assert_eq!(location, "/signup?google=signup_closed");
+    assert!(refused.csrf.is_empty());
+    assert_eq!(businesses(&pool).await, 1);
+    let (location, _) = finish(&router, &mock, &existing_flow, "2001", "owner@gmail.com").await;
+    assert_eq!(location, "/");
+    sqlx::query("UPDATE kawave_control.console_settings SET google_signup_open = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+    state.console_settings.clear();
 
     // Validation and closed registration. The shop is named during
     // onboarding, so sign-up starts without a name; a name that is sent

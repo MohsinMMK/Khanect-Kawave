@@ -158,42 +158,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
     reason:
       "menus open at once and coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
-  "context-menu.tsx": {
-    missing: [
-      "ContextMenuCheckboxItem: [&_svg:not([class*='size-'])]:size-4.5",
-      "ContextMenuCheckboxItem: min-h-8",
-      "ContextMenuCheckboxItem: sm:[&_svg:not([class*='size-'])]:size-4",
-      "ContextMenuCheckboxItem: sm:min-h-7",
-      "ContextMenuCheckboxItem: sm:text-sm",
-      "ContextMenuCheckboxItem: text-base",
-      "ContextMenuItem: [&>svg:not([class*='size-'])]:size-4.5",
-      "ContextMenuItem: min-h-8",
-      "ContextMenuItem: sm:[&>svg:not([class*='size-'])]:size-4",
-      "ContextMenuItem: sm:min-h-7",
-      "ContextMenuItem: sm:text-sm",
-      "ContextMenuItem: text-base",
-      "ContextMenuLinkItem: [&>svg:not([class*='size-'])]:size-4.5",
-      "ContextMenuLinkItem: min-h-8",
-      "ContextMenuLinkItem: sm:[&>svg:not([class*='size-'])]:size-4",
-      "ContextMenuLinkItem: sm:min-h-7",
-      "ContextMenuLinkItem: sm:text-sm",
-      "ContextMenuLinkItem: text-base",
-      "ContextMenuRadioItem: [&_svg:not([class*='size-'])]:size-4.5",
-      "ContextMenuRadioItem: min-h-8",
-      "ContextMenuRadioItem: sm:[&_svg:not([class*='size-'])]:size-4",
-      "ContextMenuRadioItem: sm:min-h-7",
-      "ContextMenuRadioItem: sm:text-sm",
-      "ContextMenuRadioItem: text-base",
-      "ContextMenuSubTrigger: [&_svg:not([class*='size-'])]:size-4.5",
-      "ContextMenuSubTrigger: min-h-8",
-      "ContextMenuSubTrigger: sm:[&_svg:not([class*='size-'])]:size-4",
-      "ContextMenuSubTrigger: sm:min-h-7",
-      "ContextMenuSubTrigger: sm:text-sm",
-      "ContextMenuSubTrigger: text-base",
-    ],
-    reason:
-      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
-  },
   "dialog.tsx": {
     missing: [
       "DialogBackdrop (part removed)",
@@ -269,10 +233,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
     reason:
       "plain elements, not Base UI's Field: no validation on leaving a field",
   },
-  "fieldset.tsx": {
-    missing: ["FieldsetLegend: font-semibold"],
-    reason: "titles use the app's medium weight",
-  },
   "frame.tsx": {
     missing: ["FrameTitle: font-semibold"],
     reason: "titles use the app's medium weight",
@@ -325,63 +285,6 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
     missing: ["Label: sm:text-sm/4", "Label: text-base/4.5"],
     reason:
       "coss's desktop text and icon sizes on phones (owner direction, 5 Nov 2026)",
-  },
-  "menu.tsx": {
-    missing: [
-      "MenuCheckboxItem: [&_svg:not([class*='size-'])]:size-4.5",
-      "MenuCheckboxItem: min-h-8",
-      "MenuCheckboxItem: sm:[&_svg:not([class*='size-'])]:size-4",
-      "MenuCheckboxItem: sm:min-h-7",
-      "MenuCheckboxItem: sm:text-sm",
-      "MenuCheckboxItem: text-base",
-      "MenuItem: [&>svg:not([class*='size-'])]:size-4.5",
-      "MenuItem: min-h-8",
-      "MenuItem: sm:[&>svg:not([class*='size-'])]:size-4",
-      "MenuItem: sm:min-h-7",
-      "MenuItem: sm:text-sm",
-      "MenuItem: text-base",
-      "MenuLinkItem: [&>svg:not([class*='size-'])]:size-4.5",
-      "MenuLinkItem: min-h-8",
-      "MenuLinkItem: sm:[&>svg:not([class*='size-'])]:size-4",
-      "MenuLinkItem: sm:min-h-7",
-      "MenuLinkItem: sm:text-sm",
-      "MenuLinkItem: text-base",
-      "MenuRadioItem: [&_svg:not([class*='size-'])]:size-4.5",
-      "MenuRadioItem: min-h-8",
-      "MenuRadioItem: sm:[&_svg:not([class*='size-'])]:size-4",
-      "MenuRadioItem: sm:min-h-7",
-      "MenuRadioItem: sm:text-sm",
-      "MenuRadioItem: text-base",
-      "MenuSubTrigger: [&_svg:not([class*='size-'])]:size-4.5",
-      "MenuSubTrigger: min-h-8",
-      "MenuSubTrigger: sm:[&_svg:not([class*='size-'])]:size-4",
-      "MenuSubTrigger: sm:min-h-7",
-      "MenuSubTrigger: sm:text-sm",
-      "MenuSubTrigger: text-base",
-    ],
-    reason:
-      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
-  },
-  "number-field.tsx": {
-    missing: [
-      "NumberFieldGroup: [&_svg:not([class*='size-'])]:size-4.5",
-      "NumberFieldGroup: sm:[&_svg:not([class*='size-'])]:size-4",
-      "NumberFieldInput: h-8.5",
-      "NumberFieldInput: in-data-[size=lg]:h-9.5",
-      "NumberFieldInput: in-data-[size=lg]:leading-9.5",
-      "NumberFieldInput: in-data-[size=sm]:h-7.5",
-      "NumberFieldInput: in-data-[size=sm]:leading-7.5",
-      "NumberFieldInput: leading-8.5",
-      "NumberFieldInput: sm:h-7.5",
-      "NumberFieldInput: sm:in-data-[size=lg]:h-8.5",
-      "NumberFieldInput: sm:in-data-[size=lg]:leading-8.5",
-      "NumberFieldInput: sm:in-data-[size=sm]:h-6.5",
-      "NumberFieldInput: sm:in-data-[size=sm]:leading-8.5",
-      "NumberFieldInput: sm:leading-7.5",
-      "NumberFieldScrubArea: drop-shadow-[0_1px_1px_#0008]",
-    ],
-    reason:
-      "coss's phone heights with its desktop text and icons on phones (only typed fields stay 16px), and 32px desktop controls at the app's md breakpoint, not coss's sm",
   },
   "otp-field.tsx": {
     missing: [
@@ -783,6 +686,8 @@ describe("preset fidelity", () => {
   it("leaves out only the recorded official classes", () => {
     // Soft expectations report every drifted component, each by its file name.
     for (const file of Object.keys(official)) {
+      // Not installed: `dropdown-menu.tsx` is the app's menu, checked below.
+      if (file === "menu.tsx") continue
       const adapted = adaptedClasses[file]
       const missing = missingClasses(file)
       expect.soft(missing.sort(), file).toEqual(adapted?.missing ?? [])

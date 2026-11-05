@@ -210,6 +210,15 @@ describe("TablePager with a total", () => {
     await user.click(await screen.findByRole("option", { name: "Fit" }))
     expect(props.onSizeChange).toHaveBeenLastCalledWith("fit")
   })
+
+  it("leaves Fit out for a view it cannot measure", async () => {
+    const user = userEvent.setup()
+    pager({ canFit: false })
+    await user.click(screen.getByRole("combobox", { name: "Rows per page" }))
+    expect(
+      (await screen.findAllByRole("option")).map((option) => option.textContent)
+    ).toEqual(["10", "25", "50", "100"])
+  })
 })
 
 describe("TablePager without a total", () => {

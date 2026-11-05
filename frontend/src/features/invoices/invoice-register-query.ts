@@ -59,6 +59,8 @@ export function useInvoicePage(
     page: number
     onPageChange: (page: number) => void
     size: TablePageSize
+    /** Names the pager when several share the screen. */
+    label?: string
   }
 ) {
   return useRegisterPage({

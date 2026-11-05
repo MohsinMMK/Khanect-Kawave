@@ -175,35 +175,41 @@ export type PageSizeChoice = number | "fit"
 /** The fixed page sizes a viewer can pick, beside Fit. */
 export const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const
 
-function readPageSize(storageKey: string): PageSizeChoice {
+function readPageSize(
+  storageKey: string,
+  fallback: PageSizeChoice
+): PageSizeChoice {
   try {
     const raw = window.localStorage.getItem(storageKey)
-    if (raw === null) return "fit"
+    if (raw === null) return fallback
     const parsed: unknown = JSON.parse(raw)
     return typeof parsed === "number" &&
       (PAGE_SIZE_OPTIONS as readonly number[]).includes(parsed)
       ? parsed
-      : "fit"
+      : fallback
   } catch {
-    return "fit"
+    return fallback
   }
 }
 
 /**
  * The viewer's rows per page for one register, kept in this browser only
  * under `storageKey` (for example "kawave.customers.page-size"). Fit, the
- * default, fills the page; an unknown stored value reads as Fit.
+ * default, fills the page; an unknown stored value reads as `fallback`.
  */
-export function useStoredPageSize(storageKey: string) {
+export function useStoredPageSize(
+  storageKey: string,
+  fallback: PageSizeChoice = "fit"
+) {
   const [stored, setStored] = useState<{
     key: string
     choice: PageSizeChoice
-  }>(() => ({ key: storageKey, choice: readPageSize(storageKey) }))
+  }>(() => ({ key: storageKey, choice: readPageSize(storageKey, fallback) }))
   // A register that serves another key (a tab) reads that key's choice.
   const current =
     stored.key === storageKey
       ? stored
-      : { key: storageKey, choice: readPageSize(storageKey) }
+      : { key: storageKey, choice: readPageSize(storageKey, fallback) }
   if (current !== stored) setStored(current)
   const choose = useCallback(
     (next: PageSizeChoice) => {

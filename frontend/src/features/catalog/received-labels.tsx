@@ -17,7 +17,7 @@ import { fetchProducts } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { Variant } from "@/lib/types"
 
-import { CatalogLabelPrint } from "./catalog-label-print"
+import { CatalogLabelPrint } from "./catalog-label-print-lazy"
 
 type ReceivedLabel = { variant: Variant; count: number }
 
