@@ -1,0 +1,11 @@
+# cargo audit configuration. Keep every ignore narrow and explained.
+[advisories]
+ignore = [
+  # RUSTSEC-2026-0459 (libsqlite3-sys, bundled C SQLite). sqlx 0.9 lists
+  # sqlx-sqlite in Cargo.lock, but the sqlite feature is off, so
+  # libsqlite3-sys is never compiled (`cargo tree -i libsqlite3-sys
+  # --target all -e all` prints nothing). The fix (>=0.39) is out of reach
+  # while sqlx-sqlite 0.9.0 caps it below 0.38. Remove once sqlx allows it
+  # (docs/status.md, DEP-1).
+  "RUSTSEC-2026-0459",
+]

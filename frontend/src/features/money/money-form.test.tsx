@@ -929,19 +929,18 @@ describe("MoneyForm task-local outcome recovery", () => {
   })
 
   it("allows correction after a recognized rejection and keeps a later success final when the cache throws", async () => {
-    const { commands, queryClient, onSaved } = renderRecovery(
-      async (attempt) =>
-        attempt === 1
-          ? json(
-              {
-                error: {
-                  code: "validation_failed",
-                  message: "Current attempt rejected",
-                },
+    const { commands, queryClient, onSaved } = renderRecovery(async (attempt) =>
+      attempt === 1
+        ? json(
+            {
+              error: {
+                code: "validation_failed",
+                message: "Current attempt rejected",
               },
-              400
-            )
-          : json(postedDoc("CR-CACHE", "cust1"))
+            },
+            400
+          )
+        : json(postedDoc("CR-CACHE", "cust1"))
     )
     const user = userEvent.setup()
     await fillExact(user)
