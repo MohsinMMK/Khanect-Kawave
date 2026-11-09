@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` at `31231bb` (9 November 2026; the commit on top only records this release on this page), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by [manual release](operations.md#manual-release) because it adds a migration |
+| Source | `main` at `3e4551c` (9 November 2026; the commit on top only records this release on this page), built by GitHub Actions "Verify and package main" on the self-hosted runners and installed by [automatic deploy](operations.md#automatic-deploys) |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within about 5 minutes |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0098_user_onboarding_marks` (control plane at `0022_no_country_default`) |
@@ -207,6 +207,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-11-09 | `3e4551c` | none | Sell restores the cursor to the entry field only after an add finishes, so it no longer stays on the page when the device is busy (the flaky till test, TEST-4). Installed by automatic deploy (CI run 42662580929, `releases/20261109-main-3e4551c`). |
 | 2026-11-09 | `31231bb` | 0098 | First-run help: a welcome, a screen tour and one-time tips on Add item, Sell and Purchase, kept per person on the account (0098) with Show tips again in Settings; refreshed landing page; review fixes; frontend and backend dependencies upgraded. Manual release (CI run 42640700571, artifact sha256 `169513ec…6f81`, `releases/20261109-main-31231bb`); both ready managed businesses upgraded with `--production` to 0098; encrypted pre- and post-release backups both restore-checked against production row counts and digests |
 | 2026-11-05 | `dbd87ef` | 0097 | Held-back follow-ups: typed fields 16px on any touch device, including kloq's; invoice Cards and Grouped views use the shared pager; label code and Calendar styles load with their pages; Calendar activity indexes (0097) and a one-minute activity refresh; added test coverage. Manual release (CI run 41985741395, artifact sha256 `c86b60bd…32f7`, `releases/20261105-main-dbd87ef`); both ready managed businesses upgraded with `--production` to 0097; encrypted pre- and post-release backups both restore-checked against production row counts and digests |
 | 2026-11-05 | `edd4cde` | none | coss design across the app: shared 14px header band, rail labels, icon strip when the sidebar is closed, text scale 10/12/14/18/20, raised tabs, phone sizes. Registers get a real List view beside Table, boards fit above the dock and phone tables swipe. Calendar shows shop activity; cancelled sales show only as the reversal. Dead sales screen removed, Console and Calendar words load with their pages. Installed by automatic deploy. |
