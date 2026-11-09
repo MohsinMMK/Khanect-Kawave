@@ -411,6 +411,7 @@ class ShardTests(unittest.TestCase):
             return f"{shards.OWNED_PREFIX}lane{index}", 40000 + index
 
         with patch.object(shards, "load_artifact", return_value=(Path("/unused"), sorted(self.names))), \
+             patch.object(shards, "remove_orphaned_lane_containers") as orphans, \
              patch.object(shards, "start_lane_postgres", side_effect=fake_start), \
              patch.object(shards, "remove_container", side_effect=removed.append), \
              patch.object(shards.subprocess, "Popen", side_effect=FakeProcess), \
@@ -419,6 +420,7 @@ class ShardTests(unittest.TestCase):
                 shards.run_lanes(Path("/unused"), plan, lanes)
             finally:
                 self.assertEqual(sorted(removed), sorted(f"{shards.OWNED_PREFIX}lane{index}" for index in started))
+                orphans.assert_called_once_with()
         return ran
 
     def test_lanes_run_every_selected_test_once_longest_first(self):
@@ -438,6 +440,18 @@ class ShardTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, names[0]):
                 self.run_lanes_with(self.lane_plan(names), outputs, lanes=1)
             self.assertEqual(sorted(self.ran), sorted(names))  # one failure does not stop the others
+
+    def test_only_lanes_of_ended_runs_are_removed(self):
+        prefix = shards.OWNED_PREFIX
+        live, ended = os.getpid(), 999_999_999
+        names = [f"{prefix}lane0-{live}-1", f"{prefix}lane1-{ended}-2", f"{prefix}lane-other",
+                 f"{prefix}readiness-{ended}"]
+        listed = subprocess.CompletedProcess([], 0, stdout="\n".join(names) + "\n", stderr="")
+        removed = []
+        with patch.object(shards, "docker", return_value=listed), \
+             patch.object(shards, "remove_container", side_effect=removed.append):
+            shards.remove_orphaned_lane_containers()
+        self.assertEqual(removed, [f"{prefix}lane1-{ended}-2"])
 
     def test_lane_ports_and_container_names_stay_owned(self):
         self.assertEqual(shards.published_port("127.0.0.1:49153\n"), 49153)

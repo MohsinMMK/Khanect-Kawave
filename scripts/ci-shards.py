@@ -169,6 +169,36 @@ def remove_container(name):
     print(f"Could not remove lane container {name}", file=sys.stderr, flush=True)
 
 
+LANE_CONTAINER = re.compile(rf"^{re.escape(OWNED_PREFIX)}lane\d+-(\d+)-\d+$")
+
+
+def process_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def remove_orphaned_lane_containers():
+    """A cancelled job can kill run-lanes before its cleanup runs. Lane names carry the owning
+    process ID, so remove only lanes whose owner is gone; a concurrent run's lanes stay."""
+    try:
+        listed = docker(["ps", "-a", "--filter", f"name={OWNED_PREFIX}lane",
+                         "--format", "{{.Names}}"], timeout=30)
+    except subprocess.TimeoutExpired:
+        return
+    if listed.returncode != 0:
+        return
+    for name in listed.stdout.split():
+        match = LANE_CONTAINER.match(name)
+        if match and not process_alive(int(match.group(1))):
+            print(f"Removing lane container {name} left by an ended run", flush=True)
+            remove_container(name)
+
+
 def published_port(output):
     ports = {int(match) for match in re.findall(r"127\.0\.0\.1:(\d+)", output)}
     if len(ports) != 1:
@@ -309,6 +339,7 @@ def run_lanes(directory, plan, lanes=None, timings_path=None):
     validate_selection(plan, manifest, names)
     tests = selected_tests(plan, manifest)
     lanes = max(1, min(lanes or default_lanes(), len(tests)))
+    remove_orphaned_lane_containers()
     run = LaneRun(binary, tests, lanes)
     print(f"{len(tests)} exact tests in {lanes} lanes, one PostgreSQL container per lane.", flush=True)
 
