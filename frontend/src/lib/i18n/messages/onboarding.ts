@@ -177,7 +177,7 @@ export const onboardingEn = {
 export const onboardingAr: Record<keyof typeof onboardingEn, string> = {
   "onboarding.next": "التالي",
   "onboarding.back": "السابق",
-  "onboarding.skip": "تخطٍّ",
+  "onboarding.skip": "تخطَّ",
   "onboarding.done": "تم",
   "onboarding.gotIt": "فهمت",
   "onboarding.do": "افعل",
