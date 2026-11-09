@@ -57,7 +57,7 @@ Paths are relative to `backend/src/`.
 | `domain/reports.rs`, `operational_reports.rs`, `readiness.rs`, `home_summary.rs` | Financial and operational reports, readiness, Home figures |
 | `domain/settings.rs`, `period.rs`, `warranty.rs` | Shop settings, accounting periods, warranties |
 | `domain/calendar.rs`, `calendar_activity.rs`, `http/calendar.rs` | The shared shop calendar: staff events, read-only app dates and the shop activity read from the audit log ([api](api.md#calendar)) |
-| `test_support.rs`, `live_tests*.rs` | Disposable-PostgreSQL integration tests (`#[ignore]`, sharded in `scripts/ci-integration-shards.json`) |
+| `test_support.rs`, `live_tests*.rs` | Disposable-PostgreSQL integration tests (`#[ignore]`, listed in `scripts/ci-integration-shards.json` and run in parallel lanes, one PostgreSQL container per lane with a database per test) |
 
 There is no `backend/tests/` folder; all tests live in `src/`.
 
