@@ -970,6 +970,10 @@ export function CreateUserSheet({
                     })
                   )
                   void queryClient.invalidateQueries({ queryKey: keys.users })
+                  // Home's Setup checklist ticks off the first staff member.
+                  void queryClient.invalidateQueries({
+                    queryKey: keys.readiness,
+                  })
                   setPassword("")
                   setStage("success")
                   toast.success(t("settings.team.create.added"))

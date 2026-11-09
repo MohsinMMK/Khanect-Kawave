@@ -113,6 +113,7 @@ import {
 } from "./add-item-model"
 import { PriceRow, ProductSearch } from "./add-item-fields"
 import { shopPriceRule } from "./catalog-utils"
+import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
 
 type BarcodeSource = "shop" | "box"
 
@@ -1230,29 +1231,36 @@ export function useAddItem({
       : []
 
   const scanField = (
-    <AddItemScanField
-      value={scanCode}
-      onChange={setScanCode}
-      onScan={(code, imei) => void scan(code, imei)}
-      note={scanNote}
-      pending={scanPending}
-      disabled={pending}
-      result={
-        scanFill ? (
-          <AddItemScanResult
-            // A new answer's photos start with none left out.
-            key={scanFill.photos.map((photo) => photo.url).join(" ")}
-            fill={scanFill}
-            missing={stillToFill}
-            photo={photoChoice}
-            disabled={pending}
-            onPhotoChange={setPhotoChoice}
-            onSwitch={switchScanValue}
-            onUndo={undoScanFill}
-          />
-        ) : null
-      }
-    />
+    <>
+      <OnboardingTip
+        mark="tip.add-item"
+        text="onboarding.tip.addItem.text"
+        title="onboarding.tip.addItem.title"
+      />
+      <AddItemScanField
+        value={scanCode}
+        onChange={setScanCode}
+        onScan={(code, imei) => void scan(code, imei)}
+        note={scanNote}
+        pending={scanPending}
+        disabled={pending}
+        result={
+          scanFill ? (
+            <AddItemScanResult
+              // A new answer's photos start with none left out.
+              key={scanFill.photos.map((photo) => photo.url).join(" ")}
+              fill={scanFill}
+              missing={stillToFill}
+              photo={photoChoice}
+              disabled={pending}
+              onPhotoChange={setPhotoChoice}
+              onSwitch={switchScanValue}
+              onUndo={undoScanFill}
+            />
+          ) : null
+        }
+      />
+    </>
   )
 
   async function invalidateCatalog() {
@@ -1261,6 +1269,8 @@ export function useAddItem({
       queryClient.invalidateQueries({ queryKey: keys.variants }),
       queryClient.invalidateQueries({ queryKey: keys.catalogUnitProfiles }),
       queryClient.invalidateQueries({ queryKey: keys.sellVariants }),
+      // Home's Setup checklist ticks off the first item.
+      queryClient.invalidateQueries({ queryKey: keys.readiness }),
     ])
   }
 

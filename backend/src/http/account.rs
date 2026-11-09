@@ -1,5 +1,5 @@
-//! A person's own Settings: profile picture, Communication emails and
-//! two-factor sign-in. Every route acts on the signed-in person only; ids
+//! A person's own Settings: profile picture, Communication emails, onboarding
+//! progress and two-factor sign-in. Every route acts on the signed-in person only; ids
 //! come from the session, never the request.
 use axum::Json;
 use axum::extract::{Path, State};
@@ -15,9 +15,9 @@ use crate::auth::two_factor::{
     self, FactorOwner, TwoFactorEnabled, TwoFactorSetup, TwoFactorStatus,
 };
 use crate::domain::account_settings::{
-    AvatarVersion, NotificationPreferences, UserAvatarWrite, notification_preferences,
-    remove_user_avatar, set_notification_preferences, set_user_avatar, user_avatar,
-    users_with_avatars,
+    AvatarVersion, NotificationPreferences, UserAvatarWrite, add_onboarding_mark,
+    clear_onboarding_tips, notification_preferences, onboarding_marks, remove_user_avatar,
+    set_notification_preferences, set_user_avatar, user_avatar, users_with_avatars,
 };
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -177,6 +177,44 @@ pub async fn set_notifications(
     Ok(Json(
         notification_settings(&state, &user, preferences).await?,
     ))
+}
+
+// --- Onboarding ------------------------------------------------------------
+
+/// The onboarding steps the signed-in person has seen in this shop.
+#[derive(Debug, Serialize)]
+pub struct OnboardingMarks {
+    pub marks: Vec<String>,
+}
+
+pub async fn onboarding(
+    State(state): State<AppState>,
+    AllowAccessPending(user): AllowAccessPending,
+) -> Result<Json<OnboardingMarks>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    Ok(Json(OnboardingMarks {
+        marks: onboarding_marks(&pool, &user.id).await?,
+    }))
+}
+
+pub async fn mark_onboarding(
+    State(state): State<AppState>,
+    AllowAccessPending(user): AllowAccessPending,
+    Path(mark): Path<String>,
+) -> Result<Json<OnboardingMarks>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    Ok(Json(OnboardingMarks {
+        marks: add_onboarding_mark(&pool, &user.id, &mark).await?,
+    }))
+}
+
+pub async fn reset_onboarding(
+    State(state): State<AppState>,
+    AllowAccessPending(user): AllowAccessPending,
+) -> Result<StatusCode, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    clear_onboarding_tips(&pool, &user.id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // --- Two-factor sign-in ----------------------------------------------------

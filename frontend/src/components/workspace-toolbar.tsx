@@ -743,9 +743,12 @@ export function WorkspaceToolbar({
         primaryAction.render as ReactElement<{
           className?: string
           "aria-label"?: string
+          "data-tour"?: string
           children?: ReactNode
         }>,
         {
+          // The screen tour points at the page's main action.
+          "data-tour": "primary",
           className: cn(
             buttonVariants({ variant: "default", size: "default" }),
             primaryAction.render.props.className
@@ -758,6 +761,7 @@ export function WorkspaceToolbar({
       <Button
         ref={primaryAction.ref}
         type="button"
+        data-tour="primary"
         aria-label={primaryAction.accessibleLabel ?? primaryAction.label}
         aria-describedby={primaryAction.describedBy}
         aria-busy={primaryAction.pending || undefined}
@@ -966,7 +970,12 @@ export function WorkspaceToolbar({
               </div>
             ) : (
               <>
-                {leading ?? <SidebarTrigger className="shrink-0 md:hidden" />}
+                {leading ?? (
+                  <SidebarTrigger
+                    className="shrink-0 md:hidden"
+                    data-tour="menu"
+                  />
+                )}
                 {headingNode}
                 <div className="flex shrink-0 items-center gap-2">
                   {search ? (

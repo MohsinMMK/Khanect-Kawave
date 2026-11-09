@@ -386,6 +386,14 @@ pub(crate) fn router_with_document_dependencies(
             "/api/account/notifications",
             get(account::notifications).put(account::set_notifications),
         )
+        .route(
+            "/api/account/onboarding",
+            get(account::onboarding).delete(account::reset_onboarding),
+        )
+        .route(
+            "/api/account/onboarding/{mark}",
+            put(account::mark_onboarding),
+        )
         .route("/api/staff/avatars", get(account::staff_avatar_directory))
         .route("/api/staff/{id}/avatar", get(account::staff_avatar))
         .route("/api/auth/two-factor", get(account::two_factor_status))

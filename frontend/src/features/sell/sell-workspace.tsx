@@ -148,6 +148,7 @@ import type {
 } from "@/lib/types"
 
 import { SellCart, type CartLine, type ConversionPreview } from "./sell-cart"
+import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
 import {
   ARCHIVED_PRODUCT_ITEM_MESSAGE,
   archivedProductVariantIds,
@@ -2385,6 +2386,14 @@ export function SellWorkspace({
               <p role="status" className="text-sm text-muted-foreground">
                 Resumed sale — review payment and till before continuing.
               </p>
+            ) : null}
+            {checkoutStep === 0 ? (
+              <OnboardingTip
+                className="lg:col-span-full"
+                mark="tip.sell"
+                text="onboarding.tip.sell.text"
+                title="onboarding.tip.sell.title"
+              />
             ) : null}
             {checkoutStep === 0 && partyId ? (
               <div className="flex min-w-0 items-center justify-between gap-3 lg:col-span-full">

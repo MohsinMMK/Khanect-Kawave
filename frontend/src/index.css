@@ -655,3 +655,163 @@ body {
 [data-page-arrival] {
   animation: page-arrival var(--duration-moderate) var(--ease-enter);
 }
+
+/*
+ * Screen tour (DESIGN.md Onboarding, owner decision 9 Nov 2026): the page
+ * dims to the dialog scrim except one rounded cut-out around the part being
+ * explained, which glides to the next part. The tour sets the cut-out's box
+ * (`--tour-x/y/w/h`, viewport pixels) from the target's measured rectangle.
+ * With nothing to point at, the box is empty and the whole page dims.
+ */
+[data-tour-spotlight] {
+  position: fixed;
+  left: var(--tour-x, 50vw);
+  top: var(--tour-y, 50vh);
+  width: var(--tour-w, 0);
+  height: var(--tour-h, 0);
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 0 0 2px var(--ring),
+    0 0 0 100vmax color-mix(in oklab, var(--color-black) 40%, transparent);
+  pointer-events: none;
+  transition-property: left, top, width, height;
+  transition-duration: var(--duration-slow);
+  transition-timing-function: var(--ease-glide);
+}
+
+[data-tour-spotlight][data-empty] {
+  box-shadow: 0 0 0 100vmax
+    color-mix(in oklab, var(--color-black) 40%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-tour-spotlight] {
+    transition: none;
+  }
+}
+
+/*
+ * Landing hero entrance (DESIGN.md Motion, owner decision 9 Nov 2026): the
+ * public landing page's one longer motion, played once as the page opens.
+ * Each line of the copy, and each word of the heading, rises 12px out of a
+ * light blur, one step (`--hero-step`) after another. The example screen
+ * rises tipped back, lays down to its resting tilt, and its parts fade in in
+ * reading order. `translate` and the screen's own wrapper keep it apart from
+ * the scroll-linked transform on the preview. Skipped under reduced motion.
+ */
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    translate: 0 12px;
+  }
+}
+
+@keyframes hero-screen-rise {
+  0% {
+    opacity: 0;
+    transform: perspective(1800px) translateY(80px) rotateX(16deg);
+    animation-timing-function: var(--ease-enter);
+  }
+  25% {
+    opacity: 1;
+  }
+  40% {
+    transform: perspective(1800px) translateY(0) rotateX(16deg);
+    animation-timing-function: var(--ease-standard);
+  }
+}
+
+@keyframes hero-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) [data-hero-rise] {
+    animation: hero-rise 800ms var(--ease-enter) both;
+    animation-delay: calc(var(--hero-step, 0) * 70ms);
+  }
+  html:not([data-motion="reduce"]) [data-hero-screen] {
+    animation: hero-screen-rise 2400ms linear 450ms both;
+  }
+  html:not([data-motion="reduce"]) [data-hero-fade] {
+    animation: hero-fade 500ms var(--ease-enter) both;
+    animation-delay: calc(500ms + var(--hero-step, 0) * 80ms);
+  }
+}
+
+/*
+ * Landing illustrations (DESIGN.md Motion, owner request 9 Nov 2026): the
+ * looping pictures in the landing page's feature, screens and steps sections.
+ * A scan line sweeps the barcode, the counter kit circles the shop, example
+ * screens fill in part by part (`--fill-step`) once in view, and the active
+ * step's line fills before the next step takes over (paused while pointed at
+ * or focused). Under reduced motion nothing sweeps, circles or fills: the
+ * screens are shown whole and the active step's line stands full.
+ */
+@keyframes landing-scan {
+  from {
+    inset-block-start: 15%;
+  }
+  to {
+    inset-block-start: 80%;
+  }
+}
+
+@keyframes landing-orbit {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@keyframes landing-step-fill {
+  from {
+    scale: 0 1;
+  }
+}
+
+[data-landing-fill] {
+  opacity: 0;
+  translate: 0 6px;
+}
+
+[data-in-view] [data-landing-fill] {
+  opacity: 1;
+  translate: none;
+}
+
+[data-step-progress] {
+  transform-origin: left;
+}
+
+[dir="rtl"] [data-step-progress] {
+  transform-origin: right;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduce"]) [data-landing-scan] {
+    animation: landing-scan 1400ms var(--ease-standard) infinite alternate;
+  }
+  html:not([data-motion="reduce"]) [data-landing-orbit],
+  html:not([data-motion="reduce"]) [data-landing-orbit-item] {
+    animation: landing-orbit 40s linear infinite;
+  }
+  html:not([data-motion="reduce"]) [data-landing-orbit-item] {
+    animation-direction: reverse;
+  }
+  html:not([data-motion="reduce"]) [data-landing-fill] {
+    transition:
+      opacity 600ms var(--ease-enter),
+      translate 600ms var(--ease-enter);
+    transition-delay: calc(var(--fill-step, 0) * 90ms);
+  }
+  html:not([data-motion="reduce"]) [data-step-progress] {
+    animation: landing-step-fill 5s linear both;
+  }
+  [data-landing-steps]:hover [data-step-progress],
+  [data-landing-steps]:has(:focus-visible) [data-step-progress] {
+    animation-play-state: paused;
+  }
+}

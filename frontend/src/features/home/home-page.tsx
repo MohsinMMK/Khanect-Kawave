@@ -343,6 +343,7 @@ export function HomePage() {
 
       <section
         aria-label={t("home.overview.region")}
+        data-tour="overview"
         className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:gap-6"
       >
         <RecordPanel

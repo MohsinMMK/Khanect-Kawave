@@ -11,6 +11,7 @@ import type { calendarEn } from "./messages/calendar-en"
 import { consoleAr, consoleEn } from "./messages/console"
 import type { consolePagesEn } from "./messages/console-pages-en"
 import { homeAr, homeEn } from "./messages/home"
+import { onboardingAr, onboardingEn } from "./messages/onboarding"
 import { permissionsAr, permissionsEn } from "./messages/permissions"
 import { settingsAr, settingsEn } from "./messages/settings"
 import type { settingsPagesEn } from "./messages/settings-pages-en"
@@ -33,6 +34,7 @@ const CORE_MESSAGES = {
     ...stepUpEn,
     ...permissionsEn,
     ...homeEn,
+    ...onboardingEn,
     ...consoleEn,
   },
   ar: {
@@ -41,6 +43,7 @@ const CORE_MESSAGES = {
     ...stepUpAr,
     ...permissionsAr,
     ...homeAr,
+    ...onboardingAr,
     ...consoleAr,
   },
 } satisfies Record<AppearanceLanguage, Record<string, string>>

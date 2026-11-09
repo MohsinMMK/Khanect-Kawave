@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { Button } from "@/components/ui/button"
+import { type MessageKey, useT } from "@/lib/i18n/i18n"
 import {
   Empty,
   EmptyContent,
@@ -15,7 +16,9 @@ import {
  * A register's empty state (the Customers standard): the workspace icon,
  * the title as a heading and at most one short sentence. A filtered
  * register offers Clear filters; a first-use one may offer its next step
- * through `action`; a read-only one says who can act instead.
+ * through `action`; a read-only one says who can act instead. A first-use
+ * register may teach the task in up to three short numbered `steps`
+ * (DESIGN.md, Onboarding); they never repeat the header's primary action.
  */
 export function RegisterEmpty({
   icon,
@@ -25,6 +28,7 @@ export function RegisterEmpty({
   onClearFilters,
   readOnly = false,
   action,
+  steps,
 }: {
   icon: IconSvgElement
   title: string
@@ -42,11 +46,15 @@ export function RegisterEmpty({
    * usually an outline button for a secondary path.
    */
   action?: ReactNode
+  /** How the first record comes about, shown only while nothing exists yet. */
+  steps?: readonly MessageKey[]
 }) {
+  const t = useT()
+  const teach = !filtered && !readOnly && steps && steps.length > 0
   const clear =
     filtered && onClearFilters ? (
       <Button type="button" variant="outline" onClick={onClearFilters}>
-        Clear filters
+        {t("toolbar.clearFilters")}
       </Button>
     ) : null
   return (
@@ -65,8 +73,26 @@ export function RegisterEmpty({
           <EmptyDescription>{description}</EmptyDescription>
         ) : null}
       </EmptyHeader>
-      {clear || action ? (
+      {clear || action || teach ? (
         <EmptyContent>
+          {teach ? (
+            <ol
+              aria-label={t("onboarding.empty.steps")}
+              className="flex w-full animate-in flex-col gap-2 text-start text-muted-foreground duration-(--duration-moderate) ease-(--ease-enter) fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none"
+            >
+              {steps.map((step, index) => (
+                <li className="flex items-start gap-2" key={step}>
+                  <span
+                    aria-hidden="true"
+                    className="grid size-5 shrink-0 place-items-center rounded-full border text-xs text-foreground tabular-nums"
+                  >
+                    {index + 1}
+                  </span>
+                  <span>{t(step)}</span>
+                </li>
+              ))}
+            </ol>
+          ) : null}
           {clear}
           {action}
         </EmptyContent>

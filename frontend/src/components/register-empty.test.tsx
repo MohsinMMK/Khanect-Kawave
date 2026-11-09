@@ -53,4 +53,32 @@ describe("RegisterEmpty", () => {
       screen.queryByRole("button", { name: "Clear filters" })
     ).not.toBeInTheDocument()
   })
+
+  it("teaches a first-use register in numbered steps, never when filtered", () => {
+    const steps = [
+      "onboarding.empty.catalog.1",
+      "onboarding.empty.catalog.2",
+    ] as const
+    const { rerender } = render(
+      <RegisterEmpty
+        icon={Invoice01Icon}
+        steps={steps}
+        title="No products yet"
+      />
+    )
+    const list = screen.getByRole("list", { name: "How to start" })
+    expect(list.querySelectorAll("li")).toHaveLength(2)
+    expect(list).toHaveTextContent("Add a product: its brand, model and price.")
+
+    rerender(
+      <RegisterEmpty
+        filtered
+        icon={Invoice01Icon}
+        onClearFilters={vi.fn()}
+        steps={steps}
+        title="No matching products"
+      />
+    )
+    expect(screen.queryByRole("list", { name: "How to start" })).toBeNull()
+  })
 })

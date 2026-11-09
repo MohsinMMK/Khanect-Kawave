@@ -6,10 +6,20 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import { cleanup, render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it, vi } from "vite-plus/test"
 
 import type { ShopSettings } from "@/lib/types"
 import { SystemSection } from "./settings-system"
+
+// The Learn rows have their own test; here they only need to render.
+vi.mock("@/components/onboarding/use-onboarding", () => ({
+  useOnboarding: () => ({
+    ready: true,
+    seen: () => true,
+    mark: vi.fn(),
+    reset: vi.fn(async () => undefined),
+  }),
+}))
 
 function settings(overrides: Partial<ShopSettings> = {}): ShopSettings {
   return {

@@ -42,6 +42,7 @@ import type {
   SalesWorkSummary,
 } from "@/lib/types"
 import { requestGettingStarted } from "@/components/getting-started-bus"
+import { requestOnboarding } from "@/components/onboarding/onboarding-bus"
 import { PaletteDialog } from "./palette-dialog"
 import { blockRetainedPosting } from "./retained-posting-guard"
 import {
@@ -583,6 +584,9 @@ export function CommandPalette({
         break
       case "guide":
         closeThenRun(() => requestGettingStarted())
+        break
+      case "tour":
+        closeThenRun(() => requestOnboarding("tour"))
         break
     }
   }

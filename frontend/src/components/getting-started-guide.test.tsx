@@ -64,10 +64,10 @@ describe("Getting started", () => {
     const user = userEvent.setup()
     const owner = renderGuide("owner")
     expect(
-      await screen.findByRole("link", { name: "Get ready to sell" })
+      await screen.findByRole("link", { name: "Setup checklist" })
     ).toHaveAttribute("href", "/")
     expect(
-      screen.getByText(/The card disappears when those are done/)
+      screen.getByText(/the checklist goes away when those are done/)
     ).toBeInTheDocument()
     await user.click(
       await screen.findByRole("button", { name: /Serve a customer/ })
@@ -90,7 +90,7 @@ describe("Getting started", () => {
       await screen.findByRole("link", { name: "Settings" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("link", { name: "Get ready to sell" })
+      screen.queryByRole("link", { name: "Setup checklist" })
     ).not.toBeInTheDocument()
   })
 })

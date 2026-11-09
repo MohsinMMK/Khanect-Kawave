@@ -17,11 +17,12 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item"
+import { type MessageKey, useT } from "@/lib/i18n/i18n"
 
 type DoneStep = {
   icon: IconSvgElement
-  title: string
-  description: string
+  title: MessageKey
+  description: MessageKey
   /** The step the shop is on now. */
   now?: boolean
 }
@@ -34,15 +35,14 @@ type DoneStep = {
 const ACCESS_STEPS: readonly DoneStep[] = [
   {
     icon: Clock01Icon,
-    title: "Khanect checks your shop",
-    description: "Every new shop is checked before it opens.",
+    title: "onboarding.done.check.title",
+    description: "onboarding.done.check.text",
     now: true,
   },
   {
     icon: Key01Icon,
-    title: "Your shop opens",
-    description:
-      "Enter the access code you were given, or wait. The page opens Home by itself once your shop is approved.",
+    title: "onboarding.done.open.title",
+    description: "onboarding.done.open.text",
   },
 ]
 
@@ -50,39 +50,40 @@ const ACCESS_STEPS: readonly DoneStep[] = [
 const NEXT_STEPS: readonly DoneStep[] = [
   {
     icon: PackageIcon,
-    title: "Add your products",
-    description: "Names, prices and stock for what you sell.",
+    title: "onboarding.done.products.title",
+    description: "onboarding.done.products.text",
   },
   {
     icon: UserAdd01Icon,
-    title: "Invite your staff",
-    description: "Each person gets their own sign-in.",
+    title: "onboarding.done.staff.title",
+    description: "onboarding.done.staff.text",
   },
   {
     icon: ShoppingCart01Icon,
-    title: "Make your first sale",
-    description: "Home shows anything still needed before you can sell.",
+    title: "onboarding.done.sale.title",
+    description: "onboarding.done.sale.text",
   },
 ]
 
 export function SetupAccessSteps() {
-  return <DoneSteps label="How your shop opens" steps={ACCESS_STEPS} />
+  return <DoneSteps label="onboarding.done.access" steps={ACCESS_STEPS} />
 }
 
 export function SetupNextSteps() {
-  return <DoneSteps label="Next steps" steps={NEXT_STEPS} />
+  return <DoneSteps label="onboarding.done.next" steps={NEXT_STEPS} />
 }
 
 function DoneSteps({
   label,
   steps,
 }: {
-  label: string
+  label: MessageKey
   steps: readonly DoneStep[]
 }) {
+  const t = useT()
   return (
-    <section className="flex flex-col gap-2" aria-label={label}>
-      <h3 className="text-sm font-medium">{label}</h3>
+    <section className="flex flex-col gap-2" aria-label={t(label)}>
+      <h3 className="text-sm font-medium">{t(label)}</h3>
       <ItemGroup>
         {steps.map((step) => (
           <Item
@@ -95,14 +96,14 @@ function DoneSteps({
               <HugeiconsIcon icon={step.icon} aria-hidden="true" />
             </ItemMedia>
             <ItemContent>
-              <ItemTitle>{step.title}</ItemTitle>
+              <ItemTitle>{t(step.title)}</ItemTitle>
               <ItemDescription variant="multiline">
-                {step.description}
+                {t(step.description)}
               </ItemDescription>
             </ItemContent>
             {step.now ? (
               <ItemActions>
-                <Badge variant="outline">Now</Badge>
+                <Badge variant="outline">{t("onboarding.done.now")}</Badge>
               </ItemActions>
             ) : null}
           </Item>

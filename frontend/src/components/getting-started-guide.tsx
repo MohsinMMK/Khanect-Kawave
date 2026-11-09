@@ -20,9 +20,9 @@ const stages = [
     links: [
       {
         to: "/",
-        title: "Get ready to sell",
+        title: "Setup checklist",
         ownerOnly: true,
-        text: "On Home, add your first product, open an accounting period, and add your starting stock or record a purchase. The card disappears when those are done.",
+        text: "On Home, add your first product, add your starting stock or record a purchase, and complete your first sale. Each row opens its task and ticks itself; the checklist goes away when those are done.",
       },
       {
         to: "/settings",
@@ -280,8 +280,9 @@ export function GettingStartedGuide({
           </ul>
         </div>
         <p className="text-sm text-muted-foreground">
-          You can reopen this guide from Help & shortcuts. Available actions
-          depend on your role and the shop’s enabled features.
+          Reopen this guide, the welcome or the screen tour from Search &
+          actions or Settings › Help. Available actions depend on your role and
+          the shop’s enabled features.
         </p>
       </div>
     </FormSheet>

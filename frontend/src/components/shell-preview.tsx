@@ -248,7 +248,7 @@ function ShopPicture({
             <span className="h-9 w-24 rounded-full bg-primary" />
           </div>
           <span className="flex flex-col gap-3 rounded-2xl border border-border p-4">
-            <span className="font-medium">Get ready to sell</span>
+            <span className="font-medium">Setup checklist</span>
             {[0, 1].map((row) => (
               <span
                 key={row}

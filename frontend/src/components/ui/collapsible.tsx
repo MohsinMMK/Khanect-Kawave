@@ -105,7 +105,10 @@ export function CollapsiblePanel({
         "h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-(--duration-moderate) ease-(--ease-standard) data-ending-style:h-0 data-starting-style:h-0 motion-reduce:duration-0",
         variant === "supporting-text" && "pt-2 text-sm text-muted-foreground",
         variant === "guide-stage" && "pt-4",
-        variant === "faq" && "pb-4 text-sm text-muted-foreground",
+        // A landing answer unfolds, then fades in and settles from just above;
+        // closing fades it out as the row folds.
+        variant === "faq" &&
+          "pb-4 text-sm text-muted-foreground *:transition-[opacity,translate] *:duration-(--duration-moderate) *:ease-(--ease-enter) data-ending-style:*:opacity-0 data-starting-style:*:-translate-y-1 data-starting-style:*:opacity-0 motion-reduce:*:transition-none",
         className
       )}
       data-slot="collapsible-content"

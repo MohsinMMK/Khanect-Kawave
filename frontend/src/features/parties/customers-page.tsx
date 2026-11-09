@@ -355,6 +355,7 @@ export function CustomersPage({
       archived={view === "archived"}
       filtered={filtered}
       onClearFilters={clearFilters}
+      canAdd={canAdd}
     />
   )
 
@@ -591,10 +592,13 @@ function CustomersEmpty({
   archived,
   filtered,
   onClearFilters,
+  canAdd,
 }: {
   archived: boolean
   filtered: boolean
   onClearFilters: () => void
+  /** Steps teach adding a customer, so only people who may add see them. */
+  canAdd: boolean
 }) {
   const title = filtered
     ? archived
@@ -616,6 +620,11 @@ function CustomersEmpty({
       description={description}
       filtered={filtered}
       onClearFilters={onClearFilters}
+      steps={
+        archived || !canAdd
+          ? undefined
+          : ["onboarding.empty.customers.1", "onboarding.empty.customers.2"]
+      }
     />
   )
 }

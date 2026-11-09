@@ -10,7 +10,8 @@ import { describe, expect, it } from "vite-plus/test"
  * radius, shadow, off-scale spacing or raw colors. Rules marked `shared` also
  * hold in `components/` outside `components/ui` (preset-drift owns the
  * primitives): every screen reads right to left in Arabic, so no class names
- * a physical side.
+ * a physical side. Radius, shadow and type are not shared rules: a shared
+ * composition picks them on purpose, and code review holds it to DESIGN.md.
  *
  * Every string literal is split into class tokens; variant prefixes
  * (`md:`, `hover:`, `data-[x=y]:`) and `!`/`-` are removed before matching.
@@ -271,16 +272,22 @@ describe("tabs", () => {
   })
 })
 
+const LANDING_FILES = new Set([
+  "components/marketing.tsx",
+  "components/marketing-bento.tsx",
+  "components/marketing-showcase.tsx",
+  "components/gradient-ascii.tsx",
+])
+
 describe("text scale", () => {
   const files = ["features", "routes", "components"]
     .flatMap((directory) => sourceFiles(path.join(SOURCE_ROOT, directory)))
     .map((fullPath) =>
       path.relative(SOURCE_ROOT, fullPath).split(path.sep).join("/")
     )
+    // The landing page's own type scale (DESIGN.md, landing page exception).
     .filter(
-      (file) =>
-        !file.startsWith("components/kloq/") &&
-        file !== "components/marketing.tsx"
+      (file) => !file.startsWith("components/kloq/") && !LANDING_FILES.has(file)
     )
   const offScale = files.flatMap((file) =>
     classTokens(fs.readFileSync(path.join(SOURCE_ROOT, file), "utf8"))

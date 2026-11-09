@@ -134,7 +134,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | Action | Owner | Accountant | Cashier |
 | --- | --- | --- | --- |
 | `GET /api/auth/me`, `/api/auth/sessions`, `/api/auth/businesses`, `/api/auth/businesses/{id}/logo` (managed); `POST /api/auth/logout`, `/api/auth/switch`, `/api/auth/businesses` (managed), `/api/auth/password-change`, `/api/auth/sessions/sign-out-others`; `DELETE /api/auth/sessions/{id}` | Y | Y | Y |
-| `GET/POST /api/auth/two-factor…`; `GET/POST/DELETE /api/account/avatar`; `GET/PUT /api/account/notifications`; `GET /api/staff/avatars`, `GET /api/staff/{id}/avatar` (own account; legacy and managed) | Y | Y | Y |
+| `GET/POST /api/auth/two-factor…`; `GET/POST/DELETE /api/account/avatar`; `GET/PUT /api/account/notifications`; `GET/DELETE /api/account/onboarding`, `PUT /api/account/onboarding/{mark}`; `GET /api/staff/avatars`, `GET /api/staff/{id}/avatar` (own account; legacy and managed) | Y | Y | Y |
 | `GET/POST /api/users`, `PATCH /api/users/{id}` (legacy sessions only) | Y | N | N |
 | `GET /api/business/team`, member patch, invitations; `GET/PUT /api/business/onboarding`, `POST /api/business/onboarding/complete` (managed only) | Y | N | N |
 | `PUT /api/business/staff/{user_id}/permissions` (managed: `member_manage`; legacy: owner) | Y | N | N |
@@ -257,6 +257,9 @@ Each route acts on the signed-in person only; ids come from the session. Allowed
 | GET | `/api/staff/{id}/avatar` | A teammate's picture, same caching as above; any signed-in staff member |
 | GET | `/api/account/notifications` | `{payment_received, invoice_overdue, quote_decided, weekly_summary, email, email_available}`. `email` is the verified address the emails go to (null for legacy accounts); `email_available` is false when there is no such address or the server cannot send mail |
 | PUT | `/api/account/notifications` | `{payment_received, invoice_overdue, quote_decided, weekly_summary}` (all four booleans) → the same shape as GET. Sending rules: [staff notifications](specs/document-delivery.md#staff-notifications) |
+| GET | `/api/account/onboarding` | `{marks: [string]}`: the welcome, tour and tips this person has already seen (in this shop) |
+| PUT | `/api/account/onboarding/{mark}` | No body → `{marks}`; records the mark (repeating it is a no-op). A mark is 1–64 characters, a lowercase letter then lowercase letters, digits, `.` or `-` (400 `validation_failed` otherwise); at most 128 marks per person (409 `conflict` beyond that) |
+| DELETE | `/api/account/onboarding` | → 204; forgets the one-time tip marks (`tip.*`), so the tips show again; the welcome and tour marks stay |
 
 ### Staff users (legacy)
 

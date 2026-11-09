@@ -27,6 +27,7 @@ export type ShortcutKind =
   | "period"
   | "calendar"
   | "guide"
+  | "tour"
 
 export type ShortcutDef = {
   id: string
@@ -122,6 +123,7 @@ export function shortcutDefs(
   }
   defs.push({ id: "calendar", label: "Calendar", kind: "calendar" })
   defs.push({ id: "getting-started", label: "Getting started", kind: "guide" })
+  defs.push({ id: "screen-tour", label: "Screen tour", kind: "tour" })
   return defs
 }
 

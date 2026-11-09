@@ -14,6 +14,7 @@ import { useT, type Translate } from "@/lib/i18n/i18n"
 import { taxStatusLabel } from "@/lib/tax-status"
 import type { ShopSettings } from "@/lib/types"
 import { SectionHeader } from "./settings-chrome"
+import { LearnGroup } from "./settings-learn"
 
 /** Readable fallback for stored status values the screen has no wording for. */
 function formatStatusLabel(value: string): string {
@@ -60,6 +61,7 @@ export function SystemSection({ settings }: { settings: ShopSettings }) {
         id="system-heading"
         title={t("settings.section.system")}
       />
+      <LearnGroup />
       <SettingsGroup title={t("settings.system.aboutGroup")}>
         <SettingsRow label={t("settings.system.tax")} note={taxDescription}>
           <Collapsible>

@@ -73,6 +73,8 @@ mod live_tests_lots_expiry;
 #[cfg(test)]
 mod live_tests_money_registers;
 #[cfg(test)]
+mod live_tests_onboarding_marks;
+#[cfg(test)]
 mod live_tests_operational_reports;
 #[cfg(test)]
 mod live_tests_party_import;

@@ -752,6 +752,16 @@ export function CatalogWorkspace({
         description={filtered ? tryAnother : undefined}
         filtered={filtered}
         onClearFilters={clearFilters}
+        steps={
+          // Steps teach adding an item, so only people who may add see them.
+          tab === "products" && canWrite
+            ? [
+                "onboarding.empty.catalog.1",
+                "onboarding.empty.catalog.2",
+                "onboarding.empty.catalog.3",
+              ]
+            : undefined
+        }
       />
     )
   }

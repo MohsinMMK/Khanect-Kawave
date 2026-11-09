@@ -1,6 +1,6 @@
-//! A person's own Settings facts in this shop: their profile picture and
-//! which Communication emails they get. Both are descriptive only; nothing
-//! financial or stock-related reads them.
+//! A person's own Settings facts in this shop: their profile picture, which
+//! Communication emails they get and which onboarding steps they have seen.
+//! All are descriptive only; nothing financial or stock-related reads them.
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -201,4 +201,94 @@ pub async fn set_notification_preferences(
     .await?;
     tx.commit().await?;
     Ok(preferences)
+}
+
+/// At most this many onboarding marks per person; the app uses a few dozen.
+pub const ONBOARDING_MARKS_MAX: i64 = 128;
+
+/// Matches the `user_onboarding_marks_mark_valid` check.
+fn onboarding_mark_valid(mark: &str) -> bool {
+    let mut chars = mark.chars();
+    mark.len() <= 64
+        && chars.next().is_some_and(|first| first.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-')
+}
+
+/// The onboarding steps this person has seen, oldest first.
+pub async fn onboarding_marks(pool: &PgPool, user_id: &str) -> Result<Vec<String>, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT mark FROM user_onboarding_marks WHERE user_id = $1 ORDER BY seen_at, mark",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Records that this person has seen `mark`; seeing it again changes nothing.
+pub async fn add_onboarding_mark(
+    pool: &PgPool,
+    user_id: &str,
+    mark: &str,
+) -> Result<Vec<String>, AppError> {
+    if !onboarding_mark_valid(mark) {
+        return Err(AppError::validation(
+            "Use lowercase letters, digits, dots or dashes, starting with a letter.",
+        ));
+    }
+    let mut tx = pool.begin().await?;
+    // Serialise one person's marks so the cap holds under concurrent writes.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('onboarding_marks'), hashtext($1))")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    let (count, present): (i64, bool) = sqlx::query_as(
+        "SELECT count(*), bool_or(mark = $2) IS TRUE
+         FROM user_onboarding_marks WHERE user_id = $1",
+    )
+    .bind(user_id)
+    .bind(mark)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !present {
+        if count >= ONBOARDING_MARKS_MAX {
+            return Err(AppError::conflict(
+                "Too many onboarding steps are recorded.",
+            ));
+        }
+        sqlx::query("INSERT INTO user_onboarding_marks (user_id, mark) VALUES ($1, $2)")
+            .bind(user_id)
+            .bind(mark)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    onboarding_marks(pool, user_id).await
+}
+
+/// Forgets the one-time tips (`tip.*`) this person has dismissed, so they show
+/// again. The welcome and the screen tour stay seen; each has its own replay.
+pub async fn clear_onboarding_tips(pool: &PgPool, user_id: &str) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM user_onboarding_marks WHERE user_id = $1 AND mark LIKE 'tip.%'")
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod onboarding_mark_tests {
+    use super::onboarding_mark_valid;
+
+    #[test]
+    fn marks_are_short_lowercase_names() {
+        assert!(onboarding_mark_valid("welcome"));
+        assert!(onboarding_mark_valid("tour.shell"));
+        assert!(onboarding_mark_valid("tip.add-item-2"));
+        assert!(!onboarding_mark_valid(""));
+        assert!(!onboarding_mark_valid("2tour"));
+        assert!(!onboarding_mark_valid("Tour"));
+        assert!(!onboarding_mark_valid("tour shell"));
+        assert!(!onboarding_mark_valid(&"a".repeat(65)));
+        assert!(onboarding_mark_valid(&"a".repeat(64)));
+    }
 }

@@ -12,6 +12,7 @@ import { isRecord } from "./utils"
 export const accountQueryKeys = {
   avatars: () => businessQueryKey(["account", "avatars"]),
   notifications: () => businessQueryKey(["account", "notifications"]),
+  onboarding: () => businessQueryKey(["account", "onboarding"]),
   twoFactor: () => businessQueryKey(["account", "two-factor"]),
 }
 
@@ -101,6 +102,34 @@ export function saveNotificationPreferences(
   return apiRequest<NotificationSettings>("PUT", "/api/account/notifications", {
     body: preferences,
   })
+}
+
+// --- Onboarding -------------------------------------------------------------
+
+/**
+ * The welcome, tour and tips this person has already seen, by short name
+ * (`welcome`, `tour.shell`, `tip.add-item`). They follow the person on every
+ * device; Settings › Help › Show tips again clears them.
+ */
+export type OnboardingMarks = { marks: string[] }
+
+export function fetchOnboardingMarks(
+  signal?: AbortSignal
+): Promise<OnboardingMarks> {
+  return apiRequest<OnboardingMarks>("GET", "/api/account/onboarding", {
+    signal,
+  })
+}
+
+export function saveOnboardingMark(mark: string): Promise<OnboardingMarks> {
+  return apiRequest<OnboardingMarks>(
+    "PUT",
+    `/api/account/onboarding/${encodeURIComponent(mark)}`
+  )
+}
+
+export function resetOnboardingMarks(): Promise<void> {
+  return apiRequest<void>("DELETE", "/api/account/onboarding")
 }
 
 // --- Two-factor sign-in -----------------------------------------------------

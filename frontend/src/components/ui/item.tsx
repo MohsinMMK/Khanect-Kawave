@@ -121,6 +121,8 @@ const itemMediaVariants = cva(
           "rounded-lg bg-muted p-2.5 [&_svg:not([class*='size-'])]:size-4",
         image:
           "size-10 overflow-hidden rounded-lg group-data-[size=sm]/item:size-8 group-data-[size=xs]/item:size-6 group-data-[size=xs]/item:rounded-md [&_img]:size-full [&_img]:object-cover",
+        /** A numbered checklist step; it turns into a tick when the row is done. */
+        step: "size-6 rounded-full border text-xs tabular-nums group-data-done/item:border-transparent group-data-done/item:text-success",
       },
     },
     defaultVariants: {

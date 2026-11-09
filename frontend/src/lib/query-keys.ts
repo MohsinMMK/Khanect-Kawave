@@ -290,6 +290,8 @@ export function postingRefreshKeys(): QueryKey[] {
     keys.salesWork,
     businessQueryKey(["fulfillments"]),
     keys.calendar,
+    // Home's Setup checklist ticks off the first sale, purchase and stock.
+    keys.readiness,
   ]
 }
 

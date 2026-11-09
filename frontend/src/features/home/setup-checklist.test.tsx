@@ -8,7 +8,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -113,8 +119,25 @@ function renderChecklist() {
     }),
     component: () => <p>Accounting page</p>,
   })
+  const sell = createRoute({
+    getParentRoute: () => root,
+    path: "/sell",
+    component: () => <p>Sell page</p>,
+  })
+  const settings = createRoute({
+    getParentRoute: () => root,
+    path: "/settings/$section",
+    component: () => <p>Settings page</p>,
+  })
   const router = createRouter({
-    routeTree: root.addChildren([home, catalog, purchases, accounting]),
+    routeTree: root.addChildren([
+      home,
+      catalog,
+      purchases,
+      accounting,
+      sell,
+      settings,
+    ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   })
   render(<RouterProvider router={router} />)
@@ -151,7 +174,7 @@ describe("SetupChecklist", () => {
     )
     renderChecklist()
     const region = await screen.findByRole("region", {
-      name: "Get ready to sell",
+      name: "Setup checklist",
     })
     expect(region).toHaveAttribute("aria-busy", "true")
     expect(region.querySelectorAll("[data-slot=skeleton]")).toHaveLength(2)
@@ -176,7 +199,7 @@ describe("SetupChecklist", () => {
     )
     await waitFor(() => {
       expect(
-        screen.queryByRole("region", { name: "Get ready to sell" })
+        screen.queryByRole("region", { name: "Setup checklist" })
       ).not.toBeInTheDocument()
     })
 
@@ -231,12 +254,81 @@ describe("SetupChecklist", () => {
       name: /Add your starting stock or record a purchase/,
     })
     expect(stock).toHaveTextContent("Done")
-    expect(stock).toHaveTextContent("Review accounting")
+    expect(stock).toHaveTextContent("Your stock is recorded.")
+    expect(screen.getByText("1 of 2 done")).toBeInTheDocument()
     expect(screen.queryByText(/pilot/i)).not.toBeInTheDocument()
     await userEvent.setup().click(stock)
     expect(await screen.findByText("Accounting page")).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/accounting")
     expect(router.state.location.search).toEqual({ view: "opening" })
+  })
+
+  it("lists the first sale and an optional staff row, opens each task and stays until the first sale", async () => {
+    const steps = [
+      step("catalog", "observed", "/catalog"),
+      step("team", "missing", "/settings?section=team"),
+      step("period", "observed", "/accounting?task=new-period"),
+      step("opening_stock", "missing", "/accounting"),
+      step("purchase", "observed", "/purchases"),
+      step("sale", "missing", "/sell"),
+    ]
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json(readiness(steps)))
+    )
+    const router = renderChecklist()
+    const region = await screen.findByRole("region", {
+      name: "Setup checklist",
+    })
+    expect(region.closest("[data-tour=setup]")).not.toBeNull()
+    // The optional staff row does not count towards the progress.
+    expect(await screen.findByText("2 of 3 done")).toBeInTheDocument()
+    expect(
+      screen.getByRole("progressbar", { name: "2 of 3 done" })
+    ).toBeInTheDocument()
+    const rows = within(region).getAllByRole("link")
+    expect(
+      rows.map(
+        (row) => row.querySelector("[data-slot=item-title]")?.textContent
+      )
+    ).toEqual([
+      "Add your first product",
+      "Add your starting stock or record a purchase",
+      "Complete your first sale",
+      "Add a staff member",
+    ])
+    expect(
+      screen.getByRole("link", { name: /Add a staff member/ })
+    ).toHaveTextContent(/Optional/)
+    await userEvent
+      .setup()
+      .click(screen.getByRole("link", { name: /Complete your first sale/ }))
+    expect(await screen.findByText("Sell page")).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/sell")
+  })
+
+  it("opens the new product and new purchase tasks from their rows", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json(readiness(openSteps)))
+    )
+    const router = renderChecklist()
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole("link", { name: /Add your first product/ })
+    )
+    expect(await screen.findByText("Catalog page")).toBeInTheDocument()
+    expect(router.state.location.search).toEqual({ create: true })
+    await router.navigate({ to: "/" })
+    const stock = await screen.findByRole("link", {
+      name: /Add your starting stock or record a purchase/,
+    })
+    expect(stock).toHaveTextContent(
+      "Record what you bought with its cost. Saving adds the stock."
+    )
+    await user.click(stock)
+    expect(await screen.findByText("Purchases page")).toBeInTheDocument()
+    expect(router.state.location.search).toEqual({ create: true })
   })
 
   it("hides the card from a cashier and an accountant and does not request readiness", async () => {
@@ -249,7 +341,7 @@ describe("SetupChecklist", () => {
         expect(fetch).not.toHaveBeenCalled()
       })
       expect(
-        screen.queryByRole("region", { name: "Get ready to sell" })
+        screen.queryByRole("region", { name: "Setup checklist" })
       ).not.toBeInTheDocument()
       cleanup()
     }

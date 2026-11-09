@@ -416,6 +416,7 @@ export function PurchaseBillRegister({
               view={view}
               filtered={filtered}
               onClearFilters={clearFilters}
+              canRecord={Boolean(onNew)}
             />
           }
           selectedId={search.bill}
@@ -433,10 +434,13 @@ function BillsEmpty({
   view,
   filtered,
   onClearFilters,
+  canRecord,
 }: {
   view: PurchaseView
   filtered: boolean
   onClearFilters: () => void
+  /** Steps teach recording a purchase, so only people who may record see them. */
+  canRecord: boolean
 }) {
   // New purchase stays the header's one primary action.
   return (
@@ -460,6 +464,11 @@ function BillsEmpty({
       }
       filtered={filtered}
       onClearFilters={onClearFilters}
+      steps={
+        view === "purchases" && canRecord
+          ? ["onboarding.empty.purchases.1", "onboarding.empty.purchases.2"]
+          : undefined
+      }
     />
   )
 }

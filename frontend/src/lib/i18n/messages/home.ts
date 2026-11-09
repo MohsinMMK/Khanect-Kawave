@@ -79,15 +79,22 @@ export const homeEn = {
   "home.details.checkingStatus": "Checking status",
 
   // Setup checklist
-  "home.setup.title": "Get ready to sell",
+  "home.setup.title": "Setup checklist",
+  "home.setup.progress": "{done} of {total} done",
   "home.setup.loadFailed": "Setup steps could not be loaded.",
+  "home.setup.product.text":
+    "Brand, model and price. Scan its barcode so the till finds it.",
   "home.setup.stock": "Add your starting stock or record a purchase",
+  "home.setup.stock.purchase":
+    "Record what you bought with its cost. Saving adds the stock.",
+  "home.setup.stock.opening": "Your stock is recorded.",
+  "home.setup.sale": "Complete your first sale",
+  "home.setup.sale.text": "Scan or search the items, then take payment.",
+  "home.setup.team": "Add a staff member",
+  "home.setup.team.text":
+    "Optional. Cashiers and your accountant get their own sign-in.",
   "home.setup.done": "Done",
   "home.setup.toDo": "To do",
-  "home.setup.open": "Open",
-  "home.setup.openCatalog": "Open catalog",
-  "home.setup.openPurchases": "Open purchases",
-  "home.setup.reviewAccounting": "Review accounting",
 } satisfies Record<string, string>
 
 export const homeAr: Record<keyof typeof homeEn, string> = {
@@ -169,13 +176,19 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.details.checkingStatus": "جارٍ التحقق من الحالة",
 
   // Setup checklist
-  "home.setup.title": "استعد للبيع",
+  "home.setup.title": "قائمة الإعداد",
+  "home.setup.progress": "تم {done} من {total}",
   "home.setup.loadFailed": "تعذّر تحميل خطوات الإعداد.",
+  "home.setup.product.text":
+    "العلامة والطراز والسعر. امسح الباركود ليجده الصندوق.",
   "home.setup.stock": "أضف مخزونك الافتتاحي أو سجّل عملية شراء",
+  "home.setup.stock.purchase": "سجّل ما اشتريته مع تكلفته. الحفظ يضيف المخزون.",
+  "home.setup.stock.opening": "تم تسجيل مخزونك.",
+  "home.setup.sale": "أتمم أول عملية بيع",
+  "home.setup.sale.text": "امسح الأصناف أو ابحث عنها، ثم استلم الدفع.",
+  "home.setup.team": "أضف موظفًا",
+  "home.setup.team.text":
+    "اختياري. يحصل الكاشير والمحاسب على تسجيل دخول خاص بكلٍّ منهما.",
   "home.setup.done": "تم",
   "home.setup.toDo": "مطلوب",
-  "home.setup.open": "فتح",
-  "home.setup.openCatalog": "فتح الأصناف",
-  "home.setup.openPurchases": "فتح المشتريات",
-  "home.setup.reviewAccounting": "مراجعة المحاسبة",
 }

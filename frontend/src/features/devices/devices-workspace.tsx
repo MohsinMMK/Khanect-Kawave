@@ -536,6 +536,16 @@ export function DevicesListPage({
                 }
                 filtered={isFiltered}
                 onClearFilters={clearFilters}
+                // Devices arrive through a purchase, so the steps are for
+                // people who can record one.
+                steps={
+                  canReceive
+                    ? [
+                        "onboarding.empty.devices.1",
+                        "onboarding.empty.devices.2",
+                      ]
+                    : undefined
+                }
               />
             ) : (
               <SettlingRows settling={settling}>

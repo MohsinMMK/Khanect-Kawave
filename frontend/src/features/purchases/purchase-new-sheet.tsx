@@ -79,6 +79,7 @@ import { readBoxLabel } from "./box-label"
 import { buildPurchaseRequest } from "./purchase-request"
 import { useVariantTitle, variantOptionLabel } from "./use-variant-title"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
+import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
 
 /** The purchase just saved, as the sheet and its host refer to it. */
 type SavedPurchase = { id: string; docNumber: string }
@@ -694,6 +695,11 @@ export function NewPurchaseSheet({
       onKeyDown={keepEnterFromPosting}
     >
       <RecordSections>
+        <OnboardingTip
+          mark="tip.purchase"
+          text="onboarding.tip.purchase.text"
+          title="onboarding.tip.purchase.title"
+        />
         <RecordFieldSection title="Purchase">
           <RecordFieldRow label="Bought from" htmlFor="po-source">
             <ToggleGroup

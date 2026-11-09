@@ -13,6 +13,7 @@ import { usePageArrival } from "@/lib/page-arrival"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { SaleWorkspaceProvider } from "@/features/sell/sale-workspace-provider"
 import type { GettingStartedGuide as LoadedGuide } from "@/components/getting-started-guide"
+import { OnboardingHost } from "@/components/onboarding/onboarding-host"
 import "@/components/mobile-section-dock.css"
 import {
   lazy,
@@ -1057,6 +1058,7 @@ function AppSidebar({
             <nav
               aria-label={t("shell.sections")}
               className="flex min-h-0 flex-1 flex-col justify-between gap-2 pt-2"
+              data-tour="sections"
             >
               <SidebarMenu className="items-center">
                 {railPanels.map(renderRailButton)}
@@ -1097,6 +1099,7 @@ function AppSidebar({
                         variant="ghost"
                         size="icon-sm"
                         aria-label={searchLabel}
+                        data-tour="search"
                         onClick={openSearch}
                       />
                     }
@@ -1295,7 +1298,7 @@ function AppSidebar({
                 )}
               </nav>
             </SidebarContent>
-            <SidebarFooter>
+            <SidebarFooter data-tour="account">
               <SidebarAccountMenu
                 userId={userId}
                 name={username}
@@ -1934,11 +1937,19 @@ export function AppShell({ children }: { children: ReactNode }) {
                     rtl={rtl}
                   />
                   <CommandPaletteMount />
+                  <OnboardingHost
+                    name={
+                      user.identity?.display_name?.trim().split(/\s+/)[0] ||
+                      user.username
+                    }
+                    role={user.role}
+                  />
                 </>
               }
             >
               <SidebarTrigger
                 printHidden
+                data-tour="menu"
                 className={`mb-4 md:hidden ${hasMobilePageHeader ? "max-md:hidden" : ""}`}
               />
               <ShopNoticesBar />
