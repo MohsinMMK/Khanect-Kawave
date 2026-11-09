@@ -259,6 +259,11 @@ export function SellWorkspace({
   const [discardOpen, setDiscardOpen] = useState(false)
   const [postedSale, setPostedSale] = useState<DocumentView | null>(null)
   const itemEntryRef = useRef<HTMLFieldSetElement | null>(null)
+  // Set together with an add's pending flag, so it runs after the commit that
+  // re-enables the entry field it focuses (see retainItemEntryFocus).
+  const [itemEntryFocusRequest, setItemEntryFocusRequest] = useState<{
+    restore: () => void
+  } | null>(null)
   const cartRef = useRef<HTMLHeadingElement | null>(null)
   const saleRegionRef = useRef<HTMLDivElement>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -867,20 +872,30 @@ export function SellWorkspace({
     document.addEventListener("focusin", trackFocus)
     return () => {
       document.removeEventListener("focusin", trackFocus)
-      window.requestAnimationFrame(() => {
-        if (
-          !entry?.isConnected ||
-          moved ||
-          (document.activeElement !== origin &&
-            document.activeElement !== document.body)
-        )
-          return
-        const target = document.getElementById(targetId)
-        if (target && !target.matches(":disabled"))
-          target.focus({ preventScroll: true })
+      // The target stays disabled until the cleared pending flag commits, so
+      // the frame is requested from an effect after that commit, not here.
+      setItemEntryFocusRequest({
+        restore: () => {
+          if (
+            !entry?.isConnected ||
+            moved ||
+            (document.activeElement !== origin &&
+              document.activeElement !== document.body)
+          )
+            return
+          const target = document.getElementById(targetId)
+          if (target && !target.matches(":disabled"))
+            target.focus({ preventScroll: true })
+        },
       })
     }
   }
+
+  useEffect(() => {
+    if (!itemEntryFocusRequest) return
+    const frame = window.requestAnimationFrame(itemEntryFocusRequest.restore)
+    return () => window.cancelAnimationFrame(frame)
+  }, [itemEntryFocusRequest])
 
   function addOnEnter(
     event: KeyboardEvent<HTMLInputElement>,
