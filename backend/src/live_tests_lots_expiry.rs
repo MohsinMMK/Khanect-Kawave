@@ -153,7 +153,7 @@ async fn setup(
 async fn lot_fixture_cleans_up_on_success_and_setup_failure() {
     let _guard = LIVE_DB.lock().await;
     let success_container_name = {
-        let postgres = OwnedTestPostgres::spawn();
+        let postgres = OwnedTestPostgres::spawn_dedicated();
         let (_router, pool, ..) = setup(&postgres).await;
         let value: i32 = sqlx::query_scalar("SELECT 1")
             .fetch_one(&pool)
@@ -164,7 +164,7 @@ async fn lot_fixture_cleans_up_on_success_and_setup_failure() {
     };
     assert_owned_container_removed(&success_container_name);
 
-    let postgres = OwnedTestPostgres::spawn();
+    let postgres = OwnedTestPostgres::spawn_dedicated();
     let failure_container_name = postgres.name.clone();
     let failure = tokio::spawn(async move {
         // The second bootstrap intentionally fails during setup, after DB/router

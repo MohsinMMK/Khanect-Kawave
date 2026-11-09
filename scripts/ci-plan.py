@@ -242,12 +242,15 @@ def job_plan(plan):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="local focused comparison, including uncommitted/untracked source")
+    parser.add_argument("--full", action="store_true", help="the complete plan, as the local full gate runs it")
     parser.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME"))
     parser.add_argument("--event-path", default=os.environ.get("GITHUB_EVENT_PATH"))
     parser.add_argument("--ref", default=os.environ.get("GITHUB_REF"))
     parser.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     args = parser.parse_args()
-    if args.base:
+    if args.full:
+        plan = classify([], trusted=True)
+    elif args.base:
         plan = local_plan(args.base)
     elif args.event and args.event_path:
         plan = plan_for_event(args.event, json.loads(Path(args.event_path).read_text()), last_validated_main)

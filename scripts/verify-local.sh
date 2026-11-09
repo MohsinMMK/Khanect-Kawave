@@ -59,12 +59,9 @@ PYFLAGS
     # Currently the only selective backend lane is catalog media, without renderer tests.
     integration_dir="$(mktemp -d "${TMPDIR:-/tmp}/kawave-focused-integration.XXXXXX")"
     python3 "$repository_root/scripts/ci-shards.py" prepare --artifact-dir "$integration_dir/compiled"
-    CI_PLAN_JSON="$(cat "$plan_file")"
-    export CI_PLAN_JSON
-    python3 -c 'import json,sys; [print(row["shard"]) for row in json.load(open(sys.argv[1]))["matrix"]["include"]]' "$plan_file" > "$integration_dir/shards"
-    while IFS= read -r shard; do
-      python3 "$repository_root/scripts/ci-shards.py" run --artifact-dir "$integration_dir/compiled" --shard "$shard"
-    done < "$integration_dir/shards"
+    CI_PLAN_JSON="$(cat "$plan_file")" \
+      python3 "$repository_root/scripts/ci-shards.py" run-lanes --artifact-dir "$integration_dir/compiled"
+    rm -rf "$integration_dir"
   fi
   printf 'Focused selected lanes passed. Not a full-suite or dependency-audit result; CI audits both lockfiles.\n'
   exit 0
@@ -73,11 +70,14 @@ fi
 if [[ "$verification_mode" == full ]]; then
   require_renderer
   bash "$repository_root/scripts/ci-checks.sh" backend
-  # Fail closed like CI when an ignored test is missing from the shard manifest.
-  manifest_dir="$(mktemp -d "${TMPDIR:-/tmp}/kawave-full-manifest.XXXXXX")"
-  python3 "$repository_root/scripts/ci-shards.py" prepare --artifact-dir "$manifest_dir/compiled"
-  rm -rf "$manifest_dir"
-  (cd "$repository_root/backend" && cargo audit && cargo test --locked -- --ignored --test-threads=1)
+  (cd "$repository_root/backend" && cargo audit)
+  # Like CI: compile once, fail closed when an ignored test is missing from the manifest,
+  # then run every integration test in parallel lanes with one PostgreSQL container each.
+  integration_dir="$(mktemp -d "${TMPDIR:-/tmp}/kawave-full-integration.XXXXXX")"
+  python3 "$repository_root/scripts/ci-shards.py" prepare --artifact-dir "$integration_dir/compiled"
+  CI_PLAN_JSON="$(python3 "$repository_root/scripts/ci-plan.py" --full)" \
+    python3 "$repository_root/scripts/ci-shards.py" run-lanes --artifact-dir "$integration_dir/compiled"
+  rm -rf "$integration_dir"
   KAWAVE_TASK_CACHE=0 bash "$repository_root/scripts/ci-checks.sh" frontend
   (cd "$repository_root/frontend" && pnpm audit --json)
   bash "$repository_root/scripts/ci-checks.sh" python

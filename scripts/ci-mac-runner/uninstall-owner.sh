@@ -19,4 +19,4 @@ runner_id=$(gh api "repos/$repository/actions/runners" --jq ".runners[] | select
 rm -rf "$owner_runner_dir"
 # Its Rust build cache (up to 15 GiB) and compiled integration tests; other runners' caches stay.
 rm -rf "$HOME/.cache/kawave-ci/cargo-target-$owner_runner_name" "$HOME/kawave-ci-handoff"
-echo "Owner runner removed. Integration shards and the audit run on the VPS."
+echo "Owner runner removed. Integration tests and the audit run on the VPS."

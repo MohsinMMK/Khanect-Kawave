@@ -37,12 +37,14 @@ class FrontendRunnerTests(unittest.TestCase):
                            env=env, check=True, capture_output=True)
             self.assertEqual(output.read_text(), 'frontend_runs_on=["self-hosted","kawave-vps"]\n'
                                                  'any_runs_on=["self-hosted","kawave-vps"]\n'
-                                                 'docker_runs_on=["self-hosted","kawave-vps"]\n')
+                                                 'docker_runs_on=["self-hosted","kawave-vps"]\n'
+                                                 'integration_runs_on=["self-hosted","kawave-vps"]\n')
 
     def test_shared_jobs_reach_the_mac_only_while_it_is_awake(self):
         awake = runner.runner_outputs(runner.MAC_LABELS)
         self.assertEqual(awake["any_runs_on"], ["self-hosted"])
         self.assertEqual(awake["docker_runs_on"], ["self-hosted", "kawave-docker"])
+        self.assertEqual(awake["integration_runs_on"], ["self-hosted", "kawave-mac", "kawave-docker"])
         asleep = runner.runner_outputs(runner.VPS_LABELS)
         self.assertEqual(asleep, {key: runner.VPS_LABELS for key in asleep})
 
@@ -253,19 +255,34 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(workflow.count("actions: read"), 1)
         self.assertEqual(runner.MAC_LABELS, ["self-hosted", "kawave-mac"])
 
-    def test_integration_shards_run_on_any_docker_runner(self):
+    def test_integration_compiles_beside_the_backend_checks_on_the_mac_when_awake(self):
         workflow = (ROOT / ".github/workflows/verify.yml").read_text()
         integration = workflow[workflow.index("\n  integration:"):workflow.index("\n  verify:")]
-        self.assertIn("runs-on: ${{ fromJSON(needs.plan.outputs.docker_runs_on) }}", integration)
+        self.assertIn("runs-on: ${{ fromJSON(needs.plan.outputs.integration_runs_on) }}", integration)
+        self.assertIn("    needs: plan\n", integration)
+        self.assertNotIn("strategy:", integration)
         for job in ("python", "security"):
             section = workflow[workflow.index(f"\n  {job}:"):]
             self.assertIn("needs: plan", section[:200])
-        # A shard away from the VPS compiles the tests itself only when the handoff is missing.
-        self.assertIn('if [[ -f "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID/metadata.json" ]]', integration)
-        self.assertEqual(integration.count("if: steps.handoff.outputs.compile == 'true'"), 4)
+        self.assertIn("ci-shards.py prepare --artifact-dir", integration)
+        self.assertIn("ci-shards.py run-lanes --artifact-dir", integration)
         self.assertIn("runner.os == 'macOS'", integration)
-        # Plan, backend, verify and the Linux release build stay on the VPS.
-        self.assertEqual(workflow.count("runs-on: [self-hosted, kawave-vps]"), 4)
+        # Plan, backend, verify, the Linux release build and packaging stay on the VPS.
+        self.assertEqual(workflow.count("runs-on: [self-hosted, kawave-vps]"), 5)
+
+    def test_release_compiles_alongside_the_checks_and_packages_after_them(self):
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+        build = workflow[workflow.index("\n  release-build:"):workflow.index("\n  release:")]
+        release = workflow[workflow.index("\n  release:"):]
+        self.assertIn("    needs: plan\n", build)
+        self.assertIn("cargo build --locked --release", build)
+        self.assertIn('--stage-binaries "$handoff/$GITHUB_RUN_ID-release"', build)
+        self.assertIn("needs: [plan, verify, frontend, release-build]", release)
+        self.assertNotIn("cargo build", release)
+        self.assertIn('--staged-binaries "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID-release"', release)
+        # The gate keeps its job set: a release build never decides whether the checks passed.
+        verify = workflow[workflow.index("\n  verify:"):workflow.index("\n  release-build:")]
+        self.assertNotIn("release-build", verify)
 
 
 if __name__ == "__main__":

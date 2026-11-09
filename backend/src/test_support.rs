@@ -564,10 +564,252 @@ fn transient_startup_error(error: &sqlx::Error) -> bool {
 pub struct OwnedTestPostgres {
     pub name: String,
     pub url: String,
+    /// This fixture's own database inside a lane's shared container, when the
+    /// integration runner provides one; `None` for a container of its own.
+    database: Option<String>,
+}
+
+/// Set by `scripts/ci-shards.py run-lanes`: the owned PostgreSQL container a
+/// lane runs its tests against, one test at a time.
+const SHARED_CONTAINER_ENV: &str = "KHANECT_TEST_POSTGRES_CONTAINER";
+const SHARED_PORT_ENV: &str = "KHANECT_TEST_POSTGRES_PORT";
+const SHARED_ADMIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// Template builds run the whole migration history once per test binary and lane.
+const TEMPLATE_BUILD_TIMEOUT: Duration = Duration::from_secs(180);
+const TEMPLATE_LOCK_KEY: i64 = 0x4b41_5741_5645_5450;
+
+fn database_url(port: u16, database: &str) -> String {
+    format!(
+        "postgres://khanect:khanect@127.0.0.1:{port}/{database}?sslmode=disable&connect_timeout=3"
+    )
+}
+
+fn shared_cluster() -> Option<(String, u16)> {
+    let name = std::env::var(SHARED_CONTAINER_ENV).ok()?;
+    let port = std::env::var(SHARED_PORT_ENV)
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or_else(|| panic!("{SHARED_CONTAINER_ENV} needs a numeric {SHARED_PORT_ENV}"));
+    assert!(
+        is_owned_container_name(&name),
+        "refusing shared test PostgreSQL {name}: not an owned test container"
+    );
+    assert!(
+        !RESERVED_TEST_PORTS.contains(&port) && port != 5173 && port != 8080,
+        "refusing shared test PostgreSQL on reserved port {port}"
+    );
+    Some((name, port))
+}
+
+fn quoted_identifier(name: &str) -> String {
+    assert!(
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'),
+        "test database names are generated lowercase identifiers: {name}"
+    );
+    format!("\"{name}\"")
+}
+
+fn wait_for_host_protocol(port: u16, name: &str) {
+    let deadline = Instant::now() + READINESS_DEADLINE;
+    while !remaining_until(deadline).is_zero() {
+        if postgres_host_protocol_ready("127.0.0.1", port, HOST_PROTOCOL_TIMEOUT) {
+            return;
+        }
+        std::thread::sleep(READINESS_SLEEP);
+    }
+    panic!("shared test PostgreSQL {name} never accepted host protocol on port {port}");
+}
+
+async fn admin_connection(port: u16) -> Result<sqlx::PgConnection, sqlx::Error> {
+    use sqlx::Connection;
+    sqlx::PgConnection::connect(&database_url(port, "postgres")).await
+}
+
+async fn admin_execute(admin: &mut sqlx::PgConnection, statement: String) -> Result<(), String> {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(statement.clone()))
+        .execute(&mut *admin)
+        .await
+        .map(|_| ())
+        .map_err(|error| format!("{statement}: {error}"))
+}
+
+/// Runs maintenance statements from synchronous fixture code (`spawn`, `Drop`)
+/// on a thread of its own, so it works inside or outside a Tokio runtime.
+fn admin_blocking(port: u16, statements: Vec<String>) -> Result<(), String> {
+    std::thread::Builder::new()
+        .name("khanect-test-admin".into())
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| format!("test admin runtime: {error}"))?;
+            runtime.block_on(async move {
+                tokio::time::timeout(SHARED_ADMIN_TIMEOUT, async move {
+                    use sqlx::Connection;
+                    let mut admin = admin_connection(port)
+                        .await
+                        .map_err(|error| format!("test admin connection: {error}"))?;
+                    for statement in statements {
+                        admin_execute(&mut admin, statement).await?;
+                    }
+                    let _ = admin.close().await;
+                    Ok(())
+                })
+                .await
+                .map_err(|_| "test admin statements timed out".to_string())?
+            })
+        })
+        .map_err(|error| format!("test admin thread: {error}"))?
+        .join()
+        .map_err(|_| "test admin thread panicked".to_string())?
+}
+
+/// One migrated template per compiled test binary: its migrations and seed are
+/// embedded, so a rebuilt binary gets a fresh template.
+fn template_database_name() -> String {
+    use sha2::{Digest, Sha256};
+    let executable = std::env::current_exe().expect("test executable path");
+    let metadata = std::fs::metadata(&executable).expect("test executable metadata");
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    let digest = Sha256::digest(format!(
+        "{}\0{}\0{modified}",
+        executable.display(),
+        metadata.len()
+    ));
+    format!("kawave_tmpl_{}", &hex::encode(digest)[..12])
+}
+
+/// The legacy path: control schema, business migrations, seed and the test
+/// plan default on `url`, retrying transport errors while PostgreSQL settles.
+async fn migrate_database(label: &str, url: &str, wait_until_accepting: impl Fn()) -> sqlx::PgPool {
+    let mut last_error = None;
+    for attempt in 1..=8 {
+        wait_until_accepting();
+        let database = connect_database(Some(url));
+        let DatabaseState::Configured(pool) = database else {
+            panic!("test database URL must parse");
+        };
+        trace(format!("migrate attempt {attempt} begin {}", label));
+        // Control plane on a temporary pool (closed before state pools
+        // open), then the legacy business path on the returned pool.
+        let control_ready =
+            tokio::time::timeout(MIGRATE_ATTEMPT_TIMEOUT, ensure_control_schema(url)).await;
+        match control_ready {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) if transient_startup_error(&error) => {
+                trace(format!(
+                    "control migrate attempt {attempt} on {} transient: {error}",
+                    label
+                ));
+                last_error = Some(error);
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                continue;
+            }
+            Ok(Err(error)) => panic!("control migrate: {error}"),
+            Err(_elapsed) => {
+                last_error = Some(sqlx::Error::Protocol(format!(
+                    "control migrate attempt {attempt} on {} timed out",
+                    label
+                )));
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                continue;
+            }
+        }
+        match tokio::time::timeout(MIGRATE_ATTEMPT_TIMEOUT, migrate(&pool)).await {
+            Ok(Ok(())) => match tokio::time::timeout(SEED_TIMEOUT, seed(&pool)).await {
+                Ok(Ok(())) => {
+                    unlimited_by_default(&pool).await;
+                    trace(format!("migrate attempt {attempt} ok {}", label));
+                    return pool;
+                }
+                Ok(Err(error)) => panic!("seed: {error}"),
+                Err(_elapsed) => {
+                    let diagnostic = format!(
+                        "seed timed out after {}s on {} after migrate attempt {attempt}",
+                        SEED_TIMEOUT.as_secs(),
+                        label
+                    );
+                    trace(&diagnostic);
+                    best_effort_stderr(&diagnostic);
+                    tokio::time::timeout(POOL_CLOSE_TIMEOUT, pool.close())
+                        .await
+                        .ok();
+                    panic!("{diagnostic}");
+                }
+            },
+            Ok(Err(error)) if transient_startup_error(&error) => {
+                trace(format!(
+                    "migrate attempt {attempt} on {} transient: {error}",
+                    label
+                ));
+                last_error = Some(error);
+                tokio::time::timeout(POOL_CLOSE_TIMEOUT, pool.close())
+                    .await
+                    .ok();
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+            Ok(Err(error)) => panic!("migrate: {error}"),
+            Err(_elapsed) => {
+                let diagnostic = format!(
+                    "migrate attempt {attempt} on {} timed out waiting for SQLx migrate after {}s (Tokio cancellation bound; URL connect_timeout is not sufficient)",
+                    label,
+                    MIGRATE_ATTEMPT_TIMEOUT.as_secs()
+                );
+                trace(&diagnostic);
+                best_effort_stderr(&diagnostic);
+                last_error = Some(sqlx::Error::Protocol(diagnostic));
+                tokio::time::timeout(POOL_CLOSE_TIMEOUT, pool.close())
+                    .await
+                    .ok();
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+        }
+    }
+    panic!(
+        "migrate: {}",
+        last_error
+            .map(|error| error.to_string())
+            .unwrap_or_else(|| "unknown startup error".into())
+    );
 }
 
 impl OwnedTestPostgres {
+    /// A fresh, empty database. Inside the integration lanes it is a new
+    /// database in the lane's shared container; elsewhere a container of its own.
     pub fn spawn() -> Self {
+        let Some((name, port)) = shared_cluster() else {
+            return Self::spawn_dedicated();
+        };
+        wait_for_host_protocol(port, &name);
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let database = format!("t_{}_{stamp}", std::process::id());
+        admin_blocking(
+            port,
+            vec![format!("CREATE DATABASE {}", quoted_identifier(&database))],
+        )
+        .unwrap_or_else(|error| panic!("create test database on {name}: {error}"));
+        trace(format!("spawn database {database} on {name}"));
+        Self {
+            name,
+            url: database_url(port, &database),
+            database: Some(database),
+        }
+    }
+
+    /// A container of its own, for tests that stop and start PostgreSQL or
+    /// check the container's removal. Most tests use [`Self::spawn`].
+    pub fn spawn_dedicated() -> Self {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -634,9 +876,8 @@ impl OwnedTestPostgres {
             }
             let owned = Self {
                 name: pending.name.clone(),
-                url: format!(
-                    "postgres://khanect:khanect@127.0.0.1:{port}/khanect?sslmode=disable&connect_timeout=3"
-                ),
+                url: database_url(port, "khanect"),
+                database: None,
             };
             pending.disarm();
             owned.wait_until_accepting();
@@ -647,6 +888,11 @@ impl OwnedTestPostgres {
 
     pub fn wait_until_accepting(&self) {
         let port = host_port_from_url(&self.url);
+        if self.database.is_some() {
+            // The lane runner owns the shared container and already waited for it.
+            wait_for_host_protocol(port, &self.name);
+            return;
+        }
         let deadline = Instant::now() + READINESS_DEADLINE;
         let mut last_ready = false;
         let mut last_host = false;
@@ -691,7 +937,15 @@ impl OwnedTestPostgres {
         );
     }
 
+    fn require_dedicated(&self, action: &str) {
+        assert!(
+            self.database.is_none(),
+            "{action} needs a container of its own: use OwnedTestPostgres::spawn_dedicated()"
+        );
+    }
+
     pub fn stop(&self) {
+        self.require_dedicated("stop");
         let output = docker_owned(
             &self.name,
             &["stop", "-t", "2", &self.name],
@@ -706,6 +960,7 @@ impl OwnedTestPostgres {
     }
 
     pub fn start(&self) {
+        self.require_dedicated("start");
         let output = docker_owned(&self.name, &["start", &self.name], DOCKER_RUN_TIMEOUT);
         assert!(
             output.status.success(),
@@ -720,96 +975,66 @@ impl OwnedTestPostgres {
     /// limits stay out of tests about other rules. Plan tests make Starter
     /// the default again through the Console.
     pub async fn migrated_pool(&self) -> sqlx::PgPool {
-        let mut last_error = None;
-        for attempt in 1..=8 {
-            self.wait_until_accepting();
-            let database = connect_database(Some(self.url.as_str()));
-            let DatabaseState::Configured(pool) = database else {
-                panic!("test database URL must parse");
-            };
-            trace(format!("migrate attempt {attempt} begin {}", self.name));
-            // Control plane on a temporary pool (closed before state pools
-            // open), then the legacy business path on the returned pool.
-            let control_ready =
-                tokio::time::timeout(MIGRATE_ATTEMPT_TIMEOUT, ensure_control_schema(&self.url))
-                    .await;
-            match control_ready {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) if transient_startup_error(&error) => {
-                    trace(format!(
-                        "control migrate attempt {attempt} on {} transient: {error}",
-                        self.name
-                    ));
-                    last_error = Some(error);
-                    tokio::time::sleep(Duration::from_millis(150)).await;
-                    continue;
-                }
-                Ok(Err(error)) => panic!("control migrate: {error}"),
-                Err(_elapsed) => {
-                    last_error = Some(sqlx::Error::Protocol(format!(
-                        "control migrate attempt {attempt} on {} timed out",
-                        self.name
-                    )));
-                    tokio::time::sleep(Duration::from_millis(150)).await;
-                    continue;
-                }
-            }
-            match tokio::time::timeout(MIGRATE_ATTEMPT_TIMEOUT, migrate(&pool)).await {
-                Ok(Ok(())) => match tokio::time::timeout(SEED_TIMEOUT, seed(&pool)).await {
-                    Ok(Ok(())) => {
-                        unlimited_by_default(&pool).await;
-                        trace(format!("migrate attempt {attempt} ok {}", self.name));
-                        return pool;
-                    }
-                    Ok(Err(error)) => panic!("seed: {error}"),
-                    Err(_elapsed) => {
-                        let diagnostic = format!(
-                            "seed timed out after {}s on {} after migrate attempt {attempt}",
-                            SEED_TIMEOUT.as_secs(),
-                            self.name
-                        );
-                        trace(&diagnostic);
-                        best_effort_stderr(&diagnostic);
-                        tokio::time::timeout(POOL_CLOSE_TIMEOUT, pool.close())
-                            .await
-                            .ok();
-                        panic!("{diagnostic}");
-                    }
-                },
-                Ok(Err(error)) if transient_startup_error(&error) => {
-                    trace(format!(
-                        "migrate attempt {attempt} on {} transient: {error}",
-                        self.name
-                    ));
-                    last_error = Some(error);
-                    tokio::time::timeout(POOL_CLOSE_TIMEOUT, pool.close())
-                        .await
-                        .ok();
-                    tokio::time::sleep(Duration::from_millis(150)).await;
-                }
-                Ok(Err(error)) => panic!("migrate: {error}"),
-                Err(_elapsed) => {
-                    let diagnostic = format!(
-                        "migrate attempt {attempt} on {} timed out waiting for SQLx migrate after {}s (Tokio cancellation bound; URL connect_timeout is not sufficient)",
-                        self.name,
-                        MIGRATE_ATTEMPT_TIMEOUT.as_secs()
-                    );
-                    trace(&diagnostic);
-                    best_effort_stderr(&diagnostic);
-                    last_error = Some(sqlx::Error::Protocol(diagnostic));
-                    tokio::time::timeout(POOL_CLOSE_TIMEOUT, pool.close())
-                        .await
-                        .ok();
-                    tokio::time::sleep(Duration::from_millis(150)).await;
-                }
-            }
+        if let Some(database) = &self.database
+            && let Some(pool) = self.clone_template(database).await
+        {
+            return pool;
         }
-        panic!(
-            "migrate: {}",
-            last_error
-                .map(|error| error.to_string())
-                .unwrap_or_else(|| "unknown startup error".into())
-        );
+        migrate_database(&self.name, &self.url, || self.wait_until_accepting()).await
+    }
+
+    /// Replaces a still-empty test database with a copy of the lane's migrated
+    /// template, built on first use. A database the test already touched keeps
+    /// its contents and is migrated in place, exactly like a dedicated container.
+    async fn clone_template(&self, database: &str) -> Option<sqlx::PgPool> {
+        use sqlx::Connection;
+        let port = host_port_from_url(&self.url);
+        let mut own = sqlx::PgConnection::connect(&self.url)
+            .await
+            .unwrap_or_else(|error| panic!("connect {database}: {error}"));
+        let (relations, sessions): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                      WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                        AND n.nspname NOT LIKE 'pg\\_toast%'),
+                    (SELECT count(*) FROM pg_stat_activity
+                      WHERE datname = current_database() AND pid <> pg_backend_pid())",
+        )
+        .fetch_one(&mut own)
+        .await
+        .unwrap_or_else(|error| panic!("inspect {database}: {error}"));
+        let _ = own.close().await;
+        if relations != 0 || sessions != 0 {
+            trace(format!("{database} already in use; migrating in place"));
+            return None;
+        }
+        let template = template_database_name();
+        let mut admin = admin_connection(port)
+            .await
+            .unwrap_or_else(|error| panic!("test admin connection: {error}"));
+        tokio::time::timeout(
+            TEMPLATE_BUILD_TIMEOUT,
+            ensure_template(&mut admin, port, &template),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("building the migrated template {template} timed out"));
+        let quoted = quoted_identifier(database);
+        for statement in [
+            format!("DROP DATABASE {quoted}"),
+            format!(
+                "CREATE DATABASE {quoted} TEMPLATE {}",
+                quoted_identifier(&template)
+            ),
+        ] {
+            admin_execute(&mut admin, statement)
+                .await
+                .unwrap_or_else(|error| panic!("clone the migrated template: {error}"));
+        }
+        let _ = admin.close().await;
+        trace(format!("cloned {template} into {database}"));
+        let DatabaseState::Configured(pool) = connect_database(Some(self.url.as_str())) else {
+            panic!("test database URL must parse");
+        };
+        Some(pool)
     }
 
     pub async fn router(&self) -> (axum::Router, sqlx::PgPool) {
@@ -819,9 +1044,94 @@ impl OwnedTestPostgres {
     }
 }
 
+/// Builds the migrated template under a cluster-wide advisory lock: migrate a
+/// scratch database, then rename it, so a half-built template is never cloned.
+async fn ensure_template(admin: &mut sqlx::PgConnection, port: u16, template: &str) {
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(TEMPLATE_LOCK_KEY)
+        .execute(&mut *admin)
+        .await
+        .expect("template lock");
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")
+            .bind(template)
+            .fetch_one(&mut *admin)
+            .await
+            .expect("template lookup");
+    if !exists {
+        let build = format!("{template}_build");
+        for statement in [
+            format!(
+                "DROP DATABASE IF EXISTS {} WITH (FORCE)",
+                quoted_identifier(&build)
+            ),
+            format!("CREATE DATABASE {}", quoted_identifier(&build)),
+        ] {
+            admin_execute(admin, statement)
+                .await
+                .unwrap_or_else(|error| panic!("prepare the template build: {error}"));
+        }
+        let url = database_url(port, &build);
+        let pool = migrate_database(&build, &url, || wait_for_host_protocol(port, &build)).await;
+        tokio::time::timeout(POOL_CLOSE_TIMEOUT, pool.close())
+            .await
+            .ok();
+        sqlx::query(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+              WHERE datname = $1 AND pid <> pg_backend_pid()",
+        )
+        .bind(&build)
+        .execute(&mut *admin)
+        .await
+        .expect("close template build sessions");
+        admin_execute(
+            admin,
+            format!(
+                "ALTER DATABASE {} RENAME TO {}",
+                quoted_identifier(&build),
+                quoted_identifier(template)
+            ),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("publish the migrated template: {error}"));
+        trace(format!("built template {template}"));
+    }
+    sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(TEMPLATE_LOCK_KEY)
+        .execute(&mut *admin)
+        .await
+        .expect("template unlock");
+}
+
 impl Drop for OwnedTestPostgres {
     fn drop(&mut self) {
         if !is_owned_container_name(&self.name) {
+            return;
+        }
+        if let Some(database) = &self.database {
+            // The lane's container outlives this test: remove its database and
+            // anything it changed cluster-wide (roles, role settings).
+            trace(format!("drop database {database} on {}", self.name));
+            let result = admin_blocking(
+                host_port_from_url(&self.url),
+                vec![
+                    format!(
+                        "DROP DATABASE IF EXISTS {} WITH (FORCE)",
+                        quoted_identifier(database)
+                    ),
+                    "DO $$ DECLARE role_name text; BEGIN
+                       FOR role_name IN SELECT rolname FROM pg_roles
+                         WHERE rolname NOT LIKE 'pg\\_%' AND rolname <> current_user LOOP
+                         EXECUTE format('DROP ROLE %I', role_name);
+                       END LOOP;
+                     END $$"
+                        .to_string(),
+                    "ALTER ROLE CURRENT_USER RESET ALL".to_string(),
+                ],
+            );
+            if let Err(error) = result {
+                best_effort_stderr(format!("shared test database cleanup failed: {error}"));
+            }
             return;
         }
         trace(format!("drop rm -fv {}", self.name));

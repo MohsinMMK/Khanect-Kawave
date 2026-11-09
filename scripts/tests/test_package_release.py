@@ -99,3 +99,43 @@ class PackageReleaseTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.package()
         self.assertEqual(self.destination.read_bytes(), b"preserved")
+
+    def stage(self) -> Path:
+        handoff = self.root / "handoff" / "123-release"
+        with patch.object(PACKAGE.subprocess, "check_output", return_value="a" * 40):
+            PACKAGE.stage_binaries(self.root, handoff)
+        return handoff
+
+    def package_staged(self, handoff: Path, commit: str = "a" * 40) -> None:
+        with patch.object(PACKAGE.subprocess, "check_output", return_value=commit):
+            PACKAGE.package_release(self.root, self.destination,
+                                    PACKAGE.staged_binaries(self.root, handoff))
+
+    def test_staged_binaries_package_without_the_build_cache(self) -> None:
+        handoff = self.stage()
+        for binary in (self.root / "backend" / "target" / "release").iterdir():
+            binary.write_bytes(b"a later build in the cache")
+        self.package_staged(handoff)
+        with tarfile.open(self.destination) as archive:
+            asset = archive.extractfile("bin/khanect-api")
+            assert asset is not None
+            self.assertEqual(asset.read(), b"compiled test fixture")
+
+    def test_staged_binaries_from_another_commit_are_refused(self) -> None:
+        handoff = self.stage()
+        with self.assertRaisesRegex(ValueError, "different source commit"):
+            self.package_staged(handoff, commit="b" * 40)
+        self.assertFalse(self.destination.exists())
+
+    def test_changed_staged_binary_is_refused(self) -> None:
+        handoff = self.stage()
+        (handoff / "release" / "khanect-console").write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError, "checksum differs: khanect-console"):
+            self.package_staged(handoff)
+        self.assertFalse(self.destination.exists())
+
+    def test_staging_never_overwrites_a_handoff(self) -> None:
+        handoff = self.stage()
+        with self.assertRaises(FileExistsError):
+            with patch.object(PACKAGE.subprocess, "check_output", return_value="a" * 40):
+                PACKAGE.stage_binaries(self.root, handoff)

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Second Mac CI runner, under your own macOS account. Unlike install.sh's hidden account it can
-# use your Docker Desktop, so it also takes integration shards and the security audit. Jobs run
+# use your Docker Desktop, so it also takes the integration tests and the security audit. Jobs run
 # as you and can read your home folder; the repository is private, so only workflows from its
 # own collaborators run here. Rust and Cargo get their own folders inside the runner, so CI
 # never changes your default toolchain, and CI cleanup leaves your pnpm store and Docker alone.

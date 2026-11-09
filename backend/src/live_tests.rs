@@ -181,7 +181,7 @@ async fn base_unit_snapshot_serializes_with_first_history_assignment() {
 #[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
 async fn readiness_recovers_after_database_starts_without_api_restart() {
     let _guard = LIVE_DB.lock().await;
-    let postgres = OwnedTestPostgres::spawn();
+    let postgres = OwnedTestPostgres::spawn_dedicated();
     assert!(
         is_owned_container_name(&postgres.name),
         "recovery lifecycle must target only the owned ephemeral container"

@@ -214,11 +214,11 @@ Each source gets 3 seconds and the whole look-up 6, the last second of it kept f
 | `scripts/ci-checks.sh backend\|frontend\|python\|security` | Independent check lanes shared by local and CI runs. No runtime, dotenv or business DB. |
 | `scripts/ci-plan.py` | Conservative lane selection from Git history (`--base` locally, event payload in CI). |
 | `scripts/ci-gate.py` | Aggregate `verify` gate: rejects failed classifiers, failed checks and unexpected skips. |
-| `scripts/ci-runner.py frontend-runner\|rust-home\|rust-target\|sweep` | Picks the Mac or VPS for the frontend lane, gives the runner its own `CARGO_HOME`/`RUSTUP_HOME`, points cargo at the runner's persistent build cache, and runs the automatic runner cleanup. |
+| `scripts/ci-runner.py frontend-runner\|rust-home\|rust-target\|sweep` | Picks the Mac or VPS for the frontend and integration lanes, gives the runner its own `CARGO_HOME`/`RUSTUP_HOME`, points cargo at the runner's persistent build cache, and runs the automatic runner cleanup. |
 | `scripts/ci-mac-runner/` | Installs or removes the optional Mac CI runners: the hidden-account runner (`install.sh`, `uninstall.sh`) and the owner's own runner (`install-owner.sh`, `uninstall-owner.sh`); see [operations](operations.md#ci-runner). |
-| `scripts/ci-shards.py prepare\|prepare-once\|run` | Compiles the library test executable once (`prepare-once` reuses a finished compile of the same run on that machine), validates the shard manifest, runs one shard's exact ignored tests serially. |
-| `scripts/ci-integration-shards.json` | Manifest assigning every ignored library test to exactly one shard, with timing estimates. |
-| `scripts/package-release.py <dest.tar.gz>` | Packages `frontend/dist` and the three release binaries with a manifest: source commit, per-file SHA-256 and the embedded migration inventory (version, sqlx SHA-384) used by automatic deploys. |
+| `scripts/ci-shards.py prepare\|run-lanes` | Compiles the library test executable and validates the shard manifest, then runs the plan's exact ignored tests in parallel lanes, each with its own PostgreSQL container. |
+| `scripts/ci-integration-shards.json` | Manifest assigning every ignored library test to exactly one shard, with timing estimates that order the lanes' queue. |
+| `scripts/package-release.py <dest.tar.gz>` | `--stage-binaries DIR` copies the compiled release binaries with their commit and SHA-256 for a later job; `--staged-binaries DIR` packages them after checking both. Packages `frontend/dist` and the five release binaries with a manifest: source commit, per-file SHA-256 and the embedded migration inventory (version, sqlx SHA-384) used by automatic deploys. |
 | `scripts/vps/` | VPS auto-deployer (`kawave-autodeploy.py`), its systemd service/timer and one-time installer. Runs only on the production VPS; see [automatic deploys](operations.md#automatic-deploys). |
 | `scripts/backup-rehearsal-db.sh`, `scripts/restore-rehearsal-db.sh` | Guarded rehearsal backup/restore; not production backup tools. |
 | `scripts/rehearsal-db-validate.py` | URL/name/port guard used by the rehearsal scripts; never connects. |
@@ -254,8 +254,8 @@ From the repository root:
 | Mode | What runs | Order |
 | --- | --- | --- |
 | quick (default) | `ci-checks.sh` backend, frontend and python lanes | Concurrent. Frontend streams; backend and Python output is buffered and printed at the end with a per-lane status line. Each lane stops at its own first failure; any failed lane fails the run. |
-| `full` | Renderer check, backend lane, shard manifest check (`ci-shards.py prepare`), `cargo audit`, `cargo test --locked -- --ignored --test-threads=1`, frontend lane, `pnpm audit --json`, python lane | Sequential; stops at the first failure. Requires Docker, `cargo-audit` and `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` (absolute regular non-symlink executable, checked before anything runs). Creates and reports a PDF evidence directory if `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` is unset. |
-| `focused BASE` | `ci-plan.py --base BASE`, then selected backend/frontend lanes, the python lane, and selected integration shards (serial) | Compares BASE with staged/unstaged tracked work and non-ignored untracked files. A full plan runs `full` instead. |
+| `full` | Renderer check, backend lane, `cargo audit`, every integration test (`ci-shards.py prepare`, then `run-lanes` with `ci-plan.py --full`), frontend lane, `pnpm audit --json`, python lane | Sequential; stops at the first failure. Requires Docker, `cargo-audit` and `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` (absolute regular non-symlink executable, checked before anything runs). Creates and reports a PDF evidence directory if `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` is unset. |
+| `focused BASE` | `ci-plan.py --base BASE`, then selected backend/frontend lanes, the python lane, and the selected integration tests (`run-lanes`) | Compares BASE with staged/unstaged tracked work and non-ignored untracked files. A full plan runs `full` instead. |
 
 Rules:
 
@@ -304,12 +304,12 @@ Backend integration tests:
 
 `.github/workflows/verify.yml` ("Verify and package main") runs on PRs to `main`, pushes to `main`, `v*` tag pushes, `merge_group` (`checks_requested`) and manual dispatch. There is no workflow-level path filter. Same-ref runs cancel earlier ones.
 
-Jobs: `plan` → `backend`, `frontend`, `python`, `security` (independent) → `integration` (matrix, after `backend`) → `verify` (always runs) → `release`.
+Jobs: `plan` → `backend`, `frontend`, `python`, `security`, `integration` and, when the plan releases, `release-build` (all independent) → `verify` (always runs) → `release` (packaging only, after `verify`, `frontend` and `release-build`).
 
-`plan`, `backend`, `verify` and the Linux `release` build run on the two VPS runners (`runs-on: [self-hosted, kawave-vps]`). `frontend` goes to a Mac runner (`kawave-mac`) while the Mac is online on the tailnet, otherwise to the VPS. While the Mac is online, `integration` shards and `security` take any free runner with Rust, Docker and Chrome (`kawave-docker`: both VPS runners and the owner's Mac runner) and `python` takes any free runner (`self-hosted`); while it is offline they stay on `kawave-vps`, because a sleeping Mac can still look online to GitHub. `plan` writes the three choices as `frontend_runs_on`, `any_runs_on` and `docker_runs_on`. See [operations](operations.md#ci-runner). At most two VPS jobs run at once; the rest queue.
+`plan`, `backend`, `verify`, `release-build` and `release` run on the two VPS runners (`runs-on: [self-hosted, kawave-vps]`). `frontend` goes to a Mac runner (`kawave-mac`) while the Mac is online on the tailnet, otherwise to the VPS. While the Mac is online, `integration` goes to the owner's Mac runner (`kawave-mac` with `kawave-docker`), `security` takes any free runner with Rust, Docker and Chrome (`kawave-docker`) and `python` takes any free runner (`self-hosted`); while it is offline they stay on `kawave-vps`, because a sleeping Mac can still look online to GitHub. `plan` writes the four choices as `frontend_runs_on`, `integration_runs_on`, `any_runs_on` and `docker_runs_on`. See [operations](operations.md#ci-runner). At most two VPS jobs run at once; the rest queue.
 
 - Every job that installs the Rust toolchain first switches to the runner's own Rust install (`~/.cache/kawave-ci/rust-home-<runner>`), so runners on one machine never share `~/.cargo` or `~/.rustup`.
-- `backend`, `release` and a shard that compiles its own tests build in a per-runner cargo folder outside the checkout (`~/.cache/kawave-ci/cargo-target-<runner>`), so unchanged dependencies are not recompiled. It starts from scratch weekly or above 15 GiB. `backend/build.rs` makes cargo rebuild when a migration file is added or removed, because `sqlx::migrate!` embeds both folders.
+- `backend`, `integration` and `release-build` build in a per-runner cargo folder outside the checkout (`~/.cache/kawave-ci/cargo-target-<runner>`), so unchanged dependencies are not recompiled. It starts from scratch weekly or above 15 GiB. `backend/build.rs` makes cargo rebuild when a migration file is added or removed, because `sqlx::migrate!` embeds both folders.
 - `verify` and `frontend` end with `ci-runner.py sweep`, at most once per runner per 20 hours: old runner logs, other Node versions and unused Rust caches; pnpm store, Docker images, containers, volumes and build cache when no other job runs on that machine. Cleanup never fails a job.
 
 Gate policy (`scripts/ci-gate.py`):
@@ -333,19 +333,21 @@ PRs compare against the single merge base; pushes compare before/after. Push, ma
 
 Any full-fallback path overrides narrow selection; combined narrow changes select both lanes. New mappings need routing regressions in `scripts/tests/test_ci.py` and cross-layer review.
 
-### Integration shards
+### Integration lanes
 
-- `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard. Balancing uses approximate per-test seconds from a serial Linux run; they are estimates, not measured speedups.
-- `ci-shards.py prepare` compiles locked test executables once, lists ignored tests without running them, and rejects missing, obsolete or duplicate assignments. It also rejects ignored tests in bin/integration targets and ignored doctests until explicit shard support exists. It writes the executable and its metadata (source commit, binary SHA-256, inventory) to `~/kawave-ci-handoff/<run id>` on the VPS runner instead of a GitHub artifact, because downloads from GitHub to the VPS are slower than compiling; directories older than two days are removed by the next backend job. A shard on another machine (the owner's Mac runner) finds no handoff there, so it runs `prepare-once` into its own `~/kawave-ci-handoff/<run id>`: a lock lets one shard compile while the others wait, and later shards of the run reuse the finished folder.
-- Each shard is a separate job, validates the handed-over executable and matrix coverage, and runs each test with `--ignored --exact <name> --test-threads=1`. Each invocation must report exactly one pass.
-- CI shards set `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` to `/opt/google/chrome/chrome` on Linux and to Google Chrome in `/Applications` on macOS, write renderer evidence to a per-job `runner.temp` directory and upload it per shard.
-- **Adding or renaming an ignored test requires a manifest update, or CI fails closed.** CI sharding does not authorize local concurrency.
+- `scripts/ci-integration-shards.json` assigns every ignored library test to exactly one shard. The shards are no longer separate jobs; the manifest keeps inventory complete and its per-test seconds (estimates from a serial run) put the slowest tests first in the queue.
+- `ci-shards.py prepare` compiles locked test executables, lists ignored tests without running them, and rejects missing, obsolete or duplicate assignments. It also rejects ignored tests in bin/integration targets and ignored doctests until explicit shard support exists. It writes the executable and its metadata (source commit, binary SHA-256, inventory) to the job's own `runner.temp`.
+- `ci-shards.py run-lanes` validates the executable and the plan's selection, then starts one PostgreSQL container per lane (`khanect-live-test-pg-lane<n>-<pid>-…`, loopback port, fsync off) and runs each test with `--ignored --exact <name> --test-threads=1`, one test per lane at a time; each invocation must report exactly one pass. Lanes default to a third of the CPUs, two to four (`KAWAVE_INTEGRATION_LANES` or `--lanes` overrides it); `--timings FILE` records each test's seconds. It removes only the containers it started. The CI job compiles and runs at `nice -n 10`, because it starts with the frontend job on the Mac and the backend checks on the VPS.
+- Inside a lane the fixture (`backend/src/test_support.rs`) reads `KHANECT_TEST_POSTGRES_CONTAINER`/`_PORT`: each test gets its own database, and `migrated_pool()` clones it from a template migrated once per test executable (`kawave_tmpl_<hash>`, built under an advisory lock). Teardown drops the database and any roles the test created and resets the shared login role. Tests that stop or restart PostgreSQL use `OwnedTestPostgres::spawn_dedicated()`, which keeps a container of their own. Without the variables (a single test run by hand) every test gets its own container as before.
+- CI sets `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` to `/opt/google/chrome/chrome` on Linux and to Google Chrome in `/Applications` on macOS, writes renderer evidence to a per-job `runner.temp` directory and uploads it.
+- **Adding or renaming an ignored test requires a manifest update, or CI fails closed.** Lanes are the only supported local concurrency; keep other Docker suites serialized.
 
 ### Release job
 
 - Runs only when `verify` succeeded and the plan allows release: `push` or `workflow_dispatch` on `refs/heads/main` or `refs/tags/v*`. PRs and merge groups never package. Manual dispatch on other branches validates fully without packaging.
 - Tags must be ancestors of `origin/main` (`git merge-base --is-ancestor`).
-- Builds `cargo build --locked --release --manifest-path backend/Cargo.toml --bins`, reuses the same run's `frontend-dist-<sha>` artifact, runs `scripts/package-release.py`, and uploads `kawave-linux-<sha>` (14-day retention).
+- `release-build` starts with the checks when the plan releases: it builds `cargo build --locked --release --manifest-path backend/Cargo.toml --bins` and stages the binaries with `package-release.py --stage-binaries` in `~/kawave-ci-handoff/<run id>-release` on the VPS (folders older than two days are removed by the next one).
+- `release` waits for `verify`, `frontend` and `release-build`, checks the staged binaries' commit and checksums (`--staged-binaries`), reuses the same run's `frontend-dist-<sha>` artifact, packages and uploads `kawave-linux-<sha>` (14-day retention), then removes the handoff. A failed check leaves the compiled binaries unpackaged, so nothing deploys.
 - No workflow step deploys or receives production credentials; the VPS pulls verified artifacts itself. Caches hold toolchain/dependency output only, never dotenv files, credentials, backups or shop data. Deployment is in [operations](operations.md#release-procedure).
 
 ## Dependency maintenance

@@ -1,8 +1,8 @@
 #!/bin/bash
-# Job-started hook of the owner runner: keep the Mac awake for the job and, for integration
-# shards, make sure Docker Desktop is running, because they start their databases there.
+# Job-started hook of the owner runner: keep the Mac awake for the job and, for the integration
+# tests, make sure Docker Desktop is running, because they start their databases there.
 nohup /usr/bin/caffeinate -i -t 3600 >/dev/null 2>&1 &
-# Only integration shards need Docker; other jobs must not wait or fail on Docker Desktop. An
+# Only the integration tests need Docker; other jobs must not wait or fail on Docker Desktop. An
 # unknown job (no GITHUB_JOB) still checks, the safe side.
 [[ -n "${GITHUB_JOB:-}" && "$GITHUB_JOB" != integration ]] && exit 0
 docker info >/dev/null 2>&1 && exit 0

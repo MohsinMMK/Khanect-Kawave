@@ -29,11 +29,11 @@ jobs:
       backend: ${{ steps.select.outputs.backend }}
       frontend: ${{ steps.select.outputs.frontend }}
       integration: ${{ steps.select.outputs.integration }}
-      matrix: ${{ steps.select.outputs.matrix }}
       release: ${{ steps.select.outputs.release }}
       frontend_runs_on: ${{ steps.runner.outputs.frontend_runs_on }}
       any_runs_on: ${{ steps.runner.outputs.any_runs_on }}
       docker_runs_on: ${{ steps.runner.outputs.docker_runs_on }}
+      integration_runs_on: ${{ steps.runner.outputs.integration_runs_on }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,8 +45,8 @@ jobs:
         run: python3 scripts/ci-plan.py
       - name: Choose the runners
         id: runner
-        # While the Mac's tailnet node is online the Mac runner takes the frontend lane and shared
-        # jobs may use any free runner; otherwise everything stays on the VPS. A sleeping Mac can
+        # While the Mac's tailnet node is online the Mac runners take the frontend and integration
+        # lanes and shared jobs may use any free runner; otherwise everything stays on the VPS. A sleeping Mac can
         # still look online to GitHub, so this check, not GitHub, decides. Leave the repository
         # variable empty to keep every job on the VPS.
         env:
@@ -73,16 +73,6 @@ jobs:
         run: python3 scripts/ci-runner.py rust-target
       - name: Backend formatting, lint and unit tests
         run: bash scripts/ci-checks.sh backend
-      - name: Compile and validate exhaustive integration inventory
-        if: needs.plan.outputs.integration == 'true'
-        # Shards run on the same VPS, so the executable is handed over on local disk: downloading
-        # GitHub artifacts from the VPS takes longer than compiling. Shards still verify commit and checksum.
-        run: |
-          handoff="$HOME/kawave-ci-handoff"
-          mkdir -p "$handoff"
-          find "$handoff" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} +
-          rm -rf "$handoff/$GITHUB_RUN_ID"
-          python3 scripts/ci-shards.py prepare --artifact-dir "$handoff/$GITHUB_RUN_ID"
 
   frontend:
     needs: plan
@@ -146,55 +136,36 @@ jobs:
         run: bash scripts/ci-checks.sh security
 
   integration:
-    needs: [plan, backend]
+    # Compiles its own tests instead of waiting for the backend checks: the two run side by side.
+    needs: plan
     if: needs.plan.outputs.integration == 'true'
-    runs-on: ${{ fromJSON(needs.plan.outputs.docker_runs_on) }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.integration_runs_on) }}
+    timeout-minutes: 45
     env:
       CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
-      CI_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
-      - name: Find the tests the backend job compiled
-        id: handoff
-        # The backend job hands its compiled tests over on the VPS disk. A shard on another machine
-        # compiles them there once per run, and later shards on that machine reuse them.
-        run: |
-          if [[ -f "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID/metadata.json" ]]; then
-            echo "compile=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "compile=true" >> "$GITHUB_OUTPUT"
-          fi
       - name: Use this runner's own Rust install
-        if: steps.handoff.outputs.compile == 'true'
         run: python3 scripts/ci-runner.py rust-home
       - uses: dtolnay/rust-toolchain@1.99.1
-        if: steps.handoff.outputs.compile == 'true'
       - name: Use this runner's Rust build cache
-        if: steps.handoff.outputs.compile == 'true'
         run: python3 scripts/ci-runner.py rust-target
-      - name: Compile and validate the integration tests on this machine
-        if: steps.handoff.outputs.compile == 'true'
-        # Under a lock: two shards on one machine compile once and never into each other's folder.
-        run: |
-          handoff="$HOME/kawave-ci-handoff"
-          mkdir -p "$handoff"
-          find "$handoff" -mindepth 1 -maxdepth 1 -mtime +2 ! -name "$GITHUB_RUN_ID*" -exec rm -rf {} +
-          python3 scripts/ci-shards.py prepare-once --artifact-dir "$handoff/$GITHUB_RUN_ID"
-      - name: Run assigned exact integration tests serially
-        # Per-job evidence directory: shards share one persistent runner, so /tmp would leak files between them.
+      - name: Compile and validate exhaustive integration inventory
+        # Lower priority: this starts with the frontend job (same Mac) and the backend checks
+        # (VPS, beside production), whose timing-sensitive tests should win the CPU.
+        run: nice -n 10 python3 scripts/ci-shards.py prepare --artifact-dir "${{ runner.temp }}/kawave-integration"
+      - name: Run every selected exact integration test in parallel lanes
+        # Each lane owns one PostgreSQL container and runs one test at a time; each test gets its own
+        # database cloned from a migrated template. Per-job evidence directory: /tmp is shared.
         env:
           KHANECT_DOCUMENT_RENDERER_EXECUTABLE: ${{ runner.os == 'macOS' && '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' || '/opt/google/chrome/chrome' }}
           KHANECT_DOCUMENT_PDF_EVIDENCE_DIR: ${{ runner.temp }}/kawave-pdf-evidence
-        run: python3 scripts/ci-shards.py run --artifact-dir "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID" --shard "$CI_SHARD"
+        run: nice -n 10 python3 scripts/ci-shards.py run-lanes --artifact-dir "${{ runner.temp }}/kawave-integration"
       - name: Preserve owned renderer evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: renderer-evidence-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.shard }}
+          name: renderer-evidence-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/kawave-pdf-evidence/
           retention-days: 14
           if-no-files-found: ignore
@@ -227,11 +198,36 @@ jobs:
         continue-on-error: true
         run: python3 scripts/ci-runner.py sweep
 
-  release:
-    needs: [plan, verify, frontend]
-    if: needs.verify.result == 'success' && needs.plan.outputs.release == 'true'
+  # The optimized build starts with the checks; only packaging waits for them to pass.
+  release-build:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
     runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use this runner's own Rust install
+        run: python3 scripts/ci-runner.py rust-home
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Use this runner's Rust build cache
+        run: python3 scripts/ci-runner.py rust-target
+      - name: Compile locked optimized Linux release
+        run: cargo build --locked --release --manifest-path backend/Cargo.toml --bins
+      - name: Hand the binaries to the packaging job on this disk
+        # Packaging runs on the VPS too, so local disk beats a GitHub artifact round trip. It still
+        # verifies the commit and every checksum.
+        run: |
+          handoff="$HOME/kawave-ci-handoff"
+          mkdir -p "$handoff"
+          find "$handoff" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} +
+          rm -rf "$handoff/$GITHUB_RUN_ID-release"
+          python3 scripts/package-release.py --stage-binaries "$handoff/$GITHUB_RUN_ID-release"
+
+  release:
+    needs: [plan, verify, frontend, release-build]
+    if: needs.verify.result == 'success' && needs.release-build.result == 'success' && needs.plan.outputs.release == 'true'
+    runs-on: [self-hosted, kawave-vps]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -239,22 +235,21 @@ jobs:
       - name: Require release tags to reference accepted main history
         if: startsWith(github.ref, 'refs/tags/v')
         run: git merge-base --is-ancestor HEAD origin/main
-      - name: Use this runner's own Rust install
-        run: python3 scripts/ci-runner.py rust-home
-      - uses: dtolnay/rust-toolchain@1.99.1
       - uses: actions/download-artifact@v8
         with:
           name: frontend-dist-${{ github.sha }}
           path: frontend/dist/
-      - name: Use this runner's Rust build cache
-        run: python3 scripts/ci-runner.py rust-target
-      - name: Compile locked optimized Linux release
-        run: cargo build --locked --release --manifest-path backend/Cargo.toml --bins
       - name: Package application files only
-        run: python3 scripts/package-release.py "${{ runner.temp }}/kawave-linux-${{ github.sha }}.tar.gz"
+        run: >-
+          python3 scripts/package-release.py "${{ runner.temp }}/kawave-linux-${{ github.sha }}.tar.gz"
+          --staged-binaries "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID-release"
       - uses: actions/upload-artifact@v7
         with:
           name: kawave-linux-${{ github.sha }}
           path: ${{ runner.temp }}/kawave-linux-${{ github.sha }}.tar.gz
           retention-days: 14
           if-no-files-found: error
+      - name: Remove the handed-over binaries
+        # Only after a successful upload, so a rerun of this job alone can still package them.
+        continue-on-error: true
+        run: rm -rf "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID-release"

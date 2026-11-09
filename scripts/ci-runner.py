@@ -20,10 +20,13 @@ HOUR = 3_600
 DAY = 24 * HOUR
 MAC_LABELS = ["self-hosted", "kawave-mac"]
 VPS_LABELS = ["self-hosted", "kawave-vps"]
-# While the Mac is awake, jobs that need no Linux take any free runner, and integration shards
-# and the audit any runner with Docker and Rust (the VPS runners and the owner's Mac runner).
+# While the Mac is awake, jobs that need no Linux take any free runner, and the audit
+# any runner with Docker and Rust (the VPS runners and the owner's Mac runner).
 ANY_LABELS = ["self-hosted"]
 DOCKER_LABELS = ["self-hosted", "kawave-docker"]
+# The Mac runner with Docker and Rust is faster than the VPS for the integration lanes and keeps
+# the VPS free for the backend checks and the release build.
+MAC_DOCKER_LABELS = ["self-hosted", "kawave-mac", "kawave-docker"]
 # A Rust cache is rebuilt from scratch weekly, or sooner when it outgrows its share of disk.
 TARGET_MAX_AGE = 7 * DAY
 TARGET_MAX_BYTES = 15 * 2**30
@@ -100,6 +103,7 @@ def runner_outputs(frontend_labels):
         "frontend_runs_on": frontend_labels,
         "any_runs_on": ANY_LABELS if awake else VPS_LABELS,
         "docker_runs_on": DOCKER_LABELS if awake else VPS_LABELS,
+        "integration_runs_on": MAC_DOCKER_LABELS if awake else VPS_LABELS,
     }
 
 

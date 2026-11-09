@@ -380,33 +380,74 @@ class ShardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             shards.validate_selection(plan, self.manifest, self.names)
 
-    def test_runner_rejects_zero_tests_and_nonzero_exit(self):
-        name = self.manifest["shards"][0]["tests"][0]["name"]
+    def lane_plan(self, names):
         plan = planner.classify([], trusted=True)
         plan["full"] = False
-        plan["integration_tests"] = [name]
-        plan["matrix"] = {"include": [{"shard": 0}]}
-        for code, output in ((0, "test result: ok. 0 passed; 0 failed; 0 ignored;"), (1, "failed")):
-            with patch.object(shards, "load_artifact", return_value=(Path("/unused"), sorted(self.names))), \
-                 patch.object(shards.subprocess, "run", return_value=subprocess.CompletedProcess([], code, stdout=output)):
-                with self.assertRaises(ValueError):
-                    shards.run_shard(Path("/unused"), 0, plan)
+        plan["integration_tests"] = names
+        plan["matrix"] = {"include": [{"shard": shard["index"]} for shard in self.manifest["shards"]
+                                      if any(test["name"] in names for test in shard["tests"])]}
+        return plan
 
-    def test_prepare_once_reuses_a_finished_compile_and_replaces_a_half_one(self):
-        def compiled(destination):
-            destination.mkdir(parents=True)
-            (destination / "metadata.json").write_text("{}")
+    def run_lanes_with(self, plan, outputs, lanes=2):
+        """Run lanes with fake containers and fake test processes; returns the tests that ran."""
+        ran = self.ran = []
 
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "run-1"
-            target.mkdir()
-            (target / "partial").write_text("left by a failed compile")
-            with patch.object(shards, "prepare", side_effect=compiled) as preparing:
-                shards.prepare_once(target)
-                shards.prepare_once(target)
-            self.assertEqual(preparing.call_count, 1)
-            self.assertFalse((target / "partial").exists())
-            self.assertTrue((Path(directory) / "run-1.lock").exists())
+        class FakeProcess:
+            def __init__(self, command, **_):
+                ran.append(command[3])
+                self.returncode, self.output = outputs(command[3])
+
+            def communicate(self):
+                return self.output, None
+
+            def kill(self):
+                pass
+
+        started, removed = [], []
+
+        def fake_start(index, owned):
+            owned.add(f"{shards.OWNED_PREFIX}lane{index}")
+            started.append(index)
+            return f"{shards.OWNED_PREFIX}lane{index}", 40000 + index
+
+        with patch.object(shards, "load_artifact", return_value=(Path("/unused"), sorted(self.names))), \
+             patch.object(shards, "start_lane_postgres", side_effect=fake_start), \
+             patch.object(shards, "remove_container", side_effect=removed.append), \
+             patch.object(shards.subprocess, "Popen", side_effect=FakeProcess), \
+             patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}):
+            try:
+                shards.run_lanes(Path("/unused"), plan, lanes)
+            finally:
+                self.assertEqual(sorted(removed), sorted(f"{shards.OWNED_PREFIX}lane{index}" for index in started))
+        return ran
+
+    def test_lanes_run_every_selected_test_once_longest_first(self):
+        tests = sorted((test for shard in self.manifest["shards"] for test in shard["tests"]),
+                       key=lambda test: -test["estimated_seconds"])
+        names = [tests[-1]["name"], tests[0]["name"], tests[1]["name"]]
+        ok = (0, "test result: ok. 1 passed; 0 failed; 0 ignored;\n")
+        ran = self.run_lanes_with(self.lane_plan(names), lambda _name: ok, lanes=1)
+        self.assertEqual(ran, [tests[0]["name"], tests[1]["name"], tests[-1]["name"]])
+        self.assertEqual(sorted(self.run_lanes_with(self.lane_plan(names), lambda _name: ok, lanes=3)),
+                         sorted(names))
+
+    def test_lanes_reject_zero_tests_and_nonzero_exit_but_finish_the_rest(self):
+        names = [shard["tests"][0]["name"] for shard in self.manifest["shards"]][:2]
+        for failing in ((0, "test result: ok. 0 passed; 0 failed; 0 ignored;"), (1, "failed")):
+            outputs = lambda name: failing if name == names[0] else (0, "test result: ok. 1 passed; 0 failed; 0 ignored;")
+            with self.assertRaisesRegex(ValueError, names[0]):
+                self.run_lanes_with(self.lane_plan(names), outputs, lanes=1)
+            self.assertEqual(sorted(self.ran), sorted(names))  # one failure does not stop the others
+
+    def test_lane_ports_and_container_names_stay_owned(self):
+        self.assertEqual(shards.published_port("127.0.0.1:49153\n"), 49153)
+        with self.assertRaises(ValueError):
+            shards.published_port("0.0.0.0:49153\n[::]:49153\n")
+        self.assertTrue({5433, 5173, 8080}.issubset(shards.RESERVED_PORTS))
+        with self.assertRaises(ValueError):
+            shards.remove_container("khanect-pos-foundation-postgres")
+        self.assertGreaterEqual(shards.default_lanes(), 2)
+        self.assertLessEqual(shards.default_lanes(), 4)
 
 
 class LocalCommandTests(unittest.TestCase):
@@ -464,13 +505,16 @@ class LocalCommandTests(unittest.TestCase):
             full = subprocess.run(["bash", str(script), "full"], env=env, capture_output=True)
             self.assertEqual(full.returncode, 0)
             full_commands = log.read_text().splitlines()
-            self.assertRegex(full_commands[3], r"^python3 \S+/scripts/ci-shards\.py prepare --artifact-dir \S+/compiled$")
-            self.assertEqual(full_commands[4:6], ["cargo audit", "cargo test --locked -- --ignored --test-threads=1"])
+            self.assertEqual(full_commands[3], "cargo audit")
+            self.assertRegex(full_commands[4], r"^python3 \S+/scripts/ci-shards\.py prepare --artifact-dir \S+/compiled$")
+            self.assertRegex(full_commands[5], r"^python3 \S+/scripts/ci-plan\.py --full$")
+            self.assertRegex(full_commands[6], r"^python3 \S+/scripts/ci-shards\.py run-lanes --artifact-dir \S+/compiled$")
             self.assertIn("pnpm audit --json", full_commands)
             self.assertIn("pnpm run lint", full_commands)
             self.assertIn("pnpm run test", full_commands)
             self.assertFalse(any("cached:" in command for command in full_commands))
-            self.assertEqual(sum("--ignored" in command for command in full_commands), 1)
+            self.assertEqual(sum("run-lanes" in command for command in full_commands), 1)
+            self.assertFalse(any("--ignored" in command for command in full_commands))
             log.unlink()
             env["CI_FAIL_COMMAND"] = "clippy --locked --all-targets -- -D warnings"
             failed = subprocess.run(["bash", str(script)], env=env, capture_output=True)
