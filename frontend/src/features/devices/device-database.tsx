@@ -15,8 +15,8 @@ import {
   DatabaseTextCell,
 } from "@/components/database/database-cells"
 import type { DatabaseFace } from "@/components/database/database-layouts"
+import { recordKindColumns } from "@/components/database/database-kinds"
 import {
-  copyAs,
   makeView,
   viewRules,
   type DatabaseColumn,
@@ -249,143 +249,139 @@ export function deviceColumns({
 }: {
   books: boolean
 }): DatabaseColumn<DeviceView>[] {
-  return copyAs(
-    "device",
-    [
-      {
-        id: "device",
-        label: "Device",
-        icon: SmartPhone01Icon,
-        width: 280,
-        type: "text",
-        title: true,
-        value: (row) => catalogIdentity(row).name,
-        cell: (row, wrapped) => (
-          <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
-            {deviceTile()}
-            <DatabaseTextCell
-              title
-              value={catalogIdentity(row).name}
-              label="Device"
-              wrapped={wrapped}
-            />
-          </span>
-        ),
-      },
-      {
-        id: "identifiers",
-        label: "IMEI or serial",
-        icon: BarCode01Icon,
-        width: 200,
-        type: "identifier",
-        // Every number on the device, not only the first the cell shows.
-        value: (row) =>
-          row.identifiers.map((identifier) => identifier.value).join(" | "),
-        preview: (row) => deviceIdentifiers(row),
-        cell: (row) => (
-          <DatabaseReadCell>{deviceIdentifiers(row)}</DatabaseReadCell>
-        ),
-      },
-      {
-        id: "sku",
-        label: "Item code",
-        icon: Tag01Icon,
-        width: 160,
-        type: "identifier",
-        value: (row) => row.sku,
-        cell: (row, wrapped) => (
-          <DatabaseReadCell wrapped={wrapped}>
-            <bdi>{row.sku}</bdi>
-          </DatabaseReadCell>
-        ),
-      },
-      {
-        id: "condition",
-        label: "Condition",
-        icon: SparklesIcon,
-        width: 140,
-        type: "select",
-        options: CONDITION_OPTIONS,
-        group: "condition",
-        value: (row) => row.condition_at_acquisition,
-        preview: (row) => staffLabel(row.condition_at_acquisition),
-        cell: (row, wrapped) => (
-          <DatabaseSelectCell
-            readOnly
-            value={row.condition_at_acquisition}
-            label="Condition"
-            options={CONDITION_OPTIONS}
+  return recordKindColumns("device", [
+    {
+      id: "device",
+      label: "Device",
+      icon: SmartPhone01Icon,
+      width: 280,
+      type: "text",
+      title: true,
+      value: (row) => catalogIdentity(row).name,
+      cell: (row, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
+          {deviceTile()}
+          <DatabaseTextCell
+            title
+            value={catalogIdentity(row).name}
+            label="Device"
             wrapped={wrapped}
           />
-        ),
-      },
-      {
-        id: "location",
-        label: "Location",
-        icon: Location01Icon,
-        width: 180,
-        type: "text",
-        value: deviceLocation,
-        cell: (row, wrapped) => (
-          <DatabaseReadCell wrapped={wrapped}>
-            {deviceLocation(row)}
-          </DatabaseReadCell>
-        ),
-      },
-      {
-        id: "status",
-        label: "Status",
-        icon: CheckmarkCircle02Icon,
-        width: 170,
-        type: "status",
-        options: DEVICE_STATUS_OPTIONS,
-        // The server filters one status (`deviceStatusServed`); other
-        // Status rules narrow the loaded devices.
-        filter: "status",
-        group: "status",
-        hint: STATUS_LOCKED,
-        value: (row) => row.status,
-        preview: (row) => deviceStatusLabel(row.status),
-        cell: (row, wrapped) => (
-          <DatabaseSelectCell
-            readOnly
-            value={row.status}
-            label="Status"
-            options={DEVICE_STATUS_OPTIONS}
-            wrapped={wrapped}
-          />
-        ),
-      },
-      ...(books
-        ? [
-            {
-              id: "cost",
-              label: "Cost",
-              icon: Money03Icon,
-              width: 140,
-              type: "money",
-              numeric: true,
-              money: true,
-              format: (value: number) => formatMoney(String(value)),
-              value: (row: DeviceView) =>
-                row.current_cost === null ? null : Number(row.current_cost),
-              preview: (row: DeviceView) =>
-                row.current_cost === null ? null : (
-                  <MoneyText value={row.current_cost} />
-                ),
-              cell: (row: DeviceView) => (
-                <DatabaseReadCell numeric>
-                  {row.current_cost === null ? null : (
-                    <MoneyText value={row.current_cost} />
-                  )}
-                </DatabaseReadCell>
+        </span>
+      ),
+    },
+    {
+      id: "identifiers",
+      label: "IMEI or serial",
+      icon: BarCode01Icon,
+      width: 200,
+      type: "identifier",
+      // Every number on the device, not only the first the cell shows.
+      value: (row) =>
+        row.identifiers.map((identifier) => identifier.value).join(" | "),
+      preview: (row) => deviceIdentifiers(row),
+      cell: (row) => (
+        <DatabaseReadCell>{deviceIdentifiers(row)}</DatabaseReadCell>
+      ),
+    },
+    {
+      id: "sku",
+      label: "Item code",
+      icon: Tag01Icon,
+      width: 160,
+      type: "identifier",
+      value: (row) => row.sku,
+      cell: (row, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          <bdi>{row.sku}</bdi>
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "condition",
+      label: "Condition",
+      icon: SparklesIcon,
+      width: 140,
+      type: "select",
+      options: CONDITION_OPTIONS,
+      group: "condition",
+      value: (row) => row.condition_at_acquisition,
+      preview: (row) => staffLabel(row.condition_at_acquisition),
+      cell: (row, wrapped) => (
+        <DatabaseSelectCell
+          readOnly
+          value={row.condition_at_acquisition}
+          label="Condition"
+          options={CONDITION_OPTIONS}
+          wrapped={wrapped}
+        />
+      ),
+    },
+    {
+      id: "location",
+      label: "Location",
+      icon: Location01Icon,
+      width: 180,
+      type: "text",
+      value: deviceLocation,
+      cell: (row, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          {deviceLocation(row)}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "status",
+      label: "Status",
+      icon: CheckmarkCircle02Icon,
+      width: 170,
+      type: "status",
+      options: DEVICE_STATUS_OPTIONS,
+      // The server filters one status (`deviceStatusServed`); other
+      // Status rules narrow the loaded devices.
+      filter: "status",
+      group: "status",
+      hint: STATUS_LOCKED,
+      value: (row) => row.status,
+      preview: (row) => deviceStatusLabel(row.status),
+      cell: (row, wrapped) => (
+        <DatabaseSelectCell
+          readOnly
+          value={row.status}
+          label="Status"
+          options={DEVICE_STATUS_OPTIONS}
+          wrapped={wrapped}
+        />
+      ),
+    },
+    ...(books
+      ? [
+          {
+            id: "cost",
+            label: "Cost",
+            icon: Money03Icon,
+            width: 140,
+            type: "money",
+            numeric: true,
+            money: true,
+            format: (value: number) => formatMoney(String(value)),
+            value: (row: DeviceView) =>
+              row.current_cost === null ? null : Number(row.current_cost),
+            preview: (row: DeviceView) =>
+              row.current_cost === null ? null : (
+                <MoneyText value={row.current_cost} />
               ),
-            } satisfies DatabaseColumn<DeviceView>,
-          ]
-        : []),
-    ],
-    DEVICE_COPY_FIELDS
-  )
+            cell: (row: DeviceView) => (
+              <DatabaseReadCell numeric>
+                {row.current_cost === null ? null : (
+                  <MoneyText value={row.current_cost} />
+                )}
+              </DatabaseReadCell>
+            ),
+          } satisfies DatabaseColumn<DeviceView>,
+        ]
+      : []),
+  ])
 }
 
 /** How a device reads on a card or a list row. */
@@ -404,14 +400,4 @@ export function deviceFace(row: DeviceView): DatabaseFace {
 export function deviceRowLabel(row: DeviceView) {
   const { name } = catalogIdentity(row)
   return row.identifiers.length ? `${name}, ${deviceIdentityLabel(row)}` : name
-}
-
-/**
- * The built-in columns the owner may turn into properties of the shop's
- * own (Change type), by the server's field name.
- */
-const DEVICE_COPY_FIELDS: Record<string, string> = {
-  condition: "condition",
-  location: "location",
-  sku: "sku",
 }

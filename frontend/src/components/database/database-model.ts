@@ -201,9 +201,14 @@ export type DatabaseColumn<R> = {
    * A built-in column the shop may turn into a property of its own, of
    * any type (Change type): the record kind and the server's name for the
    * field (docs/api.md "Custom properties", from-field). The field itself
-   * stays as it is (`copyAs`).
+   * stays as it is (`recordKindColumns`, database-kinds.ts).
    */
   copy?: { kind: string; field: string }
+  /**
+   * Why a built-in column's type can't change. Change type shows disabled
+   * with a small lock that gives this reason on hover (database-kinds.ts).
+   */
+  typeLock?: string
   /** The shared property type the column was built from (`propertyColumn`). */
   propertyType?: string
   /**
@@ -283,23 +288,6 @@ export function isPanelAction(
 export type DatabaseEditStart = {
   type?: string
   check?: { values: number; unfit: number; examples: readonly string[] }
-}
-
-/**
- * Marks built-in columns of one record kind that the shop may turn into
- * properties of its own (Change type). `fields` maps a column's id to the
- * server's name for its field (docs/api.md, from-field); other columns
- * stay as they are.
- */
-export function copyAs<R>(
-  kind: string,
-  columns: readonly DatabaseColumn<R>[],
-  fields: Readonly<Record<string, string>>
-): DatabaseColumn<R>[] {
-  return columns.map((column) => {
-    const field = fields[column.id]
-    return field ? { ...column, copy: { kind, field } } : column
-  })
 }
 
 /** Edit property: the panel that takes the menu's place. */

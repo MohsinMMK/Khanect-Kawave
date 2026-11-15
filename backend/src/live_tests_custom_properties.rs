@@ -1016,18 +1016,15 @@ async fn catalog_built_in_columns_turn_into_the_shops_own_properties() {
     let item_category = copy(&router, &owner, "catalog_item", "category", "text").await;
     let item_edition = copy(&router, &owner, "catalog_item", "edition", "text").await;
     let item_product = copy(&router, &owner, "catalog_item", "product", "text").await;
-    let item_price = copy(&router, &owner, "catalog_item", "price", "number").await;
     let items = properties(router.clone(), "catalog_item", &owner).await;
     let item = &items["values"]["field-item"];
     assert_eq!(item[&item_brand], "Apple");
     assert_eq!(item[&item_category], "Phones");
     assert_eq!(item[&item_edition], "Pro");
     assert_eq!(item[&item_product], "iPhone 15");
-    assert!(item[&item_price].is_string() || item[&item_price].is_number());
     // A blank built-in value stays blank on the new property.
     let loose = &items["values"]["field-loose"];
     assert!(loose.get(&item_brand).is_none(), "{loose}");
-    assert!(loose.get(&item_price).is_none(), "{loose}");
     assert_eq!(loose[&item_product], "Cable");
 
     let product_brand = copy(&router, &owner, "catalog_product", "brand", "select").await;
@@ -1039,11 +1036,9 @@ async fn catalog_built_in_columns_turn_into_the_shops_own_properties() {
     assert_eq!(iphone[&product_category], "Phones");
     assert_eq!(iphone[&product_notes], "Flagship");
 
-    let service_price = copy(&router, &owner, "catalog_service", "price", "number").await;
     let service_notes = copy(&router, &owner, "catalog_service", "notes", "text").await;
     let services = properties(router.clone(), "catalog_service", &owner).await;
     let repair = &services["values"]["field-repair"];
-    assert!(repair.get(&service_price).is_some(), "{repair}");
     assert_eq!(repair[&service_notes], "Same day");
 
     // The built-in records are untouched, and a field the server does not
@@ -1054,17 +1049,27 @@ async fn catalog_built_in_columns_turn_into_the_shops_own_properties() {
             .await
             .unwrap();
     assert_eq!(price.as_deref(), Some("3999.00"));
-    let response = write(
-        router.clone(),
-        Method::POST,
-        "/api/custom-properties/from-field/check",
-        serde_json::json!({
-            "record_kind": "catalog_item", "field": "stock", "property_type": "number",
-        }),
-        &owner,
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    // Codes and prices identify an item and feed its documents, so they
+    // keep their type, like a field the server does not know.
+    for (kind, field) in [
+        ("catalog_item", "stock"),
+        ("catalog_item", "code"),
+        ("catalog_item", "price"),
+        ("catalog_service", "price"),
+        ("device", "sku"),
+    ] {
+        let response = write(
+            router.clone(),
+            Method::POST,
+            "/api/custom-properties/from-field/check",
+            serde_json::json!({
+                "record_kind": kind, "field": field, "property_type": "text",
+            }),
+            &owner,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{kind} {field}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

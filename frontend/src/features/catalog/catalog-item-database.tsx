@@ -11,8 +11,8 @@ import {
 
 import { DatabaseTextCell } from "@/components/database/database-cells"
 import type { DatabaseFace } from "@/components/database/database-layouts"
+import { recordKindColumns } from "@/components/database/database-kinds"
 import {
-  copyAs,
   makeView,
   type DatabaseColumn,
   type DatabaseFilter,
@@ -278,160 +278,156 @@ export function catalogItemColumns(
   editing: CatalogEditing = CATALOG_READ_ONLY
 ): DatabaseColumn<CatalogItemRow>[] {
   const editable = (row: CatalogItemRow) => editing.canWrite && row.is_active
-  return copyAs(
-    "catalog_item",
-    [
-      {
-        id: "name",
-        label: "Item",
-        icon: SmartPhone01Icon,
-        width: 260,
-        title: true,
-        type: "text",
-        sortable: true,
-        value: (row) => row.name,
-        cell: (row, wrapped) => (
-          <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
-            {itemTile(row)}
-            <DatabaseTextCell
-              title
-              value={row.name}
-              label="Item"
-              wrapped={wrapped}
-              onSave={
-                editable(row)
-                  ? (value) =>
-                      editing.item(row.id, {
-                        name: requiredText(value, "An item needs a name."),
-                      })
-                  : undefined
-              }
-            />
-          </span>
-        ),
-      },
-      column({
-        type: "identifier",
-        id: "sku",
-        label: "Item code",
-        sortable: true,
-        read: (row) => row.sku,
-        editable,
-        save: (row, value) =>
-          editing.item(row.id, {
-            sku: requiredText(value, "An item needs an item code."),
-          }),
-      }),
-      {
-        ...column({
-          type: "text",
-          id: "product",
-          label: "Product",
-          icon: Package01Icon,
-          width: 220,
-          sortable: true,
-          read: productText,
+  return recordKindColumns("catalog_item", [
+    {
+      id: "name",
+      label: "Item",
+      icon: SmartPhone01Icon,
+      width: 260,
+      title: true,
+      type: "text",
+      sortable: true,
+      value: (row) => row.name,
+      cell: (row, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
+          {itemTile(row)}
+          <DatabaseTextCell
+            title
+            value={row.name}
+            label="Item"
+            wrapped={wrapped}
+            onSave={
+              editable(row)
+                ? (value) =>
+                    editing.item(row.id, {
+                      name: requiredText(value, "An item needs a name."),
+                    })
+                : undefined
+            }
+          />
+        </span>
+      ),
+    },
+    column({
+      type: "identifier",
+      id: "sku",
+      label: "Item code",
+      sortable: true,
+      read: (row) => row.sku,
+      editable,
+      save: (row, value) =>
+        editing.item(row.id, {
+          sku: requiredText(value, "An item needs an item code."),
         }),
-        // Brand and product, then item name among one product's.
-        compare: ITEM_SORT.product,
-      },
-      column({
+    }),
+    {
+      ...column({
         type: "text",
-        id: "edition",
-        label: "Edition",
-        width: 140,
-        read: (row) => row.trim_name,
-      }),
-      column({
-        type: "money",
-        id: "price",
-        label: "Selling price",
-        width: 150,
+        id: "product",
+        label: "Product",
+        icon: Package01Icon,
+        width: 220,
         sortable: true,
-        read: (row) => row.base_selling_price,
-        empty: <span className="text-muted-foreground">Manual</span>,
-        value: itemPrice,
-        preview: priceShown,
-        editable: (row) => editable(row) && editing.canPrice,
-        check: (_row, next) => priceProblem(next),
-        save: (row, value) => editing.price("variant", row.id, value),
+        read: productText,
       }),
-      column({
-        type: "text",
-        id: "tracking",
-        label: "Tracking",
-        icon: Layers01Icon,
-        width: 130,
-        read: (row) => staffLabel(row.tracking_mode),
-      }),
-      column({
-        type: "text",
-        id: "unit",
-        label: "Unit",
-        icon: RulerIcon,
-        width: 120,
-        read: unitText,
-      }),
-      column({
-        type: "text",
-        id: "ident",
-        label: "IMEI or serial",
-        icon: IdIcon,
-        width: 150,
-        read: identifierText,
-      }),
-      column({
-        type: "identifier",
-        id: "barcode",
-        label: "Barcode",
-        read: (row) => row.barcode,
-        editable,
-        check: (_row, next) => barcodeProblem(next),
-        save: (row, value) =>
-          editing.item(row.id, { barcode: value.trim() || null }),
-      }),
-      column({
-        type: "text",
-        id: "brand",
-        label: "Brand",
-        icon: Tag01Icon,
-        width: 160,
-        sortable: true,
-        filter: "brand",
-        group: "brand",
-        read: (row) => productBrandName(row.product),
-      }),
-      column({
-        type: "text",
-        id: "category",
-        label: "Category",
-        icon: Folder01Icon,
-        width: 160,
-        sortable: true,
-        filter: "category",
-        group: "category",
-        read: (row) => row.product?.category_name,
-      }),
-      ...(access.cost
-        ? [
-            column({
-              type: "money",
-              id: "cost",
-              label: "Cost price",
-              icon: Money01Icon,
-              hint: "The owner's reference cost; it never posts",
-              read: (row) => row.reference_cost,
-              editable: (row) => editable(row) && editing.canSetCost,
-              check: (_row, next) => costProblem(next),
-              save: (row, value) =>
-                editing.item(row.id, { reference_cost: amountOrNull(value) }),
-            }),
-          ]
-        : []),
-      catalogStatusColumn("archived", (row: CatalogItemRow) => row.is_active),
-    ],
-    ITEM_COPY_FIELDS
-  )
+      // Brand and product, then item name among one product's.
+      compare: ITEM_SORT.product,
+    },
+    column({
+      type: "text",
+      id: "edition",
+      label: "Edition",
+      width: 140,
+      read: (row) => row.trim_name,
+    }),
+    column({
+      type: "money",
+      id: "price",
+      label: "Selling price",
+      width: 150,
+      sortable: true,
+      read: (row) => row.base_selling_price,
+      empty: <span className="text-muted-foreground">Manual</span>,
+      value: itemPrice,
+      preview: priceShown,
+      editable: (row) => editable(row) && editing.canPrice,
+      check: (_row, next) => priceProblem(next),
+      save: (row, value) => editing.price("variant", row.id, value),
+    }),
+    column({
+      type: "text",
+      id: "tracking",
+      label: "Tracking",
+      icon: Layers01Icon,
+      width: 130,
+      read: (row) => staffLabel(row.tracking_mode),
+    }),
+    column({
+      type: "text",
+      id: "unit",
+      label: "Unit",
+      icon: RulerIcon,
+      width: 120,
+      read: unitText,
+    }),
+    column({
+      type: "text",
+      id: "ident",
+      label: "IMEI or serial",
+      icon: IdIcon,
+      width: 150,
+      read: identifierText,
+    }),
+    column({
+      type: "identifier",
+      id: "barcode",
+      label: "Barcode",
+      read: (row) => row.barcode,
+      editable,
+      check: (_row, next) => barcodeProblem(next),
+      save: (row, value) =>
+        editing.item(row.id, { barcode: value.trim() || null }),
+    }),
+    column({
+      type: "text",
+      id: "brand",
+      label: "Brand",
+      icon: Tag01Icon,
+      width: 160,
+      sortable: true,
+      filter: "brand",
+      group: "brand",
+      read: (row) => productBrandName(row.product),
+    }),
+    column({
+      type: "text",
+      id: "category",
+      label: "Category",
+      icon: Folder01Icon,
+      width: 160,
+      sortable: true,
+      filter: "category",
+      group: "category",
+      read: (row) => row.product?.category_name,
+    }),
+    ...(access.cost
+      ? [
+          column({
+            type: "money",
+            id: "cost",
+            label: "Cost price",
+            icon: Money01Icon,
+            hint: "The owner's reference cost; it never posts",
+            read: (row) => row.reference_cost,
+            editable: (row) => editable(row) && editing.canSetCost,
+            check: (_row, next) => costProblem(next),
+            save: (row, value) =>
+              editing.item(row.id, { reference_cost: amountOrNull(value) }),
+          }),
+        ]
+      : []),
+    catalogStatusColumn("archived", (row: CatalogItemRow) => row.is_active),
+  ])
 }
 
 /** Archived items read quieter. */
@@ -459,18 +455,4 @@ export function catalogItemFace(row: CatalogItemRow): DatabaseFace {
 /** The name screen readers give a row ("Select Galaxy S24 256 GB, ABC-1"). */
 export function catalogItemRowLabel(row: CatalogItemRow) {
   return row.sku ? `${row.name}, ${row.sku}` : row.name
-}
-
-/**
- * The built-in columns the owner may turn into properties of the shop's
- * own (Change type), by the server's field name.
- */
-const ITEM_COPY_FIELDS: Record<string, string> = {
-  sku: "code",
-  barcode: "barcode",
-  product: "product",
-  edition: "edition",
-  brand: "brand",
-  category: "category",
-  price: "price",
 }

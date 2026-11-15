@@ -2766,10 +2766,6 @@ fn built_in_field_sql(kind: RecordKind, field: &str) -> Option<&'static str> {
             "SELECT d.id, l.name FROM devices d
              LEFT JOIN inventory_locations l ON l.id = d.location_id"
         }
-        ("sku", Device) => {
-            "SELECT d.id, v.sku FROM devices d JOIN variants v ON v.id = d.variant_id"
-        }
-        ("code", CatalogItem) => "SELECT id, sku FROM variants",
         ("barcode", CatalogItem) => "SELECT id, barcode FROM variants",
         ("product", CatalogItem) => {
             "SELECT v.id, p.name FROM variants v JOIN products p ON p.id = v.product_id"
@@ -2788,7 +2784,6 @@ fn built_in_field_sql(kind: RecordKind, field: &str) -> Option<&'static str> {
              JOIN products p ON p.id = v.product_id
              LEFT JOIN catalog_categories c ON c.id = p.category_id"
         }
-        ("price", CatalogItem) => "SELECT id, base_selling_price::text FROM variants",
         ("brand", CatalogProduct) => {
             "SELECT p.id, COALESCE(b.name, NULLIF(btrim(p.brand), '')) FROM products p
              LEFT JOIN brands b ON b.id = p.brand_id"
@@ -2798,7 +2793,6 @@ fn built_in_field_sql(kind: RecordKind, field: &str) -> Option<&'static str> {
              LEFT JOIN catalog_categories c ON c.id = p.category_id"
         }
         ("notes", CatalogProduct) => "SELECT id, notes FROM products",
-        ("price", CatalogService) => "SELECT id, base_selling_price::text FROM services",
         ("notes", CatalogService) => "SELECT id, notes FROM services",
         _ => return None,
     })

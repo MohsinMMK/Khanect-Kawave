@@ -16,7 +16,6 @@ import {
   ArrowRightDoubleIcon,
   ArrowUp01Icon,
   DragDropVerticalIcon,
-  PencilEdit02Icon,
   PlusSignIcon,
   ViewIcon,
   ViewOffIcon,
@@ -55,7 +54,7 @@ import {
   type DatabaseEditStart,
   type DatabaseColumn,
 } from "./database-model"
-import { DatabaseRetypeMenu, MenuNameField } from "./database-column-menu"
+import { DatabaseTypeItems, MenuNameField } from "./database-column-menu"
 import { DatabasePanelPopover } from "./database-property-panel"
 import { renameColumn, type DatabaseViews } from "./use-database-views"
 import { useSortableDrag } from "./use-sortable-drag"
@@ -794,19 +793,7 @@ function PropertyRow<R>({
                 onDone={() => setMenuOpen(false)}
               />
             )}
-            {(column.edit && onEdit) || column.retype ? (
-              <DropdownMenuGroup>
-                {column.edit && onEdit ? (
-                  <DropdownMenuItem onClick={() => onEdit()}>
-                    <HugeiconsIcon icon={PencilEdit02Icon} aria-hidden="true" />
-                    {column.edit.label}
-                  </DropdownMenuItem>
-                ) : null}
-                {column.retype ? (
-                  <DatabaseRetypeMenu retype={column.retype} onEdit={onEdit} />
-                ) : null}
-              </DropdownMenuGroup>
-            ) : null}
+            <DatabaseTypeItems column={column} onEdit={onEdit} />
             {tucked || !onMove ? null : (
               <>
                 {column.locked ? null : <DropdownMenuSeparator />}

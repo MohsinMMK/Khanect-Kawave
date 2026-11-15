@@ -421,9 +421,12 @@ export function useCustomProperties<R>({
     // Every column on the page, in order, once worked out below: where a
     // built-in column's new property takes its place in the views.
     let ids: readonly string[] = []
+    // Only people who may change properties see why a type stays.
     const builtIns = canDefine
       ? base.map((column) => builtInColumn(column, () => ids))
-      : base
+      : base.map((column) =>
+          column.typeLock ? { ...column, typeLock: undefined } : column
+        )
     if (!data?.properties.length && !data?.back_links.length) {
       ids = builtIns.map((column) => column.id)
       return builtIns

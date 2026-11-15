@@ -6,7 +6,6 @@ import {
   calcsFor,
   calculate,
   columnType,
-  copyAs,
   databaseExportColumns,
   fixedShape,
   formatCalc,
@@ -274,24 +273,5 @@ describe("columnType", () => {
     expect(columnType({ money: true, numeric: true })).toBe("money")
     expect(columnType({ numeric: true })).toBe("number")
     expect(columnType({})).toBe("text")
-  })
-})
-
-describe("copyAs", () => {
-  it("marks only the named built-in columns, with the server's field", () => {
-    const columns = copyAs(
-      "customer",
-      [
-        amountColumn({ id: "name", label: "Name", title: true }),
-        amountColumn({ id: "group", label: "Group" }),
-        amountColumn({ id: "sku", label: "SKU" }),
-      ],
-      { group: "group", sku: "code" }
-    )
-    expect(columns.map((column) => column.copy)).toEqual([
-      undefined,
-      { kind: "customer", field: "group" },
-      { kind: "customer", field: "code" },
-    ])
   })
 })

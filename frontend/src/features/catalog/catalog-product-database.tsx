@@ -15,8 +15,8 @@ import {
   DatabaseTextCell,
 } from "@/components/database/database-cells"
 import type { DatabaseFace } from "@/components/database/database-layouts"
+import { recordKindColumns } from "@/components/database/database-kinds"
 import {
-  copyAs,
   makeView,
   type DatabaseColumn,
   type DatabaseFilter,
@@ -404,270 +404,254 @@ export function catalogProductColumns(
     { value: "", label: "No category" },
     ...editing.categoryOptions,
   ]
-  return copyAs(
-    "catalog_product",
-    [
-      {
-        id: "name",
-        label: "Product",
-        icon: Package01Icon,
-        width: 260,
-        title: true,
-        type: "text",
-        sortable: true,
-        value: rowName,
-        cell: (row, wrapped) => (
-          <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
-            {rowTile(row)}
-            <DatabaseTextCell
-              title
-              value={rowName(row)}
-              label={row.kind === "product" ? "Product" : "Item"}
-              wrapped={wrapped}
-              onSave={
-                editable(row) ? (value) => saveName(row, value) : undefined
-              }
-            />
-          </span>
-        ),
-      },
-      {
-        id: "brand",
-        label: "Brand",
-        icon: Tag01Icon,
-        width: 160,
-        type: "text",
-        sortable: true,
-        // Brand, then product name among one brand's, as the old register.
-        compare: (left, right) =>
-          catalogCollator.compare(
-            productBrandName(catalogRowProduct(left)),
-            productBrandName(catalogRowProduct(right))
-          ) || catalogCollator.compare(rowName(left), rowName(right)),
-        filter: "brand",
-        group: "brand",
-        value: (row) => productBrandName(catalogRowProduct(row)),
-        cell: (row, wrapped) =>
-          row.kind === "product" && editable(row) ? (
-            <DatabaseSelectCell
-              value={row.summary.product.brand_id ?? ""}
-              label="Brand"
-              options={brandChoices(row.summary.product)}
-              wrapped={wrapped}
-              onSave={(next) =>
-                next
-                  ? editing.product(row.summary.product.id, { brand_id: next })
-                  : undefined
-              }
-            />
-          ) : (
-            <DatabaseReadCell wrapped={wrapped}>
-              <bdi>{productBrandName(catalogRowProduct(row))}</bdi>
-            </DatabaseReadCell>
-          ),
-      },
-      {
-        id: "category",
-        label: "Category",
-        icon: Folder01Icon,
-        width: 160,
-        type: "text",
-        sortable: true,
-        filter: "category",
-        group: "category",
-        value: (row) => catalogRowProduct(row).category_name ?? "",
-        cell: (row, wrapped) =>
-          row.kind === "product" && editable(row) ? (
-            <DatabaseSelectCell
-              value={row.summary.product.category_id ?? ""}
-              label="Category"
-              options={categoryChoices}
-              wrapped={wrapped}
-              onSave={(next) =>
-                editing.product(row.summary.product.id, {
-                  category_id: next || null,
-                })
-              }
-            />
-          ) : (
-            <DatabaseReadCell wrapped={wrapped}>
-              <bdi>{catalogRowProduct(row).category_name ?? ""}</bdi>
-            </DatabaseReadCell>
-          ),
-      },
-      {
-        id: "items",
-        label: "Items",
-        icon: CubeIcon,
-        width: 100,
-        type: "quantity",
-        numeric: true,
-        sortable: true,
-        format: formatCount,
-        value: (row) =>
-          row.kind === "product" ? row.summary.items.length : null,
-        preview: (row) =>
-          row.kind === "product" ? formatCount(row.summary.items.length) : null,
-        cell: (row) => (
-          <DatabaseReadCell numeric>
-            {row.kind === "product"
-              ? formatCount(row.summary.items.length)
-              : null}
+  return recordKindColumns("catalog_product", [
+    {
+      id: "name",
+      label: "Product",
+      icon: Package01Icon,
+      width: 260,
+      title: true,
+      type: "text",
+      sortable: true,
+      value: rowName,
+      cell: (row, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
+          {rowTile(row)}
+          <DatabaseTextCell
+            title
+            value={rowName(row)}
+            label={row.kind === "product" ? "Product" : "Item"}
+            wrapped={wrapped}
+            onSave={editable(row) ? (value) => saveName(row, value) : undefined}
+          />
+        </span>
+      ),
+    },
+    {
+      id: "brand",
+      label: "Brand",
+      icon: Tag01Icon,
+      width: 160,
+      type: "text",
+      sortable: true,
+      // Brand, then product name among one brand's, as the old register.
+      compare: (left, right) =>
+        catalogCollator.compare(
+          productBrandName(catalogRowProduct(left)),
+          productBrandName(catalogRowProduct(right))
+        ) || catalogCollator.compare(rowName(left), rowName(right)),
+      filter: "brand",
+      group: "brand",
+      value: (row) => productBrandName(catalogRowProduct(row)),
+      cell: (row, wrapped) =>
+        row.kind === "product" && editable(row) ? (
+          <DatabaseSelectCell
+            value={row.summary.product.brand_id ?? ""}
+            label="Brand"
+            options={brandChoices(row.summary.product)}
+            wrapped={wrapped}
+            onSave={(next) =>
+              next
+                ? editing.product(row.summary.product.id, { brand_id: next })
+                : undefined
+            }
+          />
+        ) : (
+          <DatabaseReadCell wrapped={wrapped}>
+            <bdi>{productBrandName(catalogRowProduct(row))}</bdi>
           </DatabaseReadCell>
         ),
-      },
-      {
-        id: "price",
-        label: "Price",
-        icon: Money03Icon,
-        width: 190,
-        type: "money",
-        numeric: true,
-        money: true,
-        // A product's figure is its items' lowest price, so product and item
-        // rows side by side would count prices twice: no Sum or Average.
-        noSum: true,
-        sortable: true,
-        format: (value) => formatMoney(String(value)),
-        hint: "A product shows its items' lowest to highest selling price",
-        value: (row) =>
-          row.kind === "product" ? row.summary.lowPrice : itemPrice(row.item),
-        preview: priceShown,
-        cell: (row) =>
-          row.kind === "item" && editable(row) && editing.canPrice ? (
-            <DatabaseNumberCell
-              value={row.item.base_selling_price ?? ""}
-              label="Price"
-              placeholder="Manual"
-              format={(value) => <MoneyText value={value} />}
-              check={priceProblem}
-              onSave={(value) => editing.price("variant", row.item.id, value)}
-            />
-          ) : (
-            <DatabaseReadCell numeric>{priceShown(row)}</DatabaseReadCell>
-          ),
-      },
-      {
-        id: "code",
-        label: "Item code",
-        icon: BarCode01Icon,
-        width: 160,
-        type: "identifier",
-        // A product row filters by its items' codes.
-        filterValue: (row) =>
-          row.kind === "item"
-            ? row.item.sku
-            : row.summary.items.map((item) => item.sku).join(" "),
-        value: (row) => (row.kind === "item" ? row.item.sku : null),
-        cell: (row, wrapped) =>
-          row.kind === "item" && editable(row) ? (
-            <DatabaseTextCell
-              value={row.item.sku}
-              label="Item code"
-              wrapped={wrapped}
-              onSave={(value) =>
-                editing.item(row.item.id, {
-                  sku: requiredText(value, "An item needs an item code."),
-                })
-              }
-            />
-          ) : (
-            <DatabaseReadCell wrapped={wrapped}>
-              {row.kind === "item" ? <bdi dir="ltr">{row.item.sku}</bdi> : null}
-            </DatabaseReadCell>
-          ),
-      },
-      {
-        id: "barcode",
-        label: "Barcode",
-        icon: BarCode01Icon,
-        width: 160,
-        type: "identifier",
-        filterValue: (row) =>
-          row.kind === "item"
-            ? (row.item.barcode ?? "")
-            : row.summary.items
-                .map((item) => item.barcode ?? "")
-                .filter(Boolean)
-                .join(" "),
-        value: (row) => (row.kind === "item" ? (row.item.barcode ?? "") : null),
-        cell: (row, wrapped) =>
-          row.kind === "item" && editable(row) ? (
-            <DatabaseTextCell
-              value={row.item.barcode ?? ""}
-              label="Barcode"
-              wrapped={wrapped}
-              check={barcodeProblem}
-              onSave={(value) =>
-                editing.item(row.item.id, { barcode: value.trim() || null })
-              }
-            />
-          ) : (
-            <DatabaseReadCell wrapped={wrapped}>
-              {row.kind === "item" && row.item.barcode ? (
-                <bdi dir="ltr">{row.item.barcode}</bdi>
-              ) : null}
-            </DatabaseReadCell>
-          ),
-      },
-      ...(access.cost
-        ? [
-            {
-              id: "cost",
-              label: "Cost price",
-              icon: Money01Icon,
-              width: 140,
-              type: "money" as const,
-              // Only items have a cost and the view lists products, so a
-              // rule on it would leave nothing.
-              noRules: true,
-              numeric: true,
-              money: true,
-              format: (value: number) => formatMoney(String(value)),
-              hint: "The owner's reference cost; it never posts",
-              value: (row: CatalogProductRow) =>
-                row.kind === "item" ? itemCost(row.item) : null,
-              preview: (row: CatalogProductRow) =>
-                row.kind === "item" && row.item.reference_cost ? (
-                  <MoneyText value={row.item.reference_cost} />
-                ) : null,
-              cell: (row: CatalogProductRow) =>
-                row.kind === "item" && editable(row) && editing.canSetCost ? (
-                  <DatabaseNumberCell
-                    value={row.item.reference_cost ?? ""}
-                    label="Cost price"
-                    format={(value) => <MoneyText value={value} />}
-                    check={costProblem}
-                    onSave={(value) =>
-                      editing.item(row.item.id, {
-                        reference_cost: amountOrNull(value),
-                      })
-                    }
-                  />
-                ) : (
-                  <DatabaseReadCell numeric>
-                    {row.kind === "item" && row.item.reference_cost ? (
-                      <MoneyText value={row.item.reference_cost} />
-                    ) : null}
-                  </DatabaseReadCell>
-                ),
-            } satisfies DatabaseColumn<CatalogProductRow>,
-          ]
-        : []),
-      catalogStatusColumn("archived", rowActive),
-    ],
-    PRODUCT_COPY_FIELDS
-  )
-}
-
-/**
- * The built-in columns the owner may turn into the shop's own model
- * properties (Change type), by the server's field name. Only a model's
- * own values copy, so its items' codes and prices stay as they are.
- */
-const PRODUCT_COPY_FIELDS: Record<string, string> = {
-  brand: "brand",
-  category: "category",
+    },
+    {
+      id: "category",
+      label: "Category",
+      icon: Folder01Icon,
+      width: 160,
+      type: "text",
+      sortable: true,
+      filter: "category",
+      group: "category",
+      value: (row) => catalogRowProduct(row).category_name ?? "",
+      cell: (row, wrapped) =>
+        row.kind === "product" && editable(row) ? (
+          <DatabaseSelectCell
+            value={row.summary.product.category_id ?? ""}
+            label="Category"
+            options={categoryChoices}
+            wrapped={wrapped}
+            onSave={(next) =>
+              editing.product(row.summary.product.id, {
+                category_id: next || null,
+              })
+            }
+          />
+        ) : (
+          <DatabaseReadCell wrapped={wrapped}>
+            <bdi>{catalogRowProduct(row).category_name ?? ""}</bdi>
+          </DatabaseReadCell>
+        ),
+    },
+    {
+      id: "items",
+      label: "Items",
+      icon: CubeIcon,
+      width: 100,
+      type: "quantity",
+      numeric: true,
+      sortable: true,
+      format: formatCount,
+      value: (row) =>
+        row.kind === "product" ? row.summary.items.length : null,
+      preview: (row) =>
+        row.kind === "product" ? formatCount(row.summary.items.length) : null,
+      cell: (row) => (
+        <DatabaseReadCell numeric>
+          {row.kind === "product"
+            ? formatCount(row.summary.items.length)
+            : null}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "price",
+      label: "Price",
+      icon: Money03Icon,
+      width: 190,
+      type: "money",
+      numeric: true,
+      money: true,
+      // A product's figure is its items' lowest price, so product and item
+      // rows side by side would count prices twice: no Sum or Average.
+      noSum: true,
+      sortable: true,
+      format: (value) => formatMoney(String(value)),
+      hint: "A product shows its items' lowest to highest selling price",
+      value: (row) =>
+        row.kind === "product" ? row.summary.lowPrice : itemPrice(row.item),
+      preview: priceShown,
+      cell: (row) =>
+        row.kind === "item" && editable(row) && editing.canPrice ? (
+          <DatabaseNumberCell
+            value={row.item.base_selling_price ?? ""}
+            label="Price"
+            placeholder="Manual"
+            format={(value) => <MoneyText value={value} />}
+            check={priceProblem}
+            onSave={(value) => editing.price("variant", row.item.id, value)}
+          />
+        ) : (
+          <DatabaseReadCell numeric>{priceShown(row)}</DatabaseReadCell>
+        ),
+    },
+    {
+      id: "code",
+      label: "Item code",
+      icon: BarCode01Icon,
+      width: 160,
+      type: "identifier",
+      // A product row filters by its items' codes.
+      filterValue: (row) =>
+        row.kind === "item"
+          ? row.item.sku
+          : row.summary.items.map((item) => item.sku).join(" "),
+      value: (row) => (row.kind === "item" ? row.item.sku : null),
+      cell: (row, wrapped) =>
+        row.kind === "item" && editable(row) ? (
+          <DatabaseTextCell
+            value={row.item.sku}
+            label="Item code"
+            wrapped={wrapped}
+            onSave={(value) =>
+              editing.item(row.item.id, {
+                sku: requiredText(value, "An item needs an item code."),
+              })
+            }
+          />
+        ) : (
+          <DatabaseReadCell wrapped={wrapped}>
+            {row.kind === "item" ? <bdi dir="ltr">{row.item.sku}</bdi> : null}
+          </DatabaseReadCell>
+        ),
+    },
+    {
+      id: "barcode",
+      label: "Barcode",
+      icon: BarCode01Icon,
+      width: 160,
+      type: "identifier",
+      filterValue: (row) =>
+        row.kind === "item"
+          ? (row.item.barcode ?? "")
+          : row.summary.items
+              .map((item) => item.barcode ?? "")
+              .filter(Boolean)
+              .join(" "),
+      value: (row) => (row.kind === "item" ? (row.item.barcode ?? "") : null),
+      cell: (row, wrapped) =>
+        row.kind === "item" && editable(row) ? (
+          <DatabaseTextCell
+            value={row.item.barcode ?? ""}
+            label="Barcode"
+            wrapped={wrapped}
+            check={barcodeProblem}
+            onSave={(value) =>
+              editing.item(row.item.id, { barcode: value.trim() || null })
+            }
+          />
+        ) : (
+          <DatabaseReadCell wrapped={wrapped}>
+            {row.kind === "item" && row.item.barcode ? (
+              <bdi dir="ltr">{row.item.barcode}</bdi>
+            ) : null}
+          </DatabaseReadCell>
+        ),
+    },
+    ...(access.cost
+      ? [
+          {
+            id: "cost",
+            label: "Cost price",
+            icon: Money01Icon,
+            width: 140,
+            type: "money" as const,
+            // Only items have a cost and the view lists products, so a
+            // rule on it would leave nothing.
+            noRules: true,
+            numeric: true,
+            money: true,
+            format: (value: number) => formatMoney(String(value)),
+            hint: "The owner's reference cost; it never posts",
+            value: (row: CatalogProductRow) =>
+              row.kind === "item" ? itemCost(row.item) : null,
+            preview: (row: CatalogProductRow) =>
+              row.kind === "item" && row.item.reference_cost ? (
+                <MoneyText value={row.item.reference_cost} />
+              ) : null,
+            cell: (row: CatalogProductRow) =>
+              row.kind === "item" && editable(row) && editing.canSetCost ? (
+                <DatabaseNumberCell
+                  value={row.item.reference_cost ?? ""}
+                  label="Cost price"
+                  format={(value) => <MoneyText value={value} />}
+                  check={costProblem}
+                  onSave={(value) =>
+                    editing.item(row.item.id, {
+                      reference_cost: amountOrNull(value),
+                    })
+                  }
+                />
+              ) : (
+                <DatabaseReadCell numeric>
+                  {row.kind === "item" && row.item.reference_cost ? (
+                    <MoneyText value={row.item.reference_cost} />
+                  ) : null}
+                </DatabaseReadCell>
+              ),
+          } satisfies DatabaseColumn<CatalogProductRow>,
+        ]
+      : []),
+    catalogStatusColumn("archived", rowActive),
+  ])
 }
 
 /** Archived products and items read quieter. */

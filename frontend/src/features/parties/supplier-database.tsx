@@ -16,8 +16,8 @@ import {
   customSortOf,
 } from "@/components/database/database-custom-properties"
 import { splitRules } from "@/components/database/database-engine"
+import { recordKindColumns } from "@/components/database/database-kinds"
 import {
-  copyAs,
   makeView,
   viewRules,
   type DatabaseColumn,
@@ -158,142 +158,118 @@ export function supplierGroups(
  * terms are a books setting, so only the books roles see them, and they
  * change on the supplier's page.
  */
-/**
- * The built-in columns the owner may turn into properties of the shop's
- * own (Change type), by the server's field name, which matches the id.
- */
-const SUPPLIER_COPY_FIELDS: Record<string, string> = Object.fromEntries(
-  [
-    "phone",
-    "email",
-    "type",
-    "contact",
-    "role",
-    "contactPhone",
-    "contactEmail",
-    "legal",
-    "address",
-    "notes",
-    "terms",
-  ].map((id) => [id, id])
-)
-
 export function supplierColumns(
   editing: PartyEditing<Party> & { books: boolean }
 ): DatabaseColumn<Party>[] {
-  return copyAs(
-    "supplier",
-    [
-      partyNameColumn("supplier", editing),
-      partyStatusColumn<Party>(),
-      partyTypeColumn(editing),
-      partyContactColumn("phone", editing),
-      partyContactColumn("email", editing),
-      partyTextColumn(
-        {
-          id: "contact",
-          label: "Contact person",
-          icon: IdIcon,
-          field: "contact_name",
-        },
-        editing
-      ),
-      partyTextColumn(
-        {
-          id: "role",
-          label: "Job title",
-          icon: Briefcase01Icon,
-          field: "contact_role",
-          width: 160,
-        },
-        editing
-      ),
-      partyTextColumn(
-        {
-          id: "contactPhone",
-          label: "Contact mobile",
-          icon: Call02Icon,
-          field: "contact_phone",
-          width: 170,
-          type: "tel",
-        },
-        editing
-      ),
-      partyTextColumn(
-        {
-          id: "contactEmail",
-          label: "Contact email",
-          icon: MailAtSign01Icon,
-          field: "contact_email",
-          width: 220,
-          type: "email",
-        },
-        editing
-      ),
-      partyTextColumn(
-        {
-          id: "legal",
-          label: "Legal name",
-          icon: Building03Icon,
-          field: "legal_name",
-        },
-        editing
-      ),
+  return recordKindColumns("supplier", [
+    partyNameColumn("supplier", editing),
+    partyStatusColumn<Party>(),
+    partyTypeColumn(editing),
+    partyContactColumn("phone", editing),
+    partyContactColumn("email", editing),
+    partyTextColumn(
       {
-        id: "location",
-        label: "Location",
-        icon: MapsLocation01Icon,
-        width: 180,
-        type: "text",
-        value: (row) =>
-          row.map_url ? mapLinkLabel(row.map_url, row.address).label : "",
-        cell: (row) => (
-          <DatabaseReadCell>
-            {row.map_url ? mapLinkLabel(row.map_url, row.address).label : ""}
-          </DatabaseReadCell>
-        ),
+        id: "contact",
+        label: "Contact person",
+        icon: IdIcon,
+        field: "contact_name",
       },
-      partyTextColumn(
-        {
-          id: "address",
-          label: "Address",
-          icon: Location01Icon,
-          field: "address",
-          width: 240,
-        },
-        editing
+      editing
+    ),
+    partyTextColumn(
+      {
+        id: "role",
+        label: "Job title",
+        icon: Briefcase01Icon,
+        field: "contact_role",
+        width: 160,
+      },
+      editing
+    ),
+    partyTextColumn(
+      {
+        id: "contactPhone",
+        label: "Contact mobile",
+        icon: Call02Icon,
+        field: "contact_phone",
+        width: 170,
+        type: "tel",
+      },
+      editing
+    ),
+    partyTextColumn(
+      {
+        id: "contactEmail",
+        label: "Contact email",
+        icon: MailAtSign01Icon,
+        field: "contact_email",
+        width: 220,
+        type: "email",
+      },
+      editing
+    ),
+    partyTextColumn(
+      {
+        id: "legal",
+        label: "Legal name",
+        icon: Building03Icon,
+        field: "legal_name",
+      },
+      editing
+    ),
+    {
+      id: "location",
+      label: "Location",
+      icon: MapsLocation01Icon,
+      width: 180,
+      type: "text",
+      value: (row) =>
+        row.map_url ? mapLinkLabel(row.map_url, row.address).label : "",
+      cell: (row) => (
+        <DatabaseReadCell>
+          {row.map_url ? mapLinkLabel(row.map_url, row.address).label : ""}
+        </DatabaseReadCell>
       ),
-      partyTextColumn(
-        {
-          id: "notes",
-          label: "About",
-          icon: Note01Icon,
-          field: "notes",
-          width: 240,
-        },
-        editing
-      ),
-      ...(editing.books
-        ? [
-            {
-              id: "terms",
-              label: "Pay within",
-              icon: CalendarCheckOut01Icon,
-              width: 140,
-              type: "number",
-              hint: "Change it on the supplier's page.",
-              value: (row: Party) => termsOf(row) ?? null,
-              preview: (row: Party) => termsText(row) || null,
-              cell: (row: Party) => (
-                <DatabaseReadCell>{termsText(row)}</DatabaseReadCell>
-              ),
-            } satisfies DatabaseColumn<Party>,
-          ]
-        : []),
-      partyAddedColumn<Party>(),
-    ],
-    SUPPLIER_COPY_FIELDS
-  )
+    },
+    partyTextColumn(
+      {
+        id: "address",
+        label: "Address",
+        icon: Location01Icon,
+        field: "address",
+        width: 240,
+      },
+      editing
+    ),
+    partyTextColumn(
+      {
+        id: "notes",
+        label: "About",
+        icon: Note01Icon,
+        field: "notes",
+        width: 240,
+      },
+      editing
+    ),
+    ...(editing.books
+      ? [
+          {
+            id: "terms",
+            label: "Pay within",
+            icon: CalendarCheckOut01Icon,
+            width: 140,
+            type: "number",
+            hint: "Change it on the supplier's page.",
+            value: (row: Party) => termsOf(row) ?? null,
+            preview: (row: Party) => termsText(row) || null,
+            cell: (row: Party) => (
+              <DatabaseReadCell>{termsText(row)}</DatabaseReadCell>
+            ),
+          } satisfies DatabaseColumn<Party>,
+        ]
+      : []),
+    partyAddedColumn<Party>(),
+  ])
 }
 
 /** The supplier's payment terms in days, when the server sent them. */

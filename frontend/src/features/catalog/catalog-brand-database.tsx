@@ -5,6 +5,7 @@ import {
   DatabaseTextCell,
 } from "@/components/database/database-cells"
 import type { DatabaseFace } from "@/components/database/database-layouts"
+import { recordKindColumns } from "@/components/database/database-kinds"
 import {
   makeView,
   type DatabaseColumn,
@@ -144,7 +145,7 @@ export function catalogBrandColumns(
 ): DatabaseColumn<CatalogBrandRow>[] {
   const editable = (row: CatalogBrandRow) =>
     editing.canWrite && row.brand.is_active
-  return [
+  return recordKindColumns("catalog_brand", [
     {
       id: "name",
       label: "Brand",
@@ -180,7 +181,7 @@ export function catalogBrandColumns(
       "inactive",
       (row: CatalogBrandRow) => row.brand.is_active
     ),
-  ]
+  ])
 }
 
 export function catalogBrandMuted(row: CatalogBrandRow) {

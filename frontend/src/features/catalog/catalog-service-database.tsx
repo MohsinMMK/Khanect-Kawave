@@ -10,8 +10,8 @@ import {
   DatabaseTextCell,
 } from "@/components/database/database-cells"
 import type { DatabaseFace } from "@/components/database/database-layouts"
+import { recordKindColumns } from "@/components/database/database-kinds"
 import {
-  copyAs,
   makeView,
   type DatabaseColumn,
   type DatabaseFilter,
@@ -119,101 +119,85 @@ export function catalogServiceColumns(
   editing: CatalogEditing = CATALOG_READ_ONLY
 ): DatabaseColumn<CatalogServiceRow>[] {
   const editable = (row: CatalogServiceRow) => editing.canWrite && row.is_active
-  return copyAs(
-    "catalog_service",
-    [
-      {
-        id: "name",
-        label: "Service",
-        icon: Wrench01Icon,
-        width: 240,
-        title: true,
-        type: "text",
-        sortable: true,
-        value: (row) => row.name,
-        cell: (row, wrapped) => (
-          <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
-            {serviceTile()}
-            <DatabaseTextCell
-              title
-              value={row.name}
-              label="Service"
-              wrapped={wrapped}
-              onSave={
-                editable(row)
-                  ? (value) =>
-                      editing.service(row.id, {
-                        name: requiredText(value, "A service needs a name."),
-                      })
-                  : undefined
-              }
-            />
-          </span>
-        ),
-      },
-      {
-        id: "price",
-        label: "Selling price",
-        icon: Money03Icon,
-        width: 150,
-        type: "money",
-        numeric: true,
-        money: true,
-        sortable: true,
-        format: (value) => formatMoney(String(value)),
-        value: servicePrice,
-        preview: priceShown,
-        cell: (row) =>
-          editable(row) && editing.canPrice ? (
-            <DatabaseNumberCell
-              value={row.base_selling_price ?? ""}
-              label="Selling price"
-              placeholder="Manual"
-              format={(value) => <MoneyText value={value} />}
-              check={priceProblem}
-              onSave={(value) => editing.price("service", row.id, value)}
-            />
-          ) : (
-            <DatabaseReadCell numeric>{priceShown(row)}</DatabaseReadCell>
-          ),
-      },
-      {
-        id: "notes",
-        label: "Notes",
-        icon: Note01Icon,
-        width: 260,
-        type: "text",
-        sortable: true,
-        value: (row) => row.notes,
-        cell: (row, wrapped) => (
+  return recordKindColumns("catalog_service", [
+    {
+      id: "name",
+      label: "Service",
+      icon: Wrench01Icon,
+      width: 240,
+      title: true,
+      type: "text",
+      sortable: true,
+      value: (row) => row.name,
+      cell: (row, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
+          {serviceTile()}
           <DatabaseTextCell
-            value={row.notes ?? ""}
-            label="Notes"
+            title
+            value={row.name}
+            label="Service"
             wrapped={wrapped}
             onSave={
               editable(row)
-                ? (value) => editing.service(row.id, { notes: value })
+                ? (value) =>
+                    editing.service(row.id, {
+                      name: requiredText(value, "A service needs a name."),
+                    })
                 : undefined
             }
           />
-        ),
-      },
-      catalogStatusColumn(
-        "inactive",
-        (row: CatalogServiceRow) => row.is_active
+        </span>
       ),
-    ],
-    SERVICE_COPY_FIELDS
-  )
-}
-
-/**
- * The built-in columns the owner may turn into the shop's own service
- * properties (Change type), by the server's field name.
- */
-const SERVICE_COPY_FIELDS: Record<string, string> = {
-  price: "price",
-  notes: "notes",
+    },
+    {
+      id: "price",
+      label: "Selling price",
+      icon: Money03Icon,
+      width: 150,
+      type: "money",
+      numeric: true,
+      money: true,
+      sortable: true,
+      format: (value) => formatMoney(String(value)),
+      value: servicePrice,
+      preview: priceShown,
+      cell: (row) =>
+        editable(row) && editing.canPrice ? (
+          <DatabaseNumberCell
+            value={row.base_selling_price ?? ""}
+            label="Selling price"
+            placeholder="Manual"
+            format={(value) => <MoneyText value={value} />}
+            check={priceProblem}
+            onSave={(value) => editing.price("service", row.id, value)}
+          />
+        ) : (
+          <DatabaseReadCell numeric>{priceShown(row)}</DatabaseReadCell>
+        ),
+    },
+    {
+      id: "notes",
+      label: "Notes",
+      icon: Note01Icon,
+      width: 260,
+      type: "text",
+      sortable: true,
+      value: (row) => row.notes,
+      cell: (row, wrapped) => (
+        <DatabaseTextCell
+          value={row.notes ?? ""}
+          label="Notes"
+          wrapped={wrapped}
+          onSave={
+            editable(row)
+              ? (value) => editing.service(row.id, { notes: value })
+              : undefined
+          }
+        />
+      ),
+    },
+    catalogStatusColumn("inactive", (row: CatalogServiceRow) => row.is_active),
+  ])
 }
 
 export function catalogServiceMuted(row: CatalogServiceRow) {

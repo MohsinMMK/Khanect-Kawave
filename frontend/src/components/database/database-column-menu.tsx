@@ -7,6 +7,7 @@ import {
   ArrowRight01Icon,
   FilterHorizontalIcon,
   LayoutGridIcon,
+  LockIcon,
   PencilEdit02Icon,
   PinIcon,
   PinOffIcon,
@@ -34,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip"
 
 import { ruleColumns } from "./database-engine"
 import { FilterChoices } from "./database-filter-choices"
@@ -121,19 +123,7 @@ export function ColumnMenu<R>({
       ) : (
         <RenameField views={views} column={column} onDone={onClose} />
       )}
-      {(column.edit && onEdit) || column.retype ? (
-        <DropdownMenuGroup>
-          {column.edit && onEdit ? (
-            <DropdownMenuItem onClick={() => onEdit()}>
-              <HugeiconsIcon icon={PencilEdit02Icon} aria-hidden="true" />
-              {column.edit.label}
-            </DropdownMenuItem>
-          ) : null}
-          {column.retype ? (
-            <DatabaseRetypeMenu retype={column.retype} onEdit={onEdit} />
-          ) : null}
-        </DropdownMenuGroup>
-      ) : null}
+      <DatabaseTypeItems column={column} onEdit={onEdit} />
       <DropdownMenuSeparator />
 
       <DropdownMenuGroup>
@@ -430,6 +420,69 @@ export function CalculateCell<R>({
  * that needs more (what a link points to, values it would clear, choices
  * to add) goes on in Edit property's panel (`onEdit`).
  */
+/**
+ * Edit property and Change type, shared by a column's header menu and its
+ * row on a record. A built-in whose type can't change shows Change type
+ * disabled, with a lock that gives the reason on hover (`typeLock`).
+ */
+export function DatabaseTypeItems<R>({
+  column,
+  onEdit,
+}: {
+  column: DatabaseColumn<R>
+  onEdit?: (start?: DatabaseEditStart) => void
+}) {
+  const edit = column.edit && onEdit ? column.edit : undefined
+  if (!edit && !column.retype && !column.typeLock) return null
+  return (
+    <DropdownMenuGroup>
+      {edit ? (
+        <DropdownMenuItem onClick={() => onEdit?.()}>
+          <HugeiconsIcon icon={PencilEdit02Icon} aria-hidden="true" />
+          {edit.label}
+        </DropdownMenuItem>
+      ) : null}
+      {column.retype ? (
+        <DatabaseRetypeMenu retype={column.retype} onEdit={onEdit} />
+      ) : column.typeLock ? (
+        <LockedTypeItem reason={column.typeLock} />
+      ) : null}
+    </DropdownMenuGroup>
+  )
+}
+
+/** Change type, off: the lock's reason shows on hover and is read aloud. */
+function LockedTypeItem({ reason }: { reason: string }) {
+  return (
+    <Tooltip>
+      {/* A disabled item takes no pointer, so its wrapper carries the hover. */}
+      <TooltipTrigger render={<div />}>
+        <DropdownMenuItem disabled>
+          <HugeiconsIcon
+            icon={ArrowDataTransferHorizontalIcon}
+            aria-hidden="true"
+          />
+          {/* Touch screens have no hover, so they show the reason under
+              the name (DESIGN.md: a tooltip never carries information alone). */}
+          <span className="flex min-w-0 flex-col">
+            Change type
+            <span className="hidden max-w-56 text-xs text-muted-foreground pointer-coarse:block">
+              {reason}
+            </span>
+          </span>
+          <span className="sr-only pointer-coarse:hidden">. {reason}</span>
+          <HugeiconsIcon
+            icon={LockIcon}
+            aria-hidden="true"
+            className="ms-auto size-3.5"
+          />
+        </DropdownMenuItem>
+      </TooltipTrigger>
+      <TooltipPopup side="right">{reason}</TooltipPopup>
+    </Tooltip>
+  )
+}
+
 export function DatabaseRetypeMenu({
   retype,
   onEdit,

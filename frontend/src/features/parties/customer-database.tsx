@@ -14,8 +14,8 @@ import {
   customSortOf,
 } from "@/components/database/database-custom-properties"
 import { splitRules } from "@/components/database/database-engine"
+import { recordKindColumns } from "@/components/database/database-kinds"
 import {
-  copyAs,
   makeView,
   viewRules,
   type DatabaseColumn,
@@ -279,148 +279,125 @@ export function customerGroups(editing: Editing): DatabaseGroup<Row>[] {
 export function customerColumns(editing: Editing): DatabaseColumn<Row>[] {
   const { canEdit, groupOptions, save } = editing
   const editable = (row: Row) => canEdit && row.is_active
-  return copyAs(
-    "customer",
-    [
-      partyNameColumn("customer", editing),
-      partyStatusColumn<Row>(),
-      partyTypeColumn(editing),
-      partyContactColumn("phone", editing),
-      partyContactColumn("email", editing),
-      ...(groupOptions
-        ? [
-            {
-              ...propertyColumn<Row>({
-                type: "select",
-                id: "group",
-                label: "Group",
-                icon: UserGroupIcon,
-                filter: "group",
-                group: "group",
-                read: (row) => row.customer_group_id,
-                value: (row) => row.customer_group_name ?? "",
-                // A group since removed from the list still shows its name.
-                options: (row) => {
-                  const current = row.customer_group_id ?? ""
-                  const known = groupOptions.some((o) => o.value === current)
-                  return [
-                    { value: "", label: "No group" },
-                    ...groupOptions,
-                    ...(current && !known
-                      ? [
-                          {
-                            value: current,
-                            label: row.customer_group_name ?? "",
-                          },
-                        ]
-                      : []),
-                  ]
-                },
-                editable,
-                save: (row, value) =>
-                  save(row, { field: "customer_group_id", value }),
-              }),
-              // Rules and the Group board choose among the groups; the cell
-              // reads the group's name, which a rule matches by label too.
-              options: groupOptions,
-            },
-          ]
-        : []),
-      propertyColumn<Row>({
-        type: "select",
-        id: "balance",
-        label: "Balance",
-        icon: Wallet01Icon,
-        width: 130,
-        filter: "balance",
-        group: "balance",
-        hint: "Overdue owes past its due date; Owes owes only what is not yet due.",
-        options: BALANCE_OPTIONS,
-        read: (row) => row.balance,
-      }),
-      propertyColumn<Row>({
-        type: "money",
-        id: "owed",
-        label: "Still owed",
-        sortable: true,
-        read: (row) => row.owed,
-      }),
-      propertyColumn<Row>({
-        type: "money",
-        id: "overdue",
-        label: "Overdue",
-        icon: Alert02Icon,
-        read: (row) => row.overdue_amount,
-      }),
-      propertyColumn<Row>({
-        type: "date",
-        id: "activity",
-        label: "Last activity",
-        icon: Clock01Icon,
-        sortable: true,
-        read: (row) => row.last_activity_on,
-      }),
-      partyTextColumn(
-        {
-          id: "contact",
-          label: "Contact person",
-          icon: IdIcon,
-          field: "contact_name",
-        },
-        editing
-      ),
-      partyTextColumn(
-        {
-          id: "legal",
-          label: "Legal name",
-          icon: Building03Icon,
-          field: "legal_name",
-        },
-        editing
-      ),
-      partyTextColumn(
-        {
-          id: "address",
-          label: "Address",
-          icon: Location01Icon,
-          field: "address",
-          width: 240,
-        },
-        editing
-      ),
-      partyTextColumn(
-        {
-          id: "notes",
-          label: "About",
-          icon: Note01Icon,
-          field: "notes",
-          width: 240,
-        },
-        editing
-      ),
-      partyAddedColumn<Row>(),
-    ],
-    CUSTOMER_COPY_FIELDS
-  )
-}
-
-/**
- * The built-in columns the owner may turn into properties of the shop's
- * own (Change type), by the server's field name, which matches the id.
- */
-const CUSTOMER_COPY_FIELDS = byId([
-  "phone",
-  "email",
-  "type",
-  "group",
-  "contact",
-  "legal",
-  "address",
-  "notes",
-])
-
-function byId(ids: readonly string[]): Record<string, string> {
-  return Object.fromEntries(ids.map((id) => [id, id]))
+  return recordKindColumns("customer", [
+    partyNameColumn("customer", editing),
+    partyStatusColumn<Row>(),
+    partyTypeColumn(editing),
+    partyContactColumn("phone", editing),
+    partyContactColumn("email", editing),
+    ...(groupOptions
+      ? [
+          {
+            ...propertyColumn<Row>({
+              type: "select",
+              id: "group",
+              label: "Group",
+              icon: UserGroupIcon,
+              filter: "group",
+              group: "group",
+              read: (row) => row.customer_group_id,
+              value: (row) => row.customer_group_name ?? "",
+              // A group since removed from the list still shows its name.
+              options: (row) => {
+                const current = row.customer_group_id ?? ""
+                const known = groupOptions.some((o) => o.value === current)
+                return [
+                  { value: "", label: "No group" },
+                  ...groupOptions,
+                  ...(current && !known
+                    ? [
+                        {
+                          value: current,
+                          label: row.customer_group_name ?? "",
+                        },
+                      ]
+                    : []),
+                ]
+              },
+              editable,
+              save: (row, value) =>
+                save(row, { field: "customer_group_id", value }),
+            }),
+            // Rules and the Group board choose among the groups; the cell
+            // reads the group's name, which a rule matches by label too.
+            options: groupOptions,
+          },
+        ]
+      : []),
+    propertyColumn<Row>({
+      type: "select",
+      id: "balance",
+      label: "Balance",
+      icon: Wallet01Icon,
+      width: 130,
+      filter: "balance",
+      group: "balance",
+      hint: "Overdue owes past its due date; Owes owes only what is not yet due.",
+      options: BALANCE_OPTIONS,
+      read: (row) => row.balance,
+    }),
+    propertyColumn<Row>({
+      type: "money",
+      id: "owed",
+      label: "Still owed",
+      sortable: true,
+      read: (row) => row.owed,
+    }),
+    propertyColumn<Row>({
+      type: "money",
+      id: "overdue",
+      label: "Overdue",
+      icon: Alert02Icon,
+      read: (row) => row.overdue_amount,
+    }),
+    propertyColumn<Row>({
+      type: "date",
+      id: "activity",
+      label: "Last activity",
+      icon: Clock01Icon,
+      sortable: true,
+      read: (row) => row.last_activity_on,
+    }),
+    partyTextColumn(
+      {
+        id: "contact",
+        label: "Contact person",
+        icon: IdIcon,
+        field: "contact_name",
+      },
+      editing
+    ),
+    partyTextColumn(
+      {
+        id: "legal",
+        label: "Legal name",
+        icon: Building03Icon,
+        field: "legal_name",
+      },
+      editing
+    ),
+    partyTextColumn(
+      {
+        id: "address",
+        label: "Address",
+        icon: Location01Icon,
+        field: "address",
+        width: 240,
+      },
+      editing
+    ),
+    partyTextColumn(
+      {
+        id: "notes",
+        label: "About",
+        icon: Note01Icon,
+        field: "notes",
+        width: 240,
+      },
+      editing
+    ),
+    partyAddedColumn<Row>(),
+  ])
 }
 
 /** How a customer reads on a card or a list row. */

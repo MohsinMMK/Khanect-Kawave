@@ -10,6 +10,7 @@ import {
 } from "@/components/database/database-cells"
 import { customColumnsText } from "@/components/database/database-custom-query"
 import type { DatabaseFace } from "@/components/database/database-layouts"
+import { recordKindColumns } from "@/components/database/database-kinds"
 import {
   makeView,
   type DatabaseColumn,
@@ -120,7 +121,7 @@ export function catalogCategoryColumns(
   editing: CatalogEditing = CATALOG_READ_ONLY
 ): DatabaseColumn<CatalogCategoryRow>[] {
   const editable = (_row: CatalogCategoryRow) => editing.canWrite
-  return [
+  return recordKindColumns("catalog_category", [
     {
       id: "name",
       label: "Category",
@@ -185,7 +186,7 @@ export function catalogCategoryColumns(
       "inactive",
       (row: CatalogCategoryRow) => row.category.is_active
     ),
-  ]
+  ])
 }
 
 export function catalogCategoryMuted(row: CatalogCategoryRow) {
