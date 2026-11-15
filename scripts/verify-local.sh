@@ -83,7 +83,10 @@ if [[ "$verification_mode" == full ]]; then
   (cd "$repository_root/frontend" && pnpm audit --json)
   bash "$repository_root/scripts/ci-checks.sh" python
   # Last, because it is the slowest: the browser journeys on their own
-  # disposable runtime (database 55200, API 18100, frontend 15200).
+  # disposable runtime (database 55200, API 18100, frontend 15200). The
+  # frontend lane just built dist/, but clippy and cargo test leave the API
+  # binaries as they were, so build them here rather than reuse stale ones.
+  cargo build --locked --manifest-path "$repository_root/backend/Cargo.toml" --bins
   E2E_SKIP_BUILD=1 bash "$repository_root/scripts/e2e-local.sh"
   exit 0
 fi
