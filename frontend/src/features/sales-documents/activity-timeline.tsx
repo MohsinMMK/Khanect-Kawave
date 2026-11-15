@@ -64,6 +64,7 @@ const KIND_ICONS: Record<ActivityEvent["kind"], IconSvgElement> = {
   accepted: CheckmarkCircle02Icon,
   declined: Cancel01Icon,
   revised: Edit02Icon,
+  link_shared: Link01Icon,
   link_revoked: Unlink01Icon,
   cancelled: Cancel01Icon,
   converted: Invoice01Icon,

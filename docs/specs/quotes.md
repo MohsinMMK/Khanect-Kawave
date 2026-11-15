@@ -42,7 +42,8 @@ declined --staff revise--------------> declined    (kept; grants revoked; work -
 ## Grants and tokens
 
 - Grant secret: 32 random OS bytes, base64url without padding (43 chars). Only `SHA-256(token)` is stored. The raw token is never in Debug, Serialize, request hashes, audit or logs.
-- Each grant binds business, quote, revision, snapshot hash, normalized recipient email, scope (`view` | `approve`), expiry and revocation. Link expiry must be in the future and not after the quote expiry.
+- Each grant binds business, quote, revision, snapshot hash, normalized recipient email, scope (`view` | `approve`), channel (`email` | `whatsapp` | `link`, migration 0113), expiry and revocation. Link expiry must be in the future and not after the quote expiry. The database holds the binding: an `email` grant has a recipient; a `whatsapp` or `link` grant has `view` scope and no recipient.
+- Share creates a `view`-scope grant for WhatsApp or a copied link: the customer reads the quote and contacts the shop; approve and decline need an emailed `approve` grant and return `quote_link_unavailable` otherwise. The share and its channel go into the quote history as `link_shared`; emailed grants show through their delivery.
 - Send creates an `approve`-scope grant. The link is `{KHANECT_PUBLIC_APP_URL}/quotes/{business_id}/{quote_id}#token={secret}`.
 - The browser reads the fragment, removes it from history immediately and keeps it only in memory. Public requests send `Authorization: Bearer <token>` with `credentials: "omit"` and no CSRF.
 - Exactly one `Authorization` header; malformed, duplicate, unknown, revoked, expired or wrong-scope tokens, unknown businesses, expired quotations and cancelled work all return uniform 404 `quote_link_unavailable`. Business-resolution 503 passes through.
@@ -58,7 +59,7 @@ Merged outside the staff Origin/CSRF layer; body limit 16 KiB; every response (i
 | POST | `/api/public/businesses/{business}/quotes/{id}/decline` | `CustomerQuoteDecline` -> `QuoteDeclineReceipt` |
 | GET | `/api/public/businesses/{business}/quotes/{id}/logo` | -> issuer logo frozen in the revision |
 
-- `CustomerQuoteView`: `render_document`, `render_document_sha256`, `quote_id`, `revision_id`, `revision_number`, `version`, `snapshot_hash`, `state`, `expires_at`, `recipient_email`, `snapshot`, `consent_version`, `consent_text`, `non_reserving`, `location` (the shop's country, time zone, currency and minor units, so the page shows amounts and dates as the shop does), and `declined_at` only when declined.
+- `CustomerQuoteView`: `render_document`, `render_document_sha256`, `quote_id`, `revision_id`, `revision_number`, `version`, `snapshot_hash`, `state`, `expires_at`, `recipient_email` (null for a shared view link), `can_respond` (true only for an `approve` grant; the page shows "View only" otherwise), `snapshot`, `consent_version`, `consent_text`, `non_reserving`, `location` (the shop's country, time zone, currency and minor units, so the page shows amounts and dates as the shop does), and `declined_at` only when declined.
 - `CustomerQuoteApprove`: `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `recipient_email`, `signer_name` (1-200 characters, no control chars), `consent: true`, `consent_version: "quote-approval-v1"`.
 - `CustomerQuoteDecline`: `idempotency_key`, `expected_version`, `revision_id`, `snapshot_hash`, `recipient_email`, optional `reason` (trimmed, blank = none, at most 1000 chars, newlines allowed, other control chars rejected).
 - Every free-text limit in this spec (signer name, reasons, terms, customer reference) counts Unicode characters, never bytes, so Arabic text gets the same room as English. The user-agent limit (500) is the only byte count.
@@ -84,6 +85,8 @@ Staff session, Origin and CSRF; responses carry the same private headers.
 | POST | `/api/sales-work/{id}/quote-revisions/{revision}/send` | `sales_document_issue` + `delivery_request` |
 | POST | `/api/sales-work/{id}/quote-revisions/{revision}/accept` | `sales_document_issue` |
 | POST | `/api/sales-work/{id}/quote-revisions/{revision}/revise` | `sales_document_issue` |
+| POST | `/api/sales-work/{id}/quote-revisions/{revision}/share-links` | `sales_document_issue` + `delivery_request` |
+| GET | `/api/sales-work/{id}/quote-links` | `sales_document_read` + `delivery_request` |
 | POST | `/api/sales-work/{id}/quote-grants/{grant}/revoke` | `sales_document_issue` |
 | GET | `/api/sales-work/{id}/quote-revisions/{revision}/deliveries` | `sales_document_read` + `delivery_request` |
 | GET | `/api/sales-work/{id}/quote-revisions/{revision}/deliveries/{delivery}` | `sales_document_read` + `delivery_request` |

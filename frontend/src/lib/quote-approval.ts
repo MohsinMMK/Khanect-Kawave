@@ -66,7 +66,10 @@ export type QuoteDecline = {
   recipient_email: string
 }
 export type CustomerQuote = Omit<QuoteRevision, "issued_at" | "decline"> & {
-  recipient_email: string
+  /** Null for a view link shared on WhatsApp or copied. */
+  recipient_email: string | null
+  /** True only for an emailed link, which can accept or decline. */
+  can_respond: boolean
   consent_version: string
   consent_text: string
   /** The shop's location; the page shows amounts and dates in it. */
@@ -182,6 +185,57 @@ export const sendQuote = (id: string, revision: string, body: QuoteSend) =>
   apiRequest<QuoteSendResult>(
     "POST",
     `${quotePath(id)}/quote-revisions/${encodeURIComponent(revision)}/send`,
+    { body }
+  )
+/** How a quote link reached the customer. Email links can accept. */
+export type QuoteLinkChannel = "email" | "whatsapp" | "link"
+export type QuoteShare = {
+  idempotency_key: string
+  expected_version: number
+  snapshot_hash: string
+  channel: Exclude<QuoteLinkChannel, "email">
+  expires_at: string
+}
+export type QuoteLink = {
+  id: string
+  quote_id: string
+  revision_id: string
+  revision_number: number
+  channel: QuoteLinkChannel
+  scope: "view" | "approve"
+  state: "active" | "expired" | "revoked"
+  recipient_email: string | null
+  created_at: string
+  expires_at: string
+  created_by_name: string | null
+  revoked_at: string | null
+}
+/** `url` is present only on the first response; a replay returns null. */
+export type QuoteShareResult = QuoteLink & {
+  url: string | null
+  replayed: boolean
+}
+export const shareQuote = (id: string, revision: string, body: QuoteShare) =>
+  apiRequest<QuoteShareResult>(
+    "POST",
+    `${quotePath(id)}/quote-revisions/${encodeURIComponent(revision)}/share-links`,
+    { body }
+  )
+export const listQuoteLinks = (id: string, signal?: AbortSignal) =>
+  apiRequest<QuoteLink[]>("GET", `${quotePath(id)}/quote-links`, { signal })
+export const revokeQuoteLink = (
+  id: string,
+  grant: string,
+  body: QuoteRevisionCommand
+) =>
+  apiRequest<{
+    quote_id: string
+    revision_id: string
+    version: number
+    status: string
+  }>(
+    "POST",
+    `${quotePath(id)}/quote-grants/${encodeURIComponent(grant)}/revoke`,
     { body }
   )
 const publicPath = (business: string, id: string) =>

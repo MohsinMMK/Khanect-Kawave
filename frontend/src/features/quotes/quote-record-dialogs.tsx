@@ -3,6 +3,7 @@ import { ConvertToInvoiceSheet } from "./convert-to-invoice-sheet"
 import { QuoteCommandDialog } from "./quote-command-dialog"
 import { cancelNoun } from "./quote-lifecycle"
 import { QuotePdfDialog } from "./quote-pdf-dialog"
+import { QuoteShareDialog } from "./quote-share-dialog"
 import { QuoteAcceptanceDialog, QuoteConfirmDialog } from "./quote-transitions"
 import type { QuoteRecordActions } from "./use-quote-record-actions"
 
@@ -63,6 +64,18 @@ export function QuoteRecordDialogs({
             if (latest.error) throw latest.error
             if (!latest.data) throw new Error("The quote could not be loaded.")
             return latest.data
+          }}
+        />
+      ) : null}
+      {quote ? (
+        <QuoteShareDialog
+          key={`share:${quote.revision_id}`}
+          open={dialog === "share"}
+          onOpenChange={(open) => setDialog(open ? "share" : null)}
+          work={work}
+          quote={quote}
+          onChanged={async () => {
+            await Promise.all([actions.changed(), revision.query.refetch()])
           }}
         />
       ) : null}

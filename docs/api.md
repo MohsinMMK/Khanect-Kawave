@@ -960,6 +960,8 @@ Frozen revisions, scoped customer links, approval and decline: [quotes spec](spe
 | POST | `/api/sales-work/{id}/quote-revisions/{revision}/send` | Also `delivery_request`; `{idempotency_key, expected_version, snapshot_hash, recipient_email, recipient_name?, expires_at, selection}` → `{quote_id, revision_id, grant_id, delivery_id, delivery_status, version}`; queues only; `503 delivery_off` before anything changes when email delivery is off |
 | POST | `/api/sales-work/{id}/quote-revisions/{revision}/accept` | Staff acceptance `{idempotency_key, expected_version, revision_id, snapshot_hash, reason}` → `QuoteApprovalReceipt` |
 | POST | `/api/sales-work/{id}/quote-revisions/{revision}/revise` | `{idempotency_key, expected_version, revision_id, snapshot_hash, reason}` → `{quote_id, revision_id, version, status}`; returns the quote to draft |
+| POST | `/api/sales-work/{id}/quote-revisions/{revision}/share-links` | Also `delivery_request`; `{idempotency_key, expected_version, snapshot_hash, channel: "whatsapp"\|"link", expires_at}` → 201 `QuoteShareLinkView` plus `url` (shown once) and `replayed: false`; an exact retry → 200 with `url: null`, `replayed: true`. View scope only: the link never approves or declines. `email` is refused (`400`); works while email delivery is off |
+| GET | `/api/sales-work/{id}/quote-links` | Also `delivery_request`; newest 100 `QuoteShareLinkView` `{id, quote_id, revision_id, revision_number, channel, scope, state: "active"\|"expired"\|"revoked", recipient_email, created_at, expires_at, created_by_name, revoked_at}`, emailed and shared |
 | POST | `/api/sales-work/{id}/quote-grants/{grant}/revoke` | Same body → mutation result; link invalidated |
 | GET | `/api/sales-work/{id}/quote-revisions/{revision}/deliveries` | `delivery_request`; `DeliveryView[]` for that revision |
 | GET | `/api/sales-work/{id}/quote-revisions/{revision}/deliveries/{delivery}` | One `DeliveryView` |
@@ -1138,7 +1140,7 @@ Invoice corrections (owner decision 18 Oct 2026, migration 0084): `POST /api/doc
 | `payment_received`, `deposit_applied`, `credit_applied` | Allocations against the receivable; credit used later names and links the deposit or credit note it came from |
 | `return_posted`, `credit_note_issued`, `reversed` | Linked returns, credit notes and reversal |
 
-Quote kinds: `created`, `issued`, `sent`, `accepted`, `declined` (staff see recipient and reason), `revised`, `link_revoked`, `cancelled`, `converted`, `pdf_generated`. Customer link views are not recorded. No cost, journal, memo or audit payload is returned; `document_id` appears only when the viewer may open it.
+Quote kinds: `created`, `issued`, `sent`, `accepted`, `declined` (staff see recipient and reason), `revised`, `link_shared` ("Shared on WhatsApp" or "Link created"), `link_revoked`, `cancelled`, `converted`, `pdf_generated`. Customer link views are not recorded. No cost, journal, memo or audit payload is returned; `document_id` appears only when the viewer may open it.
 
 ### Document artifacts and deliveries
 

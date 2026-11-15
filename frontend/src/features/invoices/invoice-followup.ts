@@ -39,16 +39,19 @@ export const SHARE_LINK_STATE_LABELS: Record<
 
 /** Customer-facing message shared together with the link. */
 export function shareLinkMessage({
+  noun = "Invoice",
   documentNumber,
   businessName,
   url,
 }: {
+  /** "Invoice" (default) or "Quote". */
+  noun?: "Invoice" | "Quote"
   documentNumber: string
   businessName: string | null | undefined
   url: string
 }): string {
   const from = businessName?.trim() ? ` from ${businessName.trim()}` : ""
-  return `Invoice ${documentNumber}${from}: ${url}`
+  return `${noun} ${documentNumber}${from}: ${url}`
 }
 
 /**

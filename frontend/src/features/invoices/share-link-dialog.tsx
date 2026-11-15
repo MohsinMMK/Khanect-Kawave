@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Copy01Icon, WhatsappIcon } from "@hugeicons/core-free-icons"
+import { Copy01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
@@ -17,8 +17,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Badge } from "@/components/ui/badge"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -27,30 +26,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { ContactChoiceText } from "@/features/parties/contact-choice-text"
-import { partyPhoneChoices } from "@/features/parties/party-contact-links"
-import { whatsAppHref } from "@/lib/contact-links"
+import {
+  LinkStateBadge,
+  WhatsAppShareButton,
+} from "@/features/sales-documents/share-link-parts"
 import {
   createInvoiceShareLink,
   fetchInvoiceShareLinks,
-  fetchParty,
   revokeInvoiceShareLink,
 } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { formatShop } from "@/lib/qatar"
-import { keys } from "@/lib/query-keys"
 import type {
   DocumentView,
   InvoiceShareLink,
@@ -61,10 +50,8 @@ import { useRetainedCommand } from "@/lib/use-retained-command"
 import {
   DEFAULT_SHARE_LINK_EXPIRY_DAYS,
   SHARE_LINK_EXPIRY_DAYS,
-  SHARE_LINK_STATE_LABELS,
   shareLinkMessage,
   shareLinkUsage,
-  whatsAppShareUrl,
 } from "./invoice-followup"
 import {
   invoiceActivityQueryKey,
@@ -82,22 +69,6 @@ function createRecovery(error: unknown, uncertain: boolean) {
   if (error.status === 503)
     return "Share links are not set up for this shop yet."
   return undefined
-}
-
-function LinkStateBadge({ state }: { state: InvoiceShareLink["state"] }) {
-  return (
-    <Badge
-      variant={
-        state === "active"
-          ? "success"
-          : state === "revoked"
-            ? "destructive"
-            : "secondary"
-      }
-    >
-      {SHARE_LINK_STATE_LABELS[state]}
-    </Badge>
-  )
 }
 
 /**
@@ -444,92 +415,5 @@ export function ShareLinkDialog({
         </AlertDialogContent>
       </AlertDialog>
     </>
-  )
-}
-
-/**
- * Share on WhatsApp: straight into the chat of the customer's one saved
- * mobile, a menu of every saved mobile (the contact person's too) when there
- * are several, or WhatsApp's own chat picker when none is saved.
- */
-function WhatsAppShareButton({
-  message,
-  partyId,
-  variant,
-}: {
-  message: string
-  partyId: string | null | undefined
-  /** `default` when WhatsApp is the dialog's main action. */
-  variant: "default" | "outline"
-}) {
-  const party = useQuery({
-    queryKey: keys.party(partyId ?? "none"),
-    queryFn: () => fetchParty(partyId as string),
-    enabled: Boolean(partyId),
-    retry: false,
-  })
-  const chats = (party.data ? partyPhoneChoices(party.data) : []).flatMap(
-    (choice) => {
-      const chat = whatsAppHref(choice.value)
-      return chat ? [{ ...choice, chat }] : []
-    }
-  )
-  const label = (
-    <>
-      <HugeiconsIcon icon={WhatsappIcon} data-icon="inline-start" />
-      Share on WhatsApp
-    </>
-  )
-  const only = chats.length === 1 ? chats[0] : undefined
-  if (chats.length <= 1)
-    return (
-      <a
-        href={whatsAppShareUrl(message, only?.chat)}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={only ? `Share on WhatsApp with ${only.value}` : undefined}
-        className={buttonVariants({ variant })}
-      >
-        {label}
-      </a>
-    )
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button type="button" variant={variant} />}>
-        {label}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" width="content">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Which number?</DropdownMenuLabel>
-          {chats.map((choice) => (
-            <DropdownMenuItem
-              key={choice.value}
-              render={
-                <a
-                  href={whatsAppShareUrl(message, choice.chat)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                />
-              }
-            >
-              <ContactChoiceText choice={choice} />
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          render={
-            <a
-              href={whatsAppShareUrl(message)}
-              target="_blank"
-              rel="noopener noreferrer"
-            />
-          }
-        >
-          <HugeiconsIcon icon={WhatsappIcon} aria-hidden="true" />
-          Choose a chat in WhatsApp
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }

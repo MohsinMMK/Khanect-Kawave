@@ -310,6 +310,7 @@ describe("quoteMenuActions", () => {
         primary,
       })
     ).toEqual([
+      "share",
       "record-acceptance",
       "revise",
       "download-pdf",
@@ -332,6 +333,25 @@ describe("quoteMenuActions", () => {
         primary: recordPrimary,
       })
     ).not.toContain("record-acceptance")
+    // Sharing a view link needs both send and issue.
+    expect(
+      menuIds({
+        work: work("quotation", "issued"),
+        path: "detailed",
+        revision: pending,
+        caps: { ...owner, send: false },
+        primary: recordPrimary,
+      })
+    ).not.toContain("share")
+    expect(
+      menuIds({
+        work: work("quotation", "issued"),
+        path: "detailed",
+        revision: pending,
+        caps: { ...owner, deliveryOff: true },
+        primary: recordPrimary,
+      })
+    ).toContain("share")
     expect(
       menuIds({
         work: work("quotation", "fulfilled"),

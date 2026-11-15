@@ -779,6 +779,118 @@ describe("Quote record page", () => {
       expect(screen.queryByText("Quote sent")).not.toBeInTheDocument()
     })
 
+    it("shares a view link on WhatsApp, lists it with its channel and revokes it", async () => {
+      authMock.user = detailedUser
+      const shared = {
+        id: "grant-2",
+        quote_id: "work-1",
+        revision_id: "revision-1",
+        revision_number: 1,
+        channel: "whatsapp",
+        scope: "view",
+        state: "active",
+        recipient_email: null,
+        created_at: "2026-10-02T09:00:00Z",
+        expires_at: "2026-10-30T20:00:00Z",
+        created_by_name: "Owner",
+        revoked_at: null,
+      }
+      const emailed = {
+        ...shared,
+        id: "grant-1",
+        channel: "email",
+        scope: "approve",
+        recipient_email: "maya@example.test",
+        created_at: "2026-10-01T09:00:00Z",
+      }
+      let links: unknown[] = [emailed]
+      const { posts } = stubRecord(plannedSale(), (url, init) => {
+        if (url.endsWith("/quote-revision")) return json(revision())
+        if (url.includes("/deliveries")) return json([])
+        if (url.endsWith("/quote-links")) return json(links)
+        if (url.endsWith("/share-links") && init?.method === "POST") {
+          links = [shared, emailed]
+          return json(
+            {
+              ...shared,
+              url: "https://app.example/quotes/b/work-1#token=secret",
+              replayed: false,
+            },
+            201
+          )
+        }
+        if (url.endsWith("/quote-grants/grant-2/revoke"))
+          return json({
+            quote_id: "work-1",
+            revision_id: "revision-1",
+            version: 6,
+            status: "issued",
+          })
+        return null
+      })
+      renderQuotes("/quotes/work-1")
+      const user = userEvent.setup()
+      await screen.findAllByRole("button", { name: "Send approval link" })
+      await user.click(screen.getByRole("button", { name: MORE_ACTIONS }))
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Share link…" })
+      )
+      const dialog = await screen.findByRole("dialog", { name: "Share quote" })
+      expect(await within(dialog).findByText("Email")).toBeInTheDocument()
+      // The emailed approval link is listed and can be revoked here too.
+      expect(
+        within(dialog).getByRole("button", {
+          name: "Revoke link created 1 Oct 2026, 12:00",
+        })
+      ).toBeInTheDocument()
+      await user.click(
+        within(dialog).getByRole("button", { name: "Share on WhatsApp" })
+      )
+      expect(await within(dialog).findByLabelText("Quote link")).toHaveValue(
+        "https://app.example/quotes/b/work-1#token=secret"
+      )
+      const share = posts().find((post) => post.url.endsWith("/share-links"))
+      expect(share?.url).toBe(
+        "/api/sales-work/work-1/quote-revisions/revision-1/share-links"
+      )
+      expect(share?.body).toEqual({
+        idempotency_key: expect.any(String),
+        expected_version: 5,
+        snapshot_hash: "a".repeat(64),
+        channel: "whatsapp",
+        expires_at: "2026-10-30T20:00:00Z",
+      })
+      expect(
+        within(dialog).getByRole("link", { name: /Share on WhatsApp/ })
+      ).toHaveAttribute("href", expect.stringContaining("https://wa.me/"))
+      expect(await within(dialog).findByText("WhatsApp")).toBeInTheDocument()
+      await user.click(
+        within(dialog).getByRole("button", {
+          name: "Revoke link created 2 Oct 2026, 12:00",
+        })
+      )
+      const confirm = await screen.findByRole("alertdialog", {
+        name: "Revoke this link?",
+      })
+      await user.click(
+        within(confirm).getByRole("button", { name: "Revoke link" })
+      )
+      await waitFor(() =>
+        expect(
+          posts().some((post) => post.url.endsWith("/grant-2/revoke"))
+        ).toBe(true)
+      )
+      expect(
+        posts().find((post) => post.url.endsWith("/grant-2/revoke"))?.body
+      ).toEqual({
+        idempotency_key: expect.any(String),
+        expected_version: 5,
+        revision_id: "revision-1",
+        snapshot_hash: "a".repeat(64),
+        reason: "Revoked by staff",
+      })
+    })
+
     it("shows a customer decline with Revise next, and a lapsed quote as Expired with its details", async () => {
       authMock.user = detailedUser
       const declined: QuoteRevision = {

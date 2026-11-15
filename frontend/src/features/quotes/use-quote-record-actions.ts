@@ -22,7 +22,7 @@ import {
 } from "./use-quote-revision-command"
 import { useQuoteTransition } from "./use-quote-transition"
 
-type QuoteRecordDialog = "accept" | "cancel" | "pdf" | "convert"
+type QuoteRecordDialog = "accept" | "cancel" | "pdf" | "convert" | "share"
 
 /** Stands in while only the register row is loaded; reads no revision. */
 const NOT_LOADED = { kind: "held_cart", status: "draft" } as const
@@ -100,6 +100,7 @@ export function useQuoteRecordActions(
     else if (id === "convert" || id === "invoice-remaining")
       setDialog("convert")
     else if (id === "download-pdf") setDialog("pdf")
+    else if (id === "share") setDialog("share")
     else if (id === "reload") void reload()
     else if (id === "cancel") {
       transition.reset()

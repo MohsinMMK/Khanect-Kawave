@@ -256,7 +256,7 @@ export function CustomerQuotePage({
   }
 
   async function approve() {
-    if (!quote || !token) return
+    if (!quote?.recipient_email || !token) return
     if (!command.uncertain && (!signer.trim() || !consent)) {
       setValidation(
         !signer.trim()
@@ -303,7 +303,7 @@ export function CustomerQuotePage({
   }
 
   async function decline() {
-    if (!quote || !token) return
+    if (!quote?.recipient_email || !token) return
     const reason = declineReason.trim()
     const result = declineCommand.uncertain
       ? await declineCommand.retry()
@@ -339,8 +339,11 @@ export function CustomerQuotePage({
     setDeclineReceipt(result)
   }
 
-  const open =
+  const pending =
     quote?.state === "pending" && new Date(quote.expires_at).getTime() > now
+  // A link shared on WhatsApp or copied is view-only: only the emailed link
+  // can accept or decline.
+  const open = pending && quote.can_respond && Boolean(quote.recipient_email)
   const logoSrc = useCustomerQuoteLogo(
     businessId,
     quoteId,
@@ -507,6 +510,13 @@ export function CustomerQuotePage({
                 </div>
               </FieldGroup>
             </form>
+          ) : pending ? (
+            <Alert>
+              <AlertTitle>View only</AlertTitle>
+              <AlertDescription>
+                To accept or decline this quote, contact the shop.
+              </AlertDescription>
+            </Alert>
           ) : quote.state === "declined" ? (
             <Alert>
               <AlertTitle>Quote declined</AlertTitle>

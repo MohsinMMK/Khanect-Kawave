@@ -2116,6 +2116,7 @@ export type ActivityEvent = {
     | "accepted"
     | "declined"
     | "revised"
+    | "link_shared"
     | "link_revoked"
     | "cancelled"
     | "converted"

@@ -33,6 +33,11 @@ pub fn staff_routes() -> Router<AppState> {
             post(revise),
         )
         .route(
+            "/api/sales-work/{id}/quote-revisions/{revision}/share-links",
+            post(share_link),
+        )
+        .route("/api/sales-work/{id}/quote-links", get(list_links))
+        .route(
             "/api/sales-work/{id}/quote-grants/{grant}/revoke",
             post(revoke),
         )
@@ -230,6 +235,52 @@ pub async fn revoke(
     Ok(Json(
         quotes::revoke_quote_grant(&scope, &user.id, &id, &grant, request).await?,
     ))
+}
+
+/// A view link for WhatsApp or copying; the channel goes into history.
+pub async fn share_link(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((id, revision)): Path<(String, String)>,
+    Json(request): Json<QuoteShareRequest>,
+) -> Result<Response, AppError> {
+    user.require_capability(Capability::DeliveryRequest)?;
+    user.require_capability(Capability::SalesDocumentIssue)?;
+    let pool = user.tenant_pool(&state)?;
+    let scope = QuoteBusinessScope {
+        business_id: business_id(&user),
+        pool: &pool,
+    };
+    let created = quotes::share_quote_link(
+        &scope,
+        &user.id,
+        &id,
+        &revision,
+        request,
+        &state.lifecycle.email.public_app_url,
+    )
+    .await?;
+    let status = if created.replayed {
+        axum::http::StatusCode::OK
+    } else {
+        axum::http::StatusCode::CREATED
+    };
+    Ok((status, Json(created)).into_response())
+}
+
+pub async fn list_links(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<QuoteShareLinkView>>, AppError> {
+    user.require_capability(Capability::SalesDocumentRead)?;
+    user.require_capability(Capability::DeliveryRequest)?;
+    let pool = user.tenant_pool(&state)?;
+    let scope = QuoteBusinessScope {
+        business_id: business_id(&user),
+        pool: &pool,
+    };
+    Ok(Json(quotes::list_quote_links(&scope, &id).await?))
 }
 
 pub async fn customer_view(
@@ -956,7 +1007,10 @@ impl crate::document_delivery::service::DispatchGuard for QuoteDispatchGuard {
             };
             let revision_id: String = row.try_get("revision_id")?;
             let snapshot_hash: String = row.try_get("snapshot_hash")?;
-            let recipient: String = row.try_get("recipient_email")?;
+            // A shared view link has no email and is never mailed.
+            let Some(recipient) = row.try_get::<Option<String>, _>("recipient_email")? else {
+                return Ok(GuardDecision::Suppress("quote_binding_mismatch"));
+            };
             let revision: i32 = row.try_get("revision_number")?;
             if claim.quote_revision != Some(revision)
                 || claim.snapshot.snapshot_version != revision

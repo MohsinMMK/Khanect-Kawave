@@ -9,6 +9,7 @@ import {
   FileValidationIcon,
   Invoice01Icon,
   Invoice02Icon,
+  Link01Icon,
   PencilEdit01Icon,
   RefreshIcon,
   SentIcon,
@@ -53,6 +54,7 @@ export type QuoteCapabilities = {
 export type QuoteActionId =
   | "issue"
   | "send"
+  | "share"
   | "record-acceptance"
   | "accept-order"
   | "convert"
@@ -74,6 +76,7 @@ export type QuoteAction = {
 export const QUOTE_ACTION_ICONS: Record<QuoteActionId, IconSvgElement> = {
   issue: FileValidationIcon,
   send: SentIcon,
+  share: Link01Icon,
   "record-acceptance": ThumbsUpIcon,
   "accept-order": ShoppingCartCheck01Icon,
   convert: Invoice01Icon,
@@ -201,6 +204,9 @@ export function quoteMenuActions({
     path === "detailed" &&
     pendingRevision
   ) {
+    // A view-only link for WhatsApp or copying; it never accepts.
+    if (caps.send && caps.issueRevision)
+      actions.push({ id: "share", label: "Share link…" })
     actions.push({
       id: "record-acceptance",
       label: "Mark as accepted",

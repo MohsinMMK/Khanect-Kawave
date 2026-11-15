@@ -494,7 +494,7 @@ pub async fn quote_activity(
     for row in sqlx::query(
         concat!("SELECT ae.occurred_at, ae.action, ", crate::staff_name_sql!("u."), " AS actor_name,
                 ae.payload->>'revision_id' AS revision_id, ae.payload->>'reason' AS reason,
-                ae.payload->>'document_id' AS document_id,
+                ae.payload->>'document_id' AS document_id, ae.payload->>'channel' AS channel,
                 rev.revision_number, d.doc_number, d.doc_type,
                 declined.reason AS decline_reason, declined.recipient_email AS decline_recipient,
                 approval.actor_kind AS approval_actor_kind
@@ -509,7 +509,10 @@ pub async fn quote_activity(
          WHERE ae.entity_type = 'sales_work_item' AND ae.entity_id = $1
            AND ae.action IN ('sales_work.create','sales_work.issue','quote.revision.issue',
                              'quote.approve','sales_work.accept','quote.decline','quote.revise',
-                             'quote.grant.revoke','sales_work.cancel','sales_work.fulfill')
+                             'quote.grant.revoke','sales_work.cancel','sales_work.fulfill',
+                             'quote.grant.create')
+           -- Emailed links show as sends from their delivery rows instead.
+           AND (ae.action <> 'quote.grant.create' OR ae.payload->>'channel' IN ('whatsapp','link'))
          ORDER BY ae.occurred_at, ae.id LIMIT 500"),
     )
     .bind(work_id)
@@ -568,6 +571,16 @@ pub async fn quote_activity(
                 actor,
                 row.try_get::<Option<String>, _>("reason")?
                     .map(|reason| format!("Reason: {reason}")),
+            ),
+            "quote.grant.create" => event(
+                at,
+                "link_shared",
+                match row.try_get::<Option<String>, _>("channel")?.as_deref() {
+                    Some("whatsapp") => "Shared on WhatsApp",
+                    _ => "Link created",
+                },
+                actor,
+                revision_detail,
             ),
             "quote.grant.revoke" => event(at, "link_revoked", "Customer link revoked", actor, None),
             "sales_work.cancel" => event(at, "cancelled", "Quote cancelled", actor, None),

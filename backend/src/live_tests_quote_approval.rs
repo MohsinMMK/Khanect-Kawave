@@ -7,7 +7,7 @@ fn binding() -> QuoteResourceBinding {
         quote_id: "quote-a".into(),
         revision_id: "revision-1".into(),
         snapshot_hash: "a".repeat(64),
-        recipient_email: "customer@example.com".into(),
+        recipient_email: Some("customer@example.com".into()),
         scope: QuoteGrantScope::Approve,
         expires_at: DateTime::parse_from_rfc3339("2026-10-03T00:00:00Z")
             .unwrap()
@@ -1891,4 +1891,257 @@ async fn live_tests_quote_approval_draft_keeps_offer_and_issue_uses_it() {
         kept_day.valid_until.as_deref(),
         Some(valid_until.to_string().as_str())
     );
+}
+
+fn share_request(
+    revision: &QuoteRevisionView,
+    key: &str,
+    channel: QuoteShareChannel,
+    expires_at: DateTime<Utc>,
+) -> QuoteShareRequest {
+    QuoteShareRequest {
+        idempotency_key: key.into(),
+        expected_version: revision.version,
+        snapshot_hash: revision.snapshot_hash.clone(),
+        channel,
+        expires_at,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs coordinator-scheduled owned Docker DB; cargo test live_tests_quote_approval -- --ignored --test-threads=1"]
+async fn live_tests_quote_approval_shared_view_links() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    let actor = fixture(&pool).await;
+    let scope = QuoteBusinessScope {
+        business_id: "business-a",
+        pool: &pool,
+    };
+    let app_url = "https://app.example.test";
+    let revision = issued(&scope, &actor, "share").await;
+    let expires_at = Utc::now() + Duration::minutes(30);
+
+    // Email is never a shared channel, and the link needs a trusted origin.
+    assert_eq!(
+        share_quote_link(
+            &scope,
+            &actor,
+            &revision.quote_id,
+            &revision.revision_id,
+            share_request(
+                &revision,
+                "share-email",
+                QuoteShareChannel::Email,
+                expires_at
+            ),
+            app_url,
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "validation_failed"
+    );
+    assert!(
+        share_quote_link(
+            &scope,
+            &actor,
+            &revision.quote_id,
+            &revision.revision_id,
+            share_request(
+                &revision,
+                "share-no-origin",
+                QuoteShareChannel::Link,
+                expires_at
+            ),
+            "not a url",
+        )
+        .await
+        .is_err()
+    );
+
+    let shared = share_quote_link(
+        &scope,
+        &actor,
+        &revision.quote_id,
+        &revision.revision_id,
+        share_request(
+            &revision,
+            "share-1",
+            QuoteShareChannel::Whatsapp,
+            expires_at,
+        ),
+        app_url,
+    )
+    .await
+    .unwrap();
+    assert!(!shared.replayed);
+    assert_eq!(shared.link.channel, QuoteShareChannel::Whatsapp);
+    assert_eq!(shared.link.scope, QuoteGrantScope::View);
+    assert_eq!(shared.link.state, "active");
+    assert!(shared.link.recipient_email.is_none());
+    let url = shared.url.clone().unwrap();
+    let prefix = format!("{app_url}/quotes/business-a/{}#token=", revision.quote_id);
+    let token = url.strip_prefix(&prefix).unwrap().to_string();
+
+    // An exact replay returns the same link without its secret; a changed
+    // body under the same key is refused.
+    let replay = share_quote_link(
+        &scope,
+        &actor,
+        &revision.quote_id,
+        &revision.revision_id,
+        share_request(
+            &revision,
+            "share-1",
+            QuoteShareChannel::Whatsapp,
+            expires_at,
+        ),
+        app_url,
+    )
+    .await
+    .unwrap();
+    assert!(replay.replayed);
+    assert!(replay.url.is_none());
+    assert_eq!(replay.link.id, shared.link.id);
+    assert_eq!(
+        share_quote_link(
+            &scope,
+            &actor,
+            &revision.quote_id,
+            &revision.revision_id,
+            share_request(&revision, "share-1", QuoteShareChannel::Link, expires_at),
+            app_url,
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "idempotency_mismatch"
+    );
+
+    // The view link reads the quote but cannot accept or decline it.
+    let view = view_customer_quote(&scope, &revision.quote_id, &token)
+        .await
+        .unwrap();
+    assert!(!view.can_respond);
+    assert!(view.recipient_email.is_none());
+    assert_eq!(view.state, QuoteRevisionState::Pending);
+    assert_eq!(
+        approve_customer_quote(
+            &scope,
+            &revision.quote_id,
+            &token,
+            customer_request(&revision, "shared-approve"),
+            None,
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "quote_link_unavailable"
+    );
+    assert_eq!(
+        decline_customer_quote(
+            &scope,
+            &revision.quote_id,
+            &token,
+            decline_request(&revision, "shared-decline", "No"),
+            None,
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "quote_link_unavailable"
+    );
+
+    // An emailed approve link still responds and keeps its channel.
+    let emailed = grant(&scope, &actor, &revision, Duration::minutes(30)).await;
+    let emailed_view =
+        view_customer_quote(&scope, &revision.quote_id, emailed.secret.delivery_secret())
+            .await
+            .unwrap();
+    assert!(emailed_view.can_respond);
+    assert_eq!(
+        emailed_view.recipient_email.as_deref(),
+        Some("customer@example.com")
+    );
+
+    let links = list_quote_links(&scope, &revision.quote_id).await.unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[0].id, emailed.grant_id);
+    assert_eq!(links[0].channel, QuoteShareChannel::Email);
+    assert_eq!(links[0].scope, QuoteGrantScope::Approve);
+    assert_eq!(links[1].id, shared.link.id);
+    assert_eq!(links[1].channel, QuoteShareChannel::Whatsapp);
+    assert!(links[1].created_by_name.is_some());
+
+    // History names the WhatsApp share; the emailed grant shows only as its
+    // delivery, never as a second event.
+    let activity = crate::domain::document_activity::quote_activity(
+        &pool,
+        &revision.quote_id,
+        crate::auth::extract::Role::Owner,
+    )
+    .await
+    .unwrap();
+    let shared_events: Vec<_> = activity
+        .iter()
+        .filter(|event| event.kind == "link_shared")
+        .collect();
+    assert_eq!(shared_events.len(), 1);
+    assert_eq!(shared_events[0].label, "Shared on WhatsApp");
+    assert_eq!(
+        shared_events[0].detail.as_deref(),
+        Some(format!("Revision {}", revision.revision_number).as_str())
+    );
+
+    // The database refuses an approve or emailed binding on a shared channel.
+    for (scope_value, email) in [("approve", None), ("view", Some("customer@example.com"))] {
+        let error = sqlx::query("INSERT INTO quote_resource_grants(id,token_hash,business_id,work_item_id,revision_id,snapshot_hash,recipient_email,scope,channel,expires_at,created_by_user_id) VALUES($1,$2,'business-a',$3,$4,$5,$6,$7,'whatsapp',clock_timestamp()+interval '10 minutes',$8)")
+            .bind(crate::ids::new_id()).bind("b".repeat(64)).bind(&revision.quote_id).bind(&revision.revision_id)
+            .bind(&revision.snapshot_hash).bind(email).bind(scope_value).bind(&actor)
+            .execute(&pool).await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("quote_resource_grants_channel_binding_check")
+        );
+    }
+    assert!(
+        sqlx::query("UPDATE quote_resource_grants SET channel='link' WHERE id=$1")
+            .bind(&shared.link.id)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+
+    // Revoking the shared link closes it.
+    let current = get_current_quote_revision(&scope, &revision.quote_id)
+        .await
+        .unwrap();
+    revoke_quote_grant(
+        &scope,
+        &actor,
+        &revision.quote_id,
+        &shared.link.id,
+        QuoteRevisionMutation {
+            idempotency_key: "revoke-shared".into(),
+            expected_version: current.version,
+            revision_id: revision.revision_id.clone(),
+            snapshot_hash: revision.snapshot_hash.clone(),
+            reason: "Sent to the wrong chat".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        view_customer_quote(&scope, &revision.quote_id, &token)
+            .await
+            .unwrap_err()
+            .code,
+        "quote_link_unavailable"
+    );
+    let links = list_quote_links(&scope, &revision.quote_id).await.unwrap();
+    assert_eq!(links[1].state, "revoked");
 }

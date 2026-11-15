@@ -84,6 +84,44 @@ pub enum QuoteGrantScope {
     Approve,
 }
 
+impl QuoteGrantScope {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::View => "view",
+            Self::Approve => "approve",
+        }
+    }
+}
+
+/// How a grant reached the customer (0113). Email carries an approve link;
+/// WhatsApp and a copied link are view-only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuoteShareChannel {
+    Email,
+    Whatsapp,
+    Link,
+}
+
+impl QuoteShareChannel {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Email => "email",
+            Self::Whatsapp => "whatsapp",
+            Self::Link => "link",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "email" => Some(Self::Email),
+            "whatsapp" => Some(Self::Whatsapp),
+            "link" => Some(Self::Link),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuoteRevisionState {
@@ -113,7 +151,8 @@ pub struct QuoteResourceBinding {
     pub quote_id: String,
     pub revision_id: String,
     pub snapshot_hash: String,
-    pub recipient_email: String,
+    /// None for a view link shared on WhatsApp or copied (0113).
+    pub recipient_email: Option<String>,
     pub scope: QuoteGrantScope,
     pub expires_at: DateTime<Utc>,
     pub revoked_at: Option<DateTime<Utc>>,
@@ -204,7 +243,7 @@ impl CustomerQuoteApprove {
         if self.revision_id != binding.revision_id || self.snapshot_hash != binding.snapshot_hash {
             return Err(revision_conflict());
         }
-        if normalize_recipient(&self.recipient_email)? != binding.recipient_email {
+        if Some(normalize_recipient(&self.recipient_email)?) != binding.recipient_email {
             return Err(link_unavailable());
         }
         validate_signer_name(&self.signer_name)?;
@@ -281,7 +320,7 @@ impl CustomerQuoteDecline {
         if self.revision_id != binding.revision_id || self.snapshot_hash != binding.snapshot_hash {
             return Err(revision_conflict());
         }
-        if normalize_recipient(&self.recipient_email)? != binding.recipient_email {
+        if Some(normalize_recipient(&self.recipient_email)?) != binding.recipient_email {
             return Err(link_unavailable());
         }
         self.normalized_reason()?;
@@ -368,7 +407,10 @@ impl QuoteApprovalEvidence {
         Ok(Self {
             actor: QuoteApprovalActor::CustomerRecipient {
                 grant_id: grant_id.to_string(),
-                recipient_email: binding.recipient_email.clone(),
+                recipient_email: binding
+                    .recipient_email
+                    .clone()
+                    .ok_or_else(link_unavailable)?,
             },
             signer_name: request.signer_name.trim().to_string(),
             consent_version: APPROVAL_CONSENT_VERSION.to_string(),
@@ -714,7 +756,11 @@ pub struct CustomerQuoteView {
     pub snapshot_hash: String,
     pub state: QuoteRevisionState,
     pub expires_at: String,
-    pub recipient_email: String,
+    /// None for a view link that was shared without an email.
+    pub recipient_email: Option<String>,
+    /// True only for an emailed approve link: a view link can read the
+    /// quote but not accept or decline it.
+    pub can_respond: bool,
     pub snapshot: QuotePublicSnapshot,
     pub consent_version: &'static str,
     pub consent_text: &'static str,
@@ -1206,6 +1252,50 @@ pub async fn prepare_quote_grant_tx(
     request: &QuoteGrantRequest,
 ) -> Result<PreparedQuoteGrant, AppError> {
     let recipient_email = normalize_recipient(&request.recipient_email)?;
+    let (grant_id, secret) = insert_quote_grant_tx(
+        tx,
+        scope,
+        actor_id,
+        quote_id,
+        GrantTarget {
+            expected_version: request.expected_version,
+            revision_id: &request.revision_id,
+            snapshot_hash: &request.snapshot_hash,
+            recipient_email: Some(&recipient_email),
+            scope: request.scope,
+            channel: QuoteShareChannel::Email,
+            expires_at: request.expires_at,
+        },
+    )
+    .await?;
+    Ok(PreparedQuoteGrant {
+        grant_id,
+        secret,
+        recipient_email,
+        expires_at: request.expires_at,
+    })
+}
+
+struct GrantTarget<'a> {
+    expected_version: i32,
+    revision_id: &'a str,
+    snapshot_hash: &'a str,
+    recipient_email: Option<&'a str>,
+    scope: QuoteGrantScope,
+    channel: QuoteShareChannel,
+    expires_at: DateTime<Utc>,
+}
+
+/// Locks the work and its current revision, checks the link fits the quote
+/// and records the grant with its channel. The secret leaves only through the
+/// caller's response or sealed email, never through storage.
+async fn insert_quote_grant_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: &QuoteBusinessScope<'_>,
+    actor_id: &str,
+    quote_id: &str,
+    target: GrantTarget<'_>,
+) -> Result<(String, NewQuoteGrant), AppError> {
     sqlx::query("SELECT id FROM sales_work_items WHERE id=$1 FOR UPDATE")
         .bind(quote_id)
         .fetch_optional(&mut **tx)
@@ -1215,34 +1305,271 @@ pub async fn prepare_quote_grant_tx(
         .bind(quote_id).bind(scope.business_id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("This quote version was not found. Reload the quote."))?;
     let expires_at: DateTime<Utc> = row.try_get("expires_at")?;
     let observed_at: DateTime<Utc> = row.try_get("observed_at")?;
-    if row.try_get::<i32, _>("version")? != request.expected_version
+    if row.try_get::<i32, _>("version")? != target.expected_version
         || row.try_get::<String, _>("kind")? != "quotation"
         || row.try_get::<String, _>("status")? != "issued"
         || row.try_get::<String, _>("state")? != "pending"
-        || row.try_get::<String, _>("quote_revision_id")? != request.revision_id
-        || row.try_get::<String, _>("snapshot_hash")? != request.snapshot_hash
+        || row.try_get::<String, _>("quote_revision_id")? != target.revision_id
+        || row.try_get::<String, _>("snapshot_hash")? != target.snapshot_hash
         || expires_at <= observed_at
     {
         return Err(revision_conflict());
     }
-    if request.expires_at <= observed_at || request.expires_at > expires_at {
+    if target.expires_at <= observed_at || target.expires_at > expires_at {
         return Err(AppError::validation(
             "The link must expire in the future and no later than the quote.",
         ));
     }
     let secret = NewQuoteGrant::generate()?;
     let grant_id = new_id();
-    sqlx::query("INSERT INTO quote_resource_grants(id,token_hash,business_id,work_item_id,revision_id,snapshot_hash,recipient_email,scope,expires_at,created_by_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
-        .bind(&grant_id).bind(&secret.token_hash).bind(scope.business_id).bind(quote_id).bind(&request.revision_id).bind(&request.snapshot_hash)
-        .bind(&recipient_email).bind(match request.scope {QuoteGrantScope::View=>"view",QuoteGrantScope::Approve=>"approve"})
-        .bind(request.expires_at).bind(actor_id).execute(&mut **tx).await?;
-    quote_audit_tx(tx,Some(actor_id),"quote.grant.create",quote_id,json!({"business_id":scope.business_id,"revision_id":request.revision_id,"grant_id":grant_id,"scope":request.scope,"expires_at":request.expires_at})).await?;
-    Ok(PreparedQuoteGrant {
-        grant_id,
-        secret,
-        recipient_email,
-        expires_at: request.expires_at,
+    sqlx::query("INSERT INTO quote_resource_grants(id,token_hash,business_id,work_item_id,revision_id,snapshot_hash,recipient_email,scope,channel,expires_at,created_by_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
+        .bind(&grant_id).bind(&secret.token_hash).bind(scope.business_id).bind(quote_id).bind(target.revision_id).bind(target.snapshot_hash)
+        .bind(target.recipient_email).bind(target.scope.as_str()).bind(target.channel.as_str())
+        .bind(target.expires_at).bind(actor_id).execute(&mut **tx).await?;
+    quote_audit_tx(tx,Some(actor_id),"quote.grant.create",quote_id,json!({"business_id":scope.business_id,"revision_id":target.revision_id,"grant_id":grant_id,"scope":target.scope,"channel":target.channel,"expires_at":target.expires_at})).await?;
+    Ok((grant_id, secret))
+}
+
+/// Trusted startup origin + server business/quote IDs + fragment secret.
+pub fn public_quote_url(
+    configured_app_url: &str,
+    business_id: &str,
+    quote_id: &str,
+    secret: &str,
+) -> Result<String, AppError> {
+    let origin =
+        crate::email::canonical_origin(configured_app_url).map_err(|_| AppError::unavailable())?;
+    Ok(format!(
+        "{}/quotes/{business_id}/{quote_id}#token={secret}",
+        origin.trim_end_matches('/')
+    ))
+}
+
+/// A view link for WhatsApp or copying. It never carries an email and never
+/// accepts or declines: only an emailed approve link can do that.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuoteShareRequest {
+    pub idempotency_key: String,
+    pub expected_version: i32,
+    pub snapshot_hash: String,
+    pub channel: QuoteShareChannel,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct QuoteShareLinkView {
+    pub id: String,
+    pub quote_id: String,
+    pub revision_id: String,
+    pub revision_number: i32,
+    pub channel: QuoteShareChannel,
+    pub scope: QuoteGrantScope,
+    /// `active | expired | revoked` at the time of the response.
+    pub state: &'static str,
+    pub recipient_email: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub created_by_name: Option<String>,
+    pub revoked_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct QuoteShareCreated {
+    #[serde(flatten)]
+    pub link: QuoteShareLinkView,
+    /// The bearer URL, present only on the first successful response. An
+    /// exact replay returns `null` because the secret is not stored.
+    pub url: Option<String>,
+    pub replayed: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct QuoteShareRecord {
+    grant_id: String,
+}
+
+macro_rules! quote_link_select {
+    () => {
+        concat!(
+            "SELECT g.id, g.work_item_id, g.revision_id, qr.revision_number, g.channel, g.scope,
+                g.recipient_email, g.created_at, g.expires_at, g.revoked_at,
+                LEAST(g.expires_at, qr.expires_at) <= clock_timestamp() OR qr.state <> 'pending' AS lapsed, ",
+            crate::staff_name_sql!("creator."),
+            " AS created_by_name
+             FROM quote_resource_grants g
+             JOIN quote_revisions qr ON qr.id = g.revision_id
+             LEFT JOIN users creator ON creator.id = g.created_by_user_id"
+        )
+    };
+}
+
+fn quote_link_view(row: &sqlx::postgres::PgRow) -> Result<QuoteShareLinkView, AppError> {
+    let revoked_at: Option<DateTime<Utc>> = row.try_get("revoked_at")?;
+    Ok(QuoteShareLinkView {
+        id: row.try_get("id")?,
+        quote_id: row.try_get("work_item_id")?,
+        revision_id: row.try_get("revision_id")?,
+        revision_number: row.try_get("revision_number")?,
+        channel: QuoteShareChannel::parse(&row.try_get::<String, _>("channel")?)
+            .ok_or_else(AppError::internal)?,
+        scope: match row.try_get::<String, _>("scope")?.as_str() {
+            "view" => QuoteGrantScope::View,
+            "approve" => QuoteGrantScope::Approve,
+            _ => return Err(AppError::internal()),
+        },
+        state: if revoked_at.is_some() {
+            "revoked"
+        } else if row.try_get::<bool, _>("lapsed")? {
+            "expired"
+        } else {
+            "active"
+        },
+        recipient_email: row.try_get("recipient_email")?,
+        created_at: row.try_get("created_at")?,
+        expires_at: row.try_get("expires_at")?,
+        created_by_name: row.try_get("created_by_name")?,
+        revoked_at,
     })
+}
+
+async fn load_quote_link_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: &QuoteBusinessScope<'_>,
+    quote_id: &str,
+    grant_id: &str,
+) -> Result<QuoteShareLinkView, AppError> {
+    let row = sqlx::query(concat!(
+        quote_link_select!(),
+        " WHERE g.id = $1 AND g.business_id = $2 AND g.work_item_id = $3"
+    ))
+    .bind(grant_id)
+    .bind(scope.business_id)
+    .bind(quote_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(AppError::internal)?;
+    quote_link_view(&row)
+}
+
+/// Creates a view link for the current revision and records the channel it
+/// is shared on. Needs no mail setup: staff hand the link over themselves.
+pub async fn share_quote_link(
+    scope: &QuoteBusinessScope<'_>,
+    actor_id: &str,
+    quote_id: &str,
+    revision_id: &str,
+    request: QuoteShareRequest,
+    configured_app_url: &str,
+) -> Result<QuoteShareCreated, AppError> {
+    if request.channel == QuoteShareChannel::Email {
+        return Err(AppError::validation(
+            "Send the quote by email to share an approval link.",
+        ));
+    }
+    // Fail before writing when the trusted public origin is not configured.
+    crate::email::canonical_origin(configured_app_url).map_err(|_| AppError::unavailable())?;
+    let request_hash = hash_payload(&json!({
+        "operation": "share_quote",
+        "business_id": scope.business_id,
+        "actor_id": actor_id,
+        "quote_id": quote_id,
+        "revision_id": revision_id,
+        "expected_version": request.expected_version,
+        "snapshot_hash": request.snapshot_hash,
+        "channel": request.channel,
+        "expires_at": request.expires_at,
+    }));
+    let mut tx = scope.pool.begin().await?;
+    recheck_quote_staff_actor_tx(&mut tx, actor_id).await?;
+    lock_request_tx(
+        &mut tx,
+        scope,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        "share_quote",
+    )
+    .await?;
+    if let Some(record) = replay_tx::<QuoteShareRecord>(
+        &mut tx,
+        "staff",
+        actor_id,
+        &request.idempotency_key,
+        &request_hash,
+        "share_quote",
+    )
+    .await?
+    {
+        let link = load_quote_link_tx(&mut tx, scope, quote_id, &record.grant_id).await?;
+        tx.commit().await?;
+        return Ok(QuoteShareCreated {
+            link,
+            url: None,
+            replayed: true,
+        });
+    }
+    let (grant_id, secret) = insert_quote_grant_tx(
+        &mut tx,
+        scope,
+        actor_id,
+        quote_id,
+        GrantTarget {
+            expected_version: request.expected_version,
+            revision_id,
+            snapshot_hash: &request.snapshot_hash,
+            recipient_email: None,
+            scope: QuoteGrantScope::View,
+            channel: request.channel,
+            expires_at: request.expires_at,
+        },
+    )
+    .await?;
+    record_request_tx(
+        &mut tx,
+        QuoteMutationRecord {
+            actor_kind: "staff",
+            actor_key: actor_id,
+            key: &request.idempotency_key,
+            request_hash: &request_hash,
+            operation: "share_quote",
+            quote_id,
+        },
+        &QuoteShareRecord {
+            grant_id: grant_id.clone(),
+        },
+    )
+    .await?;
+    let link = load_quote_link_tx(&mut tx, scope, quote_id, &grant_id).await?;
+    let url = public_quote_url(
+        configured_app_url,
+        scope.business_id,
+        quote_id,
+        secret.delivery_secret(),
+    )?;
+    tx.commit().await?;
+    Ok(QuoteShareCreated {
+        link,
+        url: Some(url),
+        replayed: false,
+    })
+}
+
+/// Every link made for the quote, newest first, emailed ones included.
+pub async fn list_quote_links(
+    scope: &QuoteBusinessScope<'_>,
+    quote_id: &str,
+) -> Result<Vec<QuoteShareLinkView>, AppError> {
+    let rows = sqlx::query(concat!(
+        quote_link_select!(),
+        " WHERE g.business_id = $1 AND g.work_item_id = $2
+          ORDER BY g.created_at DESC, g.id DESC LIMIT 100"
+    ))
+    .bind(scope.business_id)
+    .bind(quote_id)
+    .fetch_all(scope.pool)
+    .await?;
+    rows.iter().map(quote_link_view).collect()
 }
 
 fn grant_binding(row: &sqlx::postgres::PgRow) -> Result<QuoteResourceBinding, AppError> {
@@ -1335,6 +1662,7 @@ pub async fn view_customer_quote(
         snapshot_hash: binding.snapshot_hash,
         state,
         expires_at: quote_expires_at.to_rfc3339(),
+        can_respond: binding.scope == QuoteGrantScope::Approve,
         recipient_email: binding.recipient_email,
         snapshot,
         consent_version: APPROVAL_CONSENT_VERSION,
@@ -1657,16 +1985,20 @@ pub async fn decline_customer_quote(
         version,
         declined_at: declined_at.to_rfc3339(),
     };
+    let recipient_email = binding
+        .recipient_email
+        .clone()
+        .ok_or_else(link_unavailable)?;
     let evidence = json!({
         "actor": QuoteApprovalActor::CustomerRecipient {
             grant_id: grant_id.clone(),
-            recipient_email: binding.recipient_email.clone(),
+            recipient_email: recipient_email.clone(),
         },
         "user_agent": user_agent,
     });
     sqlx::query("INSERT INTO quote_decline_receipts(id,business_id,work_item_id,revision_id,snapshot_hash,actor_kind,grant_id,recipient_email,reason,evidence,receipt,declined_at) VALUES($1,$2,$3,$4,$5,'customer_recipient',$6,$7,$8,$9,$10,$11)")
         .bind(&receipt.decline_id).bind(scope.business_id).bind(quote_id).bind(&binding.revision_id).bind(&binding.snapshot_hash)
-        .bind(&grant_id).bind(&binding.recipient_email).bind(&reason).bind(&evidence)
+        .bind(&grant_id).bind(&recipient_email).bind(&reason).bind(&evidence)
         .bind(serde_json::to_value(&receipt).map_err(|_|AppError::internal())?).bind(declined_at)
         .execute(&mut *tx).await?;
     sqlx::query("UPDATE quote_revisions SET state='declined' WHERE id=$1 AND state='pending'")

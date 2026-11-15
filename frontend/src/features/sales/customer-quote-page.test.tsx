@@ -50,6 +50,7 @@ function customerQuote(overrides: Partial<CustomerQuote> = {}): CustomerQuote {
     render_document_sha256: "d".repeat(64),
     render_document: {} as CustomerQuote["render_document"],
     recipient_email: "maya@example.test",
+    can_respond: true,
     consent_version: "v1",
     consent_text: "I accept this quotation.",
     location: { ...DEFAULT_SHOP_LOCATION },
@@ -206,6 +207,22 @@ describe("CustomerQuotePage", () => {
     await screen.findByText("USB-C Cable")
     expect(calls.some((call) => call.url.endsWith("/logo"))).toBe(false)
     expect(screen.queryByText("Payment details")).toBeNull()
+  })
+
+  it("shows a shared view link without accept or decline", async () => {
+    stubPublicQuote({
+      quotes: [customerQuote({ recipient_email: null, can_respond: false })],
+    })
+    renderCustomerQuote()
+    expect(await screen.findByText("View only")).toBeInTheDocument()
+    expect(
+      screen.getByText("To accept or decline this quote, contact the shop.")
+    ).toBeInTheDocument()
+    await screen.findByText("USB-C Cable")
+    expect(
+      screen.queryByRole("button", { name: "Accept this quote" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Decline" })).toBeNull()
   })
 
   it("declines with an optional reason, or none, bound to the reviewed revision", async () => {
