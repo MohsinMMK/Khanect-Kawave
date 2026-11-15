@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { Invoice01Icon } from "@hugeicons/core-free-icons"
+import { Calendar03Icon, Invoice01Icon } from "@hugeicons/core-free-icons"
 
 import type { DatabaseRowDetail } from "@/components/database/database-model"
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
@@ -293,6 +293,16 @@ function InvoiceRegister({
       moreLead={[more.newSale]}
       moreActions={[
         { label: "Invoice drafts", render: <Link {...invoiceDraftsLink()} /> },
+        {
+          label: "Due dates on calendar",
+          icon: Calendar03Icon,
+          render: (
+            <Link
+              to="/calendar"
+              search={{ view: "month", dates: "invoice_due" }}
+            />
+          ),
+        },
         ...more.settings,
       ]}
     >

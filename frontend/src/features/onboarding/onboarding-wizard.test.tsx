@@ -45,6 +45,7 @@ const authState = vi.hoisted(() => ({
 }))
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: {
       id: "u1",

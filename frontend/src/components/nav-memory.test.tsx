@@ -13,6 +13,7 @@ import {
 const authState: { user: AuthUser | null } = { user: null }
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: authState.user,
     isLoading: false,

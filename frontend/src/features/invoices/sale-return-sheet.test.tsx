@@ -21,6 +21,7 @@ import {
 } from "@/lib/types"
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: { id: "u1", username: "cashier", role: "cashier" },
     isLoading: false,

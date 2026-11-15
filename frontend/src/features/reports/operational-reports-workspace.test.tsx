@@ -21,6 +21,7 @@ import { validateReportSearch } from "./report-search"
 let role: "accountant" | "cashier" = "accountant"
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: { id: "u1", username: "reports", role },
     isLoading: false,

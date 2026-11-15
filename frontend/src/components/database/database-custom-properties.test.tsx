@@ -44,6 +44,7 @@ vi.mock("@/lib/custom-properties", async (original) => ({
 
 // The owner defines properties; setting values follows `canWrite`.
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: { id: "u1", username: "owner", role: "owner" },
     isLoading: false,

@@ -23,6 +23,7 @@ const router = vi.hoisted(() => ({ navigate: vi.fn() }))
 const originalViewportWidth = window.innerWidth
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: { id: "u1", username: "user", role: auth.role },
     isLoading: false,

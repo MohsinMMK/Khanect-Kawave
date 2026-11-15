@@ -12,6 +12,13 @@ export const calendarEn = {
   "calendar.date.lotExpiry": "Batch expires: {label}",
   "calendar.date.withParty": "{title} · {party}",
   "calendar.lane.unassigned": "Unassigned",
+  "calendar.only.invoiceDue": "Invoice due dates",
+  "calendar.only.billDue": "Bill due dates",
+  "calendar.only.quoteExpiry": "Quote expiry dates",
+  "calendar.only.followUp": "Follow-ups",
+  "calendar.only.warrantyEnd": "Warranty end dates",
+  "calendar.only.lotExpiry": "Batch expiry dates",
+  "calendar.only.showAll": "Show everything",
   "calendar.datesTruncated":
     "Some record dates in this range aren't shown. Pick a shorter view to see them all.",
   "calendar.eventsTruncated":

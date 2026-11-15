@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/profile-api", () => ({ createMyBusiness: mocks.create }))
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({ switchBusiness: mocks.switchBusiness }),
 }))
 vi.mock("@tanstack/react-router", () => ({

@@ -31,6 +31,7 @@ const refreshSession = vi.hoisted(() => vi.fn(async () => null))
 const switchBusiness = vi.hoisted(() => vi.fn(async () => ({})))
 const signedIn = vi.hoisted(() => ({ user: undefined as unknown }))
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     refreshSession,
     switchBusiness,

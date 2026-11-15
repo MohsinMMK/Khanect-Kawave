@@ -105,16 +105,21 @@ function LinkStateBadge({ state }: { state: InvoiceShareLink["state"] }) {
  * with Copy and Share on WhatsApp, and list existing links with Revoke. Only
  * a hash of the secret is stored, so an address cannot be shown again; a
  * replayed create (address null) is explained and offers revoke + new link.
+ * `via="whatsapp"` (the WhatsApp chip) is the same dialog with WhatsApp as
+ * the main action once the link exists.
  */
 export function ShareLinkDialog({
   document,
   open,
+  via = "link",
   onOpenChange,
 }: {
   document: DocumentView
   open: boolean
+  via?: "link" | "whatsapp"
   onOpenChange: (open: boolean) => void
 }) {
+  const whatsAppFirst = via === "whatsapp"
   const client = useQueryClient()
   const [expiryDays, setExpiryDays] = useState<number>(
     DEFAULT_SHARE_LINK_EXPIRY_DAYS
@@ -200,7 +205,9 @@ export function ShareLinkDialog({
       >
         <DialogContent size="lg">
           <DialogHeader>
-            <DialogTitle>Share invoice link</DialogTitle>
+            <DialogTitle>
+              {whatsAppFirst ? "Send on WhatsApp" : "Share invoice link"}
+            </DialogTitle>
             <DialogDescription>
               Anyone with the link can view invoice{" "}
               <bdi>{document.doc_number}</bdi>, its current balance and the PDF
@@ -231,8 +238,16 @@ export function ShareLinkDialog({
                 />
               </Field>
               <div className="flex flex-col gap-2 sm:flex-row">
+                {whatsAppFirst ? (
+                  <WhatsAppShareButton
+                    message={shareText}
+                    partyId={document.party_id}
+                    variant="default"
+                  />
+                ) : null}
                 <Button
                   type="button"
+                  variant={whatsAppFirst ? "outline" : "default"}
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(created.url ?? "")
@@ -247,10 +262,13 @@ export function ShareLinkDialog({
                   <HugeiconsIcon icon={Copy01Icon} data-icon="inline-start" />
                   Copy link
                 </Button>
-                <WhatsAppShareButton
-                  message={shareText}
-                  partyId={document.party_id}
-                />
+                {whatsAppFirst ? null : (
+                  <WhatsAppShareButton
+                    message={shareText}
+                    partyId={document.party_id}
+                    variant="outline"
+                  />
+                )}
               </div>
             </section>
           ) : created ? (
@@ -437,9 +455,12 @@ export function ShareLinkDialog({
 function WhatsAppShareButton({
   message,
   partyId,
+  variant,
 }: {
   message: string
   partyId: string | null | undefined
+  /** `default` when WhatsApp is the dialog's main action. */
+  variant: "default" | "outline"
 }) {
   const party = useQuery({
     queryKey: keys.party(partyId ?? "none"),
@@ -467,14 +488,14 @@ function WhatsAppShareButton({
         target="_blank"
         rel="noopener noreferrer"
         aria-label={only ? `Share on WhatsApp with ${only.value}` : undefined}
-        className={buttonVariants({ variant: "outline" })}
+        className={buttonVariants({ variant })}
       >
         {label}
       </a>
     )
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button type="button" variant="outline" />}>
+      <DropdownMenuTrigger render={<Button type="button" variant={variant} />}>
         {label}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" width="content">

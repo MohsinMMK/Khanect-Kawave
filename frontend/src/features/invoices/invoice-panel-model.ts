@@ -33,7 +33,13 @@ export const INVOICE_LAYOUT_STORAGE_KEY = "kawave.invoices.sheet-layout"
 export type InvoiceSection = "details" | "preview" | "items" | "activity"
 
 /** A dialog or sheet opened over the record from a chip or the More menu. */
-export type PanelDialog = "email" | "remind" | "share" | "payment" | "reverse"
+export type PanelDialog =
+  | "email"
+  | "remind"
+  | "share"
+  | "whatsapp"
+  | "payment"
+  | "reverse"
 
 /** What the record shows for one visit: tab, open dialog, open Activity forms. */
 type PanelUi = {

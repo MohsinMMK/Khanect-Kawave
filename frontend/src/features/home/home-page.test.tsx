@@ -22,6 +22,7 @@ vi.mock("@/features/sell/use-new-sale", () => ({
 const authState = vi.hoisted(() => ({ role: "owner" }))
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: { id: "u1", username: "staff", role: authState.role },
     isLoading: false,

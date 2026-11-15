@@ -16,6 +16,7 @@ import { useDocumentSettingsActionGroup } from "./document-settings-action"
 
 const auth = vi.hoisted(() => ({ role: "owner" as Role }))
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({ user: { id: "u1", username: "u", role: auth.role } }),
 }))
 

@@ -21,7 +21,10 @@ const OWNER = {
   capabilities: [],
 } as unknown as AuthUser
 
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: OWNER }) }))
+vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
+  useAuth: () => ({ user: OWNER }),
+}))
 vi.mock("@/features/sell/use-new-sale", () => ({
   useNewSale: () => ({ openSale: vi.fn(), warmSale: vi.fn() }),
 }))

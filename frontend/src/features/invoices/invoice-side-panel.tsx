@@ -14,6 +14,7 @@ import {
   PackageIcon,
   UserIcon,
   ViewIcon,
+  WhatsappIcon,
 } from "@hugeicons/core-free-icons"
 
 import { DatePickerField } from "@/components/date-picker-field"
@@ -128,7 +129,7 @@ type PanelActionSubject = Pick<
   "id" | "doc_type" | "status" | "party_id" | "originating_document_id"
 > & { reversed: boolean }
 
-type InvoiceAction = "payment" | "email" | "remind" | "share"
+type InvoiceAction = "payment" | "email" | "remind" | "share" | "whatsapp"
 
 const INVOICE_ACTIONS: readonly RecordActionDefinition<InvoiceAction>[] = [
   {
@@ -154,6 +155,12 @@ const INVOICE_ACTIONS: readonly RecordActionDefinition<InvoiceAction>[] = [
     label: "Share link",
     description: "A link the customer opens to see the invoice",
     icon: Link01Icon,
+  },
+  {
+    value: "whatsapp",
+    label: "WhatsApp",
+    description: "Send the customer the invoice link on WhatsApp",
+    icon: WhatsappIcon,
   },
 ]
 
@@ -562,6 +569,19 @@ export function InvoiceActionChips({
             <ActionChipLabel icon={Link01Icon} label="Share link" />
           </Button>
         ) : null
+      case "whatsapp":
+        return canShare ? (
+          <Button
+            type="button"
+            variant="view-chip"
+            size="view-chip"
+            aria-label="Send on WhatsApp"
+            aria-haspopup="dialog"
+            onClick={() => onOpen("whatsapp")}
+          >
+            <ActionChipLabel icon={WhatsappIcon} label="WhatsApp" />
+          </Button>
+        ) : null
     }
   }
 
@@ -649,7 +669,8 @@ export function InvoiceDialogs({
         <ShareLinkDialog
           key={`share:${view.id}`}
           document={view}
-          open={dialog === "share"}
+          open={dialog === "share" || dialog === "whatsapp"}
+          via={dialog === "whatsapp" ? "whatsapp" : "link"}
           onOpenChange={closeWith}
         />
       ) : null}

@@ -54,6 +54,7 @@ const authState: { role: Role; capabilities?: string[] } = {
 }
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: {
       id: "u1",

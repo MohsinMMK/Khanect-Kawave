@@ -10,6 +10,13 @@ export const calendarAr: Record<keyof typeof calendarEn, string> = {
   "calendar.date.warrantyEnd": "انتهاء الضمان: {label}",
   "calendar.date.lotExpiry": "انتهاء الدفعة: {label}",
   "calendar.date.withParty": "{title} · {party}",
+  "calendar.only.invoiceDue": "تواريخ استحقاق الفواتير",
+  "calendar.only.billDue": "تواريخ استحقاق فواتير الموردين",
+  "calendar.only.quoteExpiry": "تواريخ انتهاء عروض الأسعار",
+  "calendar.only.followUp": "المتابعات",
+  "calendar.only.warrantyEnd": "تواريخ انتهاء الضمان",
+  "calendar.only.lotExpiry": "تواريخ انتهاء الدفعات",
+  "calendar.only.showAll": "إظهار كل شيء",
   "calendar.lane.unassigned": "غير مُسنَد",
   "calendar.datesTruncated":
     "بعض تواريخ السجلات في هذه الفترة غير معروضة. اختر عرضًا أقصر لرؤيتها كلها.",

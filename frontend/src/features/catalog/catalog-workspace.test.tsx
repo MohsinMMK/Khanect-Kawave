@@ -71,6 +71,7 @@ vi.mock("@/features/sell/identifier-camera-scanner", () => ({
 }))
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: { id: "u1", username: "staff", role: authState.role },
     isLoading: false,

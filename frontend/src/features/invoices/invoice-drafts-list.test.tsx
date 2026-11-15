@@ -20,6 +20,7 @@ vi.mock("@/features/sell/use-new-sale", () => ({
   useNewSale: () => ({ openSale: vi.fn(), warmSale: vi.fn() }),
 }))
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: { id: "u1", username: "cashier", role: "cashier" },
     isLoading: false,

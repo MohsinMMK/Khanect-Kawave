@@ -1,7 +1,11 @@
 import { useCallback, useMemo } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
-import { FileDollarIcon, InboxIcon } from "@hugeicons/core-free-icons"
+import { Link, useNavigate } from "@tanstack/react-router"
+import {
+  Calendar03Icon,
+  FileDollarIcon,
+  InboxIcon,
+} from "@hugeicons/core-free-icons"
 
 import {
   viewRules,
@@ -216,9 +220,21 @@ export function QuotesPage({
       moreLead={[
         { label: "New sale", shortcut: "Alt+N", onSelect: () => openSale() },
       ]}
-      moreActions={settingsGroup?.actions.flatMap((action) =>
-        action.link ? [{ label: action.label, render: action.link }] : []
-      )}
+      moreActions={[
+        {
+          label: "Expiry dates on calendar",
+          icon: Calendar03Icon,
+          render: (
+            <Link
+              to="/calendar"
+              search={{ view: "month", dates: "quote_expiry" }}
+            />
+          ),
+        },
+        ...(settingsGroup?.actions.flatMap((action) =>
+          action.link ? [{ label: action.label, render: action.link }] : []
+        ) ?? []),
+      ]}
     />
   )
 }

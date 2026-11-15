@@ -9,6 +9,7 @@ import { json, plannedSale, renderQuotes, urlOf } from "./quotes-test-support"
 import { openToolbarSearch } from "@/test/toolbar-search"
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: { id: "owner-1", username: "owner", role: "owner" },
     isLoading: false,

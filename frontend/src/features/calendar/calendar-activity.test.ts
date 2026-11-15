@@ -14,7 +14,7 @@ import {
 } from "./calendar-activity"
 import { ACTIVITY_KINDS } from "./calendar-api"
 import { shopLaneAdapter } from "./calendar-mapping"
-import { validateCalendarSearch } from "./calendar-search"
+import { showsWithDates, validateCalendarSearch } from "./calendar-search"
 
 const words: Translate = (key) => key
 
@@ -188,5 +188,26 @@ describe("validateCalendarSearch", () => {
     expect(validateCalendarSearch({ view: 1 }).view).toBeUndefined()
     expect(validateCalendarSearch({ view: 15 }).view).toBeUndefined()
     expect(validateCalendarSearch({ view: 2.5 }).view).toBeUndefined()
+  })
+
+  it("keeps a register's record-date filter only for a known kind", () => {
+    expect(validateCalendarSearch({ dates: "invoice_due" }).dates).toBe(
+      "invoice_due"
+    )
+    expect(validateCalendarSearch({ dates: "sale" }).dates).toBeUndefined()
+    expect(validateCalendarSearch({ dates: 3 }).dates).toBeUndefined()
+  })
+})
+
+describe("showsWithDates", () => {
+  it("shows staff events and that kind of record date, and hides the rest", () => {
+    const shown = [
+      "ev-1",
+      "app:invoice_due:doc-1",
+      "app:bill_due:doc-2",
+      "app:activity:2026-11-03:sale",
+    ].filter((id) => showsWithDates(id, "invoice_due"))
+    expect(shown).toEqual(["ev-1", "app:invoice_due:doc-1"])
+    expect(showsWithDates("app:activity:2026-11-03:sale", undefined)).toBe(true)
   })
 })

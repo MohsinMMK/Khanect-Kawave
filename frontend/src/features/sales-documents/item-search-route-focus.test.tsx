@@ -15,6 +15,7 @@ import {
 } from "@/features/quotes/quotes-test-support"
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: {
       id: "owner-1",

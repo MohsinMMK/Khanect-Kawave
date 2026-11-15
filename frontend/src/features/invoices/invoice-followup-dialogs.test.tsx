@@ -440,6 +440,40 @@ describe("ShareLinkDialog", () => {
     ).toBeInTheDocument()
   })
 
+  it("puts WhatsApp first when opened from the WhatsApp chip", async () => {
+    stubFetch((call) =>
+      call.method === "POST"
+        ? json({ ...link(), url: URL_1, replayed: false }, 201)
+        : json([])
+    )
+    const user = userEvent.setup()
+    render(
+      withClient(
+        <ShareLinkDialog
+          document={invoice()}
+          open
+          via="whatsapp"
+          onOpenChange={() => undefined}
+        />
+      )
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Send on WhatsApp",
+    })
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create link" })
+    )
+    const whatsapp = await within(dialog).findByRole("link", {
+      name: "Share on WhatsApp",
+    })
+    const copy = within(dialog).getByRole("button", { name: "Copy link" })
+    // WhatsApp comes first and carries the main look; Copy stays beside it.
+    expect(
+      whatsapp.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(copy.className).toContain("border-input")
+  })
+
   it("explains a replay without an address and offers revoke plus a new link", async () => {
     const calls = stubFetch((call, all) => {
       if (call.method === "POST" && call.url.endsWith("/revoke"))

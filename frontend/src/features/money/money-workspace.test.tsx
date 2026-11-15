@@ -15,6 +15,7 @@ import {
 } from "./money-workspace-test-support"
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: { id: "u1", username: "books", role: "accountant" },
     isLoading: false,

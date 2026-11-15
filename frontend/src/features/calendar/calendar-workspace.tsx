@@ -9,6 +9,8 @@ import {
 } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
+import { Cancel01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "@/lib/toast"
 
 import {
@@ -20,6 +22,7 @@ import {
   type KloqView,
   masterIdOf,
 } from "@/components/kloq"
+import { Button } from "@/components/ui/button"
 import { DirectionProvider } from "@/components/ui/direction"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { useWeekStartsOn } from "@/lib/appearance-context"
@@ -53,7 +56,11 @@ import {
   shopLaneAdapter,
   shopLanes,
 } from "./calendar-mapping"
-import { ALL_ACTIVITY, type CalendarSearch } from "./calendar-search"
+import {
+  ALL_ACTIVITY,
+  showsWithDates,
+  type CalendarSearch,
+} from "./calendar-search"
 import { useCalendarSync } from "./use-calendar-sync"
 import "./calendar.css"
 
@@ -96,6 +103,16 @@ const APP_DATE_TITLES: Readonly<Record<AppDateKind, MessageKey>> = {
   follow_up: "calendar.date.followUp",
   warranty_end: "calendar.date.warrantyEnd",
   lot_expiry: "calendar.date.lotExpiry",
+}
+
+/** The toolbar's name for a register's "Show on calendar" filter. */
+const ONLY_DATES_LABELS: Readonly<Record<AppDateKind, MessageKey>> = {
+  invoice_due: "calendar.only.invoiceDue",
+  bill_due: "calendar.only.billDue",
+  quote_expiry: "calendar.only.quoteExpiry",
+  follow_up: "calendar.only.followUp",
+  warranty_end: "calendar.only.warrantyEnd",
+  lot_expiry: "calendar.only.lotExpiry",
 }
 
 function appDateTitle(date: CalendarAppDate, t: Translate): string {
@@ -155,6 +172,7 @@ export function CalendarWorkspace({
   })
   const activityDays = activity.data?.days
 
+  const onlyDates = search.dates
   const serverEvents = useMemo<CalEvent[]>(
     () =>
       data
@@ -174,9 +192,9 @@ export function CalendarWorkspace({
             ...data.dates.map((date) =>
               appDateToCalEvent(date, appDateTitle(date, t))
             ),
-          ]
+          ].filter((event) => showsWithDates(event.id, onlyDates))
         : NO_EVENTS,
-    [data, activityDays, t]
+    [data, activityDays, onlyDates, t]
   )
   const appDates = useMemo(
     () => new Map((data?.dates ?? []).map((date) => [`app:${date.id}`, date])),
@@ -338,6 +356,19 @@ export function CalendarWorkspace({
                     element under html[dir=rtl]; this rule is more specific). */}
                 <SidebarTrigger className="shrink-0 md:hidden [&_svg]:rotate-0" />
                 <Kloq.Nav className="min-w-0 flex-1" />
+                {onlyDates ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0"
+                    aria-label={`${t(ONLY_DATES_LABELS[onlyDates])}. ${t("calendar.only.showAll")}`}
+                    title={t("calendar.only.showAll")}
+                    onClick={() => onSearchChange({ dates: undefined })}
+                  >
+                    {t(ONLY_DATES_LABELS[onlyDates])}
+                    <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+                  </Button>
+                ) : null}
               </div>
             </Kloq.Toolbar>
           </Kloq>

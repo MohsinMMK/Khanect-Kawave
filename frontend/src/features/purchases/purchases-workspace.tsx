@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import {
+  Calendar03Icon,
   ShoppingBag01Icon,
   ShoppingBasket01Icon,
 } from "@hugeicons/core-free-icons"
@@ -313,6 +314,16 @@ export function PurchasesWorkspace({
           label: "Purchase orders",
           icon: ShoppingBasket01Icon,
           render: <Link to="/purchase-orders" />,
+        },
+        {
+          label: "Bill due dates on calendar",
+          icon: Calendar03Icon,
+          render: (
+            <Link
+              to="/calendar"
+              search={{ view: "month", dates: "bill_due" }}
+            />
+          ),
         },
       ]}
     >

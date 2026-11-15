@@ -15,7 +15,10 @@ import { useSignOut } from "@/hooks/use-sign-out"
 import { SignOutButton } from "./sign-out-button"
 
 const logout = vi.fn<() => Promise<void>>()
-vi.mock("@/lib/auth", () => ({ useAuth: () => ({ logout }) }))
+vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
+  useAuth: () => ({ logout }),
+}))
 
 /** The shop menu's use: a failed logout stays and says so. */
 function ShellSignOut() {

@@ -25,6 +25,7 @@ import { openToolbarSearch } from "@/test/toolbar-search"
 const authState = { role: "accountant" as Role }
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({
     user: { id: "u1", username: "staff", role: authState.role },
     isLoading: false,

@@ -29,6 +29,7 @@ const OWNER = {
 const authMock = vi.hoisted(() => ({ user: null as AuthUser | null }))
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => null,
   useAuth: () => ({ user: authMock.user ?? OWNER }),
 }))
 
