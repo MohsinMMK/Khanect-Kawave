@@ -308,9 +308,12 @@ pub fn recorded_identity_facts(identity: &DocumentIdentity) -> Vec<String> {
         facts.push(format!("Contact name: {contact_name}"));
     }
     facts.extend(
-        [identity.phone.clone(), identity.email.clone()]
-            .into_iter()
-            .flatten(),
+        [
+            identity.phone.as_deref().map(crate::phone::display),
+            identity.email.clone(),
+        ]
+        .into_iter()
+        .flatten(),
     );
     facts
 }

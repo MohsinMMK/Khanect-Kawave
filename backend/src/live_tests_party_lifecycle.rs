@@ -82,7 +82,7 @@ async fn party_archive_retains_history_and_restore_requires_owner() {
     assert_eq!(created.status(), StatusCode::CREATED);
     let created = json_body(created).await;
     let party_id = created["id"].as_str().expect("party id");
-    assert_eq!(created["phone"], "+974 5550 0000");
+    assert_eq!(created["phone"], "+97455500000");
     assert_eq!(created["email"], "lifecycle@example.invalid");
     assert_eq!(created["source_context"], "sale");
 

@@ -1,4 +1,5 @@
 import type { DocumentIdentity } from "@/lib/render-document"
+import { formatPhone } from "@/lib/phone-number"
 import type { Party } from "@/lib/types"
 
 /**
@@ -52,7 +53,12 @@ export function customerContactFacts(
       false
     ),
     fact("address", "Address", contact.address, false),
-    fact("phone", "Phone", contact.phone, true),
+    fact(
+      "phone",
+      "Phone",
+      contact.phone ? formatPhone(contact.phone) : null,
+      true
+    ),
     fact("email", "Email", contact.email, true),
   ]
   return facts.filter((item): item is CustomerContactFact => item !== null)

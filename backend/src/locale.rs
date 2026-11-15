@@ -16,6 +16,8 @@ use crate::error::AppError;
 pub struct Country {
     pub code: String,
     pub name: String,
+    /// Calling code, digits only, such as "974"; "1" for every NANP member.
+    pub dial: String,
     pub currency: String,
     pub minor_units: u32,
     /// IANA zones in `zone.tab` order. With one zone it is chosen for the

@@ -2,6 +2,7 @@
   {
     "code": "AF",
     "name": "Afghanistan",
+    "dial": "93",
     "currency": "AFN",
     "minor_units": 2,
     "zones": ["Asia/Kabul"]
@@ -9,6 +10,7 @@
   {
     "code": "AL",
     "name": "Albania",
+    "dial": "355",
     "currency": "ALL",
     "minor_units": 2,
     "zones": ["Europe/Tirane"]
@@ -16,6 +18,7 @@
   {
     "code": "DZ",
     "name": "Algeria",
+    "dial": "213",
     "currency": "DZD",
     "minor_units": 2,
     "zones": ["Africa/Algiers"]
@@ -23,6 +26,7 @@
   {
     "code": "AS",
     "name": "American Samoa",
+    "dial": "1",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["Pacific/Pago_Pago"]
@@ -30,6 +34,7 @@
   {
     "code": "AD",
     "name": "Andorra",
+    "dial": "376",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Andorra"]
@@ -37,6 +42,7 @@
   {
     "code": "AO",
     "name": "Angola",
+    "dial": "244",
     "currency": "AOA",
     "minor_units": 2,
     "zones": ["Africa/Luanda"]
@@ -44,6 +50,7 @@
   {
     "code": "AI",
     "name": "Anguilla",
+    "dial": "1",
     "currency": "XCD",
     "minor_units": 2,
     "zones": ["America/Anguilla"]
@@ -51,6 +58,7 @@
   {
     "code": "AG",
     "name": "Antigua and Barbuda",
+    "dial": "1",
     "currency": "XCD",
     "minor_units": 2,
     "zones": ["America/Antigua"]
@@ -58,6 +66,7 @@
   {
     "code": "AR",
     "name": "Argentina",
+    "dial": "54",
     "currency": "ARS",
     "minor_units": 2,
     "zones": [
@@ -78,6 +87,7 @@
   {
     "code": "AM",
     "name": "Armenia",
+    "dial": "374",
     "currency": "AMD",
     "minor_units": 2,
     "zones": ["Asia/Yerevan"]
@@ -85,6 +95,7 @@
   {
     "code": "AW",
     "name": "Aruba",
+    "dial": "297",
     "currency": "AWG",
     "minor_units": 2,
     "zones": ["America/Aruba"]
@@ -92,6 +103,7 @@
   {
     "code": "AU",
     "name": "Australia",
+    "dial": "61",
     "currency": "AUD",
     "minor_units": 2,
     "zones": [
@@ -112,6 +124,7 @@
   {
     "code": "AT",
     "name": "Austria",
+    "dial": "43",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Vienna"]
@@ -119,6 +132,7 @@
   {
     "code": "AZ",
     "name": "Azerbaijan",
+    "dial": "994",
     "currency": "AZN",
     "minor_units": 2,
     "zones": ["Asia/Baku"]
@@ -126,6 +140,7 @@
   {
     "code": "BS",
     "name": "Bahamas",
+    "dial": "1",
     "currency": "BSD",
     "minor_units": 2,
     "zones": ["America/Nassau"]
@@ -133,6 +148,7 @@
   {
     "code": "BH",
     "name": "Bahrain",
+    "dial": "973",
     "currency": "BHD",
     "minor_units": 3,
     "zones": ["Asia/Bahrain"]
@@ -140,6 +156,7 @@
   {
     "code": "BD",
     "name": "Bangladesh",
+    "dial": "880",
     "currency": "BDT",
     "minor_units": 2,
     "zones": ["Asia/Dhaka"]
@@ -147,6 +164,7 @@
   {
     "code": "BB",
     "name": "Barbados",
+    "dial": "1",
     "currency": "BBD",
     "minor_units": 2,
     "zones": ["America/Barbados"]
@@ -154,6 +172,7 @@
   {
     "code": "BY",
     "name": "Belarus",
+    "dial": "375",
     "currency": "BYN",
     "minor_units": 2,
     "zones": ["Europe/Minsk"]
@@ -161,6 +180,7 @@
   {
     "code": "BE",
     "name": "Belgium",
+    "dial": "32",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Brussels"]
@@ -168,6 +188,7 @@
   {
     "code": "BZ",
     "name": "Belize",
+    "dial": "501",
     "currency": "BZD",
     "minor_units": 2,
     "zones": ["America/Belize"]
@@ -175,6 +196,7 @@
   {
     "code": "BJ",
     "name": "Benin",
+    "dial": "229",
     "currency": "XOF",
     "minor_units": 0,
     "zones": ["Africa/Porto-Novo"]
@@ -182,6 +204,7 @@
   {
     "code": "BM",
     "name": "Bermuda",
+    "dial": "1",
     "currency": "BMD",
     "minor_units": 2,
     "zones": ["Atlantic/Bermuda"]
@@ -189,6 +212,7 @@
   {
     "code": "BT",
     "name": "Bhutan",
+    "dial": "975",
     "currency": "BTN",
     "minor_units": 2,
     "zones": ["Asia/Thimphu"]
@@ -196,6 +220,7 @@
   {
     "code": "BO",
     "name": "Bolivia",
+    "dial": "591",
     "currency": "BOB",
     "minor_units": 2,
     "zones": ["America/La_Paz"]
@@ -203,6 +228,7 @@
   {
     "code": "BA",
     "name": "Bosnia and Herzegovina",
+    "dial": "387",
     "currency": "BAM",
     "minor_units": 2,
     "zones": ["Europe/Sarajevo"]
@@ -210,6 +236,7 @@
   {
     "code": "BW",
     "name": "Botswana",
+    "dial": "267",
     "currency": "BWP",
     "minor_units": 2,
     "zones": ["Africa/Gaborone"]
@@ -217,6 +244,7 @@
   {
     "code": "BR",
     "name": "Brazil",
+    "dial": "55",
     "currency": "BRL",
     "minor_units": 2,
     "zones": [
@@ -241,6 +269,7 @@
   {
     "code": "IO",
     "name": "British Indian Ocean Territory",
+    "dial": "246",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["Indian/Chagos"]
@@ -248,6 +277,7 @@
   {
     "code": "BN",
     "name": "Brunei",
+    "dial": "673",
     "currency": "BND",
     "minor_units": 2,
     "zones": ["Asia/Brunei"]
@@ -255,6 +285,7 @@
   {
     "code": "BG",
     "name": "Bulgaria",
+    "dial": "359",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Sofia"]
@@ -262,6 +293,7 @@
   {
     "code": "BF",
     "name": "Burkina Faso",
+    "dial": "226",
     "currency": "XOF",
     "minor_units": 0,
     "zones": ["Africa/Ouagadougou"]
@@ -269,6 +301,7 @@
   {
     "code": "BI",
     "name": "Burundi",
+    "dial": "257",
     "currency": "BIF",
     "minor_units": 0,
     "zones": ["Africa/Bujumbura"]
@@ -276,6 +309,7 @@
   {
     "code": "KH",
     "name": "Cambodia",
+    "dial": "855",
     "currency": "KHR",
     "minor_units": 2,
     "zones": ["Asia/Phnom_Penh"]
@@ -283,6 +317,7 @@
   {
     "code": "CM",
     "name": "Cameroon",
+    "dial": "237",
     "currency": "XAF",
     "minor_units": 0,
     "zones": ["Africa/Douala"]
@@ -290,6 +325,7 @@
   {
     "code": "CA",
     "name": "Canada",
+    "dial": "1",
     "currency": "CAD",
     "minor_units": 2,
     "zones": [
@@ -321,6 +357,7 @@
   {
     "code": "CV",
     "name": "Cape Verde",
+    "dial": "238",
     "currency": "CVE",
     "minor_units": 2,
     "zones": ["Atlantic/Cape_Verde"]
@@ -328,6 +365,7 @@
   {
     "code": "BQ",
     "name": "Caribbean NL",
+    "dial": "599",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["America/Kralendijk"]
@@ -335,6 +373,7 @@
   {
     "code": "KY",
     "name": "Cayman Islands",
+    "dial": "1",
     "currency": "KYD",
     "minor_units": 2,
     "zones": ["America/Cayman"]
@@ -342,6 +381,7 @@
   {
     "code": "CF",
     "name": "Central African Rep.",
+    "dial": "236",
     "currency": "XAF",
     "minor_units": 0,
     "zones": ["Africa/Bangui"]
@@ -349,6 +389,7 @@
   {
     "code": "TD",
     "name": "Chad",
+    "dial": "235",
     "currency": "XAF",
     "minor_units": 0,
     "zones": ["Africa/Ndjamena"]
@@ -356,6 +397,7 @@
   {
     "code": "CL",
     "name": "Chile",
+    "dial": "56",
     "currency": "CLP",
     "minor_units": 0,
     "zones": [
@@ -368,6 +410,7 @@
   {
     "code": "CN",
     "name": "China",
+    "dial": "86",
     "currency": "CNY",
     "minor_units": 2,
     "zones": ["Asia/Shanghai", "Asia/Urumqi"]
@@ -375,6 +418,7 @@
   {
     "code": "CX",
     "name": "Christmas Island",
+    "dial": "61",
     "currency": "AUD",
     "minor_units": 2,
     "zones": ["Indian/Christmas"]
@@ -382,6 +426,7 @@
   {
     "code": "CC",
     "name": "Cocos (Keeling) Islands",
+    "dial": "61",
     "currency": "AUD",
     "minor_units": 2,
     "zones": ["Indian/Cocos"]
@@ -389,6 +434,7 @@
   {
     "code": "CO",
     "name": "Colombia",
+    "dial": "57",
     "currency": "COP",
     "minor_units": 2,
     "zones": ["America/Bogota"]
@@ -396,6 +442,7 @@
   {
     "code": "KM",
     "name": "Comoros",
+    "dial": "269",
     "currency": "KMF",
     "minor_units": 0,
     "zones": ["Indian/Comoro"]
@@ -403,6 +450,7 @@
   {
     "code": "CD",
     "name": "Congo (Democratic Republic)",
+    "dial": "243",
     "currency": "CDF",
     "minor_units": 2,
     "zones": ["Africa/Kinshasa", "Africa/Lubumbashi"]
@@ -410,6 +458,7 @@
   {
     "code": "CG",
     "name": "Congo (Republic)",
+    "dial": "242",
     "currency": "XAF",
     "minor_units": 0,
     "zones": ["Africa/Brazzaville"]
@@ -417,6 +466,7 @@
   {
     "code": "CK",
     "name": "Cook Islands",
+    "dial": "682",
     "currency": "NZD",
     "minor_units": 2,
     "zones": ["Pacific/Rarotonga"]
@@ -424,6 +474,7 @@
   {
     "code": "CR",
     "name": "Costa Rica",
+    "dial": "506",
     "currency": "CRC",
     "minor_units": 2,
     "zones": ["America/Costa_Rica"]
@@ -431,6 +482,7 @@
   {
     "code": "HR",
     "name": "Croatia",
+    "dial": "385",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Zagreb"]
@@ -438,6 +490,7 @@
   {
     "code": "CU",
     "name": "Cuba",
+    "dial": "53",
     "currency": "CUP",
     "minor_units": 2,
     "zones": ["America/Havana"]
@@ -445,6 +498,7 @@
   {
     "code": "CW",
     "name": "Curaçao",
+    "dial": "599",
     "currency": "XCG",
     "minor_units": 2,
     "zones": ["America/Curacao"]
@@ -452,6 +506,7 @@
   {
     "code": "CY",
     "name": "Cyprus",
+    "dial": "357",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Asia/Nicosia", "Asia/Famagusta"]
@@ -459,6 +514,7 @@
   {
     "code": "CZ",
     "name": "Czech Republic",
+    "dial": "420",
     "currency": "CZK",
     "minor_units": 2,
     "zones": ["Europe/Prague"]
@@ -466,6 +522,7 @@
   {
     "code": "CI",
     "name": "Côte d'Ivoire",
+    "dial": "225",
     "currency": "XOF",
     "minor_units": 0,
     "zones": ["Africa/Abidjan"]
@@ -473,6 +530,7 @@
   {
     "code": "DK",
     "name": "Denmark",
+    "dial": "45",
     "currency": "DKK",
     "minor_units": 2,
     "zones": ["Europe/Copenhagen"]
@@ -480,6 +538,7 @@
   {
     "code": "DJ",
     "name": "Djibouti",
+    "dial": "253",
     "currency": "DJF",
     "minor_units": 0,
     "zones": ["Africa/Djibouti"]
@@ -487,6 +546,7 @@
   {
     "code": "DM",
     "name": "Dominica",
+    "dial": "1",
     "currency": "XCD",
     "minor_units": 2,
     "zones": ["America/Dominica"]
@@ -494,6 +554,7 @@
   {
     "code": "DO",
     "name": "Dominican Republic",
+    "dial": "1",
     "currency": "DOP",
     "minor_units": 2,
     "zones": ["America/Santo_Domingo"]
@@ -501,6 +562,7 @@
   {
     "code": "TL",
     "name": "East Timor",
+    "dial": "670",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["Asia/Dili"]
@@ -508,6 +570,7 @@
   {
     "code": "EC",
     "name": "Ecuador",
+    "dial": "593",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["America/Guayaquil", "Pacific/Galapagos"]
@@ -515,6 +578,7 @@
   {
     "code": "EG",
     "name": "Egypt",
+    "dial": "20",
     "currency": "EGP",
     "minor_units": 2,
     "zones": ["Africa/Cairo"]
@@ -522,6 +586,7 @@
   {
     "code": "SV",
     "name": "El Salvador",
+    "dial": "503",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["America/El_Salvador"]
@@ -529,6 +594,7 @@
   {
     "code": "GQ",
     "name": "Equatorial Guinea",
+    "dial": "240",
     "currency": "XAF",
     "minor_units": 0,
     "zones": ["Africa/Malabo"]
@@ -536,6 +602,7 @@
   {
     "code": "ER",
     "name": "Eritrea",
+    "dial": "291",
     "currency": "ERN",
     "minor_units": 2,
     "zones": ["Africa/Asmara"]
@@ -543,6 +610,7 @@
   {
     "code": "EE",
     "name": "Estonia",
+    "dial": "372",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Tallinn"]
@@ -550,6 +618,7 @@
   {
     "code": "SZ",
     "name": "Eswatini",
+    "dial": "268",
     "currency": "SZL",
     "minor_units": 2,
     "zones": ["Africa/Mbabane"]
@@ -557,6 +626,7 @@
   {
     "code": "ET",
     "name": "Ethiopia",
+    "dial": "251",
     "currency": "ETB",
     "minor_units": 2,
     "zones": ["Africa/Addis_Ababa"]
@@ -564,6 +634,7 @@
   {
     "code": "FK",
     "name": "Falkland Islands",
+    "dial": "500",
     "currency": "FKP",
     "minor_units": 2,
     "zones": ["Atlantic/Stanley"]
@@ -571,6 +642,7 @@
   {
     "code": "FO",
     "name": "Faroe Islands",
+    "dial": "298",
     "currency": "DKK",
     "minor_units": 2,
     "zones": ["Atlantic/Faroe"]
@@ -578,6 +650,7 @@
   {
     "code": "FJ",
     "name": "Fiji",
+    "dial": "679",
     "currency": "FJD",
     "minor_units": 2,
     "zones": ["Pacific/Fiji"]
@@ -585,6 +658,7 @@
   {
     "code": "FI",
     "name": "Finland",
+    "dial": "358",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Helsinki"]
@@ -592,6 +666,7 @@
   {
     "code": "FR",
     "name": "France",
+    "dial": "33",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Paris"]
@@ -599,6 +674,7 @@
   {
     "code": "GF",
     "name": "French Guiana",
+    "dial": "594",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["America/Cayenne"]
@@ -606,6 +682,7 @@
   {
     "code": "PF",
     "name": "French Polynesia",
+    "dial": "689",
     "currency": "XPF",
     "minor_units": 0,
     "zones": ["Pacific/Tahiti", "Pacific/Marquesas", "Pacific/Gambier"]
@@ -613,6 +690,7 @@
   {
     "code": "TF",
     "name": "French Southern Territories",
+    "dial": "262",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Indian/Kerguelen"]
@@ -620,6 +698,7 @@
   {
     "code": "GA",
     "name": "Gabon",
+    "dial": "241",
     "currency": "XAF",
     "minor_units": 0,
     "zones": ["Africa/Libreville"]
@@ -627,6 +706,7 @@
   {
     "code": "GM",
     "name": "Gambia",
+    "dial": "220",
     "currency": "GMD",
     "minor_units": 2,
     "zones": ["Africa/Banjul"]
@@ -634,6 +714,7 @@
   {
     "code": "GE",
     "name": "Georgia",
+    "dial": "995",
     "currency": "GEL",
     "minor_units": 2,
     "zones": ["Asia/Tbilisi"]
@@ -641,6 +722,7 @@
   {
     "code": "DE",
     "name": "Germany",
+    "dial": "49",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Berlin", "Europe/Busingen"]
@@ -648,6 +730,7 @@
   {
     "code": "GH",
     "name": "Ghana",
+    "dial": "233",
     "currency": "GHS",
     "minor_units": 2,
     "zones": ["Africa/Accra"]
@@ -655,6 +738,7 @@
   {
     "code": "GI",
     "name": "Gibraltar",
+    "dial": "350",
     "currency": "GIP",
     "minor_units": 2,
     "zones": ["Europe/Gibraltar"]
@@ -662,6 +746,7 @@
   {
     "code": "GR",
     "name": "Greece",
+    "dial": "30",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Athens"]
@@ -669,6 +754,7 @@
   {
     "code": "GL",
     "name": "Greenland",
+    "dial": "299",
     "currency": "DKK",
     "minor_units": 2,
     "zones": [
@@ -681,6 +767,7 @@
   {
     "code": "GD",
     "name": "Grenada",
+    "dial": "1",
     "currency": "XCD",
     "minor_units": 2,
     "zones": ["America/Grenada"]
@@ -688,6 +775,7 @@
   {
     "code": "GP",
     "name": "Guadeloupe",
+    "dial": "590",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["America/Guadeloupe"]
@@ -695,6 +783,7 @@
   {
     "code": "GU",
     "name": "Guam",
+    "dial": "1",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["Pacific/Guam"]
@@ -702,6 +791,7 @@
   {
     "code": "GT",
     "name": "Guatemala",
+    "dial": "502",
     "currency": "GTQ",
     "minor_units": 2,
     "zones": ["America/Guatemala"]
@@ -709,6 +799,7 @@
   {
     "code": "GG",
     "name": "Guernsey",
+    "dial": "44",
     "currency": "GBP",
     "minor_units": 2,
     "zones": ["Europe/Guernsey"]
@@ -716,6 +807,7 @@
   {
     "code": "GN",
     "name": "Guinea",
+    "dial": "224",
     "currency": "GNF",
     "minor_units": 0,
     "zones": ["Africa/Conakry"]
@@ -723,6 +815,7 @@
   {
     "code": "GW",
     "name": "Guinea-Bissau",
+    "dial": "245",
     "currency": "XOF",
     "minor_units": 0,
     "zones": ["Africa/Bissau"]
@@ -730,6 +823,7 @@
   {
     "code": "GY",
     "name": "Guyana",
+    "dial": "592",
     "currency": "GYD",
     "minor_units": 2,
     "zones": ["America/Guyana"]
@@ -737,6 +831,7 @@
   {
     "code": "HT",
     "name": "Haiti",
+    "dial": "509",
     "currency": "HTG",
     "minor_units": 2,
     "zones": ["America/Port-au-Prince"]
@@ -744,6 +839,7 @@
   {
     "code": "HN",
     "name": "Honduras",
+    "dial": "504",
     "currency": "HNL",
     "minor_units": 2,
     "zones": ["America/Tegucigalpa"]
@@ -751,6 +847,7 @@
   {
     "code": "HK",
     "name": "Hong Kong",
+    "dial": "852",
     "currency": "HKD",
     "minor_units": 2,
     "zones": ["Asia/Hong_Kong"]
@@ -758,6 +855,7 @@
   {
     "code": "HU",
     "name": "Hungary",
+    "dial": "36",
     "currency": "HUF",
     "minor_units": 2,
     "zones": ["Europe/Budapest"]
@@ -765,6 +863,7 @@
   {
     "code": "IS",
     "name": "Iceland",
+    "dial": "354",
     "currency": "ISK",
     "minor_units": 0,
     "zones": ["Atlantic/Reykjavik"]
@@ -772,6 +871,7 @@
   {
     "code": "IN",
     "name": "India",
+    "dial": "91",
     "currency": "INR",
     "minor_units": 2,
     "zones": ["Asia/Kolkata"]
@@ -779,6 +879,7 @@
   {
     "code": "ID",
     "name": "Indonesia",
+    "dial": "62",
     "currency": "IDR",
     "minor_units": 2,
     "zones": [
@@ -791,6 +892,7 @@
   {
     "code": "IR",
     "name": "Iran",
+    "dial": "98",
     "currency": "IRR",
     "minor_units": 2,
     "zones": ["Asia/Tehran"]
@@ -798,6 +900,7 @@
   {
     "code": "IQ",
     "name": "Iraq",
+    "dial": "964",
     "currency": "IQD",
     "minor_units": 3,
     "zones": ["Asia/Baghdad"]
@@ -805,6 +908,7 @@
   {
     "code": "IE",
     "name": "Ireland",
+    "dial": "353",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Dublin"]
@@ -812,6 +916,7 @@
   {
     "code": "IM",
     "name": "Isle of Man",
+    "dial": "44",
     "currency": "GBP",
     "minor_units": 2,
     "zones": ["Europe/Isle_of_Man"]
@@ -819,6 +924,7 @@
   {
     "code": "IL",
     "name": "Israel",
+    "dial": "972",
     "currency": "ILS",
     "minor_units": 2,
     "zones": ["Asia/Jerusalem"]
@@ -826,6 +932,7 @@
   {
     "code": "IT",
     "name": "Italy",
+    "dial": "39",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Rome"]
@@ -833,6 +940,7 @@
   {
     "code": "JM",
     "name": "Jamaica",
+    "dial": "1",
     "currency": "JMD",
     "minor_units": 2,
     "zones": ["America/Jamaica"]
@@ -840,6 +948,7 @@
   {
     "code": "JP",
     "name": "Japan",
+    "dial": "81",
     "currency": "JPY",
     "minor_units": 0,
     "zones": ["Asia/Tokyo"]
@@ -847,6 +956,7 @@
   {
     "code": "JE",
     "name": "Jersey",
+    "dial": "44",
     "currency": "GBP",
     "minor_units": 2,
     "zones": ["Europe/Jersey"]
@@ -854,6 +964,7 @@
   {
     "code": "JO",
     "name": "Jordan",
+    "dial": "962",
     "currency": "JOD",
     "minor_units": 3,
     "zones": ["Asia/Amman"]
@@ -861,6 +972,7 @@
   {
     "code": "KZ",
     "name": "Kazakhstan",
+    "dial": "7",
     "currency": "KZT",
     "minor_units": 2,
     "zones": [
@@ -876,6 +988,7 @@
   {
     "code": "KE",
     "name": "Kenya",
+    "dial": "254",
     "currency": "KES",
     "minor_units": 2,
     "zones": ["Africa/Nairobi"]
@@ -883,6 +996,7 @@
   {
     "code": "KI",
     "name": "Kiribati",
+    "dial": "686",
     "currency": "AUD",
     "minor_units": 2,
     "zones": ["Pacific/Tarawa", "Pacific/Kanton", "Pacific/Kiritimati"]
@@ -890,6 +1004,7 @@
   {
     "code": "KW",
     "name": "Kuwait",
+    "dial": "965",
     "currency": "KWD",
     "minor_units": 3,
     "zones": ["Asia/Kuwait"]
@@ -897,6 +1012,7 @@
   {
     "code": "KG",
     "name": "Kyrgyzstan",
+    "dial": "996",
     "currency": "KGS",
     "minor_units": 2,
     "zones": ["Asia/Bishkek"]
@@ -904,6 +1020,7 @@
   {
     "code": "LA",
     "name": "Laos",
+    "dial": "856",
     "currency": "LAK",
     "minor_units": 2,
     "zones": ["Asia/Vientiane"]
@@ -911,6 +1028,7 @@
   {
     "code": "LV",
     "name": "Latvia",
+    "dial": "371",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Riga"]
@@ -918,6 +1036,7 @@
   {
     "code": "LB",
     "name": "Lebanon",
+    "dial": "961",
     "currency": "LBP",
     "minor_units": 2,
     "zones": ["Asia/Beirut"]
@@ -925,6 +1044,7 @@
   {
     "code": "LS",
     "name": "Lesotho",
+    "dial": "266",
     "currency": "LSL",
     "minor_units": 2,
     "zones": ["Africa/Maseru"]
@@ -932,6 +1052,7 @@
   {
     "code": "LR",
     "name": "Liberia",
+    "dial": "231",
     "currency": "LRD",
     "minor_units": 2,
     "zones": ["Africa/Monrovia"]
@@ -939,6 +1060,7 @@
   {
     "code": "LY",
     "name": "Libya",
+    "dial": "218",
     "currency": "LYD",
     "minor_units": 3,
     "zones": ["Africa/Tripoli"]
@@ -946,6 +1068,7 @@
   {
     "code": "LI",
     "name": "Liechtenstein",
+    "dial": "423",
     "currency": "CHF",
     "minor_units": 2,
     "zones": ["Europe/Vaduz"]
@@ -953,6 +1076,7 @@
   {
     "code": "LT",
     "name": "Lithuania",
+    "dial": "370",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Vilnius"]
@@ -960,6 +1084,7 @@
   {
     "code": "LU",
     "name": "Luxembourg",
+    "dial": "352",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Luxembourg"]
@@ -967,6 +1092,7 @@
   {
     "code": "MO",
     "name": "Macao",
+    "dial": "853",
     "currency": "MOP",
     "minor_units": 2,
     "zones": ["Asia/Macau"]
@@ -974,6 +1100,7 @@
   {
     "code": "MG",
     "name": "Madagascar",
+    "dial": "261",
     "currency": "MGA",
     "minor_units": 2,
     "zones": ["Indian/Antananarivo"]
@@ -981,6 +1108,7 @@
   {
     "code": "MW",
     "name": "Malawi",
+    "dial": "265",
     "currency": "MWK",
     "minor_units": 2,
     "zones": ["Africa/Blantyre"]
@@ -988,6 +1116,7 @@
   {
     "code": "MY",
     "name": "Malaysia",
+    "dial": "60",
     "currency": "MYR",
     "minor_units": 2,
     "zones": ["Asia/Kuala_Lumpur", "Asia/Kuching"]
@@ -995,6 +1124,7 @@
   {
     "code": "MV",
     "name": "Maldives",
+    "dial": "960",
     "currency": "MVR",
     "minor_units": 2,
     "zones": ["Indian/Maldives"]
@@ -1002,6 +1132,7 @@
   {
     "code": "ML",
     "name": "Mali",
+    "dial": "223",
     "currency": "XOF",
     "minor_units": 0,
     "zones": ["Africa/Bamako"]
@@ -1009,6 +1140,7 @@
   {
     "code": "MT",
     "name": "Malta",
+    "dial": "356",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Malta"]
@@ -1016,6 +1148,7 @@
   {
     "code": "MH",
     "name": "Marshall Islands",
+    "dial": "692",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["Pacific/Majuro", "Pacific/Kwajalein"]
@@ -1023,6 +1156,7 @@
   {
     "code": "MQ",
     "name": "Martinique",
+    "dial": "596",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["America/Martinique"]
@@ -1030,6 +1164,7 @@
   {
     "code": "MR",
     "name": "Mauritania",
+    "dial": "222",
     "currency": "MRU",
     "minor_units": 2,
     "zones": ["Africa/Nouakchott"]
@@ -1037,6 +1172,7 @@
   {
     "code": "MU",
     "name": "Mauritius",
+    "dial": "230",
     "currency": "MUR",
     "minor_units": 2,
     "zones": ["Indian/Mauritius"]
@@ -1044,6 +1180,7 @@
   {
     "code": "YT",
     "name": "Mayotte",
+    "dial": "262",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Indian/Mayotte"]
@@ -1051,6 +1188,7 @@
   {
     "code": "MX",
     "name": "Mexico",
+    "dial": "52",
     "currency": "MXN",
     "minor_units": 2,
     "zones": [
@@ -1071,6 +1209,7 @@
   {
     "code": "FM",
     "name": "Micronesia",
+    "dial": "691",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["Pacific/Chuuk", "Pacific/Pohnpei", "Pacific/Kosrae"]
@@ -1078,6 +1217,7 @@
   {
     "code": "MD",
     "name": "Moldova",
+    "dial": "373",
     "currency": "MDL",
     "minor_units": 2,
     "zones": ["Europe/Chisinau"]
@@ -1085,6 +1225,7 @@
   {
     "code": "MC",
     "name": "Monaco",
+    "dial": "377",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Monaco"]
@@ -1092,6 +1233,7 @@
   {
     "code": "MN",
     "name": "Mongolia",
+    "dial": "976",
     "currency": "MNT",
     "minor_units": 2,
     "zones": ["Asia/Ulaanbaatar", "Asia/Hovd"]
@@ -1099,6 +1241,7 @@
   {
     "code": "ME",
     "name": "Montenegro",
+    "dial": "382",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Podgorica"]
@@ -1106,6 +1249,7 @@
   {
     "code": "MS",
     "name": "Montserrat",
+    "dial": "1",
     "currency": "XCD",
     "minor_units": 2,
     "zones": ["America/Montserrat"]
@@ -1113,6 +1257,7 @@
   {
     "code": "MA",
     "name": "Morocco",
+    "dial": "212",
     "currency": "MAD",
     "minor_units": 2,
     "zones": ["Africa/Casablanca"]
@@ -1120,6 +1265,7 @@
   {
     "code": "MZ",
     "name": "Mozambique",
+    "dial": "258",
     "currency": "MZN",
     "minor_units": 2,
     "zones": ["Africa/Maputo"]
@@ -1127,6 +1273,7 @@
   {
     "code": "MM",
     "name": "Myanmar",
+    "dial": "95",
     "currency": "MMK",
     "minor_units": 2,
     "zones": ["Asia/Yangon"]
@@ -1134,6 +1281,7 @@
   {
     "code": "NA",
     "name": "Namibia",
+    "dial": "264",
     "currency": "NAD",
     "minor_units": 2,
     "zones": ["Africa/Windhoek"]
@@ -1141,6 +1289,7 @@
   {
     "code": "NR",
     "name": "Nauru",
+    "dial": "674",
     "currency": "AUD",
     "minor_units": 2,
     "zones": ["Pacific/Nauru"]
@@ -1148,6 +1297,7 @@
   {
     "code": "NP",
     "name": "Nepal",
+    "dial": "977",
     "currency": "NPR",
     "minor_units": 2,
     "zones": ["Asia/Kathmandu"]
@@ -1155,6 +1305,7 @@
   {
     "code": "NL",
     "name": "Netherlands",
+    "dial": "31",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Amsterdam"]
@@ -1162,6 +1313,7 @@
   {
     "code": "NC",
     "name": "New Caledonia",
+    "dial": "687",
     "currency": "XPF",
     "minor_units": 0,
     "zones": ["Pacific/Noumea"]
@@ -1169,6 +1321,7 @@
   {
     "code": "NZ",
     "name": "New Zealand",
+    "dial": "64",
     "currency": "NZD",
     "minor_units": 2,
     "zones": ["Pacific/Auckland", "Pacific/Chatham"]
@@ -1176,6 +1329,7 @@
   {
     "code": "NI",
     "name": "Nicaragua",
+    "dial": "505",
     "currency": "NIO",
     "minor_units": 2,
     "zones": ["America/Managua"]
@@ -1183,6 +1337,7 @@
   {
     "code": "NE",
     "name": "Niger",
+    "dial": "227",
     "currency": "XOF",
     "minor_units": 0,
     "zones": ["Africa/Niamey"]
@@ -1190,6 +1345,7 @@
   {
     "code": "NG",
     "name": "Nigeria",
+    "dial": "234",
     "currency": "NGN",
     "minor_units": 2,
     "zones": ["Africa/Lagos"]
@@ -1197,6 +1353,7 @@
   {
     "code": "NU",
     "name": "Niue",
+    "dial": "683",
     "currency": "NZD",
     "minor_units": 2,
     "zones": ["Pacific/Niue"]
@@ -1204,6 +1361,7 @@
   {
     "code": "NF",
     "name": "Norfolk Island",
+    "dial": "672",
     "currency": "AUD",
     "minor_units": 2,
     "zones": ["Pacific/Norfolk"]
@@ -1211,6 +1369,7 @@
   {
     "code": "KP",
     "name": "North Korea",
+    "dial": "850",
     "currency": "KPW",
     "minor_units": 2,
     "zones": ["Asia/Pyongyang"]
@@ -1218,6 +1377,7 @@
   {
     "code": "MK",
     "name": "North Macedonia",
+    "dial": "389",
     "currency": "MKD",
     "minor_units": 2,
     "zones": ["Europe/Skopje"]
@@ -1225,6 +1385,7 @@
   {
     "code": "MP",
     "name": "Northern Mariana Islands",
+    "dial": "1",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["Pacific/Saipan"]
@@ -1232,6 +1393,7 @@
   {
     "code": "NO",
     "name": "Norway",
+    "dial": "47",
     "currency": "NOK",
     "minor_units": 2,
     "zones": ["Europe/Oslo"]
@@ -1239,6 +1401,7 @@
   {
     "code": "OM",
     "name": "Oman",
+    "dial": "968",
     "currency": "OMR",
     "minor_units": 3,
     "zones": ["Asia/Muscat"]
@@ -1246,6 +1409,7 @@
   {
     "code": "PK",
     "name": "Pakistan",
+    "dial": "92",
     "currency": "PKR",
     "minor_units": 2,
     "zones": ["Asia/Karachi"]
@@ -1253,6 +1417,7 @@
   {
     "code": "PW",
     "name": "Palau",
+    "dial": "680",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["Pacific/Palau"]
@@ -1260,6 +1425,7 @@
   {
     "code": "PS",
     "name": "Palestine",
+    "dial": "970",
     "currency": "ILS",
     "minor_units": 2,
     "zones": ["Asia/Gaza", "Asia/Hebron"]
@@ -1267,6 +1433,7 @@
   {
     "code": "PA",
     "name": "Panama",
+    "dial": "507",
     "currency": "PAB",
     "minor_units": 2,
     "zones": ["America/Panama"]
@@ -1274,6 +1441,7 @@
   {
     "code": "PG",
     "name": "Papua New Guinea",
+    "dial": "675",
     "currency": "PGK",
     "minor_units": 2,
     "zones": ["Pacific/Port_Moresby", "Pacific/Bougainville"]
@@ -1281,6 +1449,7 @@
   {
     "code": "PY",
     "name": "Paraguay",
+    "dial": "595",
     "currency": "PYG",
     "minor_units": 0,
     "zones": ["America/Asuncion"]
@@ -1288,6 +1457,7 @@
   {
     "code": "PE",
     "name": "Peru",
+    "dial": "51",
     "currency": "PEN",
     "minor_units": 2,
     "zones": ["America/Lima"]
@@ -1295,6 +1465,7 @@
   {
     "code": "PH",
     "name": "Philippines",
+    "dial": "63",
     "currency": "PHP",
     "minor_units": 2,
     "zones": ["Asia/Manila"]
@@ -1302,6 +1473,7 @@
   {
     "code": "PN",
     "name": "Pitcairn",
+    "dial": "64",
     "currency": "NZD",
     "minor_units": 2,
     "zones": ["Pacific/Pitcairn"]
@@ -1309,6 +1481,7 @@
   {
     "code": "PL",
     "name": "Poland",
+    "dial": "48",
     "currency": "PLN",
     "minor_units": 2,
     "zones": ["Europe/Warsaw"]
@@ -1316,6 +1489,7 @@
   {
     "code": "PT",
     "name": "Portugal",
+    "dial": "351",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Lisbon", "Atlantic/Madeira", "Atlantic/Azores"]
@@ -1323,6 +1497,7 @@
   {
     "code": "PR",
     "name": "Puerto Rico",
+    "dial": "1",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["America/Puerto_Rico"]
@@ -1330,6 +1505,7 @@
   {
     "code": "QA",
     "name": "Qatar",
+    "dial": "974",
     "currency": "QAR",
     "minor_units": 2,
     "zones": ["Asia/Qatar"]
@@ -1337,6 +1513,7 @@
   {
     "code": "RO",
     "name": "Romania",
+    "dial": "40",
     "currency": "RON",
     "minor_units": 2,
     "zones": ["Europe/Bucharest"]
@@ -1344,6 +1521,7 @@
   {
     "code": "RU",
     "name": "Russia",
+    "dial": "7",
     "currency": "RUB",
     "minor_units": 2,
     "zones": [
@@ -1378,6 +1556,7 @@
   {
     "code": "RW",
     "name": "Rwanda",
+    "dial": "250",
     "currency": "RWF",
     "minor_units": 0,
     "zones": ["Africa/Kigali"]
@@ -1385,6 +1564,7 @@
   {
     "code": "RE",
     "name": "Réunion",
+    "dial": "262",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Indian/Reunion"]
@@ -1392,6 +1572,7 @@
   {
     "code": "BL",
     "name": "Saint Barthélemy",
+    "dial": "590",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["America/St_Barthelemy"]
@@ -1399,6 +1580,7 @@
   {
     "code": "SH",
     "name": "Saint Helena",
+    "dial": "290",
     "currency": "SHP",
     "minor_units": 2,
     "zones": ["Atlantic/St_Helena"]
@@ -1406,6 +1588,7 @@
   {
     "code": "KN",
     "name": "Saint Kitts and Nevis",
+    "dial": "1",
     "currency": "XCD",
     "minor_units": 2,
     "zones": ["America/St_Kitts"]
@@ -1413,6 +1596,7 @@
   {
     "code": "LC",
     "name": "Saint Lucia",
+    "dial": "1",
     "currency": "XCD",
     "minor_units": 2,
     "zones": ["America/St_Lucia"]
@@ -1420,6 +1604,7 @@
   {
     "code": "MF",
     "name": "Saint Martin",
+    "dial": "590",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["America/Marigot"]
@@ -1427,6 +1612,7 @@
   {
     "code": "PM",
     "name": "Saint Pierre and Miquelon",
+    "dial": "508",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["America/Miquelon"]
@@ -1434,6 +1620,7 @@
   {
     "code": "VC",
     "name": "Saint Vincent and the Grenadines",
+    "dial": "1",
     "currency": "XCD",
     "minor_units": 2,
     "zones": ["America/St_Vincent"]
@@ -1441,6 +1628,7 @@
   {
     "code": "WS",
     "name": "Samoa",
+    "dial": "685",
     "currency": "WST",
     "minor_units": 2,
     "zones": ["Pacific/Apia"]
@@ -1448,6 +1636,7 @@
   {
     "code": "SM",
     "name": "San Marino",
+    "dial": "378",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/San_Marino"]
@@ -1455,6 +1644,7 @@
   {
     "code": "ST",
     "name": "Sao Tome and Principe",
+    "dial": "239",
     "currency": "STN",
     "minor_units": 2,
     "zones": ["Africa/Sao_Tome"]
@@ -1462,6 +1652,7 @@
   {
     "code": "SA",
     "name": "Saudi Arabia",
+    "dial": "966",
     "currency": "SAR",
     "minor_units": 2,
     "zones": ["Asia/Riyadh"]
@@ -1469,6 +1660,7 @@
   {
     "code": "SN",
     "name": "Senegal",
+    "dial": "221",
     "currency": "XOF",
     "minor_units": 0,
     "zones": ["Africa/Dakar"]
@@ -1476,6 +1668,7 @@
   {
     "code": "RS",
     "name": "Serbia",
+    "dial": "381",
     "currency": "RSD",
     "minor_units": 2,
     "zones": ["Europe/Belgrade"]
@@ -1483,6 +1676,7 @@
   {
     "code": "SC",
     "name": "Seychelles",
+    "dial": "248",
     "currency": "SCR",
     "minor_units": 2,
     "zones": ["Indian/Mahe"]
@@ -1490,6 +1684,7 @@
   {
     "code": "SL",
     "name": "Sierra Leone",
+    "dial": "232",
     "currency": "SLE",
     "minor_units": 2,
     "zones": ["Africa/Freetown"]
@@ -1497,6 +1692,7 @@
   {
     "code": "SG",
     "name": "Singapore",
+    "dial": "65",
     "currency": "SGD",
     "minor_units": 2,
     "zones": ["Asia/Singapore"]
@@ -1504,6 +1700,7 @@
   {
     "code": "SX",
     "name": "Sint Maarten",
+    "dial": "1",
     "currency": "XCG",
     "minor_units": 2,
     "zones": ["America/Lower_Princes"]
@@ -1511,6 +1708,7 @@
   {
     "code": "SK",
     "name": "Slovakia",
+    "dial": "421",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Bratislava"]
@@ -1518,6 +1716,7 @@
   {
     "code": "SI",
     "name": "Slovenia",
+    "dial": "386",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Ljubljana"]
@@ -1525,6 +1724,7 @@
   {
     "code": "SB",
     "name": "Solomon Islands",
+    "dial": "677",
     "currency": "SBD",
     "minor_units": 2,
     "zones": ["Pacific/Guadalcanal"]
@@ -1532,6 +1732,7 @@
   {
     "code": "SO",
     "name": "Somalia",
+    "dial": "252",
     "currency": "SOS",
     "minor_units": 2,
     "zones": ["Africa/Mogadishu"]
@@ -1539,6 +1740,7 @@
   {
     "code": "ZA",
     "name": "South Africa",
+    "dial": "27",
     "currency": "ZAR",
     "minor_units": 2,
     "zones": ["Africa/Johannesburg"]
@@ -1546,6 +1748,7 @@
   {
     "code": "GS",
     "name": "South Georgia and the South Sandwich Islands",
+    "dial": "500",
     "currency": "GBP",
     "minor_units": 2,
     "zones": ["Atlantic/South_Georgia"]
@@ -1553,6 +1756,7 @@
   {
     "code": "KR",
     "name": "South Korea",
+    "dial": "82",
     "currency": "KRW",
     "minor_units": 0,
     "zones": ["Asia/Seoul"]
@@ -1560,6 +1764,7 @@
   {
     "code": "SS",
     "name": "South Sudan",
+    "dial": "211",
     "currency": "SSP",
     "minor_units": 2,
     "zones": ["Africa/Juba"]
@@ -1567,6 +1772,7 @@
   {
     "code": "ES",
     "name": "Spain",
+    "dial": "34",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Madrid", "Africa/Ceuta", "Atlantic/Canary"]
@@ -1574,6 +1780,7 @@
   {
     "code": "LK",
     "name": "Sri Lanka",
+    "dial": "94",
     "currency": "LKR",
     "minor_units": 2,
     "zones": ["Asia/Colombo"]
@@ -1581,6 +1788,7 @@
   {
     "code": "SD",
     "name": "Sudan",
+    "dial": "249",
     "currency": "SDG",
     "minor_units": 2,
     "zones": ["Africa/Khartoum"]
@@ -1588,6 +1796,7 @@
   {
     "code": "SR",
     "name": "Suriname",
+    "dial": "597",
     "currency": "SRD",
     "minor_units": 2,
     "zones": ["America/Paramaribo"]
@@ -1595,6 +1804,7 @@
   {
     "code": "SJ",
     "name": "Svalbard and Jan Mayen",
+    "dial": "47",
     "currency": "NOK",
     "minor_units": 2,
     "zones": ["Arctic/Longyearbyen"]
@@ -1602,6 +1812,7 @@
   {
     "code": "SE",
     "name": "Sweden",
+    "dial": "46",
     "currency": "SEK",
     "minor_units": 2,
     "zones": ["Europe/Stockholm"]
@@ -1609,6 +1820,7 @@
   {
     "code": "CH",
     "name": "Switzerland",
+    "dial": "41",
     "currency": "CHF",
     "minor_units": 2,
     "zones": ["Europe/Zurich"]
@@ -1616,6 +1828,7 @@
   {
     "code": "SY",
     "name": "Syria",
+    "dial": "963",
     "currency": "SYP",
     "minor_units": 2,
     "zones": ["Asia/Damascus"]
@@ -1623,6 +1836,7 @@
   {
     "code": "TW",
     "name": "Taiwan",
+    "dial": "886",
     "currency": "TWD",
     "minor_units": 2,
     "zones": ["Asia/Taipei"]
@@ -1630,6 +1844,7 @@
   {
     "code": "TJ",
     "name": "Tajikistan",
+    "dial": "992",
     "currency": "TJS",
     "minor_units": 2,
     "zones": ["Asia/Dushanbe"]
@@ -1637,6 +1852,7 @@
   {
     "code": "TZ",
     "name": "Tanzania",
+    "dial": "255",
     "currency": "TZS",
     "minor_units": 2,
     "zones": ["Africa/Dar_es_Salaam"]
@@ -1644,6 +1860,7 @@
   {
     "code": "TH",
     "name": "Thailand",
+    "dial": "66",
     "currency": "THB",
     "minor_units": 2,
     "zones": ["Asia/Bangkok"]
@@ -1651,6 +1868,7 @@
   {
     "code": "TG",
     "name": "Togo",
+    "dial": "228",
     "currency": "XOF",
     "minor_units": 0,
     "zones": ["Africa/Lome"]
@@ -1658,6 +1876,7 @@
   {
     "code": "TK",
     "name": "Tokelau",
+    "dial": "690",
     "currency": "NZD",
     "minor_units": 2,
     "zones": ["Pacific/Fakaofo"]
@@ -1665,6 +1884,7 @@
   {
     "code": "TO",
     "name": "Tonga",
+    "dial": "676",
     "currency": "TOP",
     "minor_units": 2,
     "zones": ["Pacific/Tongatapu"]
@@ -1672,6 +1892,7 @@
   {
     "code": "TT",
     "name": "Trinidad and Tobago",
+    "dial": "1",
     "currency": "TTD",
     "minor_units": 2,
     "zones": ["America/Port_of_Spain"]
@@ -1679,6 +1900,7 @@
   {
     "code": "TN",
     "name": "Tunisia",
+    "dial": "216",
     "currency": "TND",
     "minor_units": 3,
     "zones": ["Africa/Tunis"]
@@ -1686,6 +1908,7 @@
   {
     "code": "TR",
     "name": "Turkey",
+    "dial": "90",
     "currency": "TRY",
     "minor_units": 2,
     "zones": ["Europe/Istanbul"]
@@ -1693,6 +1916,7 @@
   {
     "code": "TM",
     "name": "Turkmenistan",
+    "dial": "993",
     "currency": "TMT",
     "minor_units": 2,
     "zones": ["Asia/Ashgabat"]
@@ -1700,6 +1924,7 @@
   {
     "code": "TC",
     "name": "Turks and Caicos Is",
+    "dial": "1",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["America/Grand_Turk"]
@@ -1707,6 +1932,7 @@
   {
     "code": "TV",
     "name": "Tuvalu",
+    "dial": "688",
     "currency": "AUD",
     "minor_units": 2,
     "zones": ["Pacific/Funafuti"]
@@ -1714,6 +1940,7 @@
   {
     "code": "UM",
     "name": "US minor outlying islands",
+    "dial": "1",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["Pacific/Midway", "Pacific/Wake"]
@@ -1721,6 +1948,7 @@
   {
     "code": "UG",
     "name": "Uganda",
+    "dial": "256",
     "currency": "UGX",
     "minor_units": 0,
     "zones": ["Africa/Kampala"]
@@ -1728,6 +1956,7 @@
   {
     "code": "UA",
     "name": "Ukraine",
+    "dial": "380",
     "currency": "UAH",
     "minor_units": 2,
     "zones": ["Europe/Simferopol", "Europe/Kyiv"]
@@ -1735,6 +1964,7 @@
   {
     "code": "AE",
     "name": "United Arab Emirates",
+    "dial": "971",
     "currency": "AED",
     "minor_units": 2,
     "zones": ["Asia/Dubai"]
@@ -1742,6 +1972,7 @@
   {
     "code": "GB",
     "name": "United Kingdom",
+    "dial": "44",
     "currency": "GBP",
     "minor_units": 2,
     "zones": ["Europe/London"]
@@ -1749,6 +1980,7 @@
   {
     "code": "US",
     "name": "United States",
+    "dial": "1",
     "currency": "USD",
     "minor_units": 2,
     "zones": [
@@ -1786,6 +2018,7 @@
   {
     "code": "UY",
     "name": "Uruguay",
+    "dial": "598",
     "currency": "UYU",
     "minor_units": 2,
     "zones": ["America/Montevideo"]
@@ -1793,6 +2026,7 @@
   {
     "code": "UZ",
     "name": "Uzbekistan",
+    "dial": "998",
     "currency": "UZS",
     "minor_units": 2,
     "zones": ["Asia/Samarkand", "Asia/Tashkent"]
@@ -1800,6 +2034,7 @@
   {
     "code": "VU",
     "name": "Vanuatu",
+    "dial": "678",
     "currency": "VUV",
     "minor_units": 0,
     "zones": ["Pacific/Efate"]
@@ -1807,6 +2042,7 @@
   {
     "code": "VA",
     "name": "Vatican City",
+    "dial": "39",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Vatican"]
@@ -1814,6 +2050,7 @@
   {
     "code": "VE",
     "name": "Venezuela",
+    "dial": "58",
     "currency": "VES",
     "minor_units": 2,
     "zones": ["America/Caracas"]
@@ -1821,6 +2058,7 @@
   {
     "code": "VN",
     "name": "Vietnam",
+    "dial": "84",
     "currency": "VND",
     "minor_units": 0,
     "zones": ["Asia/Ho_Chi_Minh"]
@@ -1828,6 +2066,7 @@
   {
     "code": "VG",
     "name": "Virgin Islands (UK)",
+    "dial": "1",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["America/Tortola"]
@@ -1835,6 +2074,7 @@
   {
     "code": "VI",
     "name": "Virgin Islands (US)",
+    "dial": "1",
     "currency": "USD",
     "minor_units": 2,
     "zones": ["America/St_Thomas"]
@@ -1842,6 +2082,7 @@
   {
     "code": "WF",
     "name": "Wallis and Futuna",
+    "dial": "681",
     "currency": "XPF",
     "minor_units": 0,
     "zones": ["Pacific/Wallis"]
@@ -1849,6 +2090,7 @@
   {
     "code": "EH",
     "name": "Western Sahara",
+    "dial": "212",
     "currency": "MAD",
     "minor_units": 2,
     "zones": ["Africa/El_Aaiun"]
@@ -1856,6 +2098,7 @@
   {
     "code": "YE",
     "name": "Yemen",
+    "dial": "967",
     "currency": "YER",
     "minor_units": 2,
     "zones": ["Asia/Aden"]
@@ -1863,6 +2106,7 @@
   {
     "code": "ZM",
     "name": "Zambia",
+    "dial": "260",
     "currency": "ZMW",
     "minor_units": 2,
     "zones": ["Africa/Lusaka"]
@@ -1870,6 +2114,7 @@
   {
     "code": "ZW",
     "name": "Zimbabwe",
+    "dial": "263",
     "currency": "ZWG",
     "minor_units": 2,
     "zones": ["Africa/Harare"]
@@ -1877,6 +2122,7 @@
   {
     "code": "AX",
     "name": "Åland Islands",
+    "dial": "358",
     "currency": "EUR",
     "minor_units": 2,
     "zones": ["Europe/Mariehamn"]

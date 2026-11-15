@@ -859,7 +859,14 @@ pub fn check_value(
     }
     let stored = match property_type {
         PropertyType::Text => text_value(value, TEXT_MAX_CHARS)?.map(Value::String),
-        PropertyType::Phone => text_value(value, PHONE_MAX_CHARS)?.map(Value::String),
+        PropertyType::Phone => match text_value(value, PHONE_MAX_CHARS)? {
+            Some(phone) if !crate::phone::is_valid(&phone) => {
+                return Err(AppError::validation(
+                    "The mobile number must have 7 to 15 digits.",
+                ));
+            }
+            phone => phone.map(Value::String),
+        },
         PropertyType::Number => {
             decimal_value(value, "Enter a number.")?.map(|number| Value::String(number.to_string()))
         }
@@ -2503,7 +2510,13 @@ pub async fn set_custom_value(
     if records_found(&mut tx, property.record_kind, &[record_id.to_owned()]).await? != 1 {
         return Err(AppError::not_found("Record not found."));
     }
-    let value = check_value(property.property_type, &property.options, &write.value)?;
+    let mut value = check_value(property.property_type, &property.options, &write.value)?;
+    if property.property_type == PropertyType::Phone {
+        // Stored in international form, as a customer's own number is.
+        if let Some(Value::String(phone)) = value.as_mut() {
+            *phone = crate::phone::to_international(phone, crate::phone::home_dial(pool).await?);
+        }
+    }
     if let Some(target) = property.target_kind {
         // Every linked id is a record of the kind the property links to.
         let linked: Vec<String> = linked_ids(value.as_ref()).map(str::to_owned).collect();

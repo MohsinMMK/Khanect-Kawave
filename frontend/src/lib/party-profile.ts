@@ -1,4 +1,5 @@
 import type { Party, PartyEntityType } from "./types"
+import { phoneProblem } from "./phone-number"
 
 /** Older responses remain unclassified; never guess from names, roles or volume. */
 export function partyEntityType(
@@ -60,23 +61,10 @@ const partyProfileFields = [
   { name: "contact_email", label: "Contact email", limit: 254 },
 ] as const
 
-/** Same rule as the server: 7 to 15 digits, with + - ( ) . and spaces only. */
-function isValidPhone(value: string) {
-  const digits = value.replace(/\D/g, "").length
-  return (
-    value.length <= 32 &&
-    digits >= 7 &&
-    digits <= 15 &&
-    /^[0-9+() .-]+$/.test(value)
-  )
-}
-
 /** A pasted link without a scheme is read as https. */
 /** The main mobile's problem, if any (same rule as the server). */
 export function partyPhoneProblem(value: string) {
-  return value.trim() && !isValidPhone(value.trim())
-    ? "The mobile number must have 7 to 15 digits."
-    : undefined
+  return phoneProblem(value)
 }
 
 /** The main email's problem, if any. */
@@ -98,8 +86,11 @@ export function partyProfileErrors(profile: PartyCommercialProfile) {
   for (const field of partyProfileFields) {
     const value = profile[field.name].trim()
     if (field.name === "contact_phone") {
-      if (value && !isValidPhone(value))
-        errors.contact_phone = "The contact mobile must have 7 to 15 digits."
+      const problem = phoneProblem(
+        value,
+        "The contact mobile must have 7 to 15 digits."
+      )
+      if (problem) errors.contact_phone = problem
       continue
     }
     if (field.name === "map_url") {

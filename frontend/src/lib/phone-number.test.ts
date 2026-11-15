@@ -1,6 +1,19 @@
-import { describe, expect, it } from "vite-plus/test"
+import { afterEach, describe, expect, it } from "vite-plus/test"
 
-import { composePhone, formatPhone, splitPhone } from "./phone-number"
+import { setShopLocation } from "./shop-location"
+
+import {
+  composePhone,
+  formatPhone,
+  homeDial,
+  isValidPhone,
+  phoneCountries,
+  phoneCountryFor,
+  phoneProblem,
+  splitPhone,
+} from "./phone-number"
+
+afterEach(() => setShopLocation(null))
 
 describe("phone numbers", () => {
   it("reads a number without a code as Qatar's and keeps the longest known code it is written with", () => {
@@ -38,5 +51,40 @@ describe("phone numbers", () => {
     expect(composePhone("974", "  ")).toBe("")
     expect(composePhone("974", "+44 20 7946 0000")).toBe("+44 20 7946 0000")
     expect(composePhone("", "+999 123 4567")).toBe("+999 123 4567")
+  })
+
+  it("takes calling codes from the country list, the shop's country first", () => {
+    expect(homeDial()).toBe("974")
+    expect(phoneCountries()[0]?.code).toBe("QA")
+    expect(phoneCountries().length).toBeGreaterThan(240)
+    expect(phoneCountryFor("1")?.code).toBe("US")
+    expect(splitPhone("+7 701 123 4567").dial).toBe("7")
+    expect(splitPhone("+1268 555 0100").dial).toBe("1")
+
+    setShopLocation({
+      country_code: "CA",
+      time_zone: "America/Toronto",
+      base_currency: "CAD",
+      money_scale: 2,
+    })
+    expect(homeDial()).toBe("1")
+    expect(phoneCountries()[0]?.code).toBe("CA")
+    expect(phoneCountryFor("1")?.code).toBe("CA")
+    expect(splitPhone("416 555 0100")).toEqual({
+      dial: "1",
+      national: "416 555 0100",
+    })
+  })
+
+  it("holds one rule for every mobile number: 7 to 15 digits", () => {
+    expect(isValidPhone("")).toBe(true)
+    expect(isValidPhone("+974 5555 1234")).toBe(true)
+    expect(isValidPhone("123456")).toBe(false)
+    expect(isValidPhone("+1234567890123456")).toBe(false)
+    expect(isValidPhone("5555 1234 ext")).toBe(false)
+    expect(phoneProblem("12")).toBe(
+      "The mobile number must have 7 to 15 digits."
+    )
+    expect(phoneProblem("55551234")).toBeUndefined()
   })
 })

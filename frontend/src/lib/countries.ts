@@ -1,7 +1,7 @@
 /// The country list for choosing where a shop is (`docs/policies.md`, Shop
 /// location). `countries.json` is the same file the API validates against
 /// (`backend/src/countries.json`; a backend test keeps the copies equal):
-/// each country's ISO 3166-1 code and English name, its ISO 4217 book
+/// each country's ISO 3166-1 code, English name and calling code, its ISO 4217 book
 /// currency with that currency's minor units, and its IANA time zones.
 import list from "./countries.json"
 import { formatMoneyIn } from "./money"
@@ -12,6 +12,8 @@ export type Country = {
   /** ISO 3166-1 alpha-2, such as "QA". */
   code: string
   name: string
+  /** Calling code, digits only, such as "974"; "1" for every NANP member. */
+  dial: string
   /** ISO 4217 book currency, such as "QAR". */
   currency: string
   /** The currency's minor units: 0, 2 or 3. */
@@ -164,6 +166,7 @@ export function allZoneChoices(instant: Date = new Date()): ZoneChoice[] {
   const everyZone: Country = {
     code: "",
     name: "",
+    dial: "",
     currency: "",
     minor_units: 0,
     zones: ["UTC", ...zones],

@@ -40,7 +40,7 @@ describe("PhoneNumberInput", () => {
     expect(onChange).toHaveBeenLastCalledWith("+974 55551234")
 
     await user.click(picker)
-    await user.click(await screen.findByRole("option", { name: /India/ }))
+    await user.click(await screen.findByRole("option", { name: /^India / }))
     expect(picker).toHaveTextContent("+91")
     expect(onChange).toHaveBeenLastCalledWith("+91 55551234")
   })

@@ -1,4 +1,4 @@
-import { shopLocation } from "@/lib/shop-location"
+import { homeDial as shopDial } from "@/lib/phone-number"
 import { toast } from "@/lib/toast"
 
 /**
@@ -13,56 +13,6 @@ export function telHref(phone: string): string {
 }
 
 /**
- * Calling codes of the countries the phone picker lists, by ISO 3166-1 code.
- * Until `lib/countries.json` carries calling codes, a shop elsewhere has none
- * here and its bare numbers are taken as written.
- */
-const CALLING_CODES: Readonly<Record<string, string>> = {
-  QA: "974",
-  SA: "966",
-  AE: "971",
-  KW: "965",
-  BH: "973",
-  OM: "968",
-  IN: "91",
-  PK: "92",
-  BD: "880",
-  NP: "977",
-  LK: "94",
-  PH: "63",
-  ID: "62",
-  EG: "20",
-  JO: "962",
-  LB: "961",
-  SY: "963",
-  PS: "970",
-  IQ: "964",
-  IR: "98",
-  YE: "967",
-  SD: "249",
-  MA: "212",
-  TN: "216",
-  DZ: "213",
-  TR: "90",
-  KE: "254",
-  ET: "251",
-  UG: "256",
-  NG: "234",
-  GH: "233",
-  CN: "86",
-  MY: "60",
-  TH: "66",
-  GB: "44",
-  FR: "33",
-  DE: "49",
-  IT: "39",
-  ES: "34",
-  US: "1",
-  CA: "1",
-  AU: "61",
-}
-
-/**
  * A WhatsApp chat link. WhatsApp needs the country code: numbers written
  * with + or 00 keep theirs, and a bare local number (7 to 10 digits, one
  * leading 0 dropped) takes the shop country's code (`homeDial`). A longer
@@ -70,7 +20,7 @@ const CALLING_CODES: Readonly<Record<string, string>> = {
  */
 export function whatsAppHref(
   phone: string,
-  homeDial: string | undefined = CALLING_CODES[shopLocation().country_code]
+  homeDial: string | undefined = shopDial()
 ): string | undefined {
   const trimmed = phone.trim()
   let digits = trimmed.replace(/\D/g, "")

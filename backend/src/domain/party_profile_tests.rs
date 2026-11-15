@@ -1136,7 +1136,7 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
     .await;
     let id = created["id"].as_str().unwrap();
     let path = format!("/api/parties/{id}");
-    assert_eq!(created["contact_phone"], "+974 5555 1234");
+    assert_eq!(created["contact_phone"], "+97455551234");
     assert_eq!(created["map_url"], map);
     let compatible = json!({"display_name":"Sheet Company","is_customer":true,"is_supplier":false});
     let saved = write_profile(
@@ -1218,7 +1218,7 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
     .unwrap();
     assert!(audits.iter().any(|p| p["before"]["map_url"] == map
         && p["after"]["map_url"].is_null()
-        && p["before"]["contact_phone"] == "+974 5555 1234"));
+        && p["before"]["contact_phone"] == "+97455551234"));
 
     // Extra mobiles and emails: a list replaces, omitted keeps, empty clears.
     let mut extras = compatible.clone();
@@ -1235,10 +1235,10 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
         StatusCode::OK,
     )
     .await;
-    assert_eq!(listed["extra_phones"], json!(["+966 55 123 4567"]));
+    assert_eq!(listed["extra_phones"], json!(["+966551234567"]));
     assert_eq!(
         listed["contact_extra_phones"],
-        json!(["+974 6666 7777", "+91 98765 43210"])
+        json!(["+97466667777", "+919876543210"])
     );
     assert_eq!(
         write_profile(
@@ -1301,9 +1301,12 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert!(extra_audits.iter().any(|p| p["before"]["extra_phones"]
-        == json!(["+966 55 123 4567"])
-        && p["after"]["extra_phones"].is_null()));
+    assert!(
+        extra_audits
+            .iter()
+            .any(|p| p["before"]["extra_phones"] == json!(["+966551234567"])
+                && p["after"]["extra_phones"].is_null())
+    );
 
     // Repeats of the main value are dropped against the value that will be
     // saved: an omitted main phone uses the stored one, and a changed main
@@ -1320,7 +1323,7 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
         StatusCode::OK,
     )
     .await;
-    assert_eq!(with_main["extra_phones"], json!(["+974 3333 1234"]));
+    assert_eq!(with_main["extra_phones"], json!(["+97433331234"]));
     let mut repeat_stored = compatible.clone();
     repeat_stored["extra_phones"] = json!(["974-4444-1234", "+974 3333 1234"]);
     let deduped = write_profile(
@@ -1332,7 +1335,7 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
         StatusCode::OK,
     )
     .await;
-    assert_eq!(deduped["extra_phones"], json!(["+974 3333 1234"]));
+    assert_eq!(deduped["extra_phones"], json!(["+97433331234"]));
     let mut promote = compatible.clone();
     promote["phone"] = json!("+974 3333 1234");
     let promoted = write_profile(
@@ -1344,7 +1347,7 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
         StatusCode::OK,
     )
     .await;
-    assert_eq!(promoted["phone"], "+974 3333 1234");
+    assert_eq!(promoted["phone"], "+97433331234");
     assert_eq!(promoted["extra_phones"], json!([]));
     let stored: Option<Vec<String>> =
         sqlx::query_scalar("SELECT extra_phones FROM parties WHERE id=$1")
@@ -1364,8 +1367,8 @@ async fn party_mobile_map_link_and_notes_roundtrip_permissions_and_audit() {
     assert!(
         phone_audits
             .iter()
-            .any(|p| p["before"]["phone"] == "+974 4444 1234"
-                && p["after"]["phone"] == "+974 3333 1234"
+            .any(|p| p["before"]["phone"] == "+97444441234"
+                && p["after"]["phone"] == "+97433331234"
                 && p["after"]["notes"].is_string()),
         "{phone_audits:?}"
     );

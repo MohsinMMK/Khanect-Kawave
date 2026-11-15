@@ -1,4 +1,9 @@
-import { useState, type ComponentProps, type KeyboardEvent } from "react"
+import {
+  useMemo,
+  useState,
+  type ComponentProps,
+  type KeyboardEvent,
+} from "react"
 
 import {
   InputGroup,
@@ -12,25 +17,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { PHONE_COUNTRIES, composePhone, splitPhone } from "@/lib/phone-number"
+import {
+  composePhone,
+  phoneCountries,
+  phoneCountryFor,
+  splitPhone,
+} from "@/lib/phone-number"
 
 /** The picker's value for a number whose code is typed into the number. */
 const OTHER_DIAL = "other"
 
-/** What the closed picker shows: the code, or "Code" when it is typed in. */
-const DIAL_ITEMS = [
-  ...PHONE_COUNTRIES.map((country) => ({
-    value: country.dial,
-    label: `+${country.dial}`,
-  })),
-  { value: OTHER_DIAL, label: "Code" },
-]
-
 /**
- * One field for a mobile number: the country code (Qatar +974 unless the
- * number says otherwise) as a compact picker at the start, then the local
+ * One field for a mobile number: the country code (the shop country's
+ * unless the number says otherwise) as a compact picker at the start, then the local
  * number. The picker is coss's Select in the field's start addon, showing
- * the code and listing countries. `onChange` gets the whole
+ * the code and listing every country by ISO code, since several share a
+ * code (+1, +7, +44). `onChange` gets the whole
  * number as saved ("+974 5555 1234", blank when the local part is blank).
  */
 export function PhoneNumberInput({
@@ -49,8 +51,24 @@ export function PhoneNumberInput({
   onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void
 }) {
   const [start] = useState(() => splitPhone(value))
-  const [dial, setDial] = useState(start.dial)
+  const countries = useMemo(() => phoneCountries(), [])
+  /** The picked country's ISO code, or "other" when the code is typed in. */
+  const [country, setCountry] = useState(
+    () => phoneCountryFor(start.dial)?.code ?? OTHER_DIAL
+  )
   const [national, setNational] = useState(start.national)
+  const dial = countries.find((item) => item.code === country)?.dial ?? ""
+  /** What the closed picker shows: the code, or "Code" when it is typed in. */
+  const items = useMemo(
+    () => [
+      ...countries.map((item) => ({
+        value: item.code,
+        label: `+${item.dial}`,
+      })),
+      { value: OTHER_DIAL, label: "Code" },
+    ],
+    [countries]
+  )
 
   return (
     <InputGroup
@@ -64,13 +82,14 @@ export function PhoneNumberInput({
     >
       <InputGroupAddon>
         <Select
-          items={DIAL_ITEMS}
-          value={dial || OTHER_DIAL}
+          items={items}
+          value={country}
           disabled={disabled}
           onValueChange={(next) => {
             if (next === null) return
-            const nextDial = next === OTHER_DIAL ? "" : next
-            setDial(nextDial)
+            setCountry(next)
+            const nextDial =
+              countries.find((item) => item.code === next)?.dial ?? ""
             onChange(composePhone(nextDial, national))
           }}
         >
@@ -82,9 +101,9 @@ export function PhoneNumberInput({
             <SelectValue />
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
-            {PHONE_COUNTRIES.map((country) => (
-              <SelectItem key={country.dial} value={country.dial}>
-                {country.name} +{country.dial}
+            {countries.map((item) => (
+              <SelectItem key={item.code} value={item.code}>
+                {item.name} +{item.dial}
               </SelectItem>
             ))}
             <SelectItem value={OTHER_DIAL}>Other (type the code)</SelectItem>

@@ -317,20 +317,33 @@ fn validate(write: &PartyWrite) -> Result<(), AppError> {
     Ok(())
 }
 
-/// 7–15 digits, at most 32 characters of digits and `+-() .`; blank is allowed.
 fn validate_phone(phone: &str, message: &str) -> Result<(), AppError> {
-    let phone = phone.trim();
-    let digits = phone.chars().filter(char::is_ascii_digit).count();
-    if !phone.is_empty()
-        && (phone.len() > 32
-            || !(7..=15).contains(&digits)
-            || !phone
-                .chars()
-                .all(|character| character.is_ascii_digit() || "+-() .".contains(character)))
-    {
-        return Err(AppError::validation(message));
+    if crate::phone::is_valid(phone) {
+        Ok(())
+    } else {
+        Err(AppError::validation(message))
     }
-    Ok(())
+}
+
+/// Every number the write sends, in the international form the API stores
+/// (`crate::phone::to_international`). Runs after [`validate`].
+fn international_phones(mut write: PartyWrite, home_dial: Option<&str>) -> PartyWrite {
+    let international = |phone: &mut String| {
+        *phone = crate::phone::to_international(phone, home_dial);
+    };
+    if let Some(phone) = write.phone.as_mut() {
+        international(phone);
+    }
+    if let Some(Some(phone)) = write.contact_phone.as_mut() {
+        international(phone);
+    }
+    for list in [&mut write.extra_phones, &mut write.contact_extra_phones]
+        .into_iter()
+        .flatten()
+    {
+        list.iter_mut().for_each(international);
+    }
+    write
 }
 
 /// A map link is any https address up to 2000 characters with no spaces. It
@@ -651,6 +664,7 @@ pub async fn create_party(
     controls_allowed: bool,
 ) -> Result<Party, AppError> {
     validate(&write)?;
+    let write = international_phones(write, crate::phone::home_dial(pool).await?);
     if write.is_active.is_some() {
         return Err(AppError::validation(
             "Use Archive or Restore to change the status.",
@@ -806,6 +820,7 @@ pub async fn update_party(
     controls_allowed: bool,
 ) -> Result<Party, AppError> {
     validate(&write)?;
+    let write = international_phones(write, crate::phone::home_dial(pool).await?);
     if write.is_active.is_some() || write.source_context.is_some() {
         return Err(AppError::validation(
             "Use Archive or Restore to change the status.",

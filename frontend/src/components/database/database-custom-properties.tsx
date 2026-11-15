@@ -25,6 +25,7 @@ import {
   type CustomRecordKind,
 } from "@/lib/custom-properties"
 import { useAuth } from "@/lib/auth"
+import { phoneProblem } from "@/lib/phone-number"
 import { keys } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
 
@@ -938,6 +939,14 @@ function customColumn<R>({
         type: "money",
         read: text,
         check: (_row, next) => moneyProblem(next),
+        save,
+      })
+    case "phone":
+      return propertyColumn<R>({
+        ...common,
+        type: "phone",
+        read: text,
+        check: (_row, next) => phoneProblem(next) ?? null,
         save,
       })
     case "unique_id":

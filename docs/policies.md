@@ -26,6 +26,13 @@ These are binding approved rules, not a feature wish list or production certific
 - Business dates, report periods, document dates, expiry and promotion times use the shop's zone; persisted instants stay UTC. Money amounts use the currency's minor units everywhere, with half-away rounding.
 - Tax stays as today; no per-country tax rules.
 
+## Phone numbers
+
+- One rule for every mobile number the shop saves (customer and supplier mobiles, contact mobiles, extra mobiles, phone properties), on screens and in the API: 7 to 15 digits, at most 32 characters of digits, spaces and `+ - ( ) .`. Blank is allowed.
+- Calling codes come from the country list. The picker lists every country with its code, the shop's country first; a number typed without a code belongs to the shop's country.
+- The API stores a number in international form, `+97455551234`: a number written with `+` or `00` keeps its code, a bare local number (7 to 10 digits once one leading 0 is dropped) takes the shop country's code, and a longer bare one is taken to carry its code. Numbers saved before this rule stay as saved; nothing is backfilled. The shop's own business phone is kept as typed.
+- Screens and documents show a stored number spaced, `+974 5555 1234`. Search and matching compare digits only.
+
 ## Per-person staff permissions
 
 Owner decision of 12 October 2026:

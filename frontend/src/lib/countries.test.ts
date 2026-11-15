@@ -12,11 +12,12 @@ import {
 } from "./countries"
 
 describe("country list", () => {
-  it("gives every country a currency, its minor units and its zones", () => {
+  it("gives every country a calling code, a currency, its minor units and its zones", () => {
     expect(COUNTRIES.length).toBeGreaterThan(240)
     expect(countryByCode("QA")).toEqual({
       code: "QA",
       name: "Qatar",
+      dial: "974",
       currency: "QAR",
       minor_units: 2,
       zones: ["Asia/Qatar"],
@@ -25,6 +26,10 @@ describe("country list", () => {
     expect(countryByCode("JP")?.minor_units).toBe(0)
     expect(countryByCode("US")?.zones).toContain("America/Chicago")
     expect(countryByCode("XX")).toBeNull()
+    expect(countryByCode("CA")?.dial).toBe("1")
+    expect(countryByCode("KZ")?.dial).toBe("7")
+    for (const country of COUNTRIES)
+      expect(country.dial).toMatch(/^[1-9]\d{0,2}$/)
     for (const country of COUNTRIES)
       for (const zone of country.zones)
         expect(() =>

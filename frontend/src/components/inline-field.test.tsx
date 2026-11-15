@@ -456,7 +456,7 @@ describe("InlineField", () => {
       />
     )
     await user.click(screen.getByRole("combobox", { name: "Country code" }))
-    await user.click(await screen.findByRole("option", { name: /India/ }))
+    await user.click(await screen.findByRole("option", { name: /^India / }))
     expect(onCancel).not.toHaveBeenCalled()
     expect(onSave).not.toHaveBeenCalled()
 
@@ -488,9 +488,9 @@ describe("InlineField", () => {
     await user.type(number, "66667777")
 
     await user.click(screen.getByRole("combobox", { name: "Country code" }))
-    expect(await screen.findByRole("option", { name: /India/ })).toBeVisible()
+    expect(await screen.findByRole("option", { name: /^India / })).toBeVisible()
     expect(onSave).not.toHaveBeenCalled()
-    await user.click(screen.getByRole("option", { name: /India/ }))
+    await user.click(screen.getByRole("option", { name: /^India / }))
     expect(onSave).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole("button", { name: "Elsewhere" }))
@@ -514,10 +514,10 @@ describe("InlineField", () => {
     await user.clear(number)
     await user.type(number, "66667777")
     await user.click(screen.getByRole("combobox", { name: "Country code" }))
-    await screen.findByRole("option", { name: /India/ })
+    await screen.findByRole("option", { name: /^India / })
     await user.keyboard("{Escape}")
     await waitFor(() =>
-      expect(screen.queryByRole("option", { name: /India/ })).toBeNull()
+      expect(screen.queryByRole("option", { name: /^India / })).toBeNull()
     )
     expect(onSave).not.toHaveBeenCalled()
     expect(number).toHaveValue("66667777")

@@ -14,6 +14,7 @@ pub mod local_business_upgrade;
 mod locale;
 mod money;
 mod outbound;
+mod phone;
 mod product_lookup;
 mod seed;
 pub mod tenancy;
