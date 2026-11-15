@@ -10,7 +10,6 @@ import {
   MoreHorizontalIcon,
   WhatsappIcon,
 } from "@hugeicons/core-free-icons"
-import { toast } from "@/lib/toast"
 
 import { InlineField } from "@/components/inline-field"
 import {
@@ -43,16 +42,19 @@ import {
   partyEmailProblem as emailProblem,
   partyPhoneProblem as phoneProblem,
 } from "@/lib/party-profile"
+import {
+  copyText,
+  gmailComposeHref,
+  mailtoHref,
+  telHref,
+  whatsAppHref,
+} from "@/lib/contact-links"
 import { formatPhone, splitPhone } from "@/lib/phone-number"
 import type { Party } from "@/lib/types"
 import { ContactChoiceText } from "./contact-choice-text"
 import {
-  gmailComposeHref,
-  mailtoHref,
   partyEmailChoices,
   partyPhoneChoices,
-  telHref,
-  whatsAppHref,
   type ContactChoice,
 } from "./party-contact-links"
 import { hasKind, type ExistingParty, type PartyKind } from "./party-matches"
@@ -71,15 +73,6 @@ import {
  * beside a saved value, and the possible existing records an add form
  * offers.
  */
-
-async function copyText(value: string, copied: string) {
-  try {
-    await navigator.clipboard.writeText(value)
-    toast.success(copied)
-  } catch {
-    toast.error("Could not copy. Select the text and copy it instead.")
-  }
-}
 
 /**
  * Email choices: the device's mail app, Gmail in the browser, or copying the

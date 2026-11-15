@@ -39,10 +39,8 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ContactChoiceText } from "@/features/parties/contact-choice-text"
-import {
-  partyPhoneChoices,
-  whatsAppHref,
-} from "@/features/parties/party-contact-links"
+import { partyPhoneChoices } from "@/features/parties/party-contact-links"
+import { whatsAppHref } from "@/lib/contact-links"
 import {
   createInvoiceShareLink,
   fetchInvoiceShareLinks,

@@ -410,6 +410,46 @@ export function DatabaseOpenButton({
   )
 }
 
+/**
+ * The cell-action variant: a small bordered pill at a contact cell's end
+ * (phone, email, link), styled like the row's Open button. It shows on the
+ * cell's hover or keyboard focus and while its menu is open, and steps
+ * aside while the cell's own field is being typed in. Touch screens never
+ * see it: a long-press opens the same menu, anchored here, so it keeps its
+ * place (`invisible`, never `hidden`).
+ */
+export function DatabaseCellActionBar({
+  className,
+  ...props
+}: React.ComponentProps<"div">) {
+  return (
+    <div
+      className={cn(
+        "absolute end-1 top-1/2 flex h-6 -translate-y-1/2 items-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs/5 transition-opacity duration-(--duration-instant) group-hover/cell:opacity-100 group-has-[input:focus,textarea:focus]/cell:invisible focus-within:opacity-100 has-data-popup-open:opacity-100 print:hidden pointer-coarse:invisible",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+/** One icon button inside the cell-action pill. */
+export function DatabaseCellActionButton({
+  className,
+  ...props
+}: React.ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "flex size-6 items-center justify-center outline-none first:rounded-s-md last:rounded-e-md hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-accent data-popup-open:text-foreground [&_svg]:size-3.5",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
 /** Phones get 16px typed text, so iOS does not zoom into a cell. */
 const CELL_FIELD =
   "min-w-0 bg-transparent px-2 text-base outline-none sm:text-sm placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset read-only:cursor-default aria-invalid:text-destructive aria-invalid:ring-2 aria-invalid:ring-inset aria-invalid:ring-destructive/48 aria-invalid:focus-visible:ring-destructive/64"

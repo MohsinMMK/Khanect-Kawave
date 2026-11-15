@@ -2,13 +2,12 @@ import { afterEach, describe, expect, it } from "vite-plus/test"
 
 import { setShopLocation } from "@/lib/shop-location"
 
+import { gmailComposeHref, telHref, whatsAppHref } from "@/lib/contact-links"
+
 import {
-  gmailComposeHref,
   mapLinkLabel,
   partyEmailChoices,
   partyPhoneChoices,
-  telHref,
-  whatsAppHref,
 } from "./party-contact-links"
 
 describe("party contact links", () => {

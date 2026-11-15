@@ -35,6 +35,8 @@ import {
   DatabaseTagsCell,
   DatabaseTextCell,
 } from "./database-cells"
+import { DatabaseCellActions } from "./database-cell-actions"
+import { defaultCellActions } from "./database-cell-actions-model"
 import { DatabaseLinksCell, DatabaseLinksReadCell } from "./database-links"
 import type { RecordLink } from "./database-links-model"
 import type {
@@ -324,11 +326,13 @@ function typeParts<R>(
           type === "phone"
             ? (row) => (text(row) ? formatPhone(text(row)) : null)
             : undefined,
-        cell: (row, wrapped) =>
-          spec.save ? (
+        cell: (row, wrapped) => {
+          const value = text(row)
+          const shown = type === "phone" && value ? formatPhone(value) : value
+          const cell = spec.save ? (
             <DatabaseTextCell
               type={input ?? undefined}
-              value={text(row)}
+              value={value}
               label={label}
               wrapped={input ? false : wrapped}
               onSave={checked(spec, row)}
@@ -336,13 +340,21 @@ function typeParts<R>(
             />
           ) : (
             <DatabaseReadCell wrapped={wrapped}>
-              {text(row) ? (
-                <bdi dir={ltr ? "ltr" : undefined}>
-                  {type === "phone" ? formatPhone(text(row)) : text(row)}
-                </bdi>
-              ) : null}
+              {value ? <bdi dir={ltr ? "ltr" : undefined}>{shown}</bdi> : null}
             </DatabaseReadCell>
-          ),
+          )
+          // Phones, emails and links carry Copy and the ways to reach them.
+          return type === "phone" || type === "email" || type === "url" ? (
+            <DatabaseCellActions
+              actions={defaultCellActions(type, value)}
+              name={shown}
+            >
+              {cell}
+            </DatabaseCellActions>
+          ) : (
+            cell
+          )
+        },
       }
     }
     case "number":
