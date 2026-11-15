@@ -4,6 +4,7 @@ import { HashtagIcon, PackageIcon } from "@hugeicons/core-free-icons"
 import { useState } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
+import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
 import {
   DatabaseNumberCell,
   DatabasePickerCell,
@@ -187,6 +188,32 @@ describe("DatabaseLinesTable", () => {
     expect(submit).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText("Price")).toHaveValue("12")
     expect(screen.getByLabelText("Price")).toHaveFocus()
+  })
+
+  it("a plain Enter in a posting sheet's figure never posts it", async () => {
+    const user = userEvent.setup()
+    const submit = vi.fn((event: { preventDefault: () => void }) =>
+      event.preventDefault()
+    )
+    function Posting() {
+      const [value, setValue] = useState("")
+      return (
+        <form onSubmit={submit}>
+          <fieldset onKeyDown={keepEnterFromPosting}>
+            <DatabaseNumberCell
+              label="Quantity"
+              value={value}
+              onChange={setValue}
+            />
+          </fieldset>
+        </form>
+      )
+    }
+    render(<Posting />)
+    await user.type(screen.getByLabelText("Quantity"), "2{Enter}")
+    await Promise.resolve()
+    expect(submit).not.toHaveBeenCalled()
+    expect(screen.getByLabelText("Quantity")).toHaveValue("2")
   })
 
   it("a plain Enter in a saved figure saves it", async () => {

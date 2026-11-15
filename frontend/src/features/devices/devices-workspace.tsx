@@ -94,15 +94,16 @@ export function DevicesListPage({
     () => deviceColumns({ books: canBooks }),
     [canBooks]
   )
-  // The shop's own device properties follow the built-in columns; the
-  // owner and accountant set their values. The server filters by them
+  // The shop's own device properties follow the built-in columns; whoever
+  // manages stock sets their values. The server filters by them
   // (`cp_filter`) but cannot sort the cursor pages by them, so they take
   // no sort here.
   const custom = useCustomProperties({
     kind: "device",
     columns: builtInColumns,
     rowId: deviceId,
-    canWrite: canBooks,
+    // The server lets whoever manages stock set a device's values.
+    canWrite: can(user, "stock_manage"),
   })
   const columns = useMemo(
     () =>

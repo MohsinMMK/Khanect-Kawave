@@ -2235,3 +2235,50 @@ async fn lookups_and_rollups_read_linked_records_and_posted_totals() {
     let set = properties(router.clone(), "customer", &owner).await;
     assert_eq!(value(&set, "Total hours"), "3.5");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_cashier_cannot_filter_by_a_link_to_purchasing_records() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "pf_owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    let owner = login(router.clone(), "pf_owner", "correct-horse-battery").await;
+    let created = write(
+        router.clone(),
+        Method::POST,
+        "/api/users",
+        serde_json::json!({"username": "pf_till", "password": "pf-till-1234", "role": "cashier"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let cashier = login(router.clone(), "pf_till", "pf-till-1234").await;
+    let response = write(
+        router.clone(),
+        Method::POST,
+        "/api/custom-properties",
+        serde_json::json!({
+            "record_kind": "customer", "name": "Bills", "property_type": "relation",
+            "target_kind": "purchase", "idempotency_key": "pf-bills-1"
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let bills_id = json_body(response).await["id"].as_str().unwrap().to_owned();
+
+    // The owner filters customers by it; a cashier, who never sees
+    // purchases, is told the property is not there, as for any it can't see.
+    let path = format!("/api/parties/customers?status=active&cp_filter={bills_id}:not_empty:");
+    let response = get_authed(router.clone(), &path, &owner).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = get_authed(router.clone(), &path, &cashier).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let path = format!("/api/parties/customers?status=active&cp_sort={bills_id}:asc");
+    let response = get_authed(router.clone(), &path, &cashier).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}

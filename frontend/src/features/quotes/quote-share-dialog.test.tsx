@@ -30,6 +30,7 @@ function show(quote = revision()) {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   const onOpenChange = vi.fn()
+  const onChanged = vi.fn(async () => undefined)
   render(
     <QueryClientProvider client={client}>
       <QuoteShareDialog
@@ -37,11 +38,11 @@ function show(quote = revision()) {
         quote={quote}
         open
         onOpenChange={onOpenChange}
-        onChanged={vi.fn(async () => undefined)}
+        onChanged={onChanged}
       />
     </QueryClientProvider>
   )
-  return { onOpenChange, user: userEvent.setup() }
+  return { onChanged, onOpenChange, user: userEvent.setup() }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -68,6 +69,26 @@ describe("QuoteShareDialog", () => {
     expect(done).toBeEnabled()
     await user.click(done)
     expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("reloads the quote when it changed before the share", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === "POST"
+          ? json({ error: { code: "conflict", message: "Changed" } }, 409)
+          : json([])
+      )
+    )
+    const { onChanged, user } = show()
+    const dialog = await screen.findByRole("dialog", { name: "Share quote" })
+    await user.click(within(dialog).getByRole("button", { name: "Copy link" }))
+    expect(
+      await within(dialog).findByText(
+        "The quote changed. Share again to use the latest."
+      )
+    ).toBeVisible()
+    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it("explains an expired quote instead of asking the server", async () => {

@@ -4,8 +4,9 @@
 //! owner hid from their role; one the owner made read-only for a role is
 //! never changed by it (`custom_property_access`). Adding, changing, reordering
 //! and removing a property changes the shop's setup, so it needs
-//! `schema_manage`; setting a record's value needs the right to change
-//! that kind of record.
+//! `schema_manage` and the right to read the kind; setting a record's value
+//! needs the right to change that kind of record. A cashier never sets up
+//! anything that reads purchasing records.
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -53,6 +54,26 @@ fn require_read(user: &AuthUser, kind: RecordKind) -> Result<(), AppError> {
     } else {
         user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])
     }
+}
+
+/// Changing a kind's setup needs `schema_manage` and the right to read the
+/// kind; a cashier never sets up a purchase or purchase order, nor a link,
+/// lookup or rollup that leads to one, whatever capabilities they hold.
+fn require_schema(
+    user: &AuthUser,
+    kind: RecordKind,
+    targets: &[Option<RecordKind>],
+) -> Result<(), AppError> {
+    user.require_capability(Capability::SchemaManage)?;
+    require_read(user, kind)?;
+    if user.role == Role::Cashier
+        && targets
+            .iter()
+            .any(|target| target.is_some_and(RecordKind::is_purchasing))
+    {
+        return Err(AppError::forbidden());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
@@ -121,7 +142,11 @@ pub async fn type_check(
     Json(body): Json<CustomTypeCheck>,
 ) -> Result<Json<CustomTypeCheckResult>, AppError> {
     let pool = user.tenant_pool(&state)?;
+    // Setup is refused before a property is looked up, so a role without
+    // it learns nothing about which properties exist.
     user.require_capability(Capability::SchemaManage)?;
+    let (kind, target) = custom_property_kind(&pool, &id).await?;
+    require_schema(&user, kind, &[target, body.target_kind])?;
     Ok(Json(check_type_change(&pool, user.role, &id, body).await?))
 }
 
@@ -133,7 +158,7 @@ pub async fn field_check(
     Json(body): Json<BuiltInFieldCheck>,
 ) -> Result<Json<CustomTypeCheckResult>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::SchemaManage)?;
+    require_schema(&user, body.record_kind, &[])?;
     Ok(Json(check_built_in_field(&pool, body).await?))
 }
 
@@ -158,7 +183,7 @@ pub async fn label(
     Json(body): Json<BuiltInLabelWrite>,
 ) -> Result<Json<std::collections::BTreeMap<String, String>>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::SchemaManage)?;
+    require_schema(&user, body.record_kind, &[])?;
     Ok(Json(set_built_in_label(&pool, &user.id, body).await?))
 }
 
@@ -170,7 +195,7 @@ pub async fn from_field(
     Json(body): Json<BuiltInFieldCopy>,
 ) -> Result<(StatusCode, Json<CustomPropertyChanged>), AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::SchemaManage)?;
+    require_schema(&user, body.record_kind, &[])?;
     Ok((
         StatusCode::CREATED,
         Json(copy_built_in_field(&pool, &user.id, body).await?),
@@ -183,7 +208,14 @@ pub async fn create(
     Json(body): Json<CustomPropertyCreate>,
 ) -> Result<(StatusCode, Json<CustomProperty>), AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::SchemaManage)?;
+    require_schema(
+        &user,
+        body.record_kind,
+        &[
+            body.target_kind,
+            body.source.as_ref().and_then(|source| source.target_kind),
+        ],
+    )?;
     Ok((
         StatusCode::CREATED,
         Json(create_custom_property(&pool, &user.id, body).await?),
@@ -197,7 +229,19 @@ pub async fn change(
     Json(body): Json<CustomPropertyChange>,
 ) -> Result<Json<CustomPropertyChanged>, AppError> {
     let pool = user.tenant_pool(&state)?;
+    // Setup is refused before a property is looked up, so a role without
+    // it learns nothing about which properties exist.
     user.require_capability(Capability::SchemaManage)?;
+    let (kind, target) = custom_property_kind(&pool, &id).await?;
+    require_schema(
+        &user,
+        kind,
+        &[
+            target,
+            body.target_kind,
+            body.source.as_ref().and_then(|source| source.target_kind),
+        ],
+    )?;
     Ok(Json(
         change_custom_property(&pool, &user.id, user.role, &id, body).await?,
     ))
@@ -211,7 +255,7 @@ pub async fn reorder(
     Json(body): Json<CustomPropertyOrder>,
 ) -> Result<Json<Vec<CustomProperty>>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::SchemaManage)?;
+    require_schema(&user, body.record_kind, &[])?;
     Ok(Json(
         reorder_custom_properties(&pool, &user.id, user.role, body).await?,
     ))
@@ -224,7 +268,11 @@ pub async fn remove(
     Json(body): Json<CustomPropertyRemove>,
 ) -> Result<Json<CustomPropertyRemoved>, AppError> {
     let pool = user.tenant_pool(&state)?;
+    // Setup is refused before a property is looked up, so a role without
+    // it learns nothing about which properties exist.
     user.require_capability(Capability::SchemaManage)?;
+    let (kind, target) = custom_property_kind(&pool, &id).await?;
+    require_schema(&user, kind, &[target])?;
     Ok(Json(
         remove_custom_property(&pool, &user.id, user.role, &id, body).await?,
     ))

@@ -301,6 +301,8 @@ export function postingRefreshKeys(): QueryKey[] {
     keys.calendar,
     // Home's Setup checklist ticks off the first sale, purchase and stock.
     keys.readiness,
+    // Lookups and rollups read posted totals and linked records.
+    keys.allCustomProperties,
   ]
 }
 
@@ -335,7 +337,8 @@ export async function refreshAfterPosting(
  * Refreshes every view that shows a customer's or supplier's live details
  * after one is added, edited, archived or restored: its profile, the party
  * lists and registers, the New sale customer list, the document and
- * quote/order registers that name it, and the shop calendar. Issued documents keep their own frozen
+ * quote/order registers that name it, the shop calendar and the shop's own
+ * properties, whose lookups may show its name. Issued documents keep their own frozen
  * copy; only the live views around them refetch. Resolves once the profile
  * itself has reloaded, so an open sheet shows the saved value; the rest
  * refresh behind it.
@@ -360,6 +363,8 @@ export async function refreshPartyViews(
     businessQueryKey(["documents"]),
     keys.salesWork,
     keys.calendar,
+    // A lookup may show the party's name on a linked record.
+    keys.allCustomProperties,
   ])
     void queryClient.invalidateQueries({ queryKey })
 }

@@ -2144,4 +2144,27 @@ async fn live_tests_quote_approval_shared_view_links() {
     );
     let links = list_quote_links(&scope, &revision.quote_id).await.unwrap();
     assert_eq!(links[1].state, "revoked");
+
+    // An accepted quote's link still opens, so staff still see it as active
+    // and can revoke it.
+    let current = get_current_quote_revision(&scope, &revision.quote_id)
+        .await
+        .unwrap();
+    approve_customer_quote(
+        &scope,
+        &revision.quote_id,
+        emailed.secret.delivery_secret(),
+        customer_request(&current, "emailed-approve"),
+        None,
+    )
+    .await
+    .unwrap();
+    let accepted =
+        view_customer_quote(&scope, &revision.quote_id, emailed.secret.delivery_secret())
+            .await
+            .unwrap();
+    assert_eq!(accepted.state, QuoteRevisionState::Accepted);
+    let links = list_quote_links(&scope, &revision.quote_id).await.unwrap();
+    assert_eq!(links[0].id, emailed.grant_id);
+    assert_eq!(links[0].state, "active");
 }

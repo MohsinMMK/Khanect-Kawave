@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -505,6 +506,9 @@ function useNewAccount({ onAdded }: { onAdded: (accountId: string) => void }) {
   const [purpose, setPurpose] = useState("")
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A second Enter can land before `pending` re-renders; the ref stops it
+  // from creating the account twice.
+  const saving = useRef(false)
 
   function reset() {
     setCode("")
@@ -516,7 +520,8 @@ function useNewAccount({ onAdded }: { onAdded: (accountId: string) => void }) {
   }
 
   async function save() {
-    if (pending) return
+    if (saving.current) return
+    saving.current = true
     setError(null)
     setPending(true)
     try {
@@ -540,6 +545,7 @@ function useNewAccount({ onAdded }: { onAdded: (accountId: string) => void }) {
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
+      saving.current = false
       setPending(false)
     }
   }

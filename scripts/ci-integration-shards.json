@@ -380,6 +380,10 @@
           "estimated_seconds": 3.0
         },
         {
+          "name": "live_tests_custom_properties::a_cashier_cannot_filter_by_a_link_to_purchasing_records",
+          "estimated_seconds": 3.0
+        },
+        {
           "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_customer_decline_revise_and_guards",
           "estimated_seconds": 4.0
         },

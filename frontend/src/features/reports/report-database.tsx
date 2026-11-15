@@ -219,7 +219,9 @@ function moneyColumn(
   id: string,
   label: string,
   field: keyof Row,
-  icon: IconSvgElement = Money03Icon
+  icon: IconSvgElement = Money03Icon,
+  /** A figure per row that means nothing added up, like a shift's cash. */
+  { noSum = false }: { noSum?: boolean } = {}
 ): ReportColumn {
   const amount = (row: Row) => {
     const value = row[field]
@@ -236,6 +238,7 @@ function moneyColumn(
     numeric: true,
     money: true,
     sortable: true,
+    noSum,
     value: amount,
     preview: shown,
     cell: (row) => <DatabaseReadCell numeric>{shown(row)}</DatabaseReadCell>,
@@ -435,8 +438,12 @@ export function reportColumns(
       return [
         titleColumn(kind, "Staff member"),
         statusColumn("status", "open"),
-        moneyColumn("opening", "Start cash", "opening_cash", Cash01Icon),
-        moneyColumn("expected", "Should be", "expected_cash", Cash01Icon),
+        moneyColumn("opening", "Start cash", "opening_cash", Cash01Icon, {
+          noSum: true,
+        }),
+        moneyColumn("expected", "Should be", "expected_cash", Cash01Icon, {
+          noSum: true,
+        }),
         moneyColumn("variance", "Difference", "variance", Coins01Icon),
       ]
     case "audit":

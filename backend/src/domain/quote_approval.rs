@@ -1394,7 +1394,8 @@ macro_rules! quote_link_select {
         concat!(
             "SELECT g.id, g.work_item_id, g.revision_id, qr.revision_number, g.channel, g.scope,
                 g.recipient_email, g.created_at, g.expires_at, g.revoked_at,
-                LEAST(g.expires_at, qr.expires_at) <= clock_timestamp() OR qr.state <> 'pending' AS lapsed, ",
+                LEAST(g.expires_at, qr.expires_at) <= clock_timestamp()
+                    OR qr.state IN ('superseded', 'cancelled') AS lapsed, ",
             crate::staff_name_sql!("creator."),
             " AS created_by_name
              FROM quote_resource_grants g

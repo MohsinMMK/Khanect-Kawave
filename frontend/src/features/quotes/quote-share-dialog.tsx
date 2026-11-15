@@ -71,7 +71,7 @@ function shareRecovery(error: unknown, uncertain: boolean) {
     return "We couldn't confirm the link was made. Try again — it won't make a second link."
   if (!(error instanceof ApiRequestError)) return undefined
   if (error.status === 409)
-    return "The quote changed. Close this, reload the quote and share again."
+    return "The quote changed. Share again to use the latest."
   return undefined
 }
 
@@ -107,18 +107,33 @@ export function QuoteShareDialog({
     enabled: open,
     retry: false,
   })
+  /*
+   * A 409 means the quote moved on since it was read (a revoke elsewhere, a
+   * new revision): reload it, so the next try names its latest version.
+   */
+  async function reloadWhenChanged<T>(request: Promise<T>): Promise<T> {
+    try {
+      return await request
+    } catch (failure) {
+      if (failure instanceof ApiRequestError && failure.status === 409)
+        await onChanged().catch(() => undefined)
+      throw failure
+    }
+  }
   const share = useRetainedCommand((body: QuoteShare) =>
-    shareQuote(work.id, quote.revision_id, body)
+    reloadWhenChanged(shareQuote(work.id, quote.revision_id, body))
   )
   const revoke = useBusinessMutation({
     mutationFn: (link: QuoteLink) =>
-      revokeQuoteLink(work.id, link.id, {
-        idempotency_key: newIdempotencyKey("quote-link-revoke"),
-        expected_version: quote.version,
-        revision_id: quote.revision_id,
-        snapshot_hash: quote.snapshot_hash,
-        reason: REVOKE_REASON,
-      }),
+      reloadWhenChanged(
+        revokeQuoteLink(work.id, link.id, {
+          idempotency_key: newIdempotencyKey("quote-link-revoke"),
+          expected_version: quote.version,
+          revision_id: quote.revision_id,
+          snapshot_hash: quote.snapshot_hash,
+          reason: REVOKE_REASON,
+        })
+      ),
   })
   const busy = share.frozen || revoke.isPending
   /*

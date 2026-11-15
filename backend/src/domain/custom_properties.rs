@@ -838,6 +838,17 @@ impl CustomProperty {
         self.access.of(role) != FieldAccess::Hidden
     }
 
+    /// Whether the property links to, or reads, purchases or purchase
+    /// orders, which a cashier never sees.
+    pub fn leads_to_purchasing(&self) -> bool {
+        self.target_kind.is_some_and(RecordKind::is_purchasing)
+            || self
+                .source
+                .as_ref()
+                .and_then(|source| source.target_kind)
+                .is_some_and(RecordKind::is_purchasing)
+    }
+
     /// Refuses a change by a role that may not make it: one that cannot
     /// see the property finds nothing; one that may only read it is told
     /// so (`403 field_locked`).
@@ -1657,16 +1668,16 @@ pub async fn search_records(
         .collect())
 }
 
-/// The kind of record a property belongs to, which decides who may set its
-/// values. An archived property is not found.
-/// A property's record kind and, for a linked record property, the kind it
-/// links to.
+/// A property's record kind, which decides who may set its values, and the
+/// kind of record it leads to: a linked record property's target, or the
+/// records a lookup or rollup reads. An archived property is not found.
 pub async fn custom_property_kind(
     pool: &PgPool,
     id: &str,
 ) -> Result<(RecordKind, Option<RecordKind>), AppError> {
     let row: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT record_kind, target_kind FROM custom_properties
+        "SELECT record_kind, COALESCE(target_kind, source ->> 'target_kind')
+         FROM custom_properties
          WHERE id = $1 AND archived_at IS NULL",
     )
     .bind(id)
@@ -2975,9 +2986,11 @@ pub async fn resolve_custom_query(
     .iter()
     .map(map_property)
     .filter(|property| {
-        property
-            .as_ref()
-            .map_or(true, |property| property.visible_to(role))
+        property.as_ref().map_or(true, |property| {
+            property.visible_to(role)
+                // A cashier never filters or sorts by purchasing records.
+                && !(role == Role::Cashier && property.leads_to_purchasing())
+        })
     })
     .collect::<Result<Vec<_>, _>>()?;
     build_custom_query(&properties, params)

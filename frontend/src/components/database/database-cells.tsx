@@ -44,6 +44,7 @@ import { formatDateOnly, parseDateOnly } from "@/lib/date-only"
 import { displayQuantity, formatMoney } from "@/lib/money"
 import { formatPhone } from "@/lib/phone-number"
 import type { StatusTone } from "@/lib/status-tones"
+import { enterKeptFromPosting } from "@/lib/keep-enter-from-posting"
 import { toast } from "@/lib/toast"
 
 import { DatabaseCellContext } from "./database-lines-model"
@@ -643,9 +644,16 @@ export function DatabaseNumberCell({
       // A plain Enter saves and keeps the focus here: a saved record's
       // figure saves the row; a draft line's figure saves its form, as
       // Enter in any other field of that form does.
+      // In a posting sheet, where only the footer button posts, Enter
+      // does nothing, as in the sheet's other fields.
       event.preventDefault()
-      if (onChange) event.currentTarget.form?.requestSubmit()
-      else save()
+      if (onChange) {
+        const form = event.currentTarget.form
+        const key = event.nativeEvent
+        queueMicrotask(() => {
+          if (!enterKeptFromPosting(key)) form?.requestSubmit()
+        })
+      } else save()
       return
     }
     if (event.key !== "Escape") return
