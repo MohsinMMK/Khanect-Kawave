@@ -10,6 +10,7 @@ export function emptyCustomPropertiesResponse(url: string): Response | null {
       values: {},
       records: {},
       back_links: [],
+      system_links: [],
       stamps: {},
       labels: {},
     }),

@@ -565,13 +565,18 @@ export function columnLabel(
 
 /**
  * The ids of the columns every view starts without until it shows them:
- * who made and last changed a record, and when (`stampColumns`).
+ * who made and last changed a record, and when (`stampColumns`), and the
+ * links the record's own data keeps (`systemLinkColumns`).
  */
 export const STAMP_COLUMN_PREFIX = "stamp-"
+export const SYSTEM_LINK_COLUMN_PREFIX = "system-"
 
 /** Whether a column stays out of a view until the view shows it. */
 export function startsHidden(columnId: string): boolean {
-  return columnId.startsWith(STAMP_COLUMN_PREFIX)
+  return (
+    columnId.startsWith(STAMP_COLUMN_PREFIX) ||
+    columnId.startsWith(SYSTEM_LINK_COLUMN_PREFIX)
+  )
 }
 
 /** Whether a view hides a column; the title and locked columns never hide. */

@@ -91,6 +91,11 @@ async fn custom_properties_are_typed_versioned_and_gated_by_record_kind() {
         serde_json::json!({
             "properties": [], "values": {}, "records": {}, "back_links": [], "labels": {},
             "stamps": {"prop-customer": empty["stamps"]["prop-customer"].clone()},
+            "system_links": [
+                {"key": "invoices", "label": "Invoices", "target_kind": "sale", "links": {}},
+                {"key": "sale_returns", "label": "Returns", "target_kind": "sale", "links": {}},
+                {"key": "quotes", "label": "Quotes", "target_kind": "quote", "links": {}},
+            ],
         })
     );
     // A record with no history yet reads its own creation time, by nobody.
@@ -383,6 +388,10 @@ async fn custom_properties_are_typed_versioned_and_gated_by_record_kind() {
             // Who made and changed the records, by name.
             "records": seen["records"].clone(),
             "stamps": seen["stamps"].clone(),
+            // An item's devices, of which it has none.
+            "system_links": [
+                {"key": "devices", "label": "Devices", "target_kind": "device", "links": {}},
+            ],
         })
     );
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM custom_property_values")
@@ -859,6 +868,10 @@ async fn linked_record_properties_link_records_and_show_the_link_back() {
             // Who made and changed the records, by name.
             "records": seen["records"].clone(),
             "stamps": seen["stamps"].clone(),
+            // An item's devices, of which it has none.
+            "system_links": [
+                {"key": "devices", "label": "Devices", "target_kind": "device", "links": {}},
+            ],
         })
     );
 }
@@ -1419,6 +1432,37 @@ async fn documents_carry_the_shops_own_properties_without_touching_the_books() {
     assert_eq!(response.status(), StatusCode::CREATED);
     let quote_id = json_body(response).await["id"].as_str().unwrap().to_owned();
 
+    // The customer shows its invoices (newest first) and quotes, read from
+    // the documents' own customer, with their names.
+    let customer = properties(router.clone(), "customer", &cashier).await;
+    let links = |key: &str| {
+        customer["system_links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|system| system["key"] == key)
+            .unwrap()["links"]["dp-customer"]
+            .clone()
+    };
+    let newest_first: Vec<&str> = sale_ids.iter().rev().map(String::as_str).collect();
+    assert_eq!(links("invoices"), serde_json::json!(newest_first));
+    assert_eq!(links("quotes"), serde_json::json!([quote_id]));
+    assert!(links("sale_returns").is_null());
+    assert!(
+        customer["records"][&sale_ids[0]]
+            .as_str()
+            .unwrap()
+            .ends_with("Mariam")
+    );
+    // An invoice reads no quote it was not made from.
+    let sale = properties(router.clone(), "sale", &owner).await;
+    assert!(
+        sale["system_links"][0]["links"]
+            .as_object()
+            .unwrap()
+            .is_empty()
+    );
+
     let mut ids = std::collections::HashMap::new();
     for (kind, name, key) in [
         ("sale", "Channel", "dp-p-sale"),
@@ -1559,4 +1603,113 @@ async fn documents_carry_the_shops_own_properties_without_touching_the_books() {
         json_body(response).await["rows"].as_array().unwrap().len(),
         0
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn built_in_links_read_the_foreign_keys_and_hide_purchasing_from_a_cashier() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "sys_owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    let owner = login(router.clone(), "sys_owner", "correct-horse-battery").await;
+    let created = write(
+        router.clone(),
+        Method::POST,
+        "/api/users",
+        serde_json::json!({"username": "sys_till", "password": "sys-till-123", "role": "cashier"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let cashier = login(router.clone(), "sys_till", "sys-till-123").await;
+
+    sqlx::raw_sql(
+        "INSERT INTO parties (id, display_name, is_customer, is_supplier)
+             VALUES ('sys-supplier', 'Wholesaler', FALSE, TRUE);
+         INSERT INTO catalog_base_units (id, name, symbol) VALUES ('sys-unit', 'Each', 'ea');
+         INSERT INTO brands (id, name) VALUES ('sys-brand', 'Anker'), ('sys-empty', 'Unused');
+         INSERT INTO products (id, name, brand_id, created_at)
+             VALUES ('sys-old', 'Cable', 'sys-brand', now() - interval '1 day'),
+                    ('sys-new', 'Charger', 'sys-brand', now());
+         INSERT INTO variants (
+             id, product_id, sku, name, tracking_mode, condition_default, base_unit_id
+         ) VALUES
+             ('sys-item-a', 'sys-new', 'SYS-A', '20 W', 'quantity', 'new', 'sys-unit'),
+             ('sys-item-b', 'sys-new', 'SYS-B', '30 W', 'quantity', 'new', 'sys-unit');
+         INSERT INTO variant_reorder_policies (
+             variant_id, reorder_point, target_quantity, preferred_supplier_id,
+             updated_by_user_id
+         ) SELECT 'sys-item-a', 1, 5, 'sys-supplier', id FROM users WHERE username = 'sys_owner';
+         INSERT INTO purchase_orders (
+             id, order_number, supplier_id, status, created_by_user_id, idempotency_key,
+             payload_hash
+         ) SELECT 'sys-order', 'PO-1', 'sys-supplier', 'draft', id, 'sys-po', 'hash'
+           FROM users WHERE username = 'sys_owner';",
+    )
+    .execute(&pool)
+    .await
+    .expect("link fixture");
+
+    let system = |set: &serde_json::Value, key: &str| {
+        set["system_links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|system| system["key"] == key)
+            .cloned()
+    };
+
+    // A brand's models and a model's items, newest first, named.
+    let brands = properties(router.clone(), "catalog_brand", &owner).await;
+    let models = system(&brands, "models").unwrap();
+    assert_eq!(models["target_kind"], "catalog_product");
+    assert_eq!(
+        models["links"],
+        serde_json::json!({"sys-brand": ["sys-new", "sys-old"]})
+    );
+    assert_eq!(brands["records"]["sys-old"], "Cable");
+    let products = properties(router.clone(), "catalog_product", &owner).await;
+    let items = &system(&products, "items").unwrap()["links"]["sys-new"];
+    let mut items: Vec<&str> = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_str().unwrap())
+        .collect();
+    items.sort_unstable();
+    assert_eq!(items, ["sys-item-a", "sys-item-b"]);
+    assert_eq!(products["records"]["sys-item-a"], "Charger · 20 W");
+
+    // A supplier's orders and the items it supplies; a cashier sees the items
+    // but no purchasing column and no purchasing names.
+    let supplier = properties(router.clone(), "supplier", &owner).await;
+    assert_eq!(
+        system(&supplier, "purchase_orders").unwrap()["links"],
+        serde_json::json!({"sys-supplier": ["sys-order"]})
+    );
+    assert_eq!(supplier["records"]["sys-order"], "PO-1 · Wholesaler");
+    assert_eq!(
+        system(&supplier, "items_supplied").unwrap()["links"],
+        serde_json::json!({"sys-supplier": ["sys-item-a"]})
+    );
+    let seen = properties(router.clone(), "supplier", &cashier).await;
+    assert!(system(&seen, "purchase_orders").is_none());
+    assert!(system(&seen, "bills").is_none());
+    assert!(system(&seen, "items_supplied").is_some());
+    assert!(seen["records"].get("sys-order").is_none());
+
+    // The links are read, never written: the cell is not a property.
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        "/api/custom-properties/items_supplied/values/sys-supplier",
+        serde_json::json!({"value": ["sys-item-b"]}),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }

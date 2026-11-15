@@ -67,6 +67,7 @@ pub mod stock;
 pub mod stock_movements;
 pub mod stocktakes;
 pub mod subledger;
+pub mod system_relations;
 pub mod trade_in;
 pub mod trade_in_register;
 pub mod transaction_date;

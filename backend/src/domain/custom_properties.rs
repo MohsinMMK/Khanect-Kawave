@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
+use crate::domain::system_relations::{SystemLinks, load_system_links};
 use crate::error::AppError;
 use crate::ids::new_id;
 
@@ -749,6 +750,9 @@ pub struct CustomPropertySet {
     pub stamps: BTreeMap<String, RecordStamp>,
     /// The names the shop gave its built-in columns, by field.
     pub labels: BTreeMap<String, String>,
+    /// The links this kind's own tables keep, as read-only columns
+    /// (`system_relations`). A linked record's name is in `records`.
+    pub system_links: Vec<SystemLinks>,
 }
 
 impl CustomPropertySet {
@@ -779,6 +783,14 @@ impl CustomPropertySet {
         self.back_links.retain(|back| {
             if back.property.record_kind.is_purchasing() {
                 gone.extend(back.links.values().flatten().cloned());
+                false
+            } else {
+                true
+            }
+        });
+        self.system_links.retain(|system| {
+            if system.target_kind.is_purchasing() {
+                gone.extend(system.links.values().flatten().cloned());
                 false
             } else {
                 true
@@ -1395,6 +1407,14 @@ pub async fn list_custom_properties(
         })
         .collect();
 
+    // The links the kind's own tables keep, with their records' names.
+    let system_links = load_system_links(pool, kind).await?;
+    for system in &system_links {
+        for id in system.links.values().flatten() {
+            named(system.target_kind, id);
+        }
+    }
+
     let mut records: BTreeMap<String, String> = BTreeMap::new();
     for (kind, mut ids) in wanted {
         ids.sort();
@@ -1442,6 +1462,7 @@ pub async fn list_custom_properties(
         back_links,
         stamps,
         labels,
+        system_links,
     })
 }
 

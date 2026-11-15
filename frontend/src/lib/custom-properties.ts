@@ -170,6 +170,12 @@ export type CustomPropertySet = {
   stamps: Record<string, RecordStamp>
   /** Built-in column names the shop renamed, by field. */
   labels: Record<string, string>
+  /**
+   * The links the kind's own records keep (a customer's invoices, a
+   * model's items), read only, in column order. A linked record's name is
+   * in `records`.
+   */
+  system_links: CustomSystemLinks[]
 }
 
 /** When a record was made and last changed, and by whom. */
@@ -188,6 +194,21 @@ export type CustomBackLinks = {
   property: CustomProperty
   links: Record<string, string[]>
 }
+
+/**
+ * One built-in link column: for each record, the records its own data links
+ * to, newest first, at most `SYSTEM_LINKS_SHOWN`. A cashier gets none to
+ * purchasing.
+ */
+export type CustomSystemLinks = {
+  key: string
+  label: string
+  target_kind: CustomRecordKind
+  links: Record<string, string[]>
+}
+
+/** The most links a built-in link column shows for one record. */
+export const SYSTEM_LINKS_SHOWN = 25
 
 /** A record as the link picker lists it. */
 export type CustomRecordLabel = { id: string; label: string }

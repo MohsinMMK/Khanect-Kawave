@@ -24,12 +24,14 @@ import {
   customRulesToQuery,
   customSortOf,
   serverRuleColumns,
+  systemLinkColumnId,
   useCustomProperties,
 } from "./database-custom-properties"
-import type {
-  DatabaseColumn,
-  DatabaseEditStart,
-  DatabaseView,
+import {
+  startsHidden,
+  type DatabaseColumn,
+  type DatabaseEditStart,
+  type DatabaseView,
 } from "./database-model"
 
 const api = vi.hoisted(() => ({
@@ -178,6 +180,7 @@ function show(
   api.fetchCustomProperties.mockResolvedValue({
     records: {},
     back_links: [],
+    system_links: [],
     stamps: {},
     labels: {},
     ...set,
@@ -923,6 +926,30 @@ describe("useCustomProperties", () => {
     expect(screen.getByRole("button", { name: "Open Charger" })).toBeTruthy()
     expect(screen.queryByRole("button", { name: /Edit property/ })).toBeNull()
     expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull()
+  })
+
+  it("shows a built-in link to read only, starting hidden", async () => {
+    show({
+      properties: [],
+      values: {},
+      records: { s1: "INV-2 · Mariam", s2: "INV-1 · Mariam" },
+      system_links: [
+        {
+          key: "invoices",
+          label: "Invoices",
+          target_kind: "sale",
+          links: { c1: ["s1", "s2"] },
+        },
+      ],
+    })
+    const column = await screen.findByTestId("system-invoices")
+    expect(column.textContent).toContain("INV-2 · Mariam")
+    expect(column.textContent).toContain("INV-1 · Mariam")
+    expect(
+      screen.getByRole("button", { name: "Open INV-2 · Mariam" })
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Edit property/ })).toBeNull()
+    expect(startsHidden(systemLinkColumnId("invoices"))).toBe(true)
   })
 })
 

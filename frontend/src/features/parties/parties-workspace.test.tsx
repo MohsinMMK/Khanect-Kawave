@@ -196,6 +196,7 @@ function serveRegisters(failRegister?: (url: string) => boolean) {
           values: {},
           records: {},
           back_links: [],
+          system_links: [],
           stamps: {},
           labels: {},
         })

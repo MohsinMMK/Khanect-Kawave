@@ -25,7 +25,9 @@ import {
   type CustomPropertySort,
   type CustomPropertyValue,
   type CustomRecordKind,
+  type CustomSystemLinks,
   type RecordStamp,
+  SYSTEM_LINKS_SHOWN,
 } from "@/lib/custom-properties"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
@@ -40,6 +42,7 @@ import { RECORD_KINDS } from "./database-kinds"
 import type { RecordLink } from "./database-links-model"
 import {
   STAMP_COLUMN_PREFIX,
+  SYSTEM_LINK_COLUMN_PREFIX,
   columnType,
   viewSorts,
   type DatabaseColumn,
@@ -489,8 +492,17 @@ export function useCustomProperties<R>({
           column.typeLock ? { ...column, typeLock: undefined } : column
         )
     const stamps = data ? stampColumns<R>(data, rowId) : NO_STAMPS
+    const systemLinks = data
+      ? data.system_links.map((system) =>
+          systemLinkColumn<R>(system, rowId, data.records)
+        )
+      : NO_STAMPS
     if (!data?.properties.length && !data?.back_links.length) {
-      const all = [...builtIns, ...(stamps as DatabaseColumn<R>[])]
+      const all = [
+        ...builtIns,
+        ...(systemLinks as DatabaseColumn<R>[]),
+        ...(stamps as DatabaseColumn<R>[]),
+      ]
       ids = all.map((column) => column.id)
       return all
     }
@@ -572,7 +584,13 @@ export function useCustomProperties<R>({
     const backLinks = data.back_links.map((back) =>
       backLinkColumn<R>(back, rowId, data.records)
     )
-    const all = [...builtIns, ...custom, ...backLinks, ...stamps]
+    const all = [
+      ...builtIns,
+      ...custom,
+      ...backLinks,
+      ...systemLinks,
+      ...stamps,
+    ]
     ids = all.map((column) => column.id)
     return all
   }, [
@@ -1017,6 +1035,32 @@ function backLinkColumn<R>(
     label: `${back.property.name} (${KIND_NOUNS[from]})`,
     hint: `Shows the ${KIND_NOUNS[from]} that link here. Change the link on the ${KIND_NOUNS[from]}.`,
     read: (row) => linksOf(back.links[rowId(row)], from, records),
+  })
+}
+
+/** A built-in link column's id, which starts hidden (`startsHidden`). */
+export function systemLinkColumnId(key: string) {
+  return `${SYSTEM_LINK_COLUMN_PREFIX}${key}`
+}
+
+/*
+ * A link the record's own data keeps (a customer's invoices, a model's
+ * items): a linked record column that only reads, starting hidden. The
+ * link changes in the record's own flow, never in the cell.
+ */
+function systemLinkColumn<R>(
+  system: CustomSystemLinks,
+  rowId: (row: R) => string,
+  records: Record<string, string>
+): DatabaseColumn<R> {
+  const noun = KIND_NOUNS[system.target_kind]
+  return propertyColumn<R>({
+    type: "relation",
+    id: systemLinkColumnId(system.key),
+    label: system.label,
+    hint: `Shows the newest ${SYSTEM_LINKS_SHOWN} ${noun}. These links come from the records themselves.`,
+    read: (row) =>
+      linksOf(system.links[rowId(row)], system.target_kind, records),
   })
 }
 
