@@ -64,8 +64,9 @@ const MONEY_MAX_DECIMALS: u32 = 3;
 /// `CustomRecordQuery`'s three filter arrays, bound as `text[]`. Fixed text:
 /// every value is a bind parameter, and each operation is one `CASE` arm
 /// chosen by the checked, canonical operation name. Each filter probes one
-/// value by the primary key `(property_id, record_id)`. Empty arrays keep
-/// every record without reading any value.
+/// value by the primary key `(property_id, record_id)`, or a linked record
+/// property's links by theirs, gathered into the same list shape. Empty
+/// arrays keep every record without reading any value.
 #[macro_export]
 macro_rules! custom_property_filter_sql {
     ($record_id:literal, $ids:literal, $ops:literal, $operands:literal) => {
@@ -74,8 +75,16 @@ macro_rules! custom_property_filter_sql {
                 SELECT 1
                 FROM unnest(", $ids, "::text[], ", $ops, "::text[], ", $operands, "::text[])
                     AS cpf(property_id, op, operand)
-                LEFT JOIN custom_property_values cpfv
-                    ON cpfv.property_id = cpf.property_id AND cpfv.record_id = ", $record_id, "
+                LEFT JOIN LATERAL (
+                    SELECT cpfvv.value
+                    FROM custom_property_values cpfvv
+                    WHERE cpfvv.property_id = cpf.property_id AND cpfvv.record_id = ", $record_id, "
+                    UNION ALL
+                    SELECT jsonb_agg(cpfl.target_id)
+                    FROM custom_property_links cpfl
+                    WHERE cpfl.property_id = cpf.property_id AND cpfl.record_id = ", $record_id, "
+                    HAVING count(*) > 0
+                ) cpfv ON TRUE
                 WHERE NOT COALESCE(CASE cpf.op
                     WHEN 'empty' THEN cpfv.value IS NULL
                     WHEN 'not_empty' THEN cpfv.value IS NOT NULL
@@ -1111,6 +1120,24 @@ pub async fn list_custom_properties(
             .or_default()
             .insert(row.try_get("property_id")?, row.try_get("value")?);
     }
+    // A linked record value is its links, in their order.
+    let rows = sqlx::query(
+        "SELECT link.property_id, link.record_id,
+                jsonb_agg(link.target_id ORDER BY link.position) AS value
+         FROM custom_property_links link
+         JOIN custom_properties property ON property.id = link.property_id
+         WHERE property.record_kind = $1 AND property.archived_at IS NULL
+         GROUP BY link.property_id, link.record_id",
+    )
+    .bind(kind.as_str())
+    .fetch_all(pool)
+    .await?;
+    for row in rows {
+        values
+            .entry(row.try_get("record_id")?)
+            .or_default()
+            .insert(row.try_get("property_id")?, row.try_get("value")?);
+    }
 
     // The ids whose names the screens need, by the kind of record they are.
     let mut wanted: BTreeMap<RecordKind, Vec<String>> = BTreeMap::new();
@@ -1158,9 +1185,9 @@ pub async fn list_custom_properties(
         Vec::new()
     } else {
         sqlx::query(
-            "SELECT property_id, record_id, value FROM custom_property_values
+            "SELECT property_id, record_id, target_id FROM custom_property_links
              WHERE property_id = ANY($1)
-             ORDER BY updated_at, record_id",
+             ORDER BY created_at, record_id, position",
         )
         .bind(&linking_ids)
         .fetch_all(pool)
@@ -1174,16 +1201,17 @@ pub async fn list_custom_properties(
     for row in rows {
         let property_id: String = row.try_get("property_id")?;
         let source: String = row.try_get("record_id")?;
-        let value: Value = row.try_get("value")?;
+        let target: String = row.try_get("target_id")?;
         let Some(&source_kind) = linking_kinds.get(property_id.as_str()) else {
             continue;
         };
-        let links = links_by_property.entry(property_id).or_default();
-        for target in linked_ids(Some(&value)) {
-            links
-                .entry(target.to_owned())
-                .or_default()
-                .push(source.clone());
+        let sources = links_by_property
+            .entry(property_id)
+            .or_default()
+            .entry(target)
+            .or_default();
+        if !sources.contains(&source) {
+            sources.push(source.clone());
         }
         named(source_kind, &source);
     }
@@ -1535,10 +1563,7 @@ async fn change_type(
         Vec::new()
     };
     let conversion = convert_values(before, change.new_type, options, &values, &names, &staff);
-    sqlx::query("DELETE FROM custom_property_values WHERE property_id = $1")
-        .bind(&before.id)
-        .execute(&mut **tx)
-        .await?;
+    clear_property(tx, &before.id).await?;
     let (record_ids, converted): (Vec<String>, Vec<Value>) = conversion.values.into_iter().unzip();
     if !record_ids.is_empty() {
         sqlx::query(
@@ -2053,14 +2078,9 @@ pub async fn remove_custom_property(
     .bind(actor_id)
     .execute(&mut *tx)
     .await?;
-    let mut cleared: Vec<(String, Value)> = sqlx::query_as(
-        "DELETE FROM custom_property_values WHERE property_id = $1
-         RETURNING record_id, value",
-    )
-    .bind(id)
-    .fetch_all(&mut *tx)
-    .await?;
-    cleared.sort_by(|left, right| left.0.cmp(&right.0));
+    // By record id, as `property_values` keeps them.
+    let cleared = property_values(&mut tx, id).await?;
+    clear_property(&mut tx, id).await?;
     let cleared_values: Vec<Value> = cleared
         .iter()
         .map(|(record_id, value)| serde_json::json!({ "record_id": record_id, "value": value }))
@@ -2553,7 +2573,103 @@ async fn property_values(
     .bind(property_id)
     .fetch_all(&mut **tx)
     .await?;
-    Ok(rows.into_iter().collect())
+    let mut values: BTreeMap<String, Value> = rows.into_iter().collect();
+    // A linked record value is its links, in their order.
+    let links: Vec<(String, String)> = sqlx::query_as(
+        "SELECT record_id, target_id FROM custom_property_links
+         WHERE property_id = $1
+         ORDER BY record_id, position
+         FOR UPDATE",
+    )
+    .bind(property_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (record_id, target_id) in links {
+        if let Value::Array(list) = values
+            .entry(record_id)
+            .or_insert_with(|| Value::Array(Vec::new()))
+        {
+            list.push(Value::String(target_id));
+        }
+    }
+    Ok(values)
+}
+
+/// Clears every record's value for one property, links included.
+async fn clear_property(
+    tx: &mut Transaction<'_, Postgres>,
+    property_id: &str,
+) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM custom_property_values WHERE property_id = $1")
+        .bind(property_id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM custom_property_links WHERE property_id = $1")
+        .bind(property_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// One record's links for a linked record property, in their order, or
+/// none; locked until the transaction ends.
+async fn record_links(
+    tx: &mut Transaction<'_, Postgres>,
+    property_id: &str,
+    record_id: &str,
+) -> Result<Option<Value>, AppError> {
+    let targets: Vec<String> = sqlx::query_scalar(
+        "SELECT target_id FROM custom_property_links
+         WHERE property_id = $1 AND record_id = $2
+         ORDER BY position
+         FOR UPDATE",
+    )
+    .bind(property_id)
+    .bind(record_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok((!targets.is_empty())
+        .then(|| Value::Array(targets.into_iter().map(Value::String).collect())))
+}
+
+/// Makes one record's links exactly `targets`, in that order. A link kept
+/// keeps its row, so the linked record's side keeps its order.
+async fn write_links(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    property_id: &str,
+    record_id: &str,
+    targets: &[String],
+) -> Result<(), AppError> {
+    sqlx::query(
+        "DELETE FROM custom_property_links
+         WHERE property_id = $1 AND record_id = $2 AND NOT (target_id = ANY($3))",
+    )
+    .bind(property_id)
+    .bind(record_id)
+    .bind(targets)
+    .execute(&mut **tx)
+    .await?;
+    if targets.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO custom_property_links (
+            property_id, record_id, target_id, position, created_by_user_id
+         )
+         SELECT $1, $2, chosen.target_id, (chosen.place - 1)::int, $4
+         FROM unnest($3::text[]) WITH ORDINALITY AS chosen(target_id, place)
+         ON CONFLICT (property_id, record_id, target_id) DO UPDATE
+         SET position = EXCLUDED.position
+         WHERE custom_property_links.position <> EXCLUDED.position",
+    )
+    .bind(property_id)
+    .bind(record_id)
+    .bind(targets)
+    .bind(actor_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// The new property's facts for idempotency, compared on a retry with the
@@ -2643,17 +2759,26 @@ pub async fn set_custom_value(
             ));
         }
     }
-    let before: Option<Value> = sqlx::query_scalar(
-        "SELECT value FROM custom_property_values
-         WHERE property_id = $1 AND record_id = $2
-         FOR UPDATE",
-    )
-    .bind(property_id)
-    .bind(record_id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let linked = property.property_type == PropertyType::Relation;
+    let before: Option<Value> = if linked {
+        record_links(&mut tx, property_id, record_id).await?
+    } else {
+        sqlx::query_scalar(
+            "SELECT value FROM custom_property_values
+             WHERE property_id = $1 AND record_id = $2
+             FOR UPDATE",
+        )
+        .bind(property_id)
+        .bind(record_id)
+        .fetch_optional(&mut *tx)
+        .await?
+    };
     if before != value {
         match &value {
+            _ if linked => {
+                let targets: Vec<String> = linked_ids(value.as_ref()).map(str::to_owned).collect();
+                write_links(&mut tx, actor_id, property_id, record_id, &targets).await?;
+            }
             Some(value) => {
                 sqlx::query(
                     "INSERT INTO custom_property_values (
@@ -3721,7 +3846,8 @@ mod tests {
         assert!(filter_sql.starts_with("(cardinality($11::text[]) = 0 OR NOT EXISTS ("));
         assert!(filter_sql.trim_end().ends_with("))"));
         assert!(filter_sql.contains("unnest($11::text[], $12::text[], $13::text[])"));
-        assert!(filter_sql.contains("cpfv.record_id = p.id"));
+        assert!(filter_sql.contains("cpfvv.record_id = p.id"));
+        assert!(filter_sql.contains("cpfl.record_id = p.id"));
         let join_sql = crate::custom_property_sort_join_sql!("listed.id", "$14");
         assert!(join_sql.contains("cpsv.property_id = $14::text"));
         let sort_sql = crate::custom_property_sort_sql!("$15", "$16", "$17");

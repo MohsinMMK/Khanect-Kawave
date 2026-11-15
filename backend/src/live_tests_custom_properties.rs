@@ -724,6 +724,108 @@ async fn linked_record_properties_link_records_and_show_the_link_back() {
         serde_json::json!({"link-aisha": ["link-bilal"], "link-gone": ["link-bilal"]})
     );
     assert_eq!(seen["records"]["link-bilal"], "Bilal");
+    // Each link is a row of its own; no list is left among the values.
+    let rows: Vec<(String, String, i32)> = sqlx::query_as(
+        "SELECT record_id, target_id, position FROM custom_property_links
+         WHERE property_id = $1 ORDER BY record_id, position",
+    )
+    .bind(&favourites_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("link-aisha".to_owned(), "link-cable".to_owned(), 0),
+            ("link-aisha".to_owned(), "link-item".to_owned(), 1),
+        ]
+    );
+    let lists: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM custom_property_values WHERE property_id = ANY($1)",
+    )
+    .bind([&favourites_id, &referred_id])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(lists, 0);
+
+    // Migration 0109 moves a list kept the old way into rows, in its order
+    // and each once, and drops the list.
+    sqlx::query(
+        "INSERT INTO custom_property_values (property_id, record_id, value, updated_by_user_id)
+         SELECT $1, 'link-aisha', '[\"link-gone\", \"link-bilal\", \"link-gone\"]'::jsonb,
+                created_by_user_id
+         FROM custom_properties WHERE id = $1",
+    )
+    .bind(&referred_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let migration = include_str!("../migrations/0109_custom_property_link_rows.sql");
+    let copy = &migration[migration.find("INSERT INTO custom_property_links").unwrap()..];
+    sqlx::raw_sql(copy).execute(&pool).await.unwrap();
+    let seen = properties(router.clone(), "customer", &owner).await;
+    assert_eq!(
+        seen["values"]["link-aisha"][&referred_id],
+        serde_json::json!(["link-gone", "link-bilal"])
+    );
+    assert_eq!(
+        seen["values"]["link-bilal"][&referred_id],
+        serde_json::json!(["link-gone", "link-aisha"])
+    );
+    let lists: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM custom_property_values WHERE property_id = $1")
+            .bind(&referred_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(lists, 0);
+    // Reordering keeps each kept link's row and drops the one left out.
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("/api/custom-properties/{referred_id}/values/link-aisha"),
+        serde_json::json!({"value": ["link-bilal"]}),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let seen = properties(router.clone(), "customer", &owner).await;
+    assert_eq!(
+        seen["values"]["link-aisha"][&referred_id],
+        serde_json::json!(["link-bilal"])
+    );
+    assert_eq!(
+        seen["back_links"][0]["links"],
+        serde_json::json!({
+            "link-aisha": ["link-bilal"], "link-bilal": ["link-aisha"],
+            "link-gone": ["link-bilal"]
+        })
+    );
+
+    // The customer register filters by a link, and by having any.
+    for (filter, expected) in [
+        (format!("{referred_id}:has:link-aisha"), vec!["link-bilal"]),
+        (format!("{referred_id}:has:link-bilal"), vec!["link-aisha"]),
+        (
+            format!("{referred_id}:not_empty:"),
+            vec!["link-aisha", "link-bilal"],
+        ),
+        (format!("{favourites_id}:empty:"), vec!["link-bilal"]),
+    ] {
+        let path = format!("/api/parties/customers?status=active&cp_filter={filter}");
+        let response = get_authed(router.clone(), &path, &owner).await;
+        assert_eq!(response.status(), StatusCode::OK, "{filter}");
+        let body = json_body(response).await;
+        let mut ids: Vec<String> = body["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap().to_owned())
+            .collect();
+        ids.sort();
+        assert_eq!(ids, expected, "{filter}");
+    }
 
     // The item side reads the link back, with the customer's name.
     let seen = properties(router.clone(), "catalog_item", &owner).await;
