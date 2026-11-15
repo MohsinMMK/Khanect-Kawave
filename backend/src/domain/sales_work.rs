@@ -1135,6 +1135,7 @@ pub async fn list_sales_work_sorted_page(
     sort: SalesWorkSort,
     offset: i64,
     limit: i64,
+    custom: &super::custom_properties::CustomRecordQuery,
 ) -> Result<SalesWorkPage, AppError> {
     validate_page_limit(limit)?;
     // Same ceiling as the customer register, so a huge offset cannot force
@@ -1145,13 +1146,20 @@ pub async fn list_sales_work_sorted_page(
         ));
     }
     let filter = filter.validated()?;
-    let rows = sqlx::query(concat!(
+    let query = sqlx::query(concat!(
         "SELECT * FROM (",
         sales_work_rows_sql!(),
         " AND ($8::text IS NULL OR swi.party_id = $8)",
         sales_work_group_sql!(),
-        ") work
-         ORDER BY
+        ") work",
+        // The shop's quote properties: filters, then their sort first.
+        crate::custom_property_sort_join_sql!("work.id", "$12"),
+        " WHERE ",
+        crate::custom_property_filter_sql!("work.id", "$9", "$10", "$11"),
+        "
+         ORDER BY ",
+        crate::custom_property_sort_sql!("$13", "$14", "$15"),
+        "
            CASE WHEN $4::text = 'expires' AND $5::boolean THEN expires_at END ASC NULLS LAST,
            CASE WHEN $4 = 'expires' AND NOT $5 THEN expires_at END DESC NULLS LAST,
            CASE WHEN $4 = 'total' AND $5 THEN total END ASC,
@@ -1175,9 +1183,8 @@ pub async fn list_sales_work_sorted_page(
         .bind(sort.ascending)
         .bind(offset)
         .bind(limit + 1)
-        .bind(filter.party_id)
-        .fetch_all(pool)
-        .await?;
+        .bind(filter.party_id);
+    let rows = custom.bind_filters_and_sort(query).fetch_all(pool).await?;
     let has_more = rows.len() as i64 > limit;
     let items = rows
         .into_iter()

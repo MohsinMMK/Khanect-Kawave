@@ -228,6 +228,13 @@ pub enum RecordKind {
     CatalogCategory,
     CatalogService,
     Device,
+    /// A sale or a sale's return (`documents`).
+    Sale,
+    /// A supplier or customer purchase or a purchase return (`documents`).
+    Purchase,
+    /// A quote, and the sales order it becomes on the same row.
+    Quote,
+    PurchaseOrder,
 }
 
 impl RecordKind {
@@ -241,7 +248,16 @@ impl RecordKind {
             Self::CatalogCategory => "catalog_category",
             Self::CatalogService => "catalog_service",
             Self::Device => "device",
+            Self::Sale => "sale",
+            Self::Purchase => "purchase",
+            Self::Quote => "quote",
+            Self::PurchaseOrder => "purchase_order",
         }
+    }
+
+    /// Purchases and purchase orders, which a cashier never sees.
+    pub fn is_purchasing(self) -> bool {
+        matches!(self, Self::Purchase | Self::PurchaseOrder)
     }
 
     fn parse(value: &str) -> Result<Self, AppError> {
@@ -254,6 +270,10 @@ impl RecordKind {
             "catalog_category" => Ok(Self::CatalogCategory),
             "catalog_service" => Ok(Self::CatalogService),
             "device" => Ok(Self::Device),
+            "sale" => Ok(Self::Sale),
+            "purchase" => Ok(Self::Purchase),
+            "quote" => Ok(Self::Quote),
+            "purchase_order" => Ok(Self::PurchaseOrder),
             _ => Err(AppError::internal()),
         }
     }
@@ -290,6 +310,30 @@ impl RecordKind {
                      LIMIT 1
                  ) ident ON TRUE
                  WHERE d.id = ANY($1)"
+            }
+            // A document is known by its number and the customer or
+            // supplier it names.
+            Self::Sale => {
+                "SELECT d.id, concat_ws(' · ', d.doc_number,
+                        COALESCE(document_recorded_customer_name(d.id), p.display_name))
+                 FROM documents d LEFT JOIN parties p ON p.id = d.party_id
+                 WHERE d.id = ANY($1) AND d.doc_type IN ('sale', 'sale_return')"
+            }
+            Self::Purchase => {
+                "SELECT d.id, concat_ws(' · ', d.doc_number, p.display_name)
+                 FROM documents d LEFT JOIN parties p ON p.id = d.party_id
+                 WHERE d.id = ANY($1)
+                   AND d.doc_type IN ('supplier_purchase', 'customer_purchase', 'purchase_return')"
+            }
+            Self::Quote => {
+                "SELECT w.id, concat_ws(' · ', w.work_number, p.display_name)
+                 FROM sales_work_items w LEFT JOIN parties p ON p.id = w.party_id
+                 WHERE w.id = ANY($1) AND w.kind IN ('quotation', 'sales_order')"
+            }
+            Self::PurchaseOrder => {
+                "SELECT o.id, concat_ws(' · ', o.order_number, p.display_name)
+                 FROM purchase_orders o JOIN parties p ON p.id = o.supplier_id
+                 WHERE o.id = ANY($1)"
             }
         }
     }
@@ -376,6 +420,46 @@ impl RecordKind {
                  ORDER BY lower(concat_ws(' ', p.name, v.name)), d.id
                  LIMIT $2"
             }
+            // Documents that stand, newest first, by number or party.
+            Self::Sale => {
+                "SELECT d.id, concat_ws(' · ', d.doc_number,
+                        COALESCE(document_recorded_customer_name(d.id), p.display_name)) AS label
+                 FROM documents d LEFT JOIN parties p ON p.id = d.party_id
+                 WHERE d.doc_type IN ('sale', 'sale_return') AND d.status = 'posted'
+                   AND ($1 = ''
+                        OR position(lower($1) in lower(concat_ws(' ', d.doc_number,
+                            document_recorded_customer_name(d.id), p.display_name))) > 0)
+                 ORDER BY d.posted_at DESC NULLS LAST, d.id
+                 LIMIT $2"
+            }
+            Self::Purchase => {
+                "SELECT d.id, concat_ws(' · ', d.doc_number, p.display_name) AS label
+                 FROM documents d LEFT JOIN parties p ON p.id = d.party_id
+                 WHERE d.doc_type IN ('supplier_purchase', 'customer_purchase', 'purchase_return')
+                   AND d.status = 'posted'
+                   AND ($1 = ''
+                        OR position(lower($1) in lower(concat_ws(' ', d.doc_number, p.display_name))) > 0)
+                 ORDER BY d.posted_at DESC NULLS LAST, d.id
+                 LIMIT $2"
+            }
+            Self::Quote => {
+                "SELECT w.id, concat_ws(' · ', w.work_number, p.display_name) AS label
+                 FROM sales_work_items w LEFT JOIN parties p ON p.id = w.party_id
+                 WHERE w.kind IN ('quotation', 'sales_order') AND w.status <> 'cancelled'
+                   AND ($1 = ''
+                        OR position(lower($1) in lower(concat_ws(' ', w.work_number, p.display_name))) > 0)
+                 ORDER BY w.created_at DESC, w.id
+                 LIMIT $2"
+            }
+            Self::PurchaseOrder => {
+                "SELECT o.id, concat_ws(' · ', o.order_number, p.display_name) AS label
+                 FROM purchase_orders o JOIN parties p ON p.id = o.supplier_id
+                 WHERE o.status <> 'cancelled'
+                   AND ($1 = ''
+                        OR position(lower($1) in lower(concat_ws(' ', o.order_number, p.display_name))) > 0)
+                 ORDER BY o.created_at DESC, o.id
+                 LIMIT $2"
+            }
         }
     }
 
@@ -391,6 +475,13 @@ impl RecordKind {
             Self::CatalogCategory => ("catalog_categories", "TRUE"),
             Self::CatalogService => ("services", "TRUE"),
             Self::Device => ("devices", "TRUE"),
+            Self::Sale => ("documents", "t.doc_type IN ('sale', 'sale_return')"),
+            Self::Purchase => (
+                "documents",
+                "t.doc_type IN ('supplier_purchase', 'customer_purchase', 'purchase_return')",
+            ),
+            Self::Quote => ("sales_work_items", "t.kind IN ('quotation', 'sales_order')"),
+            Self::PurchaseOrder => ("purchase_orders", "TRUE"),
         }
     }
 
@@ -436,6 +527,31 @@ impl RecordKind {
             }
             Self::CatalogService => stamps!("services", "service", "t.created_by_user_id", "TRUE"),
             Self::Device => stamps!("devices", "device", "NULL::text", "TRUE"),
+            // A posted document's row is sealed; its edits live in the stamp.
+            Self::Sale => stamps!(
+                "documents",
+                "document",
+                "t.created_by_user_id",
+                "t.doc_type IN ('sale', 'sale_return')"
+            ),
+            Self::Purchase => stamps!(
+                "documents",
+                "document",
+                "t.created_by_user_id",
+                "t.doc_type IN ('supplier_purchase', 'customer_purchase', 'purchase_return')"
+            ),
+            Self::Quote => stamps!(
+                "sales_work_items",
+                "sales_work_item",
+                "t.created_by_user_id",
+                "t.kind IN ('quotation', 'sales_order')"
+            ),
+            Self::PurchaseOrder => stamps!(
+                "purchase_orders",
+                "purchase_order",
+                "t.created_by_user_id",
+                "TRUE"
+            ),
         }
     }
 
@@ -450,6 +566,9 @@ impl RecordKind {
             Self::CatalogCategory => "catalog_category",
             Self::CatalogService => "service",
             Self::Device => "device",
+            Self::Sale | Self::Purchase => "document",
+            Self::Quote => "sales_work_item",
+            Self::PurchaseOrder => "purchase_order",
         }
     }
 
@@ -464,6 +583,19 @@ impl RecordKind {
             Self::CatalogCategory => "SELECT count(*) FROM catalog_categories WHERE id = ANY($1)",
             Self::CatalogService => "SELECT count(*) FROM services WHERE id = ANY($1)",
             Self::Device => "SELECT count(*) FROM devices WHERE id = ANY($1)",
+            Self::Sale => {
+                "SELECT count(*) FROM documents
+                 WHERE id = ANY($1) AND doc_type IN ('sale', 'sale_return')"
+            }
+            Self::Purchase => {
+                "SELECT count(*) FROM documents WHERE id = ANY($1)
+                   AND doc_type IN ('supplier_purchase', 'customer_purchase', 'purchase_return')"
+            }
+            Self::Quote => {
+                "SELECT count(*) FROM sales_work_items
+                 WHERE id = ANY($1) AND kind IN ('quotation', 'sales_order')"
+            }
+            Self::PurchaseOrder => "SELECT count(*) FROM purchase_orders WHERE id = ANY($1)",
         }
     }
 }
@@ -617,6 +749,46 @@ pub struct CustomPropertySet {
     pub stamps: BTreeMap<String, RecordStamp>,
     /// The names the shop gave its built-in columns, by field.
     pub labels: BTreeMap<String, String>,
+}
+
+impl CustomPropertySet {
+    /// A cashier's copy: no links to purchases or purchase orders, and no
+    /// links from them, with their names gone too.
+    pub fn without_purchasing(mut self) -> Self {
+        let hidden: Vec<String> = self
+            .properties
+            .iter()
+            .filter(|property| property.target_kind.is_some_and(RecordKind::is_purchasing))
+            .map(|property| property.id.clone())
+            .collect();
+        let mut gone: Vec<String> = Vec::new();
+        for record in self.values.values_mut() {
+            for id in &hidden {
+                if let Some(Value::Array(links)) = record.remove(id) {
+                    gone.extend(
+                        links
+                            .iter()
+                            .filter_map(|link| link.as_str().map(str::to_owned)),
+                    );
+                }
+            }
+        }
+        self.values.retain(|_, record| !record.is_empty());
+        self.properties
+            .retain(|property| !hidden.contains(&property.id));
+        self.back_links.retain(|back| {
+            if back.property.record_kind.is_purchasing() {
+                gone.extend(back.links.values().flatten().cloned());
+                false
+            } else {
+                true
+            }
+        });
+        for id in gone {
+            self.records.remove(&id);
+        }
+        self
+    }
 }
 
 /// When a record was made and last edited, and the staff ids who did it.
@@ -1304,14 +1476,24 @@ pub async fn search_records(
 
 /// The kind of record a property belongs to, which decides who may set its
 /// values. An archived property is not found.
-pub async fn custom_property_kind(pool: &PgPool, id: &str) -> Result<RecordKind, AppError> {
-    let kind: Option<String> = sqlx::query_scalar(
-        "SELECT record_kind FROM custom_properties WHERE id = $1 AND archived_at IS NULL",
+/// A property's record kind and, for a linked record property, the kind it
+/// links to.
+pub async fn custom_property_kind(
+    pool: &PgPool,
+    id: &str,
+) -> Result<(RecordKind, Option<RecordKind>), AppError> {
+    let row: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT record_kind, target_kind FROM custom_properties
+         WHERE id = $1 AND archived_at IS NULL",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    RecordKind::parse(&kind.ok_or_else(not_found)?)
+    let (kind, target) = row.ok_or_else(not_found)?;
+    Ok((
+        RecordKind::parse(&kind)?,
+        target.as_deref().map(RecordKind::parse).transpose()?,
+    ))
 }
 
 pub async fn create_custom_property(

@@ -229,6 +229,7 @@ async fn collect_filtered(
                 limit: 1,
                 payment_states: &[state],
                 sort: None,
+                custom: &crate::domain::custom_properties::CustomRecordQuery::default(),
             },
         )
         .await
@@ -435,6 +436,7 @@ async fn invoice_followup_summary_filter_paging_and_activity() {
                 limit: 10,
                 payment_states: &[RegisterPaymentFilter::Paid],
                 sort: None,
+                custom: &crate::domain::custom_properties::CustomRecordQuery::default(),
             },
         )
         .await
@@ -458,6 +460,7 @@ async fn invoice_followup_summary_filter_paging_and_activity() {
                     limit: 100,
                     payment_states,
                     sort: Some(RegisterSort { key, ascending }),
+                    custom: &crate::domain::custom_properties::CustomRecordQuery::default(),
                 },
             )
             .await
@@ -531,6 +534,7 @@ async fn invoice_followup_summary_filter_paging_and_activity() {
                     key: RegisterSortKey::Due,
                     ascending: true,
                 }),
+                custom: &crate::domain::custom_properties::CustomRecordQuery::default(),
             },
         )
         .await

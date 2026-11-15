@@ -11,10 +11,16 @@ import { Clock01Icon } from "@hugeicons/core-free-icons"
 import { useState } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
-import type { CustomProperty, CustomPropertySet } from "@/lib/custom-properties"
+import type {
+  CustomProperty,
+  CustomPropertyQuery,
+  CustomPropertySet,
+} from "@/lib/custom-properties"
 import { ApiRequestError } from "@/lib/http"
 
 import {
+  customPropertyQueryOf,
+  customQueryLanes,
   customRulesToQuery,
   customSortOf,
   serverRuleColumns,
@@ -1039,5 +1045,55 @@ describe("custom property queries", () => {
     expect(
       served.find((column) => column.id === "custom-p2")?.serverFilter
     ).toBeFalsy()
+  })
+
+  it("asks the API for custom rules and sort only when the view has them", () => {
+    const ruled = view({
+      sort: { column: "custom-p2", dir: "asc" },
+      sorts: [{ column: "custom-p2", dir: "asc" }],
+      rules: [{ id: "r1", column: "custom-p1", op: "any_of", value: ["o1"] }],
+    })
+    expect(
+      customPropertyQueryOf(ruled, serverRuleColumns(COLUMNS, ruled))
+    ).toEqual({
+      cp_filters: [{ propertyId: "p1", op: "is", value: "o1" }],
+      cp_sort: { propertyId: "p2", direction: "asc" },
+    })
+    // A view without either leaves the query as it was.
+    const plain = view({})
+    expect(
+      customPropertyQueryOf(plain, serverRuleColumns(COLUMNS, plain))
+    ).toEqual({})
+  })
+
+  it("gives an API query's select lanes their own choice beside its filters", () => {
+    const lanes = customQueryLanes<
+      Item,
+      { search: string } & CustomPropertyQuery
+    >([
+      {
+        id: "custom-p1",
+        label: "Tier",
+        options: TIER.options ?? [],
+        value: () => "",
+      },
+    ] as never)
+    const lane = lanes["custom-p1"]
+    expect(lane?.({ search: "a" }, { value: "o2", label: "Silver" })).toEqual({
+      search: "a",
+      cp_filters: [{ propertyId: "p1", op: "is", value: "o2" }],
+    })
+    expect(
+      lane?.(
+        {
+          search: "",
+          cp_filters: [{ propertyId: "p2", op: "contains", value: "x" }],
+        },
+        { value: "", label: "No tier" }
+      )?.cp_filters
+    ).toEqual([
+      { propertyId: "p2", op: "contains", value: "x" },
+      { propertyId: "p1", op: "empty" },
+    ])
   })
 })

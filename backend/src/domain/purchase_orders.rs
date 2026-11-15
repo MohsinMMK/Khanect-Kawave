@@ -299,6 +299,9 @@ pub struct PurchaseOrderPageFilter<'a> {
     pub sort: RegisterSort,
     pub offset: i64,
     pub limit: i64,
+    /// The shop's purchase order properties: filters narrow the page and a
+    /// sort property orders it before `sort`.
+    pub custom: &'a super::custom_properties::CustomRecordQuery,
 }
 
 /// One page of the Purchase orders register; `total` counts every order
@@ -330,7 +333,7 @@ pub async fn list_purchase_order_page(
     }
     check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
-    let rows = sqlx::query(
+    let query = sqlx::query(concat!(
         "WITH listed AS (
             SELECT po.id, po.order_number, po.supplier_id, p.display_name AS supplier_name,
                    po.supplier_reference, po.status, po.version, po.updated_at,
@@ -351,6 +354,9 @@ pub async fn list_purchase_order_page(
                   SELECT 1 FROM unnest($2::text[]) token
                   WHERE strpos(lower(concat_ws(' ', po.order_number, p.display_name,
                                                po.supplier_reference)), token) = 0)
+              AND ",
+        crate::custom_property_filter_sql!("po.id", "$8", "$9", "$10"),
+        "
             GROUP BY po.id, p.display_name
          ), statused AS (
             SELECT listed.*,
@@ -361,12 +367,16 @@ pub async fn list_purchase_order_page(
                    END AS receipt_status
             FROM listed
          )
-         SELECT statused.*, COUNT(*) OVER () AS total_count FROM statused
+         SELECT statused.*, COUNT(*) OVER () AS total_count FROM statused",
+        crate::custom_property_sort_join_sql!("statused.id", "$11"),
+        "
          WHERE $3::text IS NULL
             OR ($3 IN ('draft', 'confirmed', 'cancelled') AND status = $3)
             OR ($3 = 'partial' AND receipt_status = 'partially_received')
             OR ($3 = 'received' AND receipt_status = 'fully_received')
-         ORDER BY
+         ORDER BY ",
+        crate::custom_property_sort_sql!("$12", "$13", "$14"),
+        "
             CASE WHEN $4 = 'number' AND $5 THEN length(order_number) END ASC,
             CASE WHEN $4 = 'number' AND $5 THEN order_number END ASC,
             CASE WHEN $4 = 'number' AND NOT $5 THEN length(order_number) END DESC,
@@ -378,17 +388,20 @@ pub async fn list_purchase_order_page(
             CASE WHEN $4 = 'updated' AND $5 THEN updated_at END ASC,
             CASE WHEN $4 = 'updated' AND $5 THEN id END ASC,
             updated_at DESC, id DESC
-         LIMIT $6 OFFSET $7",
-    )
+         LIMIT $6 OFFSET $7"
+    ))
     .bind(filter.supplier_id)
     .bind(&tokens)
     .bind(filter.status.map(PurchaseOrderRegisterStatus::as_str))
     .bind(filter.sort.key)
     .bind(filter.sort.ascending)
     .bind(filter.limit + 1)
-    .bind(filter.offset)
-    .fetch_all(pool)
-    .await?;
+    .bind(filter.offset);
+    let rows = filter
+        .custom
+        .bind_filters_and_sort(query)
+        .fetch_all(pool)
+        .await?;
     let has_more = rows.len() as i64 > filter.limit;
     let total = match rows.first() {
         Some(row) => row.try_get::<i64, _>("total_count")?,

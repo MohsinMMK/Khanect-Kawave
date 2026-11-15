@@ -213,40 +213,61 @@ async fn sales_work_sorted_pages_follow_the_chosen_column_and_totals_split_stage
     let sorted = |value: &str| SalesWorkSort::parse(value).expect("sort");
     let all = SalesWorkFilter::default();
     assert_eq!(
-        ids(
-            list_sales_work_sorted_page(&pool, all, sorted("number_asc"), 0, 50)
-                .await
-                .expect("number order")
-        ),
+        ids(list_sales_work_sorted_page(
+            &pool,
+            all,
+            sorted("number_asc"),
+            0,
+            50,
+            &Default::default()
+        )
+        .await
+        .expect("number order")),
         ["sort-1", "sort-2", "sort-3"]
     );
     assert_eq!(
-        ids(
-            list_sales_work_sorted_page(&pool, all, sorted("total_desc"), 0, 50)
-                .await
-                .expect("total order")
-        ),
-        ["sort-2", "sort-3", "sort-1"]
-    );
-    assert_eq!(
-        ids(
-            list_sales_work_sorted_page(&pool, all, sorted("customer_asc"), 0, 50)
-                .await
-                .expect("customer order")
-        ),
-        ["sort-2", "sort-3", "sort-1"]
-    );
-    assert_eq!(
-        ids(
-            list_sales_work_sorted_page(&pool, all, sorted("date_asc"), 0, 50)
-                .await
-                .expect("oldest change first")
-        ),
-        ["sort-2", "sort-3", "sort-1"]
-    );
-    let page = list_sales_work_sorted_page(&pool, all, sorted("date_desc"), 1, 1)
+        ids(list_sales_work_sorted_page(
+            &pool,
+            all,
+            sorted("total_desc"),
+            0,
+            50,
+            &Default::default()
+        )
         .await
-        .expect("second row");
+        .expect("total order")),
+        ["sort-2", "sort-3", "sort-1"]
+    );
+    assert_eq!(
+        ids(list_sales_work_sorted_page(
+            &pool,
+            all,
+            sorted("customer_asc"),
+            0,
+            50,
+            &Default::default()
+        )
+        .await
+        .expect("customer order")),
+        ["sort-2", "sort-3", "sort-1"]
+    );
+    assert_eq!(
+        ids(list_sales_work_sorted_page(
+            &pool,
+            all,
+            sorted("date_asc"),
+            0,
+            50,
+            &Default::default()
+        )
+        .await
+        .expect("oldest change first")),
+        ["sort-2", "sort-3", "sort-1"]
+    );
+    let page =
+        list_sales_work_sorted_page(&pool, all, sorted("date_desc"), 1, 1, &Default::default())
+            .await
+            .expect("second row");
     assert_eq!(ids(page), ["sort-3"]);
     // The customer sheet lists one customer's work only.
     let one_customer = SalesWorkFilter {
@@ -254,11 +275,16 @@ async fn sales_work_sorted_pages_follow_the_chosen_column_and_totals_split_stage
         ..all
     };
     assert_eq!(
-        ids(
-            list_sales_work_sorted_page(&pool, one_customer, sorted("date_desc"), 0, 50)
-                .await
-                .expect("one customer")
-        ),
+        ids(list_sales_work_sorted_page(
+            &pool,
+            one_customer,
+            sorted("date_desc"),
+            0,
+            50,
+            &Default::default()
+        )
+        .await
+        .expect("one customer")),
         ["sort-1"]
     );
     let cancelled = SalesWorkFilter {
@@ -266,11 +292,16 @@ async fn sales_work_sorted_pages_follow_the_chosen_column_and_totals_split_stage
         ..all
     };
     assert_eq!(
-        ids(
-            list_sales_work_sorted_page(&pool, cancelled, sorted("date_desc"), 0, 50)
-                .await
-                .expect("cancelled stage")
-        ),
+        ids(list_sales_work_sorted_page(
+            &pool,
+            cancelled,
+            sorted("date_desc"),
+            0,
+            50,
+            &Default::default()
+        )
+        .await
+        .expect("cancelled stage")),
         ["sort-3"]
     );
     assert!(SalesWorkSort::parse("expires_sideways").is_err());
@@ -346,9 +377,16 @@ async fn sales_work_sorted_pages_follow_the_chosen_column_and_totals_split_stage
             stage: Some(stage),
             ..all
         };
-        let page = list_sales_work_sorted_page(&pool, filter, sorted("expires_asc"), 0, 50)
-            .await
-            .expect("follow-up stage");
+        let page = list_sales_work_sorted_page(
+            &pool,
+            filter,
+            sorted("expires_asc"),
+            0,
+            50,
+            &Default::default(),
+        )
+        .await
+        .expect("follow-up stage");
         assert_eq!(ids(page), expected, "{stage}");
     }
     let totals = sales_work_totals(&pool, None, None).await.expect("totals");

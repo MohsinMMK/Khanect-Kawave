@@ -307,15 +307,10 @@ export function fetchPurchaseOrderPage(
     sort?: string
     offset?: number
     limit?: number
-  },
+  } & CustomPropertyQuery,
   signal?: AbortSignal
 ) {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(filters)) {
-    if (value === undefined) continue
-    const text = String(value)
-    if (text !== "") params.set(key, text)
-  }
+  const params = registerParams(filters)
   return apiRequest<PurchaseOrderPage>(
     "GET",
     `/api/purchase-orders/page?${params}`,
@@ -410,7 +405,7 @@ export function fetchSalesWorkPage(
     limit?: number
     /** One customer only; the server then pages by offset. */
     partyId?: string
-  },
+  } & CustomPropertyQuery,
   signal?: AbortSignal
 ) {
   const search = new URLSearchParams()
@@ -422,6 +417,8 @@ export function fetchSalesWorkPage(
   if (params.sort) search.set("sort", params.sort)
   if (params.offset !== undefined) search.set("offset", String(params.offset))
   if (params.limit) search.set("limit", String(params.limit))
+  // The shop's quote properties; either one makes the page offset-paged.
+  appendCustomPropertyQuery(search, params.cp_filters, params.cp_sort)
   const query = search.toString()
   return apiRequest<SalesWorkPage>(
     "GET",
@@ -1658,17 +1655,10 @@ export function fetchDocumentPage(
     payment_state?: RegisterPaymentFilter | readonly RegisterPaymentFilter[]
     /** Overrides `oldest_first`; due and total are sale scope only. */
     sort?: RegisterSort
-  },
+  } & CustomPropertyQuery,
   signal?: AbortSignal
 ) {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(filters)) {
-    if (value === undefined) continue
-    const text = Array.isArray(value)
-      ? value.join(",")
-      : String(value as string | number | boolean)
-    if (text !== "") params.set(key, text)
-  }
+  const params = registerParams(filters)
   return apiRequest<DocumentPage>("GET", `/api/documents/page?${params}`, {
     signal,
   })

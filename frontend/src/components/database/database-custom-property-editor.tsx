@@ -83,6 +83,10 @@ const TARGETS: { value: CustomRecordKind; label: string }[] = [
   { value: "catalog_category", label: "Categories" },
   { value: "catalog_service", label: "Services" },
   { value: "device", label: "Devices" },
+  { value: "sale", label: "Invoices" },
+  { value: "quote", label: "Quotes" },
+  { value: "purchase", label: "Bills" },
+  { value: "purchase_order", label: "Purchase orders" },
 ]
 
 /** A choice's colour in the shop's words; each is a named Badge colour. */

@@ -19,6 +19,10 @@ export type RecordLinkKind =
   | "catalog_brand"
   | "catalog_category"
   | "catalog_service"
+  | "sale"
+  | "purchase"
+  | "quote"
+  | "purchase_order"
 
 /**
  * One linked record. Without a `kind` there is no record to open, such as
@@ -56,6 +60,10 @@ const RECORD_LINK_ADDRESSES: Record<
   catalog_brand: { register: "/catalog", key: "brand" },
   catalog_category: { register: "/catalog", key: "category", view: "products" },
   catalog_service: { register: "/catalog", key: "service" },
+  sale: { register: "/invoices", key: "invoice" },
+  purchase: { register: "/purchases", key: "bill" },
+  quote: { register: "/quotes", key: "quote" },
+  purchase_order: { register: "/purchase-orders", key: "order" },
 }
 
 /** The kinds that open as a drawer over the page in use. */

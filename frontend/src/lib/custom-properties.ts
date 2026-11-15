@@ -2,7 +2,9 @@ import { apiRequest } from "./http"
 
 /*
  * Properties a shop adds itself to its customers, suppliers, catalog items,
- * models, brands, services and devices (docs/api.md "Custom properties").
+ * models, brands, services, devices, invoices, bills, quotes and purchase
+ * orders (docs/api.md "Custom properties"). A document's properties are
+ * the shop's own notes: never printed, never read by posting.
  * Everyone who reads the records reads them; people who may change the
  * shop's setup add, change, reorder and remove them, and people who may
  * change that kind of record set their values.
@@ -18,6 +20,10 @@ export const CUSTOM_RECORD_KINDS = [
   "catalog_category",
   "catalog_service",
   "device",
+  "sale",
+  "purchase",
+  "quote",
+  "purchase_order",
 ] as const
 
 /** The kind of record a property belongs to. */

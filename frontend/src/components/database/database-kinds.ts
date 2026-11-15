@@ -27,6 +27,24 @@ export type RecordKindDefinition = {
    * show the ones they want; a test holds the list to the register.
    */
   builtIn: readonly string[]
+  /**
+   * Why a built-in column keeps its type on this kind, by column id, where
+   * the shared reason (`TYPE_LOCKS`) would say the wrong thing.
+   */
+  locks?: Readonly<Record<string, string>>
+}
+
+/**
+ * Documents: what they say is posted or sent as it is, so no column turns
+ * into a property of the shop's own (their properties are notes beside the
+ * document, never printed).
+ */
+const DOCUMENT_LOCKS: Readonly<Record<string, string>> = {
+  status: "The document's progress sets this.",
+  payment: "Payments set this.",
+  outstanding: "Payments set this, so it stays an amount.",
+  total: "The document's lines set this, so it stays an amount.",
+  receiving: "Receiving stock sets this.",
 }
 
 /** Column ids that match the server's field names. */
@@ -152,6 +170,66 @@ export const RECORD_KINDS: Readonly<
     views: "kawave.devices.views.v1",
     builtIn: ["identifiers", "sku", "condition", "location", "status", "cost"],
   },
+  sale: {
+    noun: "invoices",
+    convertible: {},
+    views: "kawave.invoices.views.v1",
+    builtIn: [
+      "customer",
+      "date",
+      "due",
+      "status",
+      "payment",
+      "outstanding",
+      "total",
+    ],
+    locks: DOCUMENT_LOCKS,
+  },
+  purchase: {
+    noun: "bills",
+    convertible: {},
+    views: "kawave.purchases.views.v1",
+    builtIn: ["party", "type", "items", "date", "status", "total"],
+    locks: { ...DOCUMENT_LOCKS, items: "Counted from the bill's lines." },
+  },
+  quote: {
+    noun: "quotes",
+    convertible: {},
+    views: "kawave.quotes.views.v1",
+    builtIn: [
+      "customer",
+      "type",
+      "status",
+      "created",
+      "expires",
+      "updated",
+      "total",
+    ],
+    locks: {
+      ...DOCUMENT_LOCKS,
+      created: "Set when the quote was made.",
+      updated: "Set when the quote last changed.",
+    },
+  },
+  purchase_order: {
+    noun: "purchase orders",
+    convertible: {},
+    views: "kawave.purchase-orders.views.v1",
+    builtIn: [
+      "supplier",
+      "status",
+      "receiving",
+      "lines",
+      "reference",
+      "updated",
+      "total",
+    ],
+    locks: {
+      ...DOCUMENT_LOCKS,
+      lines: "Counted from the order's lines.",
+      updated: "Set when the order last changed.",
+    },
+  },
 }
 
 /** Why a built-in column's type stays, by column id, on every register. */
@@ -194,14 +272,14 @@ export function recordKindColumns<R>(
   kind: CustomRecordKind,
   columns: readonly DatabaseColumn<R>[]
 ): DatabaseColumn<R>[] {
-  const { convertible } = RECORD_KINDS[kind]
+  const { convertible, locks } = RECORD_KINDS[kind]
   return columns.map((column) => {
     if (column.copy || column.retype || column.typeLock) return column
     const field = convertible[column.id]
     if (field) return { ...column, copy: { kind, field } }
     const typeLock = column.title
       ? TITLE_LOCK
-      : (TYPE_LOCKS[column.id] ?? OTHER_LOCK)
+      : (locks?.[column.id] ?? TYPE_LOCKS[column.id] ?? OTHER_LOCK)
     return { ...column, typeLock }
   })
 }

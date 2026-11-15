@@ -16,6 +16,8 @@ import {
   DatabaseTextCell,
   OptionChip,
 } from "@/components/database/database-cells"
+import { customPropertyQueryOf } from "@/components/database/database-custom-properties"
+import { recordKindColumns } from "@/components/database/database-kinds"
 import { recordLink } from "@/components/database/database-links-model"
 import { propertyColumn } from "@/components/database/database-property"
 import type { DatabaseFace } from "@/components/database/database-layouts"
@@ -43,6 +45,7 @@ import {
   firstSort,
   intersectRanges,
 } from "@/components/database/database-server-rules"
+import type { CustomPropertyQuery } from "@/lib/custom-properties"
 import { isCancelledDocument } from "@/lib/document-status"
 import { numberCell, type ExportColumn } from "@/lib/export-table"
 import { formatCount, formatMoney } from "@/lib/money"
@@ -126,7 +129,7 @@ export type PurchaseBillQuery = {
   date_from: string | undefined
   date_to: string | undefined
   oldest_first: boolean
-}
+} & CustomPropertyQuery
 
 /**
  * The documents a view lists, from its Type filter, else from the types
@@ -174,7 +177,9 @@ function purchaseBillOldestFirst(sort: DatabaseSort | null) {
 export function purchaseBillQueryOf(
   view: DatabaseView,
   settledSearch: string,
-  today: string
+  today: string,
+  /** The view's columns with the shop's own; none by default. */
+  columns: readonly DatabaseColumn<Row>[] = []
 ): PurchaseBillQuery {
   const preset = purchaseBillDateOf(view) ?? "all"
   const firstDate = new Date(`${today}T12:00:00Z`)
@@ -194,6 +199,7 @@ export function purchaseBillQueryOf(
     date_from: range.from,
     date_to: range.to,
     oldest_first: purchaseBillOldestFirst(firstSort(view)),
+    ...customPropertyQueryOf(view, columns),
   }
 }
 
@@ -346,7 +352,7 @@ function billTile(row: Row) {
  */
 export function purchaseBillColumns(returns = false): DatabaseColumn<Row>[] {
   const noun = returns ? "Return" : "Purchase"
-  return [
+  return recordKindColumns("purchase", [
     {
       id: "number",
       type: "identifier",
@@ -481,7 +487,7 @@ export function purchaseBillColumns(returns = false): DatabaseColumn<Row>[] {
         </DatabaseReadCell>
       ),
     },
-  ]
+  ])
 }
 
 /** A cancelled purchase or return reads quieter. */

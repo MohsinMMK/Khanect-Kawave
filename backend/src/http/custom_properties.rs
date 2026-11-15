@@ -33,6 +33,22 @@ fn write_capability(kind: RecordKind) -> Capability {
         | RecordKind::CatalogCategory
         | RecordKind::CatalogService => Capability::CatalogWrite,
         RecordKind::Device => Capability::StockManage,
+        // A posted invoice is labelled by those who may correct it, never
+        // by a cashier unless the owner allows it; quotes by whoever drafts
+        // them; purchases and purchase orders by whoever records purchases.
+        RecordKind::Sale => Capability::CorrectionIssue,
+        RecordKind::Quote => Capability::SalesDocumentWrite,
+        RecordKind::Purchase | RecordKind::PurchaseOrder => Capability::PurchaseRecord,
+    }
+}
+
+/// Everyone on the staff reads a kind's properties and values, apart from
+/// purchases and purchase orders, which a cashier never sees.
+fn require_read(user: &AuthUser, kind: RecordKind) -> Result<(), AppError> {
+    if matches!(kind, RecordKind::Purchase | RecordKind::PurchaseOrder) {
+        user.require_role(&[Role::Owner, Role::Accountant])
+    } else {
+        user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])
     }
 }
 
@@ -47,10 +63,13 @@ pub async fn list(
     Query(query): Query<ListQuery>,
 ) -> Result<Json<CustomPropertySet>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
-    Ok(Json(
-        list_custom_properties(&pool, query.record_kind).await?,
-    ))
+    require_read(&user, query.record_kind)?;
+    let set = list_custom_properties(&pool, query.record_kind).await?;
+    Ok(Json(if user.role == Role::Cashier {
+        set.without_purchasing()
+    } else {
+        set
+    }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,7 +86,7 @@ pub async fn records(
     Query(query): Query<RecordsQuery>,
 ) -> Result<Json<Vec<RecordLabel>>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    require_read(&user, query.record_kind)?;
     Ok(Json(
         search_records(&pool, query.record_kind, &query.q).await?,
     ))
@@ -122,7 +141,7 @@ pub async fn activity(
     Path((kind, record_id)): Path<(RecordKind, String)>,
 ) -> Result<Json<Vec<crate::domain::record_activity::RecordActivity>>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    require_read(&user, kind)?;
     Ok(Json(
         crate::domain::record_activity::record_activity(&pool, user.role, kind, &record_id).await?,
     ))
@@ -215,7 +234,12 @@ pub async fn set_value(
     Json(body): Json<CustomValueWrite>,
 ) -> Result<Json<CustomValue>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(write_capability(custom_property_kind(&pool, &id).await?))?;
+    let (kind, target) = custom_property_kind(&pool, &id).await?;
+    user.require_capability(write_capability(kind))?;
+    // A cashier never sees purchases, so never links to them.
+    if user.role == Role::Cashier && target.is_some_and(RecordKind::is_purchasing) {
+        return Err(AppError::forbidden());
+    }
     Ok(Json(
         set_custom_value(&pool, &user.id, &id, &record_id, body).await?,
     ))

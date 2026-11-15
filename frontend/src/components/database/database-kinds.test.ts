@@ -140,7 +140,7 @@ describe("startingViews", () => {
   })
 
   it("leaves registers that are not records as the page set them", () => {
-    expect(startingViews("kawave.invoices.views.v1", defaults, true)).toBe(
+    expect(startingViews("kawave.accounts.views.v1", defaults, true)).toBe(
       defaults
     )
   })

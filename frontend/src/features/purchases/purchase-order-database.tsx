@@ -15,6 +15,8 @@ import {
   DatabaseSelectCell,
   DatabaseTextCell,
 } from "@/components/database/database-cells"
+import { customPropertyQueryOf } from "@/components/database/database-custom-properties"
+import { recordKindColumns } from "@/components/database/database-kinds"
 import { recordLink } from "@/components/database/database-links-model"
 import { propertyColumn } from "@/components/database/database-property"
 import type { DatabaseFace } from "@/components/database/database-layouts"
@@ -34,6 +36,7 @@ import {
 } from "@/components/database/database-status"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
+import type { CustomPropertyQuery } from "@/lib/custom-properties"
 import {
   anyOfValues,
   columnServerRules,
@@ -235,7 +238,7 @@ export type PurchaseOrderQuery = {
   supplier_id?: string
   search?: string
   sort: OrderSort
-}
+} & CustomPropertyQuery
 
 /**
  * The view's Status choice, if it is one the server knows: the chip, else
@@ -257,13 +260,16 @@ function purchaseOrderStatusOf(
 /** The server query a view and the settled search ask for. */
 export function purchaseOrderQueryOf(
   view: DatabaseView,
-  settledSearch: string
+  settledSearch: string,
+  /** The view's columns with the shop's own; none by default. */
+  columns: readonly DatabaseColumn<Row>[] = []
 ): PurchaseOrderQuery {
   return {
     status: purchaseOrderStatusOf(view),
     supplier_id: view.filters.supplier?.[0] || undefined,
     search: settledSearch.trim() || undefined,
     sort: purchaseOrderSortOf(firstSort(view)),
+    ...customPropertyQueryOf(view, columns),
   }
 }
 
@@ -497,7 +503,7 @@ function orderTile() {
  * as it did.
  */
 export function purchaseOrderColumns(): DatabaseColumn<Row>[] {
-  return [
+  return recordKindColumns("purchase_order", [
     {
       id: "order",
       type: "identifier",
@@ -640,7 +646,7 @@ export function purchaseOrderColumns(): DatabaseColumn<Row>[] {
         </DatabaseReadCell>
       ),
     },
-  ]
+  ])
 }
 
 /** A cancelled order reads as finished. */

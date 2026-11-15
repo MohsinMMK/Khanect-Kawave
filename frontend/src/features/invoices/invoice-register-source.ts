@@ -21,7 +21,8 @@ export function invoicePagesKey(query: InvoiceQuery, limit: number) {
  * One offset page of invoices or returns. While nothing is searched, the
  * first page of a payment-filtered invoice query also reads the sales
  * summary, so the register and each Payment lane count all their records
- * (the summary counts every sale in the date range).
+ * (the summary counts every sale in the date range, so not while the
+ * shop's own properties narrow the view).
  */
 export async function fetchInvoicePage(
   queryClient: QueryClient,
@@ -34,6 +35,7 @@ export async function fetchInvoicePage(
     offset === 0 &&
     query.scope === "sale" &&
     !query.settledSearch &&
+    !query.cpFilters.length &&
     query.payment.length > 0
   const range = { date_from: query.dateFrom, date_to: query.dateTo }
   const [page, summary] = await Promise.all([
@@ -47,6 +49,8 @@ export async function fetchInvoicePage(
         sort: query.sort,
         offset,
         limit,
+        cp_filters: query.cpFilters,
+        cp_sort: query.cpSort,
       },
       signal
     ),

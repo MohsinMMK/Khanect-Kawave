@@ -31,6 +31,8 @@ fn filter<'a>(
         sort,
         offset,
         limit,
+        // No shop property filters: one empty query for the whole test run.
+        custom: Box::leak(Box::default()),
     }
 }
 

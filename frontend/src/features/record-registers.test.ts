@@ -29,6 +29,10 @@ import {
   deviceColumns,
 } from "./devices/device-database"
 import {
+  INVOICE_VIEWS_STORAGE_KEY,
+  invoiceColumns,
+} from "./invoices/invoice-database"
+import {
   CUSTOMER_VIEWS_STORAGE_KEY,
   customerColumns,
 } from "./parties/customer-database"
@@ -36,6 +40,15 @@ import {
   SUPPLIER_VIEWS_STORAGE_KEY,
   supplierColumns,
 } from "./parties/supplier-database"
+import {
+  PURCHASE_BILL_VIEWS_STORAGE_KEY,
+  purchaseBillColumns,
+} from "./purchases/purchase-bill-database"
+import {
+  PURCHASE_ORDER_VIEWS_STORAGE_KEY,
+  purchaseOrderColumns,
+} from "./purchases/purchase-order-database"
+import { QUOTE_VIEWS_STORAGE_KEY, quoteColumns } from "./quotes/quote-database"
 
 const save = async () => undefined
 
@@ -51,6 +64,10 @@ const COLUMNS: Record<CustomRecordKind, () => DatabaseColumn<never>[]> = {
   catalog_brand: () => catalogBrandColumns() as never,
   catalog_category: () => catalogCategoryColumns() as never,
   catalog_service: () => catalogServiceColumns() as never,
+  sale: () => invoiceColumns() as never,
+  purchase: () => purchaseBillColumns() as never,
+  quote: () => quoteColumns() as never,
+  purchase_order: () => purchaseOrderColumns() as never,
 }
 
 /** The key each register keeps its views under, as the page sets it. */
@@ -63,6 +80,10 @@ const VIEW_KEYS: Record<CustomRecordKind, string> = {
   catalog_brand: CATALOG_BRAND_VIEWS_STORAGE_KEY,
   catalog_category: CATALOG_CATEGORY_VIEWS_STORAGE_KEY,
   catalog_service: CATALOG_SERVICE_VIEWS_STORAGE_KEY,
+  sale: INVOICE_VIEWS_STORAGE_KEY,
+  purchase: PURCHASE_BILL_VIEWS_STORAGE_KEY,
+  quote: QUOTE_VIEWS_STORAGE_KEY,
+  purchase_order: PURCHASE_ORDER_VIEWS_STORAGE_KEY,
 }
 
 describe("record registers", () => {

@@ -19,6 +19,7 @@ import {
   type CustomBackLinks,
   type CustomProperty,
   type CustomPropertyFilter,
+  type CustomPropertyQuery,
   type CustomPropertySet,
   type CustomPropertyType,
   type CustomPropertySort,
@@ -34,6 +35,7 @@ import { keys } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
 
 import { activeRule } from "./database-engine"
+import { serverRules } from "./database-server-rules"
 import { RECORD_KINDS } from "./database-kinds"
 import type { RecordLink } from "./database-links-model"
 import {
@@ -99,6 +101,10 @@ const KIND_NOUNS: Record<CustomRecordKind, string> = {
   catalog_category: "categories",
   catalog_service: "services",
   device: "devices",
+  sale: "invoices",
+  purchase: "bills",
+  quote: "quotes",
+  purchase_order: "purchase orders",
 }
 
 /** The types whose values are choices the shop names. */
@@ -819,18 +825,40 @@ export function customSortOf<R>(
 }
 
 /**
+ * The `cp_filters` and `cp_sort` a view asks of a register whose query
+ * goes to the API as is, each left out when the view has none so the
+ * query reads as before. `columns` are the view's (`serverRuleColumns`).
+ */
+export function customPropertyQueryOf<R>(
+  view: DatabaseView,
+  columns: readonly DatabaseColumn<R>[]
+): CustomPropertyQuery {
+  const filters = customRulesToQuery(
+    serverRules(view, columns),
+    columns
+  ).filters
+  const sort = customSortOf(view, columns)
+  return {
+    ...(filters.length ? { cp_filters: filters } : {}),
+    ...(sort ? { cp_sort: sort } : {}),
+  }
+}
+
+/**
  * The columns for one view of a server-paged register, with
  * `serverFilter` on each column whose every working rule the server can
  * apply (`serves`; `customRuleFilters` for the shop's own columns), so
  * `splitRules` sends those and leaves the rest on the loaded rows. A
  * column that is a later sort key stays in the browser, since the server
  * sorts by one key only and `clientSortKeys` skips served columns, and
- * the custom filters stop at the server's ten. Returns `columns` itself when nothing changes.
+ * the custom filters stop at the server's ten. Without `serves`, the
+ * built-in columns keep the `serverFilter` the register gave them. Returns
+ * `columns` itself when nothing changes.
  */
 export function serverRuleColumns<R>(
   columns: readonly DatabaseColumn<R>[],
   view: DatabaseView,
-  serves: (rule: DatabaseRule, column: DatabaseColumn<R>) => boolean
+  serves?: (rule: DatabaseRule, column: DatabaseColumn<R>) => boolean
 ): readonly DatabaseColumn<R>[] {
   const byColumn = new Map<string, DatabaseRule[]>()
   for (const rule of view.rules ?? []) {
@@ -845,6 +873,7 @@ export function serverRuleColumns<R>(
   let customFilters = 0
   let changed = false
   const next = columns.map((column) => {
+    if (!serves && !customPropertyIdOf(column.id)) return column
     const rules = byColumn.get(column.id)
     let server = false
     if (rules?.length) {
@@ -859,7 +888,7 @@ export function serverRuleColumns<R>(
       } else {
         server =
           !laterSorts.has(column.id) &&
-          rules.every((rule) => !rule.or && serves(rule, column))
+          rules.every((rule) => !rule.or && Boolean(serves?.(rule, column)))
       }
     }
     if (Boolean(column.serverFilter) === server) return column
@@ -893,6 +922,26 @@ export function customLanes<
         ? { propertyId, op: "is", value: option.value }
         : { propertyId, op: "empty" }
       return { ...query, cpFilters: [...query.cpFilters, filter] }
+    }
+  }
+  return lanes
+}
+
+/**
+ * `customLanes` for a register whose query goes to the API as is and so
+ * carries `cp_filters` itself (`customPropertyQueryOf`).
+ */
+export function customQueryLanes<R, Q extends CustomPropertyQuery>(
+  groups: readonly DatabaseGroup<R>[]
+): Record<string, (query: Q, option: DatabaseOption) => Q | null> {
+  const lanes: Record<string, (query: Q, option: DatabaseOption) => Q | null> =
+    {}
+  for (const [id, lane] of Object.entries(
+    customLanes<R, { cpFilters: readonly CustomPropertyFilter[] }>(groups)
+  )) {
+    lanes[id] = (query, option) => {
+      const next = lane({ cpFilters: query.cp_filters ?? [] }, option)
+      return next && { ...query, cp_filters: next.cpFilters }
     }
   }
   return lanes

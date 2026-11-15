@@ -11,6 +11,7 @@ use crate::error::AppError;
 use crate::ids::new_id;
 use crate::money::{money_string, parse_money, parse_quantity};
 
+use super::custom_properties::CustomRecordQuery;
 use super::period::lock_open_period;
 use super::posting::{BalancedLine, JournalLineInput};
 use super::pricing::PricingSnapshot;
@@ -1273,6 +1274,7 @@ pub async fn list_documents(
         false,
         &[],
         None,
+        &CustomRecordQuery::default(),
     )
     .await?
     .0)
@@ -1303,6 +1305,7 @@ pub async fn list_document_register_page(
             limit,
             payment_states: &[],
             sort: None,
+            custom: &CustomRecordQuery::default(),
         },
     )
     .await
@@ -1378,6 +1381,9 @@ pub struct RegisterPageFilter<'a> {
     /// Register order; `None` is the business date (`oldest_first` picks the
     /// direction). Every other order breaks ties newest first.
     pub sort: Option<RegisterSort>,
+    /// The shop's own sale or purchase properties: filters narrow the page
+    /// and a sort property orders it before `sort`.
+    pub custom: &'a CustomRecordQuery,
 }
 
 /// Column a register page is ordered by, besides the default business date.
@@ -1445,6 +1451,7 @@ pub async fn list_document_register_page_filtered(
         limit,
         payment_states,
         sort,
+        custom,
     } = *filter;
     if !payment_states.is_empty() && scope != "sale" {
         return Err(AppError::validation(
@@ -1513,6 +1520,7 @@ pub async fn list_document_register_page_filtered(
         oldest_first,
         payment_states,
         sort,
+        custom,
     )
     .await?;
     let has_more = rows.len() > limit as usize;
@@ -1654,6 +1662,7 @@ pub async fn list_party_documents(
         false,
         &[],
         None,
+        &CustomRecordQuery::default(),
     )
     .await?
     .0)
@@ -1672,13 +1681,14 @@ async fn list_documents_page(
     oldest_first: bool,
     payment_states: &[RegisterPaymentFilter],
     sort: Option<RegisterSort>,
+    custom: &CustomRecordQuery,
 ) -> Result<(Vec<DocumentSummary>, chrono::NaiveDate), AppError> {
     // One business date per page so every row is classified consistently.
     let business_date: chrono::NaiveDate =
         sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date")
             .fetch_one(pool)
             .await?;
-    let rows = sqlx::query(
+    let query = sqlx::query(concat!(
         "SELECT d.id, d.doc_type, d.status, d.doc_number, d.party_id,
                 COALESCE(document_recorded_customer_name(d.id),p.display_name) AS party_name,
                 CASE WHEN d.party_id IS NULL THEN 'not_applicable'
@@ -1762,7 +1772,11 @@ async fn list_documents_page(
                 ) AS has_returns
          FROM (
             SELECT id, ROW_NUMBER() OVER (ORDER BY
-                     -- A chosen column first; the business date breaks ties.
+                     -- A shop property, then a chosen column; the business
+                     -- date breaks ties.
+                     ",
+        crate::custom_property_sort_sql!("$18", "$19", "$20"),
+        "
                      CASE WHEN $12::text = 'due' AND $13::boolean THEN (
                          SELECT MIN(sort_due.due_on) FROM subledger_entries sort_due
                          WHERE sort_due.document_id = documents.id AND sort_due.entry_kind = 'receivable'
@@ -1809,7 +1823,9 @@ async fn list_documents_page(
                      CASE WHEN $9 THEN id END ASC,
                      CASE WHEN NOT $9 THEN id END DESC
                    ) AS page_rank
-            FROM documents
+            FROM documents",
+        crate::custom_property_sort_join_sql!("documents.id", "$17"),
+        "
             WHERE ($1::text IS NULL OR doc_type = $1 OR
                    ($1 = 'purchases' AND doc_type IN ('supplier_purchase', 'customer_purchase')))
               AND ($2::text IS NULL OR (party_id = $2 AND status IN ('posted', 'reversed')))
@@ -1850,6 +1866,9 @@ async fn list_documents_page(
                                                        AND filter_due.entry_kind = 'receivable') < $10, FALSE)
                                       THEN 'overdue' ELSE 'open' END
                             ELSE 'paid' END) = ANY($11)))
+              AND ",
+        crate::custom_property_filter_sql!("documents.id", "$14", "$15", "$16"),
+        "
             ORDER BY page_rank
             LIMIT $4 OFFSET $5
          ) page
@@ -1866,7 +1885,7 @@ async fn list_documents_page(
          ) ar ON TRUE
          GROUP BY d.id, page.page_rank, p.display_name, i.document_id, ar.ar_open, ar.ar_due_on, ar.ar_entries
          ORDER BY page.page_rank"
-    )
+    ))
     .bind(doc_type)
     .bind(party_id)
     .bind(cashier_only)
@@ -1884,9 +1903,8 @@ async fn list_documents_page(
             .collect::<Vec<_>>(),
     )
     .bind(sort.and_then(RegisterSort::sql_key))
-    .bind(sort.is_none_or(|sort| sort.ascending))
-    .fetch_all(pool)
-    .await?;
+    .bind(sort.is_none_or(|sort| sort.ascending));
+    let rows = custom.bind_filters_and_sort(query).fetch_all(pool).await?;
     let rows = rows
         .into_iter()
         .map(|row| {

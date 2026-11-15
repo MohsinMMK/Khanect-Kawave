@@ -1,3 +1,4 @@
+import { recordKindColumns } from "@/components/database/database-kinds"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
@@ -14,6 +15,10 @@ import {
   DatabaseSelectCell,
   DatabaseTextCell,
 } from "@/components/database/database-cells"
+import {
+  customRulesToQuery,
+  customSortOf,
+} from "@/components/database/database-custom-properties"
 import { recordLink } from "@/components/database/database-links-model"
 import { propertyColumn } from "@/components/database/database-property"
 import type { DatabaseFace } from "@/components/database/database-layouts"
@@ -258,13 +263,17 @@ function quoteKindOf(view: DatabaseView): SalesWorkKind | undefined {
  */
 export function quoteQueryOf(
   view: DatabaseView,
-  settledSearch: string
+  settledSearch: string,
+  /** The view's columns with the shop's own; the built-ins by default. */
+  columns: readonly DatabaseColumn<Row>[] = QUOTE_COLUMNS
 ): Omit<QuoteRegisterQuery, "limit"> {
   return {
     settledSearch,
     kind: quoteKindOf(view),
     stage: quoteStageOf(view),
     sort: quoteSortOf(firstSort(view)),
+    cpFilters: customRulesToQuery(serverRules(view, columns), columns).filters,
+    cpSort: customSortOf(view, columns),
   }
 }
 
@@ -294,7 +303,7 @@ function shopDayCell(value: string | null) {
 
 /** Every Quotes column; each only shows. */
 export function quoteColumns(): DatabaseColumn<Row>[] {
-  return [
+  return recordKindColumns("quote", [
     {
       id: "number",
       label: "Quote",
@@ -429,7 +438,7 @@ export function quoteColumns(): DatabaseColumn<Row>[] {
         </DatabaseReadCell>
       ),
     },
-  ]
+  ])
 }
 
 /** The columns, made once for the rows' own rule test. */

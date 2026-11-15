@@ -7,6 +7,10 @@ import {
   ShoppingBasket01Icon,
 } from "@hugeicons/core-free-icons"
 
+import {
+  serverRuleColumns,
+  useCustomProperties,
+} from "@/components/database/database-custom-properties"
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import type { DatabaseView } from "@/components/database/database-model"
 import { passesServerRules } from "@/components/database/database-server-rules"
@@ -18,6 +22,7 @@ import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import type { DocumentListRow } from "@/lib/types"
+import { keepFirstByKey, servedColumnsKey } from "@/lib/utils"
 
 import {
   DEFAULT_PURCHASE_BILL_VIEWS,
@@ -42,10 +47,6 @@ import { SupplierReturnSheet } from "./purchase-return-sheet"
 import { PURCHASE_BILL_LINES_DETAIL } from "./purchase-row-detail-config"
 
 const billId = (row: DocumentListRow) => row.id
-
-/** Today's Qatar date bounds the Date filter each time a view is asked. */
-const queryOf = (view: DatabaseView, search: string) =>
-  purchaseBillQueryOf(view, search, shopToday())
 
 const queryKey = (query: PurchaseBillQuery, limit: number) =>
   keys.documentPages(JSON.stringify({ ...query, limit }))
@@ -191,9 +192,31 @@ export function PurchasesWorkspace({
     enabled: canRead && Boolean(search.bill),
   })
 
-  const columns = useMemo(() => purchaseBillColumns(), [])
+  const builtIn = useMemo(() => purchaseBillColumns(), [])
+  // The shop's own properties follow the built-in columns; whoever records
+  // purchases sets their values.
+  const custom = useCustomProperties({
+    kind: "purchase",
+    columns: builtIn,
+    rowId: billId,
+    canWrite: canRecord,
+    enabled: canRead,
+  })
+  const columns = custom.columns
+  // Each view's columns, with `serverFilter` on the shop's own columns
+  // whose rules the server applies; kept per set of served columns.
+  const viewColumns = useMemo(() => {
+    const keep = keepFirstByKey<typeof columns>(servedColumnsKey)
+    return (view: DatabaseView) => keep(serverRuleColumns(columns, view))
+  }, [columns])
+  // Today's Qatar date bounds the Date filter each time a view is asked.
+  const queryOf = (view: DatabaseView, search: string) =>
+    purchaseBillQueryOf(view, search, shopToday(), viewColumns(view))
   const filters = useMemo(() => purchaseBillFilters(), [])
-  const groups = useMemo(() => purchaseBillGroups(), [])
+  const groups = useMemo(
+    () => [...purchaseBillGroups(), ...custom.groups],
+    [custom.groups]
+  )
   // Download keeps "Saved at" and the IMEI or serial numbers recorded at
   // posting, which the table does not show.
   const exportColumns = useMemo(
@@ -215,6 +238,8 @@ export function PurchasesWorkspace({
           firstGroup: "status",
         },
         columns,
+        byView: (view) => ({ columns: viewColumns(view) }),
+        addProperty: custom.addNew,
         exportColumns: () => exportColumns,
         filters,
         groups,

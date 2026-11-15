@@ -17,6 +17,7 @@ import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { InvoicesPage } from "./invoices-page"
 import { validateInvoicesSearch, type InvoicesSearch } from "./invoice-search"
 import { registerBusinessDay } from "./invoice-register"
+import { emptyCustomPropertiesResponse } from "@/test/custom-property-fixtures"
 
 const saleAction = vi.hoisted(() => ({ open: vi.fn() }))
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
@@ -187,6 +188,8 @@ function stubRegister({
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input)
+      const properties = emptyCustomPropertiesResponse(url)
+      if (properties) return properties
       if (url.endsWith("/api/transaction-date"))
         return json(foundationDateReadiness("2026-10-08"))
       if (url.endsWith("/api/periods/open"))

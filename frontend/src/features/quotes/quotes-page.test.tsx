@@ -7,6 +7,7 @@ import type { SalesWorkSummary, SalesWorkTotals } from "@/lib/types"
 import { DEFAULT_QUOTE_VIEWS, QUOTE_VIEWS_STORAGE_KEY } from "./quote-database"
 import { json, plannedSale, renderQuotes, urlOf } from "./quotes-test-support"
 import { openToolbarSearch } from "@/test/toolbar-search"
+import { emptyCustomPropertiesResponse } from "@/test/custom-property-fixtures"
 
 vi.mock("@/lib/auth", () => ({
   useOptionalAuthUser: () => null,
@@ -157,6 +158,8 @@ function stubRegister(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const url = urlOf(input)
+      const properties = emptyCustomPropertiesResponse(url)
+      if (properties) return properties
       if (url.includes("/api/sales-work/summary")) return json(totals)
       if (url.includes("/api/sales-work/page")) {
         const params = new URL(url, "http://local").searchParams

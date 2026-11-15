@@ -1331,3 +1331,232 @@ async fn catalog_categories_carry_the_shops_own_properties_and_links() {
     assert_eq!(models["records"]["cat-old"], "Pagers");
     assert_eq!(models["records"]["cat-phones"], "Phones");
 }
+
+/// The posted row and its journals, as text, to show a value never writes them.
+async fn posted_snapshot(pool: &sqlx::PgPool, document_id: &str) -> (String, String) {
+    let document: String =
+        sqlx::query_scalar("SELECT to_jsonb(d)::text FROM documents d WHERE id = $1")
+            .bind(document_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    let journals: String = sqlx::query_scalar(
+        "SELECT COALESCE(string_agg(to_jsonb(j)::text || to_jsonb(l)::text, '|'
+                                    ORDER BY j.id, l.id), '')
+         FROM journals j JOIN journal_lines l ON l.journal_id = j.id",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    (document, journals)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn documents_carry_the_shops_own_properties_without_touching_the_books() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "doc_owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO accounting_periods(id,name,starts_on,ends_on,status)
+             VALUES('dp-period','Docs','1900-01-01','2200-12-31','open');
+         INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active)
+             VALUES('dp-customer','Mariam',TRUE,FALSE,TRUE);
+         INSERT INTO services(id,name,is_active,base_selling_price)
+             VALUES('dp-service','Screen fit',TRUE,100.00);",
+    )
+    .execute(&pool)
+    .await
+    .expect("document fixture");
+    let owner = login(router.clone(), "doc_owner", "correct-horse-battery").await;
+    for (name, role) in [("dp_books", "accountant"), ("dp_till", "cashier")] {
+        let created = write(
+            router.clone(),
+            Method::POST,
+            "/api/users",
+            serde_json::json!({"username": name, "password": format!("{name}-pass-1"), "role": role}),
+            &owner,
+        )
+        .await;
+        assert_eq!(created.status(), StatusCode::CREATED);
+    }
+    let accountant = login(router.clone(), "dp_books", "dp_books-pass-1").await;
+    let cashier = login(router.clone(), "dp_till", "dp_till-pass-1").await;
+
+    let mut sale_ids = Vec::new();
+    for key in ["dp-sale-1", "dp-sale-2"] {
+        let response = write(
+            router.clone(),
+            Method::POST,
+            "/api/sales",
+            serde_json::json!({
+                "idempotency_key": key, "period_id": "dp-period", "party_id": "dp-customer",
+                "lines": [{"kind": "service", "service_id": "dp-service", "unit_price": "100.00"}],
+                "settlements": [{"method": "cash", "amount": "100.00"}],
+            }),
+            &owner,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        sale_ids.push(json_body(response).await["id"].as_str().unwrap().to_owned());
+    }
+    let response = write(
+        router.clone(),
+        Method::POST,
+        "/api/sales-work",
+        serde_json::json!({
+            "idempotency_key": "dp-quote-1", "kind": "quotation", "party_id": "dp-customer",
+            "lines": [{"kind": "service", "service_id": "dp-service", "quantity": "1",
+                       "unit_price": "100.00"}]
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let quote_id = json_body(response).await["id"].as_str().unwrap().to_owned();
+
+    let mut ids = std::collections::HashMap::new();
+    for (kind, name, key) in [
+        ("sale", "Channel", "dp-p-sale"),
+        ("quote", "Follow-up", "dp-p-quote"),
+        ("purchase", "Courier", "dp-p-purchase"),
+        ("purchase_order", "Bay", "dp-p-order"),
+    ] {
+        let response = write(
+            router.clone(),
+            Method::POST,
+            "/api/custom-properties",
+            serde_json::json!({
+                "record_kind": kind, "name": name, "property_type": "text",
+                "idempotency_key": key
+            }),
+            &owner,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED, "{kind}");
+        ids.insert(
+            kind,
+            json_body(response).await["id"].as_str().unwrap().to_owned(),
+        );
+    }
+
+    // A value on a posted invoice is kept by its id: the posted row and every
+    // journal stay exactly as they were.
+    let before = posted_snapshot(&pool, &sale_ids[0]).await;
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!(
+            "/api/custom-properties/{}/values/{}",
+            ids["sale"], sale_ids[0]
+        ),
+        serde_json::json!({"value": "Instagram"}),
+        &accountant,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(posted_snapshot(&pool, &sale_ids[0]).await, before);
+    let seen = properties(router.clone(), "sale", &owner).await;
+    assert_eq!(seen["values"][&sale_ids[0]][&ids["sale"]], "Instagram");
+
+    // The invoice register filters by it.
+    let response = get_authed(
+        router.clone(),
+        &format!(
+            "/api/documents/page?scope=sale&cp_filter={}:is:Instagram",
+            ids["sale"]
+        ),
+        &owner,
+    )
+    .await;
+    let status = response.status();
+    let page = json_body(response).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let listed: Vec<&str> = page["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(listed, [sale_ids[0].as_str()]);
+
+    // A cashier reads sale and quote properties and keeps quotes, but a posted
+    // invoice's values need corrections, which a cashier has not by default.
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!(
+            "/api/custom-properties/{}/values/{}",
+            ids["sale"], sale_ids[1]
+        ),
+        serde_json::json!({"value": "Walk-in"}),
+        &cashier,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        properties(router.clone(), "sale", &cashier).await["values"][&sale_ids[0]][&ids["sale"]],
+        "Instagram"
+    );
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("/api/custom-properties/{}/values/{quote_id}", ids["quote"]),
+        serde_json::json!({"value": "Call Sunday"}),
+        &cashier,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = get_authed(
+        router.clone(),
+        &format!(
+            "/api/sales-work/page?kind=quotation&cp_filter={}:contains:Sunday",
+            ids["quote"]
+        ),
+        &cashier,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let page = json_body(response).await;
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+    assert_eq!(page["items"][0]["id"], quote_id.as_str());
+
+    // Purchasing stays with the books: a cashier neither reads nor sets it.
+    for kind in ["purchase", "purchase_order"] {
+        let response = get_authed(
+            router.clone(),
+            &format!("/api/custom-properties?record_kind={kind}"),
+            &cashier,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{kind}");
+        let response = write(
+            router.clone(),
+            Method::PUT,
+            &format!("/api/custom-properties/{}/values/anything", ids[kind]),
+            serde_json::json!({"value": "x"}),
+            &cashier,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{kind}");
+        properties(router.clone(), kind, &accountant).await;
+    }
+    let response = get_authed(
+        router.clone(),
+        &format!(
+            "/api/purchase-orders/page?cp_filter={}:not_empty:",
+            ids["purchase_order"]
+        ),
+        &accountant,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        json_body(response).await["rows"].as_array().unwrap().len(),
+        0
+    );
+}

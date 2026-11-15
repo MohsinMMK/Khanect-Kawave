@@ -37,6 +37,7 @@ import { keys } from "@/lib/query-keys"
 import { formatBusinessDate } from "@/lib/qatar"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { roleCapabilities } from "@/test/permission-fixtures"
+import { emptyCustomPropertiesResponse } from "@/test/custom-property-fixtures"
 
 const authMock = vi.hoisted(() => ({
   user: { id: "u1", username: "books", role: "accountant" } as AuthUser,
@@ -174,6 +175,8 @@ function renderPurchases(options?: {
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input)
+      const properties = emptyCustomPropertiesResponse(url)
+      if (properties) return properties
       if (options?.fetchImpl) return options.fetchImpl(url, init)
       if (input.endsWith("/api/transaction-date"))
         return json(foundationDateReadiness("2026-01-15"))

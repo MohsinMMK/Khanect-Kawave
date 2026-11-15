@@ -1,3 +1,7 @@
+import type {
+  CustomPropertyFilter,
+  CustomPropertySort,
+} from "@/lib/custom-properties"
 import type { RegisterSort } from "@/lib/types"
 import type { InvoicePaymentFilter } from "./invoice-search"
 
@@ -15,5 +19,9 @@ export type RegisterQuery = {
   /** Empty means every payment state. */
   payment: readonly InvoicePaymentFilter[]
   sort: RegisterSort
+  /** The view's rules on the shop's own properties the server applies. */
+  cpFilters: readonly CustomPropertyFilter[]
+  /** A first sort key on one of the shop's own properties. */
+  cpSort: CustomPropertySort | null
   limit: number
 }

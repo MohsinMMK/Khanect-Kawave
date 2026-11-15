@@ -18,6 +18,11 @@ import {
   DatabaseTextCell,
   OptionChip,
 } from "@/components/database/database-cells"
+import {
+  customRulesToQuery,
+  customSortOf,
+} from "@/components/database/database-custom-properties"
+import { recordKindColumns } from "@/components/database/database-kinds"
 import { recordLink } from "@/components/database/database-links-model"
 import { propertyColumn } from "@/components/database/database-property"
 import type { DatabaseFace } from "@/components/database/database-layouts"
@@ -334,15 +339,18 @@ const SCOPE_COLUMNS = {
 
 /**
  * The server query a view asks for: the Type, Payment and Date chips, the
- * Date and Payment columns' rules (`serverFilter`) and the first sort key.
+ * Date and Payment columns' rules (`serverFilter`), the rules on the
+ * shop's own properties the server applies and the first sort key.
  */
 export function invoiceQueryOf(
   view: DatabaseView,
-  settledSearch: string
+  settledSearch: string,
+  /** The view's columns with the shop's own; the built-ins by default. */
+  columns: readonly DatabaseColumn<Row>[] = SCOPE_COLUMNS[invoiceScopeOf(view)]
 ): Omit<RegisterQuery, "limit"> {
   const scope = invoiceScopeOf(view)
   const today = shopToday()
-  const rules = serverRules(view, SCOPE_COLUMNS[scope])
+  const rules = serverRules(view, columns)
   const range = intersectRanges(
     view.filters.date?.[0] === "today" ? { from: today, to: today } : {},
     dayRangeOfRules(columnServerRules(rules, "date"), today)
@@ -354,6 +362,8 @@ export function invoiceQueryOf(
     dateTo: range.to,
     payment: scope === "sale" ? invoicePaymentOf(view, rules) : [],
     sort: invoiceSortOf(firstSort(view), scope),
+    cpFilters: customRulesToQuery(rules, columns).filters,
+    cpSort: customSortOf(view, columns),
   }
 }
 
@@ -411,7 +421,7 @@ function statusCell(row: Row, wrapped: boolean) {
  */
 export function invoiceColumns(returns = false): DatabaseColumn<Row>[] {
   const noun = returns ? "Return" : "Invoice"
-  return [
+  return recordKindColumns("sale", [
     {
       id: "number",
       label: noun,
@@ -555,7 +565,7 @@ export function invoiceColumns(returns = false): DatabaseColumn<Row>[] {
       preview: (row) => <MoneyText value={row.total} />,
       cell: (row) => moneyCell(row.total),
     },
-  ]
+  ])
 }
 
 /** How an invoice reads on a card or a list row. */

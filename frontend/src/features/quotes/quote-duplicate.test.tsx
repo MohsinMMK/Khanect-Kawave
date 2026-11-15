@@ -13,6 +13,7 @@ import {
   summaryOf,
   urlOf,
 } from "./quotes-test-support"
+import { emptyCustomPropertiesResponse } from "@/test/custom-property-fixtures"
 
 const authMock = vi.hoisted(() => ({
   user: { id: "owner-1", username: "owner", role: "owner" } as AuthUser,
@@ -105,6 +106,8 @@ function stubApi(source: SalesWorkItem) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const properties = emptyCustomPropertiesResponse(urlOf(input))
+      if (properties) return properties
       const url = new URL(urlOf(input), "http://localhost")
       const method = init?.method ?? "GET"
       if (url.pathname === "/api/sales-work" && method === "POST") {

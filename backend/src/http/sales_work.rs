@@ -1,11 +1,12 @@
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
+use crate::domain::custom_properties::{CustomRecordQuery, RecordKind, custom_query_from_raw};
 use crate::domain::reservations::{
     self, ExtendRequest, ReleaseRequest, ReservationView, ReserveRequest,
 };
@@ -44,6 +45,7 @@ pub async fn page(
     State(state): State<AppState>,
     user: AuthUser,
     Query(query): Query<SalesWorkPageQuery>,
+    RawQuery(raw_query): RawQuery,
 ) -> Result<Json<crate::domain::sales_work::SalesWorkPage>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
@@ -51,7 +53,12 @@ pub async fn page(
     let party_id = query.party_id.as_deref().filter(|value| !value.is_empty());
     // An empty `sort=` reads as no sort, as on the other registers.
     let sort = query.sort.as_deref().filter(|value| !value.is_empty());
-    if sort.is_none() && query.offset.is_none() && party_id.is_none() {
+    // `cp_filter` (repeatable) and `cp_sort` by the shop's quote properties;
+    // either one makes the page offset-paged.
+    let custom =
+        custom_query_from_raw(&__tenant_pool, RecordKind::Quote, raw_query.as_deref()).await?;
+    let has_custom = custom != CustomRecordQuery::default();
+    if sort.is_none() && query.offset.is_none() && party_id.is_none() && !has_custom {
         return Ok(Json(
             list_sales_work_page(
                 &__tenant_pool,
@@ -85,6 +92,7 @@ pub async fn page(
             sort,
             query.offset.unwrap_or(0),
             limit,
+            &custom,
         )
         .await?,
     ))

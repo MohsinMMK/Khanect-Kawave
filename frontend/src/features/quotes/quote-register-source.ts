@@ -77,10 +77,14 @@ export async function fetchQuotePage(
         sort: query.sort,
         offset,
         limit,
+        cp_filters: query.cpFilters,
+        cp_sort: query.cpSort,
       },
       signal
     ),
-    offset === 0
+    // The totals count by search and type only, so a view narrowed by the
+    // shop's own properties counts its loaded rows instead.
+    offset === 0 && !query.cpFilters.length
       ? quoteTotals(queryClient, query.settledSearch, query.kind).catch(
           () => undefined
         )

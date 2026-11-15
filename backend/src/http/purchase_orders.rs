@@ -1,11 +1,12 @@
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
+use crate::domain::custom_properties::{RecordKind, custom_query_from_raw};
 use crate::domain::money_registers::RegisterSort;
 use crate::domain::purchase_orders::{
     PURCHASE_ORDER_SORT_KEYS, PurchaseOrderCreate, PurchaseOrderPage, PurchaseOrderPageFilter,
@@ -48,9 +49,17 @@ pub async fn page(
     State(state): State<AppState>,
     user: AuthUser,
     Query(query): Query<PurchaseOrderPageQuery>,
+    RawQuery(raw_query): RawQuery,
 ) -> Result<Json<PurchaseOrderPage>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     books(&user)?;
+    // `cp_filter` (repeatable) and `cp_sort` by the shop's order properties.
+    let custom = custom_query_from_raw(
+        &__tenant_pool,
+        RecordKind::PurchaseOrder,
+        raw_query.as_deref(),
+    )
+    .await?;
     let status = query
         .status
         .as_deref()
@@ -71,6 +80,7 @@ pub async fn page(
                 sort,
                 offset: query.offset.unwrap_or(0),
                 limit: query.limit.unwrap_or(50),
+                custom: &custom,
             },
         )
         .await?,

@@ -616,10 +616,24 @@ pub async fn documents_page(
     State(state): State<AppState>,
     user: AuthUser,
     Query(query): Query<DocumentPageQuery>,
+    RawQuery(raw_query): RawQuery,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
     let pool = &__tenant_pool;
+    // `cp_filter` (repeatable) and `cp_sort` by the shop's sale or purchase
+    // properties; the register rejects a scope the user may not read.
+    let custom_kind = if matches!(query.scope.as_str(), "sale" | "sale_return") {
+        RecordKind::Sale
+    } else {
+        RecordKind::Purchase
+    };
+    let custom = if user.role == Role::Cashier && custom_kind.is_purchasing() {
+        // Left to the register, which forbids purchase scopes to cashiers.
+        Default::default()
+    } else {
+        custom_query_from_raw(pool, custom_kind, raw_query.as_deref()).await?
+    };
     let payment_states = query
         .payment_state
         .as_deref()
@@ -640,6 +654,7 @@ pub async fn documents_page(
             limit: query.limit.unwrap_or(50),
             payment_states: &payment_states,
             sort,
+            custom: &custom,
         },
     )
     .await?;
