@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
+use crate::auth::extract::Role;
 use crate::domain::system_relations::{SystemLinks, load_system_links};
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -37,7 +38,12 @@ const RECORD_SEARCH_LIMIT: i64 = 20;
 macro_rules! property_select {
     () => {
         "SELECT id, record_kind, name, property_type, options, target_kind, id_prefix,
-                position, version, created_at, updated_at
+                position, version, created_at, updated_at,
+                COALESCE((
+                    SELECT jsonb_object_agg(rule.role, rule.access)
+                    FROM custom_property_access rule
+                    WHERE rule.property_id = custom_properties.id
+                ), '{}'::jsonb) AS access
          FROM custom_properties"
     };
 }
@@ -732,6 +738,91 @@ pub struct CustomProperty {
     pub version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// What the accountant and the cashier may do with it; the owner always
+    /// changes it.
+    pub access: PropertyAccess,
+}
+
+/// What a role may do with one of the shop's own properties.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldAccess {
+    /// Sees and changes its values.
+    #[default]
+    Edit,
+    /// Sees its values, never changes them or the property.
+    Read,
+    /// Never sees the property, its values or its links.
+    Hidden,
+}
+
+impl FieldAccess {
+    fn parse(value: &str) -> Result<Self, AppError> {
+        match value {
+            "edit" => Ok(Self::Edit),
+            "read" => Ok(Self::Read),
+            "hidden" => Ok(Self::Hidden),
+            _ => Err(AppError::internal()),
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Edit => "edit",
+            Self::Read => "read",
+            Self::Hidden => "hidden",
+        }
+    }
+}
+
+/// Each role's access to a property (owner decision 8: per role, never per
+/// person). The owner is never limited.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PropertyAccess {
+    pub accountant: FieldAccess,
+    pub cashier: FieldAccess,
+}
+
+impl PropertyAccess {
+    pub fn of(self, role: Role) -> FieldAccess {
+        match role {
+            Role::Owner => FieldAccess::Edit,
+            Role::Accountant => self.accountant,
+            Role::Cashier => self.cashier,
+        }
+    }
+
+    fn from_rules(rules: &Value) -> Result<Self, AppError> {
+        let read = |role: &str| -> Result<FieldAccess, AppError> {
+            rules
+                .get(role)
+                .and_then(Value::as_str)
+                .map_or(Ok(FieldAccess::Edit), FieldAccess::parse)
+        };
+        Ok(Self {
+            accountant: read("accountant")?,
+            cashier: read("cashier")?,
+        })
+    }
+}
+
+impl CustomProperty {
+    /// Whether a role may know the property exists.
+    pub fn visible_to(&self, role: Role) -> bool {
+        self.access.of(role) != FieldAccess::Hidden
+    }
+
+    /// Refuses a change by a role that may not make it: one that cannot
+    /// see the property finds nothing; one that may only read it is told
+    /// so (`403 field_locked`).
+    fn require_edit(&self, role: Role) -> Result<(), AppError> {
+        match self.access.of(role) {
+            FieldAccess::Edit => Ok(()),
+            FieldAccess::Read => Err(AppError::field_locked(&self.id)),
+            FieldAccess::Hidden => Err(not_found()),
+        }
+    }
 }
 
 /// A kind's properties in order, and every record's values by record id and
@@ -1271,9 +1362,12 @@ pub fn check_value(
     Ok(stored)
 }
 
+/// A role never receives a property hidden from it, nor its values, its
+/// links or the names only it would need.
 pub async fn list_custom_properties(
     pool: &PgPool,
     kind: RecordKind,
+    role: Role,
 ) -> Result<CustomPropertySet, AppError> {
     fill_missing_ids(pool, kind).await?;
     let properties = sqlx::query(concat!(
@@ -1287,14 +1381,25 @@ pub async fn list_custom_properties(
     .await?
     .iter()
     .map(map_property)
+    .filter(|property| {
+        property
+            .as_ref()
+            .map_or(true, |property| property.visible_to(role))
+    })
     .collect::<Result<Vec<_>, _>>()?;
+    let shown: Vec<&str> = properties
+        .iter()
+        .map(|property| property.id.as_str())
+        .collect();
     let rows = sqlx::query(
         "SELECT value.property_id, value.record_id, value.value
          FROM custom_property_values value
          JOIN custom_properties property ON property.id = value.property_id
-         WHERE property.record_kind = $1 AND property.archived_at IS NULL",
+         WHERE property.record_kind = $1 AND property.archived_at IS NULL
+           AND property.id = ANY($2)",
     )
     .bind(kind.as_str())
+    .bind(&shown)
     .fetch_all(pool)
     .await?;
     let mut values: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
@@ -1311,9 +1416,11 @@ pub async fn list_custom_properties(
          FROM custom_property_links link
          JOIN custom_properties property ON property.id = link.property_id
          WHERE property.record_kind = $1 AND property.archived_at IS NULL
+           AND property.id = ANY($2)
          GROUP BY link.property_id, link.record_id",
     )
     .bind(kind.as_str())
+    .bind(&shown)
     .fetch_all(pool)
     .await?;
     for row in rows {
@@ -1358,6 +1465,11 @@ pub async fn list_custom_properties(
     .await?
     .iter()
     .map(map_property)
+    .filter(|property| {
+        property
+            .as_ref()
+            .map_or(true, |property| property.visible_to(role))
+    })
     .collect::<Result<Vec<_>, _>>()?;
     // One read for every linking property; the shared order keeps each
     // property's links oldest first.
@@ -1606,6 +1718,7 @@ pub async fn create_custom_property(
 pub async fn change_custom_property(
     pool: &PgPool,
     actor_id: &str,
+    role: Role,
     id: &str,
     write: CustomPropertyChange,
 ) -> Result<CustomPropertyChanged, AppError> {
@@ -1613,6 +1726,7 @@ pub async fn change_custom_property(
     let mut tx = pool.begin().await?;
     lock_properties(&mut tx).await?;
     let before = load_property(&mut tx, id).await?;
+    before.require_edit(role)?;
     if before.version != write.expected_version {
         return Err(changed_elsewhere());
     }
@@ -1833,12 +1947,14 @@ async fn change_type(
 /// values, before it asks. Nothing is changed.
 pub async fn check_type_change(
     pool: &PgPool,
+    role: Role,
     id: &str,
     check: CustomTypeCheck,
 ) -> Result<CustomTypeCheckResult, AppError> {
     check_target(check.property_type, check.target_kind)?;
     let mut tx = pool.begin().await?;
     let before = load_property(&mut tx, id).await?;
+    before.require_edit(role)?;
     let values = property_values(&mut tx, id).await?;
     if check.property_type == before.property_type {
         tx.rollback().await?;
@@ -2262,12 +2378,14 @@ pub async fn fill_missing_ids(pool: &PgPool, kind: RecordKind) -> Result<(), App
 pub async fn remove_custom_property(
     pool: &PgPool,
     actor_id: &str,
+    role: Role,
     id: &str,
     write: CustomPropertyRemove,
 ) -> Result<CustomPropertyRemoved, AppError> {
     let mut tx = pool.begin().await?;
     lock_properties(&mut tx).await?;
     let before = load_property(&mut tx, id).await?;
+    before.require_edit(role)?;
     if before.version != write.expected_version {
         return Err(changed_elsewhere());
     }
@@ -2303,6 +2421,96 @@ pub async fn remove_custom_property(
     })
 }
 
+/// Each role's access to a property, with the version the caller read.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomPropertyAccessWrite {
+    pub access: PropertyAccess,
+    pub expected_version: i32,
+}
+
+/// Sets who may see and change a property (owner only, in the route).
+/// `edit` keeps no rule; a change gives the property a new version and is
+/// audited `custom_property.access` with the access before and after.
+pub async fn set_property_access(
+    pool: &PgPool,
+    actor_id: &str,
+    id: &str,
+    write: CustomPropertyAccessWrite,
+) -> Result<CustomProperty, AppError> {
+    let mut tx = pool.begin().await?;
+    lock_properties(&mut tx).await?;
+    let before = load_property(&mut tx, id).await?;
+    if before.version != write.expected_version {
+        return Err(changed_elsewhere());
+    }
+    if before.access == write.access {
+        tx.commit().await?;
+        return Ok(before);
+    }
+    for (role, access) in [
+        ("accountant", write.access.accountant),
+        ("cashier", write.access.cashier),
+    ] {
+        if access == FieldAccess::Edit {
+            sqlx::query("DELETE FROM custom_property_access WHERE property_id = $1 AND role = $2")
+                .bind(id)
+                .bind(role)
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query(
+                "INSERT INTO custom_property_access (property_id, role, access, updated_by_user_id)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (property_id, role) DO UPDATE
+                 SET access = EXCLUDED.access, updated_at = now(),
+                     updated_by_user_id = EXCLUDED.updated_by_user_id",
+            )
+            .bind(id)
+            .bind(role)
+            .bind(access.as_str())
+            .bind(actor_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    sqlx::query(
+        "UPDATE custom_properties
+         SET version = version + 1, updated_at = now(), updated_by_user_id = $2
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(actor_id)
+    .execute(&mut *tx)
+    .await?;
+    write_audit(
+        &mut tx,
+        actor_id,
+        "custom_property.access",
+        id,
+        serde_json::json!({ "before": before.access, "after": write.access }),
+    )
+    .await?;
+    let after = load_property(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// The properties hidden from a role, of every kind; none for the owner.
+pub async fn hidden_property_ids(pool: &PgPool, role: Role) -> Result<Vec<String>, AppError> {
+    let role = match role {
+        Role::Owner => return Ok(Vec::new()),
+        Role::Accountant => "accountant",
+        Role::Cashier => "cashier",
+    };
+    Ok(sqlx::query_scalar(
+        "SELECT property_id FROM custom_property_access WHERE role = $1 AND access = 'hidden'",
+    )
+    .bind(role)
+    .fetch_all(pool)
+    .await?)
+}
+
 /// One property's place in a new order, with the version the caller read.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2324,33 +2532,48 @@ fn order_changed() -> AppError {
     AppError::conflict("The properties were changed on another screen. Reload to see the latest.")
 }
 
-/// Checks a new order against the kind's properties as they are now and
-/// returns each property whose position changes, with its new position.
-/// A property listed twice is a bad request; a property missing, unknown or
-/// at another version means the list changed elsewhere (`409`).
+/// Checks a new order against the kind's properties the role can see as
+/// they are now and returns each property whose position changes, with its
+/// new position. Properties hidden from the role keep their places; the
+/// ones it sees fill the other places in its order. A property listed twice
+/// is a bad request; a property missing, unknown or at another version
+/// means the list changed elsewhere (`409`).
 fn check_order(
     current: &[CustomProperty],
     order: &[CustomPropertyPlace],
+    role: Role,
 ) -> Result<Vec<(String, i32)>, AppError> {
     for (index, place) in order.iter().enumerate() {
         if order[..index].iter().any(|other| other.id == place.id) {
             return Err(AppError::validation("A property is listed twice."));
         }
     }
-    if order.len() != current.len() {
+    let seen = current
+        .iter()
+        .filter(|property| property.visible_to(role))
+        .count();
+    if order.len() != seen {
         return Err(order_changed());
     }
+    let mut placed = order.iter();
     let mut moves: Vec<(String, i32)> = Vec::new();
-    for (index, place) in order.iter().enumerate() {
-        let Some(property) = current.iter().find(|property| property.id == place.id) else {
-            return Err(order_changed());
+    for (index, at) in current.iter().enumerate() {
+        let property = if at.visible_to(role) {
+            let place = placed.next().ok_or_else(order_changed)?;
+            let property = current
+                .iter()
+                .find(|property| property.id == place.id && property.visible_to(role))
+                .ok_or_else(order_changed)?;
+            if property.version != place.expected_version {
+                return Err(order_changed());
+            }
+            property
+        } else {
+            at
         };
-        if property.version != place.expected_version {
-            return Err(order_changed());
-        }
         let position = i32::try_from(index).map_err(|_| AppError::internal())?;
         if property.position != position {
-            moves.push((place.id.clone(), position));
+            moves.push((property.id.clone(), position));
         }
     }
     Ok(moves)
@@ -2383,16 +2606,20 @@ async fn kind_properties(
 pub async fn reorder_custom_properties(
     pool: &PgPool,
     actor_id: &str,
+    role: Role,
     write: CustomPropertyOrder,
 ) -> Result<Vec<CustomProperty>, AppError> {
     let kind = write.record_kind;
     let mut tx = pool.begin().await?;
     lock_properties(&mut tx).await?;
     let before = kind_properties(&mut tx, kind).await?;
-    let moves = check_order(&before, &write.order)?;
+    let moves = check_order(&before, &write.order, role)?;
     if moves.is_empty() {
         tx.commit().await?;
-        return Ok(before);
+        return Ok(before
+            .into_iter()
+            .filter(|property| property.visible_to(role))
+            .collect());
     }
     let (ids, positions): (Vec<String>, Vec<i32>) = moves.into_iter().unzip();
     sqlx::query(
@@ -2428,7 +2655,10 @@ pub async fn reorder_custom_properties(
     )
     .await?;
     tx.commit().await?;
-    Ok(after)
+    Ok(after
+        .into_iter()
+        .filter(|property| property.visible_to(role))
+        .collect())
 }
 
 /// At most this many `cp_filter` parameters on one list request.
@@ -2586,17 +2816,20 @@ type PgQuery<'q> = sqlx::query::Query<'q, Postgres, sqlx::postgres::PgArguments>
 pub async fn custom_query_from_raw(
     pool: &PgPool,
     kind: RecordKind,
+    role: Role,
     raw_query: Option<&str>,
 ) -> Result<CustomRecordQuery, AppError> {
-    resolve_custom_query(pool, kind, &parse_custom_query(raw_query)?).await
+    resolve_custom_query(pool, kind, role, &parse_custom_query(raw_query)?).await
 }
 
 /// Checks the filters and sort against the kind's properties in use. An
-/// unknown (or archived) property, an operation that does not suit the
+/// unknown (or archived) property, one hidden from the role (so nobody can
+/// learn its values by filtering), an operation that does not suit the
 /// property's type or a value it cannot hold is `400`.
 pub async fn resolve_custom_query(
     pool: &PgPool,
     kind: RecordKind,
+    role: Role,
     params: &CustomQueryParams,
 ) -> Result<CustomRecordQuery, AppError> {
     if params.is_empty() {
@@ -2614,6 +2847,11 @@ pub async fn resolve_custom_query(
     .await?
     .iter()
     .map(map_property)
+    .filter(|property| {
+        property
+            .as_ref()
+            .map_or(true, |property| property.visible_to(role))
+    })
     .collect::<Result<Vec<_>, _>>()?;
     build_custom_query(&properties, params)
 }
@@ -2914,12 +3152,14 @@ fn create_hash(
 pub async fn set_custom_value(
     pool: &PgPool,
     actor_id: &str,
+    role: Role,
     property_id: &str,
     record_id: &str,
     write: CustomValueWrite,
 ) -> Result<CustomValue, AppError> {
     let mut tx = pool.begin().await?;
     let property = load_property(&mut tx, property_id).await?;
+    property.require_edit(role)?;
     if records_found(&mut tx, property.record_kind, &[record_id.to_owned()]).await? != 1 {
         return Err(AppError::not_found("Record not found."));
     }
@@ -3138,6 +3378,7 @@ fn map_property(row: &sqlx::postgres::PgRow) -> Result<CustomProperty, AppError>
         version: row.try_get("version")?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
+        access: PropertyAccess::from_rules(&row.try_get::<Value, _>("access")?)?,
     })
 }
 
@@ -3269,6 +3510,7 @@ fn text_stand_in(kind: RecordKind, name: &str) -> CustomProperty {
         version: 0,
         created_at: now,
         updated_at: now,
+        access: PropertyAccess::default(),
     }
 }
 
@@ -3575,11 +3817,14 @@ mod tests {
 
     use chrono::Utc;
 
+    use crate::auth::extract::Role;
+
     use super::{
         CUSTOM_FILTERS_MAX, CUSTOM_LINKS_MAX, CustomFilterParam, CustomProperty,
-        CustomPropertyPlace, CustomQueryParams, CustomSortParam, OptionColor, PropertyOption,
-        PropertyOptionWrite, PropertyType, RecordKind, build_custom_query, check_options,
-        check_order, check_target, check_value, parse_custom_query,
+        CustomPropertyPlace, CustomQueryParams, CustomSortParam, FieldAccess, OptionColor,
+        PropertyAccess, PropertyOption, PropertyOptionWrite, PropertyType, RecordKind,
+        build_custom_query, check_options, check_order, check_target, check_value,
+        parse_custom_query,
     };
     use super::{
         CUSTOM_PEOPLE_MAX, Conversion, StatusGroup, carried_options, check_prefix, convert_values,
@@ -3629,6 +3874,7 @@ mod tests {
             id_prefix: None,
             position,
             version: 1,
+            access: PropertyAccess::default(),
             created_at: Utc::now(),
             updated_at: Utc::now(),
         }
@@ -3867,7 +4113,12 @@ mod tests {
             property("b", PropertyType::Text, 1),
             property("c", PropertyType::Text, 2),
         ];
-        let moves = check_order(&current, &[place("c", 1), place("a", 1), place("b", 1)]).unwrap();
+        let moves = check_order(
+            &current,
+            &[place("c", 1), place("a", 1), place("b", 1)],
+            Role::Owner,
+        )
+        .unwrap();
         assert_eq!(
             moves,
             vec![
@@ -3877,12 +4128,19 @@ mod tests {
             ]
         );
         assert!(
-            check_order(&current, &[place("a", 1), place("b", 1), place("c", 1)])
-                .unwrap()
-                .is_empty()
+            check_order(
+                &current,
+                &[place("a", 1), place("b", 1), place("c", 1)],
+                Role::Owner
+            )
+            .unwrap()
+            .is_empty()
         );
-        let status =
-            |order: &[CustomPropertyPlace]| check_order(&current, order).unwrap_err().status;
+        let status = |order: &[CustomPropertyPlace]| {
+            check_order(&current, order, Role::Owner)
+                .unwrap_err()
+                .status
+        };
         assert_eq!(
             status(&[place("a", 1), place("a", 1), place("c", 1)]).as_u16(),
             400
@@ -3895,6 +4153,70 @@ mod tests {
         assert_eq!(
             status(&[place("a", 1), place("b", 2), place("c", 1)]).as_u16(),
             409
+        );
+    }
+
+    #[test]
+    fn a_property_hidden_from_a_role_keeps_its_place_when_that_role_reorders() {
+        let mut hidden = property("b", PropertyType::Text, 1);
+        hidden.access.cashier = FieldAccess::Hidden;
+        let current = [
+            property("a", PropertyType::Text, 0),
+            hidden,
+            property("c", PropertyType::Text, 2),
+        ];
+        let moves = check_order(&current, &[place("c", 1), place("a", 1)], Role::Cashier).unwrap();
+        assert_eq!(moves, vec![("c".to_owned(), 0), ("a".to_owned(), 2)]);
+        let status = |order: &[CustomPropertyPlace]| {
+            check_order(&current, order, Role::Cashier)
+                .unwrap_err()
+                .status
+                .as_u16()
+        };
+        // Naming the hidden one is a stale order, never a way to learn of it.
+        assert_eq!(status(&[place("c", 1), place("b", 1), place("a", 1)]), 409);
+        assert_eq!(status(&[place("c", 1), place("b", 1)]), 409);
+        // The owner and the accountant see all three.
+        assert_eq!(
+            check_order(
+                &current,
+                &[place("b", 1), place("a", 1), place("c", 1)],
+                Role::Accountant
+            )
+            .unwrap(),
+            vec![("b".to_owned(), 0), ("a".to_owned(), 1)]
+        );
+    }
+
+    #[test]
+    fn access_rules_read_from_the_database_narrow_only_the_named_roles() {
+        let access = PropertyAccess::from_rules(
+            &serde_json::json!({"cashier": "hidden", "accountant": "read"}),
+        )
+        .unwrap();
+        assert_eq!(access.of(Role::Owner), FieldAccess::Edit);
+        assert_eq!(access.of(Role::Accountant), FieldAccess::Read);
+        assert_eq!(access.of(Role::Cashier), FieldAccess::Hidden);
+        let open = PropertyAccess::from_rules(&serde_json::json!({})).unwrap();
+        assert_eq!(open.of(Role::Cashier), FieldAccess::Edit);
+        let mut locked = property("x", PropertyType::Text, 0);
+        locked.access = access;
+        assert!(locked.require_edit(Role::Owner).is_ok());
+        assert_eq!(
+            locked
+                .require_edit(Role::Accountant)
+                .unwrap_err()
+                .status
+                .as_u16(),
+            403
+        );
+        assert_eq!(
+            locked
+                .require_edit(Role::Cashier)
+                .unwrap_err()
+                .status
+                .as_u16(),
+            404
         );
     }
 

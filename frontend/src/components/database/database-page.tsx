@@ -16,6 +16,7 @@ import {
   ArrowRightDoubleIcon,
   ArrowUp01Icon,
   DragDropVerticalIcon,
+  LockIcon,
   PlusSignIcon,
   ViewIcon,
   ViewOffIcon,
@@ -786,9 +787,18 @@ function PropertyRow<R>({
 
       <div ref={labelRef} className="w-30 shrink-0 md:w-40">
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger render={<DatabasePropertyLabel />}>
+          <DropdownMenuTrigger
+            render={<DatabasePropertyLabel title={column.valueLock} />}
+          >
             <HugeiconsIcon icon={column.icon} aria-hidden="true" />
             <span className="truncate">{column.label}</span>
+            {column.valueLock ? (
+              <HugeiconsIcon
+                icon={LockIcon}
+                className="size-3 shrink-0 text-muted-foreground/72"
+                aria-label={column.valueLock}
+              />
+            ) : null}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-60">
             {/* A locked column keeps its own name and always shows. */}

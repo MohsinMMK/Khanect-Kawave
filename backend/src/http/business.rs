@@ -632,7 +632,7 @@ pub async fn documents_page(
         // Left to the register, which forbids purchase scopes to cashiers.
         Default::default()
     } else {
-        custom_query_from_raw(pool, custom_kind, raw_query.as_deref()).await?
+        custom_query_from_raw(pool, custom_kind, user.role, raw_query.as_deref()).await?
     };
     let payment_states = query
         .payment_state
@@ -827,8 +827,13 @@ pub async fn devices_page(
     let ids = device_ids_filter(query.ids.as_deref())?;
     // `cp_filter` (repeatable) by the shop's device properties; `cp_sort`
     // is refused, since the pages follow the device id.
-    let custom =
-        custom_query_from_raw(&__tenant_pool, RecordKind::Device, raw_query.as_deref()).await?;
+    let custom = custom_query_from_raw(
+        &__tenant_pool,
+        RecordKind::Device,
+        user.role,
+        raw_query.as_deref(),
+    )
+    .await?;
     let mut page = list_device_page_filtered(
         &__tenant_pool,
         DeviceFilter {

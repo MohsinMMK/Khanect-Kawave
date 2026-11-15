@@ -140,8 +140,37 @@ export type CustomProperty = {
   id_prefix?: string | null
   position: number
   version: number
+  /**
+   * What the accountant and the cashier may do with it; the owner always
+   * edits. A property hidden from a role never reaches that role.
+   */
+  access: CustomPropertyAccess
   created_at: string
   updated_at: string
+}
+
+/** What a role may do with one of the shop's own properties. */
+export type FieldAccess = "edit" | "read" | "hidden"
+
+export type CustomPropertyAccess = {
+  accountant: FieldAccess
+  cashier: FieldAccess
+}
+
+/** Everyone may change a property until the owner narrows it. */
+export const OPEN_ACCESS: CustomPropertyAccess = {
+  accountant: "edit",
+  cashier: "edit",
+}
+
+/** What the signed-in role may do with a property. */
+export function accessFor(
+  property: Pick<CustomProperty, "access">,
+  role: string | undefined
+): FieldAccess {
+  if (role === "accountant") return property.access?.accountant ?? "edit"
+  if (role === "cashier") return property.access?.cashier ?? "edit"
+  return "edit"
 }
 
 /**
@@ -283,6 +312,21 @@ export function reorderCustomProperties(
   return apiRequest<CustomProperty[]>("PUT", "/api/custom-properties/order", {
     body: { record_kind: kind, order },
   })
+}
+
+/**
+ * Sets who may see and change a property. Only the owner may; a role
+ * with `read` sees it and never changes it, `hidden` never sees it.
+ */
+export function setCustomPropertyAccess(
+  id: string,
+  body: { access: CustomPropertyAccess; expected_version: number }
+) {
+  return apiRequest<CustomProperty>(
+    "PUT",
+    `/api/custom-properties/${encodeURIComponent(id)}/access`,
+    { body }
+  )
 }
 
 /** Removes a property and every record's value for it. */

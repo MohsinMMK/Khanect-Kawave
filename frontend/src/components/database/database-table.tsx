@@ -17,6 +17,7 @@ import {
   ArrowDown01Icon,
   ArrowRight01Icon,
   ArrowUp01Icon,
+  LockIcon,
   PlusSignIcon,
 } from "@hugeicons/core-free-icons"
 
@@ -1280,12 +1281,19 @@ function ColumnHeader<R>({
           render={
             <DatabaseHeaderButton
               draggable={Boolean(onDragStart)}
-              title={column.hint}
+              title={column.valueLock ?? column.hint}
             />
           }
         >
           <HugeiconsIcon icon={column.icon} aria-hidden="true" />
           <span className="truncate">{column.label}</span>
+          {column.valueLock ? (
+            <HugeiconsIcon
+              icon={LockIcon}
+              className="size-3 shrink-0 text-muted-foreground/72"
+              aria-label={column.valueLock}
+            />
+          ) : null}
           {sorted || filtered ? (
             <span className="ms-auto flex shrink-0 items-center gap-0.5 text-info-foreground print:hidden">
               {sort ? (

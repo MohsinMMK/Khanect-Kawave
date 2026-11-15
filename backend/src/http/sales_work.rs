@@ -55,8 +55,13 @@ pub async fn page(
     let sort = query.sort.as_deref().filter(|value| !value.is_empty());
     // `cp_filter` (repeatable) and `cp_sort` by the shop's quote properties;
     // either one makes the page offset-paged.
-    let custom =
-        custom_query_from_raw(&__tenant_pool, RecordKind::Quote, raw_query.as_deref()).await?;
+    let custom = custom_query_from_raw(
+        &__tenant_pool,
+        RecordKind::Quote,
+        user.role,
+        raw_query.as_deref(),
+    )
+    .await?;
     let has_custom = custom != CustomRecordQuery::default();
     if sort.is_none() && query.offset.is_none() && party_id.is_none() && !has_custom {
         return Ok(Json(

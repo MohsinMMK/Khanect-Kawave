@@ -15,6 +15,7 @@ function property(patch: Partial<CustomProperty>): CustomProperty {
     id_prefix: null,
     position: 0,
     version: 3,
+    access: { accountant: "edit", cashier: "edit" },
     created_at: "2026-11-01T00:00:00Z",
     updated_at: "2026-11-01T00:00:00Z",
     ...patch,

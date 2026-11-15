@@ -99,7 +99,8 @@ pub async fn customer_register(
         .unwrap_or_default();
     let pool = &__tenant_pool;
     // `cp_filter` (repeatable) and `cp_sort` by the shop's customer properties.
-    let custom = custom_query_from_raw(pool, RecordKind::Customer, raw_query.as_deref()).await?;
+    let custom =
+        custom_query_from_raw(pool, RecordKind::Customer, user.role, raw_query.as_deref()).await?;
     let mut page = list_customer_register_page(
         pool,
         &CustomerRegisterFilter {
@@ -170,7 +171,8 @@ pub async fn supplier_register(
         .unwrap_or_default();
     let pool = &__tenant_pool;
     // `cp_filter` (repeatable) and `cp_sort` by the shop's supplier properties.
-    let custom = custom_query_from_raw(pool, RecordKind::Supplier, raw_query.as_deref()).await?;
+    let custom =
+        custom_query_from_raw(pool, RecordKind::Supplier, user.role, raw_query.as_deref()).await?;
     let mut page = list_supplier_register_page(
         pool,
         &SupplierRegisterFilter {

@@ -45,6 +45,7 @@ const api = vi.hoisted(() => ({
   searchCustomPeople: vi.fn(),
   checkCustomTypeChange: vi.fn(),
   setBuiltInLabel: vi.fn(),
+  setCustomPropertyAccess: vi.fn(),
 }))
 
 vi.mock("@/lib/custom-properties", async (original) => ({
@@ -94,6 +95,7 @@ function property(patch: Partial<CustomProperty>): CustomProperty {
     target_kind: null,
     position: 0,
     version: 1,
+    access: { accountant: "edit", cashier: "edit" },
     created_at: "2026-11-14T00:00:00Z",
     updated_at: "2026-11-14T00:00:00Z",
     ...patch,
@@ -123,7 +125,11 @@ function Harness({ canWrite }: { canWrite: boolean }) {
   return (
     <>
       {custom.columns.map((column) => (
-        <div key={column.id} data-testid={column.id}>
+        <div
+          key={column.id}
+          data-testid={column.id}
+          data-lock={column.valueLock}
+        >
           <span>{column.label}</span>
           {column.cell(ROW, false)}
           {column.edit ? (
@@ -251,6 +257,68 @@ describe("useCustomProperties", () => {
     expect(await screen.findByDisplayValue("Gold")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "New property" })).toBeNull()
     expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull()
+  })
+
+  it("only shows a property the owner made view only for the role", async () => {
+    signedIn.user = {
+      id: "u2",
+      username: "books",
+      role: "accountant",
+      capabilities: ["party_write", "schema_manage"],
+    }
+    show({
+      properties: [
+        property({ access: { accountant: "read", cashier: "hidden" } }),
+      ],
+      values: { c1: { p1: "Gold" } },
+    })
+    expect(await screen.findByText("Gold")).toBeTruthy()
+    // No field, a lock with its reason, and nothing to rename or edit.
+    expect(screen.queryByDisplayValue("Gold")).toBeNull()
+    expect(screen.getByTestId("custom-p1").dataset.lock).toBe(
+      "Only the owner can change this"
+    )
+    expect(screen.queryByRole("button", { name: /Edit property/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull()
+    // Defining new properties is still theirs.
+    expect(screen.getByRole("button", { name: "New property" })).toBeTruthy()
+  })
+
+  it("lets only the owner say who can edit a property", async () => {
+    const user = userEvent.setup()
+    show({ properties: [property({})], values: {} })
+    api.setCustomPropertyAccess.mockResolvedValue(
+      property({
+        version: 2,
+        access: { accountant: "edit", cashier: "hidden" },
+      })
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Tier" })
+    )
+    await user.click(screen.getByRole("button", { name: /Who can edit/ }))
+    const cashier = screen.getByRole("group", { name: "Cashier" })
+    await user.click(within(cashier).getByRole("button", { name: "Hidden" }))
+    await waitFor(() =>
+      expect(api.setCustomPropertyAccess).toHaveBeenCalledWith("p1", {
+        access: { accountant: "edit", cashier: "hidden" },
+        expected_version: 1,
+      })
+    )
+    cleanup()
+
+    signedIn.user = {
+      id: "u2",
+      username: "books",
+      role: "accountant",
+      capabilities: ["party_write", "schema_manage"],
+    }
+    show({ properties: [property({})], values: {} })
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Tier" })
+    )
+    expect(screen.getByRole("button", { name: "Remove property" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Who can edit/ })).toBeNull()
   })
 
   it("adds a property from its name and type, then edits it in place", async () => {

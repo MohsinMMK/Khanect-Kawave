@@ -183,6 +183,11 @@ export type DatabaseColumn<R> = {
   /** Shown on hover over the header. */
   hint?: string
   /**
+   * The values only show for this person, such as a property the owner
+   * made view only for their role: a lock by the name, this its reason.
+   */
+  valueLock?: string
+  /**
    * How the value reads on a card or a list row (read only); defaults to
    * the value as text.
    */

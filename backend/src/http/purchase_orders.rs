@@ -57,6 +57,7 @@ pub async fn page(
     let custom = custom_query_from_raw(
         &__tenant_pool,
         RecordKind::PurchaseOrder,
+        user.role,
         raw_query.as_deref(),
     )
     .await?;

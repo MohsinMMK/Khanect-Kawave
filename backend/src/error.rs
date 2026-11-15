@@ -66,6 +66,18 @@ impl AppError {
         )
     }
 
+    /// The shop's own property is one the caller's role may read but not
+    /// change (`custom_property_access`).
+    pub fn field_locked(field: &str) -> Self {
+        let mut error = Self::new(
+            StatusCode::FORBIDDEN,
+            "field_locked",
+            "Only the owner can change this.",
+        );
+        error.details = Some(serde_json::json!({ "field": field }));
+        error
+    }
+
     /// The Console suspended this shop (`docs/specs/platform.md`, Shop
     /// states): staff sign-in, switch and every staff route.
     pub fn shop_suspended() -> Self {

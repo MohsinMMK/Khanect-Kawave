@@ -60,8 +60,13 @@ pub async fn brands_register_route(
     };
     let active = status_filter(&query.status)?;
     // `cp_filter` (repeatable) and `cp_sort` by the shop's brand properties.
-    let custom =
-        custom_query_from_raw(&pool, RecordKind::CatalogBrand, raw_query.as_deref()).await?;
+    let custom = custom_query_from_raw(
+        &pool,
+        RecordKind::CatalogBrand,
+        user.role,
+        raw_query.as_deref(),
+    )
+    .await?;
     Ok(Json(
         list_brand_register_page(
             &pool,
@@ -113,8 +118,13 @@ pub async fn models_register_route(
     };
     let active = status_filter(&query.status)?;
     // `cp_filter` (repeatable) and `cp_sort` by the shop's model properties.
-    let custom =
-        custom_query_from_raw(&pool, RecordKind::CatalogProduct, raw_query.as_deref()).await?;
+    let custom = custom_query_from_raw(
+        &pool,
+        RecordKind::CatalogProduct,
+        user.role,
+        raw_query.as_deref(),
+    )
+    .await?;
     Ok(Json(
         list_model_register_page(
             &pool,

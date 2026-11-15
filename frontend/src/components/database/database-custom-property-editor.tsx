@@ -5,6 +5,7 @@ import {
   MoreHorizontalIcon,
   PlusSignIcon,
   Tick02Icon,
+  UserLock01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
@@ -31,15 +32,19 @@ import {
   createCustomProperty,
   removeCustomProperty,
   reorderCustomProperties,
+  setCustomPropertyAccess,
   type CustomOptionColor,
   type CustomProperty,
   type CustomPropertyOption,
   type CustomPropertyOptionWrite,
+  type CustomPropertyAccess,
   type CustomPropertyType,
   type CustomRecordKind,
+  type FieldAccess,
   type CustomStatusGroup,
   type CustomTypeCheck,
 } from "@/lib/custom-properties"
+import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { toast } from "@/lib/toast"
@@ -114,6 +119,29 @@ type Step =
       check: CustomTypeCheck
     }
   | { step: "remove" }
+  /** Who may see and change it: the owner's choice. */
+  | { step: "access" }
+
+/** What a role may do with a property, in the shop's words. */
+const ACCESS_CHOICES: { value: FieldAccess; label: string }[] = [
+  { value: "edit", label: "Can edit" },
+  { value: "read", label: "Can view" },
+  { value: "hidden", label: "Hidden" },
+]
+
+const ACCESS_ROLES: { role: keyof CustomPropertyAccess; label: string }[] = [
+  { role: "accountant", label: "Accountant" },
+  { role: "cashier", label: "Cashier" },
+]
+
+/** Who may change a property, short: the main step's value. */
+function accessSummary(access: CustomPropertyAccess) {
+  if (access.accountant === "edit" && access.cashier === "edit")
+    return "Everyone"
+  if (access.accountant === access.cashier)
+    return access.cashier === "read" ? "View only" : "Owner only"
+  return "Limited"
+}
 
 /** A kind's properties in their column order. */
 function inOrder(properties: readonly CustomProperty[]) {
@@ -205,6 +233,9 @@ export function CustomPropertyEditor({
     listRef.current = properties
   }, [properties])
   const createKey = useIdempotencyKey("custom-property")
+  const { user } = useAuth()
+  // Only the owner says who may see and change a property.
+  const isOwner = user?.role === "owner"
 
   function freshest(propertyId: string) {
     const read = listRef.current.find((item) => item.id === propertyId)
@@ -248,6 +279,23 @@ export function CustomPropertyEditor({
     newest.current = changed
     setLatest(changed)
     await onChanged()
+  }
+
+  /** One role's access, from the property as it is when its turn comes. */
+  function setAccess(role: keyof CustomPropertyAccess, access: FieldAccess) {
+    const propertyId = property?.id
+    if (!propertyId) return Promise.resolve()
+    return run(async () => {
+      const current = freshest(propertyId)
+      if (!current || current.access[role] === access) return
+      const changed = await setCustomPropertyAccess(current.id, {
+        access: { ...current.access, [role]: access },
+        expected_version: current.version,
+      })
+      newest.current = changed
+      setLatest(changed)
+      await onChanged()
+    })
   }
 
   /** A change, made from the property as it is when its turn comes. */
@@ -542,6 +590,42 @@ export function CustomPropertyEditor({
       </div>
     )
 
+  if (step.step === "access")
+    return (
+      <div className="flex flex-col">
+        <PanelHeader
+          title="Who can edit"
+          onBack={() => setStep({ step: "main" })}
+          onClose={onClose}
+        />
+        {ACCESS_ROLES.map(({ role, label }, index) => (
+          <div key={role} role="group" aria-label={label}>
+            {index ? <PanelSeparator /> : null}
+            <PanelLabel action={index ? undefined : busy}>{label}</PanelLabel>
+            {ACCESS_CHOICES.map((choice) => {
+              const current = property.access[role] === choice.value
+              return (
+                <PanelRow
+                  key={choice.value}
+                  selected={current}
+                  disabled={pending}
+                  value={
+                    current ? (
+                      <HugeiconsIcon icon={Tick02Icon} aria-hidden="true" />
+                    ) : undefined
+                  }
+                  onClick={() => void setAccess(role, choice.value)}
+                >
+                  {choice.label}
+                </PanelRow>
+              )
+            })}
+          </div>
+        ))}
+        {problem ? <PanelProblem>{problem}</PanelProblem> : null}
+      </div>
+    )
+
   const type = PROPERTY_TYPES[property.property_type]
   const target = TARGETS.find((item) => item.value === property.target_kind)
   return (
@@ -595,6 +679,16 @@ export function CustomPropertyEditor({
         </>
       ) : null}
       <PanelSeparator />
+      {isOwner ? (
+        <PanelRow
+          icon={UserLock01Icon}
+          step
+          value={accessSummary(property.access)}
+          onClick={() => setStep({ step: "access" })}
+        >
+          Who can edit
+        </PanelRow>
+      ) : null}
       <Order property={property} properties={properties} onMove={move} />
       <PanelRow
         icon={Delete02Icon}

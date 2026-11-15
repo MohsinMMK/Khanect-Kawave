@@ -101,6 +101,8 @@ type Common<R> = {
   filter?: string
   group?: string
   hint?: string
+  /** The values only show for this person; why (`DatabaseColumn.valueLock`). */
+  valueLock?: string
   /**
    * Whether this row's value may change now, such as not on an archived
    * record. Only asked when the property has `save`.
@@ -659,6 +661,7 @@ export function propertyColumn<R>(spec: PropertySpec<R>): DatabaseColumn<R> {
     ...(spec.filter ? { filter: spec.filter } : {}),
     ...(spec.group ? { group: spec.group } : {}),
     ...(spec.hint ? { hint: spec.hint } : {}),
+    ...(spec.valueLock ? { valueLock: spec.valueLock } : {}),
     ...(spec.edit ? { edit: spec.edit } : {}),
     ...(spec.retype ? { retype: spec.retype } : {}),
     ...(spec.rename ? { rename: spec.rename } : {}),

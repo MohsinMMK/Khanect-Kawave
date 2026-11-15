@@ -28,6 +28,7 @@ import {
   type CustomSystemLinks,
   type RecordStamp,
   SYSTEM_LINKS_SHOWN,
+  accessFor,
 } from "@/lib/custom-properties"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
@@ -182,6 +183,7 @@ export function useCustomProperties<R>({
   // change the records; setting values follows `canWrite`.
   const { user } = useAuth()
   const canDefine = canWrite && can(user, "schema_manage")
+  const role = user?.role
 
   /** The newest write started for each cell, so an older answer yields. */
   const latestWrite = useRef(new Map<string, number>())
@@ -508,18 +510,26 @@ export function useCustomProperties<R>({
     }
     const valueOf = (row: R, property: CustomProperty) =>
       data.values[rowId(row)]?.[property.id]
+    // A property the owner made view only for this role: its values only
+    // show, and it is not theirs to rename, retype or edit.
+    const opened = (property: CustomProperty) =>
+      accessFor(property, role) === "edit"
+    const writes = (property: CustomProperty) => canWrite && opened(property)
+    const defines = (property: CustomProperty) => canDefine && opened(property)
+    const valueLockOf = (property: CustomProperty) =>
+      opened(property) ? undefined : VIEW_ONLY
     const editOf = (property: CustomProperty): DatabaseEdit | undefined =>
-      canDefine
+      defines(property)
         ? { label: "Edit property", panel: panelOf(property.id) }
         : undefined
     const renameOf = (property: CustomProperty) =>
-      canDefine
+      defines(property)
         ? (name: string) => {
             if (name !== property.name) void rename(property, name)
           }
         : undefined
     const retypeOf = (property: CustomProperty): DatabaseRetype | undefined =>
-      canDefine
+      defines(property)
         ? {
             current: property.property_type,
             options: RETYPE_OPTIONS,
@@ -542,15 +552,16 @@ export function useCustomProperties<R>({
           edit: editOf(property),
           rename: renameOf(property),
           retype: retypeOf(property),
+          valueLock: valueLockOf(property),
           read: (row) => linksOf(valueOf(row, property), target, data.records),
-          search: canWrite
+          search: writes(property)
             ? async (text) =>
                 (await searchCustomRecords(target, text)).map((record) => ({
                   kind: target,
                   ...record,
                 }))
             : undefined,
-          save: canWrite
+          save: writes(property)
             ? (row, next) => saveLinks(property, rowId(row), next)
             : undefined,
         })
@@ -563,18 +574,20 @@ export function useCustomProperties<R>({
           edit: editOf(property),
           rename: renameOf(property),
           retype: retypeOf(property),
+          valueLock: valueLockOf(property),
           read: (row) => peopleOf(valueOf(row, property), data.records),
-          search: canWrite ? searchCustomPeople : undefined,
-          save: canWrite
+          search: writes(property) ? searchCustomPeople : undefined,
+          save: writes(property)
             ? (row, next) => savePeople(property, rowId(row), next)
             : undefined,
         })
       return customColumn<R>({
         property,
         read: (row) => valueOf(row, property),
-        save: canWrite
+        save: writes(property)
           ? (row, next) => save(property.id, rowId(row), next)
           : undefined,
+        valueLock: valueLockOf(property),
         editable,
         edit: editOf(property),
         rename: renameOf(property),
@@ -608,6 +621,7 @@ export function useCustomProperties<R>({
     rename,
     renameBuiltIn,
     panelOf,
+    role,
   ])
 
   // A select or status property groups a board; moving a card sets its
@@ -635,18 +649,24 @@ export function useCustomProperties<R>({
             ? value
             : ""
         },
-        move: canWrite
-          ? (row: R, to: string) => {
-              if (editable && !editable(row))
-                return Promise.reject(
-                  new Error(`This record's ${property.name} cannot change now.`)
-                )
-              return save(property.id, rowId(row), to)
-            }
-          : undefined,
-        locked: `Only people who may change ${noun} can move them`,
+        move:
+          canWrite && accessFor(property, role) === "edit"
+            ? (row: R, to: string) => {
+                if (editable && !editable(row))
+                  return Promise.reject(
+                    new Error(
+                      `This record's ${property.name} cannot change now.`
+                    )
+                  )
+                return save(property.id, rowId(row), to)
+              }
+            : undefined,
+        locked:
+          accessFor(property, role) === "edit"
+            ? `Only people who may change ${noun} can move them`
+            : VIEW_ONLY,
       }))
-  }, [data, rowId, canWrite, editable, save, noun])
+  }, [data, rowId, canWrite, editable, save, noun, role])
 
   const addNew = useMemo<DatabasePanelAction | undefined>(
     () => (canDefine ? { label: addLabel, panel: panelOf(null) } : undefined),
@@ -657,6 +677,8 @@ export function useCustomProperties<R>({
 }
 
 const NO_GROUPS: never[] = []
+/** Why a property's values only show for this person. */
+const VIEW_ONLY = "Only the owner can change this"
 const NO_PROPERTIES: never[] = []
 const NO_STAMPS: never[] = []
 const NO_LABELS: Record<string, string> = {}
@@ -1069,6 +1091,7 @@ function customColumn<R>({
   property,
   read,
   save,
+  valueLock,
   editable,
   edit,
   rename,
@@ -1077,6 +1100,7 @@ function customColumn<R>({
   property: CustomProperty
   read: (row: R) => CustomPropertyValue | undefined
   save?: (row: R, next: CustomPropertyValue) => Promise<unknown>
+  valueLock?: string
   editable?: (row: R) => boolean
   edit?: DatabaseEdit
   rename?: (name: string) => void
@@ -1085,6 +1109,7 @@ function customColumn<R>({
   const common = {
     id: customColumnId(property.id),
     label: property.name,
+    ...(valueLock ? { valueLock } : {}),
     editable,
     edit,
     rename,

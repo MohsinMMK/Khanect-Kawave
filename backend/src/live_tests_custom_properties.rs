@@ -1713,3 +1713,205 @@ async fn built_in_links_read_the_foreign_keys_and_hide_purchasing_from_a_cashier
     .await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn the_owner_hides_a_property_from_a_role_or_makes_it_read_only() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "fa_owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    let owner = login(router.clone(), "fa_owner", "correct-horse-battery").await;
+    for (name, role) in [("fa_books", "accountant"), ("fa_till", "cashier")] {
+        let created = write(
+            router.clone(),
+            Method::POST,
+            "/api/users",
+            serde_json::json!({"username": name, "password": format!("{name}-pass-1"), "role": role}),
+            &owner,
+        )
+        .await;
+        assert_eq!(created.status(), StatusCode::CREATED);
+    }
+    let accountant = login(router.clone(), "fa_books", "fa_books-pass-1").await;
+    let cashier = login(router.clone(), "fa_till", "fa_till-pass-1").await;
+    sqlx::raw_sql(
+        "INSERT INTO parties (id, display_name, is_customer, is_supplier)
+         VALUES ('fa-customer', 'Aisha', TRUE, FALSE);",
+    )
+    .execute(&pool)
+    .await
+    .expect("record fixture");
+
+    let mut ids = Vec::new();
+    for (name, key) in [("Margin note", "fa-1"), ("Tier", "fa-2")] {
+        let response = write(
+            router.clone(),
+            Method::POST,
+            "/api/custom-properties",
+            serde_json::json!({
+                "record_kind": "customer", "name": name, "property_type": "text",
+                "idempotency_key": key
+            }),
+            &owner,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let property = json_body(response).await;
+        assert_eq!(
+            property["access"],
+            serde_json::json!({"accountant": "edit", "cashier": "edit"})
+        );
+        ids.push(property["id"].as_str().unwrap().to_owned());
+    }
+    let (note, tier) = (ids[0].clone(), ids[1].clone());
+    let note_path = format!("/api/custom-properties/{note}");
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("{note_path}/values/fa-customer"),
+        serde_json::json!({"value": "Buys at cost"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Only the owner sets who may see and change a property.
+    let rule = serde_json::json!({
+        "access": {"accountant": "read", "cashier": "hidden"},
+        "expected_version": 1
+    });
+    for cookies in [&accountant, &cashier] {
+        let response = write(
+            router.clone(),
+            Method::PUT,
+            &format!("{note_path}/access"),
+            rule.clone(),
+            cookies,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("{note_path}/access"),
+        rule.clone(),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let changed = json_body(response).await;
+    assert_eq!(
+        changed["access"],
+        serde_json::json!({"accountant": "read", "cashier": "hidden"})
+    );
+    assert_eq!(changed["version"], 2);
+    // A stale version is refused; the same rule again changes nothing.
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("{note_path}/access"),
+        rule,
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action = 'custom_property.access'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audits, 1);
+
+    // The cashier never receives the hidden property, its values or its name.
+    let seen = properties(router.clone(), "customer", &cashier).await;
+    let text = seen.to_string();
+    assert_eq!(seen["properties"].as_array().unwrap().len(), 1);
+    assert_eq!(seen["properties"][0]["id"], tier.as_str());
+    assert!(
+        !text.contains("Margin note") && !text.contains("Buys at cost"),
+        "{text}"
+    );
+    // Filtering, setting or changing it is as if it were not there.
+    let response = get_authed(
+        router.clone(),
+        &format!("/api/parties/customers?status=active&cp_filter={note}:contains:cost"),
+        &cashier,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("{note_path}/values/fa-customer"),
+        serde_json::json!({"value": "x"}),
+        &cashier,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let history = get_authed(
+        router.clone(),
+        "/api/records/customer/fa-customer/activity",
+        &cashier,
+    )
+    .await;
+    assert_eq!(history.status(), StatusCode::OK);
+    let text = json_body(history).await.to_string();
+    assert!(
+        !text.contains("Buys at cost") && !text.contains(&note),
+        "{text}"
+    );
+
+    // The accountant reads it but may not change its value.
+    let seen = properties(router.clone(), "customer", &accountant).await;
+    assert_eq!(seen["values"]["fa-customer"][&note], "Buys at cost");
+    assert_eq!(seen["properties"][0]["access"]["accountant"], "read");
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("{note_path}/values/fa-customer"),
+        serde_json::json!({"value": "Changed"}),
+        &accountant,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let body = json_body(response).await;
+    assert_eq!(body["error"]["code"], "field_locked");
+    assert_eq!(body["error"]["details"]["field"], note.as_str());
+    // Nor rename it, though the accountant manages the shop's fields.
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &note_path,
+        serde_json::json!({"expected_version": 2, "name": "Note"}),
+        &accountant,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    // Back to everyone: no rule is left behind.
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("{note_path}/access"),
+        serde_json::json!({
+            "access": {"accountant": "edit", "cashier": "edit"},
+            "expected_version": 2
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let rules: i64 = sqlx::query_scalar("SELECT count(*) FROM custom_property_access")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rules, 0);
+    let seen = properties(router.clone(), "customer", &cashier).await;
+    assert_eq!(seen["properties"].as_array().unwrap().len(), 2);
+}

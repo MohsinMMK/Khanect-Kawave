@@ -2,7 +2,8 @@
 //! history log kept about one customer, supplier, catalog record or device,
 //! newest first, with who made it and what changed. Read-only; the log is
 //! never rewritten. A cashier never sees credit or cost figures here, the
-//! same as on the record itself (the reference cost stays open to them).
+//! same as on the record itself (the reference cost stays open to them), and
+//! nobody sees edits to a property hidden from their role.
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -81,6 +82,8 @@ pub async fn record_activity(
         .bind(RECORD_ACTIVITY_LIMIT)
         .fetch_all(pool)
         .await?;
+    // A value edit on a property hidden from the role is left out whole.
+    let hidden = crate::domain::custom_properties::hidden_property_ids(pool, role).await?;
     let mut activity = Vec::with_capacity(rows.len());
     for row in rows {
         let action: String = row.try_get("action")?;
@@ -88,6 +91,11 @@ pub async fn record_activity(
             continue;
         }
         let entity_type: String = row.try_get("entity_type")?;
+        if entity_type == "custom_property"
+            && hidden.contains(&row.try_get::<String, _>("entity_id")?)
+        {
+            continue;
+        }
         let payload: Value = row.try_get("payload")?;
         let actor_id: Option<String> = row.try_get("actor_user_id")?;
         let actor_name: Option<String> = row.try_get("actor_name")?;

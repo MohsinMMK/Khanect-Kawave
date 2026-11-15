@@ -1,6 +1,8 @@
 //! Properties a shop adds itself to its customers, suppliers, catalog items,
 //! models, brands, services and devices, and each record's value for them.
-//! Everyone who reads the records reads them. Adding, changing, reordering
+//! Everyone who reads the records reads them, apart from a property the
+//! owner hid from their role; one the owner made read-only for a role is
+//! never changed by it (`custom_property_access`). Adding, changing, reordering
 //! and removing a property changes the shop's setup, so it needs
 //! `schema_manage`; setting a record's value needs the right to change
 //! that kind of record.
@@ -13,13 +15,14 @@ use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::custom_properties::{
-    BuiltInFieldCheck, BuiltInFieldCopy, BuiltInLabelWrite, CustomProperty, CustomPropertyChange,
-    CustomPropertyChanged, CustomPropertyCreate, CustomPropertyOrder, CustomPropertyRemove,
-    CustomPropertyRemoved, CustomPropertySet, CustomTypeCheck, CustomTypeCheckResult, CustomValue,
-    CustomValueWrite, RecordKind, RecordLabel, change_custom_property, check_built_in_field,
-    check_type_change, copy_built_in_field, create_custom_property, custom_property_kind,
-    list_custom_properties, remove_custom_property, reorder_custom_properties, search_people,
-    search_records, set_built_in_label, set_custom_value,
+    BuiltInFieldCheck, BuiltInFieldCopy, BuiltInLabelWrite, CustomProperty,
+    CustomPropertyAccessWrite, CustomPropertyChange, CustomPropertyChanged, CustomPropertyCreate,
+    CustomPropertyOrder, CustomPropertyRemove, CustomPropertyRemoved, CustomPropertySet,
+    CustomTypeCheck, CustomTypeCheckResult, CustomValue, CustomValueWrite, RecordKind, RecordLabel,
+    change_custom_property, check_built_in_field, check_type_change, copy_built_in_field,
+    create_custom_property, custom_property_kind, list_custom_properties, remove_custom_property,
+    reorder_custom_properties, search_people, search_records, set_built_in_label, set_custom_value,
+    set_property_access,
 };
 use crate::error::AppError;
 
@@ -64,7 +67,7 @@ pub async fn list(
 ) -> Result<Json<CustomPropertySet>, AppError> {
     let pool = user.tenant_pool(&state)?;
     require_read(&user, query.record_kind)?;
-    let set = list_custom_properties(&pool, query.record_kind).await?;
+    let set = list_custom_properties(&pool, query.record_kind, user.role).await?;
     Ok(Json(if user.role == Role::Cashier {
         set.without_purchasing()
     } else {
@@ -119,7 +122,7 @@ pub async fn type_check(
 ) -> Result<Json<CustomTypeCheckResult>, AppError> {
     let pool = user.tenant_pool(&state)?;
     user.require_capability(Capability::SchemaManage)?;
-    Ok(Json(check_type_change(&pool, &id, body).await?))
+    Ok(Json(check_type_change(&pool, user.role, &id, body).await?))
 }
 
 /// What turning a built-in column into the shop's own property of a type
@@ -196,7 +199,7 @@ pub async fn change(
     let pool = user.tenant_pool(&state)?;
     user.require_capability(Capability::SchemaManage)?;
     Ok(Json(
-        change_custom_property(&pool, &user.id, &id, body).await?,
+        change_custom_property(&pool, &user.id, user.role, &id, body).await?,
     ))
 }
 
@@ -210,7 +213,7 @@ pub async fn reorder(
     let pool = user.tenant_pool(&state)?;
     user.require_capability(Capability::SchemaManage)?;
     Ok(Json(
-        reorder_custom_properties(&pool, &user.id, body).await?,
+        reorder_custom_properties(&pool, &user.id, user.role, body).await?,
     ))
 }
 
@@ -223,7 +226,7 @@ pub async fn remove(
     let pool = user.tenant_pool(&state)?;
     user.require_capability(Capability::SchemaManage)?;
     Ok(Json(
-        remove_custom_property(&pool, &user.id, &id, body).await?,
+        remove_custom_property(&pool, &user.id, user.role, &id, body).await?,
     ))
 }
 
@@ -241,6 +244,19 @@ pub async fn set_value(
         return Err(AppError::forbidden());
     }
     Ok(Json(
-        set_custom_value(&pool, &user.id, &id, &record_id, body).await?,
+        set_custom_value(&pool, &user.id, user.role, &id, &record_id, body).await?,
     ))
+}
+
+/// Who may see and change a property: the accountant's and the cashier's
+/// access, each `edit`, `read` or `hidden`. Only the owner sets it.
+pub async fn access(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Json(body): Json<CustomPropertyAccessWrite>,
+) -> Result<Json<CustomProperty>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner])?;
+    Ok(Json(set_property_access(&pool, &user.id, &id, body).await?))
 }

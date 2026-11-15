@@ -492,6 +492,10 @@ pub(crate) fn router_with_document_dependencies(
             put(custom_properties::change).delete(custom_properties::remove),
         )
         .route(
+            "/api/custom-properties/{id}/access",
+            put(custom_properties::access),
+        )
+        .route(
             "/api/custom-properties/{id}/type-check",
             post(custom_properties::type_check),
         )
