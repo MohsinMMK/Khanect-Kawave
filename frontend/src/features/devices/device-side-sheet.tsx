@@ -213,6 +213,7 @@ export function DeviceSideSheet({
       noun="device"
       ids={ids}
       currentId={viewId}
+      history={{ kind: "device", id: viewId }}
       onSwitch={onSwitch}
       onClose={onClose}
       closing={exit.closing}

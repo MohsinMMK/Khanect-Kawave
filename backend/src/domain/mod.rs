@@ -52,6 +52,7 @@ pub mod promotions;
 pub mod purchase;
 pub mod purchase_orders;
 pub mod readiness;
+pub mod record_activity;
 pub mod reorder;
 pub mod reports;
 pub mod reservations;

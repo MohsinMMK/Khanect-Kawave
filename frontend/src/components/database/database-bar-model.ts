@@ -66,10 +66,11 @@ export function viewChanges<R>(
   const view = views.active
   if (fixedShape(view)) return []
   const start = views.starting
-  const startHidden = new Set(start?.hidden ?? [])
   const changes: string[] = []
   const hidden = columns.filter(
-    (column) => columnHidden(column, view) !== startHidden.has(column.id)
+    (column) =>
+      columnHidden(column, view) !==
+      columnHidden(column, start ?? { hidden: [] })
   ).length
   if (hidden) {
     changes.push(

@@ -452,6 +452,7 @@ export function CatalogItemSheet({
       noun="item"
       ids={nav?.ids}
       currentId={nav?.currentId ?? viewId}
+      history={{ kind: "catalog_item", id: nav?.currentId ?? viewId }}
       onSwitch={nav?.onSwitch}
       onClose={onClose}
       closing={exit.closing}

@@ -423,6 +423,7 @@ export function CatalogBrandSheet({
           noun="brand"
           ids={nav?.ids}
           currentId={nav?.currentId ?? viewId}
+          history={{ kind: "catalog_brand", id: nav?.currentId ?? viewId }}
           onSwitch={nav?.onSwitch}
           onClose={onClose}
           closing={exit.closing}

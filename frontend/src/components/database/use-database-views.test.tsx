@@ -5,7 +5,7 @@ import { ApiRequestError } from "@/lib/http"
 import { sessionRuntime } from "@/lib/session-runtime"
 import type { ViewSets } from "@/lib/database-views"
 
-import { makeView } from "./database-model"
+import { columnHidden, makeView } from "./database-model"
 import {
   flushDatabaseViewsForTests,
   resetDatabaseViewsForTests,
@@ -510,5 +510,19 @@ describe("replaceColumn", () => {
       result.current.replaceColumn("group", "cp-1", ["phone", "group", "cp-1"])
     )
     expect(result.current.views[0].hidden).not.toContain("cp-1")
+  })
+
+  it("shows a stamp column by name and hides it again", () => {
+    const { result } = renderHook(() =>
+      useDatabaseViews("kawave.test.stamps.v1", TWO)
+    )
+    const stamp = { id: "stamp-created_at" }
+    expect(columnHidden(stamp, result.current.active)).toBe(true)
+    act(() => result.current.toggleHidden("stamp-created_at"))
+    expect(result.current.active.shown).toEqual(["stamp-created_at"])
+    expect(result.current.active.hidden).not.toContain("stamp-created_at")
+    expect(columnHidden(stamp, result.current.active)).toBe(false)
+    act(() => result.current.toggleHidden("stamp-created_at"))
+    expect(columnHidden(stamp, result.current.active)).toBe(true)
   })
 })

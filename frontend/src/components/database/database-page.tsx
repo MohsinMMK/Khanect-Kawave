@@ -56,6 +56,10 @@ import {
 } from "./database-model"
 import { DatabaseTypeItems, MenuNameField } from "./database-column-menu"
 import { DatabasePanelPopover } from "./database-property-panel"
+import {
+  RecordHistoryButton,
+  type RecordHistorySource,
+} from "./database-record-history"
 import { renameColumn, type DatabaseViews } from "./use-database-views"
 import { useSortableDrag } from "./use-sortable-drag"
 
@@ -117,6 +121,7 @@ export function DatabasePeek({
   closeDisabled = false,
   covered: coveredFromOutside = false,
   editedAt,
+  history,
   actions,
   footer,
   unsaved,
@@ -147,6 +152,8 @@ export function DatabasePeek({
   covered?: boolean
   /** When the record last changed, for "Edited 5 minutes ago". */
   editedAt?: string | null
+  /** The record's history, opened from the band's History button. */
+  history?: RecordHistorySource
   /** The band's end: the record's ⋯ menu and any other page actions. */
   actions?: ReactNode
   /** The page's own actions under the scrolling page, such as Print / PDF or Save changes. */
@@ -365,6 +372,7 @@ export function DatabasePeek({
         ) : null}
         <span className="flex-1" />
         {editedAt ? <EditedAgo at={editedAt} /> : null}
+        {history ? <RecordHistoryButton {...history} /> : null}
         {actions}
       </DatabasePeekBand>
       <DatabasePeekBody ref={bodyRef}>

@@ -156,6 +156,22 @@ export type CustomPropertySet = {
   records: Record<string, string>
   /** The links other records hold to records of this kind. */
   back_links: CustomBackLinks[]
+  /**
+   * Who made each record and who changed it last, and when, by record id.
+   * A person's id names them in `records`; null is Kawave itself or a
+   * record from before stamps were kept.
+   */
+  stamps: Record<string, RecordStamp>
+  /** Built-in column names the shop renamed, by field. */
+  labels: Record<string, string>
+}
+
+/** When a record was made and last changed, and by whom. */
+export type RecordStamp = {
+  created_at: string
+  created_by: string | null
+  edited_at: string
+  edited_by: string | null
 }
 
 /**
@@ -322,6 +338,52 @@ export function copyBuiltInField(body: {
     "POST",
     "/api/custom-properties/from-field",
     { body }
+  )
+}
+
+/**
+ * Renames a built-in column (`field`) for the whole shop, in every view; a
+ * null or blank label puts back the column's own name. Returns the kind's
+ * renamed columns.
+ */
+export function setBuiltInLabel(body: {
+  record_kind: CustomRecordKind
+  field: string
+  label: string | null
+}) {
+  return apiRequest<Record<string, string>>(
+    "PUT",
+    "/api/custom-properties/labels",
+    { body }
+  )
+}
+
+/** One field a history entry changed, as it read before and after. */
+export type RecordFieldChange = {
+  field: string
+  before: unknown
+  after: unknown
+}
+
+/** One entry in a record's history, newest first. */
+export type RecordActivity = {
+  id: string
+  occurred_at: string
+  /** Who did it; null is Kawave itself. */
+  actor: { id: string; name: string } | null
+  /** What was done, such as `party.update` or `custom_property.set_value`. */
+  action: string
+  /** The shop's own property a value edit changed. */
+  property_id?: string
+  property?: string
+  changes: RecordFieldChange[]
+}
+
+/** A record's history, newest first: at most the last hundred entries. */
+export function fetchRecordActivity(kind: CustomRecordKind, id: string) {
+  return apiRequest<RecordActivity[]>(
+    "GET",
+    `/api/records/${kind}/${encodeURIComponent(id)}/activity`
   )
 }
 

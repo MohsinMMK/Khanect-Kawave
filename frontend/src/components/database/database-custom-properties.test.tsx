@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { Clock01Icon } from "@hugeicons/core-free-icons"
 import { useState } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -35,6 +36,7 @@ const api = vi.hoisted(() => ({
   searchCustomRecords: vi.fn(),
   searchCustomPeople: vi.fn(),
   checkCustomTypeChange: vi.fn(),
+  setBuiltInLabel: vi.fn(),
 }))
 
 vi.mock("@/lib/custom-properties", async (original) => ({
@@ -63,6 +65,16 @@ type Row = { id: string; name: string }
 const ROW: Row = { id: "c1", name: "Aisha" }
 const rowId = (row: Row) => row.id
 const NO_COLUMNS: never[] = []
+// The page's own columns for a test; none unless a test sets them.
+let pageColumns: DatabaseColumn<Row>[] = NO_COLUMNS
+const PHONE: DatabaseColumn<Row> = {
+  id: "phone",
+  label: "Phone",
+  icon: Clock01Icon,
+  width: 160,
+  value: () => "",
+  cell: () => null,
+}
 
 function property(patch: Partial<CustomProperty>): CustomProperty {
   return {
@@ -88,7 +100,7 @@ function property(patch: Partial<CustomProperty>): CustomProperty {
 function Harness({ canWrite }: { canWrite: boolean }) {
   const custom = useCustomProperties<Row>({
     kind: "customer",
-    columns: NO_COLUMNS,
+    columns: pageColumns,
     rowId,
     canWrite,
   })
@@ -160,6 +172,8 @@ function show(
   api.fetchCustomProperties.mockResolvedValue({
     records: {},
     back_links: [],
+    stamps: {},
+    labels: {},
     ...set,
   })
   const client = new QueryClient({
@@ -175,6 +189,7 @@ function show(
 beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset()
   signedIn.user = { id: "u1", username: "owner", role: "owner" }
+  pageColumns = NO_COLUMNS
 })
 
 describe("useCustomProperties", () => {
@@ -297,6 +312,61 @@ describe("useCustomProperties", () => {
         id_prefix: undefined,
       })
     )
+  })
+
+  it("renames a built-in column for the whole shop", async () => {
+    const user = userEvent.setup()
+    pageColumns = [PHONE]
+    show({ properties: [], values: {}, labels: { phone: "Mobile" } })
+    // The shop's name for it is the one shown.
+    expect(await screen.findByText("Mobile")).toBeTruthy()
+    api.setBuiltInLabel.mockResolvedValue({ phone: "Level" })
+    await user.click(screen.getByRole("button", { name: "Rename Mobile" }))
+    await waitFor(() =>
+      expect(api.setBuiltInLabel).toHaveBeenCalledWith({
+        record_kind: "customer",
+        field: "phone",
+        label: "Level",
+      })
+    )
+    expect(await screen.findByText("Level")).toBeTruthy()
+  })
+
+  it("leaves a built-in column's name alone without schema_manage", async () => {
+    signedIn.user = {
+      id: "u2",
+      username: "books",
+      role: "accountant",
+      capabilities: ["party_write"],
+    }
+    pageColumns = [PHONE]
+    show({ properties: [], values: {} })
+    expect(await screen.findByText("Phone")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull()
+  })
+
+  it("adds who created and last edited each record, and when", async () => {
+    show({
+      properties: [],
+      values: {},
+      records: { u9: "Sara" },
+      stamps: {
+        c1: {
+          created_at: "2026-11-14T08:00:00Z",
+          created_by: "u9",
+          edited_at: "2026-11-15T09:30:00Z",
+          edited_by: null,
+        },
+      },
+    })
+    expect(await screen.findByText("Created time")).toBeTruthy()
+    expect(screen.getByTestId("stamp-created_by").textContent).toContain("Sara")
+    expect(screen.getByText("Last edited by")).toBeTruthy()
+    // Kawave's own changes name nobody.
+    expect(screen.getByTestId("stamp-edited_by").textContent).not.toContain(
+      "Sara"
+    )
+    expect(screen.getByTestId("stamp-created_at").textContent).toContain("2026")
   })
 
   it("saves the name from the panel on Enter", async () => {

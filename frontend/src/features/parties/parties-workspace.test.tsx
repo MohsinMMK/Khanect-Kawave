@@ -196,6 +196,8 @@ function serveRegisters(failRegister?: (url: string) => boolean) {
           values: {},
           records: {},
           back_links: [],
+          stamps: {},
+          labels: {},
         })
       return stubbed(input, init)
     })

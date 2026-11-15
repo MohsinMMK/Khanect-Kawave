@@ -149,7 +149,7 @@ pub async fn create_category(
     catalog_write(&user)?;
     Ok((
         StatusCode::CREATED,
-        Json(create_category_record(&__tenant_pool, body).await?),
+        Json(create_category_record(&__tenant_pool, &user.id, body).await?),
     ))
 }
 
@@ -162,7 +162,7 @@ pub async fn update_category(
     let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
     Ok(Json(
-        update_category_record(&__tenant_pool, &id, body).await?,
+        update_category_record(&__tenant_pool, &user.id, &id, body).await?,
     ))
 }
 
@@ -332,7 +332,7 @@ pub async fn create_variant(
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
-        Json(create_variant_record(pool, &id, body).await?),
+        Json(create_variant_record(pool, &user.id, &id, body).await?),
     ))
 }
 

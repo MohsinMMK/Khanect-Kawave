@@ -88,8 +88,13 @@ async fn custom_properties_are_typed_versioned_and_gated_by_record_kind() {
     let empty = properties(router.clone(), "customer", &owner).await;
     assert_eq!(
         empty,
-        serde_json::json!({"properties": [], "values": {}, "records": {}, "back_links": []})
+        serde_json::json!({
+            "properties": [], "values": {}, "records": {}, "back_links": [], "labels": {},
+            "stamps": {"prop-customer": empty["stamps"]["prop-customer"].clone()},
+        })
     );
+    // A record with no history yet reads its own creation time, by nobody.
+    assert!(empty["stamps"]["prop-customer"]["created_by"].is_null());
 
     // Defining a property changes the shop's setup: the owner does it, with
     // a request key.
@@ -373,7 +378,12 @@ async fn custom_properties_are_typed_versioned_and_gated_by_record_kind() {
     let seen = properties(router.clone(), "catalog_item", &owner).await;
     assert_eq!(
         seen,
-        serde_json::json!({"properties": [], "values": {}, "records": {}, "back_links": []})
+        serde_json::json!({
+            "properties": [], "values": {}, "back_links": [], "labels": {},
+            // Who made and changed the records, by name.
+            "records": seen["records"].clone(),
+            "stamps": seen["stamps"].clone(),
+        })
     );
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM custom_property_values")
         .fetch_one(&pool)
@@ -742,7 +752,12 @@ async fn linked_record_properties_link_records_and_show_the_link_back() {
     let seen = properties(router.clone(), "catalog_item", &owner).await;
     assert_eq!(
         seen,
-        serde_json::json!({"properties": [], "values": {}, "records": {}, "back_links": []})
+        serde_json::json!({
+            "properties": [], "values": {}, "back_links": [], "labels": {},
+            // Who made and changed the records, by name.
+            "records": seen["records"].clone(),
+            "stamps": seen["stamps"].clone(),
+        })
     );
 }
 

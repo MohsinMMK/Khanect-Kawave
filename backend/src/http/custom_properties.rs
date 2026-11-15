@@ -13,13 +13,13 @@ use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::custom_properties::{
-    BuiltInFieldCheck, BuiltInFieldCopy, CustomProperty, CustomPropertyChange,
+    BuiltInFieldCheck, BuiltInFieldCopy, BuiltInLabelWrite, CustomProperty, CustomPropertyChange,
     CustomPropertyChanged, CustomPropertyCreate, CustomPropertyOrder, CustomPropertyRemove,
     CustomPropertyRemoved, CustomPropertySet, CustomTypeCheck, CustomTypeCheckResult, CustomValue,
     CustomValueWrite, RecordKind, RecordLabel, change_custom_property, check_built_in_field,
     check_type_change, copy_built_in_field, create_custom_property, custom_property_kind,
     list_custom_properties, remove_custom_property, reorder_custom_properties, search_people,
-    search_records, set_custom_value,
+    search_records, set_built_in_label, set_custom_value,
 };
 use crate::error::AppError;
 
@@ -113,6 +113,31 @@ pub async fn field_check(
     let pool = user.tenant_pool(&state)?;
     user.require_capability(Capability::SchemaManage)?;
     Ok(Json(check_built_in_field(&pool, body).await?))
+}
+
+/// One record's history, newest first: who changed what, and when.
+pub async fn activity(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((kind, record_id)): Path<(RecordKind, String)>,
+) -> Result<Json<Vec<crate::domain::record_activity::RecordActivity>>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    Ok(Json(
+        crate::domain::record_activity::record_activity(&pool, user.role, kind, &record_id).await?,
+    ))
+}
+
+/// Renames a built-in column for the whole shop; no label goes back to
+/// Kawave's name. Returns the kind's names after the change.
+pub async fn label(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<BuiltInLabelWrite>,
+) -> Result<Json<std::collections::BTreeMap<String, String>>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    user.require_capability(Capability::SchemaManage)?;
+    Ok(Json(set_built_in_label(&pool, &user.id, body).await?))
 }
 
 /// Change type on a built-in column: a new property of the shop's own with

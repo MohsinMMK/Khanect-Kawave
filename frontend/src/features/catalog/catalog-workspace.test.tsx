@@ -489,7 +489,14 @@ function stubCatalog({
       }
       // The shop has none of its own properties.
       if (url.includes("/api/custom-properties?"))
-        return json({ properties: [], values: {}, records: {}, back_links: [] })
+        return json({
+          properties: [],
+          values: {},
+          records: {},
+          back_links: [],
+          stamps: {},
+          labels: {},
+        })
       if (url.endsWith("/api/products")) return json(served.products)
       if (url.endsWith("/api/brands")) return json(served.brands)
       if (url.endsWith("/suppliers"))

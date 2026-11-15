@@ -11,6 +11,7 @@ import {
   freeName,
   makeView,
   patchView,
+  startsHidden,
   type DatabaseCalc,
   type DatabaseColumn,
   type DatabaseLayout,
@@ -145,8 +146,13 @@ export function useDatabaseViews(
 
       toggleCollapsed: (key: string) =>
         update({ collapsed: toggled(active.collapsed, key) }),
+      // A column that starts hidden is shown by name instead (`shown`).
       toggleHidden: (column: string) =>
-        update({ hidden: toggled(active.hidden, column) }),
+        update(
+          startsHidden(column)
+            ? { shown: toggled(active.shown ?? [], column) }
+            : { hidden: toggled(active.hidden, column) }
+        ),
       setCalc: (column: string, calc: DatabaseCalc) =>
         update({ calcs: { ...active.calcs, [column]: calc } }),
       setWidth: (column: string, width: number) =>

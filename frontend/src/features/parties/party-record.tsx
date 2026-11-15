@@ -213,6 +213,7 @@ export function PartySideSheet({
       ids={ids}
       currentId={viewId}
       onSwitch={onSwitch}
+      history={{ kind, id: viewId }}
       onClose={onClose}
       closing={exit.closing}
       editedAt={shown?.updated_at}

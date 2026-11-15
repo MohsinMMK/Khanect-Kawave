@@ -385,8 +385,67 @@ impl RecordKind {
         }
     }
 
+    /// Every record of this kind with its creation and last edit (0108): the
+    /// record's own creation time, its creator where the row keeps one and
+    /// otherwise the history's, and the latest edit the history stamped. A
+    /// record nobody edited shows its creation.
+    fn stamps_sql(self) -> &'static str {
+        macro_rules! stamps {
+            ($table:literal, $entity:literal, $creator:literal, $filter:literal) => {
+                concat!(
+                    "SELECT t.id, t.created_at, COALESCE(",
+                    $creator,
+                    ", s.created_by_user_id) AS created_by,
+                     GREATEST(t.created_at, COALESCE(s.edited_at, t.created_at)) AS edited_at,
+                     CASE WHEN s.edited_at IS NULL OR s.edited_at < t.created_at
+                          THEN COALESCE(",
+                    $creator,
+                    ", s.created_by_user_id)
+                          ELSE s.edited_by_user_id END AS edited_by
+                     FROM ",
+                    $table,
+                    " t LEFT JOIN record_stamps s ON s.entity_type = '",
+                    $entity,
+                    "' AND s.entity_id = t.id WHERE ",
+                    $filter
+                )
+            };
+        }
+        match self {
+            Self::Customer => stamps!("parties", "party", "t.created_by_user_id", "t.is_customer"),
+            Self::Supplier => stamps!("parties", "party", "t.created_by_user_id", "t.is_supplier"),
+            Self::CatalogItem => stamps!("variants", "variant", "NULL::text", "TRUE"),
+            Self::CatalogProduct => stamps!("products", "product", "t.created_by_user_id", "TRUE"),
+            Self::CatalogBrand => stamps!("brands", "brand", "t.created_by_user_id", "TRUE"),
+            Self::CatalogCategory => {
+                stamps!(
+                    "catalog_categories",
+                    "catalog_category",
+                    "NULL::text",
+                    "TRUE"
+                )
+            }
+            Self::CatalogService => stamps!("services", "service", "t.created_by_user_id", "TRUE"),
+            Self::Device => stamps!("devices", "device", "NULL::text", "TRUE"),
+        }
+    }
+
+    /// The history's name for the table records of this kind live in, as
+    /// `audit_events.entity_type` and `record_stamps.entity_type` keep it.
+    pub fn entity_type(self) -> &'static str {
+        match self {
+            Self::Customer | Self::Supplier => "party",
+            Self::CatalogItem => "variant",
+            Self::CatalogProduct => "product",
+            Self::CatalogBrand => "brand",
+            Self::CatalogCategory => "catalog_category",
+            Self::CatalogService => "service",
+            Self::Device => "device",
+        }
+    }
+
     /// How many of the ids (`$1`) are records of this kind.
-    fn count_sql(self) -> &'static str {
+    pub(crate) fn count_sql(self) -> &'static str {
         match self {
             Self::Customer => "SELECT count(*) FROM parties WHERE id = ANY($1) AND is_customer",
             Self::Supplier => "SELECT count(*) FROM parties WHERE id = ANY($1) AND is_supplier",
@@ -544,6 +603,20 @@ pub struct CustomPropertySet {
     pub records: BTreeMap<String, String>,
     /// The links other records hold to records of this kind.
     pub back_links: Vec<BackLinks>,
+    /// When each record was made and last edited, and by whom, by record
+    /// id. A person's name is in `records`; a missing person is unknown.
+    pub stamps: BTreeMap<String, RecordStamp>,
+    /// The names the shop gave its built-in columns, by field.
+    pub labels: BTreeMap<String, String>,
+}
+
+/// When a record was made and last edited, and the staff ids who did it.
+#[derive(Debug, Serialize)]
+pub struct RecordStamp {
+    pub created_at: DateTime<Utc>,
+    pub created_by: Option<String>,
+    pub edited_at: DateTime<Utc>,
+    pub edited_by: Option<String>,
 }
 
 /// One linked record property that links to this kind, seen from the linked
@@ -1132,6 +1205,25 @@ pub async fn list_custom_properties(
             .await?;
         records.extend(rows);
     }
+    let mut stamps: BTreeMap<String, RecordStamp> = BTreeMap::new();
+    for row in sqlx::query(kind.stamps_sql()).fetch_all(pool).await? {
+        let stamp = RecordStamp {
+            created_at: row.try_get("created_at")?,
+            created_by: row.try_get("created_by")?,
+            edited_at: row.try_get("edited_at")?,
+            edited_by: row.try_get("edited_by")?,
+        };
+        people.extend(stamp.created_by.iter().cloned());
+        people.extend(stamp.edited_by.iter().cloned());
+        stamps.insert(row.try_get("id")?, stamp);
+    }
+    let labels: BTreeMap<String, String> =
+        sqlx::query_as("SELECT field, label FROM built_in_property_labels WHERE record_kind = $1")
+            .bind(kind.as_str())
+            .fetch_all(pool)
+            .await?
+            .into_iter()
+            .collect();
     // A person's name sits beside the records': staff and record ids never
     // repeat one another.
     if !people.is_empty() {
@@ -1148,6 +1240,8 @@ pub async fn list_custom_properties(
         values,
         records,
         back_links,
+        stamps,
+        labels,
     })
 }
 
@@ -2870,6 +2964,106 @@ pub struct BuiltInFieldCheck {
     pub record_kind: RecordKind,
     pub field: String,
     pub property_type: PropertyType,
+}
+
+/// A shop's own name for a built-in column, or none to go back to Kawave's.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuiltInLabelWrite {
+    pub record_kind: RecordKind,
+    pub field: String,
+    pub label: Option<String>,
+}
+
+pub const BUILT_IN_LABEL_MAX: usize = 60;
+
+/// Renames a built-in column for the whole shop, in every view. Screen
+/// words only: documents and books keep their own names.
+pub async fn set_built_in_label(
+    pool: &PgPool,
+    actor_id: &str,
+    write: BuiltInLabelWrite,
+) -> Result<BTreeMap<String, String>, AppError> {
+    let field = write.field.trim();
+    let valid_field = !field.is_empty()
+        && field.len() <= 60
+        && field.starts_with(|c: char| c.is_ascii_alphabetic())
+        && field
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !valid_field {
+        return Err(AppError::validation("Choose a column to rename."));
+    }
+    let label = write
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|label| !label.is_empty());
+    if let Some(label) = label
+        && label.chars().count() > BUILT_IN_LABEL_MAX
+    {
+        return Err(AppError::validation(format!(
+            "A column name can have up to {BUILT_IN_LABEL_MAX} characters."
+        )));
+    }
+    let mut tx = pool.begin().await?;
+    let before: Option<String> = sqlx::query_scalar(
+        "SELECT label FROM built_in_property_labels WHERE record_kind = $1 AND field = $2",
+    )
+    .bind(write.record_kind.as_str())
+    .bind(field)
+    .fetch_optional(&mut *tx)
+    .await?;
+    match label {
+        Some(label) => {
+            sqlx::query(
+                "INSERT INTO built_in_property_labels (record_kind, field, label, updated_by_user_id)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (record_kind, field)
+                 DO UPDATE SET label = EXCLUDED.label, updated_at = now(),
+                     updated_by_user_id = EXCLUDED.updated_by_user_id",
+            )
+            .bind(write.record_kind.as_str())
+            .bind(field)
+            .bind(label)
+            .bind(actor_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        None => {
+            sqlx::query(
+                "DELETE FROM built_in_property_labels WHERE record_kind = $1 AND field = $2",
+            )
+            .bind(write.record_kind.as_str())
+            .bind(field)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    if before.as_deref() != label {
+        write_audit(
+            &mut tx,
+            actor_id,
+            "custom_property.label",
+            &format!("{}:{field}", write.record_kind.as_str()),
+            serde_json::json!({
+                "record_kind": write.record_kind.as_str(),
+                "field": field,
+                "before": before,
+                "after": label,
+            }),
+        )
+        .await?;
+    }
+    let labels: BTreeMap<String, String> =
+        sqlx::query_as("SELECT field, label FROM built_in_property_labels WHERE record_kind = $1")
+            .bind(write.record_kind.as_str())
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .collect();
+    tx.commit().await?;
+    Ok(labels)
 }
 
 /// What turning a built-in column into a property of a type would keep:

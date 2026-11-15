@@ -201,6 +201,7 @@ export function CatalogServiceSheet({
       noun="service"
       ids={nav?.ids}
       currentId={nav?.currentId ?? viewId}
+      history={{ kind: "catalog_service", id: nav?.currentId ?? viewId }}
       onSwitch={nav?.onSwitch}
       onClose={onClose}
       closing={exit.closing}

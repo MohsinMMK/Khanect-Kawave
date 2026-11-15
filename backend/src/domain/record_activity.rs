@@ -1,0 +1,219 @@
+//! A record's history (owner approval, 15 Nov 2026): every change the
+//! history log kept about one customer, supplier, catalog record or device,
+//! newest first, with who made it and what changed. Read-only; the log is
+//! never rewritten. A cashier never sees credit or cost figures here, the
+//! same as on the record itself (the reference cost stays open to them).
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use serde_json::Value;
+use sqlx::{PgPool, Row};
+
+use crate::auth::extract::Role;
+use crate::domain::custom_properties::RecordKind;
+use crate::error::AppError;
+
+/// The most changes one read returns.
+pub const RECORD_ACTIVITY_LIMIT: i64 = 100;
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct ActivityActor {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct FieldChange {
+    pub field: String,
+    pub before: Value,
+    pub after: Value,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct RecordActivity {
+    pub id: String,
+    pub occurred_at: DateTime<Utc>,
+    /// Who did it; none when Kawave itself did.
+    pub actor: Option<ActivityActor>,
+    pub action: String,
+    /// The shop's own property a value edit was on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub property_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub property: Option<String>,
+    pub changes: Vec<FieldChange>,
+}
+
+const ACTIVITY_SQL: &str = concat!(
+    "SELECT a.id, a.occurred_at, a.actor_user_id, a.action, a.entity_type, a.entity_id,
+            a.payload, p.name AS property_name,
+            CASE WHEN u.id IS NULL THEN a.actor_snapshot ->> 'username' ELSE ",
+    crate::staff_name_sql!("u."),
+    " END AS actor_name
+     FROM audit_events a
+     LEFT JOIN users u ON u.id = a.actor_user_id
+     LEFT JOIN custom_properties p
+       ON a.entity_type = 'custom_property' AND p.id = a.entity_id
+     WHERE (a.entity_type = $1 AND a.entity_id = $2)
+        OR (a.entity_type = 'custom_property' AND a.action = 'custom_property.set_value'
+            AND a.payload ->> 'record_id' = $2 AND a.payload ->> 'record_kind' = $3)
+     ORDER BY a.occurred_at DESC, a.id DESC
+     LIMIT $4"
+);
+
+pub async fn record_activity(
+    pool: &PgPool,
+    role: Role,
+    kind: RecordKind,
+    record_id: &str,
+) -> Result<Vec<RecordActivity>, AppError> {
+    let found: i64 = sqlx::query_scalar(kind.count_sql())
+        .bind(vec![record_id.to_owned()])
+        .fetch_one(pool)
+        .await?;
+    if found == 0 {
+        return Err(AppError::not_found("Record not found."));
+    }
+    let rows = sqlx::query(ACTIVITY_SQL)
+        .bind(kind.entity_type())
+        .bind(record_id)
+        .bind(kind.as_str())
+        .bind(RECORD_ACTIVITY_LIMIT)
+        .fetch_all(pool)
+        .await?;
+    let mut activity = Vec::with_capacity(rows.len());
+    for row in rows {
+        let action: String = row.try_get("action")?;
+        if role == Role::Cashier && hidden_from_cashier(&action) {
+            continue;
+        }
+        let entity_type: String = row.try_get("entity_type")?;
+        let payload: Value = row.try_get("payload")?;
+        let actor_id: Option<String> = row.try_get("actor_user_id")?;
+        let actor_name: Option<String> = row.try_get("actor_name")?;
+        let is_value = entity_type == "custom_property";
+        let property: Option<String> = row.try_get("property_name")?;
+        let mut changes = if is_value {
+            vec![FieldChange {
+                field: property.clone().unwrap_or_default(),
+                before: payload.get("before").cloned().unwrap_or(Value::Null),
+                after: payload.get("after").cloned().unwrap_or(Value::Null),
+            }]
+        } else {
+            payload_changes(&action, &payload)
+        };
+        if role == Role::Cashier {
+            changes.retain(|change| !hidden_field_from_cashier(&change.field));
+        }
+        activity.push(RecordActivity {
+            id: row.try_get("id")?,
+            occurred_at: row.try_get("occurred_at")?,
+            actor: actor_id.map(|id| ActivityActor {
+                name: actor_name.unwrap_or_else(|| "Former staff".to_owned()),
+                id,
+            }),
+            action,
+            property_id: if is_value {
+                Some(row.try_get("entity_id")?)
+            } else {
+                None
+            },
+            property: if is_value { property } else { None },
+            changes,
+        });
+    }
+    Ok(activity)
+}
+
+/// The fields an edit changed, from the before and after it kept. An
+/// action that kept only a before and after amount names its own field.
+fn payload_changes(action: &str, payload: &Value) -> Vec<FieldChange> {
+    let before = payload.get("before");
+    let after = payload.get("after");
+    match (before, after) {
+        (Some(Value::Object(before)), Some(Value::Object(after))) => {
+            let mut fields: Vec<&String> = before.keys().chain(after.keys()).collect();
+            fields.sort();
+            fields.dedup();
+            fields
+                .into_iter()
+                .filter_map(|field| {
+                    let was = before.get(field).cloned().unwrap_or(Value::Null);
+                    let now = after.get(field).cloned().unwrap_or(Value::Null);
+                    (was != now).then(|| FieldChange {
+                        field: field.clone(),
+                        before: was,
+                        after: now,
+                    })
+                })
+                .collect()
+        }
+        (Some(was), Some(now)) if was != now => {
+            let field = action
+                .strip_prefix("variant.")
+                .and_then(|rest| rest.strip_suffix(".update"))
+                .unwrap_or(action);
+            vec![FieldChange {
+                field: field.to_owned(),
+                before: was.clone(),
+                after: now.clone(),
+            }]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Credit and cost actions a cashier may not read about.
+fn hidden_from_cashier(action: &str) -> bool {
+    action.contains("credit") || (action.contains("cost") && !action.contains("reference_cost"))
+}
+
+/// Credit and cost fields a cashier may not read; the reference cost is
+/// theirs to read.
+fn hidden_field_from_cashier(field: &str) -> bool {
+    let field = field.to_ascii_lowercase();
+    field.contains("credit") || (field.contains("cost") && field != "reference_cost")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn object_payloads_list_only_changed_fields() {
+        let changes = payload_changes(
+            "party.update",
+            &json!({"before": {"name": "A", "phone": "1", "notes": ""},
+                    "after": {"name": "B", "phone": "1", "notes": ""}}),
+        );
+        assert_eq!(
+            changes,
+            vec![FieldChange {
+                field: "name".into(),
+                before: json!("A"),
+                after: json!("B")
+            }]
+        );
+    }
+
+    #[test]
+    fn amount_payloads_name_their_field() {
+        let changes = payload_changes(
+            "variant.reference_cost.update",
+            &json!({"before": "10.00", "after": "12.00"}),
+        );
+        assert_eq!(changes[0].field, "reference_cost");
+        assert!(payload_changes("brand.update", &json!({})).is_empty());
+    }
+
+    #[test]
+    fn cashiers_keep_the_reference_cost_but_no_credit_or_cost() {
+        assert!(hidden_field_from_cashier("customer_credit_limit"));
+        assert!(hidden_field_from_cashier("average_cost"));
+        assert!(!hidden_field_from_cashier("reference_cost"));
+        assert!(!hidden_field_from_cashier("phone"));
+        assert!(hidden_from_cashier("credit_limit.override"));
+        assert!(!hidden_from_cashier("variant.reference_cost.update"));
+    }
+}

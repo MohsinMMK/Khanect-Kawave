@@ -472,6 +472,7 @@ async fn product_trim_crud_and_import_on_postgres18() {
     assert_eq!(max.position, 1);
     let variant = crate::domain::catalog::create_variant(
         &pool,
+        "trim-owner",
         &product.id,
         serde_json::from_value(serde_json::json!({
             "sku":"TRIM-1","name":"Pro Black","tracking_mode":"serialized",
@@ -494,6 +495,7 @@ async fn product_trim_crud_and_import_on_postgres18() {
     assert!(
         crate::domain::catalog::create_variant(
             &pool,
+            "trim-owner",
             &other.id,
             serde_json::from_value(serde_json::json!({
                 "sku":"TRIM-X","name":"Wrong","tracking_mode":"serialized",

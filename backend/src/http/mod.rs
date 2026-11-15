@@ -476,6 +476,14 @@ pub(crate) fn router_with_document_dependencies(
             post(custom_properties::field_check),
         )
         .route(
+            "/api/custom-properties/labels",
+            put(custom_properties::label),
+        )
+        .route(
+            "/api/records/{kind}/{id}/activity",
+            get(custom_properties::activity),
+        )
+        .route(
             "/api/custom-properties/order",
             put(custom_properties::reorder),
         )

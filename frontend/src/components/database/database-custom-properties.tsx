@@ -14,6 +14,7 @@ import {
   fetchCustomProperties,
   searchCustomPeople,
   searchCustomRecords,
+  setBuiltInLabel,
   setCustomValue,
   type CustomBackLinks,
   type CustomProperty,
@@ -23,10 +24,12 @@ import {
   type CustomPropertySort,
   type CustomPropertyValue,
   type CustomRecordKind,
+  type RecordStamp,
 } from "@/lib/custom-properties"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { phoneProblem } from "@/lib/phone-number"
+import { formatShop } from "@/lib/qatar"
 import { keys } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
 
@@ -34,6 +37,7 @@ import { activeRule } from "./database-engine"
 import { RECORD_KINDS } from "./database-kinds"
 import type { RecordLink } from "./database-links-model"
 import {
+  STAMP_COLUMN_PREFIX,
   columnType,
   viewSorts,
   type DatabaseColumn,
@@ -317,6 +321,38 @@ export function useCustomProperties<R>({
     [queryClient, queryKey]
   )
 
+  /*
+   * Renames a built-in column for the whole shop, in every view (owner
+   * decision 2). Its own name again, or none, puts the column's name back.
+   * Shown at once; a refused name reads the server's again.
+   */
+  const renameBuiltIn = useCallback(
+    async (field: string, own: string, name: string) => {
+      const label = name.trim() && name.trim() !== own ? name.trim() : null
+      queryClient.setQueryData<CustomPropertySet>(queryKey, (set) => {
+        if (!set) return set
+        const labels = { ...set.labels }
+        if (label) labels[field] = label
+        else delete labels[field]
+        return { ...set, labels }
+      })
+      try {
+        const labels = await setBuiltInLabel({
+          record_kind: kind,
+          field,
+          label,
+        })
+        queryClient.setQueryData<CustomPropertySet>(queryKey, (set) =>
+          set ? { ...set, labels } : set
+        )
+      } catch (error) {
+        toast.error(errorMessage(error))
+        void queryClient.invalidateQueries({ queryKey })
+      }
+    },
+    [kind, queryClient, queryKey]
+  )
+
   /** Renames the property itself, for every record, from a menu's name. */
   const rename = useCallback(
     async (property: CustomProperty, name: string) => {
@@ -423,15 +459,34 @@ export function useCustomProperties<R>({
     // Every column on the page, in order, once worked out below: where a
     // built-in column's new property takes its place in the views.
     let ids: readonly string[] = []
+    // The shop's names for its built-in columns, and (for people who may
+    // change the setup) renaming one for everyone. Accounting figures
+    // (`locked`) keep their own names.
+    const labels = data?.labels ?? NO_LABELS
+    const named = base.map((column) => {
+      if (column.locked || column.rename) return column
+      const label = labels[column.id] ?? column.label
+      const rename = canDefine
+        ? (name: string) => {
+            if (name.trim() !== label)
+              void renameBuiltIn(column.id, column.label, name)
+          }
+        : undefined
+      return label === column.label && !rename
+        ? column
+        : { ...column, label, ...(rename ? { rename } : {}) }
+    })
     // Only people who may change properties see why a type stays.
     const builtIns = canDefine
-      ? base.map((column) => builtInColumn(column, () => ids))
-      : base.map((column) =>
+      ? named.map((column) => builtInColumn(column, () => ids))
+      : named.map((column) =>
           column.typeLock ? { ...column, typeLock: undefined } : column
         )
+    const stamps = data ? stampColumns<R>(data, rowId) : NO_STAMPS
     if (!data?.properties.length && !data?.back_links.length) {
-      ids = builtIns.map((column) => column.id)
-      return builtIns
+      const all = [...builtIns, ...(stamps as DatabaseColumn<R>[])]
+      ids = all.map((column) => column.id)
+      return all
     }
     const valueOf = (row: R, property: CustomProperty) =>
       data.values[rowId(row)]?.[property.id]
@@ -511,7 +566,7 @@ export function useCustomProperties<R>({
     const backLinks = data.back_links.map((back) =>
       backLinkColumn<R>(back, rowId, data.records)
     )
-    const all = [...builtIns, ...custom, ...backLinks]
+    const all = [...builtIns, ...custom, ...backLinks, ...stamps]
     ids = all.map((column) => column.id)
     return all
   }, [
@@ -527,6 +582,7 @@ export function useCustomProperties<R>({
     savePeople,
     retype,
     rename,
+    renameBuiltIn,
     panelOf,
   ])
 
@@ -578,6 +634,60 @@ export function useCustomProperties<R>({
 
 const NO_GROUPS: never[] = []
 const NO_PROPERTIES: never[] = []
+const NO_STAMPS: never[] = []
+const NO_LABELS: Record<string, string> = {}
+
+/** A stamp column's id: `created_at`, `created_by`, `edited_at`, `edited_by`. */
+export function stampColumnId(field: keyof RecordStamp) {
+  return `${STAMP_COLUMN_PREFIX}${field}`
+}
+
+/*
+ * Who made each record and who changed it last, and when (owner
+ * decisions 6 and 7): four columns every record table has, read only,
+ * which start hidden until a view shows them. A record from before the
+ * stamps were kept names nobody rather than a guessed person.
+ */
+function stampColumns<R>(
+  set: CustomPropertySet,
+  rowId: (row: R) => string
+): DatabaseColumn<R>[] {
+  const stampOf = (row: R) => set.stamps[rowId(row)]
+  const person = (id: string | null | undefined) =>
+    id ? [{ id, label: set.records[id] ?? "Former staff" }] : []
+  return [
+    propertyColumn<R>({
+      type: "date",
+      id: stampColumnId("created_at"),
+      label: "Created time",
+      width: 180,
+      sortable: true,
+      read: (row) => stampOf(row)?.created_at,
+      format: (value) => formatShop(value),
+    }),
+    propertyColumn<R>({
+      type: "person",
+      id: stampColumnId("created_by"),
+      label: "Created by",
+      read: (row) => person(stampOf(row)?.created_by),
+    }),
+    propertyColumn<R>({
+      type: "date",
+      id: stampColumnId("edited_at"),
+      label: "Last edited time",
+      width: 180,
+      sortable: true,
+      read: (row) => stampOf(row)?.edited_at,
+      format: (value) => formatShop(value),
+    }),
+    propertyColumn<R>({
+      type: "person",
+      id: stampColumnId("edited_by"),
+      label: "Last edited by",
+      read: (row) => person(stampOf(row)?.edited_by),
+    }),
+  ]
+}
 
 /** A property's choices as database options, each in its colour. */
 function toned(property: CustomProperty): DatabaseOption[] {

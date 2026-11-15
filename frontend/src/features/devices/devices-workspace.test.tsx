@@ -132,7 +132,14 @@ const variants = [
 
 function catalogResponse(url: string) {
   if (url.includes("/api/custom-properties?"))
-    return json({ properties: [], values: {}, records: {}, back_links: [] })
+    return json({
+      properties: [],
+      values: {},
+      records: {},
+      back_links: [],
+      stamps: {},
+      labels: {},
+    })
   if (url.endsWith("/images")) return json([])
   if (url.includes("/api/products")) return json(products)
   if (url.includes("/api/variants")) return json(variants)

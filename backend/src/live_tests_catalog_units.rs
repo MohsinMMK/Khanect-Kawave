@@ -707,6 +707,7 @@ async fn catalog_patches_are_partial_and_renames_respect_unit_use() {
 
     let category = update_category(
         &pool,
+        "units-owner",
         "cat-a",
         CatalogCategoryPatch {
             name: "Phone cases".into(),
@@ -717,6 +718,7 @@ async fn catalog_patches_are_partial_and_renames_respect_unit_use() {
     assert_eq!(category.name, "Phone cases");
     let duplicate = update_category(
         &pool,
+        "units-owner",
         "cat-b",
         CatalogCategoryPatch {
             name: "phone CASES".into(),

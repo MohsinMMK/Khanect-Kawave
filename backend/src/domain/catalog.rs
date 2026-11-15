@@ -441,6 +441,8 @@ pub async fn create_product(
     .bind(actor_id)
     .execute(&mut *tx)
     .await?;
+    crate::domain::catalog_media::audit(&mut tx, actor_id, "product.create", "product", &id)
+        .await?;
     tx.commit().await?;
     get_product(pool, &id).await
 }
@@ -581,33 +583,55 @@ pub async fn list_categories(pool: &PgPool) -> Result<Vec<CatalogCategory>, AppE
 
 pub async fn create_category(
     pool: &PgPool,
+    actor_id: &str,
     write: CatalogCategoryWrite,
 ) -> Result<CatalogCategory, AppError> {
     require_name(&write.name, "category name")?;
     let id = new_id();
+    let mut tx = pool.begin().await?;
     sqlx::query("INSERT INTO catalog_categories (id, name) VALUES ($1, $2)")
         .bind(&id)
         .bind(write.name.trim())
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    crate::domain::catalog_media::audit(
+        &mut tx,
+        actor_id,
+        "catalog_category.create",
+        "catalog_category",
+        &id,
+    )
+    .await?;
+    tx.commit().await?;
     get_category(pool, &id).await
 }
 
 pub async fn update_category(
     pool: &PgPool,
+    actor_id: &str,
     id: &str,
     patch: CatalogCategoryPatch,
 ) -> Result<CatalogCategory, AppError> {
     require_name(&patch.name, "category name")?;
+    let mut tx = pool.begin().await?;
     let result =
         sqlx::query("UPDATE catalog_categories SET name = $2, updated_at = now() WHERE id = $1")
             .bind(id)
             .bind(patch.name.trim())
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
     if result.rows_affected() == 0 {
         return Err(AppError::not_found("Category not found."));
     }
+    crate::domain::catalog_media::audit(
+        &mut tx,
+        actor_id,
+        "catalog_category.update",
+        "catalog_category",
+        id,
+    )
+    .await?;
+    tx.commit().await?;
     get_category(pool, id).await
 }
 
@@ -802,6 +826,7 @@ pub async fn list_variants(
 
 pub async fn create_variant(
     pool: &PgPool,
+    actor_id: &str,
     product_id: &str,
     write: VariantWrite,
 ) -> Result<Variant, AppError> {
@@ -824,6 +849,7 @@ pub async fn create_variant(
     }
     let reference_cost = reference_cost_amount(write.reference_cost.as_ref())?;
     let id = new_id();
+    let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO variants (
             id, product_id, trim_id, sku, barcode, name, tracking_mode, condition_default,
@@ -841,8 +867,11 @@ pub async fn create_variant(
     .bind(required_kind)
     .bind(base_unit_id)
     .bind(reference_cost)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    crate::domain::catalog_media::audit(&mut tx, actor_id, "variant.create", "variant", &id)
+        .await?;
+    tx.commit().await?;
     get_variant(pool, &id).await
 }
 
@@ -1227,13 +1256,17 @@ pub async fn create_service(
 ) -> Result<Service, AppError> {
     require_name(&write.name, "name")?;
     let id = new_id();
+    let mut tx = pool.begin().await?;
     sqlx::query("INSERT INTO services (id, name, notes, created_by_user_id) VALUES ($1,$2,$3,$4)")
         .bind(&id)
         .bind(write.name.trim())
         .bind(write.notes.as_deref().unwrap_or(""))
         .bind(actor_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    crate::domain::catalog_media::audit(&mut tx, actor_id, "service.create", "service", &id)
+        .await?;
+    tx.commit().await?;
     get_service(pool, &id).await
 }
 

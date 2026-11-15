@@ -56,6 +56,9 @@ export const keys = {
   /** A record kind's custom properties with every record's values. */
   customProperties: (kind: CustomRecordKind) =>
     businessQueryKey(["custom-properties", kind] as const),
+  /** One record's history, newest first. */
+  recordActivity: (kind: CustomRecordKind, id: string) =>
+    businessQueryKey(["record-activity", kind, id] as const),
   get inventoryLocations() {
     return businessQueryKey(["inventory", "locations"] as const)
   },

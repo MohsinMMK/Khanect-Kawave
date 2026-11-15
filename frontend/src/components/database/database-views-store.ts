@@ -356,6 +356,8 @@ function readView(item: unknown): DatabaseView | null {
     ),
     rows: texts(item.rows),
   })
+  const shown = texts(item.shown)
+  if (shown.length) view.shown = shown
   if (typeof item.subItems === "boolean") view.subItems = item.subItems
   // Several sort keys: the first is the single `sort` older readers use.
   // A list that disagrees with a readable `sort` is stale (saved by code

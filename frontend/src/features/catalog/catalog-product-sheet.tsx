@@ -311,6 +311,7 @@ export function CatalogProductSheet({
           noun="product"
           ids={nav?.ids}
           currentId={nav?.currentId ?? viewId}
+          history={{ kind: "catalog_product", id: nav?.currentId ?? viewId }}
           onSwitch={nav?.onSwitch}
           onClose={onClose}
           closing={exit.closing}
