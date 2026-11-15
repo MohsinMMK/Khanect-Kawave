@@ -1,51 +1,35 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "@/lib/toast"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { useRegisterDownload } from "@/hooks/use-register-download"
-import { exportColumnsFromTable } from "@/lib/export-table"
+import { DatabaseRegisterPage } from "@/components/database/database-register-page"
+import type { DatabaseLegacyLink } from "@/components/database/use-database-register-page"
 import {
-  Add01Icon,
-  Delete02Icon,
-  MinusSignIcon,
   Settings02Icon,
-  Location01Icon,
-  Tag01Icon,
   Task01Icon,
   PackageReceive01Icon,
 } from "@hugeicons/core-free-icons"
 
-import { RegisterContent } from "@/components/register-content"
 import { DatePickerField } from "@/components/date-picker-field"
 import { AppSelect } from "@/components/app-select"
-import { FilterChoice } from "@/components/filter-fields"
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
-import { FormSheet } from "@/components/form-sheet"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { errorMessage } from "@/components/form-utils"
-import { IconTile } from "@/components/icon-tile"
 import { PostingDateRows } from "@/components/posting-date-row"
-import { PermissionAlert, QueryGate } from "@/components/query-state"
+import { PermissionAlert } from "@/components/query-state"
 import {
   RecordFieldRow,
   RecordFieldSection,
   RecordSections,
 } from "@/components/record-profile"
-import { RecordsTable } from "@/components/records-table"
-import { RegisterDisplayMenu } from "@/components/register-display-menu"
-import { RegisterViewTabs } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { ButtonGroup } from "@/components/ui/group"
 import { Input } from "@/components/ui/input"
-import { Tabs } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/components/register-empty"
 import {
   createAdjustment,
   fetchAdjustments,
-  fetchInventoryLocations,
   fetchOpenPeriods,
   fetchParties,
   fetchVariants,
@@ -54,124 +38,75 @@ import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { locationLabel } from "@/lib/location-label"
-import { addQuantity, isQuantityString } from "@/lib/money"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { shopToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
-import { useRegisterTabs } from "@/lib/register-preferences"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
 import {
-  pageOfRows,
-  readSort,
-  useRegisterColumns,
-  useTablePagingState,
-} from "@/lib/register-state"
-import { useUrlSearchText } from "@/lib/use-url-search-text"
-import {
   ADJUSTMENT_LAYOUT_STORAGE_KEY,
   AdjustmentSheet,
 } from "./adjustment-register"
-import { useInPlaceRecordPage } from "@/components/record-page-model"
-import { useSheetLayout } from "@/components/record-sheet-model"
-import { AdjustmentDevicePicker } from "./adjustment-device-picker"
-import { adjustmentColumns } from "./adjustment-register-columns"
+import { AdjustmentDraftLinesTable } from "./adjustment-draft-lines"
 import {
-  ADJUSTMENT_COLUMN_IDS,
-  ADJUSTMENT_SORT_KEYS,
-  ADJUSTMENT_SORT_OPTIONS,
-  ADJUSTMENT_TABS_STORAGE_KEY,
-  ADJUSTMENT_VIEWS,
-  DEFAULT_ADJUSTMENT_SORT,
-  DEFAULT_ADJUSTMENT_TABS,
-  OPTIONAL_ADJUSTMENT_COLUMNS,
-  inAdjustmentView,
-  type AdjustmentColumn,
-  type AdjustmentSearch,
-  type AdjustmentSortKey,
-  type AdjustmentView,
-  type OptionalAdjustmentColumn,
-} from "./adjustment-register-model"
+  emptyAdjustmentLine,
+  type AdjustmentDraftLine,
+} from "./adjustment-draft-model"
+import {
+  ADJUSTMENT_VIEWS_STORAGE_KEY,
+  DEFAULT_ADJUSTMENT_VIEWS,
+  adjustmentColumns,
+  adjustmentFace,
+  adjustmentFilters,
+  adjustmentGroups,
+  adjustmentInView,
+  adjustmentRowLabel,
+  adjustmentSearchText,
+} from "./adjustment-database"
 import { buildAdjustmentPayload } from "./adjustment-request"
-import {
-  matchesSearch,
-  sortRows,
-  useInventorySearch,
-} from "./inventory-register"
-import { ShortageLotEditor, type ShortageLotRow } from "./shortage-lot-editor"
-import {
-  STOCK_REASON_FILTER_OPTIONS,
-  stockReasonName,
-  stockReasonPickerOptions,
-} from "./stock-reasons"
-import {
-  useVariantTitle,
-  variantOptionLabel,
-} from "@/features/purchases/use-variant-title"
-import { TablePager } from "@/components/table-pager"
+import { type AdjustmentSearch, useInventorySearch } from "./inventory-search"
+import { useInventoryLocations } from "./inventory-locations"
+import { ShortageLotEditor } from "./shortage-lot-editor"
+import { stockReasonPickerOptions } from "./stock-reasons"
 
 const REASON_PICKER_OPTIONS = stockReasonPickerOptions()
 
-type DraftLine = {
-  /** Local row key only; never sent. */
-  id: string
-  variant_id: string
-  device_id: string
-  quantity_change: string
-  unit_cost: string
-  supplier_lot_code: string
-  expiry_date: string
-  supplier_id: string
-  shortage_lots: ShortageLotRow[]
-}
-
-type LineRow = DraftLine & { index: number }
+type DraftLine = AdjustmentDraftLine
 
 type AdjustmentBody = Omit<
   Parameters<typeof createAdjustment>[0],
   "idempotency_key"
 >
 
-let lineSequence = 0
-const emptyLine = (): DraftLine => {
-  lineSequence += 1
-  return {
-    id: `line-${lineSequence}`,
-    variant_id: "",
-    device_id: "",
-    quantity_change: "",
-    unit_cost: "",
-    supplier_lot_code: "",
-    expiry_date: "",
-    supplier_id: "",
-    shortage_lots: [],
-  }
-}
+const adjustmentRowId = (row: { id: string }) => row.id
 
-/** A quantity change drops the cost and batch details it decided. */
-const withQuantity = (line: DraftLine, quantity_change: string): DraftLine => ({
-  ...line,
-  quantity_change,
-  shortage_lots: [],
-  unit_cost: "",
-  supplier_lot_code: "",
-  supplier_id: "",
-  expiry_date: "",
-})
-
-function CorrectionTile() {
-  return (
-    <IconTile size="drawer">
-      <HugeiconsIcon
-        icon={Settings02Icon}
-        aria-hidden="true"
-        className="size-5"
-      />
-    </IconTile>
-  )
-}
+/**
+ * Older links carry the view, reason, location and sort: the view, reason
+ * and location open once, and all four leave the URL.
+ */
+const ADJUSTMENT_LEGACY_LINKS: readonly DatabaseLegacyLink<AdjustmentSearch>[] =
+  [
+    {
+      when: (search) =>
+        Boolean(search.view || search.reason || search.location || search.sort),
+      view: (view, search) =>
+        Boolean(
+          search.view && search.view !== "all" && view.id === search.view
+        ),
+      filters: (search) => ({
+        ...(search.reason ? { reason: [search.reason] } : {}),
+        ...(search.location ? { location: [search.location] } : {}),
+      }),
+      drop: {
+        view: undefined,
+        reason: undefined,
+        location: undefined,
+        sort: undefined,
+      },
+    },
+  ]
 
 export function AdjustmentsWorkspace({
   createRequested = false,
@@ -194,52 +129,6 @@ export function AdjustmentsWorkspace({
     routeSearch,
     onRouteSearchChange
   )
-  const adjustmentLayout = useSheetLayout(ADJUSTMENT_LAYOUT_STORAGE_KEY, {
-    onPhones: true,
-  })
-  const adjustmentPage = useInPlaceRecordPage(search.adjustment)
-  const pageOpen = adjustmentLayout.fullPage && Boolean(search.adjustment)
-  const openAdjustment = (id: string) => {
-    if (adjustmentLayout.fullPage && onSearchPush) {
-      adjustmentPage.opened(id)
-      onSearchPush({ adjustment: id })
-    } else onSearchChange({ adjustment: id })
-  }
-  const closeAdjustment = () => onSearchChange({ adjustment: undefined })
-  const [searchText, setSearchText] = useUrlSearchText(search.q ?? "", (q) =>
-    onSearchChange({ q })
-  )
-  const view: AdjustmentView = search.view ?? "all"
-  const setView = (next: AdjustmentView) =>
-    onSearchChange({ view: next === "all" ? undefined : next })
-  const tabs = useRegisterTabs(
-    ADJUSTMENT_TABS_STORAGE_KEY,
-    ADJUSTMENT_VIEWS,
-    DEFAULT_ADJUSTMENT_TABS
-  )
-  const sort = readSort(
-    search.sort,
-    ADJUSTMENT_SORT_KEYS,
-    DEFAULT_ADJUSTMENT_SORT
-  )
-  const setSort = (key: AdjustmentSortKey, direction: "asc" | "desc") => {
-    const next = `${key}_${direction}` as const
-    onSearchChange({
-      sort: next === DEFAULT_ADJUSTMENT_SORT ? undefined : next,
-    })
-  }
-  const registerColumns = useRegisterColumns<
-    AdjustmentColumn,
-    OptionalAdjustmentColumn
-  >({
-    storageKey: "kawave.adjustments",
-    ids: ADJUSTMENT_COLUMN_IDS,
-    optional: OPTIONAL_ADJUSTMENT_COLUMNS,
-    onSort: (key, direction) => {
-      if (direction) setSort(key as AdjustmentSortKey, direction)
-      else onSearchChange({ sort: undefined })
-    },
-  })
   const [open, setOpen] = useState(false)
   // An unconfirmed save may still have committed server-side. While set,
   // the sheet holds open, every field locks and Save correction only
@@ -265,12 +154,11 @@ export function AdjustmentsWorkspace({
   const [submitted, setSubmitted] = useState(false)
   // The body actually sent: an unconfirmed outcome retries exactly this.
   const [sentBody, setSentBody] = useState<AdjustmentBody | null>(null)
-  const [savedId, setSavedId] = useState<string | null>(null)
   const [periodId, setPeriodId] = useState("")
   const [locationId, setLocationId] = useState("")
   const [reason, setReason] = useState("count_correction")
   const [note, setNote] = useState("")
-  const [lines, setLines] = useState<DraftLine[]>(() => [emptyLine()])
+  const [lines, setLines] = useState<DraftLine[]>(() => [emptyAdjustmentLine()])
   const [formError, setFormError] = useState<string | null>(null)
   // The sent key persists until the correction succeeds or is definitely
   // rejected. If saving commits but its response is lost, the retry
@@ -288,17 +176,22 @@ export function AdjustmentsWorkspace({
     queryFn: fetchAdjustments,
     enabled: isOwner,
   })
-  const locations = useQuery({
-    queryKey: keys.inventoryLocations,
-    queryFn: fetchInventoryLocations,
-    enabled: isOwner,
-  })
+  const locations = useInventoryLocations(isOwner)
+  const { name: locationName, options: locationOptions } = locations
+  const columns = useMemo(
+    () => adjustmentColumns({ locationName, locationOptions }),
+    [locationName, locationOptions]
+  )
+  const filters = useMemo(
+    () => adjustmentFilters(locationOptions),
+    [locationOptions]
+  )
+  const groups = useMemo(() => adjustmentGroups(), [])
   const variants = useQuery({
     queryKey: keys.variants,
     queryFn: () => fetchVariants(),
     enabled: isOwner && open,
   })
-  const itemTitle = useVariantTitle(isOwner && open)
   const parties = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
@@ -346,7 +239,6 @@ export function AdjustmentsWorkspace({
     },
     onSuccess: async (saved) => {
       posting.current = false
-      setSavedId(saved.id)
       setOpen(false)
       setUncertain(false)
       setSubmitted(false)
@@ -356,7 +248,7 @@ export function AdjustmentsWorkspace({
       // The next correction starts as empty as a discarded one.
       setLocationId("")
       setReason("count_correction")
-      setLines([emptyLine()])
+      setLines([emptyAdjustmentLine()])
       setNote("")
       setPeriodId("")
       resetPeriod()
@@ -364,7 +256,7 @@ export function AdjustmentsWorkspace({
       // The saved correction opens once the refreshed list holds its row,
       // so its sheet never shows the missing state first.
       const refreshed = await refreshAfterPosting(queryClient)
-      openAdjustment(saved.id)
+      onSearchChange({ adjustment: saved.id })
       if (refreshed) toast.success("Stock correction saved.")
       else
         toast.warning(
@@ -403,20 +295,6 @@ export function AdjustmentsWorkspace({
   })
 
   useRetainedPostingGuard(() => posting.current || uncertain)
-
-  const pagingState = useTablePagingState({
-    storageKey: "kawave.adjustments",
-    resetKey: `${view}|${searchText}|${search.reason ?? ""}|${search.location ?? ""}`,
-  })
-
-  // Declared before the owner check; the rows and columns it reads exist
-  // by the time a download is chosen.
-  const download = useRegisterDownload({
-    name: "Stock corrections",
-    columns: () => exportColumnsFromTable(columns),
-    rows: () => rows,
-    disabled: (list.data ?? []).length === 0,
-  })
 
   if (!isOwner) {
     return (
@@ -460,97 +338,15 @@ export function AdjustmentsWorkspace({
     variants.data?.find((item) => item.id === line.variant_id)
   const isSerialized = (line: DraftLine) =>
     variantOf(line)?.tracking_mode === "serialized"
-  const itemOptions = (variants.data ?? [])
-    .filter((item) => item.is_active)
-    .map((item) => ({
-      value: item.id,
-      label: variantOptionLabel(itemTitle(item), item),
-    }))
 
-  const locationOptions = (locations.data ?? [])
-    .filter((location) => location.id !== "loc_transit")
-    .map((location) => ({
-      value: location.id,
-      label: locationLabel(location),
-    }))
-  const currentLocation = locations.data?.find(
-    (location) => location.is_current
-  )
+  const currentLocation = locations.current
   // An empty choice means the shop's current location.
   const currentLocationName = currentLocation
     ? locationLabel(currentLocation)
     : "This shop"
   const correctionLocationId = locationId || currentLocation?.id || ""
 
-  const locationName = (id: string) => {
-    const found = locations.data?.find((item) => item.id === id)
-    return found ? locationLabel(found) : "Unknown location"
-  }
-  const reasonOptions = STOCK_REASON_FILTER_OPTIONS
   const allRows = list.data ?? []
-  const viewRows = allRows.filter((row) => inAdjustmentView(view, row))
-  const filteredRows = viewRows.filter(
-    (row) =>
-      (!search.reason || row.reason_code === search.reason) &&
-      (!search.location || row.location_id === search.location) &&
-      matchesSearch(searchText, [
-        stockReasonName(row.reason_code),
-        row.note,
-        locationName(row.location_id),
-      ])
-  )
-  const savedOrder = new Map(
-    allRows.map((row, index) => [row.id, allRows.length - index])
-  )
-  const rows = sortRows(filteredRows, sort.direction, (row) =>
-    sort.key === "saved"
-      ? (savedOrder.get(row.id) ?? 0)
-      : sort.key === "reason"
-        ? stockReasonName(row.reason_code)
-        : sort.key === "lines"
-          ? row.line_count
-          : Number(row.value_total)
-  )
-  const paging = pageOfRows(rows, pagingState)
-  const { area: pagingArea } = paging
-  const columnsById = adjustmentColumns({
-    locationName,
-    onOpen: (row) => openAdjustment(row.id),
-  })
-  const columns = registerColumns.shownIds.map((id) => columnsById[id])
-  const filtered = Boolean(
-    searchText.trim() || search.reason || search.location
-  )
-  const clearFilters = () => {
-    setSearchText("")
-    onSearchChange({ q: undefined, reason: undefined, location: undefined })
-  }
-  const chips = [
-    ...(search.reason
-      ? [
-          {
-            key: "reason",
-            kind: "Reason",
-            label: stockReasonName(search.reason),
-            clearLabel: "Clear reason filter",
-            onClear: () => onSearchChange({ reason: undefined }),
-          },
-        ]
-      : []),
-    ...(search.location
-      ? [
-          {
-            key: "location",
-            kind: "Location",
-            label: locationName(search.location),
-            clearLabel: "Clear location filter",
-            onClear: () => onSearchChange({ location: undefined }),
-          },
-        ]
-      : []),
-  ]
-  const openedRow = allRows.find((row) => row.id === search.adjustment)
-  const lineRows: LineRow[] = lines.map((line, index) => ({ ...line, index }))
   const itemCount = lines.filter((line) => line.variant_id !== "").length
   const noteMissing = reason === "other" && note.trim() === ""
   // An automatic period, reason and blank line are not edits.
@@ -565,7 +361,7 @@ export function AdjustmentsWorkspace({
     setLocationId("")
     setReason("count_correction")
     setNote("")
-    setLines([emptyLine()])
+    setLines([emptyAdjustmentLine()])
     setPeriodId("")
     resetPeriod()
     setSubmitted(false)
@@ -575,177 +371,118 @@ export function AdjustmentsWorkspace({
     itemCount > 0 ? `${itemCount} ${itemCount === 1 ? "item" : "items"} · ` : ""
   }Saving changes stock and accounts and can't be undone.`
 
-  const adjustmentSheet = (
-    <AdjustmentSheet
-      adjustmentId={search.adjustment}
-      row={openedRow}
-      list={list}
-      locationName={locationName}
-      onClose={closeAdjustment}
-      sheetLayout={adjustmentLayout}
-      presentation={pageOpen ? "page" : "drawer"}
-      onBack={() => adjustmentPage.back(closeAdjustment)}
-    />
-  )
-
   return (
-    <>
-      {pageOpen ? adjustmentSheet : null}
-      <Tabs
-        hidden={pageOpen}
-        value={view}
-        onValueChange={(value) => setView(value as AdjustmentView)}
-        className="min-w-0"
-      >
-        <WorkspaceToolbar
-          title="Stock corrections"
-          phoneTitle="Corrections"
-          titleIcon={Settings02Icon}
-          viewRow
-          view={
-            <RegisterViewTabs
-              label="Stock correction views"
-              views={ADJUSTMENT_VIEWS}
-              tabs={tabs.tabs}
-              active={view}
-              onOpen={setView}
-              onAdd={tabs.add}
-              onRemove={tabs.remove}
-            />
-          }
-          search={{
-            id: "adjustment-search",
-            label: "Search stock corrections",
-            placeholder: "Find reason, note or location",
-            shortPlaceholder: "Search",
-            value: searchText,
-            onValueChange: setSearchText,
-          }}
-          actions={
-            <RegisterDisplayMenu<AdjustmentSortKey, OptionalAdjustmentColumn>
-              sortKey={sort.key}
-              direction={sort.direction}
-              options={ADJUSTMENT_SORT_OPTIONS}
-              onSortChange={setSort}
-              columns={OPTIONAL_ADJUSTMENT_COLUMNS}
-              hiddenColumns={registerColumns.hidden}
-              onToggleColumn={registerColumns.toggle}
-            />
-          }
-          filters={{
-            appliedCount: (search.reason ? 1 : 0) + (search.location ? 1 : 0),
-            onClear: () =>
-              onSearchChange({ reason: undefined, location: undefined }),
-            children: (
-              <>
-                <FilterChoice
-                  id="adjustment-reason-filter"
-                  icon={Tag01Icon}
-                  label="Reason"
-                  anyLabel="Any reason"
-                  value={search.reason ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({ reason: value || undefined })
-                  }
-                  options={reasonOptions}
-                />
-                <FilterChoice
-                  id="adjustment-location-filter"
-                  icon={Location01Icon}
-                  label="Location"
-                  anyLabel="Any location"
-                  value={search.location ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({ location: value || undefined })
-                  }
-                  options={locationOptions}
-                />
-              </>
-            ),
-          }}
-          chips={chips}
-          moreLabel="More stock correction actions"
-          moreActions={[
-            download,
-            {
-              label: "Start stock count",
-              icon: Task01Icon,
-              render: <Link to="/stocktakes" search={{ create: true }} />,
-            },
-            {
-              label: "Stock history",
-              icon: PackageReceive01Icon,
-              render: <Link to="/stock-movements" />,
-            },
-          ]}
-          primaryAction={{
-            label: "New correction",
-            shortLabel: "New",
-            onClick: () => setOpen(true),
-          }}
-        />
-        <RegisterContent ref={pagingArea} aria-label="Stock corrections">
-          <QueryGate
-            isPending={list.isPending}
-            error={list.error}
-            onRetry={() => list.refetch()}
-            isRetrying={list.isFetching}
-            errorTitle="Could not load stock corrections"
-          >
-            {rows.length === 0 ? (
-              <RegisterEmpty
-                icon={Settings02Icon}
-                title={
-                  allRows.length === 0
-                    ? "No stock corrections yet"
-                    : filtered
-                      ? "No matching stock corrections"
-                      : view === "removed"
-                        ? "No stock removed yet"
-                        : "No stock added yet"
+    <DatabaseRegisterPage
+      definition={{
+        title: "Stock corrections",
+        icon: Settings02Icon,
+        moreLabel: "More stock correction actions",
+        noun: ["stock correction", "stock corrections"],
+        views: {
+          storageKey: ADJUSTMENT_VIEWS_STORAGE_KEY,
+          defaults: DEFAULT_ADJUSTMENT_VIEWS,
+          firstGroup: "reason",
+        },
+        columns,
+        filters,
+        groups,
+        rowId: adjustmentRowId,
+        rowLabel: (row) => adjustmentRowLabel(row, locationName),
+        face: (row) => adjustmentFace(row, locationName),
+        search: {
+          label: "Search stock corrections",
+          placeholder: "Find reason, note or location",
+        },
+        source: {
+          kind: "client",
+          rows: list.data,
+          status: list,
+          // The chips (Direction keeps zero-value corrections in both
+          // views); the typed rules, search and sort are the engine's.
+          match: adjustmentInView,
+          searchText: (row) => adjustmentSearchText(row, locationName),
+        },
+        empty: {
+          icon: Settings02Icon,
+          // A view's own filters are the view; the search narrows it.
+          words: ({ searched }) =>
+            allRows.length === 0
+              ? {
+                  title: "No stock corrections yet",
+                  description:
+                    "Saved corrections appear here with their document.",
+                  filtered: false,
                 }
-                description={
-                  allRows.length === 0
-                    ? "Saved corrections appear here with their document."
-                    : filtered
-                      ? "Try another reason, note or location."
-                      : view === "removed"
-                        ? "Corrections that lowered stock appear here."
-                        : "Corrections that raised stock appear here."
-                }
-                filtered={allRows.length > 0 && filtered}
-                onClearFilters={clearFilters}
-              />
-            ) : (
-              <RecordsTable
-                density="register"
-                rows={paging.rows}
-                columns={columns}
-                caption="Saved stock corrections"
-                onRowClick={(row) => openAdjustment(row.id)}
-                // The correction just saved stays selected until another opens.
-                selectedRowId={search.adjustment ?? savedId ?? undefined}
-                sort={sort}
-                columnMenu={registerColumns.menu}
-                columnFit
-                pinFirstColumn
-                pager={<TablePager {...paging.pager} />}
-              />
-            )}
-          </QueryGate>
-        </RegisterContent>
-      </Tabs>
-      <FormSheet
+              : searched
+                ? {
+                    title: "No matching stock corrections",
+                    description: "Try another reason, note or location.",
+                    filtered: true,
+                  }
+                : {
+                    title: "No stock corrections in this view",
+                    description: "Try another view or clear its filters.",
+                    filtered: false,
+                  },
+        },
+        loadError: {
+          title: "Could not load stock corrections",
+          recovery: "Check the connection and try again.",
+        },
+      }}
+      // The create flag is handled above, so it opens the correction form.
+      url={{
+        search: { ...search, create: undefined },
+        onChange: onSearchChange,
+        onPush: onSearchPush,
+      }}
+      legacy={ADJUSTMENT_LEGACY_LINKS}
+      record={{
+        key: "adjustment",
+        layoutStorageKey: ADJUSTMENT_LAYOUT_STORAGE_KEY,
+        fullPage: "in-place",
+        render: (slot) => (
+          <AdjustmentSheet
+            views={slot.views}
+            adjustmentId={slot.id}
+            row={slot.row ?? allRows.find((row) => row.id === slot.id)}
+            list={list}
+            locationName={locationName}
+            onClose={slot.onClose}
+            sheetLayout={slot.sheetLayout}
+            presentation={slot.presentation}
+            onBack={slot.onBack}
+            ids={slot.ids}
+            onSwitch={slot.onSwitch}
+          />
+        ),
+      }}
+      newRecord={{
+        allowed: isOwner,
+        label: "New correction",
+        start: () => setOpen(true),
+        inLanes: false,
+        saved: "Stock correction saved.",
+      }}
+      moreActions={[
+        {
+          label: "Start stock count",
+          icon: Task01Icon,
+          render: <Link to="/stocktakes" search={{ create: true }} />,
+        },
+        {
+          label: "Stock history",
+          icon: PackageReceive01Icon,
+          render: <Link to="/stock-movements" />,
+        },
+      ]}
+    >
+      <RecordAddSheet
         open={open}
         onOpenChange={setOpen}
         title="New stock correction"
-        headerLayout="record"
-        titleLeading={<CorrectionTile />}
-        size="full"
-        contentSizing="fill"
-        mobileDrawerSize="tall"
-        mobileClosePlacement="header"
-        footerDensity="band"
+        icon={Settings02Icon}
+        wide
         dirty={dirty}
         onDiscard={discardDraft}
         // An unconfirmed outcome holds the sheet open for the identical retry.
@@ -759,14 +496,11 @@ export function AdjustmentsWorkspace({
           noValidate: true,
         }}
         footer={
-          <div className="flex w-full flex-wrap items-center justify-between gap-2">
-            <p className="min-w-0 text-sm text-muted-foreground">
-              {footerText}
-            </p>
+          <RecordAddFooter summary={footerText}>
             <Button type="submit" disabled={create.isPending}>
               {create.isPending ? "Saving…" : "Save correction"}
             </Button>
-          </div>
+          </RecordAddFooter>
         }
       >
         <div className="contents" onKeyDown={keepEnterFromPosting}>
@@ -824,14 +558,14 @@ export function AdjustmentsWorkspace({
                   placeholder={currentLocationName}
                   options={locationOptions}
                 />
-                {locations.isError ? (
+                {locations.query.isError ? (
                   <p className="text-xs text-destructive">
                     Locations unavailable.{" "}
                     <Button
                       type="button"
                       variant="link"
                       size="inline-link"
-                      onClick={() => void locations.refetch()}
+                      onClick={() => void locations.query.refetch()}
                     >
                       Retry
                     </Button>
@@ -891,196 +625,27 @@ export function AdjustmentsWorkspace({
                   </Button>
                 </p>
               ) : null}
-              <RecordsTable
-                fit={false}
-                rows={lineRows}
-                caption="Items to correct"
-                emptyTitle="No items yet"
-                emptyDescription="Add an item to correct its stock."
-                columns={[
-                  {
-                    id: "item",
-                    header: "Item",
-                    width: "identity",
-                    cell: (row) => (
-                      <div className="min-w-48">
-                        <label
-                          htmlFor={`variant-${row.index}`}
-                          className="sr-only"
-                        >
-                          {`Item row ${row.index + 1}`}
-                        </label>
-                        <AppSelect
-                          id={`variant-${row.index}`}
-                          value={row.variant_id}
-                          disabled={busy}
-                          onChange={(value) =>
-                            updateLine(row.index, (line) => ({
-                              ...emptyLine(),
-                              id: line.id,
-                              variant_id: value,
-                            }))
-                          }
-                          placeholder={
-                            variants.isPending
-                              ? "Loading items…"
-                              : "Choose item"
-                          }
-                          options={itemOptions}
-                        />
-                      </div>
-                    ),
-                  },
-                  {
-                    id: "quantity",
-                    header: "Quantity change",
-                    cell: (row) => (
-                      <ButtonGroup
-                        className="w-40"
-                        aria-label={`Quantity controls row ${row.index + 1}`}
-                      >
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          aria-label={`Decrease quantity row ${row.index + 1}`}
-                          disabled={
-                            busy ||
-                            (!!row.quantity_change &&
-                              !isQuantityString(row.quantity_change))
-                          }
-                          onClick={() =>
-                            updateLine(row.index, (line) =>
-                              withQuantity(
-                                line,
-                                addQuantity(line.quantity_change || "0", "-1")
-                              )
-                            )
-                          }
-                        >
-                          <HugeiconsIcon
-                            icon={MinusSignIcon}
-                            aria-hidden="true"
-                          />
-                        </Button>
-                        <Input
-                          id={`quantity-${row.index}`}
-                          className="text-center"
-                          aria-label={`Quantity change row ${row.index + 1}`}
-                          placeholder="0"
-                          inputMode="decimal"
-                          disabled={busy}
-                          value={row.quantity_change}
-                          onChange={(event) =>
-                            updateLine(row.index, (line) =>
-                              withQuantity(line, event.target.value)
-                            )
-                          }
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          aria-label={`Increase quantity row ${row.index + 1}`}
-                          disabled={
-                            busy ||
-                            (!!row.quantity_change &&
-                              !isQuantityString(row.quantity_change))
-                          }
-                          onClick={() =>
-                            updateLine(row.index, (line) =>
-                              withQuantity(
-                                line,
-                                addQuantity(line.quantity_change || "0", "1")
-                              )
-                            )
-                          }
-                        >
-                          <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
-                        </Button>
-                      </ButtonGroup>
-                    ),
-                  },
-                  {
-                    id: "cost",
-                    header: "Cost or device",
-                    cell: (row) =>
-                      isSerialized(row) ? (
-                        <AdjustmentDevicePicker
-                          id={`device-${row.index}`}
-                          label={`Device row ${row.index + 1}`}
-                          variantId={row.variant_id}
-                          locationId={correctionLocationId}
-                          disabled={busy}
-                          value={row.device_id}
-                          onChange={(device_id) =>
-                            updateLine(row.index, (line) => ({
-                              ...line,
-                              device_id,
-                            }))
-                          }
-                        />
-                      ) : Number(row.quantity_change) > 0 ? (
-                        <Input
-                          aria-label={`Unit cost row ${row.index + 1}`}
-                          placeholder="Unit cost"
-                          inputMode="decimal"
-                          className="min-w-28"
-                          disabled={busy}
-                          value={row.unit_cost}
-                          onChange={(event) =>
-                            updateLine(row.index, (line) => ({
-                              ...line,
-                              unit_cost: event.target.value,
-                            }))
-                          }
-                        />
-                      ) : (
-                        <span className="text-muted-foreground">
-                          Not needed
-                        </span>
-                      ),
-                  },
-                  {
-                    id: "remove",
-                    header: "Remove",
-                    kind: "actions",
-                    cell: (row) => (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Remove row ${row.index + 1}`}
-                        disabled={busy || lines.length === 1}
-                        onClick={() =>
-                          setLines((current) =>
-                            current.filter((line) => line.id !== row.id)
-                          )
-                        }
-                      >
-                        <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
-                      </Button>
-                    ),
-                  },
-                ]}
+              <AdjustmentDraftLinesTable
+                lines={lines}
+                variants={variants.data ?? []}
+                variantsPending={variants.isPending}
+                locationId={correctionLocationId}
+                locked={busy}
+                onUpdate={(id, next) =>
+                  setLines((current) =>
+                    current.map((line) => (line.id === id ? next(line) : line))
+                  )
+                }
+                onAdd={() =>
+                  setLines((current) => [...current, emptyAdjustmentLine()])
+                }
+                onRemove={(id) =>
+                  setLines((current) =>
+                    current.filter((line) => line.id !== id)
+                  )
+                }
+                onReorder={setLines}
               />
-              <div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() =>
-                    setLines((current) => [...current, emptyLine()])
-                  }
-                >
-                  <HugeiconsIcon
-                    icon={Add01Icon}
-                    data-icon="inline-start"
-                    aria-hidden="true"
-                  />
-                  Add another line
-                </Button>
-              </div>
             </section>
             {lines.map((line, index) =>
               isSerialized(line) ? null : Number(line.quantity_change) > 0 ? (
@@ -1173,8 +738,7 @@ export function AdjustmentsWorkspace({
             )}
           </RecordSections>
         </div>
-      </FormSheet>
-      {pageOpen ? null : adjustmentSheet}
-    </>
+      </RecordAddSheet>
+    </DatabaseRegisterPage>
   )
 }

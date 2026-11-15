@@ -1,34 +1,69 @@
 import {
-  Children,
+  createContext,
+  useContext,
   useId,
   type FocusEventHandler,
   type KeyboardEventHandler,
   type ReactNode,
 } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { Tick02Icon } from "@hugeicons/core-free-icons"
 import { cn } from "cn"
 
-import { SettingsFieldPair } from "@/components/settings-rows"
+import { propertyIcon } from "@/components/property-icons"
 import { FieldGroup, FieldLabel } from "@/components/ui/field"
 import { SectionTitle } from "@/components/workspace-heading"
 
 /**
- * The record profile's building blocks, in the Settings shape (owner
- * decisions, 21 Oct 2026): titled sections of rows, each label over its
- * field or value, without icons. Every record sheet, full page and add form
- * (customer, supplier, catalog item, device, purchase, warranty claim) uses
- * these, and a saved record's details are the same open fields as its add
- * form (`InlineField`), so a record reads alike new or saved.
+ * The record profile's building blocks (DESIGN.md "Property rows", owner
+ * decision 13 Nov 2026): titled sections of property rows, each one line of
+ * icon, label, then the field or value, as on a database page. Every record
+ * sheet, full page and add form outside Settings (catalog item, device,
+ * purchase, payment, warranty claim) uses these, and a saved record's
+ * details are the same open fields as its add form (`InlineField`), so a
+ * record reads alike new or saved. A row draws the icon its label maps to
+ * (`propertyIcon`) unless it names one.
+ *
+ * Settings keeps its own shape: rows in a plain `RECORD_ROWS` list, outside
+ * a `RecordSection` or `RecordRows`, stay label over field without icons.
  */
+
+/** How rows inside read: Settings' label over field, or a property line. */
+const RecordLayoutContext = createContext<"stack" | "properties">("stack")
+
+/** A property line: the label column, then the field. */
+const PROPERTY_ROW = "group/field group/row flex min-w-0 items-start rounded-md"
+
+/** The label column of a property line: icon, then the name. */
+const PROPERTY_LABEL =
+  "flex h-9 w-30 min-w-0 shrink-0 items-center gap-2 px-1.5 text-sm text-muted-foreground md:h-8 md:w-40 [&_svg]:size-4 [&_svg]:shrink-0"
+
+/**
+ * The field column of a property line. `data-slot="property-value"` lets
+ * the fields inside read as text until used (index.css).
+ */
+const PROPERTY_VALUE = "flex min-w-0 flex-1 flex-col gap-1"
+
+/** The list of property lines, close together like a database page's. */
+const RECORD_PROPERTIES = "flex min-w-0 flex-col gap-0.5 text-sm"
+
+function PropertyIcon({
+  label,
+  icon,
+}: {
+  label: string
+  icon?: IconSvgElement
+}) {
+  return <HugeiconsIcon icon={icon ?? propertyIcon(label)} aria-hidden="true" />
+}
 
 /** The sections of a profile tab or add form, stacked with room between. */
 export function RecordSections({ children }: { children: ReactNode }) {
   return <div className="flex min-w-0 flex-col gap-6">{children}</div>
 }
 
-/** A titled group of detail rows, read as a description list. */
-export function RecordSection({
+/** A section named by its small title, its content close under it. */
+function TitledSection({
   title,
   children,
 }: {
@@ -37,25 +72,53 @@ export function RecordSection({
 }) {
   const titleId = useId()
   return (
-    <section
-      aria-labelledby={titleId}
-      className="@container/record flex min-w-0 flex-col gap-4"
-    >
+    <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-2">
       <SectionTitle id={titleId} size="sm" level={3}>
         {title}
       </SectionTitle>
-      <dl className={RECORD_ROWS}>{children}</dl>
+      {children}
     </section>
   )
 }
 
+/** A titled group of property rows, read as a description list. */
+export function RecordSection({
+  title,
+  children,
+}: {
+  title: string
+  children: ReactNode
+}) {
+  return (
+    <TitledSection title={title}>
+      <RecordRows>{children}</RecordRows>
+    </TitledSection>
+  )
+}
+
 /**
- * The list that holds detail rows, spaced like the add forms' rows. Inside a
- * `RecordSection` on a wide column, two `half` rows sit side by side (Name
- * and Type), as a `SettingsFieldPair` does in an add form, and three `third`
- * rows share a line once there is room for them (Condition, Tracking and
- * Unit on a desktop sheet; two to a line in between). Phones keep one
- * column.
+ * A list of property rows without a title: `RecordRow`, `RecordOpenRow` and
+ * `InlineField` inside it read as property lines.
+ */
+export function RecordRows({
+  id,
+  children,
+}: {
+  id?: string
+  children: ReactNode
+}) {
+  return (
+    <RecordLayoutContext.Provider value="properties">
+      <dl id={id} className={RECORD_PROPERTIES}>
+        {children}
+      </dl>
+    </RecordLayoutContext.Provider>
+  )
+}
+
+/**
+ * Settings' list of stacked rows (label over field). Everything else uses
+ * `RecordSection` or `RecordRows`, whose rows are property lines.
  */
 export const RECORD_ROWS =
   "grid min-w-0 grid-cols-1 gap-x-4 gap-y-4 text-sm @md/record:grid-cols-6 [&>:not([data-half],[data-third])]:col-span-full @md/record:[&>[data-half]]:col-span-3 @md/record:[&>[data-third]]:col-span-3 @lg/record:[&>[data-third]]:col-span-2"
@@ -65,26 +128,28 @@ export const RECORD_ROWS =
  * marked `data-invalid` turns only its label red (`RECORD_ROW_INVALID_LABEL`);
  * the field's own error says what is wrong.
  */
-export const RECORD_ROW_STACK = "group/field flex min-w-0 flex-col gap-1.5"
+const RECORD_ROW_STACK = "group/field flex min-w-0 flex-col gap-1.5"
 
 /**
  * A read-only value standing where a field would be: the field's height
  * (44px on phones, 32px from md) so a row does not jump between reading and
  * editing.
  */
-export const RECORD_ROW_VALUE = "flex min-h-9 min-w-0 items-center md:min-h-8"
+export const RECORD_ROW_VALUE =
+  "flex min-h-9 min-w-0 items-center in-data-[slot=property-value]:px-3 md:min-h-8"
 
 /** The label's colour while its row is marked `data-invalid`. */
-export const RECORD_ROW_INVALID_LABEL =
+const RECORD_ROW_INVALID_LABEL =
   "group-data-[invalid=true]/field:text-destructive"
 
 /** A read row's label, set like a field's label so both read alike. */
 export const RECORD_ROW_LABEL =
   "flex min-w-0 items-center text-sm leading-snug font-medium"
 
-/** A label over a start-aligned value and its actions. */
+/** A property line: icon and label, then the value and its actions. */
 export function RecordRow({
   label,
+  icon,
   labelId,
   half = false,
   third = false,
@@ -93,45 +158,52 @@ export function RecordRow({
   actions,
 }: {
   label: string
+  /** The label's icon; the label's own (`propertyIcon`) when left out. */
+  icon?: IconSvgElement
   labelId?: string
-  /** Takes half of a wide section, beside another half row. */
+  /** Settings only: takes half of a wide stacked list. */
   half?: boolean
-  /** Takes a third of a wide section: a short fact beside two others. */
+  /** Settings only: takes a third of a wide stacked list. */
   third?: boolean
   children: ReactNode
   /** A short line under the value, such as when the oldest one started. */
   hint?: ReactNode
   actions?: ReactNode
 }) {
+  const properties = useContext(RecordLayoutContext) === "properties"
+  const value = (
+    <span
+      dir="auto"
+      className="flex min-w-0 flex-1 [overflow-wrap:anywhere] whitespace-pre-line text-foreground"
+    >
+      {children}
+    </span>
+  )
   return (
     <div
       data-half={half || undefined}
       data-third={third || undefined}
-      className={RECORD_ROW_STACK}
+      className={properties ? PROPERTY_ROW : RECORD_ROW_STACK}
     >
-      <dt id={labelId} className={RECORD_ROW_LABEL}>
+      <dt
+        id={labelId}
+        className={properties ? PROPERTY_LABEL : RECORD_ROW_LABEL}
+      >
+        {properties ? <PropertyIcon label={label} icon={icon} /> : null}
         <span className="truncate">{label}</span>
       </dt>
-      <dd className={cn(RECORD_ROW_VALUE, "gap-1")}>
+      <dd
+        className={cn(RECORD_ROW_VALUE, "gap-1", properties && "flex-1 px-3")}
+      >
         {hint ? (
           <span className="flex min-w-0 flex-1 flex-col">
-            <span
-              dir="auto"
-              className="flex min-w-0 [overflow-wrap:anywhere] whitespace-pre-line text-foreground"
-            >
-              {children}
-            </span>
+            {value}
             <span dir="auto" className="text-xs text-muted-foreground">
               {hint}
             </span>
           </span>
         ) : (
-          <span
-            dir="auto"
-            className="flex min-w-0 flex-1 [overflow-wrap:anywhere] whitespace-pre-line text-foreground"
-          >
-            {children}
-          </span>
+          value
         )}
         {actions}
       </dd>
@@ -140,13 +212,14 @@ export function RecordRow({
 }
 
 /**
- * A saved record's open field: the add forms' label over the field, inside
- * the record's detail list. `htmlFor` names the field when the label can;
+ * A saved record's open field: the add forms' property line, inside the
+ * record's detail list. `htmlFor` names the field when the label can;
  * a control with its own hidden label (a date picker, a combobox) leaves it
  * out. `FormSheet` starts focus outside `data-slot="record-field"`.
  */
 export function RecordOpenRow({
   label,
+  icon,
   htmlFor,
   half = false,
   third = false,
@@ -157,6 +230,7 @@ export function RecordOpenRow({
   children,
 }: {
   label: string
+  icon?: IconSvgElement
   htmlFor?: string
   half?: boolean
   third?: boolean
@@ -171,6 +245,45 @@ export function RecordOpenRow({
   onKeyDown?: KeyboardEventHandler<HTMLElement>
   children: ReactNode
 }) {
+  const properties = useContext(RecordLayoutContext) === "properties"
+  const tick =
+    saved === undefined ? null : (
+      <HugeiconsIcon
+        icon={Tick02Icon}
+        aria-hidden="true"
+        data-slot="record-field-saved"
+        data-visible={saved || undefined}
+        className="size-3.5 shrink-0 text-success opacity-0 transition-opacity duration-(--duration-moderate) ease-(--ease-standard) data-visible:opacity-100"
+      />
+    )
+  if (properties)
+    return (
+      <div
+        data-slot="record-field"
+        data-invalid={invalid || undefined}
+        className={PROPERTY_ROW}
+      >
+        <dt className={cn(PROPERTY_LABEL, RECORD_ROW_INVALID_LABEL)}>
+          <PropertyIcon label={label} icon={icon} />
+          {htmlFor ? (
+            <label htmlFor={htmlFor} className="truncate">
+              {label}
+            </label>
+          ) : (
+            <span className="truncate">{label}</span>
+          )}
+          {tick}
+        </dt>
+        <dd
+          data-slot="property-value"
+          className={PROPERTY_VALUE}
+          onBlur={onBlur}
+          onKeyDown={onKeyDown}
+        >
+          {children}
+        </dd>
+      </div>
+    )
   return (
     <div
       data-slot="record-field"
@@ -190,15 +303,7 @@ export function RecordOpenRow({
         ) : (
           <span className={RECORD_ROW_LABEL}>{label}</span>
         )}
-        {saved === undefined ? null : (
-          <HugeiconsIcon
-            icon={Tick02Icon}
-            aria-hidden="true"
-            data-slot="record-field-saved"
-            data-visible={saved || undefined}
-            className="size-3.5 shrink-0 text-success opacity-0 transition-opacity duration-(--duration-moderate) ease-(--ease-standard) data-visible:opacity-100"
-          />
-        )}
+        {tick}
       </dt>
       <dd
         className="flex min-w-0 flex-col gap-1"
@@ -217,9 +322,8 @@ export function NotAdded({ children = "Not added" }: { children?: string }) {
 }
 
 /**
- * A titled group of add-form fields, like a profile section. Its fields sit
- * in a `FieldGroup` of rows spaced like a profile's detail rows, so a
- * `RecordFieldPair` inside puts short fields side by side on wide columns.
+ * A titled group of add-form fields, like a profile section: property lines
+ * close together under the title.
  */
 export function RecordFieldSection({
   title,
@@ -228,46 +332,70 @@ export function RecordFieldSection({
   title: string
   children: ReactNode
 }) {
-  const titleId = useId()
   return (
-    <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-4">
-      <SectionTitle id={titleId} size="sm" level={3}>
-        {title}
-      </SectionTitle>
+    <TitledSection title={title}>
       <FieldGroup layout="record-rows">{children}</FieldGroup>
-    </section>
+    </TitledSection>
   )
 }
 
 /**
- * Two or three short add-form fields on one line of a wide sheet (Type and
- * Product; Color, RAM and Storage), as `half` and `third` rows sit in a
- * saved record's details. Three share a line once there is room for them,
- * two before that; phones keep one column.
+ * A repeated group of add-form fields (one item of a model, one line of a
+ * list): a head line naming it, with its action at the end, then its
+ * property lines.
+ */
+export function RecordFieldGroup({
+  label,
+  detail,
+  action,
+  children,
+}: {
+  label: string
+  /** A muted note after the name, such as what the fields add up to. */
+  detail?: string
+  action?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <FieldGroup role="group" aria-label={label} layout="record-rows">
+      <div className="flex min-h-9 min-w-0 items-center justify-between gap-2 px-1.5 md:min-h-8">
+        <p className="min-w-0 truncate text-sm">
+          <span className="font-medium">{label}</span>
+          {detail ? (
+            <span className="text-muted-foreground"> · {detail}</span>
+          ) : null}
+        </p>
+        {action}
+      </div>
+      {children}
+    </FieldGroup>
+  )
+}
+
+/**
+ * Fields that belong together (Color, RAM and Storage). Property lines sit
+ * one under another at every width, so this only groups them.
  */
 export function RecordFieldPair({ children }: { children: ReactNode }) {
-  const count = Children.toArray(children).length
-  return (
-    <SettingsFieldPair
-      className={cn("gap-4", count > 2 && "@lg/field-group:grid-cols-3")}
-    >
-      {children}
-    </SettingsFieldPair>
-  )
+  return <>{children}</>
 }
 
 /**
- * One add-form field, as in Settings: its label over the field, its error
- * under it. `invalid` turns the label red alongside the field's own error.
+ * One add-form field as a property line: icon and label, then the field,
+ * its error under it. `invalid` turns the label red alongside the field's
+ * own error.
  */
 export function RecordFieldRow({
   label,
+  icon,
   htmlFor,
   invalid = false,
   labelId,
   children,
 }: {
   label: string
+  /** The label's icon; the label's own (`propertyIcon`) when left out. */
+  icon?: IconSvgElement
   htmlFor: string
   invalid?: boolean
   /** Lets a control that a label can't name (a toggle group) point at the row label with `aria-labelledby`. */
@@ -275,21 +403,22 @@ export function RecordFieldRow({
   children: ReactNode
 }) {
   return (
-    // A plain row like `SettingsRow`: `Field` owns its own spacing. The label
-    // names the field itself, so the row needs no group role.
     <div
       data-slot="record-field-row"
       data-invalid={invalid || undefined}
-      className={RECORD_ROW_STACK}
+      className={PROPERTY_ROW}
     >
-      {/* Only the label turns red when invalid. FieldLabel owns its colour,
-          so the red sits on a wrapper, as on a detail row's `<dt>`. */}
-      <div className={cn("flex min-w-0", RECORD_ROW_INVALID_LABEL)}>
-        <FieldLabel id={labelId} htmlFor={htmlFor}>
-          {label}
-        </FieldLabel>
+      <label
+        id={labelId}
+        htmlFor={htmlFor}
+        className={cn(PROPERTY_LABEL, RECORD_ROW_INVALID_LABEL)}
+      >
+        <PropertyIcon label={label} icon={icon} />
+        <span className="truncate">{label}</span>
+      </label>
+      <div data-slot="property-value" className={PROPERTY_VALUE}>
+        {children}
       </div>
-      <div className="flex min-w-0 flex-col gap-1">{children}</div>
     </div>
   )
 }

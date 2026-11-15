@@ -23,6 +23,7 @@ export function AddItemSheet({
   initialKind,
   onOpenModelFamily,
   onSaved,
+  canSetCost = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -34,6 +35,8 @@ export function AddItemSheet({
   initialKind?: Exclude<NewItemKind, "service">
   onOpenModelFamily?: () => void
   onSaved?: (saved: SavedItem) => void
+  /** The owner sets the new item's reference cost. */
+  canSetCost?: boolean
 }) {
   // Callers mount a fresh sheet (a new React key) for each New item.
   const [request] = useState<AddItemRequest>(() => ({
@@ -52,6 +55,7 @@ export function AddItemSheet({
       if (purpose === "catalog") onOpenChange(false)
     },
     onDone: () => onOpenChange(false),
+    canSetCost,
   })
   return (
     <RecordAddSheet

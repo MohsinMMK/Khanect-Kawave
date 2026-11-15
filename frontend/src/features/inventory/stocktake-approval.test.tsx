@@ -108,12 +108,12 @@ function detail(overrides: Partial<StocktakeSession> = {}): StocktakeSession {
 }
 
 /**
- * Opens a count from the register: its record sheet first, then Continue
+ * Opens a count from the register: its peek first, then Continue
  * counting (View stock count once applied) into the count itself.
  */
 async function openCount(user: ReturnType<typeof userEvent.setup>, index = 0) {
   const links = await screen.findAllByRole("button", {
-    name: /^Open stock count /,
+    name: /^Open (Counter check|Second draft)/,
   })
   await user.click(links[index])
   const next = await screen.findByRole("button", {

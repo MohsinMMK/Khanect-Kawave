@@ -109,7 +109,7 @@ export const settingsProfileAr: Record<keyof typeof settingsProfileEn, string> =
 
     "settings.profile.sessions": "الجلسات النشطة",
     "settings.profile.sessionsHelp":
-      "الأوقات بتوقيت قطر. سجّل الخروج من أي جهاز لا تعرفه.",
+      "الأوقات بتوقيت المتجر. سجّل الخروج من أي جهاز لا تعرفه.",
     "settings.profile.sessionsLoading": "جارٍ تحميل الأجهزة المسجّل دخولها",
     "settings.profile.sessionsUnavailable": "تعذّر تحميل الأجهزة المسجّل دخولها",
     "settings.profile.sessionsEmpty": "لا توجد أجهزة أخرى مسجّل دخولها.",
@@ -182,7 +182,6 @@ export const settingsProfileAr: Record<keyof typeof settingsProfileEn, string> =
     "settings.preferences.title": "التفضيلات",
     "settings.preferences.help": "تنطبق على هذا الجهاز فقط.",
     "settings.preferences.timeZone": "المنطقة الزمنية",
-    "settings.preferences.timeZoneValue": "قطر (GMT+3)",
     "settings.preferences.weekStart": "بداية الأسبوع",
     "settings.preferences.weekStart.sunday": "الأحد",
     "settings.preferences.weekStart.saturday": "السبت",

@@ -1,7 +1,3 @@
-import { isValidElement, type ReactNode } from "react"
-
-import type { RecordsTableColumn } from "@/components/records-table"
-
 /**
  * Shared pieces of the toolbar Download menu: column definitions, the CSV
  * builder, the cell guard and the page-by-page collector. Excel lives in
@@ -57,20 +53,6 @@ export function numberCell(value: string | number | null | undefined) {
     trimmed.replace(/^-|\.|^0+/g, "").length <= 15
     ? parsed
     : value
-}
-
-/**
- * The number a numeric cell shows ("1,234", "QAR 1,200.50", "-QAR 5.00")
- * without its currency code and thousands commas, so a spreadsheet can add
- * it up; anything else stays text.
- */
-export function shownNumber(text: string): ExportCell {
-  const match = /^(-?)(?:[A-Z]{3} )?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?$/.exec(
-    text
-  )
-  return numberCell(
-    match ? `${match[1]}${match[2].replaceAll(",", "")}${match[3] ?? ""}` : text
-  )
 }
 
 /**
@@ -132,91 +114,6 @@ export function csvRowCount(text: string) {
   }
   if (content) rows += 1
   return Math.max(rows - 1, 0)
-}
-
-type NodeProps = { children?: ReactNode; "aria-hidden"?: unknown }
-
-/**
- * Text a cell shows, for columns that give no `exportValue`. Plain elements
- * contribute their children; a small function component (a money amount, a
- * status dot) is called for what it would render. A component that needs
- * context or hooks yields nothing, so give such a column an `exportValue`.
- */
-export function reactNodeText(node: ReactNode, depth = 0): string {
-  if (node === null || node === undefined || typeof node === "boolean")
-    return ""
-  if (typeof node === "string") return node
-  if (typeof node === "number") return String(node)
-  if (depth > 12) return ""
-  if (Array.isArray(node)) {
-    return node
-      .map((part) => reactNodeText(part, depth + 1))
-      .filter((part) => part !== "")
-      .join(" ")
-  }
-  if (!isValidElement<NodeProps>(node)) return ""
-  const hidden = node.props["aria-hidden"]
-  if (hidden === true || hidden === "true") return ""
-  if (typeof node.type === "string") {
-    return reactNodeText(node.props.children, depth + 1)
-  }
-  if (typeof node.type === "function") {
-    try {
-      const render = node.type as (props: NodeProps) => ReactNode
-      return reactNodeText(render(node.props), depth + 1)
-    } catch {
-      return reactNodeText(node.props.children, depth + 1)
-    }
-  }
-  return reactNodeText(node.props.children, depth + 1)
-}
-
-const SKIPPED_COLUMN_IDS = /^(photo|image|avatar|thumbnail|select|actions?)$/i
-
-/**
- * The export columns of a register's visible table columns: header text and
- * `exportValue` (or the text inside the cell, as a number in a numeric column
- * when it shows one); photo columns, columns without
- * a header and action columns without an `exportValue` are left out.
- */
-export function exportColumnsFromTable<T>(
-  columns: readonly RecordsTableColumn<T>[]
-): ExportColumn<T>[] {
-  return columns
-    .filter(
-      (column) =>
-        (column.kind !== "actions" || column.exportValue !== undefined) &&
-        column.header.trim() !== "" &&
-        !SKIPPED_COLUMN_IDS.test(column.id)
-    )
-    .map((column) => {
-      const shown = (row: T) => {
-        const text = reactNodeText(column.cell(row)).replace(/\s+/g, " ").trim()
-        // A dash is how a table shows an empty cell.
-        return text === "—" ? "" : text
-      }
-      const exportValue = column.exportValue
-      if (exportValue) {
-        // The PDF prints what the table shows, not the raw value; an action
-        // cell shows a control, so it prints its export value.
-        return column.kind === "actions"
-          ? { header: column.header, value: exportValue }
-          : {
-              header: column.header,
-              value: exportValue,
-              text: (row: T) => shown(row) || String(exportValue(row)),
-            }
-      }
-      // A count or amount in a numeric column exports as a real number;
-      // the PDF prints it as shown.
-      return column.numeric
-        ? {
-            header: column.header,
-            value: (row: T) => shownNumber(shown(row)),
-            text: shown,
-          }
-        : { header: column.header, value: shown }
-    })
 }
 
 export type CollectedRows<T> = {
@@ -306,16 +203,4 @@ export function exportFilename(stem: string, date: string, extension: string) {
       .replace(/[^\p{L}\p{N}]+/gu, "-")
       .replace(/^-+|-+$/g, "") || "export"
   return `${safeStem}-${date}.${extension}`
-}
-
-/** A main value and its extras as one cell: `a | b | c`, empty ones left out. */
-export function contactList(
-  main: string | null | undefined,
-  extras: readonly string[] | null | undefined = [],
-  format: (value: string) => string = (value) => value
-) {
-  return [main, ...(extras ?? [])]
-    .filter((value): value is string => Boolean(value?.trim()))
-    .map(format)
-    .join(" | ")
 }

@@ -39,7 +39,7 @@ import {
 
 import { GradientAscii } from "@/components/gradient-ascii"
 import { KawaveMark } from "@/components/kawave-mark"
-import { StatusDot } from "@/components/register-cells"
+import { DatabaseStatusChip } from "@/components/database/database-cells"
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import type { StatusTone } from "@/lib/status-tones"
@@ -446,16 +446,15 @@ const RAIL_ITEM =
   "flex h-11 w-14 flex-col items-center justify-center gap-0.5 rounded-lg text-3xs leading-tight"
 
 /**
- * Picture of the staff app's Sales → Invoices screen in its Table view, the
- * way the shell draws it today: the labelled icon rail, the Sales panel with
- * the shop switcher and the signed-in person, and the inset page with its
- * 45px title band and 44px tab row, each ruled edge to edge, the Open /
- * Overdue / Paid cards, the bordered register and its pager (app-shell.tsx,
- * invoices-page.tsx, invoice-summary-cards.tsx, records-table.tsx). The app
- * shows the cards in the Overview view; the drawing puts them above the
- * table so one picture carries both. It is a drawing
- * with made-up rows, never a real shop's data, and is hidden from assistive
- * tech behind one label.
+ * Picture of the staff app's Invoices register in its Table view, the way
+ * the shell draws it today: the labelled icon rail, the Sales panel with the
+ * shop switcher and the signed-in person, and the inset page with its 45px
+ * title band, view row and database toolbar, each ruled edge to edge, and the
+ * bordered register with its pager (app-shell.tsx, invoices-page.tsx,
+ * database-table.tsx). The Open / Overdue / Paid cards stand for the
+ * register's payment board lanes, drawn above the table so one picture
+ * carries both. It is a drawing with made-up rows, never a real shop's data,
+ * and is hidden from assistive tech behind one label.
  */
 export function MarketingAppPreview({
   label,
@@ -483,7 +482,12 @@ export function MarketingAppPreview({
           {previewRail.map((item) => (
             <span
               key={item.label}
-              className={cn(RAIL_ITEM, "active" in item && "bg-sidebar-accent")}
+              className={cn(
+                RAIL_ITEM,
+                // The chosen item reads in the stronger colour, as in the app.
+                "active" in item &&
+                  "bg-sidebar-accent text-sidebar-accent-foreground"
+              )}
             >
               <HugeiconsIcon icon={item.icon} />
               {item.label}
@@ -500,7 +504,7 @@ export function MarketingAppPreview({
           className="flex w-56 shrink-0 flex-col gap-1 py-2 pe-2 text-sm text-sidebar-foreground [&_svg]:size-4"
         >
           <div className="flex h-12 items-center gap-2 px-2">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-accent font-medium">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-accent font-medium text-sidebar-accent-foreground">
               S
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
@@ -523,7 +527,8 @@ export function MarketingAppPreview({
                 key={item.label}
                 className={cn(
                   "flex h-8 items-center gap-2 rounded-lg px-2",
-                  "active" in item && "bg-sidebar-accent font-medium"
+                  "active" in item &&
+                    "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                 )}
               >
                 <HugeiconsIcon icon={item.icon} />
@@ -659,9 +664,9 @@ export function MarketingAppPreview({
                       <td>{invoice.date}</td>
                       <td>{invoice.due ?? "—"}</td>
                       <td>
-                        <StatusDot tone={invoice.payment.tone}>
+                        <DatabaseStatusChip tone={invoice.payment.tone}>
                           {invoice.payment.label}
-                        </StatusDot>
+                        </DatabaseStatusChip>
                       </td>
                       <td className="text-end tabular-nums">{invoice.owed}</td>
                       <td className="text-end tabular-nums">{invoice.total}</td>

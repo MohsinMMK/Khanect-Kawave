@@ -7,8 +7,10 @@ import { useAuth } from "@/lib/auth"
 import { isBooksRole } from "@/lib/roles"
 
 /**
- * The drawers the sidebar opens over the current page. Each stays mounted
- * while closed so it slides away instead of vanishing.
+ * The records the sidebar opens over the current page: a customer or
+ * supplier as the database side peek, a device as its drawer. Each stays
+ * rendered here while closed; the peek keeps its last record on screen for
+ * its short slide-out and then leaves, and the drawer slides away.
  */
 export function RecordPeekSheets({
   target,

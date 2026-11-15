@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import type { AuthUser, SalesWorkItem } from "@/lib/types"
+import type { AuthUser, SalesWorkItem, SalesWorkTotals } from "@/lib/types"
 import { duplicateQuoteBody, quoteDuplicateReason } from "./quote-duplicate"
 import {
   bodyOf,
@@ -83,6 +83,21 @@ function copiedDraft(body: unknown): SalesWorkItem {
   }
 }
 
+const NONE = { count: 0, total: "0.00" }
+
+/** The register's stage totals: the one sent quote. */
+const SENT_ONLY_TOTALS: SalesWorkTotals = {
+  draft: NONE,
+  issued: { count: 1, total: "50.00" },
+  accepted: NONE,
+  partially_fulfilled: NONE,
+  fulfilled: NONE,
+  cancelled: NONE,
+  declined: NONE,
+  expiring_soon: NONE,
+  expired: NONE,
+}
+
 function stubApi(source: SalesWorkItem) {
   const posts: unknown[] = []
   let copy: SalesWorkItem | null = null
@@ -100,6 +115,8 @@ function stubApi(source: SalesWorkItem) {
       if (url.pathname === "/api/sales-work/work-2" && copy) return json(copy)
       if (url.pathname === "/api/sales-work/page")
         return page([summaryOf(source)])
+      if (url.pathname === "/api/sales-work/summary")
+        return json(SENT_ONLY_TOTALS)
       if (url.pathname === "/api/settings")
         return json({ shop_name: "Kawave shop" })
       return json([])
@@ -167,7 +184,7 @@ describe("duplicateQuoteBody", () => {
 })
 
 describe("Duplicate quote", () => {
-  it("duplicates from the full page's chip or the sheet's chip and opens the new quotation draft", async () => {
+  it("duplicates from the full page's chip or the peek's chip and opens the new quotation draft", async () => {
     const source = { ...mixedQuote(), kind: "held_cart" as const }
     const posts = stubApi(source)
     const user = userEvent.setup()
@@ -192,9 +209,11 @@ describe("Duplicate quote", () => {
     const chipPosts = stubApi(mixedQuote())
     const sheet = renderQuotes("/quotes")
     await user.click(
-      await screen.findByRole("button", { name: "Show QT-000001" })
+      await screen.findByRole("button", { name: /^Open QT-000001, / })
     )
-    const panel = await screen.findByRole("dialog", { name: "QT-000001" })
+    const panel = await screen.findByRole("complementary", {
+      name: "QT-000001, quote page",
+    })
     const chips = within(panel).getByRole("navigation", {
       name: "Quote actions",
     })

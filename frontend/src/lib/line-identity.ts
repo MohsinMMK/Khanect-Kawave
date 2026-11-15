@@ -26,7 +26,13 @@ export function lineIdentityLines(line: DocumentLineView): string[] {
     return []
   }
   const parts: string[] = []
-  const title = [identity.product_name, identity.variant_name]
+  // A variant named like its product ("AirPods 4" of "AirPods 4") reads once.
+  const variant =
+    identity.variant_name?.trim() &&
+    identity.variant_name.trim() !== identity.product_name?.trim()
+      ? identity.variant_name
+      : null
+  const title = [identity.product_name, variant]
     .filter((value): value is string => Boolean(value))
     .join(" ")
   if (title) {

@@ -25,7 +25,7 @@ import { pickCalendarDate } from "@/test/calendar"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser } from "@/lib/types"
-import type { AdjustmentSearch } from "./adjustment-register-model"
+import type { AdjustmentSearch } from "./inventory-search"
 import { AdjustmentsWorkspace } from "./adjustments-workspace"
 
 const authMock = vi.hoisted(() => ({
@@ -48,6 +48,8 @@ vi.mock("@/components/ui/sidebar", () => ({
 
 const originalViewportWidth = window.innerWidth
 afterEach(() => {
+  window.localStorage.clear()
+  window.sessionStorage.clear()
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
     value: originalViewportWidth,
@@ -131,7 +133,8 @@ const VARIANTS = [
 type User = ReturnType<typeof userEvent.setup>
 
 async function openNewCorrection(user: User) {
-  await user.click(screen.getByRole("button", { name: "New correction" }))
+  // The register toolbar's New opens the correction form.
+  await user.click(screen.getByRole("button", { name: "New" }))
   expect(
     await screen.findByRole("dialog", { name: "New stock correction" })
   ).toBeInTheDocument()
@@ -385,7 +388,9 @@ describe("AdjustmentsWorkspace", () => {
     })
     expect(typeof body.idempotency_key).toBe("string")
     // The saved correction opens in its sheet, linked to its document.
-    const sheet = await screen.findByRole("dialog", { name: "Damage" })
+    const sheet = await screen.findByRole("complementary", {
+      name: "Damage, stock correction page",
+    })
     expect(
       within(sheet).getByRole("link", { name: "Open saved document" })
     ).toHaveAttribute("href", "/documents/doc-1")
@@ -394,7 +399,11 @@ describe("AdjustmentsWorkspace", () => {
     // so closing it untouched never asks to discard.
     await user.keyboard("{Escape}")
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Damage" })).toBeNull()
+      expect(
+        screen.queryByRole("complementary", {
+          name: "Damage, stock correction page",
+        })
+      ).toBeNull()
     )
     await openNewCorrection(user)
     expect(
@@ -696,7 +705,9 @@ describe("AdjustmentsWorkspace", () => {
     await chooseItem(user, 1, "Phone · PHONE")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-1")
     // The device is chosen by IMEI from the item's devices at the location.
-    expect(await screen.findByText("Choose device")).toBeInTheDocument()
+    expect(
+      await screen.findByPlaceholderText("Choose device")
+    ).toBeInTheDocument()
     await user.click(screen.getByRole("combobox", { name: "Device row 1" }))
     await user.click(
       await screen.findByRole("option", { name: "490154203237518" })
@@ -808,11 +819,20 @@ describe("AdjustmentsWorkspace", () => {
     // The outcome is unconfirmed: the save may have committed, so the
     // sheet holds open and every field locks while the identical retry
     // stays available.
-    expect(screen.getByLabelText("Quantity change row 1")).toBeDisabled()
+    // The lines table turns read only: its cells only show the figures and
+    // it offers no add or remove.
+    expect(
+      screen.queryByLabelText("Quantity change row 1")
+    ).not.toBeInTheDocument()
+    expect(
+      within(screen.getByRole("table", { name: "Items to correct" })).getByText(
+        "-2"
+      )
+    ).toBeInTheDocument()
     expect(screen.getByRole("combobox", { name: "Reason" })).toBeDisabled()
     expect(
-      screen.getByRole("button", { name: "Add another line" })
-    ).toBeDisabled()
+      screen.queryByRole("button", { name: "Add another line" })
+    ).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Save correction" })
     ).toBeEnabled()
@@ -913,5 +933,72 @@ describe("AdjustmentsWorkspace", () => {
     const second = JSON.parse(attempts[1])
     expect(second.idempotency_key).not.toBe(first.idempotency_key)
     expect(second.lines).toEqual(first.lines)
+  })
+
+  it("lists saved corrections, filters them by view and opens one in a read-only peek with its document", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/inventory/adjustments"))
+          return json([
+            {
+              id: "adj-1",
+              location_id: "loc-main",
+              reason_code: "damage",
+              note: "Dropped",
+              document_id: "doc-1",
+              line_count: 1,
+              value_total: "-5.00",
+            },
+            {
+              id: "adj-2",
+              location_id: "loc-main",
+              reason_code: "found_stock",
+              note: "",
+              document_id: "doc-2",
+              line_count: 2,
+              value_total: "10.00",
+            },
+          ])
+        if (input.endsWith("/api/inventory/locations"))
+          return json([{ id: "loc-main", code: "MAIN", name: "Main shop" }])
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    const user = userEvent.setup()
+    renderWorkspace()
+
+    const damage = await screen.findByRole("button", {
+      name: /Open Damage, Main shop/,
+    })
+    expect(
+      screen.getByRole("button", { name: /Open Found stock, Main shop/ })
+    ).toBeInTheDocument()
+
+    // The views filter the saved list on the client.
+    await user.click(screen.getByRole("button", { name: "Stock removed" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Open Found stock/ })
+      ).toBeNull()
+    )
+    expect(
+      screen.getByRole("button", { name: /Open Damage, Main shop/ })
+    ).toBeInTheDocument()
+
+    await user.click(damage)
+    const peek = await screen.findByRole("complementary", {
+      name: "Damage, stock correction page",
+    })
+    expect(
+      within(peek).getByRole("link", { name: "Open saved document" })
+    ).toHaveAttribute("href", "/documents/doc-1")
+    // A saved correction is a posted record: nothing in the peek edits.
+    expect(
+      within(peek).queryByRole("button", { name: /save|edit/i })
+    ).toBeNull()
+    expect(
+      within(peek).getByRole("textbox", { name: "Reason" })
+    ).toHaveAttribute("readonly")
   })
 })

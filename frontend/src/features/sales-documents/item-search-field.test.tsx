@@ -156,7 +156,8 @@ afterEach(() => vi.resetAllMocks())
 function renderField(
   onResolved = vi.fn(),
   existingDeviceIds: string[] = [],
-  autoFocusOnMount = false
+  autoFocusOnMount = false,
+  startCode?: string
 ) {
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -165,6 +166,7 @@ function renderField(
         customerId="customer-1"
         existingDeviceIds={existingDeviceIds}
         autoFocusOnMount={autoFocusOnMount}
+        startCode={startCode}
       />
       <input aria-label="Next field" />
     </QueryClientProvider>
@@ -223,6 +225,26 @@ describe("itemSuggestions", () => {
 })
 
 describe("ItemSearchField", () => {
+  it("adds the item code it opens with once, and asks which device for a serialized item", async () => {
+    // New invoice on a catalog item: a quantity item lands on a line.
+    const counted = renderField(vi.fn(), [], false, "CABLE-1")
+    await waitFor(() => expect(counted.onResolved).toHaveBeenCalledOnce())
+    expect(counted.onResolved.mock.calls[0][0]).toMatchObject({
+      kind: "variant",
+      id: "cable",
+      resolvedPrice: price,
+    })
+    expect(counted.input).toHaveValue("")
+    cleanup()
+
+    // A device is sold by its own number, so the field asks for the unit.
+    const serialized = renderField(vi.fn(), [], false, "PHONE-1")
+    expect(
+      await screen.findByRole("dialog", { name: "Choose a device" })
+    ).toBeInTheDocument()
+    expect(serialized.onResolved).not.toHaveBeenCalled()
+  })
+
   it("focuses only from a mount handoff, once, and never steals another control's focus", async () => {
     // An ordinarily opened search field is not focused.
     const plain = renderField()

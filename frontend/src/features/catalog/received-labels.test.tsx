@@ -48,11 +48,21 @@ function renderLabels(entries: { variant: Variant; count: number }[]) {
   vi.stubGlobal(
     "fetch",
     vi.fn(
-      async () =>
-        new Response(JSON.stringify([product]), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        })
+      async (input: RequestInfo | URL) =>
+        // The shop has no label printers saved; every other read is products.
+        new Response(
+          JSON.stringify(
+            (input instanceof Request ? input.url : input.toString()).includes(
+              "label-printers"
+            )
+              ? []
+              : [product]
+          ),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }
+        )
     )
   )
   const queryClient = new QueryClient({

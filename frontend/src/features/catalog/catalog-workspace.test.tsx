@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef, ReactNode } from "react"
+import { useState, type ComponentPropsWithoutRef, type ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   cleanup,
@@ -22,6 +22,7 @@ import type {
   VariantUnitProfile,
 } from "@/lib/types"
 
+import type { CatalogFilters } from "./catalog-search"
 import { CatalogWorkspace } from "./catalog-workspace"
 import { openToolbarSearch } from "@/test/toolbar-search"
 
@@ -129,22 +130,30 @@ function json(data: unknown, status = 200) {
   })
 }
 
-/** Opens a catalog view from the header's view tabs. */
+/** Opens another catalog register from More → Show in the title band. */
 async function openView(
   user: ReturnType<typeof userEvent.setup>,
   name: "Products" | "Brands" | "Categories" | "Items" | "Services"
 ) {
-  const views = await screen.findByRole("tablist", { name: "Catalog views" })
-  await user.click(within(views).getByRole("tab", { name }))
+  await user.click(
+    await screen.findByRole("button", { name: "More catalog actions" })
+  )
+  const show = await screen.findByRole("menuitem", { name: "Show" })
+  show.focus()
+  await user.keyboard("{ArrowRight}")
+  await user.click(await screen.findByRole("menuitem", { name }))
 }
 
-/** Add item, then the kind tile (Device, Accessory or Service). */
+/** Add item, then its type (Device, Accessory or Service) in the Type row. */
 async function startAddItem(
   user: ReturnType<typeof userEvent.setup>,
   kind: RegExp
 ) {
   await user.click(await screen.findByRole("button", { name: "Add item" }))
-  await user.click(await screen.findByRole("button", { name: kind }))
+  const type = await screen.findByRole("combobox", { name: "Type" })
+  if (kind.test(type.textContent ?? "")) return
+  await user.click(type)
+  await user.click(await screen.findByRole("option", { name: kind }))
 }
 
 async function chooseProduct(
@@ -155,13 +164,44 @@ async function chooseProduct(
   await user.click(await screen.findByRole("option", { name }))
 }
 
+/** The shop barcode Add item makes, as its row reads. */
+function shopBarcodeLine() {
+  return screen.getByLabelText("Shop barcode", { selector: "output" })
+}
+
+/** The item code Add item makes (the register's column shares the words). */
+function itemCodeLine() {
+  return screen.getByLabelText("Item code", { selector: "output" })
+}
+
+/** Opens Add item's folded details (item name, size, recorded by, unit). */
+async function openMoreDetails(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "More details" }))
+}
+
+/**
+ * The catalog on its Products register (`view=products`); the default
+ * Catalog tree loads by page and is covered in `catalog-tree-database`.
+ */
+function ProductsCatalog() {
+  const [filters, setFilters] = useState<CatalogFilters>({ view: "products" })
+  return (
+    <CatalogWorkspace
+      filters={filters}
+      onFiltersChange={(patch) =>
+        setFilters((current) => ({ ...current, ...patch }))
+      }
+    />
+  )
+}
+
 function renderCatalog() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(
     <QueryClientProvider client={queryClient}>
-      <CatalogWorkspace />
+      <ProductsCatalog />
     </QueryClientProvider>
   )
 }
@@ -446,6 +486,9 @@ function stubCatalog({
         if (failure) return failure
         return acceptCatalogWrite(served, path, body)
       }
+      // The shop has none of its own properties.
+      if (url.includes("/api/custom-properties?"))
+        return json({ properties: [], values: {}, records: {}, back_links: [] })
       if (url.endsWith("/api/products")) return json(served.products)
       if (url.endsWith("/api/brands")) return json(served.brands)
       if (url.endsWith("/suppliers"))
@@ -534,6 +577,19 @@ function acceptCatalogWrite(
     }
     served.products.push(product)
     return json(product, 201)
+  }
+  const productPath = /^\/api\/products\/([^/]+)$/.exec(path)
+  if (productPath) {
+    const product = served.products.find((entry) => entry.id === productPath[1])
+    if (!product)
+      return json({ error: { code: "not_found", message: path } }, 404)
+    const categoryId =
+      typeof body?.category_id === "string" ? body.category_id : null
+    Object.assign(product, {
+      category_id: categoryId,
+      category_name: categoryId === "category-phones" ? "Phones" : null,
+    })
+    return json(product)
   }
   const variantPath = /^\/api\/products\/([^/]+)\/variants$/.exec(path)
   if (variantPath) {
@@ -630,55 +686,75 @@ describe("CatalogWorkspace", () => {
     const user = userEvent.setup()
     renderCatalog()
 
-    const table = await screen.findByRole("table", { name: "Products" })
-    expect(screen.getByText("1–3 of 3")).toBeInTheDocument()
-    const iphone = within(table).getByRole("button", { name: "Show iPhone 15" })
-    expect(iphone.closest("tr")?.querySelector("img")).toHaveAttribute(
-      "src",
-      "/api/brands/brand-apple/logo"
-    )
+    const table = await screen.findByRole("treegrid", { name: "All products" })
+    const iphone = await within(table).findByRole("button", {
+      name: /^Open iPhone 15,/,
+    })
     expect(
-      within(table).getByRole("button", { name: "Show Galaxy S24" })
+      iphone.closest('[role="row"]')?.querySelector("img")
+    ).toHaveAttribute("src", "/api/brands/brand-apple/logo")
+    expect(
+      within(table).getByRole("button", { name: /^Open Galaxy S24/ })
     ).toBeInTheDocument()
     expect(
-      within(table).getByRole("button", { name: "Show Clear phone case" })
+      within(table).getByRole("button", { name: /^Open Clear phone case/ })
     ).toBeInTheDocument()
 
     // Without route filters the view tabs fall back to local state.
     await openView(user, "Items")
-    const itemsRegister = await screen.findByRole("table", { name: "Items" })
-    // The heading row and the two items, inside the fitted table frame.
-    expect(within(itemsRegister).getAllByRole("row")).toHaveLength(3)
-    expect(itemsRegister.closest('[data-slot="table-fit"]')).not.toBeNull()
-    expect(screen.getByText("1–2 of 2")).toBeInTheDocument()
+    const itemsRegister = await screen.findByRole("table", {
+      name: "All items",
+    })
+    // The heading row, the two items, the New line and the footer.
+    expect(within(itemsRegister).getAllByRole("row")).toHaveLength(5)
     await openView(user, "Products")
     await user.click(
-      await screen.findByRole("button", { name: "Show iPhone 15" })
+      await screen.findByRole("button", { name: /^Open iPhone 15,/ })
     )
-    const profile = await screen.findByRole("dialog", { name: "iPhone 15" })
+    const profile = await screen.findByRole("complementary", {
+      name: "iPhone 15, product page",
+    })
     const chips = within(profile).getByRole("navigation", {
       name: "Product actions",
     })
     expect(
       within(chips).getByRole("button", { name: "Add item to iPhone 15" })
     ).toBeInTheDocument()
-    await user.click(within(profile).getByRole("tab", { name: "Details" }))
-    expect(within(profile).getByDisplayValue("Midnight")).toBeInTheDocument()
-    // Product details edit in place; there is no separate edit sheet.
+    // The page is the shared side peek, like a customer's: one picture and
+    // one name (the title, changed in place), then actions, details and the
+    // items table; no tabs.
     expect(
-      within(profile).getByRole("combobox", { name: "Brand" })
+      within(profile).getByRole("textbox", { name: "Product name" })
+    ).toHaveValue("iPhone 15")
+    expect(
+      within(profile).queryByRole("button", { name: /^Name:/ })
+    ).not.toBeInTheDocument()
+    expect(
+      within(profile).getByRole("button", { name: "Previous product" })
     ).toBeInTheDocument()
-    await user.click(within(profile).getByRole("tab", { name: "Items" }))
+    expect(within(profile).queryByRole("tab")).not.toBeInTheDocument()
+    // Product details are the shared property list: they read as text and
+    // open in place when pressed; there is no separate edit sheet.
+    expect(
+      within(profile).getByRole("button", { name: "Brand: Apple" })
+    ).toBeInTheDocument()
     const items = within(profile).getByRole("table", {
       name: "iPhone 15 items",
     })
     await user.click(
-      within(items).getByRole("button", { name: "Show 128 GB Black" })
+      within(items).getByRole("button", { name: "Open 128 GB Black" })
     )
-    const item = await screen.findByRole("dialog", { name: "128 GB Black" })
-    expect(within(item).getByDisplayValue("IP15-128-BLK")).toBeInTheDocument()
-    // Details open on the item's photo, then its brand with the logo and the
-    // product's name; there is no separate Photos tab.
+    const item = await screen.findByRole("complementary", {
+      name: "128 GB Black, item page",
+    })
+    // The item's page sits over the product's, which waits out of reach;
+    // previous and next step through that product's items.
+    expect(profile).toHaveAttribute("aria-hidden", "true")
+    expect(
+      within(item).getByRole("button", { name: "Next item" })
+    ).toBeInTheDocument()
+    // The sheet opens on a small photo with two lines beside it: the
+    // product's name, then what tells this item apart.
     const photo = await within(item).findByRole("img", {
       name: "Apple iPhone 15 — 128 GB Black",
     })
@@ -687,19 +763,82 @@ describe("CatalogWorkspace", () => {
       "/api/variants/variant-iphone-black/images/image-front"
     )
     const hero = photo.closest("[data-slot=record-photo-hero]") as HTMLElement
+    expect(hero).toHaveTextContent("iPhone 15128 GB Black")
+    // The photo itself opens its options; no words sit beside it.
+    expect(hero).not.toHaveTextContent("Manage photos")
+    await user.click(
+      within(hero).getByRole("button", { name: "Photo options" })
+    )
     expect(
-      hero.querySelector("[data-slot=record-photo-hero-brand] img")
-    ).toHaveAttribute("src", "/api/brands/brand-apple/logo")
-    expect(hero).toHaveTextContent("AppleiPhone 15128 GB Black")
-    expect(
-      within(hero).getByRole("button", { name: "Show photo 2" })
+      await screen.findByRole("menuitem", { name: "Change photo" })
     ).toBeInTheDocument()
     expect(
-      within(hero).getByRole("button", { name: "Manage photos" })
+      screen.getByRole("menuitem", { name: "Remove photo" })
     ).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    // The actions follow the photo, then the item's properties, and the
+    // tabs come last.
+    const actions = within(item).getByRole("navigation", {
+      name: "Item actions",
+    })
     expect(
-      within(item).queryByRole("tab", { name: "Photos" })
-    ).not.toBeInTheDocument()
+      within(actions).getByRole("link", {
+        name: "New invoice with 128 GB Black",
+      })
+    ).toHaveAttribute("href", "/invoices/new?item=IP15-128-BLK")
+    const tabs = within(item).getByRole("tablist", { name: "Item sections" })
+    expect(
+      hero.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      within(item).getByText("IP15-128-BLK").compareDocumentPosition(tabs) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      within(tabs)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent)
+    ).toEqual(["Stock", "Suppliers"])
+  })
+
+  it("adds a specification from the product's property list", async () => {
+    const writes = stubCatalog({
+      products: withManagedBrands(),
+      brands: managedBrands,
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+    await user.click(
+      await screen.findByRole("button", { name: /^Open iPhone 15,/ })
+    )
+    const profile = await screen.findByRole("complementary", {
+      name: "iPhone 15, product page",
+    })
+    await user.click(
+      within(profile).getByRole("button", { name: "Add a property" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "New specification" })
+    )
+    const name = await within(profile).findByRole("textbox", {
+      name: "Specification name",
+    })
+    await waitFor(() => expect(name).toHaveFocus())
+    await user.type(name, "Connector")
+    await user.type(
+      within(profile).getByRole("textbox", { name: "Specification value" }),
+      "USB-C{Enter}"
+    )
+    await waitFor(() =>
+      expect(
+        writes.some(
+          (write) =>
+            write.method === "PATCH" &&
+            write.path.startsWith("/api/products/") &&
+            JSON.stringify(write.body).includes('"Connector"')
+        )
+      ).toBe(true)
+    )
   })
 
   it("opens a product and a service on their full pages, and Back returns to the register", async () => {
@@ -709,40 +848,39 @@ describe("CatalogWorkspace", () => {
     renderCatalog()
 
     await user.click(
-      await screen.findByRole("button", { name: "Show iPhone 15" })
+      await screen.findByRole("button", { name: /^Open iPhone 15,/ })
     )
     expect(
       await screen.findByRole("heading", { level: 1, name: "iPhone 15" })
     ).toBeInTheDocument()
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("table", { name: "Products" })
+      screen.queryByRole("treegrid", { name: "All products" })
     ).not.toBeInTheDocument()
     expect(
       screen.getByRole("navigation", { name: "Product actions" })
     ).toBeInTheDocument()
-    // The details sit in the left column, so the tabs start at Items.
-    expect(screen.getByRole("tab", { name: "Items" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
-    expect(
-      screen.queryByRole("tab", { name: "Details" })
-    ).not.toBeInTheDocument()
+    // The details sit in the left column beside the fixed items table; the
+    // page has no tabs.
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument()
 
     const items = screen.getByRole("table", { name: "iPhone 15 items" })
     await user.click(
-      within(items).getByRole("button", { name: "Show 128 GB Black" })
+      within(items).getByRole("button", { name: "Open 128 GB Black" })
     )
-    const item = await screen.findByRole("dialog", { name: "128 GB Black" })
+    const item = await screen.findByRole("complementary", {
+      name: "128 GB Black, item page",
+    })
     expect(within(item).getByDisplayValue("IP15-128-BLK")).toBeInTheDocument()
     await user.keyboard("{Escape}")
     await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(screen.queryByRole("complementary")).not.toBeInTheDocument()
     )
 
     await user.click(screen.getByRole("button", { name: "Back" }))
-    expect(await screen.findByRole("table", { name: "Products" })).toBeVisible()
+    expect(
+      await screen.findByRole("treegrid", { name: "All products" })
+    ).toBeVisible()
     expect(
       screen.queryByRole("heading", { level: 1, name: "iPhone 15" })
     ).not.toBeInTheDocument()
@@ -797,16 +935,24 @@ describe("CatalogWorkspace", () => {
     await user.type(screen.getByLabelText("Color"), "Black")
     await user.click(screen.getByLabelText("Storage"))
     await user.click(await screen.findByRole("option", { name: "256 GB" }))
-    expect(screen.getByLabelText("Item name")).toHaveValue("256 GB · Black")
+    // The condition, item name, size and how it is recorded stay folded.
+    expect(screen.queryByLabelText("Condition")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Item name")).not.toBeInTheDocument()
+    await openMoreDetails(user)
+    expect(screen.getByLabelText("Condition")).toHaveTextContent("New")
+    expect(screen.getByLabelText("Item name")).toHaveValue("Black · 256 GB")
+    expect(screen.getByLabelText("Recorded by")).toHaveTextContent("IMEI")
     await user.type(screen.getByLabelText("Selling price"), "3499")
-    expect(screen.getByLabelText("Item code")).toHaveValue("IP16-256-BLC")
-    expect(screen.getByLabelText("Barcode")).toHaveTextContent(
-      "Print a shop barcode"
-    )
+    // The shop barcode is made and saved without an item code to type.
+    expect(
+      screen.queryByRole("textbox", { name: "Item code" })
+    ).not.toBeInTheDocument()
+    expect(shopBarcodeLine()).toHaveTextContent("100001")
+    expect(itemCodeLine()).toHaveTextContent("IP16-256-BLC")
     await user.click(screen.getByRole("button", { name: "Save item" }))
 
-    const profile = await screen.findByRole("dialog", {
-      name: "256 GB · Black",
+    const profile = await screen.findByRole("complementary", {
+      name: "Black · 256 GB, item page",
     })
     expect(toasts.success).toHaveBeenCalledWith("Item saved.")
     expect(writes.map((write) => `${write.method} ${write.path}`)).toEqual([
@@ -821,9 +967,10 @@ describe("CatalogWorkspace", () => {
     })
     expect(writes[1].body).toMatchObject({
       sku: "IP16-256-BLC",
-      barcode: "IP16-256-BLC",
-      name: "256 GB · Black",
+      barcode: "100001",
+      name: "Black · 256 GB",
       tracking_mode: "serialized",
+      condition_default: "new",
       required_identifier_kind: "imei",
       base_unit_id: null,
     })
@@ -847,8 +994,40 @@ describe("CatalogWorkspace", () => {
       screen.getByRole("checkbox", { name: "Include price" })
     ).toBeChecked()
     expect(
-      screen.getAllByRole("img", { name: "Barcode IP16-256-BLC" }).length
+      screen.getAllByRole("img", { name: "Barcode 100001" }).length
     ).toBeGreaterThan(0)
+  })
+
+  it("lets only the owner set an item's cost price", async () => {
+    const writes = stubCatalog()
+    const user = userEvent.setup()
+    const view = renderCatalog()
+    await startAddItem(user, /^Device/)
+    await chooseProduct(user, /iPhone 15/)
+    expect(screen.queryByLabelText("Cost price")).not.toBeInTheDocument()
+    view.unmount()
+
+    authState.role = "owner"
+    renderCatalog()
+    await startAddItem(user, /^Device/)
+    await chooseProduct(user, /iPhone 15/)
+    await user.type(screen.getByLabelText("Color"), "Navy")
+    await user.type(screen.getByLabelText("Cost price"), "0")
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+    expect(
+      await screen.findByText(/Enter a cost above zero/)
+    ).toBeInTheDocument()
+    expect(writes).toHaveLength(0)
+    await user.clear(screen.getByLabelText("Cost price"))
+    await user.type(screen.getByLabelText("Cost price"), "2800")
+    await user.type(screen.getByLabelText("Selling price"), "3499")
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+
+    await screen.findByRole("complementary", { name: "Navy, item page" })
+    expect(writes[0]).toMatchObject({
+      path: "/api/products/product-iphone/variants",
+      body: { name: "Navy", reference_cost: "2800.00" },
+    })
   })
 
   it("shows problems after Save, offers storage sizes and rejects a used item code", async () => {
@@ -878,31 +1057,76 @@ describe("CatalogWorkspace", () => {
       "4 TB",
     ])
     await user.click(screen.getByRole("option", { name: "1 TB" }))
-    expect(screen.getByLabelText("Item name")).toHaveValue("1 TB")
-    expect(screen.getByLabelText("Item code")).toHaveValue("IP15-1T")
+    expect(itemCodeLine()).toHaveTextContent("IP15-1T")
+    expect(shopBarcodeLine()).toHaveTextContent("100001")
 
     // Problems show only after Save.
-    const code = screen.getByLabelText("Item code")
-    await user.clear(code)
-    expect(screen.queryByText("Enter an item code.")).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Use the barcode on the box" })
+    )
+    expect(
+      screen.queryByText("Scan or type the barcode on the box.")
+    ).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save item" }))
-    expect(await screen.findByText("Enter an item code.")).toBeInTheDocument()
-    await user.clear(code)
-    await user.type(code, "ip15-128-blk")
     expect(
-      screen.getByText(
-        "Another item already uses this code (128 GB Black). Enter a different one."
-      )
+      await screen.findByText("Scan or type the barcode on the box.")
     ).toBeInTheDocument()
-    await user.clear(code)
-    await user.type(code, "IP15-128-BLK-é")
+    await user.type(screen.getByLabelText("Barcode on the box"), "IP15-128-BLK")
     expect(
       screen.getByText(
-        "Use English letters, numbers and dashes so the code prints as a barcode."
+        "This barcode already belongs to 128 GB Black (IP15-128-BLK)."
       )
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save item" }))
     expect(writes).toHaveLength(0)
+
+    // Back to the shop barcode: the box's is dropped.
+    await user.click(
+      screen.getByRole("button", { name: "Print a shop barcode instead" })
+    )
+    expect(
+      screen.queryByLabelText("Barcode on the box")
+    ).not.toBeInTheDocument()
+    expect(shopBarcodeLine()).toHaveTextContent("100001")
+  })
+
+  it("saves a used item with no color, and a category for a product without one", async () => {
+    const products = catalogProducts.map((entry) =>
+      entry.id === "product-iphone"
+        ? { ...entry, category_id: null, category_name: null }
+        : entry
+    )
+    const writes = stubCatalog({ products })
+    const user = userEvent.setup()
+    renderCatalog()
+    await startAddItem(user, /^Device/)
+    await chooseProduct(user, /iPhone 15/)
+
+    // Category and condition wait under More details.
+    await openMoreDetails(user)
+    await user.click(screen.getByLabelText("Category"))
+    await user.click(await screen.findByRole("option", { name: "Phones" }))
+    await user.click(screen.getByLabelText("Condition"))
+    await user.click(await screen.findByRole("option", { name: "Used" }))
+    // The condition stays out of the name: with nothing else, it is Standard.
+    expect(screen.getByLabelText("Item name")).toHaveAttribute(
+      "placeholder",
+      "Standard"
+    )
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+
+    await screen.findByRole("complementary", { name: "Standard, item page" })
+    expect(writes.map((write) => `${write.method} ${write.path}`)).toEqual([
+      "PATCH /api/products/product-iphone",
+      "POST /api/products/product-iphone/variants",
+    ])
+    expect(writes[0].body).toEqual({ category_id: "category-phones" })
+    expect(writes[1].body).toMatchObject({
+      name: "Standard",
+      condition_default: "used",
+      sku: "APP-IP15-ST",
+      barcode: "100001",
+    })
   })
 
   it("fills the form from a scanned barcode, IMEI or new box code", async () => {
@@ -953,7 +1177,8 @@ describe("CatalogWorkspace", () => {
       screen.getByText(/Already in the catalog: 128 GB Black/)
     ).toBeVisible()
     expect(screen.getByLabelText("Color")).toHaveValue("Black")
-    expect(screen.getByLabelText("Item name")).toHaveValue("128 GB · Black")
+    // The same name as the catalog item holds the folded details open.
+    expect(screen.getByLabelText("Item name")).toHaveValue("Black · 128 GB")
     expect(screen.getByLabelText("Selling price")).toHaveValue("3499")
 
     // Another phone of the same model: same first 8 digits.
@@ -975,16 +1200,11 @@ describe("CatalogWorkspace", () => {
         "This looks like an IMEI. No phone with it is in the shop, so enter its details. Record the IMEI itself when the phone is received."
       )
     ).toBeInTheDocument()
-    expect(screen.getByLabelText("Barcode")).not.toHaveTextContent(
-      "Use the barcode on the box"
-    )
+    expect(shopBarcodeLine()).toBeInTheDocument()
 
     // A code the shop doesn't know becomes the barcode on the box.
     await user.clear(screen.getByLabelText("Scan to fill"))
     await user.type(screen.getByLabelText("Scan to fill"), "NEWBOX-1{Enter}")
-    expect(screen.getByLabelText("Barcode")).toHaveTextContent(
-      "Use the barcode on the box"
-    )
     expect(screen.getByLabelText("Barcode on the box")).toHaveValue("NEWBOX-1")
     expect(
       screen.getByText(
@@ -1044,8 +1264,9 @@ describe("CatalogWorkspace", () => {
     expect(screen.getByLabelText("Product name")).toHaveValue("Galaxy S25")
     // Typed before the scan, so it stays.
     expect(screen.getByLabelText("Color")).toHaveValue("Icy Blue")
+    // The filled category holds More details open.
     expect(screen.getByLabelText("Item name")).toHaveValue(
-      "12 GB + 128 GB · Icy Blue"
+      "Icy Blue · 12/128 GB"
     )
     expect(screen.getByLabelText("Display")).toHaveValue(
       "6.2 in Dynamic AMOLED 2X"
@@ -1058,7 +1279,9 @@ describe("CatalogWorkspace", () => {
     expect(writes).toHaveLength(0)
 
     await user.click(screen.getByRole("button", { name: "Save item" }))
-    await screen.findByRole("dialog", { name: "12 GB + 128 GB · Icy Blue" })
+    await screen.findByRole("complementary", {
+      name: "Icy Blue · 12/128 GB, item page",
+    })
     expect(writes[0]).toMatchObject({
       path: "/api/products",
       body: {
@@ -1137,7 +1360,9 @@ describe("CatalogWorkspace", () => {
     expect(writes).toHaveLength(0)
 
     await user.click(screen.getByRole("button", { name: "Save item" }))
-    await screen.findByRole("dialog", { name: "12 GB + 128 GB · Icy Blue" })
+    await screen.findByRole("complementary", {
+      name: "Icy Blue · 12/128 GB, item page",
+    })
     expect(writes.map((write) => `${write.method} ${write.path}`)).toEqual([
       "POST /api/products",
       "POST /api/products/product-new/variants",
@@ -1347,7 +1572,9 @@ describe("CatalogWorkspace", () => {
     expect(photo).toHaveAttribute("aria-pressed", "true")
 
     await user.click(screen.getByRole("button", { name: "Save item" }))
-    await screen.findByRole("dialog", { name: "12 GB + 128 GB · Navy" })
+    await screen.findByRole("complementary", {
+      name: "Navy · 12/128 GB, item page",
+    })
     expect(writes.at(-1)?.path).toBe("/api/variants/variant-new/images")
     expect(toasts.warning).toHaveBeenCalledWith(
       "Item saved, but its photo wasn’t saved. Add it from the item."
@@ -1549,12 +1776,13 @@ describe("CatalogWorkspace", () => {
 
     expect(await screen.findByText("Code taken")).toBeInTheDocument()
     expect(screen.getByText("Not saved")).toBeInTheDocument()
-    expect(screen.getByLabelText("Item code")).toHaveValue("PH-BLU")
+    expect(itemCodeLine()).toHaveTextContent("PH-BLU")
+    expect(shopBarcodeLine()).toHaveTextContent("100001")
     expect(screen.getByRole("combobox", { name: "Product" })).toHaveValue(
       "Apple · Phone"
     )
     await user.click(screen.getByRole("button", { name: "Save item" }))
-    await screen.findByRole("dialog", { name: "Blue" })
+    await screen.findByRole("complementary", { name: "Blue, item page" })
     expect(writes.map((write) => `${write.method} ${write.path}`)).toEqual([
       "POST /api/products",
       "POST /api/products/product-new/variants",
@@ -1578,16 +1806,19 @@ describe("CatalogWorkspace", () => {
     renderCatalog()
     await startAddItem(user, /^Device/)
     await chooseProduct(user, /iPhone 15/)
+    await openMoreDetails(user)
     await user.type(screen.getByLabelText("Item name"), "256 GB Blue")
     await user.type(screen.getByLabelText("Selling price"), "12.5")
     await user.click(screen.getByRole("button", { name: "Save item" }))
 
-    const profile = await screen.findByRole("dialog", { name: "256 GB Blue" })
+    const profile = await screen.findByRole("complementary", {
+      name: "256 GB Blue, item page",
+    })
     expect(toasts.warning).toHaveBeenCalledWith(
       "Item saved, but its price wasn’t saved. Set it in Manage pricing."
     )
     expect(toasts.success).not.toHaveBeenCalled()
-    expect(profile).toHaveTextContent("Manual at sale")
+    expect(profile).toHaveTextContent("Selling priceManual")
   })
 
   it("searches item codes and edition names", async () => {
@@ -1600,25 +1831,29 @@ describe("CatalogWorkspace", () => {
     })
     const user = userEvent.setup()
     renderCatalog()
-    const table = await screen.findByRole("table", { name: "Products" })
+    const table = await screen.findByRole("treegrid", { name: "All products" })
     const search = await openToolbarSearch(user, "Search catalog")
 
     await user.type(search, "CASE-CLEAR")
+    await waitFor(() =>
+      expect(
+        within(table).queryByRole("button", { name: /^Open iPhone 15,/ })
+      ).not.toBeInTheDocument()
+    )
     expect(
-      within(table).getByRole("button", { name: "Show Clear phone case" })
+      within(table).getByRole("button", { name: /^Open Clear phone case/ })
     ).toBeInTheDocument()
-    expect(
-      within(table).queryByRole("button", { name: "Show iPhone 15" })
-    ).not.toBeInTheDocument()
 
     await user.clear(search)
     await user.type(search, "Pro Max")
+    await waitFor(() =>
+      expect(
+        within(table).queryByRole("button", { name: /^Open Clear phone case/ })
+      ).not.toBeInTheDocument()
+    )
     expect(
-      within(table).getByRole("button", { name: "Show iPhone 15" })
+      within(table).getByRole("button", { name: /^Open iPhone 15,/ })
     ).toBeInTheDocument()
-    expect(
-      within(table).queryByRole("button", { name: "Show Clear phone case" })
-    ).not.toBeInTheDocument()
   })
 
   it("hides write actions for a cashier in the register and item profile", async () => {
@@ -1627,7 +1862,7 @@ describe("CatalogWorkspace", () => {
     const user = userEvent.setup()
     renderCatalog()
     expect(
-      await screen.findByRole("table", { name: "Products" })
+      await screen.findByRole("treegrid", { name: "All products" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Add item" })
@@ -1640,14 +1875,20 @@ describe("CatalogWorkspace", () => {
 
     await openView(user, "Items")
     await user.click(
-      await screen.findByRole("button", { name: "Show 128 GB Black" })
+      await screen.findByRole("button", { name: /^Open 128 GB Black/ })
     )
-    const profile = await screen.findByRole("dialog", { name: "128 GB Black" })
-    // Without a photo Details open on one short line, with no way to add one
+    const profile = await screen.findByRole("complementary", {
+      name: "128 GB Black, item page",
+    })
+    // Without a photo the card shows a plain picture, with no way to add one
     // for a role that cannot write the catalog.
-    expect(await within(profile).findByText("No photo yet")).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        profile.querySelector("[data-slot=record-photo-hero]")
+      ).toHaveAttribute("data-state", "empty")
+    )
     expect(
-      within(profile).queryByRole("button", { name: "Add photo" })
+      within(profile).queryByRole("button", { name: "Add a photo" })
     ).not.toBeInTheDocument()
     expect(
       within(profile).queryByRole("button", { name: "Manage pricing" })
@@ -1703,8 +1944,12 @@ describe("CatalogWorkspace", () => {
     const user = userEvent.setup()
     renderCatalog()
     await openView(user, "Items")
-    await user.click(await screen.findByRole("button", { name: "Show Clear" }))
-    const profile = await screen.findByRole("dialog", { name: "Clear" })
+    await user.click(
+      await screen.findByRole("button", { name: /^Open Clear(,|$)/ })
+    )
+    const profile = await screen.findByRole("complementary", {
+      name: "Clear, item page",
+    })
     // Accessories have no devices, so the profile offers no devices link.
     expect(
       within(profile).queryByRole("link", { name: "Browse devices" })
@@ -1866,10 +2111,12 @@ describe("CatalogWorkspace", () => {
         body: { name: "Screen fitting" },
       })
     )
-    const sheet = await screen.findByRole("dialog", { name: "Screen fitting" })
-    expect(within(sheet).getByRole("textbox", { name: "Name" })).toHaveValue(
-      "Screen fitting"
-    )
+    const sheet = await screen.findByRole("complementary", {
+      name: "Screen fitting, service page",
+    })
+    expect(
+      within(sheet).getByRole("textbox", { name: "Service name" })
+    ).toHaveValue("Screen fitting")
   })
 
   it("renames a unit in place and shows why a unit in use cannot be turned off", async () => {

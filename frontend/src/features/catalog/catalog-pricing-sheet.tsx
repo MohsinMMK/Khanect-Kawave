@@ -1,26 +1,23 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Money03Icon } from "@hugeicons/core-free-icons"
+import { CheckmarkCircle02Icon, Money03Icon } from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
-import { FormSheet } from "@/components/form-sheet"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
+import {
+  RECORD_ROW_VALUE,
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordSections,
+} from "@/components/record-profile"
 import { errorMessage } from "@/components/form-utils"
-import { IconTile } from "@/components/icon-tile"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "@/components/ui/field"
+import { FieldDescription } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   createPriceGroup,
@@ -239,24 +236,11 @@ export function CatalogPricingSheet({
   }
 
   return (
-    <FormSheet
+    <RecordAddSheet
       open={open}
       onOpenChange={onOpenChange}
       title="Pricing"
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="drawer">
-          <HugeiconsIcon
-            icon={Money03Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="lg"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
+      icon={Money03Icon}
       dirty={dirty}
       pending={pending}
       form={{
@@ -268,22 +252,19 @@ export function CatalogPricingSheet({
         },
       }}
       footer={
-        <Button
-          type="submit"
-          disabled={!selected || itemPricing.isPending || pending}
-        >
-          Save item pricing
-        </Button>
+        <RecordAddFooter>
+          <Button
+            type="submit"
+            disabled={!selected || itemPricing.isPending || pending}
+          >
+            Save item pricing
+          </Button>
+        </RecordAddFooter>
       }
     >
-      <div className="flex flex-col gap-6">
-        <p className="text-sm text-muted-foreground">
-          Save a base price and optional group prices. Customer group price
-          first, then default group price, then base price.
-        </p>
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="pricing-item">Catalog item</FieldLabel>
+      <RecordSections>
+        <RecordFieldSection title="Item price">
+          <RecordFieldRow label="Catalog item" htmlFor="pricing-item">
             <AppSelect
               id="pricing-item"
               value={selection}
@@ -292,10 +273,23 @@ export function CatalogPricingSheet({
               options={itemOptions}
             />
             <FieldDescription>
-              A missing saved price keeps the current manual-price workflow.
+              Customer group price first, then default group price, then base
+              price. With no saved price, staff type the price.
             </FieldDescription>
-          </Field>
-        </FieldGroup>
+          </RecordFieldRow>
+          {selected && itemPricing.data ? (
+            <RecordFieldRow label="Base selling price" htmlFor="pricing-base">
+              <Input
+                id="pricing-base"
+                value={basePrice}
+                onChange={(event) => setBasePrice(event.target.value)}
+                placeholder="No saved price"
+                inputMode="decimal"
+                autoComplete="off"
+              />
+            </RecordFieldRow>
+          ) : null}
+        </RecordFieldSection>
 
         {selected && itemPricing.isPending ? (
           <LoadingBlock label="Loading item pricing" />
@@ -310,86 +304,75 @@ export function CatalogPricingSheet({
           />
         ) : null}
         {selected && itemPricing.data ? (
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="pricing-base">Base selling price</FieldLabel>
-              <Input
-                id="pricing-base"
-                value={basePrice}
-                onChange={(event) => setBasePrice(event.target.value)}
-                placeholder="No saved price"
-                inputMode="decimal"
-                autoComplete="off"
-              />
-            </Field>
-            <FieldSet>
-              <FieldLegend>Price groups</FieldLegend>
-              <FieldDescription>
+          priceGroups.isPending ? (
+            <LoadingBlock label="Loading price groups" />
+          ) : priceGroups.error ? (
+            <ErrorAlert
+              error={priceGroups.error}
+              title="Price groups unavailable"
+              recovery="Try again to set up group prices."
+              onRetry={() => void priceGroups.refetch()}
+              isRetrying={priceGroups.isFetching}
+            />
+          ) : (priceGroups.data ?? []).length ? (
+            <div className="flex min-w-0 flex-col gap-2">
+              <RecordFieldSection title="Price groups">
+                {(priceGroups.data ?? []).map((group) => (
+                  <RecordFieldRow
+                    key={group.id}
+                    label={`${group.name}${group.is_default ? " · default" : ""}${
+                      !group.is_active ? " · inactive" : ""
+                    }`}
+                    icon={Money03Icon}
+                    htmlFor={`pricing-group-${group.id}`}
+                  >
+                    <Input
+                      id={`pricing-group-${group.id}`}
+                      value={groupPrices[group.id] ?? ""}
+                      onChange={(event) =>
+                        setGroupPrices((current) => ({
+                          ...current,
+                          [group.id]: event.target.value,
+                        }))
+                      }
+                      placeholder="No group price"
+                      inputMode="decimal"
+                      autoComplete="off"
+                    />
+                  </RecordFieldRow>
+                ))}
+              </RecordFieldSection>
+              <p className="px-2 text-sm text-muted-foreground">
                 Leave a group blank to remove its price for this item.
-              </FieldDescription>
-              {priceGroups.isPending ? (
-                <LoadingBlock label="Loading price groups" />
-              ) : priceGroups.error ? (
-                <ErrorAlert
-                  error={priceGroups.error}
-                  title="Price groups unavailable"
-                  recovery="Try again to set up group prices."
-                  onRetry={() => void priceGroups.refetch()}
-                  isRetrying={priceGroups.isFetching}
-                />
-              ) : (priceGroups.data ?? []).length ? (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {(priceGroups.data ?? []).map((group) => (
-                    <Field key={group.id}>
-                      <FieldLabel htmlFor={`pricing-group-${group.id}`}>
-                        {group.name}
-                        {group.is_default ? " · default" : ""}
-                        {!group.is_active ? " · inactive" : ""}
-                      </FieldLabel>
-                      <Input
-                        id={`pricing-group-${group.id}`}
-                        value={groupPrices[group.id] ?? ""}
-                        onChange={(event) =>
-                          setGroupPrices((current) => ({
-                            ...current,
-                            [group.id]: event.target.value,
-                          }))
-                        }
-                        placeholder="No group price"
-                        inputMode="decimal"
-                        autoComplete="off"
-                      />
-                    </Field>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  No price groups yet.
-                </p>
-              )}
-            </FieldSet>
-          </FieldGroup>
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No price groups yet.
+            </p>
+          )
         ) : null}
 
-        <div className="border-t pt-6" onKeyDown={keepEnterInGroups}>
-          <FieldSet>
-            <FieldLegend>Add price group</FieldLegend>
-            <FieldDescription>
-              One group may be the default for walk-in sales. Customer
-              assignments can choose another group.
-            </FieldDescription>
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="new-price-group">Name</FieldLabel>
-                <Input
-                  id="new-price-group"
-                  value={groupName}
-                  onChange={(event) => setGroupName(event.target.value)}
-                  placeholder="Retail, Trade, VIP…"
-                  autoComplete="off"
-                />
-              </Field>
-              <Field orientation="horizontal">
+        <div
+          className="flex min-w-0 flex-col gap-2"
+          onKeyDown={keepEnterInGroups}
+        >
+          <RecordFieldSection title="Add price group">
+            <RecordFieldRow label="Name" htmlFor="new-price-group">
+              <Input
+                id="new-price-group"
+                value={groupName}
+                onChange={(event) => setGroupName(event.target.value)}
+                placeholder="Retail, Trade, VIP…"
+                autoComplete="off"
+              />
+            </RecordFieldRow>
+            <RecordFieldRow
+              label="Default"
+              icon={CheckmarkCircle02Icon}
+              htmlFor="new-price-group-default"
+            >
+              <span className={RECORD_ROW_VALUE}>
                 <Checkbox
                   id="new-price-group-default"
                   checked={groupDefault}
@@ -397,70 +380,68 @@ export function CatalogPricingSheet({
                     setGroupDefault(checked === true)
                   }
                 />
-                <FieldLabel htmlFor="new-price-group-default">
-                  Use as the default group
-                </FieldLabel>
-              </Field>
-              <Button
-                type="button"
-                variant="outline"
-                className="self-start"
-                disabled={!groupName.trim() || pending}
-                onClick={() => addGroup.mutate()}
-              >
-                Add price group
-              </Button>
-            </FieldGroup>
-          </FieldSet>
+              </span>
+              <FieldDescription>
+                The default group prices walk-in sales.
+              </FieldDescription>
+            </RecordFieldRow>
+          </RecordFieldSection>
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            disabled={!groupName.trim() || pending}
+            onClick={() => addGroup.mutate()}
+          >
+            Add price group
+          </Button>
         </div>
 
         {(priceGroups.data ?? []).length ? (
-          <div className="border-t pt-6" onKeyDown={keepEnterInGroups}>
-            <FieldSet>
-              <FieldLegend>Edit price group</FieldLegend>
-              <FieldDescription>
-                Rename a group, change the walk-in default, or deactivate it
-                without deleting earlier prices.
-              </FieldDescription>
-              <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="edit-price-group">Group</FieldLabel>
-                  <AppSelect
-                    id="edit-price-group"
-                    value={editingGroupId}
-                    onChange={(value) => {
-                      setEditingGroupId(value)
-                      const group = (priceGroups.data ?? []).find(
-                        (candidate) => candidate.id === value
-                      )
-                      setEditingGroupName(group?.name ?? "")
-                      setEditingGroupDefault(group?.is_default ?? false)
-                      setEditingGroupActive(group?.is_active ?? true)
-                    }}
-                    placeholder="Choose a price group"
-                    clearLabel="Cancel group editing"
-                    options={(priceGroups.data ?? []).map((group) => ({
-                      value: group.id,
-                      label: group.name,
-                    }))}
-                  />
-                </Field>
-                {editingGroup ? (
-                  <>
-                    <Field>
-                      <FieldLabel htmlFor="edit-price-group-name">
-                        Name
-                      </FieldLabel>
-                      <Input
-                        id="edit-price-group-name"
-                        value={editingGroupName}
-                        onChange={(event) =>
-                          setEditingGroupName(event.target.value)
-                        }
-                        autoComplete="off"
-                      />
-                    </Field>
-                    <Field orientation="horizontal">
+          <div
+            className="flex min-w-0 flex-col gap-2"
+            onKeyDown={keepEnterInGroups}
+          >
+            <RecordFieldSection title="Edit price group">
+              <RecordFieldRow label="Group" htmlFor="edit-price-group">
+                <AppSelect
+                  id="edit-price-group"
+                  value={editingGroupId}
+                  onChange={(value) => {
+                    setEditingGroupId(value)
+                    const group = (priceGroups.data ?? []).find(
+                      (candidate) => candidate.id === value
+                    )
+                    setEditingGroupName(group?.name ?? "")
+                    setEditingGroupDefault(group?.is_default ?? false)
+                    setEditingGroupActive(group?.is_active ?? true)
+                  }}
+                  placeholder="Choose a price group"
+                  clearLabel="Cancel group editing"
+                  options={(priceGroups.data ?? []).map((group) => ({
+                    value: group.id,
+                    label: group.name,
+                  }))}
+                />
+              </RecordFieldRow>
+              {editingGroup ? (
+                <>
+                  <RecordFieldRow label="Name" htmlFor="edit-price-group-name">
+                    <Input
+                      id="edit-price-group-name"
+                      value={editingGroupName}
+                      onChange={(event) =>
+                        setEditingGroupName(event.target.value)
+                      }
+                      autoComplete="off"
+                    />
+                  </RecordFieldRow>
+                  <RecordFieldRow
+                    label="Default"
+                    icon={CheckmarkCircle02Icon}
+                    htmlFor="edit-price-group-default"
+                  >
+                    <span className={RECORD_ROW_VALUE}>
                       <Checkbox
                         id="edit-price-group-default"
                         checked={editingGroupDefault}
@@ -468,11 +449,13 @@ export function CatalogPricingSheet({
                           setEditingGroupDefault(checked === true)
                         }
                       />
-                      <FieldLabel htmlFor="edit-price-group-default">
-                        Use as the default group
-                      </FieldLabel>
-                    </Field>
-                    <Field orientation="horizontal">
+                    </span>
+                  </RecordFieldRow>
+                  <RecordFieldRow
+                    label="Active"
+                    htmlFor="edit-price-group-active"
+                  >
+                    <span className={RECORD_ROW_VALUE}>
                       <Checkbox
                         id="edit-price-group-active"
                         checked={editingGroupActive}
@@ -480,23 +463,25 @@ export function CatalogPricingSheet({
                           setEditingGroupActive(checked === true)
                         }
                       />
-                      <FieldLabel htmlFor="edit-price-group-active">
-                        Active
-                      </FieldLabel>
-                    </Field>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="self-start"
-                      disabled={!editingGroupDirty || pending}
-                      onClick={() => editGroup.mutate()}
-                    >
-                      Save group changes
-                    </Button>
-                  </>
-                ) : null}
-              </FieldGroup>
-            </FieldSet>
+                    </span>
+                    <FieldDescription>
+                      Turning a group off keeps its earlier prices.
+                    </FieldDescription>
+                  </RecordFieldRow>
+                </>
+              ) : null}
+            </RecordFieldSection>
+            {editingGroup ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="self-start"
+                disabled={!editingGroupDirty || pending}
+                onClick={() => editGroup.mutate()}
+              >
+                Save group changes
+              </Button>
+            ) : null}
           </div>
         ) : null}
 
@@ -506,7 +491,7 @@ export function CatalogPricingSheet({
             <AlertDescription>{formError}</AlertDescription>
           </Alert>
         ) : null}
-      </div>
-    </FormSheet>
+      </RecordSections>
+    </RecordAddSheet>
   )
 }

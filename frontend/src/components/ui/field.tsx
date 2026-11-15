@@ -59,8 +59,8 @@ type FieldGroupProps = React.ComponentProps<"div"> & {
   density?: "default" | "compact" | "comfortable" | "form" | "form-compact"
   /**
    * `rows`: Settings rows under a group heading, separated by spacing only
-   * (owner decision, 20 Oct 2026). `record-rows`: an add form's rows, 16px
-   * apart like a saved record's detail rows (owner decision, 27 Oct 2026).
+   * (owner decision, 20 Oct 2026). `record-rows`: an add form's property lines,
+   * close together like a database page's (owner decision, 13 Nov 2026).
    */
   layout?: "stack" | "responsive-two-column" | "rows" | "record-rows"
 }
@@ -81,7 +81,7 @@ export function FieldGroup({
         density === "form-compact" && "gap-4 md:gap-5",
         layout === "responsive-two-column" && "grid sm:grid-cols-2",
         layout === "rows" && "gap-5",
-        layout === "record-rows" && "gap-4",
+        layout === "record-rows" && "gap-0.5",
         className
       )}
       data-density={density}
@@ -216,6 +216,8 @@ export function FieldDescription({
       className={cn(
         "text-start text-xs text-muted-foreground group-has-data-horizontal/field:text-balance [[data-variant=legend]+&]:-mt-1.5",
         "last:mt-0 nth-last-2:-mt-1",
+        // In a property row the hint lines up with the field's text.
+        "in-data-[slot=property-value]:px-3 in-data-[slot=property-value]:pb-1.5",
         "[&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
         className
       )}
@@ -266,7 +268,10 @@ export function FieldError({
 
   return (
     <div
-      className={cn("text-xs text-destructive-foreground", className)}
+      className={cn(
+        "text-xs text-destructive-foreground in-data-[slot=property-value]:px-3 in-data-[slot=property-value]:pb-1.5",
+        className
+      )}
       data-slot="field-error"
       role="alert"
       {...props}

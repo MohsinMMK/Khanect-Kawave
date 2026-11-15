@@ -442,10 +442,13 @@ describe("MoneyWorkspace", () => {
     const user = userEvent.setup()
     renderMoney("due-queue")
 
-    const document = await screen.findByRole("link", { name: "SI-1" })
-    expect(document).toHaveAttribute("href", "/documents/sale1")
-    expect(document.closest("tr")).toHaveTextContent("Aisha")
-    expect(document.closest("tr")).toHaveTextContent("60.00")
+    // The due queue is a database table; a row opens its document.
+    const document = await screen.findByRole("button", {
+      name: "Open SI-1, Aisha",
+    })
+    const row = document.closest('[role="row"]')
+    expect(row).toHaveTextContent("SI-1")
+    expect(row).toHaveTextContent("60.00")
     expect(screen.getByText("1 document due")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Supplier due" }))
     await waitFor(() =>

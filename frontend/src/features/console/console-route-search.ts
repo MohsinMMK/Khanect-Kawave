@@ -2,10 +2,9 @@
  * The URL search contracts of the Console routes. Route validators ship with
  * the first page, so this stays apart from `console-api` and the screens.
  */
-import { sortValues } from "@/lib/register-state"
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 
-/** Every view; `all` is the default and stays out of the URL. */
+/** Every older tab; the register's saved views replace them. */
 const CONSOLE_VIEWS = [
   "all",
   "waiting",
@@ -17,14 +16,13 @@ const CONSOLE_VIEWS = [
   "failed",
 ] as const
 export type ConsoleView = (typeof CONSOLE_VIEWS)[number]
-const CONSOLE_URL_VIEWS = CONSOLE_VIEWS.filter(
-  (view): view is Exclude<ConsoleView, "all"> => view !== "all"
-)
 
 const CONSOLE_SORT_KEYS = ["created", "name", "active"] as const
 export type ConsoleSortKey = (typeof CONSOLE_SORT_KEYS)[number]
 export type ConsoleSort = `${ConsoleSortKey}_${"asc" | "desc"}`
-const CONSOLE_SORTS: readonly ConsoleSort[] = sortValues(CONSOLE_SORT_KEYS)
+const CONSOLE_SORTS: readonly ConsoleSort[] = CONSOLE_SORT_KEYS.flatMap(
+  (key): ConsoleSort[] => [`${key}_asc`, `${key}_desc`]
+)
 /** Newest shops first, kept out of the URL. */
 export const DEFAULT_CONSOLE_SORT: ConsoleSort = "created_desc"
 
@@ -33,7 +31,11 @@ export const CONSOLE_ACTIVITIES = ["opened", "never"] as const
 export type ConsoleActivity = (typeof CONSOLE_ACTIVITIES)[number]
 
 export type ConsoleSearch = {
-  view?: Exclude<ConsoleView, "all">
+  /**
+   * An older link's tab, or the sidebar's Shops (`all`): the register opens
+   * the saved view that matches once and leaves it out of the URL.
+   */
+  view?: ConsoleView
   q?: string
   sort?: ConsoleSort
   activity?: ConsoleActivity
@@ -46,7 +48,7 @@ export function validateConsoleSearch(
 ): ConsoleSearch {
   const sort = optionalSearchChoice(search.sort, CONSOLE_SORTS)
   return {
-    view: optionalSearchChoice(search.view, CONSOLE_URL_VIEWS),
+    view: optionalSearchChoice(search.view, CONSOLE_VIEWS),
     q: optionalSearchText(search.q),
     sort: sort === DEFAULT_CONSOLE_SORT ? undefined : sort,
     activity: optionalSearchChoice(search.activity, CONSOLE_ACTIVITIES),

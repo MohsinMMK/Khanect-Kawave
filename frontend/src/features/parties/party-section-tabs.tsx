@@ -17,10 +17,13 @@ import { followUpState, openFollowUps, usePartyNotes } from "./party-notes"
 import { PartyAccount } from "./party-statement"
 
 /**
- * A customer's or supplier's section tabs. The sheet starts on Details; the
- * full page keeps details in its left column, so its tabs start at Notes and
- * sit in a band level with the Back band. `tabs` are the triggers after
- * Details; `panels` are their `PartySectionPanel`s.
+ * A customer's or supplier's section tabs, under the properties in the side
+ * peek and beside the same page on the full page (where the tabs sit in a
+ * band level with the Back band). Both start at Notes. `tabs` are the
+ * triggers before Details, `panels` their `PartySectionPanel`s. Details,
+ * last, is the whole contact form: what the properties do not hold, such as
+ * more mobiles and emails, the map pin, the other role and the contact
+ * person's own details.
  */
 export function PartySectionTabs({
   layout,
@@ -29,7 +32,7 @@ export function PartySectionTabs({
   tabs,
   panels,
 }: {
-  layout: "sheet" | "page"
+  layout: "peek" | "page"
   /** Accessible name of the tab list, for example "Customer sections". */
   label: string
   details: ReactNode
@@ -37,28 +40,23 @@ export function PartySectionTabs({
   panels: ReactNode
 }) {
   const fullPage = layout === "page"
-  const [section, setSection] = useState("details")
-  const shownSection = fullPage && section === "details" ? "notes" : section
+  const [section, setSection] = useState("notes")
   const list = (
     <TabsList variant="scroll" aria-label={label}>
-      {fullPage ? null : (
-        <TabsTrigger value="details">
-          <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
-          Details
-        </TabsTrigger>
-      )}
       {tabs}
+      <TabsTrigger value="details">
+        <HugeiconsIcon icon={UserCircleIcon} aria-hidden="true" />
+        Details
+      </TabsTrigger>
     </TabsList>
   )
   return (
-    <Tabs value={shownSection} onValueChange={setSection} className="min-w-0">
-      <RecordPageTabs layout={layout} list={list}>
-        {fullPage ? null : (
-          <TabsContent value="details" className="mt-2">
-            {details}
-          </TabsContent>
-        )}
-        <FullPageContext value={fullPage}>{panels}</FullPageContext>
+    <Tabs value={section} onValueChange={setSection} className="min-w-0">
+      <RecordPageTabs layout={fullPage ? "page" : "sheet"} list={list}>
+        <FullPageContext value={fullPage}>
+          {panels}
+          <PartySectionPanel value="details">{details}</PartySectionPanel>
+        </FullPageContext>
       </RecordPageTabs>
     </Tabs>
   )

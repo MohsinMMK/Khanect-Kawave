@@ -75,7 +75,7 @@ describe("accounting report export amounts", () => {
 
 describe("general ledger export", () => {
   it("prints the business date, not the UTC instant it was recorded", () => {
-    // Recorded late on 31 Oct UTC, which is 1 Nov in Qatar.
+    // Recorded late on 31 Oct UTC, which is 1 Nov in the shop's time zone.
     const sheet = accountingReportSheet("general_ledger", [
       {
         transaction_date: "2026-11-01",

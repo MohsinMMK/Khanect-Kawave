@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import JsBarcode from "jsbarcode"
-import { fitsStandardLabel } from "./label-barcode"
-import { suggestItemCode, uniqueItemCode } from "./item-code"
+import { nextShopBarcode, suggestItemCode, uniqueItemCode } from "./item-code"
 
 describe("suggestItemCode", () => {
   it("builds a short device code from model, storage and color", () => {
@@ -38,7 +36,7 @@ describe("suggestItemCode", () => {
     ).toBe("X200-12-256-BLC")
   })
 
-  it("keeps the brand for accessories, stays scannable on the standard label and ignores letters outside A–Z", () => {
+  it("keeps the brand for accessories, stays short and ignores letters outside A–Z", () => {
     expect(
       suggestItemCode({
         brand: "Anker",
@@ -57,7 +55,6 @@ describe("suggestItemCode", () => {
     expect(code).toBe("REN13PP-512-ARR")
     expect(code.length).toBeLessThanOrEqual(15)
     expect(code).toMatch(/^[A-Z0-9-]+$/)
-    expect(fitsStandardLabel(JsBarcode, code)).toBe(true)
 
     expect(
       suggestItemCode({ brand: "سامسونج", product: "Galaxy A55", color: "" })
@@ -74,5 +71,17 @@ describe("uniqueItemCode", () => {
       uniqueItemCode("IP15-128-BLC", ["IP15-128-BLC", "IP15-128-BLC-2"])
     ).toBe("IP15-128-BLC-3")
     expect(uniqueItemCode("CASE", ["IP15"])).toBe("CASE")
+  })
+})
+
+describe("nextShopBarcode", () => {
+  it("counts up from 100001, ignoring item codes and box barcodes", () => {
+    expect(nextShopBarcode([])).toBe("100001")
+    expect(
+      nextShopBarcode(["GAA5-12-256-BLC", "100001", "100007", "8806095437123"])
+    ).toBe("100008")
+    // An old 5-digit box code or EAN-8 does not move the count.
+    expect(nextShopBarcode(["12345", "96385074"])).toBe("100001")
+    expect(nextShopBarcode(["999999"])).toBe("1000000")
   })
 })

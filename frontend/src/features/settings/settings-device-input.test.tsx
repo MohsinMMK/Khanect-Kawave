@@ -78,6 +78,7 @@ function renderSection() {
 
 function stubFetch() {
   const fetch = vi.fn(async (input: string) => {
+    if (input.endsWith("/api/label-printers")) return json([])
     if (input.endsWith("/api/catalog/barcodes/001234")) {
       return json({
         id: "variant-1",

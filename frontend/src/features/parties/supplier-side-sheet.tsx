@@ -1,4 +1,10 @@
-import { type ComponentProps, type ReactNode } from "react"
+import {
+  useCallback,
+  useMemo,
+  type ComponentProps,
+  type ReactNode,
+} from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { Link, linkOptions } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
@@ -7,6 +13,9 @@ import {
   ShoppingBag01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { useCustomProperties } from "@/components/database/database-custom-properties"
+import { DatabaseProperties } from "@/components/database/database-page"
+import { useDatabaseViews } from "@/components/database/use-database-views"
 import { InlineField } from "@/components/inline-field"
 import {
   RecordRow,
@@ -14,8 +23,10 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import { ACTION_CHIP_CLASS } from "@/components/record-sheet-model"
-import { ActionChipLabel } from "@/components/record-sheet-parts"
-import { type RegisterViewDefinition } from "@/components/register-view-tabs"
+import {
+  ActionChipLabel,
+  type RecordActionDefinition,
+} from "@/components/record-sheet-parts"
 import { TabsTrigger } from "@/components/ui/tabs"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
@@ -28,6 +39,7 @@ import { PartyNotes } from "./customer-notes"
 import { PartyActivity } from "./party-activity"
 import { usePartyDetailFields } from "./party-detail-fields"
 import { PartySideSheet } from "./party-record"
+import type { PartyFieldEdit } from "./party-request"
 import {
   PartyAccountTab,
   PartyAccountTabTrigger,
@@ -38,9 +50,15 @@ import {
 import { PartyActionChips } from "./party-sheet-fields"
 import {
   PARTY_CONTACT_ACTIONS,
+  savePartyField,
   termsLabel,
   type PartyContactAction,
 } from "./party-sheet-model"
+import {
+  DEFAULT_SUPPLIER_VIEWS,
+  SUPPLIER_VIEWS_STORAGE_KEY,
+  supplierColumns,
+} from "./supplier-database"
 
 type SupplierAction = "purchase" | "order" | PartyContactAction
 
@@ -48,7 +66,7 @@ type SupplierAction = "purchase" | "order" | PartyContactAction
  * The header's one-tap actions, in chip and + Action picker order, for
  * someone who may record purchases. Everyone else gets the contact chips.
  */
-const SUPPLIER_ACTIONS: readonly RegisterViewDefinition<SupplierAction>[] = [
+const SUPPLIER_ACTIONS: readonly RecordActionDefinition<SupplierAction>[] = [
   {
     value: "purchase",
     label: "Purchase",
@@ -65,28 +83,79 @@ const SUPPLIER_ACTIONS: readonly RegisterViewDefinition<SupplierAction>[] = [
 ]
 
 /**
- * Supplier profile over the register (`supplier=<id>`), laid out like the
- * customer sheet (`PartySideSheet`): one-tap actions (call, WhatsApp,
- * email) under the name, then the Details, Notes, Activity and Account
- * tabs. Each detail, payment terms and roles included, is edited in place
- * with a click. With `adding` and no supplier yet, the same sheet holds the
- * add form.
+ * Supplier page in the side peek beside the register (`supplier=<id>`),
+ * laid out like the customer's (`PartySideSheet`): one-tap actions (call,
+ * WhatsApp, email) under the name, the register's columns as properties,
+ * then the Notes, Activity and Account tabs. Each property is edited in
+ * place with a click; payment terms change on the full page. With `adding`
+ * and no supplier yet, a sheet holds the add form.
  */
 export function SupplierSideSheet(
   props: Omit<
     ComponentProps<typeof PartySideSheet>,
-    "kind" | "chips" | "sections"
+    "kind" | "chips" | "properties" | "sections"
   >
 ) {
   return (
     <PartySideSheet
       {...props}
       kind="supplier"
-      chips={(party) => <SupplierActionChips party={party} />}
+      chips={(party) => <SupplierActionChips party={party} rows />}
+      properties={(party) => <SupplierProperties party={party} />}
       sections={(party) => (
-        <SupplierSections key={party.id} party={party} layout="sheet" />
+        <SupplierSections key={party.id} party={party} layout="peek" />
       )}
     />
+  )
+}
+
+const supplierId = (row: Party) => row.id
+const supplierActive = (row: Party) => row.is_active
+
+/**
+ * The Suppliers register's columns as the peek's properties
+ * (`DatabaseProperties`), in the open view's order and names: hiding,
+ * renaming or moving one here changes the table too.
+ */
+export function SupplierProperties({ party }: { party: Party }) {
+  const { user } = useAuth()
+  const books = user ? isBooksRole(user.role) : false
+  const canEdit = can(user, "party_write")
+  const queryClient = useQueryClient()
+  const views = useDatabaseViews(
+    SUPPLIER_VIEWS_STORAGE_KEY,
+    DEFAULT_SUPPLIER_VIEWS,
+    "type"
+  )
+  const save = useCallback(
+    (target: Party, edit: PartyFieldEdit) =>
+      savePartyField(queryClient, target, edit, "supplier"),
+    [queryClient]
+  )
+  const builtIn = useMemo(
+    () => supplierColumns({ canEdit, save, books }),
+    [canEdit, save, books]
+  )
+  // The shop's own properties follow the built-in ones, as in the table.
+  const custom = useCustomProperties({
+    kind: "supplier",
+    noun: "suppliers",
+    columns: builtIn,
+    rowId: supplierId,
+    canWrite: canEdit,
+    editable: supplierActive,
+  })
+  return (
+    <>
+      <DatabaseProperties
+        row={party}
+        columns={custom.columns}
+        views={views}
+        label="Supplier properties"
+        idPrefix={`supplier-${party.id}`}
+        addNew={custom.addNew}
+      />
+    </>
   )
 }
 
@@ -96,7 +165,8 @@ export function SupplierSections({
   layout,
 }: {
   party: Party
-  layout: "sheet" | "page"
+  /** Under the peek's properties, or beside them on the full page. */
+  layout: "peek" | "page"
 }) {
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false

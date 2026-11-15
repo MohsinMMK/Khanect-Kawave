@@ -31,6 +31,8 @@ mod live_tests_catalog_lookup;
 #[cfg(test)]
 mod live_tests_catalog_media;
 #[cfg(test)]
+mod live_tests_catalog_registers;
+#[cfg(test)]
 mod live_tests_catalog_units;
 #[cfg(test)]
 mod live_tests_console;
@@ -41,9 +43,13 @@ mod live_tests_credentials;
 #[cfg(test)]
 mod live_tests_credit_apply;
 #[cfg(test)]
+mod live_tests_custom_properties;
+#[cfg(test)]
 mod live_tests_customer_register;
 #[cfg(test)]
 mod live_tests_daily_money;
+#[cfg(test)]
+mod live_tests_database_views;
 #[cfg(test)]
 mod live_tests_device_buyback;
 #[cfg(test)]
@@ -64,6 +70,10 @@ mod live_tests_invoice_drafts;
 mod live_tests_invoice_followup;
 #[cfg(test)]
 mod live_tests_invoice_terms_discounts;
+#[cfg(test)]
+mod live_tests_label_printers;
+#[cfg(test)]
+mod live_tests_large_shop;
 #[cfg(test)]
 mod live_tests_ledger_money;
 #[cfg(test)]
@@ -91,9 +101,13 @@ mod live_tests_pricing;
 #[cfg(test)]
 mod live_tests_purchase_order_paging;
 #[cfg(test)]
+mod live_tests_random_shop_day;
+#[cfg(test)]
 mod live_tests_readiness;
 #[cfg(test)]
 mod live_tests_receiving;
+#[cfg(test)]
+mod live_tests_reference_cost;
 #[cfg(test)]
 mod live_tests_reorder;
 #[cfg(test)]
@@ -113,6 +127,8 @@ mod live_tests_stocktakes;
 #[cfg(test)]
 mod live_tests_tenancy;
 #[cfg(test)]
+mod live_tests_upgrade;
+#[cfg(test)]
 mod live_tests_validation;
 #[cfg(test)]
 mod live_tests_warranty_claim_paging;
@@ -120,6 +136,10 @@ mod live_tests_warranty_claim_paging;
 mod live_tests_warranty_lifecycle;
 #[cfg(test)]
 mod live_tests_warranty_snapshot_paging;
+#[cfg(test)]
+mod property_tests;
+#[cfg(test)]
+mod test_random;
 #[cfg(test)]
 pub mod test_support;
 

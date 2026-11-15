@@ -3,8 +3,7 @@ import { Shield01Icon } from "@hugeicons/core-free-icons"
 
 import { IconTile } from "@/components/icon-tile"
 import { NotAdded, RecordRow, RecordSection } from "@/components/record-profile"
-import { StatusDot } from "@/components/register-cells"
-import { statusTone } from "@/lib/status-tones"
+import { DatabaseStatusChip } from "@/components/database/database-cells"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DeviceWarrantyView } from "@/lib/types"
 
@@ -14,19 +13,12 @@ import {
   type DeviceIdentity,
 } from "./warranty-shared-model"
 
-/** A claim's status as registers and rows show it: a dot and a word. */
-export function ClaimStatusDot({ value }: { value: string }) {
-  return (
-    <StatusDot tone={statusTone("claim", value)}>{staffLabel(value)}</StatusDot>
-  )
-}
-
 /** A saved warranty's status: active in the success tone, the rest muted. */
-export function WarrantyStatusDot({ value }: { value: string }) {
+function WarrantyStatusDot({ value }: { value: string }) {
   return (
-    <StatusDot tone={value === "active" ? "success" : "muted"}>
+    <DatabaseStatusChip tone={value === "active" ? "success" : "muted"}>
       {warrantyStatusLabel(value)}
-    </StatusDot>
+    </DatabaseStatusChip>
   )
 }
 

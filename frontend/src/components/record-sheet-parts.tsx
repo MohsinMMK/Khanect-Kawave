@@ -16,10 +16,11 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import {
-  RegisterItemPicker,
-  type RegisterPickerWords,
-  type RegisterViewDefinition,
-} from "@/components/register-view-tabs"
+  RecordActionPicker,
+  type RecordActionDefinition,
+  type RecordPickerWords,
+} from "@/components/record-action-picker"
+import { useRecordActions } from "@/components/use-record-actions"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -29,8 +30,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { DatabaseBarButton } from "@/components/ui/database"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { IconTile } from "@/components/icon-tile"
 import { RECORD_ROW_LABEL } from "@/components/record-profile"
@@ -38,8 +41,10 @@ import { ALL_ACTIVITY } from "@/features/calendar/calendar-search"
 import { useFitRows } from "@/hooks/use-fit-rows"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useT } from "@/lib/i18n/i18n"
-import { useRegisterTabs } from "@/lib/register-preferences"
-import type { SheetLayout } from "@/components/record-sheet-model"
+import type {
+  SheetLayout,
+  SheetLayoutChoice,
+} from "@/components/record-sheet-model"
 
 /**
  * The record sheet's shared header and add-flow parts, from the customer
@@ -47,6 +52,8 @@ import type { SheetLayout } from "@/components/record-sheet-model"
  * layout switch, the More menu trigger and the compact choice tiles that
  * start an add form.
  */
+
+export type { RecordActionDefinition, RecordPickerWords }
 
 /** A record header shows at most this many chips until + Action adds more. */
 const DEFAULT_CHIP_LIMIT = 4
@@ -98,10 +105,10 @@ export function RecordActionChips<A extends string>({
 }: {
   /** Accessible name of the row, for example "Customer actions". */
   label: string
-  actions: readonly RegisterViewDefinition<A>[]
+  actions: readonly RecordActionDefinition<A>[]
   defaults: readonly A[]
   storageKey: string
-  words: RegisterPickerWords
+  words: RecordPickerWords
   chip: (action: A) => ReactNode
   /**
    * Let the chips wrap on a phone too, for a full record page's left
@@ -118,32 +125,31 @@ export function RecordActionChips<A extends string>({
 }) {
   const isMobile = useIsMobile()
   const wrap = rows || !isMobile
-  const shown = useRegisterTabs(storageKey, actions, defaults)
-  const available = shown.tabs
+  const picked = useRecordActions(storageKey, actions, defaults)
+  const available = picked.shown
     .map((action) => ({ action, node: chip(action) }))
     .filter(({ node }) => node !== null && node !== undefined && node !== false)
   // Until the viewer picks their own, the first few chips this record can
   // take; a chosen set shows in full.
-  const visible = shown.chosen
+  const visible = picked.chosen
     ? available
     : available.slice(0, DEFAULT_CHIP_LIMIT)
   const held = available.slice(visible.length).map(({ action }) => action)
-  const added = shown.tabs.filter((action) => !held.includes(action))
+  const added = picked.shown.filter((action) => !held.includes(action))
   const [rowsElement, setRowsElement] = useState<HTMLElement | null>(null)
   useFitRows(rowsElement, {
     keepLabels: keepLabels || !isMobile,
   })
   const picker = (
-    <RegisterItemPicker
-      items={actions}
+    <RecordActionPicker
+      actions={actions}
       added={added}
       words={words}
-      chip
       onPick={(action, isAdded) => {
-        if (!isAdded) shown.replace([...added, action])
+        if (!isAdded) picked.replace([...added, action])
       }}
       onRemove={(action) =>
-        shown.replace(added.filter((value) => value !== action))
+        picked.replace(added.filter((value) => value !== action))
       }
     />
   )
@@ -267,6 +273,44 @@ export function SheetMoreMenu({
         <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" width="content">
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * The ⋯ menu at the end of a side peek's band (`DatabasePeek`): how the
+ * record opens (Drawer or Full page) when the viewer may choose, then the
+ * record's own items.
+ */
+export function PeekMoreMenu({
+  label,
+  sheetLayout,
+  children,
+}: {
+  /** Accessible name, for example "More product actions". */
+  label: string
+  sheetLayout: SheetLayoutChoice
+  /** `DropdownMenuGroup`s of items; destructive ones last. */
+  children?: ReactNode
+}) {
+  if (!sheetLayout.showMenu && !children) return null
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<DatabaseBarButton aria-label={label} />}>
+        <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        {sheetLayout.showMenu ? (
+          <>
+            <SheetLayoutMenuItems
+              layout={sheetLayout.layout}
+              onLayoutChange={sheetLayout.setLayout}
+            />
+            {children ? <DropdownMenuSeparator /> : null}
+          </>
+        ) : null}
         {children}
       </DropdownMenuContent>
     </DropdownMenu>

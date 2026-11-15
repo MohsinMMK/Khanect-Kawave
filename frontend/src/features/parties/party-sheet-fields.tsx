@@ -16,12 +16,12 @@ import { InlineField } from "@/components/inline-field"
 import {
   ActionChipLabel,
   RecordActionChips,
+  type RecordActionDefinition,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
 } from "@/components/record-sheet-model"
-import { type RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -722,7 +722,7 @@ export function PartyActionChips<A extends string>({
   /** Accessible name of the row, for example "Customer actions". */
   label: string
   /** Module-level definitions, in chip and + Action picker order. */
-  actions: readonly RegisterViewDefinition<A>[]
+  actions: readonly RecordActionDefinition<A>[]
   storageKey: string
   /** Two rows of chips (the full page's left column). */
   rows?: boolean

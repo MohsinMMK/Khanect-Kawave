@@ -1,88 +1,73 @@
-import { pageSearchPatch } from "@/lib/route-search"
-import { useCallback, useMemo, useState, type ReactNode } from "react"
+import { useMemo, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import {
   Money01Icon,
   MoneyReceive01Icon,
   ReceiptDollarIcon,
-  CheckmarkCircle02Icon,
-  CreditCardIcon,
-  Folder01Icon,
-  Tag01Icon,
 } from "@hugeicons/core-free-icons"
 
-import { RegisterContent } from "@/components/register-content"
-import { FilterChoice, FilterDateRange } from "@/components/filter-fields"
-import { useInPlaceRecordPage } from "@/components/record-page-model"
-import { useSheetLayout } from "@/components/record-sheet-model"
-import { RegisterDisplayMenu } from "@/components/register-display-menu"
-import { FieldGroup } from "@/components/ui/field"
+import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import {
-  WorkspaceToolbar,
-  type WorkspaceToolbarMoreAction,
-  type WorkspaceToolbarPrimaryAction,
+  viewRules,
+  type DatabaseOption,
+} from "@/components/database/database-model"
+import type {
+  DatabaseLegacyLink,
+  DatabaseRegisterDefinition,
+} from "@/components/database/use-database-register-page"
+import type {
+  WorkspaceToolbarMoreAction,
+  WorkspaceToolbarPrimaryAction,
 } from "@/components/workspace-toolbar"
 import { fetchExpenseCategories } from "@/lib/api"
 import {
   fetchExpenseRegister,
   fetchPaymentRegister,
   type ExpenseRegisterRow,
-  type ExpenseSortKey,
-  type PaymentKind,
   type PaymentRegisterRow,
-  type PaymentSortKey,
+  type RegisterRecordStatus,
 } from "@/lib/api-registers"
 import { keys } from "@/lib/query-keys"
-import {
-  readSort,
-  useRegisterColumns,
-  useRegisterPage,
-  useTablePageSize,
-} from "@/lib/register-state"
 import { businessQueryKey } from "@/lib/session-runtime"
-import { useUrlSearchText } from "@/lib/use-url-search-text"
+
 import {
-  DEFAULT_EXPENSE_SORT,
-  DEFAULT_HIDDEN_EXPENSE_COLUMNS,
-  EXPENSE_COLUMN_IDS,
-  EXPENSE_SORT_KEYS,
-  EXPENSE_SORT_OPTIONS,
-  OPTIONAL_EXPENSE_COLUMNS,
+  DEFAULT_EXPENSE_VIEWS,
+  EXPENSE_VIEWS_STORAGE_KEY,
   expenseColumns,
-} from "./expense-register"
-import type { MoneyView, MoneySearch } from "./money-search"
-import {
-  CUSTOMER_PAYMENT_KIND_OPTIONS,
-  DEFAULT_HIDDEN_PAYMENT_COLUMNS,
-  DEFAULT_PAYMENT_SORT,
-  OPTIONAL_PAYMENT_COLUMNS,
-  PAYMENT_COLUMN_IDS,
-  PAYMENT_KIND_OPTIONS,
-  PAYMENT_SORT_KEYS,
-  PAYMENT_SORT_OPTIONS,
-  paymentColumns,
-  paymentKindLabel,
-} from "./payment-register"
-import {
-  PAYMENT_METHOD_OPTIONS,
-  RECORD_STATUS_OPTIONS,
-  dateRangeChips,
-  paymentMethodLabel,
-  recordStatusLabel,
-} from "./register-state"
-import { RegisterEmpty } from "@/components/register-empty"
-import { useRegisterDownload } from "@/hooks/use-register-download"
-import { collectRegisterRows, exportColumnsFromTable } from "@/lib/export-table"
-import { RegisterRecords } from "@/components/register-records"
+  expenseFace,
+  expenseFilters,
+  expenseGroups,
+  expensePassesRules,
+  expenseQueryOf,
+  expenseRowLabel,
+  type ExpenseQuery,
+} from "./expense-database"
 import { EXPENSE_LAYOUT_STORAGE_KEY, ExpenseSheet } from "./expense-sheet"
+import type { MoneySearch } from "./money-search"
+import {
+  CASHIER_PAYMENT_VIEWS_STORAGE_KEY,
+  PAYMENT_VIEWS_STORAGE_KEY,
+  defaultPaymentViews,
+  paymentColumns,
+  paymentFace,
+  paymentFilters,
+  paymentGroups,
+  paymentPassesRules,
+  paymentQueryOf,
+  paymentRowLabel,
+  type PaymentQuery,
+} from "./payment-database"
 import { PAYMENT_LAYOUT_STORAGE_KEY, PaymentSheet } from "./payment-sheet"
 
 /**
- * The Payments and Expenses registers on the Cash & payments page, on the
- * Customers standard: the shared header with the page's view tabs, server
- * search, filters and sort, the List with numbered pages, and a record sheet per
- * row. Taking a payment or recording an expense stays the existing Money
- * task, opened through `task` in the URL.
+ * The Payments and Expenses registers on the Cash & payments page, each one
+ * `DatabaseRegisterPage` definition (DESIGN.md "Register page"): the page's
+ * register switch in the title band, then the saved views with server
+ * search, filters and sort, Load more, a status board whose lanes load
+ * their own pages, and a record in the side peek or on its full page. A
+ * saved payment or expense is a posted record, so its cells only show.
+ * Taking a payment or recording an expense stays the existing Money task,
+ * opened through `task` in the URL; New starts it.
  */
 
 type RegisterProps = {
@@ -90,384 +75,350 @@ type RegisterProps = {
   onSearchChange: (patch: Partial<MoneySearch>) => void
   /** The same change as a new history entry (a record's full page). */
   onSearchPush?: (patch: Partial<MoneySearch>) => void
-  /** The page's view tabs, inside its `Tabs` root. */
-  tabs: ReactNode
+  /** The page's register switch, inside its `Tabs` root. */
+  titleBand: { view?: ReactNode; actions?: ReactNode }
+  /** The page's main task for this register, started by New. */
   primaryAction: WorkspaceToolbarPrimaryAction | null
   moreActions: readonly WorkspaceToolbarMoreAction[]
 }
 
-/** Money into the shop: customer payments and deposits, advance refunds. */
-const MONEY_IN_KINDS: readonly PaymentKind[] = [
-  "customer_receipt",
-  "customer_deposit",
-  "supplier_advance_refund",
-]
+/** What an old link carried that the saved views now hold. */
+const LEGACY_CLEAR = {
+  view: undefined,
+  kind: undefined,
+  method: undefined,
+  status: undefined,
+  category: undefined,
+  from: undefined,
+  to: undefined,
+  sort: undefined,
+  page: undefined,
+} satisfies Partial<MoneySearch>
 
-function kindDirection(kind: PaymentKind): "in" | "out" {
-  return MONEY_IN_KINDS.includes(kind) ? "in" : "out"
+const paymentId = (row: PaymentRegisterRow) => row.id
+const expenseId = (row: ExpenseRegisterRow) => row.id
+
+function fetchPayments(
+  query: PaymentQuery,
+  offset: number,
+  limit: number,
+  signal?: AbortSignal
+) {
+  return fetchPaymentRegister(
+    {
+      direction: query.direction,
+      kind: query.kinds,
+      method: query.methods,
+      status: query.status,
+      date_from: query.from,
+      date_to: query.to,
+      search: query.search || undefined,
+      sort: query.sort,
+      offset,
+      limit,
+    },
+    signal
+  )
 }
 
-const PAYMENT_VIEW_WORDS: Record<
-  Exclude<MoneyView, "expenses">,
-  { caption: string; empty: string; filteredEmpty: string }
-> = {
+function paymentRegisterKey(query: PaymentQuery, limit: number) {
+  return businessQueryKey([
+    "documents",
+    "payment-register",
+    JSON.stringify(query),
+    limit,
+  ])
+}
+
+function fetchExpenses(
+  query: ExpenseQuery,
+  offset: number,
+  limit: number,
+  signal?: AbortSignal
+) {
+  return fetchExpenseRegister(
+    {
+      category_id: query.category,
+      method: query.methods,
+      status: query.status,
+      date_from: query.from,
+      date_to: query.to,
+      search: query.search || undefined,
+      sort: query.sort,
+      offset,
+      limit,
+    },
+    signal
+  )
+}
+
+function expenseRegisterKey(query: ExpenseQuery, limit: number) {
+  return businessQueryKey([
+    "documents",
+    "expense-register",
+    JSON.stringify(query),
+    limit,
+  ])
+}
+
+/**
+ * A status board's lane: the view's query narrowed to one status, or no
+ * lane when the view already keeps another status. A payment's or an
+ * expense's status changes only when it is cancelled, so cards do not move
+ * between lanes.
+ */
+function statusLane<Q extends { status?: RegisterRecordStatus }>(
+  query: Q,
+  option: DatabaseOption
+): Q | null {
+  if (query.status && query.status !== option.value) return null
+  return { ...query, status: option.value as RegisterRecordStatus }
+}
+
+const PAYMENT_VIEW_WORDS = {
   payments: {
-    caption: "Payments",
     empty: "No payments yet",
     filteredEmpty: "No matching payments",
   },
-  received: {
-    caption: "Money in",
-    empty: "No money in yet",
-    filteredEmpty: "No matching money in",
+  in: { empty: "No money in yet", filteredEmpty: "No matching money in" },
+  out: { empty: "No money out yet", filteredEmpty: "No matching money out" },
+} as const
+
+/** Old `/money` links: `view=received` or `view=paid`, and the filters. */
+const PAYMENT_LEGACY: readonly DatabaseLegacyLink<MoneySearch>[] = [
+  {
+    when: (search) =>
+      Boolean(
+        search.view === "received" ||
+        search.view === "paid" ||
+        search.kind ||
+        search.method ||
+        search.status ||
+        search.from ||
+        search.to ||
+        search.sort ||
+        search.page
+      ),
+    view: (view, search) =>
+      (search.view === "received" && view.id === "in") ||
+      (search.view === "paid" && view.id === "out"),
+    filters: (search) => ({
+      ...(search.kind ? { kind: [search.kind] } : {}),
+      ...(search.method ? { method: [search.method] } : {}),
+      ...(search.status ? { status: [search.status] } : {}),
+    }),
+    drop: LEGACY_CLEAR,
   },
-  paid: {
-    caption: "Money out",
-    empty: "No money out yet",
-    filteredEmpty: "No matching money out",
+]
+
+/** Old links carried the filters; the URL's `view` is the page's own tab. */
+const EXPENSE_LEGACY: readonly DatabaseLegacyLink<MoneySearch>[] = [
+  {
+    when: (search) =>
+      Boolean(
+        search.category ||
+        search.method ||
+        search.status ||
+        search.from ||
+        search.to ||
+        search.sort ||
+        search.page
+      ),
+    filters: (search) => ({
+      ...(search.category ? { category: [search.category] } : {}),
+      ...(search.method ? { method: [search.method] } : {}),
+      ...(search.status ? { status: [search.status] } : {}),
+    }),
+    drop: { ...LEGACY_CLEAR, view: "expenses" },
   },
+]
+
+function paymentDefinition(
+  customerOnly: boolean
+): DatabaseRegisterDefinition<PaymentRegisterRow, PaymentQuery> {
+  return {
+    title: "Cash & payments",
+    icon: Money01Icon,
+    moreLabel: "More money actions",
+    noun: ["payment", "payments"],
+    label: () => "Payments",
+    views: {
+      storageKey: customerOnly
+        ? CASHIER_PAYMENT_VIEWS_STORAGE_KEY
+        : PAYMENT_VIEWS_STORAGE_KEY,
+      defaults: defaultPaymentViews(customerOnly),
+      firstGroup: "status",
+    },
+    columns: paymentColumns(customerOnly),
+    filters: paymentFilters(customerOnly),
+    groups: paymentGroups(customerOnly),
+    rowId: paymentId,
+    rowLabel: paymentRowLabel,
+    face: paymentFace,
+    rowMuted: (row) => row.status === "cancelled",
+    // The server's range and choices, then every server rule exactly.
+    rowInView: (row, view) => paymentPassesRules(row, view, customerOnly),
+    search: {
+      label: "Search payments",
+      placeholder: "Find number, customer, supplier or note",
+    },
+    source: {
+      kind: "paged",
+      queryOf: (view, search) => paymentQueryOf(view, search, customerOnly),
+      queryKey: paymentRegisterKey,
+      fetchPage: fetchPayments,
+      lanes: { status: statusLane },
+    },
+    empty: {
+      icon: MoneyReceive01Icon,
+      words: ({ searched, view }) => {
+        // A view's own filters are the view; the search narrows it.
+        const filtered =
+          searched ||
+          Object.entries(view.filters).some(
+            ([id, values]) => id !== "direction" && values.length > 0
+          ) ||
+          viewRules(view).length > 0
+        const direction = paymentQueryOf(view, "", customerOnly).direction
+        const words =
+          PAYMENT_VIEW_WORDS[
+            direction === "in" ? "in" : direction === "out" ? "out" : "payments"
+          ]
+        return {
+          title: filtered ? words.filteredEmpty : words.empty,
+          description: filtered
+            ? "Try another number, name, type, method or date."
+            : undefined,
+          filtered,
+        }
+      },
+      // Money in and Money out keep their direction.
+      keepFilters: (view) =>
+        view.filters.direction ? { direction: view.filters.direction } : {},
+    },
+    loadError: {
+      title: "Could not load payments",
+      recovery:
+        "Payments could not be loaded. Check the connection and try again.",
+    },
+  }
 }
 
 export function PaymentsRegister({
-  view,
   customerOnly,
   search,
   onSearchChange,
   onSearchPush,
-  tabs,
+  titleBand,
   primaryAction,
   moreActions,
 }: RegisterProps & {
-  view: Exclude<MoneyView, "expenses">
   /** Cashiers see customer payments only. */
   customerOnly: boolean
 }) {
-  const words = PAYMENT_VIEW_WORDS[view]
-  const direction: "in" | "out" | undefined =
-    view === "received" ? "in" : view === "paid" ? "out" : undefined
-  const kindOptions = (
-    customerOnly ? CUSTOMER_PAYMENT_KIND_OPTIONS : PAYMENT_KIND_OPTIONS
-  ).filter((option) => !direction || kindDirection(option.value) === direction)
-  const kind = kindOptions.some((option) => option.value === search.kind)
-    ? search.kind
-    : undefined
-  const [text, setText] = useUrlSearchText(search.q ?? "", (q) =>
-    onSearchChange({ q })
+  const definition = useMemo(
+    () => paymentDefinition(customerOnly),
+    [customerOnly]
   )
-  const settledSearch = (search.q ?? "").trim()
-  const sort = readSort(search.sort, PAYMENT_SORT_KEYS, DEFAULT_PAYMENT_SORT)
-  const sortValue = `${sort.key}_${sort.direction}` as const
-  function setSort(key: PaymentSortKey, next: "asc" | "desc") {
-    const value = `${key}_${next}`
-    onSearchChange({
-      sort: value === DEFAULT_PAYMENT_SORT ? undefined : value,
-    })
-  }
-  const columnState = useRegisterColumns({
-    storageKey: "kawave.payments",
-    ids: PAYMENT_COLUMN_IDS,
-    optional: OPTIONAL_PAYMENT_COLUMNS,
-    defaultHidden: DEFAULT_HIDDEN_PAYMENT_COLUMNS,
-    onSort: (key, next) =>
-      next
-        ? setSort(key as PaymentSortKey, next)
-        : onSearchChange({ sort: undefined }),
-  })
-  // The register row a view handed over, so the sheet shows it at once.
-  const [openedRow, setOpenedRow] = useState<PaymentRegisterRow>()
-  const sheetRow =
-    openedRow && openedRow.id === search.payment ? openedRow : undefined
-  // A payment opens as a drawer or a full page, the viewer's choice;
-  // phones offer both, like customers. The page fills the workspace in
-  // place of the register, which stays mounted beneath it.
-  const sheetLayout = useSheetLayout(PAYMENT_LAYOUT_STORAGE_KEY, {
-    onPhones: true,
-  })
-  const recordPage = useInPlaceRecordPage(search.payment)
-  const recordPageOpened = recordPage.opened
-  const pageOpen = sheetLayout.fullPage && Boolean(search.payment)
-  const openRow = useCallback(
-    (row: PaymentRegisterRow) => {
-      setOpenedRow(row)
-      // A full page gets its own history entry, so its Back returns here.
-      if (sheetLayout.fullPage && onSearchPush) {
-        recordPageOpened(row.id)
-        onSearchPush({ payment: row.id })
-      } else onSearchChange({ payment: row.id })
-    },
-    [onSearchChange, onSearchPush, sheetLayout.fullPage, recordPageOpened]
-  )
-  const columns = useMemo(() => {
-    const byId = paymentColumns(openRow)
-    return columnState.shownIds.map((id) => byId[id])
-  }, [openRow, columnState.shownIds])
-
-  const query = {
-    direction,
-    kind,
-    method: search.method,
-    status: search.status,
-    from: search.from,
-    to: search.to,
-    search: settledSearch,
-    sort: sortValue,
-  }
-  const exportColumns = useMemo(
-    () => exportColumnsFromTable(columns),
-    [columns]
-  )
-  const download = useRegisterDownload({
-    name: "Payments",
-    columns: exportColumns,
-    load: (limit) =>
-      collectRegisterRows(
-        (offset, pageSize) =>
-          fetchPaymentRegister({
-            direction: query.direction,
-            kind: query.kind ? [query.kind] : undefined,
-            method: query.method ? [query.method] : undefined,
-            status: query.status,
-            date_from: query.from,
-            date_to: query.to,
-            search: query.search || undefined,
-            sort: query.sort,
-            offset,
-            limit: pageSize,
-          }),
-        limit
-      ),
-  })
-  const size = useTablePageSize("kawave.payments.page-size")
-  const register = useRegisterPage<PaymentRegisterRow>({
-    page: search.page ?? 1,
-    onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
-    size,
-    label: "Payments pages",
-    queryKey: businessQueryKey([
-      "documents",
-      "payment-register",
-      JSON.stringify(query),
-    ]),
-    fetchPage: (offset, limit, signal) =>
-      fetchPaymentRegister(
-        {
-          direction: query.direction,
-          kind: query.kind ? [query.kind] : undefined,
-          method: query.method ? [query.method] : undefined,
-          status: query.status,
-          date_from: query.from,
-          date_to: query.to,
-          search: query.search || undefined,
-          sort: query.sort,
-          offset,
-          limit,
-        },
-        signal
-      ),
-  })
-
-  const appliedCount =
-    (kind ? 1 : 0) +
-    (search.method ? 1 : 0) +
-    (search.status ? 1 : 0) +
-    (search.from ? 1 : 0) +
-    (search.to ? 1 : 0)
-  const filtered = Boolean(settledSearch || appliedCount)
-  const clearFilters = {
-    kind: undefined,
-    method: undefined,
-    status: undefined,
-    from: undefined,
-    to: undefined,
-  }
-  const chips = [
-    ...(kind
-      ? [
-          {
-            key: "kind",
-            kind: "Type",
-            label: paymentKindLabel(kind),
-            clearLabel: "Clear type filter",
-            onClear: () => onSearchChange({ kind: undefined }),
-          },
-        ]
-      : []),
-    ...(search.method
-      ? [
-          {
-            key: "method",
-            kind: "Paid by",
-            label: paymentMethodLabel(search.method),
-            clearLabel: "Clear paid by filter",
-            onClear: () => onSearchChange({ method: undefined }),
-          },
-        ]
-      : []),
-    ...(search.status
-      ? [
-          {
-            key: "status",
-            kind: "Status",
-            label: recordStatusLabel(search.status),
-            clearLabel: "Clear status filter",
-            onClear: () => onSearchChange({ status: undefined }),
-          },
-        ]
-      : []),
-    ...dateRangeChips(search.from, search.to, onSearchChange),
-  ]
-
-  const sheet = (
-    <PaymentSheet
-      paymentId={search.payment}
-      row={sheetRow}
-      onClose={() => onSearchChange({ payment: undefined })}
-      sheetLayout={sheetLayout}
-      presentation={pageOpen ? "page" : "drawer"}
-      onBack={() =>
-        recordPage.back(() => onSearchChange({ payment: undefined }))
-      }
+  return (
+    <DatabaseRegisterPage
+      definition={definition}
+      url={{ search, onChange: onSearchChange, onPush: onSearchPush }}
+      legacy={PAYMENT_LEGACY}
+      titleBand={titleBand}
+      moreActions={moreActions}
+      newRecord={{
+        allowed: Boolean(primaryAction),
+        label: "New payment",
+        start: primaryAction?.onClick,
+        inLanes: false,
+        saved: "Payment saved.",
+      }}
+      record={{
+        key: "payment",
+        layoutStorageKey: PAYMENT_LAYOUT_STORAGE_KEY,
+        fullPage: "in-place",
+        render: (slot) => (
+          <PaymentSheet
+            paymentId={slot.id}
+            row={slot.row}
+            customerOnly={customerOnly}
+            onClose={slot.onClose}
+            sheetLayout={slot.sheetLayout}
+            presentation={slot.presentation}
+            onBack={slot.onBack}
+            ids={slot.ids}
+            onSwitch={slot.onSwitch}
+          />
+        ),
+      }}
     />
   )
+}
 
-  return (
-    <>
-      {pageOpen ? sheet : null}
-      <div className="contents" hidden={pageOpen}>
-        <WorkspaceToolbar
-          title="Cash & payments"
-          phoneTitle="Money"
-          titleIcon={Money01Icon}
-          viewRow
-          view={tabs}
-          search={{
-            id: "payment-search",
-            label: "Search payments",
-            placeholder: "Find number, customer, supplier or note",
-            shortPlaceholder: "Search",
-            value: text,
-            onValueChange: setText,
-          }}
-          actions={
-            <RegisterDisplayMenu<
-              PaymentSortKey,
-              (typeof OPTIONAL_PAYMENT_COLUMNS)[number]["id"]
-            >
-              sortKey={sort.key}
-              direction={sort.direction}
-              options={PAYMENT_SORT_OPTIONS}
-              onSortChange={setSort}
-              columns={OPTIONAL_PAYMENT_COLUMNS}
-              hiddenColumns={columnState.hidden}
-              onToggleColumn={columnState.toggle}
-            />
-          }
-          filters={{
-            appliedCount,
-            onClear: () => onSearchChange(clearFilters),
-            children: (
-              <FieldGroup>
-                <FilterChoice
-                  id="payment-kind-filter"
-                  icon={Tag01Icon}
-                  label="Type"
-                  anyLabel="Any type"
-                  value={kind ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({
-                      kind: kindOptions.find((option) => option.value === value)
-                        ?.value,
-                    })
-                  }
-                  options={kindOptions}
-                />
-                <FilterChoice
-                  id="payment-method-filter"
-                  icon={CreditCardIcon}
-                  label="Paid by"
-                  anyLabel="Any method"
-                  value={search.method ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({
-                      method: PAYMENT_METHOD_OPTIONS.find(
-                        (option) => option.value === value
-                      )?.value,
-                    })
-                  }
-                  options={PAYMENT_METHOD_OPTIONS}
-                />
-                <FilterChoice
-                  id="payment-status-filter"
-                  icon={CheckmarkCircle02Icon}
-                  label="Status"
-                  anyLabel="Any status"
-                  value={search.status ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({
-                      status: RECORD_STATUS_OPTIONS.find(
-                        (option) => option.value === value
-                      )?.value,
-                    })
-                  }
-                  options={RECORD_STATUS_OPTIONS}
-                />
-                <FilterDateRange
-                  idPrefix="payment-date"
-                  from={search.from}
-                  to={search.to}
-                  onChange={onSearchChange}
-                />
-              </FieldGroup>
-            ),
-          }}
-          chips={chips}
-          moreLabel="More money actions"
-          moreActions={[download, ...moreActions]}
-          primaryAction={primaryAction}
-        />
-        <RegisterContent
-          aria-label={words.caption}
-
-          data-view={view}
-        >
-          <RegisterRecords
-            register={register}
-            columns={columns}
-            caption={words.caption}
-            empty={
-              <RegisterEmpty
-                icon={MoneyReceive01Icon}
-                title={filtered ? words.filteredEmpty : words.empty}
-                description={
-                  filtered
-                    ? "Try another number, name, type, method or date."
-                    : undefined
-                }
-                filtered={filtered}
-                onClearFilters={() => {
-                  setText("")
-                  onSearchChange({ ...clearFilters, q: undefined })
-                }}
-              />
-            }
-            selectedId={search.payment}
-            onOpen={openRow}
-            sort={sort}
-            columnMenu={columnState.menu}
-            recovery="Payments could not be loaded. Check the connection and try again."
-          />
-        </RegisterContent>
-      </div>
-      {pageOpen ? null : sheet}
-    </>
-  )
+function expenseDefinition(
+  categoryOptions: readonly DatabaseOption[]
+): DatabaseRegisterDefinition<ExpenseRegisterRow, ExpenseQuery> {
+  return {
+    title: "Cash & payments",
+    icon: Money01Icon,
+    moreLabel: "More money actions",
+    noun: ["expense", "expenses"],
+    label: () => "Expenses",
+    views: {
+      storageKey: EXPENSE_VIEWS_STORAGE_KEY,
+      defaults: DEFAULT_EXPENSE_VIEWS,
+      firstGroup: "status",
+    },
+    columns: expenseColumns(),
+    filters: expenseFilters(categoryOptions),
+    groups: expenseGroups(),
+    rowId: expenseId,
+    rowLabel: expenseRowLabel,
+    face: expenseFace,
+    rowMuted: (row) => row.status === "cancelled",
+    rowInView: expensePassesRules,
+    search: {
+      label: "Search expenses",
+      placeholder: "Find number, category or note",
+    },
+    source: {
+      kind: "paged",
+      queryOf: expenseQueryOf,
+      queryKey: expenseRegisterKey,
+      fetchPage: fetchExpenses,
+      lanes: { status: statusLane },
+    },
+    empty: {
+      icon: ReceiptDollarIcon,
+      words: ({ searched, view }) => {
+        const filtered =
+          searched ||
+          Object.values(view.filters).some((values) => values.length > 0) ||
+          viewRules(view).length > 0
+        return {
+          title: filtered ? "No matching expenses" : "No expenses yet",
+          description: filtered
+            ? "Try another number, category, method or date."
+            : undefined,
+          filtered,
+        }
+      },
+      keepFilters: () => ({}),
+    },
+    loadError: {
+      title: "Could not load expenses",
+      recovery:
+        "Expenses could not be loaded. Check the connection and try again.",
+    },
+  }
 }
 
 export function ExpensesRegister({
   search,
   onSearchChange,
   onSearchPush,
-  tabs,
+  titleBand,
   primaryAction,
   moreActions,
 }: RegisterProps) {
@@ -475,318 +426,48 @@ export function ExpensesRegister({
     queryKey: keys.expenseCategories,
     queryFn: () => fetchExpenseCategories(true),
   })
-  const categoryOptions = useMemo(
+  const categoryOptions = useMemo<DatabaseOption[]>(
     () =>
       (categories.data ?? [])
-        .filter((item) => item.is_active || item.id === search.category)
+        .filter((item) => item.is_active)
         .map((item) => ({ value: item.id, label: item.name })),
-    [categories.data, search.category]
+    [categories.data]
   )
-  const categoryName =
-    categories.data?.find((item) => item.id === search.category)?.name ??
-    "Chosen category"
-  const [text, setText] = useUrlSearchText(search.q ?? "", (q) =>
-    onSearchChange({ q })
+  const definition = useMemo(
+    () => expenseDefinition(categoryOptions),
+    [categoryOptions]
   )
-  const settledSearch = (search.q ?? "").trim()
-  const sort = readSort(search.sort, EXPENSE_SORT_KEYS, DEFAULT_EXPENSE_SORT)
-  const sortValue = `${sort.key}_${sort.direction}` as const
-  function setSort(key: ExpenseSortKey, next: "asc" | "desc") {
-    const value = `${key}_${next}`
-    onSearchChange({
-      sort: value === DEFAULT_EXPENSE_SORT ? undefined : value,
-    })
-  }
-  const columnState = useRegisterColumns({
-    storageKey: "kawave.expenses",
-    ids: EXPENSE_COLUMN_IDS,
-    optional: OPTIONAL_EXPENSE_COLUMNS,
-    defaultHidden: DEFAULT_HIDDEN_EXPENSE_COLUMNS,
-    onSort: (key, next) =>
-      next
-        ? setSort(key as ExpenseSortKey, next)
-        : onSearchChange({ sort: undefined }),
-  })
-  const [openedRow, setOpenedRow] = useState<ExpenseRegisterRow>()
-  const sheetRow =
-    openedRow && openedRow.id === search.expense ? openedRow : undefined
-  // A expense opens as a drawer or a full page, the viewer's choice;
-  // phones offer both, like customers. The page fills the workspace in
-  // place of the register, which stays mounted beneath it.
-  const sheetLayout = useSheetLayout(EXPENSE_LAYOUT_STORAGE_KEY, {
-    onPhones: true,
-  })
-  const recordPage = useInPlaceRecordPage(search.expense)
-  const recordPageOpened = recordPage.opened
-  const pageOpen = sheetLayout.fullPage && Boolean(search.expense)
-  const openRow = useCallback(
-    (row: ExpenseRegisterRow) => {
-      setOpenedRow(row)
-      // A full page gets its own history entry, so its Back returns here.
-      if (sheetLayout.fullPage && onSearchPush) {
-        recordPageOpened(row.id)
-        onSearchPush({ expense: row.id })
-      } else onSearchChange({ expense: row.id })
-    },
-    [onSearchChange, onSearchPush, sheetLayout.fullPage, recordPageOpened]
-  )
-  const columns = useMemo(() => {
-    const byId = expenseColumns(openRow)
-    return columnState.shownIds.map((id) => byId[id])
-  }, [openRow, columnState.shownIds])
-
-  const query = {
-    category: search.category,
-    method: search.method,
-    status: search.status,
-    from: search.from,
-    to: search.to,
-    search: settledSearch,
-    sort: sortValue,
-  }
-  const exportColumns = useMemo(
-    () => exportColumnsFromTable(columns),
-    [columns]
-  )
-  const download = useRegisterDownload({
-    name: "Expenses",
-    columns: exportColumns,
-    load: (limit) =>
-      collectRegisterRows(
-        (offset, pageSize) =>
-          fetchExpenseRegister({
-            category_id: query.category,
-            method: query.method ? [query.method] : undefined,
-            status: query.status,
-            date_from: query.from,
-            date_to: query.to,
-            search: query.search || undefined,
-            sort: query.sort,
-            offset,
-            limit: pageSize,
-          }),
-        limit
-      ),
-  })
-  const size = useTablePageSize("kawave.expenses.page-size")
-  const register = useRegisterPage<ExpenseRegisterRow>({
-    page: search.page ?? 1,
-    onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
-    size,
-    label: "Expenses pages",
-    queryKey: businessQueryKey([
-      "documents",
-      "expense-register",
-      JSON.stringify(query),
-    ]),
-    fetchPage: (offset, limit, signal) =>
-      fetchExpenseRegister(
-        {
-          category_id: query.category,
-          method: query.method ? [query.method] : undefined,
-          status: query.status,
-          date_from: query.from,
-          date_to: query.to,
-          search: query.search || undefined,
-          sort: query.sort,
-          offset,
-          limit,
-        },
-        signal
-      ),
-  })
-
-  const appliedCount =
-    (search.category ? 1 : 0) +
-    (search.method ? 1 : 0) +
-    (search.status ? 1 : 0) +
-    (search.from ? 1 : 0) +
-    (search.to ? 1 : 0)
-  const filtered = Boolean(settledSearch || appliedCount)
-  const clearFilters = {
-    category: undefined,
-    method: undefined,
-    status: undefined,
-    from: undefined,
-    to: undefined,
-  }
-  const chips = [
-    ...(search.category
-      ? [
-          {
-            key: "category",
-            kind: "Category",
-            label: categoryName,
-            clearLabel: "Clear category filter",
-            onClear: () => onSearchChange({ category: undefined }),
-          },
-        ]
-      : []),
-    ...(search.method
-      ? [
-          {
-            key: "method",
-            kind: "Paid by",
-            label: paymentMethodLabel(search.method),
-            clearLabel: "Clear paid by filter",
-            onClear: () => onSearchChange({ method: undefined }),
-          },
-        ]
-      : []),
-    ...(search.status
-      ? [
-          {
-            key: "status",
-            kind: "Status",
-            label: recordStatusLabel(search.status),
-            clearLabel: "Clear status filter",
-            onClear: () => onSearchChange({ status: undefined }),
-          },
-        ]
-      : []),
-    ...dateRangeChips(search.from, search.to, onSearchChange),
-  ]
-
-  const sheet = (
-    <ExpenseSheet
-      expenseId={search.expense}
-      row={sheetRow}
-      onClose={() => onSearchChange({ expense: undefined })}
-      sheetLayout={sheetLayout}
-      presentation={pageOpen ? "page" : "drawer"}
-      onBack={() =>
-        recordPage.back(() => onSearchChange({ expense: undefined }))
-      }
-    />
-  )
-
   return (
-    <>
-      {pageOpen ? sheet : null}
-      <div className="contents" hidden={pageOpen}>
-        <WorkspaceToolbar
-          title="Cash & payments"
-          phoneTitle="Money"
-          titleIcon={Money01Icon}
-          viewRow
-          view={tabs}
-          search={{
-            id: "expense-search",
-            label: "Search expenses",
-            placeholder: "Find number, category or note",
-            shortPlaceholder: "Search",
-            value: text,
-            onValueChange: setText,
-          }}
-          actions={
-            <RegisterDisplayMenu<
-              ExpenseSortKey,
-              (typeof OPTIONAL_EXPENSE_COLUMNS)[number]["id"]
-            >
-              sortKey={sort.key}
-              direction={sort.direction}
-              options={EXPENSE_SORT_OPTIONS}
-              onSortChange={setSort}
-              columns={OPTIONAL_EXPENSE_COLUMNS}
-              hiddenColumns={columnState.hidden}
-              onToggleColumn={columnState.toggle}
-            />
-          }
-          filters={{
-            appliedCount,
-            onClear: () => onSearchChange(clearFilters),
-            children: (
-              <FieldGroup>
-                <FilterChoice
-                  id="expense-category-filter"
-                  icon={Folder01Icon}
-                  label="Category"
-                  anyLabel="Any category"
-                  value={search.category ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({ category: value || undefined })
-                  }
-                  options={categoryOptions}
-                  disabled={!categoryOptions.length}
-                />
-                <FilterChoice
-                  id="expense-method-filter"
-                  icon={CreditCardIcon}
-                  label="Paid by"
-                  anyLabel="Any method"
-                  value={search.method ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({
-                      method: PAYMENT_METHOD_OPTIONS.find(
-                        (option) => option.value === value
-                      )?.value,
-                    })
-                  }
-                  options={PAYMENT_METHOD_OPTIONS}
-                />
-                <FilterChoice
-                  id="expense-status-filter"
-                  icon={CheckmarkCircle02Icon}
-                  label="Status"
-                  anyLabel="Any status"
-                  value={search.status ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({
-                      status: RECORD_STATUS_OPTIONS.find(
-                        (option) => option.value === value
-                      )?.value,
-                    })
-                  }
-                  options={RECORD_STATUS_OPTIONS}
-                />
-                <FilterDateRange
-                  idPrefix="expense-date"
-                  from={search.from}
-                  to={search.to}
-                  onChange={onSearchChange}
-                />
-              </FieldGroup>
-            ),
-          }}
-          chips={chips}
-          moreLabel="More money actions"
-          moreActions={[download, ...moreActions]}
-          primaryAction={primaryAction}
-        />
-        <RegisterContent
-          aria-label="Expenses"
-
-          data-view="expenses"
-        >
-          <RegisterRecords
-            register={register}
-            columns={columns}
-            caption="Expenses"
-            empty={
-              <RegisterEmpty
-                icon={ReceiptDollarIcon}
-                title={filtered ? "No matching expenses" : "No expenses yet"}
-                description={
-                  filtered
-                    ? "Try another number, category, method or date."
-                    : undefined
-                }
-                filtered={filtered}
-                onClearFilters={() => {
-                  setText("")
-                  onSearchChange({ ...clearFilters, q: undefined })
-                }}
-              />
-            }
-            selectedId={search.expense}
-            onOpen={openRow}
-            sort={sort}
-            columnMenu={columnState.menu}
-            recovery="Expenses could not be loaded. Check the connection and try again."
+    <DatabaseRegisterPage
+      definition={definition}
+      url={{ search, onChange: onSearchChange, onPush: onSearchPush }}
+      legacy={EXPENSE_LEGACY}
+      titleBand={titleBand}
+      moreActions={moreActions}
+      newRecord={{
+        allowed: Boolean(primaryAction),
+        label: "New expense",
+        start: primaryAction?.onClick,
+        inLanes: false,
+        saved: "Expense saved.",
+      }}
+      record={{
+        key: "expense",
+        layoutStorageKey: EXPENSE_LAYOUT_STORAGE_KEY,
+        fullPage: "in-place",
+        render: (slot) => (
+          <ExpenseSheet
+            expenseId={slot.id}
+            row={slot.row}
+            onClose={slot.onClose}
+            sheetLayout={slot.sheetLayout}
+            presentation={slot.presentation}
+            onBack={slot.onBack}
+            ids={slot.ids}
+            onSwitch={slot.onSwitch}
           />
-        </RegisterContent>
-      </div>
-      {pageOpen ? null : sheet}
-    </>
+        ),
+      }}
+    />
   )
 }

@@ -2,9 +2,12 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Money03Icon, Wrench01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
-import { FormSheet } from "@/components/form-sheet"
+import {
+  DatabasePageTitle,
+  DatabasePeek,
+} from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
 import { IconTile } from "@/components/icon-tile"
-import { InlineField } from "@/components/inline-field"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { MoneyText } from "@/components/money-text"
 import {
@@ -19,25 +22,33 @@ import {
   RecordSection,
   RecordSections,
 } from "@/components/record-profile"
-import { SheetLayoutMenu } from "@/components/record-sheet-parts"
+import { PeekMoreMenu, SheetLayoutMenu } from "@/components/record-sheet-parts"
 import {
   useRecordAddMode,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
-import { RecordStatusField } from "@/components/record-status-field"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenuGroup,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu"
 import { updateService } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import type { Service } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
+import { ServiceProperties } from "./catalog-properties"
+import type { CatalogPeekNav } from "./catalog-views"
+
 /** The viewer's Drawer or Full page choice for services. */
 export const SERVICE_LAYOUT_STORAGE_KEY = "kawave.catalog.service-sheet-layout"
 
 /**
- * A service fee as a record, like a customer: a drawer or, with
- * `presentation="page"`, a full page in place of the register. Its name and
- * notes and status are edited in place; its price is set in Pricing.
+ * A service fee as a record, like a brand: the shared side peek
+ * (`DatabasePeek`) or, with `presentation="page"`, a full page in place of
+ * the register. Its name, notes and status save in place as the register's
+ * own properties; its price is set in Pricing.
  */
 export function CatalogServiceSheet({
   serviceId,
@@ -52,6 +63,7 @@ export function CatalogServiceSheet({
   sheetLayout,
   presentation = "drawer",
   onBack,
+  nav,
 }: {
   serviceId: string | undefined
   services: readonly Service[]
@@ -68,11 +80,14 @@ export function CatalogServiceSheet({
   presentation?: "drawer" | "page"
   /** The full page's Back; the drawer closes instead. */
   onBack?: () => void
+  /** Previous and next among the register's rows. */
+  nav?: CatalogPeekNav
 }) {
   const client = useQueryClient()
   const businessAction = useBusinessAction()
   const { open, viewId } = useRecordAddMode({ recordId: serviceId })
   const page = presentation === "page"
+  const exit = useDatabasePeekExit(open && !page)
   const service = services.find((entry) => entry.id === viewId)
 
   async function save(patch: Parameters<typeof updateService>[1]) {
@@ -84,18 +99,6 @@ export function CatalogServiceSheet({
     ])
   }
 
-  const nameRow = service ? (
-    <InlineField
-      label="Name"
-      value={service.name}
-      editor={{ kind: "text", maxLength: 200 }}
-      canEdit={canWrite}
-      validate={(value) =>
-        value.trim() ? undefined : "Enter the service name."
-      }
-      onSave={(value) => save({ name: value.trim() })}
-    />
-  ) : null
   const priceRow = service ? (
     <RecordRow
       label="Selling price"
@@ -119,26 +122,6 @@ export function CatalogServiceSheet({
       )}
     </RecordRow>
   ) : null
-  const otherRows = service ? (
-    <>
-      <InlineField
-        label="Notes"
-        value={service.notes}
-        editor={{ kind: "multiline", maxLength: 2000 }}
-        canEdit={canWrite}
-        onSave={(value) => save({ notes: value.trim() })}
-        onRemove={service.notes ? () => save({ notes: "" }) : undefined}
-      />
-      <RecordStatusField
-        active={service.is_active}
-        canEdit={canWrite}
-        name={service.name}
-        archiveEffect="It leaves Sell. Its past sales stay."
-        inactiveLabel="Inactive"
-        onChange={(active) => save({ is_active: active })}
-      />
-    </>
-  ) : null
 
   const missing =
     viewId && loading ? (
@@ -158,18 +141,15 @@ export function CatalogServiceSheet({
 
   const headerActions =
     service && sheetLayout.showMenu ? (
-      <SheetLayoutMenu
-        layout={page ? "page" : "drawer"}
-        onLayoutChange={sheetLayout.setLayout}
-      />
+      <SheetLayoutMenu layout="page" onLayoutChange={sheetLayout.setLayout} />
     ) : undefined
 
-  const icon = (size: "drawer" | "hero") => (
-    <IconTile size={size} aria-hidden="true">
+  const icon = (
+    <IconTile size="hero" aria-hidden="true">
       <HugeiconsIcon
         icon={Wrench01Icon}
         aria-hidden="true"
-        className={size === "hero" ? "size-7" : "size-5"}
+        className="size-7"
       />
     </IconTile>
   )
@@ -195,17 +175,17 @@ export function CatalogServiceSheet({
         {service ? (
           <>
             <RecordPageIdentity
-              leading={icon("hero")}
+              leading={icon}
               title={<bdi dir="auto">{service.name}</bdi>}
               description={service.is_active ? undefined : "Inactive"}
             />
             <RecordPageDetails>
-              <RecordSections>
-                <RecordSection title="Service">
-                  {nameRow}
-                  {otherRows}
-                </RecordSection>
-              </RecordSections>
+              <ServiceProperties
+                service={service}
+                canWrite={canWrite}
+                save={save}
+                omit={["price"]}
+              />
             </RecordPageDetails>
           </>
         ) : (
@@ -214,34 +194,62 @@ export function CatalogServiceSheet({
       </RecordPage>
     )
 
+  if (!exit.shown || !viewId) return null
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={service?.name ?? "Service"}
-      description={service && !service.is_active ? "Inactive" : undefined}
-      headerLayout="record"
-      titleLeading={icon("drawer")}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      headerActions={headerActions ?? null}
-      footer={null}
+    <DatabasePeek
+      label={`${service?.name ?? "Service"}, service page`}
+      noun="service"
+      ids={nav?.ids}
+      currentId={nav?.currentId ?? viewId}
+      onSwitch={nav?.onSwitch}
+      onClose={onClose}
+      closing={exit.closing}
+      actions={
+        service ? (
+          <PeekMoreMenu label="More service actions" sheetLayout={sheetLayout}>
+            {canWrite ? (
+              <DropdownMenuGroup>
+                <DropdownMenuItem onClick={onManagePricing}>
+                  <HugeiconsIcon icon={Money03Icon} aria-hidden="true" />
+                  Pricing
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            ) : null}
+          </PeekMoreMenu>
+        ) : null
+      }
     >
       {service ? (
-        <RecordSections>
-          <RecordSection title="Service">
-            {nameRow}
-            {priceRow}
-            {otherRows}
-          </RecordSection>
-        </RecordSections>
+        <div key={service.id} className="flex min-w-0 flex-col gap-4">
+          <DatabasePageTitle
+            leading={icon}
+            value={service.name}
+            label="Service name"
+            placeholder="Service name"
+            after={
+              service.is_active ? null : (
+                <Badge variant="outline">Inactive</Badge>
+              )
+            }
+            onSave={
+              canWrite
+                ? (value) => {
+                    if (!value) throw new Error("Enter the service name.")
+                    return save({ name: value })
+                  }
+                : undefined
+            }
+          />
+          <ServiceProperties
+            service={service}
+            canWrite={canWrite}
+            save={save}
+            nameInTitle
+          />
+        </div>
       ) : (
         missing
       )}
-    </FormSheet>
+    </DatabasePeek>
   )
 }

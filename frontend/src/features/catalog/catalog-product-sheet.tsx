@@ -1,75 +1,71 @@
-import { useState, type ReactNode } from "react"
-import { useQueryClient } from "@tanstack/react-query"
+import type { ReactNode } from "react"
 import {
   Add01Icon,
-  InformationCircleIcon,
-  Layers01Icon,
+  Invoice01Icon,
   PackageAddIcon,
   PrinterIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { Link } from "@tanstack/react-router"
 
-import { FormSheet } from "@/components/form-sheet"
+import { DatabaseInlineTable } from "@/components/database/database-inline-table"
+import {
+  DatabasePageTitle,
+  DatabasePeek,
+} from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
 import { LoadingBlock } from "@/components/query-state"
-import { InlineField } from "@/components/inline-field"
-import { MoneyText } from "@/components/money-text"
 import {
   RecordPage,
   RecordPageDetails,
   RecordPageIdentity,
-  RecordPageTabs,
 } from "@/components/record-page"
-import {
-  RecordRow,
-  RecordSection,
-  RecordSections,
-} from "@/components/record-profile"
+import { RecordSections } from "@/components/record-profile"
 import {
   ActionChipLabel,
+  PeekMoreMenu,
   RecordActionChips,
   SheetLayoutMenu,
   SheetMoreMenu,
 } from "@/components/record-sheet-parts"
 import {
+  ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
   useRecordAddMode,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
-import { RecordsTable } from "@/components/records-table"
-import { RecordStatusField } from "@/components/record-status-field"
-import { RecordLinkCell, StatusDot } from "@/components/register-cells"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { updateProduct } from "@/lib/api"
-import { formatCount } from "@/lib/money"
-import { keys } from "@/lib/query-keys"
-import { staffLabel } from "@/lib/staff-labels"
-import type { Variant } from "@/lib/types"
-import { useBusinessAction } from "@/lib/use-business-action"
 
+import { newInvoiceForItemLink } from "@/features/invoices/invoice-links"
+
+import {
+  catalogItemColumns,
+  type CatalogItemRow,
+} from "./catalog-item-database"
 import { CatalogProductTile } from "./catalog-registers"
 import {
   catalogCollator,
   productBrandName,
   type ProductSummary,
 } from "./catalog-register-model"
-import { CatalogItemTile } from "./catalog-variant-details"
-import {
-  ProductBrandField,
-  ProductCategoryField,
-  ProductSpecificationFields,
-} from "./product-detail-fields"
+import type { CatalogActionDefinition, CatalogPeekNav } from "./catalog-views"
+import { ProductProperties } from "./catalog-properties"
+import { useProductSave } from "./product-save"
 
-type ProductSection = "items" | "details"
+type ProductAction = "invoice" | "add" | "labels"
 
-type ProductAction = "add" | "labels"
-
-const PRODUCT_ACTIONS: readonly RegisterViewDefinition<ProductAction>[] = [
+const PRODUCT_ACTIONS: readonly CatalogActionDefinition<ProductAction>[] = [
+  {
+    value: "invoice",
+    label: "Invoice",
+    description: "Start an invoice with this product on it",
+    icon: Invoice01Icon,
+  },
   {
     value: "add",
     label: "Add item",
@@ -91,10 +87,25 @@ const DEFAULT_PRODUCT_ACTIONS: readonly ProductAction[] = PRODUCT_ACTIONS.map(
 /** The viewer's Drawer or Full page choice for products. */
 export const PRODUCT_LAYOUT_STORAGE_KEY = "kawave.catalog.product-sheet-layout"
 
+/** The column settings of a product's Items table, in this browser. */
+const PRODUCT_ITEMS_TABLE_STORAGE_KEY = "kawave.catalog.product-items.table.v1"
+
 /**
- * A product (brand and model) as a record sheet: its items to open, then
- * its details. `nested` renders an item profile opened from Items over
- * this sheet; `layered` sets this sheet over a brand profile. With
+ * A product's items: the Items register's name, code, price, tracking and
+ * status columns, read only. A row opens the item.
+ */
+const PRODUCT_ITEM_COLUMNS = catalogItemColumns({ cost: false })
+  .filter((column) =>
+    ["name", "sku", "price", "tracking", "status"].includes(column.id)
+  )
+  .map((column) => ({ ...column, filter: undefined, group: undefined }))
+
+/**
+ * A product (brand and model) as the shared side peek (`DatabasePeek`),
+ * laid out like a customer's: the band (close, previous and next, the ⋯
+ * menu), then its picture and name, the one-tap actions, its details and
+ * its Items table. `nested` is an item opened from Items: its peek sits
+ * over this one (`covered`) and closing it shows this page again. With
  * `presentation="page"` the same record fills the catalog page in place of
  * the register, laid out like the customer's full page (`RecordPage`):
  * details on the left, Items on the right, Back to `onBack`.
@@ -111,7 +122,8 @@ export function CatalogProductSheet({
   sheetLayout,
   presentation = "drawer",
   onBack,
-  layered = false,
+  nav,
+  covered = false,
   nested,
 }: {
   productId: string | undefined
@@ -126,11 +138,15 @@ export function CatalogProductSheet({
   presentation?: "drawer" | "page"
   /** The full page's Back; the drawer closes instead. */
   onBack?: () => void
-  layered?: boolean
+  /** Previous and next among the rows this product was opened from. */
+  nav?: CatalogPeekNav
+  /** An item opened from this product has its peek over this one. */
+  covered?: boolean
   nested?: ReactNode
 }) {
   const page = presentation === "page"
   const { open, viewId } = useRecordAddMode({ recordId: productId })
+  const exit = useDatabasePeekExit(open && !page)
   const summary = viewId
     ? products.find((entry) => entry.id === viewId)
     : undefined
@@ -139,6 +155,20 @@ export function CatalogProductSheet({
   function chip(action: ProductAction): ReactNode {
     if (!product) return null
     switch (action) {
+      case "invoice": {
+        // A product with one item to sell starts the invoice with it; with
+        // several, the item's own page has the action.
+        const sellable = (summary?.items ?? []).filter((item) => item.is_active)
+        return product.is_active && sellable.length === 1 ? (
+          <Link
+            {...newInvoiceForItemLink(sellable[0].sku)}
+            aria-label={`New invoice with ${product.name}`}
+            className={ACTION_CHIP_CLASS}
+          >
+            <ActionChipLabel icon={Invoice01Icon} label="Invoice" />
+          </Link>
+        ) : null
+      }
       case "add":
         return canWrite && product.is_active ? (
           <Button
@@ -190,6 +220,23 @@ export function CatalogProductSheet({
         .join(" · ") || undefined
     : undefined
 
+  const menuItems = product ? (
+    <DropdownMenuGroup>
+      {summary?.items.length ? (
+        <DropdownMenuItem onClick={() => onPrintLabels(product.id)}>
+          <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
+          Print labels
+        </DropdownMenuItem>
+      ) : null}
+      {canWrite && product.is_active ? (
+        <DropdownMenuItem onClick={() => onAddItem(product.id)}>
+          <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+          Add item
+        </DropdownMenuItem>
+      ) : null}
+    </DropdownMenuGroup>
+  ) : null
+
   const headerActions = product ? (
     <>
       {sheetLayout.showMenu ? (
@@ -198,22 +245,7 @@ export function CatalogProductSheet({
           onLayoutChange={sheetLayout.setLayout}
         />
       ) : null}
-      <SheetMoreMenu label="More product actions">
-        <DropdownMenuGroup>
-          {summary?.items.length ? (
-            <DropdownMenuItem onClick={() => onPrintLabels(product.id)}>
-              <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
-              Print labels
-            </DropdownMenuItem>
-          ) : null}
-          {canWrite && product.is_active ? (
-            <DropdownMenuItem onClick={() => onAddItem(product.id)}>
-              <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
-              Add item
-            </DropdownMenuItem>
-          ) : null}
-        </DropdownMenuGroup>
-      </SheetMoreMenu>
+      <SheetMoreMenu label="More product actions">{menuItems}</SheetMoreMenu>
     </>
   ) : undefined
 
@@ -237,7 +269,7 @@ export function CatalogProductSheet({
             <ProductSections
               key={summary.id}
               summary={summary}
-              layout="page"
+
               canWrite={canWrite}
               onOpenItem={onOpenItem}
               onAddItem={onAddItem}
@@ -261,7 +293,7 @@ export function CatalogProductSheet({
               {chips(true)}
             </RecordPageIdentity>
             <RecordPageDetails>
-              <ProductDetails summary={summary} canWrite={canWrite} />
+              <ProductProperties summary={summary} canWrite={canWrite} />
             </RecordPageDetails>
           </>
         ) : (
@@ -272,229 +304,152 @@ export function CatalogProductSheet({
     )
 
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      motion={layered ? "layered" : "default"}
-      title={product?.name ?? "Product"}
-      headerLayout="record"
-      titleLeading={
-        summary ? (
-          <CatalogProductTile
-            product={summary.product}
-            serialized={summary.serialized}
-            size="default"
-          />
-        ) : undefined
-      }
-      description={description}
-      // The brand and category make way for the product's name; phones drop
-      // them, as Details names both.
-      descriptionFit="yield"
-      headerRow={chips(false)}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      headerActions={headerActions ?? null}
-      footer={null}
-    >
-      {summary ? (
-        <ProductSections
-          key={summary.id}
-          summary={summary}
-          layout="sheet"
-          canWrite={canWrite}
-          onOpenItem={onOpenItem}
-          onAddItem={onAddItem}
-        />
-      ) : (
-        missing
-      )}
-      {nested}
-    </FormSheet>
-  )
-}
-
-/** The product's details, each edited in place. */
-function ProductDetails({
-  summary,
-  canWrite,
-}: {
-  summary: ProductSummary
-  canWrite: boolean
-}) {
-  const client = useQueryClient()
-  const businessAction = useBusinessAction()
-  const product = summary.product
-  return (
-    <RecordSections>
-      <RecordSection title="Product">
-        <InlineField
-          label="Name"
-          value={product.name}
-          editor={{ kind: "text", maxLength: 200 }}
-          canEdit={canWrite}
-          validate={(value) =>
-            value.trim() ? undefined : "Enter the product name."
+    <>
+      {exit.shown && viewId ? (
+        <DatabasePeek
+          label={`${product?.name ?? "Product"}, product page`}
+          noun="product"
+          ids={nav?.ids}
+          currentId={nav?.currentId ?? viewId}
+          onSwitch={nav?.onSwitch}
+          onClose={onClose}
+          closing={exit.closing}
+          covered={covered}
+          actions={
+            product ? (
+              <PeekMoreMenu
+                label="More product actions"
+                sheetLayout={sheetLayout}
+              >
+                {menuItems}
+              </PeekMoreMenu>
+            ) : null
           }
-          onSave={async (value) => {
-            await businessAction(() =>
-              updateProduct(product.id, { name: value.trim() })
-            )
-            await client.invalidateQueries({ queryKey: keys.products })
-          }}
-        />
-        <ProductBrandField product={product} canEdit={canWrite} half />
-        <ProductCategoryField product={product} canEdit={canWrite} half />
-        <RecordRow label="Items" half>
-          {formatCount(summary.items.length)}
-        </RecordRow>
-        <RecordStatusField
-          active={product.is_active}
-          canEdit={canWrite}
-          name={product.name}
-          archiveEffect="Its items leave Sell and the catalog lists. Their stock and history stay."
-          onChange={async (active) => {
-            await businessAction(() =>
-              updateProduct(product.id, { is_active: active })
-            )
-            await client.invalidateQueries({ queryKey: keys.products })
-          }}
-          half
-        />
-      </RecordSection>
-      <RecordSection title="Specifications">
-        <ProductSpecificationFields product={product} canEdit={canWrite} />
-      </RecordSection>
-    </RecordSections>
+        >
+          {summary ? (
+            <ProductPeekPage
+              key={summary.id}
+              summary={summary}
+              canWrite={canWrite}
+              chips={chips(true)}
+              sections={
+                <ProductSections
+                  summary={summary}
+                  canWrite={canWrite}
+                  onOpenItem={onOpenItem}
+                  onAddItem={onAddItem}
+                />
+              }
+            />
+          ) : (
+            missing
+          )}
+        </DatabasePeek>
+      ) : null}
+      {nested}
+    </>
   )
 }
 
 /**
- * The product's section tabs. The sheet has Items and Details; the full
- * page keeps details in its left column, so only Items is left.
+ * The product's page in the side peek, like a customer's: its picture and
+ * large name (changed in place), the one-tap actions, its details, then
+ * its items.
  */
+function ProductPeekPage({
+  summary,
+  canWrite,
+  chips,
+  sections,
+}: {
+  summary: ProductSummary
+  canWrite: boolean
+  chips: ReactNode
+  sections: ReactNode
+}) {
+  const product = summary.product
+  const save = useProductSave(product.id)
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-col gap-4">
+        <DatabasePageTitle
+          leading={
+            <CatalogProductTile
+              product={product}
+              serialized={summary.serialized}
+              size="hero"
+            />
+          }
+          value={product.name}
+          label="Product name"
+          placeholder="Product name"
+          after={
+            product.is_active ? null : <Badge variant="outline">Archived</Badge>
+          }
+          onSave={
+            canWrite
+              ? (value) => {
+                  if (!value) throw new Error("Enter the product name.")
+                  return save({ name: value })
+                }
+              : undefined
+          }
+        />
+        {chips ? <div className="ps-6">{chips}</div> : null}
+        <ProductProperties summary={summary} canWrite={canWrite} nameInTitle />
+      </div>
+      {sections}
+    </div>
+  )
+}
+
+/** The product's Items table, always there, under its details. */
 function ProductSections({
   summary,
-  layout,
   canWrite,
   onOpenItem,
   onAddItem,
 }: {
   summary: ProductSummary
-  layout: "sheet" | "page"
   canWrite: boolean
   onOpenItem: (variantId: string) => void
   onAddItem: (productId: string) => void
 }) {
-  const fullPage = layout === "page"
   const product = summary.product
-  const [section, setSection] = useState<ProductSection>("items")
-  const items = [...summary.items].sort((left, right) =>
-    catalogCollator.compare(left.name, right.name)
-  )
-
-  const itemsTable = (
-    <RecordsTable<Variant>
-      fit={false}
-      density="register"
-      caption={`${product.name} items`}
-      rows={items}
-      emptyTitle="No items yet"
-      emptyAction={
-        canWrite && product.is_active ? (
-          <Button type="button" onClick={() => onAddItem(product.id)}>
-            Add item
-          </Button>
-        ) : undefined
-      }
-      onRowClick={(row) => onOpenItem(row.id)}
-      columns={[
-        {
-          id: "name",
-          header: "Item",
-          cell: (row) => (
-            <span className="flex min-w-0 items-center gap-2">
-              <CatalogItemTile variant={row} product={product} />
-              <RecordLinkCell
-                label={row.name}
-                accessibleLabel={`Show ${row.name}`}
-                title={null}
-                stopPropagation
-                onOpen={() => onOpenItem(row.id)}
-              />
-            </span>
-          ),
-        },
-        {
-          id: "sku",
-          header: "Item code",
-          cell: (row) => <bdi dir="ltr">{row.sku}</bdi>,
-        },
-        {
-          id: "price",
-          header: "Price",
-          numeric: true,
-          cell: (row) =>
-            row.base_selling_price ? (
-              <MoneyText value={row.base_selling_price} />
-            ) : (
-              <span className="text-foreground/70">Manual</span>
-            ),
-        },
-        {
-          id: "tracking",
-          header: "Tracking",
-          cell: (row) => staffLabel(row.tracking_mode),
-        },
-        {
-          id: "status",
-          header: "Status",
-          kind: "status",
-          cell: (row) => (
-            <StatusDot tone={row.is_active ? "success" : "muted"}>
-              {row.is_active ? "Active" : "Archived"}
-            </StatusDot>
-          ),
-        },
-      ]}
-    />
-  )
-
-  const list = (
-    <TabsList variant="scroll" aria-label="Product sections">
-      <TabsTrigger value="items">
-        <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
-        Items
-      </TabsTrigger>
-      {fullPage ? null : (
-        <TabsTrigger value="details">
-          <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
-          Details
-        </TabsTrigger>
-      )}
-    </TabsList>
-  )
+  const items: CatalogItemRow[] = [...summary.items]
+    .sort((left, right) => catalogCollator.compare(left.name, right.name))
+    .map((variant) => ({ ...variant, product }))
 
   return (
-    <Tabs
-      value={fullPage ? "items" : section}
-      onValueChange={(value) => setSection(value as ProductSection)}
-      className="min-w-0"
-    >
-      <RecordPageTabs layout={layout} list={list}>
-        <TabsContent value="items" className={fullPage ? "mt-0" : "mt-2"}>
-          {itemsTable}
-        </TabsContent>
-        {fullPage ? null : (
-          <TabsContent value="details" className="mt-2">
-            <ProductDetails summary={summary} canWrite={canWrite} />
-          </TabsContent>
-        )}
-      </RecordPageTabs>
-    </Tabs>
+    <RecordSections>
+      <DatabaseInlineTable<CatalogItemRow>
+        label={`${product.name} items`}
+        title="Items"
+        flush
+        actions={
+          canWrite && product.is_active ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={`Add item to ${product.name}`}
+              onClick={() => onAddItem(product.id)}
+            >
+              <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+              New
+            </Button>
+          ) : null
+        }
+        storageKey={PRODUCT_ITEMS_TABLE_STORAGE_KEY}
+        columns={PRODUCT_ITEM_COLUMNS}
+        rows={items}
+        rowId={(row) => row.id}
+        rowLabel={(row) => row.name}
+        onOpen={(row) => onOpenItem(row.id)}
+        empty="No items yet"
+        sortInBrowser
+        download={{ noun: ["item", "items"] }}
+      />
+    </RecordSections>
   )
 }

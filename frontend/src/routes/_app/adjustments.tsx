@@ -3,6 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import {
   ADJUSTMENT_SORT_KEYS,
   type AdjustmentSearch,
+  sortValues,
 } from "@/features/inventory/inventory-search"
 import { AdjustmentsWorkspace } from "@/features/inventory/adjustments-workspace"
 import {
@@ -10,7 +11,6 @@ import {
   optionalSearchText,
   useBatchedSearchPatch,
 } from "@/lib/route-search"
-import { sortValues } from "@/lib/register-state"
 
 /**
  * `/adjustments`: the stock corrections register. `create` opens New stock

@@ -1,117 +1,13 @@
-import {
-  ArrowTurnBackwardIcon,
-  DashboardSquare01Icon,
-  DeliveryReturn01Icon,
-  Package01Icon,
-  PackageReceive01Icon,
-  Settings02Icon,
-  ShoppingBag01Icon,
-} from "@hugeicons/core-free-icons"
-
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
+import { fetchStockMovementsCsv } from "@/lib/api"
+import { csvRowCount, EXPORT_PAGE_SIZE } from "@/lib/export-table"
 import { staffLabel } from "@/lib/staff-labels"
-import type { StockMovement } from "@/lib/types"
+import type { StockMovement, StockMovementFilters } from "@/lib/types"
 
-import type { MovementView } from "./inventory-search"
-
-export {
-  MOVEMENT_VIEW_VALUES,
-  type MovementView,
-  type StockMovementsSearch,
-} from "./inventory-search"
-
-/** Stock history's view tabs. */
-export const MOVEMENT_VIEWS: readonly RegisterViewDefinition<MovementView>[] = [
-  {
-    value: "all",
-    label: "All entries",
-    description: "Every stock entry, latest first.",
-    icon: DashboardSquare01Icon,
-  },
-  {
-    value: "sale",
-    label: "Sales",
-    description: "Stock that left with a sale.",
-    icon: ShoppingBag01Icon,
-  },
-  {
-    value: "receipt",
-    label: "Stock received",
-    description: "Stock received from suppliers.",
-    icon: PackageReceive01Icon,
-  },
-  {
-    value: "adjustment",
-    label: "Corrections",
-    description: "Stock corrections and transfers between locations.",
-    icon: Settings02Icon,
-  },
-  {
-    value: "return_in",
-    label: "Returns in",
-    description: "Customer returns and cancellations that add stock back.",
-    icon: ArrowTurnBackwardIcon,
-  },
-  {
-    value: "return_out",
-    label: "Returns out",
-    description: "Supplier returns and cancellations that take stock out.",
-    icon: DeliveryReturn01Icon,
-  },
-  {
-    value: "opening",
-    label: "Opening stock",
-    description: "Stock entered when the shop started.",
-    icon: Package01Icon,
-  },
-]
-export const DEFAULT_MOVEMENT_TABS: readonly MovementView[] = [
-  "all",
-  "sale",
-  "receipt",
-  "adjustment",
-]
-export const MOVEMENT_TABS_STORAGE_KEY = "kawave.stock-movements.tabs"
-
-/** Every Stock history List column, in its default order. */
-export type MovementColumn =
-  | "item"
-  | "date"
-  | "type"
-  | "code"
-  | "location"
-  | "quantity"
-  | "value"
-  | "source"
-/** The columns a viewer may hide from Display. */
-export type OptionalMovementColumn =
-  | "date"
-  | "code"
-  | "location"
-  | "value"
-  | "source"
-
-export const MOVEMENT_COLUMN_IDS: readonly MovementColumn[] = [
-  "item",
-  "date",
-  "type",
-  "code",
-  "location",
-  "quantity",
-  "value",
-  "source",
-]
-
-export const OPTIONAL_MOVEMENT_COLUMNS: readonly {
-  id: OptionalMovementColumn
-  label: string
-}[] = [
-  { id: "date", label: "Date" },
-  { id: "code", label: "Item code" },
-  { id: "location", label: "Location" },
-  { id: "value", label: "Value" },
-  { id: "source", label: "Source" },
-]
+/**
+ * Stock history's item and source names and its server CSV (`GET
+ * /api/inventory/movements`). Its views, columns and filters are in
+ * `stock-movement-database.tsx`.
+ */
 
 /** The item as staff name it: product, then variant. */
 export function movementItemName(row: StockMovement) {
@@ -124,4 +20,36 @@ export function movementSource(row: StockMovement) {
     row.document_number ??
     (row.document_type ? staffLabel(row.document_type) : "No document")
   )
+}
+
+/**
+ * The server CSV for every matching entry, one 100-entry page at a time (the
+ * server's page limit), joined under one header. Each page's cursor comes
+ * from its `x-next-cursor` header, so every page is asked for once.
+ */
+export async function stockHistoryCsv(
+  filters: StockMovementFilters,
+  limit: number
+) {
+  let text = ""
+  let count = 0
+  let cursor: string | undefined
+  for (;;) {
+    const pageSize = Math.min(EXPORT_PAGE_SIZE, limit - count)
+    const page = await fetchStockMovementsCsv({
+      ...filters,
+      cursor,
+      limit: pageSize,
+    })
+    if (text === "") text = page.csv
+    else {
+      if (!text.endsWith("\n")) text += "\r\n"
+      text += page.csv.slice(page.csv.indexOf("\n") + 1)
+    }
+    const rows = csvRowCount(page.csv)
+    count += rows
+    if (!page.next_cursor || rows === 0) return { text, truncated: false }
+    if (count >= limit) return { text, truncated: true }
+    cursor = page.next_cursor
+  }
 }

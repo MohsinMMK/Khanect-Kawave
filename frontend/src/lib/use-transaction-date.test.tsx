@@ -191,7 +191,7 @@ describe("business-scoped date admission controls", () => {
         ),
       }
     )
-    expect(view.result.current.reviewDate).toBe("Today (Qatar time)")
+    expect(view.result.current.reviewDate).toBe("Today (shop time)")
     await waitFor(() => expect(view.result.current.rules).not.toBeNull())
     expect(view.result.current.rules?.historicalUnsupportedReason).toBe(
       "Past-dated entries are not turned on for this shop."

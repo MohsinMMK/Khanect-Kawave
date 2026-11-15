@@ -2,7 +2,11 @@ import { useState } from "react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
-import { FormSheet } from "@/components/form-sheet"
+import {
+  DatabasePageTitle,
+  DatabasePeek,
+} from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { QueryGate } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
@@ -133,58 +137,66 @@ export function CalendarActivitySheet({
   })
   const entries = activity.data?.pages.flatMap((page) => page.entries) ?? []
 
+  const exit = useDatabasePeekExit(open)
+  if (!exit.shown || !shown.day) return null
+  const dayName = formatBusinessDate(shown.day)
+
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={formatBusinessDate(shown.day)}
-      description={
-        everything
-          ? t("calendar.activity.everything")
-          : activityKindLabel(shown.kind, t)
-      }
-      footer={null}
+    <DatabasePeek
+      label={`${dayName}, activity`}
+      noun="day"
+      currentId={shown.day}
+      onClose={onClose}
+      closing={exit.closing}
     >
-      <QueryGate
-        isPending={activity.isPending}
-        error={activity.error}
-        onRetry={() => void activity.refetch()}
-        isRetrying={activity.isFetching}
-        recovery={t("calendar.activity.loadFailed")}
-      >
-        <div className="flex flex-col gap-3">
-          {entries.length ? (
-            <RecordPanel render={<ul />} divided>
-              {entries.map((entry) => (
-                <li key={entry.id}>
-                  <ActivityRow entry={entry} showKind={everything} />
-                </li>
-              ))}
-            </RecordPanel>
-          ) : (
-            <CompactEmpty>{t("calendar.activity.empty")}</CompactEmpty>
-          )}
-          <LoadMoreRecords
-            hasMore={activity.hasNextPage}
-            pending={activity.isFetchingNextPage}
-            onLoad={() => void activity.fetchNextPage()}
-            label={t("calendar.activity.loadMore")}
-          />
-          {everything ? null : (
-            <div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onShowEverything}
-              >
-                {t("calendar.activity.showEverything")}
-              </Button>
-            </div>
-          )}
+      <div className="flex min-w-0 flex-col gap-6">
+        <div className="flex flex-col gap-1">
+          <DatabasePageTitle value={dayName} label="Day" />
+          <p className="ps-6 text-sm text-muted-foreground">
+            {everything
+              ? t("calendar.activity.everything")
+              : activityKindLabel(shown.kind, t)}
+          </p>
         </div>
-      </QueryGate>
-    </FormSheet>
+        <QueryGate
+          isPending={activity.isPending}
+          error={activity.error}
+          onRetry={() => void activity.refetch()}
+          isRetrying={activity.isFetching}
+          recovery={t("calendar.activity.loadFailed")}
+        >
+          <div className="flex flex-col gap-3">
+            {entries.length ? (
+              <RecordPanel render={<ul />} divided>
+                {entries.map((entry) => (
+                  <li key={entry.id}>
+                    <ActivityRow entry={entry} showKind={everything} />
+                  </li>
+                ))}
+              </RecordPanel>
+            ) : (
+              <CompactEmpty>{t("calendar.activity.empty")}</CompactEmpty>
+            )}
+            <LoadMoreRecords
+              hasMore={activity.hasNextPage}
+              pending={activity.isFetchingNextPage}
+              onLoad={() => void activity.fetchNextPage()}
+              label={t("calendar.activity.loadMore")}
+            />
+            {everything ? null : (
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onShowEverything}
+                >
+                  {t("calendar.activity.showEverything")}
+                </Button>
+              </div>
+            )}
+          </div>
+        </QueryGate>
+      </div>
+    </DatabasePeek>
   )
 }

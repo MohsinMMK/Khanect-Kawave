@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
 import {
+  sortValues,
   STOCKTAKE_SORT_KEYS,
   STOCKTAKE_VIEW_VALUES,
   type StocktakeSearch,
@@ -11,7 +12,6 @@ import {
   optionalSearchText,
   useBatchedSearchPatch,
 } from "@/lib/route-search"
-import { sortValues } from "@/lib/register-state"
 
 /**
  * `/stocktakes`: the stock counts register. `create` opens Start stock

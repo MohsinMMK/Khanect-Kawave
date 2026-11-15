@@ -1,4 +1,3 @@
-import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import { readImportFile, importFileAccept } from "@/lib/import-file"
 import {
@@ -8,25 +7,28 @@ import {
 } from "@/components/ui/collapsible"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useRef, useState } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Upload01Icon } from "@hugeicons/core-free-icons"
+import {
+  AlertCircleIcon,
+  ArrowRight02Icon,
+  BarCode01Icon,
+  HashtagIcon,
+  Package01Icon,
+  Tag01Icon,
+  TextFontIcon,
+  Upload01Icon,
+  Wrench01Icon,
+} from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
-import { FormSheet } from "@/components/form-sheet"
-import { IconTile } from "@/components/icon-tile"
+import { DatabaseReadCell } from "@/components/database/database-cells"
+import { DatabaseInlineTable } from "@/components/database/database-inline-table"
+import type { DatabaseColumn } from "@/components/database/database-model"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { errorMessage } from "@/components/form-utils"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import { commitCatalogImport, previewCatalogImport } from "@/lib/api"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { shopCurrency } from "@/lib/shop-location"
@@ -44,6 +46,133 @@ import {
 } from "./catalog-import"
 
 const newImportKey = () => newIdempotencyKey("catalog-import")
+
+const servicePriceOf = (service: ServiceImportRow) =>
+  (service.base_selling_price ?? "").trim()
+
+type ImportIssue = CatalogImportPreview["issues"][number] & { key: string }
+type ImportAction = {
+  row_number: number
+  product: string
+  sku: string
+  action: string
+}
+
+const rowColumn = <R extends { row_number: number }>(): DatabaseColumn<R> => ({
+  id: "row",
+  label: "Row",
+  icon: HashtagIcon,
+  width: 96,
+  title: true,
+  sortable: true,
+  value: (row) => row.row_number,
+  cell: (row) => <DatabaseReadCell>Row {row.row_number}</DatabaseReadCell>,
+})
+
+const issueColumns: DatabaseColumn<ImportIssue>[] = [
+  rowColumn<ImportIssue>(),
+  {
+    id: "field",
+    label: "Field",
+    icon: TextFontIcon,
+    width: 160,
+    sortable: true,
+    value: (issue) => issue.field,
+    cell: (issue, wrapped) => (
+      <DatabaseReadCell wrapped={wrapped}>
+        <bdi>{issue.field}</bdi>
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "problem",
+    label: "Problem",
+    icon: AlertCircleIcon,
+    width: 320,
+    value: (issue) => issue.message,
+    cell: (issue, wrapped) => (
+      <DatabaseReadCell wrapped={wrapped}>
+        <bdi className="text-destructive">{issue.message}</bdi>
+      </DatabaseReadCell>
+    ),
+  },
+]
+
+const actionColumns: DatabaseColumn<ImportAction>[] = [
+  rowColumn<ImportAction>(),
+  {
+    id: "product",
+    label: "Product",
+    icon: Package01Icon,
+    width: 220,
+    sortable: true,
+    value: (row) => row.product,
+    cell: (row, wrapped) => (
+      <DatabaseReadCell wrapped={wrapped}>
+        <bdi>{row.product}</bdi>
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "sku",
+    label: "Item code",
+    icon: BarCode01Icon,
+    width: 160,
+    sortable: true,
+    value: (row) => row.sku,
+    cell: (row) => (
+      <DatabaseReadCell>
+        <bdi>{row.sku}</bdi>
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "action",
+    label: "Action",
+    icon: ArrowRight02Icon,
+    width: 160,
+    sortable: true,
+    value: (row) => row.action,
+    cell: (row) => <DatabaseReadCell>{row.action}</DatabaseReadCell>,
+  },
+]
+
+const serviceColumns: DatabaseColumn<ServiceImportRow>[] = [
+  rowColumn<ServiceImportRow>(),
+  {
+    id: "service",
+    label: "Service",
+    icon: Wrench01Icon,
+    width: 220,
+    sortable: true,
+    value: (service) => service.name,
+    cell: (service, wrapped) => (
+      <DatabaseReadCell wrapped={wrapped}>
+        <bdi>{service.name}</bdi>
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "price",
+    label: "Price",
+    icon: Tag01Icon,
+    width: 160,
+    value: (service) => servicePriceOf(service) || "Manual",
+    cell: (service) => (
+      <DatabaseReadCell>
+        {servicePriceOf(service) ? (
+          <bdi>
+            {servicePriceOf(service)} {shopCurrency()}
+          </bdi>
+        ) : (
+          "Manual"
+        )}
+      </DatabaseReadCell>
+    ),
+  },
+]
+
+const rowsNoun = (count: number) => `${count} ${count === 1 ? "row" : "rows"}`
 
 export function CatalogImportSheet({
   open,
@@ -180,7 +309,7 @@ export function CatalogImportSheet({
     (preview === null || canCommit)
 
   return (
-    <FormSheet
+    <RecordAddSheet
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) reset()
@@ -188,20 +317,8 @@ export function CatalogImportSheet({
       }}
       title="Import products"
       description="Preview before importing"
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="drawer">
-          <HugeiconsIcon
-            icon={Upload01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="xl"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footerDensity="band"
+      icon={Upload01Icon}
+      wide
       dirty={rows.length > 0 || services.length > 0}
       pending={pending}
       onDiscard={reset}
@@ -215,9 +332,11 @@ export function CatalogImportSheet({
         },
       }}
       footer={
-        <Button type="submit" disabled={!canSubmit}>
-          {pending ? "Working…" : preview ? "Import" : "Preview import"}
-        </Button>
+        <RecordAddFooter>
+          <Button type="submit" disabled={!canSubmit}>
+            {pending ? "Working…" : preview ? "Import" : "Preview import"}
+          </Button>
+        </RecordAddFooter>
       }
     >
       <div className="flex flex-col gap-6">
@@ -322,37 +441,19 @@ export function CatalogImportSheet({
               </p>
             </div>
             {preview.issues.length > 0 ? (
-              <RecordPanel
-                scroll="auto"
-                className="max-h-64"
-                role="region"
-                aria-label="Import row errors"
-              >
-                <Table>
-                  <TableHeader variant="muted">
-                    <TableRow>
-                      <TableHead scope="col">Row</TableHead>
-                      <TableHead scope="col">Field</TableHead>
-                      <TableHead scope="col">Problem</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {preview.issues.map((issue, index) => (
-                      <TableRow
-                        key={`${issue.row_number}-${issue.field}-${index}`}
-                      >
-                        <TableCell>Row {issue.row_number}</TableCell>
-                        <TableCell wrap>
-                          <bdi>{issue.field}</bdi>
-                        </TableCell>
-                        <TableCell tone="destructive" wrap>
-                          <bdi>{issue.message}</bdi>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </RecordPanel>
+              <DatabaseInlineTable
+                label="Import row errors"
+                storageKey="kawave.catalog-import.issues.views.v1"
+                columns={issueColumns}
+                rows={preview.issues.map((issue, index) => ({
+                  ...issue,
+                  key: `${issue.row_number}-${issue.field}-${index}`,
+                }))}
+                rowId={(issue) => issue.key}
+                rowLabel={(issue) => `Row ${issue.row_number} ${issue.field}`}
+                empty="No errors"
+                footer={`${preview.issues.length} ${preview.issues.length === 1 ? "error" : "errors"}`}
+              />
             ) : (
               <Alert role="status">
                 <AlertDescription>
@@ -360,83 +461,40 @@ export function CatalogImportSheet({
                 </AlertDescription>
               </Alert>
             )}
-            <RecordPanel
-              scroll="auto"
-              className="max-h-64"
-              role="region"
-              aria-label="Import row actions"
-            >
-              <Table>
-                <TableHeader variant="muted">
-                  <TableRow>
-                    <TableHead scope="col">Row</TableHead>
-                    <TableHead scope="col">Product</TableHead>
-                    <TableHead scope="col">Item code</TableHead>
-                    <TableHead scope="col">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {preview.rows.map((previewRow) => {
-                    const sourceRow = rows.find(
-                      (row) => row.row_number === previewRow.row_number
-                    )
-                    return (
-                      <TableRow key={previewRow.row_number}>
-                        <TableCell>Row {previewRow.row_number}</TableCell>
-                        <TableCell>
-                          <bdi>{sourceRow?.product_name ?? "—"}</bdi>
-                        </TableCell>
-                        <TableCell>
-                          <bdi>{sourceRow?.sku ?? "—"}</bdi>
-                        </TableCell>
-                        <TableCell>
-                          {previewRow.product_action === "use_existing"
-                            ? "Use product"
-                            : "Create product"}
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </RecordPanel>
+            <DatabaseInlineTable
+              label="Import row actions"
+              storageKey="kawave.catalog-import.rows.views.v1"
+              columns={actionColumns}
+              rows={preview.rows.map((previewRow): ImportAction => {
+                const sourceRow = rows.find(
+                  (row) => row.row_number === previewRow.row_number
+                )
+                return {
+                  row_number: previewRow.row_number,
+                  product: sourceRow?.product_name ?? "",
+                  sku: sourceRow?.sku ?? "",
+                  action:
+                    previewRow.product_action === "use_existing"
+                      ? "Use product"
+                      : "Create product",
+                }
+              })}
+              rowId={(row) => String(row.row_number)}
+              rowLabel={(row) => `Row ${row.row_number}`}
+              empty="No item rows"
+              footer={rowsNoun(preview.rows.length)}
+            />
             {services.length > 0 ? (
-              <RecordPanel
-                scroll="auto"
-                className="max-h-64"
-                role="region"
-                aria-label="Import service rows"
-              >
-                <Table>
-                  <TableHeader variant="muted">
-                    <TableRow>
-                      <TableHead scope="col">Row</TableHead>
-                      <TableHead scope="col">Service</TableHead>
-                      <TableHead scope="col">Price</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {services.map((service) => (
-                      <TableRow key={`service-${service.row_number}`}>
-                        <TableCell>Row {service.row_number}</TableCell>
-                        <TableCell>
-                          <bdi>{service.name}</bdi>
-                        </TableCell>
-                        <TableCell>
-                          {(service.base_selling_price ?? "").trim() ? (
-                            <bdi>
-                              {(service.base_selling_price ?? "").trim()}{" "}
-                              {shopCurrency()}
-                            </bdi>
-                          ) : (
-                            "Manual"
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </RecordPanel>
+              <DatabaseInlineTable
+                label="Import service rows"
+                storageKey="kawave.catalog-import.services.views.v1"
+                columns={serviceColumns}
+                rows={services}
+                rowId={(service) => `service-${service.row_number}`}
+                rowLabel={(service) => `Row ${service.row_number}`}
+                empty="No service rows"
+                footer={rowsNoun(services.length)}
+              />
             ) : null}
           </section>
         ) : null}
@@ -448,6 +506,6 @@ export function CatalogImportSheet({
           </Alert>
         ) : null}
       </div>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

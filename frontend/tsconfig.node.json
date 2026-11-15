@@ -20,5 +20,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "qa/**/*.ts"]
+  "include": ["vite.config.ts", "qa/**/*.ts", "e2e/**/*.ts"]
 }

@@ -1,22 +1,14 @@
 import { useCallback, useMemo, useState } from "react"
-import {
-  MoneyReceive01Icon,
-  MoneySend01Icon,
-  ReceiptDollarIcon,
-  Wallet01Icon,
-} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
+import { ReceiptDollarIcon, Wallet01Icon } from "@hugeicons/core-free-icons"
 
-import {
-  RegisterViewTabs,
-  type RegisterViewDefinition,
-} from "@/components/register-view-tabs"
-import { Tabs } from "@/components/ui/tabs"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type {
   WorkspaceToolbarMoreAction,
   WorkspaceToolbarPrimaryAction,
 } from "@/components/workspace-toolbar"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { useAuth } from "@/lib/auth"
-import { useRegisterTabs } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
 import {
   availableMoneyActions,
@@ -28,49 +20,31 @@ import type { MoneySearch, MoneyView } from "./money-search"
 import { MoneyWorkspace, type MoneySaved } from "./money-workspace"
 
 /**
- * Cash & payments: the Payments and Expenses registers as view tabs in one
- * header, Payments first. Each view has one primary task; every other money
- * task sits under More. Tasks open through `task` in the URL as a record
- * sheet over the register; a saved payment or expense opens in its register.
+ * Cash & payments: the Payments and Expenses databases behind one register
+ * switch in the title band, Payments first (Money in and Money out are views
+ * of the Payments database). Each register has one primary task, started by
+ * the database's New; every other money task sits under More. Tasks open
+ * through `task` in the URL as a record sheet over the register; a saved
+ * payment or expense opens in its register.
  */
 
-const MONEY_VIEWS: readonly RegisterViewDefinition<MoneyView>[] = [
-  {
-    value: "payments",
-    label: "Payments",
-    description: "Every saved payment in and out",
-    icon: Wallet01Icon,
-  },
-  {
-    value: "received",
-    label: "Money in",
-    description: "Customer payments, deposits and refunds received",
-    icon: MoneyReceive01Icon,
-  },
-  {
-    value: "paid",
-    label: "Money out",
-    description: "Supplier payments, advances and deposit refunds",
-    icon: MoneySend01Icon,
-  },
-  {
-    value: "expenses",
-    label: "Expenses",
-    description: "Shop costs such as rent, fuel and repairs",
-    icon: ReceiptDollarIcon,
-  },
+const MONEY_VIEWS: readonly {
+  value: MoneyView
+  label: string
+  icon: IconSvgElement
+}[] = [
+  { value: "payments", label: "Payments", icon: Wallet01Icon },
+  { value: "expenses", label: "Expenses", icon: ReceiptDollarIcon },
 ]
 
 /** Cashiers see their own customer payments; supplier money and expenses are books work. */
 const CASHIER_MONEY_VIEWS = MONEY_VIEWS.filter(
   (item) => item.value === "payments"
 )
-const DEFAULT_BOOKS_TABS: readonly MoneyView[] = ["payments", "expenses"]
-const DEFAULT_CASHIER_TABS: readonly MoneyView[] = ["payments"]
 
-/** Each view's one primary task and its short phone label. */
+/** Each register's one primary task and its short phone label. */
 const PRIMARY_TASKS: Record<
-  MoneyView,
+  "payments" | "expenses",
   { id: MoneyActionId; label: string; shortLabel: string }
 > = {
   payments: {
@@ -78,13 +52,7 @@ const PRIMARY_TASKS: Record<
     label: "Take payment",
     shortLabel: "Take",
   },
-  received: {
-    id: "customer-payment",
-    label: "Take payment",
-    shortLabel: "Take",
-  },
-  paid: { id: "supplier-payment", label: "Pay supplier", shortLabel: "Pay" },
-  expenses: { id: "expense", label: "Record expense", shortLabel: "Add" },
+  expenses: { id: "expense", label: "Record expense", shortLabel: "Record" },
 }
 
 type HeldTask = { task: MoneyTask; party?: string }
@@ -101,21 +69,14 @@ export function MoneyPage({
 }) {
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
+  const phone = useIsMobile()
   const views = books ? MONEY_VIEWS : CASHIER_MONEY_VIEWS
-  const tabs = useRegisterTabs(
-    books ? "kawave.money.tabs" : "kawave.money.cashier-tabs",
-    views,
-    books ? DEFAULT_BOOKS_TABS : DEFAULT_CASHIER_TABS
-  )
+  // Money in and Money out are views of Payments now; an old link to one
+  // (`view=received`) opens that view once, through the register's legacy
+  // links.
   const view: MoneyView = views.some((item) => item.value === search.view)
     ? (search.view ?? "payments")
     : "payments"
-  // A view opened from a link shows its tab even when the viewer removed it.
-  const shownTabs = tabs.tabs.includes(view)
-    ? tabs.tabs
-    : views
-        .map((item) => item.value)
-        .filter((value) => value === view || tabs.tabs.includes(value))
 
   const openView = useCallback(
     (next: MoneyView) =>
@@ -128,19 +89,25 @@ export function MoneyPage({
   )
 
   const available = useMemo(() => availableMoneyActions(user), [user])
-  const primaryTask = PRIMARY_TASKS[view]
-  const primary = available.find((action) => action.id === primaryTask.id)
+  const primaryTask =
+    PRIMARY_TASKS[view === "expenses" ? "expenses" : "payments"]
   const openTask = (task: MoneyActionId) =>
     onSearchChange({ task, party: undefined })
-  const primaryAction: WorkspaceToolbarPrimaryAction | null = primary
-    ? {
-        label: primaryTask.label,
-        shortLabel: primaryTask.shortLabel,
-        onClick: () => openTask(primary.id),
-      }
-    : null
+  const actionFor = (task: {
+    id: MoneyActionId
+    label: string
+    shortLabel: string
+  }): WorkspaceToolbarPrimaryAction | null =>
+    available.some((action) => action.id === task.id)
+      ? {
+          label: task.label,
+          shortLabel: task.shortLabel,
+          onClick: () => openTask(task.id),
+        }
+      : null
+  const primaryAction = actionFor(primaryTask)
   const moreActions: WorkspaceToolbarMoreAction[] = available
-    .filter((action) => action.id !== primary?.id)
+    .filter((action) => action.id !== primaryTask.id)
     .map((action) => ({
       label: action.label,
       onSelect: () => openTask(action.id),
@@ -171,28 +138,32 @@ export function MoneyPage({
     onSearchChange({
       task: undefined,
       party: undefined,
-      view: view === "expenses" ? undefined : search.view,
+      view: undefined,
       payment: saved.id,
       expense: undefined,
     })
   }
 
-  const tabList = (
-    <RegisterViewTabs
-      label="Cash & payments views"
-      views={views}
-      tabs={shownTabs}
-      active={view}
-      onOpen={openView}
-      onAdd={tabs.add}
-      onRemove={tabs.remove}
-    />
-  )
+  // The register switch (DESIGN.md "Register page"): toolbar tabs in the
+  // title band. The band shows `view` on phones and `actions` from the
+  // tablet breakpoint, so the switch goes in the one that shows. A cashier
+  // has one register and no switch.
+  const tabList =
+    views.length > 1 ? (
+      <TabsList variant="toolbar" aria-label="Cash & payments views">
+        {views.map((item) => (
+          <TabsTrigger key={item.value} value={item.value}>
+            <HugeiconsIcon icon={item.icon} aria-hidden="true" />
+            {item.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    ) : null
   const registerProps = {
     search,
     onSearchChange,
     onSearchPush,
-    tabs: tabList,
+    titleBand: phone ? { view: tabList } : { actions: tabList },
     primaryAction,
     moreActions,
   }
@@ -202,11 +173,7 @@ export function MoneyPage({
       {view === "expenses" ? (
         <ExpensesRegister {...registerProps} />
       ) : (
-        <PaymentsRegister
-          view={view}
-          customerOnly={!books}
-          {...registerProps}
-        />
+        <PaymentsRegister customerOnly={!books} {...registerProps} />
       )}
       {held ? (
         <MoneyWorkspace

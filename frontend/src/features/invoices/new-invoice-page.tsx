@@ -14,7 +14,14 @@ import { InvoiceEditorPage } from "./invoice-editor-page"
  * drafts keep what they saved). Settings are normally cached; if they cannot
  * load, the editor opens without defaults.
  */
-export function NewInvoicePage({ customer }: { customer: string | null }) {
+export function NewInvoicePage({
+  customer,
+  item = null,
+}: {
+  customer: string | null
+  /** Item code to start the first line with (New invoice on an item). */
+  item?: string | null
+}) {
   const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
   if (settings.isPending)
     return <LoadingBlock label="Loading invoice defaults" />
@@ -22,6 +29,7 @@ export function NewInvoicePage({ customer }: { customer: string | null }) {
     <NewInvoiceEditor
       key={customer ?? ""}
       customer={customer}
+      item={item}
       defaultNotes={settings.data?.invoice_default_notes ?? null}
     />
   )
@@ -29,14 +37,22 @@ export function NewInvoicePage({ customer }: { customer: string | null }) {
 
 function NewInvoiceEditor({
   customer,
+  item,
   defaultNotes,
 }: {
   customer: string | null
+  item: string | null
   defaultNotes: string | null
 }) {
   // Freeze the starting state: a later settings refresh never rewrites notes.
   const [initialState] = useState(() =>
     emptyInvoiceEditorState(customer, defaultNotes)
   )
-  return <InvoiceEditorPage draft={null} initialState={initialState} />
+  return (
+    <InvoiceEditorPage
+      draft={null}
+      initialState={initialState}
+      startItemCode={item ?? undefined}
+    />
+  )
 }

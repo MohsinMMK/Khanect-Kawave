@@ -7,7 +7,13 @@ import type {
   StocktakeSession,
   StocktakeSummary,
 } from "@/lib/types"
+import { useDatabaseViews } from "@/components/database/use-database-views"
+
 import { StocktakeSheet } from "./stocktake-browser"
+import {
+  DEFAULT_STOCKTAKE_VIEWS,
+  STOCKTAKE_VIEWS_STORAGE_KEY,
+} from "./stocktake-database"
 
 function line(
   overrides: Partial<StocktakeLine> & { id: string }
@@ -150,6 +156,16 @@ const deviceLabel = (deviceId: string) =>
     "0012ab34-0000-4000-8000-000000000002": "SN-PHONE-2",
   })[deviceId] ?? "Device"
 
+/** The count's page with the register's views, as the register hands them. */
+function Sheet(props: Omit<Parameters<typeof StocktakeSheet>[0], "views">) {
+  const views = useDatabaseViews(
+    STOCKTAKE_VIEWS_STORAGE_KEY,
+    DEFAULT_STOCKTAKE_VIEWS,
+    "status"
+  )
+  return <StocktakeSheet {...props} views={views} />
+}
+
 function sheetProps(active: StocktakeSession, row?: StocktakeSummary) {
   return {
     open: true,
@@ -165,7 +181,7 @@ function sheetProps(active: StocktakeSession, row?: StocktakeSummary) {
 }
 
 function renderBrowser(active: StocktakeSession, row?: StocktakeSummary) {
-  return render(<StocktakeSheet {...sheetProps(active, row)} />)
+  return render(<Sheet {...sheetProps(active, row)} />)
 }
 
 function reviewSection() {
@@ -206,7 +222,7 @@ describe("StocktakeSheet line review", () => {
   it("offers View to someone who can't count and shows filtered lines against session totals with exact quantities", async () => {
     const user = userEvent.setup()
     const props = sheetProps(session())
-    render(<StocktakeSheet {...props} canCount={false} />)
+    render(<Sheet {...props} canCount={false} />)
 
     expect(
       screen.queryByRole("button", { name: "Continue counting" })
@@ -358,7 +374,7 @@ describe("StocktakeSheet line review", () => {
       note: "Second draft",
       lines: [line({ id: "solo", sku: "SOLO-1", counted_quantity: null })],
     })
-    const { rerender } = render(<StocktakeSheet {...sheetProps(first)} />)
+    const { rerender } = render(<Sheet {...sheetProps(first)} />)
 
     await user.type(
       screen.getByRole("textbox", { name: "Search count lines" }),
@@ -367,7 +383,7 @@ describe("StocktakeSheet line review", () => {
     await user.click(screen.getByRole("tab", { name: "Difference" }))
     expect(reviewList()).toHaveLength(1)
 
-    rerender(<StocktakeSheet {...sheetProps(second)} />)
+    rerender(<Sheet {...sheetProps(second)} />)
     expect(
       screen.getByRole("textbox", { name: "Search count lines" })
     ).toHaveValue("")

@@ -130,6 +130,46 @@ export function sumMoney(values: string[]): string {
   return values.reduce((total, value) => addMoney(total, value), zeroMoney())
 }
 
+/**
+ * The mean of amounts at the shop's minor units, rounded half away from
+ * zero to those units (a footer's Average); null for no amounts.
+ */
+export function averageMoney(values: readonly string[]): string | null {
+  if (!values.length) return null
+  const total = values.reduce((sum, value) => sum + scaledMoney(value), 0n)
+  const count = BigInt(values.length)
+  const sign = total < 0n ? -1n : 1n
+  const abs = total < 0n ? -total : total
+  const quotient = abs / count
+  const rounded = (abs % count) * 2n >= count ? quotient + 1n : quotient
+  return fromScaled(sign * rounded, shopMoneyScale())
+}
+
+/** Negative, zero or positive as `left` is below, equal to or above `right`. */
+export function compareMoney(left: string, right: string): number {
+  const difference = scaledMoney(left) - scaledMoney(right)
+  return difference < 0n ? -1 : difference > 0n ? 1 : 0
+}
+
+/**
+ * A cell's raw value as an amount at the shop's minor units, for exact
+ * footer figures: a money string, staff-style input such as "12.5", or a
+ * number holding an amount (`Number("12.50")`). Null when it is none.
+ */
+export function moneyOf(value: string | number | null): string | null {
+  if (value === null) return null
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return null
+    return parseStaffMoney(value.toFixed(shopMoneyScale()))
+  }
+  const trimmed = value.trim()
+  if (trimmed === "") return null
+  if (isMoneyString(trimmed)) {
+    return fromScaled(scaledMoney(trimmed), shopMoneyScale())
+  }
+  return parseStaffMoney(trimmed)
+}
+
 /** Draft preview only. Posted totals come from the server. */
 /** Remaining-value allocation mirrors packed PO receipt posting. Final receipt takes all remaining minor units. */
 export function allocateRemainingReceiptValue(

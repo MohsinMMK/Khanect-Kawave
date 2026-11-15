@@ -32,12 +32,11 @@ import {
   itemSaveError,
   variantWrite,
 } from "./catalog-utils"
-import { splitStorageName, storageOptions } from "./storage-capacity"
-
-/** The item name Color and Storage make: "256 GB · Black". */
-function optionName(color: string, storage: string): string {
-  return [storage, color.trim()].filter(Boolean).join(" · ")
-}
+import {
+  deviceItemName,
+  splitCapacityName,
+  storageOptions,
+} from "./storage-capacity"
 
 export function VariantEditSheet({
   variant,
@@ -48,7 +47,8 @@ export function VariantEditSheet({
 }) {
   const client = useQueryClient()
   const [draft, setDraft] = useState(() => variantWrite(variant))
-  const optionParts = splitStorageName(variant.name)
+  const optionParts = splitCapacityName(variant.name)
+  const memory = optionParts?.memory ?? ""
   const [color, setColor] = useState(optionParts?.rest ?? "")
   /** A size choice such as "256 GB"; an older size stays one of the choices. */
   const [storage, setStorage] = useState(optionParts?.storage ?? "")
@@ -57,18 +57,21 @@ export function VariantEditSheet({
   )
   /**
    * The name follows Color and Storage only while it is still the name they
-   * make ("256 GB · Black") or empty; a name typed by hand stays as typed.
+   * make ("Black · 256 GB", or the older "256 GB · Black") or empty; a name
+   * typed by hand stays as typed.
    */
   function setOptionName(nextColor: string, nextStorage: string) {
     setDraft((current) => {
       const name = current.name.trim()
-      const parts = splitStorageName(name)
+      const parts = splitCapacityName(name)
       const follows =
         !name ||
-        name === optionName(color, storage) ||
-        (parts?.storage === storage && parts.rest === color.trim())
+        name === deviceItemName(color, memory, storage) ||
+        (parts?.storage === storage &&
+          parts.memory === memory &&
+          parts.rest === color.trim())
       return follows
-        ? { ...current, name: optionName(nextColor, nextStorage) }
+        ? { ...current, name: deviceItemName(nextColor, memory, nextStorage) }
         : current
     })
   }
@@ -94,7 +97,11 @@ export function VariantEditSheet({
         })
       ),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: keys.variants })
+      // The till keeps its own copy of the items (name, price, barcode).
+      await Promise.all([
+        client.invalidateQueries({ queryKey: keys.variants }),
+        client.invalidateQueries({ queryKey: keys.sellVariants }),
+      ])
       toast.success("Item saved.")
       onClose()
     },

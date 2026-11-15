@@ -1,17 +1,33 @@
-import { Megaphone01Icon } from "@hugeicons/core-free-icons"
+import {
+  Calendar03Icon,
+  CheckmarkCircle02Icon,
+  Clock01Icon,
+  Megaphone01Icon,
+  Tag01Icon,
+  UserGroupIcon,
+  ViewOffIcon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useMemo, useState } from "react"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
-import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
-  RecordsTable,
-  type RecordsTableColumn,
-} from "@/components/records-table"
-import { StatusDot, TextCell } from "@/components/register-cells"
+  DatabaseReadCell,
+  DatabaseTextCell,
+  OptionChip,
+} from "@/components/database/database-cells"
+import type { DatabaseFace } from "@/components/database/database-layouts"
+import {
+  makeView,
+  type DatabaseColumn,
+  type DatabaseGroup,
+  type DatabaseOption,
+} from "@/components/database/database-model"
+import { IconTile } from "@/components/icon-tile"
+import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import {
   Combobox,
   ComboboxChip,
@@ -35,9 +51,8 @@ import {
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { COUNTRIES, countryByCode, countryMatches } from "@/lib/countries"
-import type { MessageKey } from "@/lib/i18n/i18n"
+import type { MessageKey, Translate } from "@/lib/i18n/i18n"
 import { characterCount, hasControlCharacter } from "@/lib/profile-api"
 import { STALE } from "@/lib/query-policy"
 import { shopWallToUtc } from "@/lib/qatar"
@@ -67,7 +82,14 @@ import {
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
-import { useConsoleDownload } from "./use-console-download"
+import {
+  byInstant,
+  toneOption,
+  toneOptions,
+  type ConsoleFilter,
+} from "./console-database-model"
+import { ConsoleList } from "./console-list"
+import { ConsoleChipButton, ConsoleChips } from "./console-peek"
 import { ConsoleDateTimeField } from "./console-date-time-field"
 import { useConsoleEnded } from "./console-session"
 import {
@@ -76,8 +98,6 @@ import {
   type ConsoleActionWords,
 } from "./console-action"
 import { useNow } from "./use-now"
-import { TablePager } from "@/components/table-pager"
-import { useTablePaging } from "@/lib/register-state"
 
 const DAY_MS = 86_400_000
 /** Matches `START_LIMIT_DAYS` in `auth/console/announcements.rs`. */
@@ -140,12 +160,224 @@ function noticeStatus(notice: ConsoleAnnouncement, now: number): NoticeStatus {
   return "showing"
 }
 
-type NoticeRow = ConsoleAnnouncement & { id: string }
+const NOTICES_VIEWS_STORAGE_KEY = "kawave.console.announcements.views.v1"
+const NOTICE_STATUSES = ["scheduled", "showing", "ended"] as const
+
+function noticeTitle(notice: ConsoleAnnouncement, language: string) {
+  return language === "ar" && notice.title_ar
+    ? notice.title_ar
+    : notice.title_en
+}
+
+function noticeTile() {
+  return (
+    <IconTile size="xs">
+      <HugeiconsIcon
+        icon={Megaphone01Icon}
+        aria-hidden="true"
+        className="size-4"
+      />
+    </IconTile>
+  )
+}
+
+function statusOptions(t: Translate): DatabaseOption[] {
+  return toneOptions(
+    NOTICE_STATUSES,
+    (status) => t(STATUS_KEYS[status]),
+    STATUS_TONE
+  )
+}
+
+function noticeFilters(
+  t: Translate,
+  now: number
+): ConsoleFilter<ConsoleAnnouncement>[] {
+  return [
+    {
+      id: "status",
+      label: t("console.notices.status"),
+      icon: CheckmarkCircle02Icon,
+      multiple: true,
+      options: statusOptions(t),
+      matches: (notice, chosen) => chosen.includes(noticeStatus(notice, now)),
+    },
+    {
+      id: "kind",
+      label: t("console.notices.kind"),
+      icon: Tag01Icon,
+      multiple: true,
+      options: CONSOLE_NOTICE_KINDS.map((kind) => ({
+        value: kind,
+        label: t(KIND_KEYS[kind]),
+      })),
+      matches: (notice, chosen) => chosen.includes(notice.kind),
+    },
+  ]
+}
+
+function noticeGroups(
+  t: Translate,
+  now: number
+): DatabaseGroup<ConsoleAnnouncement>[] {
+  return [
+    {
+      id: "status",
+      label: t("console.notices.status"),
+      icon: CheckmarkCircle02Icon,
+      options: statusOptions(t),
+      of: (notice) => noticeStatus(notice, now),
+      locked: "An announcement ends through its End action",
+    },
+  ]
+}
+
+/** Every Announcements column; a notice changes only through its End action. */
+function noticeColumns(
+  words: ConsoleWords,
+  now: number,
+  timeZone: string
+): DatabaseColumn<ConsoleAnnouncement>[] {
+  const { t, language } = words
+  const when = (instant: string) =>
+    formatConsoleDateTime(instant, language, timeZone)
+  const windowText = (notice: ConsoleAnnouncement) =>
+    notice.ends_at
+      ? t("console.notices.windowRange", {
+          start: when(notice.starts_at),
+          end: when(notice.ends_at),
+        })
+      : t("console.notices.windowOpen", { start: when(notice.starts_at) })
+  const statusOption = (notice: ConsoleAnnouncement) =>
+    toneOption(
+      noticeStatus(notice, now),
+      (status) => t(STATUS_KEYS[status]),
+      STATUS_TONE
+    )
+  return [
+    {
+      id: "title",
+      type: "text",
+      label: t("console.notices.notice"),
+      icon: Megaphone01Icon,
+      width: 280,
+      title: true,
+      sortable: true,
+      value: (notice) => noticeTitle(notice, language),
+      cell: (notice, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
+          {noticeTile()}
+          <DatabaseTextCell
+            title
+            value={noticeTitle(notice, language)}
+            label={t("console.notices.notice")}
+            wrapped={wrapped}
+          />
+        </span>
+      ),
+    },
+    {
+      id: "kind",
+      type: "select",
+      options: CONSOLE_NOTICE_KINDS.map((kind) => ({
+        value: kind,
+        label: t(KIND_KEYS[kind]),
+      })),
+      label: t("console.notices.kind"),
+      icon: Tag01Icon,
+      width: 150,
+      filter: "kind",
+      value: (notice) => t(KIND_KEYS[notice.kind]),
+      preview: (notice) => (
+        <Badge variant={notice.kind === "news" ? "secondary" : "warning"}>
+          {t(KIND_KEYS[notice.kind])}
+        </Badge>
+      ),
+      cell: (notice, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          <Badge variant={notice.kind === "news" ? "secondary" : "warning"}>
+            {t(KIND_KEYS[notice.kind])}
+          </Badge>
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "audience",
+      type: "text",
+      label: t("console.notices.audience"),
+      icon: UserGroupIcon,
+      width: 200,
+      value: (notice) => audienceText(notice, words),
+      cell: (notice, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          {audienceText(notice, words)}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "window",
+      type: "date",
+      compare: byInstant((notice: ConsoleAnnouncement) => notice.starts_at),
+      label: t("console.notices.window"),
+      icon: Calendar03Icon,
+      width: 320,
+      sortable: true,
+      value: (notice) => notice.starts_at,
+      preview: windowText,
+      cell: (notice, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          {windowText(notice)}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "status",
+      type: "status",
+      options: statusOptions(t),
+      label: t("console.notices.status"),
+      icon: Clock01Icon,
+      width: 150,
+      filter: "status",
+      group: "status",
+      value: (notice) => t(STATUS_KEYS[noticeStatus(notice, now)]),
+      preview: (notice) => <OptionChip option={statusOption(notice)} />,
+      cell: (notice, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          <OptionChip option={statusOption(notice)} />
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "dismissed",
+      type: "number",
+      label: t("console.notices.dismissed"),
+      icon: ViewOffIcon,
+      width: 150,
+      numeric: true,
+      sortable: true,
+      value: (notice) => (notice.dismissible ? notice.dismissed : null),
+      preview: (notice) =>
+        notice.dismissible
+          ? formatConsoleNumber(notice.dismissed, language)
+          : null,
+      cell: (notice) => (
+        <DatabaseReadCell numeric>
+          {notice.dismissible
+            ? formatConsoleNumber(notice.dismissed, language)
+            : ""}
+        </DatabaseReadCell>
+      ),
+    },
+  ]
+}
 
 /**
  * Console › Announcements: notices shown to shop staff at the top of the
- * shop, to every shop, chosen shops or one country, in English and Arabic.
- * A Super admin adds one or ends it early; ended notices stay listed.
+ * shop, to every shop, chosen shops or one country, in English and Arabic,
+ * as a shared database register (DESIGN.md "Database views"). A notice
+ * opens in the side peek. A Super admin adds one (New) or ends it early
+ * from its peek; ended notices stay listed. Every cell only shows; each
+ * change asks why.
  */
 export function ConsoleAnnouncements({
   operator,
@@ -169,97 +401,78 @@ export function ConsoleAnnouncements({
     if (gone) ended()
   }, [ended, gone])
 
-  const when = (instant: string) =>
-    formatConsoleDateTime(instant, language, operator.time_zone)
-  const rows: NoticeRow[] = (notices.data?.announcements ?? []).map(
-    (notice) => ({ ...notice, id: notice.announcement_id })
+  const defaults = useMemo(
+    () => [
+      makeView({
+        id: "all",
+        name: t("console.notices.caption"),
+        layout: "table",
+        hidden: ["kind", "dismissed"],
+      }),
+      makeView({
+        id: "board",
+        name: t("console.notices.status"),
+        layout: "board",
+        group: "status",
+        hidden: ["status", "dismissed"],
+      }),
+    ],
+    [t]
   )
-  const paging = useTablePaging({
-    rows,
-    storageKey: "kawave.console.announcements",
-  })
-  const { area: pagingArea } = paging
-  const columns: RecordsTableColumn<NoticeRow>[] = [
-    {
-      id: "title",
-      header: t("console.notices.notice"),
-      width: "identity",
-      cell: (notice) => (
-        <span className="flex min-w-0 items-center gap-2">
-          <TextCell
-            value={
-              language === "ar" && notice.title_ar
-                ? notice.title_ar
-                : notice.title_en
-            }
-          />
-          <Badge variant={notice.kind === "news" ? "secondary" : "warning"}>
-            {t(KIND_KEYS[notice.kind])}
-          </Badge>
-        </span>
-      ),
-    },
-    {
-      id: "audience",
-      header: t("console.notices.audience"),
-      cell: (notice) => audienceText(notice, words),
-    },
-    {
-      id: "window",
-      header: t("console.notices.window"),
-      wrap: true,
-      cell: (notice) =>
-        notice.ends_at
-          ? t("console.notices.windowRange", {
-              start: when(notice.starts_at),
-              end: when(notice.ends_at),
-            })
-          : t("console.notices.windowOpen", { start: when(notice.starts_at) }),
-    },
-    {
-      id: "status",
-      header: t("console.notices.status"),
-      kind: "status",
-      cell: (notice) => {
-        const status = noticeStatus(notice, now)
-        return (
-          <StatusDot tone={STATUS_TONE[status]}>
-            {t(STATUS_KEYS[status])}
-          </StatusDot>
-        )
-      },
-    },
-    {
-      id: "dismissed",
-      header: t("console.notices.dismissed"),
-      numeric: true,
-      cell: (notice) =>
-        notice.dismissible
-          ? formatConsoleNumber(notice.dismissed, language)
-          : "",
-    },
-  ]
-
-  const download = useConsoleDownload({
-    name: "Console announcements",
-    columns,
-    rows,
-  })
+  const columns = useMemo(
+    () => noticeColumns(words, now, operator.time_zone),
+    [words, now, operator.time_zone]
+  )
+  const filters = useMemo(() => noticeFilters(t, now), [t, now])
+  const groups = useMemo(() => noticeGroups(t, now), [t, now])
+  const rows = useMemo(() => notices.data?.announcements ?? [], [notices.data])
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceToolbar
-        titleBand
+      <ConsoleList<ConsoleAnnouncement>
+        label="Console announcements"
         title={t("console.nav.announcements")}
         titleIcon={Megaphone01Icon}
+        noun={["announcement", "announcements"]}
+        storageKey={NOTICES_VIEWS_STORAGE_KEY}
+        defaults={defaults}
+        firstGroup="status"
+        columns={columns}
+        filters={filters}
+        groups={groups}
+        rows={rows}
+        rowId={(notice) => notice.announcement_id}
+        rowLabel={(notice) => noticeTitle(notice, language)}
+        face={(notice): DatabaseFace => ({
+          title: noticeTitle(notice, language),
+          leading: noticeTile(),
+          subtitle: audienceText(notice, words),
+          muted: noticeStatus(notice, now) === "ended",
+        })}
+        rowMuted={(notice) => noticeStatus(notice, now) === "ended"}
+        searchText={(notice) =>
+          `${notice.title_en} ${notice.title_ar} ${notice.body_en} ${notice.body_ar}`
+        }
+        state={
+          notices.isPending || gone ? (
+            <LoadingBlock label={t("console.notices.loading")} />
+          ) : notices.isError ? (
+            <ErrorAlert
+              error={notices.error}
+              title={t("console.notices.loadFailed")}
+              onRetry={() => void notices.refetch()}
+              isRetrying={notices.isFetching}
+            />
+          ) : undefined
+        }
+        emptyIcon={Megaphone01Icon}
+        emptyTitle={t("console.notices.empty")}
+        readOnlyEmpty={!canChange}
         moreLabel={t("console.notices.more")}
-        moreActions={[
-          download,
-          {
-            label: t("console.notices.refresh"),
-            onSelect: () => void notices.refetch(),
-          },
-        ]}
+        refresh={{
+          label: t("console.notices.refresh"),
+          onSelect: () => void notices.refetch(),
+        }}
         primaryAction={
           canChange
             ? {
@@ -270,48 +483,41 @@ export function ConsoleAnnouncements({
               }
             : null
         }
+        peek={{
+          noun: "announcement",
+          label: (notice) =>
+            `${noticeTitle(notice, language)}, ${t("console.notices.caption")}`,
+          title: (notice) => noticeTitle(notice, language),
+          titleLabel: t("console.notices.notice"),
+          propertiesLabel: t("console.notices.caption"),
+          leading: noticeTile(),
+          chips: (notice) =>
+            canChange && noticeStatus(notice, now) !== "ended" ? (
+              <ConsoleChips label={t("console.notices.caption")}>
+                <ConsoleChipButton
+                  icon={ViewOffIcon}
+                  label={t("console.notices.end.action")}
+                  accessibleLabel={t("console.notices.end.label", {
+                    title: notice.title_en,
+                  })}
+                  onClick={() => setEnding(notice)}
+                />
+              </ConsoleChips>
+            ) : undefined,
+          sections: (notice) => (
+            <div className="flex flex-col gap-3 ps-6 text-sm">
+              <p dir="auto" className="whitespace-pre-line">
+                {notice.body_en}
+              </p>
+              {notice.body_ar ? (
+                <p dir="rtl" className="whitespace-pre-line">
+                  {notice.body_ar}
+                </p>
+              ) : null}
+            </div>
+          ),
+        }}
       />
-      {notices.isPending || gone ? (
-        <LoadingBlock label={t("console.notices.loading")} />
-      ) : notices.isError ? (
-        <ErrorAlert
-          error={notices.error}
-          title={t("console.notices.loadFailed")}
-          onRetry={() => void notices.refetch()}
-          isRetrying={notices.isFetching}
-        />
-      ) : (
-        <div ref={pagingArea} className="flex flex-col">
-          <RecordsTable
-            density="register"
-            rows={paging.rows}
-            columns={columns}
-            caption={t("console.notices.caption")}
-            emptyTitle={t("console.notices.empty")}
-            emptyKind={canChange ? "nothing-yet" : "read-only"}
-            pinFirstColumn
-            rowActions={
-              canChange
-                ? (notice) =>
-                    noticeStatus(notice, now) === "ended" ? null : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={t("console.notices.end.label", {
-                          title: notice.title_en,
-                        })}
-                        onClick={() => setEnding(notice)}
-                      >
-                        {t("console.notices.end.action")}
-                      </Button>
-                    )
-                : undefined
-            }
-            pager={<TablePager {...paging.pager} />}
-          />
-        </div>
-      )}
       <CreateDialog
         open={creating}
         timeZone={operator.time_zone}

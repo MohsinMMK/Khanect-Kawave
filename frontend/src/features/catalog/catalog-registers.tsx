@@ -2,18 +2,12 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { Package01Icon, SmartPhone01Icon } from "@hugeicons/core-free-icons"
 
 import { IconTile } from "@/components/icon-tile"
-import { MoneyText } from "@/components/money-text"
-import { RecordLinkCell, StatusDot } from "@/components/register-cells"
 import { brandLogoUrl } from "@/lib/api"
 import type { Product } from "@/lib/types"
 
-import type { ProductSummary } from "./catalog-register-model"
-
 /**
- * The catalog registers' shared cells: brand and product pictures, the name
- * cell, the status dot and the price range. The registers' columns are in
- * `catalog-register-columns.tsx` and their data model in
- * `catalog-register-model.ts`.
+ * Brand and product pictures shared by the catalog databases, the catalog
+ * records and Sell's finders.
  */
 
 // ---------------------------------------------------------------------------
@@ -88,56 +82,5 @@ export function CatalogProductTile({
         />
       )}
     </IconTile>
-  )
-}
-
-/** The register's first cell: the name as the open button. */
-export function NameCell({
-  name,
-  onOpen,
-}: {
-  name: string
-  onOpen?: () => void
-}) {
-  return onOpen ? (
-    <RecordLinkCell
-      label={name}
-      accessibleLabel={`Show ${name}`}
-      stopPropagation
-      onOpen={onOpen}
-    />
-  ) : (
-    <bdi className="min-w-0 truncate" title={name}>
-      {name}
-    </bdi>
-  )
-}
-
-export function ActiveStatus({
-  active,
-  inactiveLabel = "Archived",
-}: {
-  active: boolean
-  inactiveLabel?: string
-}) {
-  return (
-    <StatusDot tone={active ? "success" : "muted"}>
-      {active ? "Active" : inactiveLabel}
-    </StatusDot>
-  )
-}
-
-export function PriceRange({ summary }: { summary: ProductSummary }) {
-  if (summary.lowPrice === null || summary.highPrice === null)
-    return <span className="text-foreground/70">Manual at sale</span>
-  if (summary.lowPrice === summary.highPrice)
-    return <MoneyText value={String(summary.lowPrice)} />
-  return (
-    <span className="inline-flex items-center gap-1 whitespace-nowrap">
-      <MoneyText value={String(summary.lowPrice)} />
-      <span aria-hidden="true">–</span>
-      <span className="sr-only">to</span>
-      <MoneyText value={String(summary.highPrice)} />
-    </span>
   )
 }

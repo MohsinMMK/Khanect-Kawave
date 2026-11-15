@@ -78,7 +78,7 @@ describe("SidebarShopMenu", () => {
       </SidebarProvider>
     )
     await user.click(
-      screen.getByRole("button", { name: "Shop menu for Doha Mobile" })
+      screen.getByRole("button", { name: /^Shop menu for Doha Mobile,/ })
     )
     const menu = await screen.findByRole("menu")
     const current = within(menu).getByRole("menuitemradio", {

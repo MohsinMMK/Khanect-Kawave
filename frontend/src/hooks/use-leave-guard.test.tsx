@@ -13,23 +13,40 @@ import { describe, expect, it } from "vite-plus/test"
 import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
 import { autosaveNeedsLeaveGuard, useLeaveGuard } from "./use-leave-guard"
 
-function Editor({ dirty }: { dirty: boolean }) {
-  const guard = useLeaveGuard({ when: dirty })
+function Editor({ dirty, go }: { dirty: boolean; go: (href: string) => void }) {
+  const guard = useLeaveGuard({
+    when: dirty,
+    // Like a peek kept open by `?invoice=`: same page and record go freely.
+    allows: (pathname, next) =>
+      pathname === "/catalog" && next.search.invoice === "inv-1",
+  })
   return (
     <>
       <h1>Editor</h1>
       <Link to="/login">Elsewhere</Link>
+      <button
+        type="button"
+        onClick={() => go("/catalog?invoice=inv-1&tab=items")}
+      >
+        Same record
+      </button>
+      <button type="button" onClick={() => go("/catalog")}>
+        Record closed
+      </button>
       <LeaveGuardDialog guard={guard} />
     </>
   )
 }
 
 function renderEditor(dirty: boolean) {
+  const history = createMemoryHistory({
+    initialEntries: ["/catalog?invoice=inv-1"],
+  })
   const rootRoute = createRootRoute({ component: () => <Outlet /> })
   const editorRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/catalog",
-    component: () => <Editor dirty={dirty} />,
+    component: () => <Editor dirty={dirty} go={(href) => history.push(href)} />,
   })
   const elsewhereRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -38,7 +55,7 @@ function renderEditor(dirty: boolean) {
   })
   const router = createRouter({
     routeTree: rootRoute.addChildren([editorRoute, elsewhereRoute]),
-    history: createMemoryHistory({ initialEntries: ["/catalog"] }),
+    history,
   })
   return render(<RouterProvider router={router} />)
 }
@@ -82,5 +99,20 @@ describe("useLeaveGuard", () => {
       await screen.findByRole("heading", { name: "Elsewhere page" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  it("passes the destination's search to allows", async () => {
+    const user = userEvent.setup()
+    renderEditor(true)
+    await user.click(await screen.findByRole("button", { name: "Same record" }))
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    // Dropping only the search value that keeps the record open asks.
+    await user.click(screen.getByRole("button", { name: "Record closed" }))
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Discard unsaved changes?",
+      })
+    ).toBeInTheDocument()
   })
 })

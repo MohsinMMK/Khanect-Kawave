@@ -5,6 +5,7 @@ import {
   LOT_STATUSES,
   LOT_VIEW_VALUES,
   type LotSearch,
+  sortValues,
 } from "@/features/inventory/inventory-search"
 import { LotsWorkspace } from "@/features/inventory/lots-workspace"
 import {
@@ -13,7 +14,6 @@ import {
   optionalSearchText,
   useBatchedSearchPatch,
 } from "@/lib/route-search"
-import { sortValues } from "@/lib/register-state"
 
 /**
  * `/lots`: Batches & expiry. `view` picks Expiring soon or Expired (All is

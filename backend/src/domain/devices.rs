@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 
+use crate::domain::custom_properties::CustomRecordQuery;
 use crate::error::AppError;
 use crate::ids::new_id;
 use crate::money::money_string;
@@ -84,7 +85,9 @@ pub async fn list_devices(
 /// and quote editors list one serialized model's units directly;
 /// `location_id` narrows them to one stock location (the transfer picker);
 /// `ids` names exactly the devices a screen shows, so their IMEI or serial
-/// is read without loading the whole capped list.
+/// is read without loading the whole capped list. `custom` holds device
+/// property filters (`cp_filter`); a property sort is not offered here,
+/// since the pages follow the device id.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DeviceFilter<'a> {
     pub imei: Option<&'a str>,
@@ -93,6 +96,7 @@ pub struct DeviceFilter<'a> {
     pub variant_id: Option<&'a str>,
     pub location_id: Option<&'a str>,
     pub ids: Option<&'a [String]>,
+    pub custom: Option<&'a CustomRecordQuery>,
 }
 
 pub async fn list_devices_filtered(
@@ -133,7 +137,14 @@ pub async fn list_device_page_filtered(
     cursor: Option<&str>,
     limit: i64,
 ) -> Result<DevicePage, AppError> {
-    let rows = sqlx::query(
+    let no_custom = CustomRecordQuery::default();
+    let custom = filter.custom.unwrap_or(&no_custom);
+    if custom.has_sort() {
+        return Err(AppError::validation(
+            "The devices list cannot be sorted by a property.",
+        ));
+    }
+    let query = sqlx::query(concat!(
         "SELECT d.id, d.variant_id, d.condition_at_acquisition, d.status,
                 d.acquisition_cost, d.current_cost, d.notes, d.location_id,
                 l.code AS location_code, l.name AS location_name,
@@ -158,9 +169,12 @@ pub async fn list_device_page_filtered(
            AND ($6::text IS NULL OR d.variant_id = $6)
            AND ($7::text IS NULL OR d.location_id = $7)
            AND ($8::text[] IS NULL OR d.id = ANY($8))
+           AND ",
+        crate::custom_property_filter_sql!("d.id", "$9", "$10", "$11"),
+        "
          ORDER BY d.id
          LIMIT $5",
-    )
+    ))
     .bind(filter.imei)
     .bind(filter.serial)
     .bind(filter.status)
@@ -168,9 +182,8 @@ pub async fn list_device_page_filtered(
     .bind(limit + 1)
     .bind(filter.variant_id)
     .bind(filter.location_id)
-    .bind(filter.ids)
-    .fetch_all(pool)
-    .await?;
+    .bind(filter.ids);
+    let rows = custom.bind_filters(query).fetch_all(pool).await?;
     let has_more = rows.len() as i64 > limit;
     let selected_rows: Vec<PgRow> = rows.into_iter().take(limit as usize).collect();
     let device_ids: Vec<String> = selected_rows

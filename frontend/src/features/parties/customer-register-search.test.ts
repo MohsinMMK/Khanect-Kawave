@@ -1,60 +1,35 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import {
-  balanceSearchValue,
-  customerBalanceFilters,
-  validateCustomersSearch,
-} from "./customer-register-search"
-import { splitSort } from "@/lib/register-state"
+import { validateCustomersSearch } from "./customer-register-search"
 import { customerInitials } from "./customer-register-views"
 
 describe("Customers register search", () => {
-  it("keeps defaults and unknown values out of the URL and orders balances canonically", () => {
+  it("keeps only the search, the open customer and one-shot requests", () => {
     expect(
       validateCustomersSearch({
         view: "table",
         q: "  ",
-        balance: "nope",
-        type: "robot",
-        sort: "name_asc",
+        balance: "overdue",
+        type: "company",
+        sort: "owed_desc",
         customer: "",
       })
     ).toEqual({
       view: undefined,
       q: undefined,
-      balance: undefined,
-      type: undefined,
-      group: undefined,
-      sort: undefined,
       customer: undefined,
+      create: undefined,
     })
-
-    const search = validateCustomersSearch({ balance: "settled,bogus,overdue" })
-    expect(search.balance).toBe("overdue,settled")
-    expect(customerBalanceFilters(search)).toEqual(["overdue", "settled"])
-    expect(balanceSearchValue([])).toBeUndefined()
+    expect(
+      validateCustomersSearch({
+        view: "archived",
+        customer: "c1",
+        create: "true",
+      })
+    ).toEqual({ view: "archived", q: undefined, customer: "c1", create: true })
   })
 
-  it("accepts only server sort keys, flips the sorted column and makes up to two initials", () => {
-    expect(validateCustomersSearch({ sort: "owed_desc" }).sort).toBe(
-      "owed_desc"
-    )
-    expect(validateCustomersSearch({ sort: "phone_asc" }).sort).toBeUndefined()
-    // Only an exact `<key>_<asc|desc>`; extra segments are dropped.
-    for (const sort of [
-      "owed_desc_extra",
-      "name_asc_",
-      "owed__desc",
-      "owed_up",
-      "owed",
-      "OWED_DESC",
-    ])
-      expect(validateCustomersSearch({ sort }).sort).toBeUndefined()
-    expect(splitSort("activity_desc")).toEqual({
-      key: "activity",
-      direction: "desc",
-    })
-
+  it("makes up to two initials", () => {
     expect(customerInitials("gulf devices w.l.l.")).toBe("GD")
     expect(customerInitials("  Fatima  ")).toBe("F")
     expect(customerInitials("محمد علي")).toBe("مع")

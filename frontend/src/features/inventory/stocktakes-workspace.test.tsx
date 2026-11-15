@@ -134,12 +134,12 @@ async function closeCount(user: ReturnType<typeof userEvent.setup>) {
 }
 
 /**
- * Opens a count from the register: its record sheet first, then Continue
+ * Opens a count from the register: its peek first, then Continue
  * counting (View stock count once applied) into the count itself.
  */
 async function openCount(user: ReturnType<typeof userEvent.setup>, index = 0) {
   const links = await screen.findAllByRole("button", {
-    name: /^Open stock count /,
+    name: /^Open (Counter check|Second draft)/,
   })
   await user.click(links[index])
   const next = await screen.findByRole("button", {
@@ -527,7 +527,8 @@ describe("StocktakesWorkspace", () => {
       "2"
     )
     await closeCount(user)
-    await user.click(screen.getByRole("button", { name: "Start count" }))
+    // The register toolbar's New opens Start stock count.
+    await user.click(screen.getByRole("button", { name: "New" }))
     const start = await screen.findByRole("dialog", {
       name: "Start stock count",
     })
@@ -901,7 +902,9 @@ describe("StocktakesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    expect(await screen.findByText(/Counter check/)).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: /^Open Counter check/ })
+    ).toBeInTheDocument()
 
     await openCount(user)
     expect(
@@ -1304,10 +1307,8 @@ describe("StocktakesWorkspace", () => {
     window.dispatchEvent(new Event("online"))
     await waitFor(() =>
       expect(
-        screen.getByLabelText(
-          "Counted quantity for Counter product · Quantity stock (QTY-1)"
-        )
-      ).toHaveAttribute("data-session-version", "2")
+        screen.getByText("Draft updated while editing")
+      ).toBeInTheDocument()
     )
     expect(
       within(dialog).getByText(/Refreshing the count discards/)

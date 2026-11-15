@@ -901,10 +901,11 @@ describe("PurchasesWorkspace", () => {
     )
     const user = userEvent.setup()
     const { router } = renderPurchases()
-    await user.click(await screen.findByRole("button", { name: "Show PO-1" }))
-    const sheet = await screen.findByRole("dialog", { name: "PO-1" })
+    await user.click(await screen.findByRole("button", { name: /^Open PO-1,/ }))
+    const sheet = await screen.findByRole("complementary", {
+      name: "PO-1, purchase page",
+    })
     expect(router.state.location.search).toMatchObject({ bill: "po1" })
-    expect(within(sheet).getByText("Net total")).toBeInTheDocument()
     expect(
       within(sheet).getByRole("button", { name: "Return to supplier" })
     ).toBeEnabled()
@@ -913,19 +914,23 @@ describe("PurchasesWorkspace", () => {
     expect(
       await within(sheet).findByRole("table", { name: "Purchase items" })
     ).toBeInTheDocument()
+    // The net total sits under the item lines.
+    expect(within(sheet).getByText("Net total")).toBeInTheDocument()
     await user.keyboard("{Escape}")
     await waitFor(() =>
       expect(router.state.location.search).not.toHaveProperty("bill")
     )
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "PO-1" })).toBeNull()
+      expect(
+        screen.queryByRole("complementary", { name: "PO-1, purchase page" })
+      ).toBeNull()
     )
 
     // A bill named in the URL opens directly.
     cleanup()
     renderPurchases({ initialEntry: "/purchases?bill=po1" })
     expect(
-      await screen.findByRole("dialog", { name: "PO-1" })
+      await screen.findByRole("complementary", { name: "PO-1, purchase page" })
     ).toBeInTheDocument()
   })
 
@@ -950,8 +955,8 @@ describe("PurchasesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderPurchases()
-    const link = await screen.findByRole("button", { name: "Show PO-1" })
-    const row = link.closest("tr")
+    const link = await screen.findByRole("button", { name: /^Open PO-1,/ })
+    const row = link.closest('[role="row"]')
     expect(row).not.toBeNull()
     expect(
       within(row as HTMLElement).getByText("Cancelled")
@@ -960,7 +965,9 @@ describe("PurchasesWorkspace", () => {
       within(row as HTMLElement).getByText(formatBusinessDate("2026-01-10"))
     ).toBeInTheDocument()
     await user.click(link)
-    const sheet = await screen.findByRole("dialog", { name: "PO-1" })
+    const sheet = await screen.findByRole("complementary", {
+      name: "PO-1, purchase page",
+    })
     expect(within(sheet).getByText("Cancelled")).toBeInTheDocument()
     expect(
       within(sheet).getByText(formatBusinessDate("2026-01-10"))
@@ -986,11 +993,15 @@ describe("PurchasesWorkspace", () => {
     try {
       const user = userEvent.setup()
       const { router } = renderPurchases()
-      await user.click(await screen.findByRole("button", { name: "Show PO-1" }))
+      await user.click(
+        await screen.findByRole("button", { name: /^Open PO-1,/ })
+      )
       await waitFor(() =>
         expect(router.state.location.pathname).toBe("/documents/po1")
       )
-      expect(screen.queryByRole("dialog", { name: "PO-1" })).toBeNull()
+      expect(
+        screen.queryByRole("complementary", { name: "PO-1, purchase page" })
+      ).toBeNull()
       router.history.back()
       await waitFor(() =>
         expect(router.state.location.pathname).toBe("/purchases")
@@ -1059,7 +1070,7 @@ describe("PurchasesWorkspace", () => {
     const user = userEvent.setup()
     const { queryClient } = renderPurchases()
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
-    await user.click(await screen.findByRole("button", { name: "Show PO-1" }))
+    await user.click(await screen.findByRole("button", { name: /^Open PO-1,/ }))
     await user.click(
       await screen.findByRole("button", { name: "Return to supplier" })
     )
@@ -1085,7 +1096,7 @@ describe("PurchasesWorkspace", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Use a whole quantity")
     await user.clear(qty)
     await user.type(qty, "1")
-    expect(qty).toHaveAttribute("aria-invalid", "false")
+    expect(qty).not.toHaveAttribute("aria-invalid")
     await user.type(screen.getByLabelText("Cash QAR"), "8")
     await user.click(screen.getByRole("button", { name: "Save return" }))
     await waitFor(() => expect(posts).toHaveLength(1))
@@ -1217,7 +1228,7 @@ describe("PurchasesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderPurchases()
-    await user.click(await screen.findByRole("button", { name: "Show PO-1" }))
+    await user.click(await screen.findByRole("button", { name: /^Open PO-1,/ }))
     await user.click(
       await screen.findByRole("button", { name: "Return to supplier" })
     )
@@ -1387,13 +1398,15 @@ describe("PurchasesWorkspace", () => {
       ).toBe(true)
     )
     expect(
-      await screen.findByRole("button", { name: "Show SP-000010" })
+      await screen.findByRole("button", { name: /^Open SP-000010,/ })
     ).toBeVisible()
     expect(
-      screen.queryByRole("button", { name: "Show CP-000011" })
+      screen.queryByRole("button", { name: /^Open CP-000011,/ })
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Show SP-000010" }))
-    const sheet = await screen.findByRole("dialog", { name: "SP-000010" })
+    await user.click(screen.getByRole("button", { name: /^Open SP-000010,/ }))
+    const sheet = await screen.findByRole("complementary", {
+      name: "SP-000010, purchase page",
+    })
     expect(within(sheet).getByText("Credit when saved")).toBeVisible()
 
     await user.click(within(sheet).getByRole("tab", { name: "Serial numbers" }))
@@ -1415,7 +1428,9 @@ describe("PurchasesWorkspace", () => {
       expect(router.state.location.search).toMatchObject({ bill: "pr9" })
     )
     expect(
-      await screen.findByRole("dialog", { name: "PR-000009" })
+      await screen.findByRole("complementary", {
+        name: "PR-000009, return page",
+      })
     ).toBeInTheDocument()
   })
 
@@ -1574,7 +1589,7 @@ describe("PurchasesWorkspace", () => {
     renderPurchases()
 
     // Bills stay readable; recording a purchase or return is not offered.
-    await user.click(await screen.findByRole("button", { name: "Show PO-1" }))
+    await user.click(await screen.findByRole("button", { name: /^Open PO-1,/ }))
     expect(await screen.findAllByText("PO-1")).not.toHaveLength(0)
     expect(
       screen.queryByRole("button", { name: "New purchase" })
@@ -1814,7 +1829,7 @@ describe("PurchasesWorkspace", () => {
     )
     const user = userEvent.setup()
     const { queryClient, router } = renderPurchases()
-    await user.click(await screen.findByRole("button", { name: "Show PO-1" }))
+    await user.click(await screen.findByRole("button", { name: /^Open PO-1,/ }))
     await user.click(
       await screen.findByRole("button", { name: "Return to supplier" })
     )

@@ -5,7 +5,7 @@ import {
   BarCode01Icon,
   Copy01Icon,
   Image01Icon,
-  InformationCircleIcon,
+  Invoice01Icon,
   Layers01Icon,
   Money03Icon,
   Package01Icon,
@@ -19,26 +19,22 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { DatabasePeek } from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
 import { FormSheet } from "@/components/form-sheet"
-import { InlineField } from "@/components/inline-field"
+import { errorMessage } from "@/components/form-utils"
 import { RecordAddSheet } from "@/components/record-add-sheet"
-import { IconTile } from "@/components/icon-tile"
-import { MoneyText } from "@/components/money-text"
 import { RecordPhotoHero } from "@/components/record-photo-hero"
 import {
   RecordPage,
   RecordPageDetails,
   RecordPageTabs,
 } from "@/components/record-page"
-import {
-  NotAdded,
-  RecordRow,
-  RecordSection,
-  RecordSections,
-} from "@/components/record-profile"
+import { RecordRow, RecordSection } from "@/components/record-profile"
 import {
   ActionChipLabel,
   RecordActionChips,
+  PeekMoreMenu,
   SheetLayoutMenu,
   SheetMoreMenu,
 } from "@/components/record-sheet-parts"
@@ -48,8 +44,6 @@ import {
   useRecordAddMode,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
-import { RecordStatusField } from "@/components/record-status-field"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
   DropdownMenuGroup,
@@ -59,40 +53,47 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   brandLogoUrl,
-  fetchCatalogBaseUnits,
+  deleteVariantImage,
   fetchVariantImages,
   fetchVariantSuppliers,
-  updateVariant,
 } from "@/lib/api"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
-import { staffLabel } from "@/lib/staff-labels"
+import { toast } from "@/lib/toast"
 import type { Product, Variant } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
+import { newInvoiceForItemLink } from "@/features/invoices/invoice-links"
 import { type AddItemRequest, type SavedItem } from "./add-item-model"
 import { useAddItem } from "./use-add-item"
-import {
-  copyCatalogText,
-  itemSaveError,
-  shownVariantPhotos,
-} from "./catalog-utils"
+import { copyCatalogText, shownVariantPhotos } from "./catalog-utils"
 import { CatalogVariantStock } from "./catalog-variant-stock"
-import {
-  ProductCategoryField,
-  ProductSpecificationFields,
-} from "./product-detail-fields"
+import type { CatalogActionDefinition, CatalogPeekNav } from "./catalog-views"
+import { ItemProperties } from "./catalog-properties"
 import { VariantEditSheet } from "./variant-edit-sheet"
 import { VariantImageGallery } from "./variant-image-gallery"
 
 const NO_ADD_REQUEST: AddItemRequest = { key: 0 }
 
-type ItemSection = "details" | "stock" | "suppliers"
+type ItemSection = "stock" | "suppliers"
 
-type ItemAction = "labels" | "add" | "pricing" | "receive" | "devices" | "copy"
+type ItemAction =
+  | "invoice"
+  | "labels"
+  | "add"
+  | "pricing"
+  | "receive"
+  | "devices"
+  | "copy"
 
 /** The header's one-tap actions, in chip and + Action picker order. */
-const ITEM_ACTIONS: readonly RegisterViewDefinition<ItemAction>[] = [
+const ITEM_ACTIONS: readonly CatalogActionDefinition<ItemAction>[] = [
+  {
+    value: "invoice",
+    label: "Invoice",
+    description: "Start an invoice with this item on it",
+    icon: Invoice01Icon,
+  },
   {
     value: "labels",
     label: "Labels",
@@ -147,54 +148,21 @@ function brandOf(product: Product | undefined): string {
 }
 
 /**
- * The picture beside a catalog item's name, in registers, the sheet header
- * and the full page: the brand logo when it has one, else the kind's icon.
- * The item's photo leads its Details instead (`RecordPhotoHero`).
- */
-export function CatalogItemTile({
-  variant,
-  product,
-  size = "sm",
-}: {
-  variant: Variant
-  product: Product | undefined
-  size?: "sm" | "default" | "hero"
-}) {
-  return (
-    <IconTile size={size}>
-      {product?.brand_id && product.brand_has_logo ? (
-        <img
-          src={brandLogoUrl(product.brand_id)}
-          alt=""
-          className="size-full object-contain p-1"
-        />
-      ) : (
-        <HugeiconsIcon
-          icon={
-            variant.tracking_mode === "serialized"
-              ? SmartPhone01Icon
-              : Package01Icon
-          }
-          aria-hidden="true"
-        />
-      )}
-    </IconTile>
-  )
-}
-
-/**
- * Catalog item profile beside the register (`item=<id>`), shaped like the
- * customer sheet: its picture and name in the header, one-tap actions
- * (labels, add another item, pricing, receive stock, devices, copy code)
- * with + Action, Drawer or Full page and a More menu, then Details, Stock
- * and Suppliers tabs. Details open on the item's photo, brand and product
- * name (`RecordPhotoHero`), then its rows. The name, item code and barcode
- * are edited in place; the rest of the item, its photos and its product keep
- * their editors, opened over the profile. With `adding` and no item yet, the
- * same sheet holds the add form; once saved it becomes that item's profile
- * without closing. With `presentation="page"` the item fills the catalog
- * page in place of the register, laid out like the customer's full page
- * (`RecordPage`): details on the left, Stock and Suppliers on the right.
+ * Catalog item beside the register (`item=<id>`) as the shared side peek
+ * (`DatabasePeek`), laid out like a customer's: the band (close, previous
+ * and next, the ⋯ menu), then in one column the small photo with the
+ * product's name and the item's name beside it (`RecordPhotoHero`, which
+ * stands in for the page title), the one-tap actions (new invoice, labels,
+ * add another item, pricing, receive stock, devices, copy code) with
+ * + Action, the item's fields as the shared property list
+ * (`ItemProperties`), and last the Stock and Suppliers tabs. Fields read as
+ * text until pressed and save in place, each by the person's permissions;
+ * the photos keep their editor, opened over the page. With `adding` and no
+ * item yet, the add sheet holds the form; once saved the item's page
+ * opens. With `presentation="page"` the item fills the catalog page in
+ * place of the register, laid out like the customer's full page
+ * (`RecordPage`): photo, actions and fields on the left, the tabs on the
+ * right.
  */
 export function CatalogItemSheet({
   itemId,
@@ -210,13 +178,14 @@ export function CatalogItemSheet({
   canWrite,
   canViewSuppliers = canWrite,
   canReceiveStock = canWrite,
+  canSetCost = false,
   onManagePricing,
   onAddVariant,
   onPrintLabels,
   sheetLayout,
   presentation = "drawer",
   onBack,
-  layered = false,
+  nav,
 }: {
   itemId: string | undefined
   variants: readonly Variant[]
@@ -238,6 +207,8 @@ export function CatalogItemSheet({
   canViewSuppliers?: boolean
   /** Receive stock link: the per-person purchase permission. */
   canReceiveStock?: boolean
+  /** The item's reference cost: set and changed by the owner only. */
+  canSetCost?: boolean
   onManagePricing: (variantId: string) => void
   onAddVariant: (productId: string) => void
   onPrintLabels: (productId: string, variantId: string) => void
@@ -245,8 +216,8 @@ export function CatalogItemSheet({
   presentation?: "drawer" | "page"
   /** The full page's Back; the drawer closes instead. */
   onBack?: () => void
-  /** Opened over another record sheet (a product or brand profile). */
-  layered?: boolean
+  /** Previous and next among the rows this item was opened from. */
+  nav?: CatalogPeekNav
 }) {
   // A closing sheet keeps what it showed until it has slid away, so the add
   // form or profile never turns into something else on its way out.
@@ -259,8 +230,10 @@ export function CatalogItemSheet({
     onSaved: onAdded,
     onServiceSaved: onServiceAdded,
     onDone: onClose,
+    canSetCost,
   })
   const page = presentation === "page" && !addMode
+  const exit = useDatabasePeekExit(open && !page && !addMode)
   const variant = viewId
     ? variants.find((entry) => entry.id === viewId)
     : undefined
@@ -273,6 +246,8 @@ export function CatalogItemSheet({
     enabled: open && Boolean(variant),
   })
   const [editor, setEditor] = useState<ItemEditor | null>(null)
+  const client = useQueryClient()
+  const businessAction = useBusinessAction()
 
   if (record.showAdd)
     return (
@@ -292,26 +267,64 @@ export function CatalogItemSheet({
     )
 
   const brand = brandOf(product)
-  const description = variant
-    ? [brand, product?.name, variant.is_active ? "" : "Archived"]
-        .filter(Boolean)
-        .join(" · ") || undefined
-    : undefined
+  const chips = variant ? (
+    <ItemActionChips
+      variant={variant}
+      product={product}
+      canWrite={canWrite}
+      canReceiveStock={canReceiveStock}
+      onManagePricing={onManagePricing}
+      onAddVariant={onAddVariant}
+      onPrintLabels={onPrintLabels}
+    />
+  ) : null
 
-  function chips(rows: boolean) {
-    return variant ? (
-      <ItemActionChips
-        variant={variant}
-        product={product}
-        canWrite={canWrite}
-        canReceiveStock={canReceiveStock}
-        onManagePricing={onManagePricing}
-        onAddVariant={onAddVariant}
-        onPrintLabels={onPrintLabels}
-        rows={rows}
-      />
-    ) : undefined
-  }
+  const menuItems = variant ? (
+    <>
+      <DropdownMenuGroup>
+        <DropdownMenuItem onClick={() => void copyCatalogText(variant.sku)}>
+          <HugeiconsIcon icon={Copy01Icon} aria-hidden="true" />
+          Copy item code
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={!variant.barcode}
+          onClick={() =>
+            variant.barcode && void copyCatalogText(variant.barcode)
+          }
+        >
+          <HugeiconsIcon icon={BarCode01Icon} aria-hidden="true" />
+          Copy barcode
+        </DropdownMenuItem>
+        {product ? (
+          <DropdownMenuItem
+            onClick={() => onPrintLabels(product.id, variant.id)}
+          >
+            <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
+            Print labels
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuGroup>
+      {canWrite ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => setEditor("variant")}>
+              <HugeiconsIcon icon={PencilEdit01Icon} aria-hidden="true" />
+              Edit item
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setEditor("images")}>
+              <HugeiconsIcon icon={Image01Icon} aria-hidden="true" />
+              Manage photos
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onManagePricing(variant.id)}>
+              <HugeiconsIcon icon={Tag01Icon} aria-hidden="true" />
+              Manage pricing
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </>
+      ) : null}
+    </>
+  ) : null
 
   const headerActions = variant ? (
     <>
@@ -321,50 +334,7 @@ export function CatalogItemSheet({
           onLayoutChange={sheetLayout.setLayout}
         />
       ) : null}
-      <SheetMoreMenu label="More item actions">
-        <DropdownMenuGroup>
-          <DropdownMenuItem onClick={() => void copyCatalogText(variant.sku)}>
-            <HugeiconsIcon icon={Copy01Icon} aria-hidden="true" />
-            Copy item code
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!variant.barcode}
-            onClick={() =>
-              variant.barcode && void copyCatalogText(variant.barcode)
-            }
-          >
-            <HugeiconsIcon icon={BarCode01Icon} aria-hidden="true" />
-            Copy barcode
-          </DropdownMenuItem>
-          {product ? (
-            <DropdownMenuItem
-              onClick={() => onPrintLabels(product.id, variant.id)}
-            >
-              <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
-              Print labels
-            </DropdownMenuItem>
-          ) : null}
-        </DropdownMenuGroup>
-        {canWrite ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => setEditor("variant")}>
-                <HugeiconsIcon icon={PencilEdit01Icon} aria-hidden="true" />
-                Edit item
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setEditor("images")}>
-                <HugeiconsIcon icon={Image01Icon} aria-hidden="true" />
-                Manage photos
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onManagePricing(variant.id)}>
-                <HugeiconsIcon icon={Tag01Icon} aria-hidden="true" />
-                Manage pricing
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          </>
-        ) : null}
-      </SheetMoreMenu>
+      <SheetMoreMenu label="More item actions">{menuItems}</SheetMoreMenu>
     </>
   ) : undefined
 
@@ -397,13 +367,38 @@ export function CatalogItemSheet({
           : undefined
       }
       title={product?.name ?? variant.name}
-      subtitle={product ? variant.name : undefined}
+      subtitle={
+        product && product.name !== variant.name ? variant.name : undefined
+      }
       fallbackIcon={
         variant.tracking_mode === "serialized"
           ? SmartPhone01Icon
           : Package01Icon
       }
       onManagePhotos={canWrite ? () => setEditor("images") : undefined}
+      onRemovePhoto={
+        canWrite
+          ? (photo) =>
+              void businessAction(() =>
+                deleteVariantImage(variant.id, photo.id)
+              )
+                .catch((error: unknown) => toast.error(errorMessage(error)))
+                .finally(() =>
+                  client.invalidateQueries({
+                    queryKey: keys.variantImages(variant.id),
+                  })
+                )
+          : undefined
+      }
+    />
+  ) : null
+
+  const properties = variant ? (
+    <ItemProperties
+      variant={variant}
+      product={product}
+      canWrite={canWrite}
+      canSetCost={canSetCost}
     />
   ) : null
 
@@ -417,7 +412,6 @@ export function CatalogItemSheet({
         layout={layout}
         canWrite={canWrite}
         canViewSuppliers={canViewSuppliers}
-        hero={hero}
         editor={editor}
         onEditorChange={setEditor}
       />
@@ -433,21 +427,16 @@ export function CatalogItemSheet({
         aside={sections("page") ?? undefined}
       >
         {variant ? (
-          // The photo hero names the item, so no name band repeats it above
-          // (owner decision N8); the chips keep their place under Back and
-          // the page heading stays for screen readers.
+          // The photo card names the item, so no name band repeats it above
+          // (owner decision N8); the page heading stays for screen readers.
           <>
             <h1 className="sr-only">
               <bdi dir="auto">{variant.name}</bdi>
             </h1>
             <RecordPageDetails>
-              {chips(true)}
-              <ItemDetails
-                variant={variant}
-                product={product}
-                canWrite={canWrite}
-                hero={hero}
-              />
+              {hero}
+              {chips}
+              {properties}
             </RecordPageDetails>
           </>
         ) : (
@@ -456,40 +445,44 @@ export function CatalogItemSheet({
       </RecordPage>
     )
 
+  if (!exit.shown || !viewId) return null
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      onCloseComplete={() => setEditor(null)}
-      motion={layered ? "layered" : "default"}
-      title={variant?.name ?? "Item"}
-      headerLayout="record"
-      titleLeading={
+    <DatabasePeek
+      label={`${variant?.name ?? "Item"}, item page`}
+      noun="item"
+      ids={nav?.ids}
+      currentId={nav?.currentId ?? viewId}
+      onSwitch={nav?.onSwitch}
+      onClose={onClose}
+      closing={exit.closing}
+      actions={
         variant ? (
-          <CatalogItemTile variant={variant} product={product} size="default" />
-        ) : undefined
+          <PeekMoreMenu label="More item actions" sheetLayout={sheetLayout}>
+            {menuItems}
+          </PeekMoreMenu>
+        ) : null
       }
-      description={description}
-      // The brand and product make way for the item's name; phones drop
-      // them, as Details names both.
-      descriptionFit="yield"
-      headerRow={chips(false)}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      headerActions={headerActions ?? null}
-      footer={null}
     >
-      {sections("sheet") ?? missing}
-    </FormSheet>
+      {variant ? (
+        // The photo card names the item, so no title repeats it (owner
+        // decision N8).
+        <div className="flex min-w-0 flex-col gap-6">
+          <div className="flex flex-col gap-4">
+            <div className="ps-6">{hero}</div>
+            <div className="ps-6">{chips}</div>
+            {properties}
+          </div>
+          {sections("sheet")}
+        </div>
+      ) : (
+        missing
+      )}
+    </DatabasePeek>
   )
 }
 
 /**
- * The header's second row: one-tap actions as chips, with + Action to
+ * The row under the photo card: one-tap actions as chips, with + Action to
  * choose which show. An action this item or person cannot take leaves its
  * chip out.
  */
@@ -501,7 +494,6 @@ function ItemActionChips({
   onManagePricing,
   onAddVariant,
   onPrintLabels,
-  rows = false,
 }: {
   variant: Variant
   product: Product | undefined
@@ -510,11 +502,19 @@ function ItemActionChips({
   onManagePricing: (variantId: string) => void
   onAddVariant: (productId: string) => void
   onPrintLabels: (productId: string, variantId: string) => void
-  /** Wrap in the full page's left column. */
-  rows?: boolean
 }) {
   function chip(action: ItemAction): ReactNode {
     switch (action) {
+      case "invoice":
+        return variant.is_active ? (
+          <Link
+            {...newInvoiceForItemLink(variant.sku)}
+            aria-label={`New invoice with ${variant.name}`}
+            className={ACTION_CHIP_CLASS}
+          >
+            <ActionChipLabel icon={Invoice01Icon} label="Invoice" />
+          </Link>
+        ) : null
       case "labels":
         return product ? (
           <Button
@@ -596,19 +596,17 @@ function ItemActionChips({
       storageKey={ACTIONS_STORAGE_KEY}
       words={ACTION_PICKER_WORDS}
       chip={chip}
-      rows={rows}
+      rows
     />
   )
 }
 
 function SheetBody({
   variant,
-  product,
   open,
   layout,
   canWrite,
   canViewSuppliers,
-  hero,
   editor,
   onEditorChange,
 }: {
@@ -618,27 +616,15 @@ function SheetBody({
   layout: "sheet" | "page"
   canWrite: boolean
   canViewSuppliers: boolean
-  /** The photo, brand and product name that open Details. */
-  hero: ReactNode
   editor: ItemEditor | null
   onEditorChange: (editor: ItemEditor | null) => void
 }) {
   const fullPage = layout === "page"
   const content = fullPage ? "mt-0" : "mt-2"
-  const [section, setSection] = useState<ItemSection>("details")
-  // Details sit in the left column on the full page, so its tabs start at
-  // Stock.
-  const shownSection: ItemSection =
-    fullPage && section === "details" ? "stock" : section
+  const [section, setSection] = useState<ItemSection>("stock")
 
   const list = (
     <TabsList variant="scroll" aria-label="Item sections">
-      {fullPage ? null : (
-        <TabsTrigger value="details">
-          <HugeiconsIcon icon={InformationCircleIcon} aria-hidden="true" />
-          Details
-        </TabsTrigger>
-      )}
       <TabsTrigger value="stock">
         <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
         Stock
@@ -654,21 +640,11 @@ function SheetBody({
 
   const tabs = (
     <Tabs
-      value={shownSection}
+      value={section}
       onValueChange={(value) => setSection(value as ItemSection)}
       className="min-w-0"
     >
       <RecordPageTabs layout={layout} list={list}>
-        {fullPage ? null : (
-          <TabsContent value="details" className="mt-2">
-            <ItemDetails
-              variant={variant}
-              product={product}
-              canWrite={canWrite}
-              hero={hero}
-            />
-          </TabsContent>
-        )}
         <TabsContent value="stock" className={content}>
           {variant.tracking_mode === "quantity" ? (
             <CatalogVariantStock variantId={variant.id} enabled={open} />
@@ -735,179 +711,6 @@ function SheetBody({
         </FormSheet>
       ) : null}
     </>
-  )
-}
-
-/** Saves only the changed item field; the server keeps the rest. */
-function useItemFieldSave(variant: Variant) {
-  const client = useQueryClient()
-  const businessAction = useBusinessAction()
-  return async (patch: Parameters<typeof updateVariant>[1]) => {
-    try {
-      await businessAction(() => updateVariant(variant.id, patch))
-    } catch (error) {
-      throw itemSaveError(error)
-    }
-    await client.invalidateQueries({ queryKey: keys.variants })
-  }
-}
-
-/** Matches the backend barcode rule: 1–80 characters, no control characters. */
-function barcodeProblem(value: string): string | undefined {
-  if (value.length > 80) return "A barcode can have at most 80 characters."
-  // oxlint-disable-next-line no-control-regex -- control characters are exactly what the rule rejects
-  if (/[\u0000-\u001f\u007f]/.test(value))
-    return "This barcode has characters a scanner can’t send. Scan it again."
-  return undefined
-}
-
-/**
- * The item's Details: its photo, brand and product name first (`hero`), then
- * the item, its codes and the product's specifications.
- */
-function ItemDetails({
-  variant,
-  product,
-  canWrite,
-  hero,
-}: {
-  variant: Variant
-  product: Product | undefined
-  canWrite: boolean
-  hero: ReactNode
-}) {
-  const save = useItemFieldSave(variant)
-  return (
-    <RecordSections>
-      {hero}
-      <RecordSection title="Item">
-        <InlineField
-          label="Name"
-          value={variant.name}
-          editor={{ kind: "text", maxLength: 200 }}
-          canEdit={canWrite}
-          validate={(value) =>
-            value.trim() ? undefined : "Enter the item name."
-          }
-          onSave={(value) => save({ name: value.trim() })}
-        />
-        {product ? (
-          <ProductCategoryField
-            product={product}
-            canEdit={canWrite}
-            half={Boolean(variant.trim_name)}
-          />
-        ) : null}
-        {variant.trim_name ? (
-          <RecordRow label="Edition" half={Boolean(product)}>
-            {variant.trim_name}
-          </RecordRow>
-        ) : null}
-        <RecordRow label="Selling price" third>
-          {variant.base_selling_price ? (
-            <MoneyText value={variant.base_selling_price} />
-          ) : (
-            <NotAdded>Manual at sale</NotAdded>
-          )}
-        </RecordRow>
-        <RecordRow label="Condition" third>
-          {staffLabel(variant.condition_default)}
-        </RecordRow>
-        <RecordStatusField
-          active={variant.is_active}
-          canEdit={canWrite}
-          name={variant.name}
-          archiveEffect="It leaves Sell and the catalog lists. Its history stays."
-          onChange={(active) => save({ is_active: active })}
-          third
-        />
-      </RecordSection>
-      <RecordSection title="Codes and tracking">
-        <InlineField
-          label="Item code"
-          value={variant.sku}
-          editor={{ kind: "text", maxLength: 200, code: true }}
-          canEdit={canWrite}
-          validate={(value) =>
-            value.trim() ? undefined : "Enter an item code."
-          }
-          onSave={(value) => save({ sku: value.trim() })}
-          half
-        />
-        <InlineField
-          label="Barcode"
-          value={variant.barcode ?? ""}
-          editor={{ kind: "text", maxLength: 80, code: true }}
-          canEdit={canWrite}
-          validate={(value) => barcodeProblem(value.trim())}
-          onSave={(value) => save({ barcode: value.trim() || null })}
-          half
-        />
-        <RecordRow label="Tracking" third>
-          {staffLabel(variant.tracking_mode)}
-        </RecordRow>
-        <RecordRow label="IMEI or serial" third>
-          {variant.required_identifier_kind ? (
-            staffLabel(variant.required_identifier_kind)
-          ) : (
-            <NotAdded>Not required</NotAdded>
-          )}
-        </RecordRow>
-        {variant.tracking_mode === "quantity" ? (
-          <ItemUnitField variant={variant} canEdit={canWrite} save={save} />
-        ) : null}
-      </RecordSection>
-      {product ? (
-        <RecordSection title="Specifications">
-          <ProductSpecificationFields product={product} canEdit={canWrite} />
-        </RecordSection>
-      ) : null}
-    </RecordSections>
-  )
-}
-
-/**
- * The unit an accessory is counted in, set or changed in place. Once the item
- * has stock or sales history the server keeps the unit and says why.
- */
-function ItemUnitField({
-  variant,
-  canEdit,
-  save,
-}: {
-  variant: Variant
-  canEdit: boolean
-  save: ReturnType<typeof useItemFieldSave>
-}) {
-  const client = useQueryClient()
-  const baseUnits = useQuery({
-    queryKey: keys.catalogBaseUnits,
-    queryFn: fetchCatalogBaseUnits,
-    enabled: canEdit,
-  })
-  const options = (baseUnits.data ?? [])
-    .filter((unit) => unit.is_active || unit.id === variant.base_unit_id)
-    .map((unit) => ({ value: unit.id, label: unit.name }))
-  return (
-    <InlineField
-      label="Unit"
-      third
-      value={variant.base_unit_id ?? ""}
-      display={variant.base_unit_name || undefined}
-      editor={{ kind: "select", options }}
-      canEdit={canEdit}
-      validate={(value) =>
-        value
-          ? undefined
-          : options.length
-            ? "Choose a unit."
-            : "Add a unit under Units first."
-      }
-      onSave={async (value) => {
-        await save({ base_unit_id: value })
-        await client.invalidateQueries({ queryKey: keys.catalogUnitProfiles })
-      }}
-    />
   )
 }
 

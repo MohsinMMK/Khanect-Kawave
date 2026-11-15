@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -7,20 +7,27 @@ import {
   Copy01Icon,
   FullScreenIcon,
   Link01Icon,
+  MoreHorizontalIcon,
   PackageRemoveIcon,
   PencilEdit01Icon,
   PinIcon,
+  PinOffIcon,
   Shield01Icon,
   SmartPhone01Icon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
-import { IconTile } from "@/components/icon-tile"
-import { FormSheet } from "@/components/form-sheet"
+import {
+  DatabasePeek,
+  DatabaseProperties,
+} from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
+import { useDatabaseViews } from "@/components/database/use-database-views"
+import { DatabaseStatusChip } from "@/components/database/database-cells"
 import { InlineField } from "@/components/inline-field"
 import { MoneyText } from "@/components/money-text"
 import { useNavMemory, useRecordRecent } from "@/components/nav-memory"
-import { QueryGate } from "@/components/query-state"
+import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { RecordPhotoHero } from "@/components/record-photo-hero"
 import { RecordPageTabs, StaleRecordAlert } from "@/components/record-page"
 import { useOpenRecordPage } from "@/components/record-page-model"
@@ -34,7 +41,8 @@ import {
   ActionChipLabel,
   RecordActionChips,
   SheetLayoutMenu,
-  SheetMoreMenu,
+  SheetLayoutMenuItems,
+  type RecordActionDefinition,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
@@ -42,15 +50,18 @@ import {
   type SheetLayoutChoice,
   useRecordAddMode,
 } from "@/components/record-sheet-model"
-import { StatusDot } from "@/components/register-cells"
-import { type RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
+import { DatabaseBarButton } from "@/components/ui/database"
 import {
+  DropdownMenu,
+  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { formatBusinessDate } from "@/lib/qatar"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import {
@@ -60,13 +71,9 @@ import {
   fetchVariantImages,
   updateDevice,
 } from "@/lib/api"
-import { locationLabel } from "@/lib/location-label"
+import { isNotFound } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
-import {
-  deviceIdentityLabel,
-  staffLabel,
-  deviceStatusLabel,
-} from "@/lib/staff-labels"
+import { deviceIdentityLabel, staffLabel } from "@/lib/staff-labels"
 import type { DeviceView, IdentifierView } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
@@ -76,11 +83,15 @@ import {
   WriteOffDialog,
 } from "./device-actions"
 import {
+  DEFAULT_DEVICE_VIEWS,
+  DEVICE_VIEWS_STORAGE_KEY,
+  deviceColumns,
+} from "./device-database"
+import {
   catalogIdentity,
   deviceHref,
   hasDeviceActions,
 } from "./device-identity"
-import { statusTone } from "@/lib/status-tones"
 import { shownVariantPhotos } from "@/features/catalog/catalog-utils"
 
 type DeviceSection = "details" | "warranty"
@@ -88,10 +99,10 @@ type DeviceSection = "details" | "warranty"
 type DeviceAction = "release"
 
 /**
- * The header's one-tap actions, in chip and + Action picker order. Correcting
- * an IMEI or serial number is a rare fix, so it lives in More instead.
+ * The page's one-tap actions, in chip and + Action picker order. Correcting
+ * an IMEI or serial number is a rare fix, so it lives in the ⋯ menu instead.
  */
-const DEVICE_ACTIONS: readonly RegisterViewDefinition<DeviceAction>[] = [
+const DEVICE_ACTIONS: readonly RecordActionDefinition<DeviceAction>[] = [
   {
     value: "release",
     label: "Release for sale",
@@ -109,7 +120,7 @@ const ACTIONS_STORAGE_KEY = "kawave.devices.sheet-actions"
 /** The viewer's Drawer or Full page choice for devices. */
 export const DEVICE_LAYOUT_STORAGE_KEY = "kawave.devices.sheet-layout"
 
-/** A device dialog the sheet or the full page has open. */
+/** A device dialog the peek or the full page has open. */
 export type DeviceDialog = "correct" | "release" | "write-off"
 
 function identifierLabels(identifiers: IdentifierView[]) {
@@ -139,15 +150,15 @@ async function copyIdentifier(label: string, value: string) {
 }
 
 /**
- * Device profile over the register (`device=<id>`), laid out like the
- * customer sheet: the phone icon and item name in the header with the status
- * after it, then the owner's and accountant's one-tap action (release a
- * returned device for sale), then the Details and Warranty tabs. The IMEI
- * and serial numbers are details of the device, not its title. The header
- * can switch to the device's full page (`/devices/<id>`), which the viewer's
- * choice (`sheetLayout`, read once by the register) then opens instead of
- * this sheet. More pins the device to the sidebar, copies its link, corrects
- * an IMEI or serial number or writes it off.
+ * The device side peek beside the register (`device=<id>`), the shared
+ * database peek (DESIGN.md "Database views") laid out like the customer's:
+ * the catalog item's photo with its brand and name, the owner's and
+ * accountant's one-tap action, the register's columns as properties, then
+ * the Details and Warranty tabs. Its band moves between the view's rows;
+ * its ⋯ menu switches to the device's full page (`/devices/<id>`), which
+ * the viewer's choice (`sheetLayout`, read once by the register) then opens
+ * instead, pins the device, copies its link, corrects an IMEI or serial
+ * number or writes it off. Closing slides the peek away.
  */
 export function DeviceSideSheet({
   deviceId,
@@ -155,6 +166,8 @@ export function DeviceSideSheet({
   canBooks,
   sheetLayout,
   onClose,
+  ids,
+  onSwitch,
 }: {
   deviceId: string | undefined
   /** The register row when it is loaded: shows at once, before the fetch. */
@@ -163,11 +176,13 @@ export function DeviceSideSheet({
   canBooks: boolean
   sheetLayout: SheetLayoutChoice
   onClose: () => void
+  /** The rows the register's view shows, for previous and next. */
+  ids?: readonly string[]
+  onSwitch?: (deviceId: string) => void
 }) {
-  // A closing sheet keeps what it showed until it has slid away.
   const { open, viewId } = useRecordAddMode({ recordId: deviceId })
   const navigate = useNavigate()
-  // The Full page choice opens the device's own page instead of the sheet.
+  // The Full page choice opens the device's own page instead of the peek.
   const openPage = sheetLayout.fullPage ? deviceId : undefined
   useOpenRecordPage(openPage, {
     leaveRegister: () =>
@@ -189,38 +204,22 @@ export function DeviceSideSheet({
   const shown: DeviceView | undefined =
     device.data ?? (row?.id === viewId ? row : undefined)
   const identity = shown ? catalogIdentity(shown) : null
+  const exit = useDatabasePeekExit(open && !openPage)
 
+  if (!exit.shown || openPage || !viewId) return null
   return (
-    <FormSheet
-      open={open && !openPage}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={identity?.name ?? "Device"}
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="drawer">
-          <HugeiconsIcon
-            icon={SmartPhone01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      description={shown ? deviceStatusLabel(shown.status) : undefined}
-      descriptionFit="yield"
-      headerRow={
-        shown && canBooks && hasDeviceActions(shown) ? (
-          <DeviceActionChips device={shown} onOpenDialog={setDialog} />
-        ) : undefined
-      }
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      headerActions={
+    <DatabasePeek
+      label={`${identity?.name ?? "Device"}, device page`}
+      noun="device"
+      ids={ids}
+      currentId={viewId}
+      onSwitch={onSwitch}
+      onClose={onClose}
+      closing={exit.closing}
+      actions={
         shown ? (
-          <DeviceHeaderActions
+          <DeviceActionsMenu
+            place="peek"
             device={shown}
             name={identity?.context ? identity.name : undefined}
             canBooks={canBooks}
@@ -232,9 +231,15 @@ export function DeviceSideSheet({
           />
         ) : null
       }
-      footer={null}
     >
-      {viewId ? (
+      {!shown && isNotFound(device.error) ? (
+        // A device the shop does not have cannot appear by trying again.
+        <ErrorAlert
+          error={device.error}
+          title="Device not found"
+          recovery="This device could not be found. Search for it by IMEI or serial number in Devices."
+        />
+      ) : (
         <QueryGate
           isPending={!shown && device.isPending}
           error={shown ? null : device.error}
@@ -243,19 +248,23 @@ export function DeviceSideSheet({
           recovery="This device could not be loaded. Check the connection and try again."
         >
           {shown ? (
-            <div className="flex min-w-0 flex-col gap-4">
-              <StaleRecordAlert query={device} noun="device" />
-              <DeviceSections
-                key={shown.id}
-                device={shown}
-                sku={identity?.context ?? ""}
-                canBooks={canBooks}
-                layout="sheet"
-              />
-            </div>
+            <DevicePeekPage
+              key={shown.id}
+              device={shown}
+              canBooks={canBooks}
+              stale={<StaleRecordAlert query={device} noun="device" />}
+              onOpenDialog={setDialog}
+              sections={
+                <DeviceSections
+                  device={shown}
+                  canBooks={canBooks}
+                  layout="sheet"
+                />
+              }
+            />
           ) : null}
         </QueryGate>
-      ) : null}
+      )}
       {shown && canBooks ? (
         <DeviceDialogs
           device={shown}
@@ -263,7 +272,75 @@ export function DeviceSideSheet({
           onDialogChange={setDialog}
         />
       ) : null}
-    </FormSheet>
+    </DatabasePeek>
+  )
+}
+
+/**
+ * The device's page, like a Notion database page: the catalog item's photo
+ * with its brand and name (owner decision N8: no name band repeats it), the
+ * one-tap action, the register's columns as properties, then the sections.
+ * The side peek shows it whole; the full page shows it in its left column
+ * and the sections on the right.
+ */
+export function DevicePeekPage({
+  device,
+  canBooks,
+  stale,
+  onOpenDialog,
+  sections,
+}: {
+  device: DeviceView
+  canBooks: boolean
+  stale: ReactNode
+  onOpenDialog: (dialog: DeviceDialog) => void
+  /** Left out on the full page, which shows them beside the page. */
+  sections?: ReactNode
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      {stale}
+      <div className="flex flex-col gap-4">
+        <DevicePhotoHero device={device} />
+        {canBooks && hasDeviceActions(device) ? (
+          <div className="ps-6">
+            <DeviceActionChips device={device} onOpenDialog={onOpenDialog} />
+          </div>
+        ) : null}
+        <DeviceProperties device={device} canBooks={canBooks} />
+      </div>
+      {sections}
+    </div>
+  )
+}
+
+/**
+ * The Devices register's columns as the page's properties, in the open
+ * view's order and names: hiding, renaming or moving one here changes the
+ * table too. Every value only shows; purchases, sales, returns and
+ * corrections change them.
+ */
+function DeviceProperties({
+  device,
+  canBooks,
+}: {
+  device: DeviceView
+  canBooks: boolean
+}) {
+  const views = useDatabaseViews(
+    DEVICE_VIEWS_STORAGE_KEY,
+    DEFAULT_DEVICE_VIEWS,
+    "status"
+  )
+  const columns = useMemo(() => deviceColumns({ books: canBooks }), [canBooks])
+  return (
+    <DatabaseProperties
+      row={device}
+      columns={columns}
+      views={views}
+      label="Device properties"
+      idPrefix={`device-${device.id}`}
+    />
   )
 }
 
@@ -364,18 +441,21 @@ export function DeviceActionChips({
 }
 
 /**
- * Header controls beside the close button or Back: the Drawer or Full page
- * switch and a More menu to open the device's page (from the drawer), copy
- * its link, pin it to the sidebar, and for the owner and accountant correct
- * an IMEI or serial number or write it off.
+ * The ⋯ menu of a device's page, the same in the side peek and on the full
+ * page, like the customer's: how the device opens (Drawer or Full page),
+ * its page, its link and pin, then for the owner and accountant correcting
+ * an IMEI or serial number or writing it off. In the peek it is the band's
+ * own button; on the full page it sits in the header beside Drawer or Full
+ * page, which phones fold into this menu.
  */
-export function DeviceHeaderActions({
+export function DeviceActionsMenu({
   device,
   name,
   canBooks,
   layout,
   showLayout,
   onLayoutChange,
+  place,
   onCorrect,
   onWriteOff,
 }: {
@@ -386,12 +466,18 @@ export function DeviceHeaderActions({
   layout: SheetLayout
   showLayout: boolean
   onLayoutChange: (layout: SheetLayout) => void
+  /** The peek's band or the full page's header. */
+  place: "peek" | "page"
   onCorrect: () => void
   onWriteOff: () => void
 }) {
-  // Opening a device remembers it in the sidebar's Recent list; More can
-  // also pin it. The entry and the copied link open the device the way the
-  // viewer chose (drawer or full page), named by its item.
+  const isMobile = useIsMobile()
+  // The page header shows its own layout switch beside this menu on
+  // tablets and desktops.
+  const layoutInMenu = showLayout && (place === "peek" || isMobile)
+  // Opening a device remembers it in the sidebar's Recent list; the menu
+  // can also pin it. The entry and the copied link open the device the way
+  // the viewer chose (drawer or full page), named by its item.
   const navEntry = {
     href: deviceHref(device.id),
     // Two phones of one item tell apart by their numbers.
@@ -407,76 +493,112 @@ export function DeviceHeaderActions({
   // Only a device in stock or awaiting inspection can be written off.
   const canWriteOff =
     device.status === "available" || device.status === "return_hold"
+  const menuLabel = `More for ${name ?? catalogIdentity(device).name}`
 
   return (
     <>
-      {showLayout ? (
+      {place === "page" && showLayout && !isMobile ? (
         <SheetLayoutMenu layout={layout} onLayoutChange={onLayoutChange} />
       ) : null}
-      <SheetMoreMenu label="More device actions">
-        <DropdownMenuGroup>
-          {layout === "page" ? null : (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            place === "peek" ? (
+              <DatabaseBarButton aria-label={menuLabel} />
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={menuLabel}
+              />
+            )
+          }
+        >
+          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          {layoutInMenu ? (
+            <>
+              <SheetLayoutMenuItems
+                layout={layout}
+                onLayoutChange={onLayoutChange}
+              />
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
+          <DropdownMenuGroup>
+            {place === "page" ? null : (
+              <DropdownMenuItem
+                render={
+                  <Link
+                    to="/devices/$deviceId"
+                    params={{ deviceId: device.id }}
+                  />
+                }
+              >
+                <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
+                Open device page
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem
-              render={
-                <Link
-                  to="/devices/$deviceId"
-                  params={{ deviceId: device.id }}
-                />
+              onClick={() =>
+                pinned
+                  ? navMemory.unpin(navEntry.href)
+                  : navMemory.pin(navEntry)
               }
             >
-              <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
-              Open device page
+              <HugeiconsIcon
+                icon={pinned ? PinOffIcon : PinIcon}
+                aria-hidden="true"
+              />
+              {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
             </DropdownMenuItem>
-          )}
-          <DropdownMenuItem onClick={() => void copyRecordLink(navEntry.href)}>
-            <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
-            Copy link
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() =>
-              pinned ? navMemory.unpin(navEntry.href) : navMemory.pin(navEntry)
-            }
-          >
-            <HugeiconsIcon icon={PinIcon} aria-hidden="true" />
-            {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-        {canBooks && (canCorrect || canWriteOff) ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              {canCorrect ? (
-                <DropdownMenuItem onClick={onCorrect}>
-                  <HugeiconsIcon icon={PencilEdit01Icon} aria-hidden="true" />
-                  Correct IMEI or serial number
-                </DropdownMenuItem>
-              ) : null}
-              {canWriteOff ? (
-                <DropdownMenuItem variant="destructive" onClick={onWriteOff}>
-                  <HugeiconsIcon icon={PackageRemoveIcon} aria-hidden="true" />
-                  Write off
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuGroup>
-          </>
-        ) : null}
-      </SheetMoreMenu>
+            <DropdownMenuItem
+              onClick={() => void copyRecordLink(navEntry.href)}
+            >
+              <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
+              Copy link
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          {canBooks && (canCorrect || canWriteOff) ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                {canCorrect ? (
+                  <DropdownMenuItem onClick={onCorrect}>
+                    <HugeiconsIcon icon={PencilEdit01Icon} aria-hidden="true" />
+                    Correct IMEI or serial number
+                  </DropdownMenuItem>
+                ) : null}
+                {canWriteOff ? (
+                  <DropdownMenuItem variant="destructive" onClick={onWriteOff}>
+                    <HugeiconsIcon
+                      icon={PackageRemoveIcon}
+                      aria-hidden="true"
+                    />
+                    Write off
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuGroup>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   )
 }
 
 /**
- * The device's section tabs. The sheet starts on Details; the full page
+ * The device's section tabs. The peek starts on Details; the full page
  * keeps details in its left column, so its tabs start at Warranty.
  */
 export function DeviceSections({
   device,
-  sku,
   canBooks,
   layout,
 }: {
   device: DeviceView
-  sku: string
   canBooks: boolean
   layout: "sheet" | "page"
 }) {
@@ -511,7 +633,7 @@ export function DeviceSections({
       <RecordPageTabs layout={layout} list={list}>
         {fullPage ? null : (
           <TabsContent value="details" className="mt-2">
-            <DeviceDetails device={device} sku={sku} canBooks={canBooks} />
+            <DeviceDetails device={device} canBooks={canBooks} />
           </TabsContent>
         )}
         <TabsContent value="warranty" className={content}>
@@ -529,11 +651,11 @@ export function DeviceSections({
                   }
                 >
                   <RecordRow label="Status">
-                    <StatusDot
+                    <DatabaseStatusChip
                       tone={warranty.status === "active" ? "success" : "muted"}
                     >
                       {staffLabel(warranty.status)}
-                    </StatusDot>
+                    </DatabaseStatusChip>
                   </RecordRow>
                   <RecordRow label="Covered">
                     <span dir="ltr">
@@ -602,17 +724,15 @@ function DevicePhotoHero({ device }: { device: DeviceView }) {
 }
 
 /**
- * The device's details in one list: its photo, brand and model first, then
- * its item code, its IMEI and serial numbers to copy, its condition, location
- * and status, and for the owner and accountant its cost.
+ * What the properties do not show: every IMEI and serial number to copy,
+ * the notes, and for the owner and accountant what the device cost when it
+ * was bought (its current cost is the Cost property).
  */
 export function DeviceDetails({
   device,
-  sku,
   canBooks,
 }: {
   device: DeviceView
-  sku: string
   canBooks: boolean
 }) {
   const queryClient = useQueryClient()
@@ -623,20 +743,9 @@ export function DeviceDetails({
     queryClient.setQueryData(keys.device(device.id), saved)
     await queryClient.invalidateQueries({ queryKey: keys.devices("pages") })
   }
-  const hasLocation = Boolean(
-    device.location_id || device.location_code || device.location_name
-  )
   return (
     <RecordSections>
-      <DevicePhotoHero device={device} />
       <RecordSection title="Device details">
-        <RecordRow label="Item code">
-          {sku ? (
-            <bdi className="break-all">{sku}</bdi>
-          ) : (
-            <NotAdded>Unavailable</NotAdded>
-          )}
-        </RecordRow>
         {device.identifiers.length === 0 ? (
           <RecordRow label="IMEI or serial">
             <NotAdded>Not recorded</NotAdded>
@@ -667,25 +776,6 @@ export function DeviceDetails({
             )
           })
         )}
-        <RecordRow label="Condition">
-          {staffLabel(device.condition_at_acquisition)}
-        </RecordRow>
-        <RecordRow label="Location">
-          {hasLocation ? (
-            locationLabel({
-              id: device.location_id,
-              code: device.location_code,
-              name: device.location_name,
-            })
-          ) : (
-            <NotAdded>Not recorded</NotAdded>
-          )}
-        </RecordRow>
-        <RecordRow label="Status">
-          <StatusDot tone={statusTone("device", device.status)}>
-            {deviceStatusLabel(device.status)}
-          </StatusDot>
-        </RecordRow>
         {canBooks || device.notes.trim() ? (
           <InlineField
             label="Notes"
@@ -698,13 +788,6 @@ export function DeviceDetails({
       </RecordSection>
       {canBooks ? (
         <RecordSection title="Inventory value">
-          <RecordRow label="Current cost">
-            {device.current_cost !== null ? (
-              <MoneyText value={device.current_cost} />
-            ) : (
-              <NotAdded>Cost unavailable</NotAdded>
-            )}
-          </RecordRow>
           <RecordRow label="Acquisition">
             {device.acquisition_cost !== null ? (
               <MoneyText value={device.acquisition_cost} />

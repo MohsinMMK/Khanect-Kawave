@@ -14,6 +14,8 @@ export type AddItemRequest = {
   key: number
   /** Fixes the product, e.g. Add item from a product row. */
   productId?: string
+  /** Picks this edition of the fixed product, e.g. New item under an edition. */
+  trimId?: string
   /** Starts a new product under this product's brand. */
   brand?: Product | null
   kind?: Exclude<NewItemKind, "service">

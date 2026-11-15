@@ -1,68 +1,63 @@
 import { fetchSupplierRegister } from "@/lib/api"
-import { collectRegisterRows } from "@/lib/export-table"
+import type {
+  CustomPropertyFilter,
+  CustomPropertySort,
+} from "@/lib/custom-properties"
 import { keys } from "@/lib/query-keys"
-import { useRegisterPage, type TablePageSize } from "@/lib/register-state"
+import type { SupplierSort } from "@/lib/types"
 
-import type { SupplierSort, SupplierType } from "./supplier-search"
+import type { SupplierType } from "./supplier-search"
 
 /** One server query behind a Suppliers register view. */
 export type SupplierRegisterQuery = {
   archived: boolean
+  /** The view picks Active or Archived; a Status board keeps to it. */
+  statusChosen: boolean
   /** The debounced search text written to the URL. */
   settledSearch: string
   type: SupplierType | undefined
   sort: SupplierSort
+  /** The view's rules on the shop's own properties the server applies. */
+  cpFilters: readonly CustomPropertyFilter[]
+  /** A first sort key on one of the shop's own properties. */
+  cpSort: CustomPropertySort | null
 }
 
+export const SUPPLIER_BOARD_PAGE_SIZE = 20
+
 /**
- * One numbered page of the Suppliers List for one query. The key sits under
+ * The cache key of one Suppliers query and page size. It sits under
  * `keys.parties`, so every party save refreshes it.
  */
-export function useSupplierRegisterPage(
-  query: SupplierRegisterQuery,
-  paging: {
-    page: number
-    onPageChange: (page: number) => void
-    size: TablePageSize
-  }
-) {
-  return useRegisterPage({
-    queryKey: keys.supplierRegister(JSON.stringify(query)),
-    fetchPage: (offset, limit, signal) =>
-      fetchSupplierRegister(
-        {
-          status: query.archived ? "archived" : "active",
-          search: query.settledSearch || undefined,
-          entity_type: query.type,
-          sort: query.sort,
-          offset,
-          limit,
-        },
-        signal
-      ),
-    label: query.archived ? "Archived suppliers pages" : "Suppliers pages",
-    ...paging,
-  })
-}
-
-/**
- * Every supplier the register's filters match, in 100-row pages up to
- * `limit`, for a download.
- */
-export function collectSupplierRows(
+export function supplierRegisterKey(
   query: SupplierRegisterQuery,
   limit: number
 ) {
-  return collectRegisterRows(
-    (offset, pageSize) =>
-      fetchSupplierRegister({
-        status: query.archived ? "archived" : "active",
-        search: query.settledSearch || undefined,
-        entity_type: query.type,
-        sort: query.sort,
-        offset,
-        limit: pageSize,
-      }),
-    limit
+  return keys.supplierRegister(JSON.stringify({ ...query, limit }))
+}
+
+/**
+ * One offset page of the Suppliers register (docs/api.md "Suppliers
+ * register"), with the custom property filters and sort beside the
+ * register's own.
+ */
+export function fetchSupplierPage(
+  query: SupplierRegisterQuery,
+  offset: number,
+  limit: number,
+  signal?: AbortSignal
+) {
+  return fetchSupplierRegister(
+    {
+      status: query.archived ? "archived" : "active",
+      search: query.settledSearch,
+      entity_type: query.type,
+      sort: query.sort,
+      offset,
+      limit,
+      cp_filters: query.cpFilters,
+      cp_sort: query.cpSort,
+    },
+    signal
   )
 }

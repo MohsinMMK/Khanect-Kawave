@@ -18,6 +18,9 @@ export const badgeVariants = cva(
         default: "h-4.5 min-w-4.5 px-[calc(--spacing(1)-1px)] text-xs",
         lg: "h-5.5 min-w-5.5 px-[calc(--spacing(1.5)-1px)] text-sm",
         sm: "h-4 min-w-4 rounded-[.25rem] px-[calc(--spacing(1)-1px)] text-[.625rem]",
+        // A colour's sample with no words, beside the colour's name in a
+        // property's option menu.
+        swatch: "size-4 min-w-0 rounded-[.25rem] p-0",
       },
       variant: {
         default:

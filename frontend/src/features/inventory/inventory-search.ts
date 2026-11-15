@@ -1,11 +1,39 @@
+import { useState } from "react"
+
 import type { LotRegisterSortKey, LotRegisterStatus } from "@/lib/types"
-import type { RegisterSort } from "@/lib/register-state"
+import type { SortDirection } from "@/components/database/database-model"
+
+/** A legacy URL sort value: `created_desc`. */
+type RegisterSort<K extends string> = `${K}_${SortDirection}`
+
+/** Every `key_asc` / `key_desc` pair, for a route's `validateSearch`. */
+export function sortValues<K extends string>(
+  keys: readonly K[]
+): RegisterSort<K>[] {
+  return keys.flatMap((key) => [
+    `${key}_asc` as RegisterSort<K>,
+    `${key}_desc` as RegisterSort<K>,
+  ])
+}
 
 /**
  * The Inventory registers' URL search params and the values their routes
- * accept. Kept apart from the register models, whose view tabs carry icons,
- * so route parsing loads with the first page without them.
+ * accept. Kept apart from the register databases, whose columns carry
+ * icons, so route parsing loads with the first page without them.
  */
+
+/**
+ * Register state for the Inventory pages: the route's search params when
+ * the page is routed, local state otherwise (tests and embeds).
+ */
+export function useInventorySearch<S extends object>(
+  search: S | undefined,
+  onSearchChange: ((patch: Partial<S>) => void) | undefined
+): [S, (patch: Partial<S>) => void] {
+  const [local, setLocal] = useState<S>(() => ({}) as S)
+  if (search && onSearchChange) return [search, onSearchChange]
+  return [local, (patch) => setLocal((current) => ({ ...current, ...patch }))]
+}
 
 export type LotView = "all" | "expiring" | "expired"
 /** Every view, in order; also the tabs shown by default. */
@@ -14,8 +42,7 @@ export const LOT_VIEW_VALUES: readonly LotView[] = [
   "expiring",
   "expired",
 ]
-export type LotSortKey = LotRegisterSortKey
-export const LOT_SORT_KEYS: readonly LotSortKey[] = [
+export const LOT_SORT_KEYS: readonly LotRegisterSortKey[] = [
   "expiry",
   "item",
   "batch",
@@ -34,7 +61,7 @@ export type LotSearch = {
   /** Narrows the All view; the other views fix their own status. */
   status?: LotRegisterStatus
   location?: string
-  sort?: RegisterSort<LotSortKey>
+  sort?: RegisterSort<LotRegisterSortKey>
   /** The page from 2; page 1 stays out of the URL. */
   page?: number
   /** Opens that batch's sheet. */
@@ -87,7 +114,7 @@ export type StocktakeSearch = {
 }
 
 export type AdjustmentView = "all" | "removed" | "added"
-export type AdjustmentSortKey = "saved" | "reason" | "lines" | "value"
+type AdjustmentSortKey = "saved" | "reason" | "lines" | "value"
 export const ADJUSTMENT_SORT_KEYS: readonly AdjustmentSortKey[] = [
   "saved",
   "reason",

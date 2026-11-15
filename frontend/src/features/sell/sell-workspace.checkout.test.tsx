@@ -152,13 +152,13 @@ describe("Sell simplified checkout", () => {
       screen.getByRole("button", { name: "More details" })
     ).toHaveAttribute("aria-expanded", "false")
     expect(
-      screen.getByText("Today (Qatar time) · September")
+      screen.getByText("Today (shop time) · September")
     ).toBeInTheDocument()
     // Payment and the live check share one step.
     const review = screen.getByRole("region", {
       name: "Check before saving",
     })
-    expect(within(review).getByText("Today (Qatar time)")).toBeInTheDocument()
+    expect(within(review).getByText("Today (shop time)")).toBeInTheDocument()
     expect(within(review).queryByText(/server default/)).toBeNull()
     expect(within(review).getByText("Accounting period")).toBeInTheDocument()
     expect(within(review).getByText("September")).toBeInTheDocument()
@@ -277,7 +277,7 @@ describe("Sell simplified checkout", () => {
       ).toBeEnabled()
     )
     expect(
-      screen.getByText("Today (Qatar time) · September")
+      screen.getByText("Today (shop time) · September")
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("combobox", { name: "Accounting period" })

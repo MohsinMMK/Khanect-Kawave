@@ -64,8 +64,8 @@ export function TransactionDateFields({
         />
         <FieldDescription id={`${dateId}-help`}>
           {value.date
-            ? "Date in Qatar time. The time it is saved is recorded automatically."
-            : "Defaults to today in Qatar time. The time it is saved is recorded automatically."}
+            ? "Date in shop time. The time it is saved is recorded automatically."
+            : "Defaults to today in shop time. The time it is saved is recorded automatically."}
           {rules?.period
             ? ` Accounting period: ${rules.period.startsOn} to ${rules.period.endsOn}.`
             : ""}

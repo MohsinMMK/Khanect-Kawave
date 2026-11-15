@@ -12,7 +12,7 @@ import { CompactEmpty } from "@/components/compact-empty"
 import { DatePickerField } from "@/components/date-picker-field"
 import { InlineField } from "@/components/inline-field"
 import {
-  RECORD_ROWS,
+  RecordRows,
   RecordOpenRow,
   RecordSections,
 } from "@/components/record-profile"
@@ -352,6 +352,20 @@ function NoteForm({
       onSubmit={submit}
       noValidate
       className="flex min-w-0 flex-col gap-3"
+      onKeyDown={(event) => {
+        // Escape anywhere in the note (its text, the follow-up date, its
+        // buttons) stays here, so it never closes the side peek and loses
+        // the note, saved or not. The date's calendar sits outside the form
+        // on the page and handles its own Escape, as does a button whose
+        // popup is still open (it listens on the document).
+        const target = event.target as HTMLElement
+        if (
+          event.key === "Escape" &&
+          event.currentTarget.contains(target) &&
+          !target.closest('[aria-expanded="true"]')
+        )
+          event.stopPropagation()
+      }}
     >
       <Field data-invalid={shownError ? true : undefined}>
         <FieldLabel htmlFor={`${id}-body`}>{label}</FieldLabel>
@@ -370,10 +384,8 @@ function NoteForm({
             if (error) setError(null)
           }}
           onKeyDown={(event) => {
-            if (event.key === "Escape" && !pending) {
-              event.stopPropagation()
-              onCancel()
-            }
+            // Escape drops the draft, but never while it is being saved.
+            if (event.key === "Escape" && !pending) onCancel()
           }}
         />
         {shownError ? (
@@ -479,7 +491,7 @@ function NoteRow({
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {canChange ? (
           <div className="@container/record min-w-0 pb-1">
-            <dl className={RECORD_ROWS}>
+            <RecordRows>
               <InlineField
                 label="Note"
                 value={note.body}
@@ -515,7 +527,7 @@ function NoteRow({
                   }}
                 />
               </RecordOpenRow>
-            </dl>
+            </RecordRows>
           </div>
         ) : (
           <p

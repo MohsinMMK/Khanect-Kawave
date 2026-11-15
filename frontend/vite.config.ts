@@ -143,7 +143,7 @@ export default defineConfig({
         },
       },
       {
-        files: ["vite.config.ts", "qa/**/*.ts"],
+        files: ["vite.config.ts", "qa/**/*.ts", "e2e/**/*.ts"],
         env: {
           node: true,
         },
@@ -205,11 +205,13 @@ export default defineConfig({
             "catalog-label-preview-panel",
             "catalog-label-preview-physical",
             "catalog-label-print-root",
+            "catalog-label-print-row",
             "catalog-label-measure",
             "catalog-label-sample",
             "catalog-product-label-brand",
             "catalog-product-label-code",
             "catalog-product-label-copy",
+            "catalog-product-label-meta",
             "catalog-product-label-price",
             "catalog-product-label-sku",
             "catalog-product-label-variant",
@@ -361,6 +363,7 @@ export default defineConfig({
             { auto: true },
             "src/**",
             "qa/**",
+            "e2e/**",
             "vite.config.ts",
             "tsconfig*.json",
             "package.json",
@@ -378,6 +381,10 @@ export default defineConfig({
     environment: "jsdom",
     globals: false,
     pool: "vmThreads",
+    // Workers keep growing as they reuse their sandbox. Past this size a
+    // worker is replaced, which stops the suite pushing the machine into swap
+    // and freezing single tests until they time out.
+    vmMemoryLimit: "400MB",
     // Parallel files share CPU; long workflow tests need more than 5 s.
     testTimeout: 30_000,
     setupFiles: ["./src/test/setup.ts", "./src/lib/i18n/test-setup.ts"],

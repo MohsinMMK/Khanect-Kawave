@@ -1,127 +1,88 @@
-import { pageSearchPatch } from "@/lib/route-search"
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react"
+import { useCallback, useContext, useMemo, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { UserGroupIcon, UserIcon } from "@hugeicons/core-free-icons"
-import { toast } from "@/lib/toast"
+import { UserGroupIcon } from "@hugeicons/core-free-icons"
 
-import { RegisterContent } from "@/components/register-content"
-import { FilterChoice } from "@/components/filter-fields"
-import { MoneyText } from "@/components/money-text"
-import { useSheetLayout } from "@/components/record-sheet-model"
-import type { RecordListFacts } from "@/components/record-list-model"
 import {
-  type RecordsTableColumn,
-  type RecordsTableColumnMenu,
-} from "@/components/records-table"
-import { announceHiddenColumn } from "@/components/records-table-notices"
-import { StatusDot } from "@/components/register-cells"
-import type { StatusTone } from "@/lib/status-tones"
-import { RegisterDisplayMenu } from "@/components/register-display-menu"
-import { RegisterEmpty } from "@/components/register-empty"
-import { RegisterViewTabs } from "@/components/register-view-tabs"
-import { RegisterRecords } from "@/components/register-records"
-import { FieldGroup } from "@/components/ui/field"
-import { Tabs } from "@/components/ui/tabs"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { formatBusinessDate } from "@/lib/qatar"
+  customLanes,
+  serverRuleColumns,
+  useCustomProperties,
+} from "@/components/database/database-custom-properties"
+import { DatabaseRegisterPage } from "@/components/database/database-register-page"
+import {
+  viewRules,
+  type DatabaseRowDetail,
+  type DatabaseView,
+} from "@/components/database/database-model"
+import type { DatabaseEmptyWords } from "@/components/database/use-database-register-page"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
 import { fetchCustomerGroups } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
-import {
-  useRegisterTabs,
-  useStoredColumnOrder,
-  useStoredHiddenColumns,
-} from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
-import type {
-  CustomerBalance,
-  CustomerRegisterRow,
-  CustomerSortKey,
-  PartyEntityType,
-} from "@/lib/types"
-import { useUrlSearchText } from "@/lib/use-url-search-text"
-import { CustomerBoard } from "./customer-board"
-import { CustomerGroupsSheet } from "./customer-groups-sheet"
-import { CustomerBalanceFilter } from "./customer-register-controls"
+import type { CustomerRegisterRow } from "@/lib/types"
+import { keepFirstByKey, servedColumnsKey } from "@/lib/utils"
+
 import {
-  collectCustomerRows,
-  useCustomerRegisterPage,
+  CUSTOMER_VIEWS_STORAGE_KEY,
+  DEFAULT_CUSTOMER_VIEWS,
+  customerColumns,
+  customerFace,
+  customerFilters,
+  customerGroups,
+  customerQueryOf,
+  customerRuleServed,
+} from "./customer-database"
+import { CustomerGroupsSheet } from "./customer-groups-sheet"
+import {
+  CUSTOMER_BOARD_PAGE_SIZE,
+  customerRegisterKey,
+  fetchCustomerPage,
   type CustomerRegisterQuery,
 } from "./customer-register-query"
-import { useRegisterDownload } from "@/hooks/use-register-download"
-import { exportColumnsFromTable, numberCell } from "@/lib/export-table"
-import { splitSort, useTablePageSize } from "@/lib/register-state"
 import {
+  CUSTOMER_BALANCES,
   CUSTOMER_TYPES,
-  DEFAULT_CUSTOMER_SORT,
-  balanceSearchValue,
-  customerBalanceFilters,
-  customerSort,
-  customerView,
-  type CustomerView,
   type CustomersSearch,
 } from "./customer-register-search"
-import {
-  CUSTOMER_COLUMN_IDS,
-  CUSTOMER_COLUMN_ORDER_STORAGE_KEY,
-  CUSTOMER_COLUMNS_STORAGE_KEY,
-  CUSTOMER_PAGE_SIZE_STORAGE_KEY,
-  CUSTOMER_SORT_OPTIONS,
-  CUSTOMER_TABS_STORAGE_KEY,
-  CUSTOMER_VIEWS,
-  DEFAULT_CUSTOMER_TABS,
-  DEFAULT_HIDDEN_CUSTOMER_COLUMNS,
-  OPTIONAL_CUSTOMER_COLUMNS,
-  OPTIONAL_CUSTOMER_COLUMN_IDS,
-  customerBalanceLabel,
-  type CustomerColumn,
-  type OptionalCustomerColumn,
-} from "./customer-register-views"
 import { CustomerSideSheet } from "./customer-side-sheet"
+import { PartyImportSheet } from "./party-import-sheet"
+import { PARTY_SEARCH_PLACEHOLDER } from "./party-database"
+import type { PartyFieldEdit } from "./party-request"
+import { CustomerDocumentsDetail } from "./party-row-details"
 import {
   CUSTOMER_LAYOUT_STORAGE_KEY,
-  ENTITY_OPTIONS,
-  entityTypeLabel,
+  savePartyField,
 } from "./party-sheet-model"
-import {
-  PARTY_SEARCH_PLACEHOLDER,
-  partyListFacts,
-  partyRegisterColumns,
-} from "./party-register-columns"
-import { PartyImportSheet } from "./party-import-sheet"
 
-/** Overdue is recoverable, so it takes the warning tone as invoices do. */
-const BALANCE_TONE: Record<CustomerBalance, StatusTone> = {
-  overdue: "warning",
-  owing: "muted",
-  settled: "success",
+const customerId = (row: CustomerRegisterRow) => row.id
+/** A customer row unfolds to the customer's documents. */
+const CUSTOMER_DOCUMENTS_DETAIL: DatabaseRowDetail<CustomerRegisterRow> = {
+  noun: ["document", "documents"],
+  render: (row) => <CustomerDocumentsDetail partyId={row.id} />,
 }
+const customerName = (row: CustomerRegisterRow) => row.display_name
+const customerInactive = (row: CustomerRegisterRow) => !row.is_active
+const customerActive = (row: CustomerRegisterRow) => row.is_active
+const archivedView = (view: DatabaseView) =>
+  view.filters.status?.[0] === "archived"
 
-/** A customer's balance state as the register shows it: a dot and a word. */
-function CustomerBalanceStatus({ state }: { state: CustomerBalance }) {
-  return (
-    <StatusDot tone={BALANCE_TONE[state]}>
-      {customerBalanceLabel(state)}
-    </StatusDot>
-  )
+/** The Status board's lanes: each loads active or archived customers. */
+function statusLane(query: CustomerRegisterQuery, archived: boolean) {
+  return query.statusChosen && query.archived !== archived
+    ? null
+    : { ...query, archived, statusChosen: true }
 }
 
 /**
- * `/customers`: the customer register in views the viewer picks (Table, List,
- * Board, Archived), with server search, balance, type and group filters and
- * server sort. View, search, filters, sort and the customer shown in the
- * side sheet live in the URL (defaults omitted).
+ * `/customers`: the customer register on the shared database page
+ * (`DatabaseRegisterPage`). The server does the search, the filters and
+ * rules it supports (built-in and the shop's own properties) and the first
+ * sort key; other rules and later keys order the loaded rows, marked
+ * "loaded rows only". Balance, Type, Status and select-property boards
+ * load each lane's own pages. Names and contact
+ * details edit in place. The URL keeps the search and the open customer.
  */
 export function CustomersPage({
   search,
@@ -133,406 +94,236 @@ export function CustomersPage({
 }) {
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
-  // Adding follows the per-person contacts permission (import stays with
-  // the books roles); customer groups are pricing.
+  // Adding and changing follow the per-person contacts permission (import
+  // stays with the books roles); customer groups are pricing.
   const canAdd = can(user, "party_write")
   const canImport = books && canAdd
   const canManageGroups = books && can(user, "catalog_write")
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const newSale = useContext(NewSaleContext)
-  const view = customerView(search)
-  const tabs = useRegisterTabs(
-    CUSTOMER_TABS_STORAGE_KEY,
-    CUSTOMER_VIEWS,
-    DEFAULT_CUSTOMER_TABS
-  )
-  const columnsState = useStoredHiddenColumns(
-    CUSTOMER_COLUMNS_STORAGE_KEY,
-    OPTIONAL_CUSTOMER_COLUMN_IDS,
-    DEFAULT_HIDDEN_CUSTOMER_COLUMNS
-  )
-  const columnOrder = useStoredColumnOrder(
-    CUSTOMER_COLUMN_ORDER_STORAGE_KEY,
-    CUSTOMER_COLUMN_IDS
-  )
   const [groupsOpen, setGroupsOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
-  // Add customer opens the customer sheet on its add form. A saved customer
-  // is shown from its id at once, while the address catches up, so the
-  // sheet turns into the profile without closing.
-  const [adding, setAdding] = useState(false)
-  const [addedId, setAddedId] = useState<string | null>(null)
-  if (addedId && search.customer === addedId) setAddedId(null)
-  // The section menu's Add customer arrives as `create`: open the add form
-  // and drop it from the URL. The URL writer changes identity each render.
-  const searchChangeRef = useRef(onSearchChange)
-  useEffect(() => {
-    searchChangeRef.current = onSearchChange
-  })
-  const createRequested = canAdd && search.create === true
-  useEffect(() => {
-    if (!createRequested) return
-    let active = true
-    queueMicrotask(() => {
-      if (!active) return
-      setAddedId(null)
-      setAdding(true)
-      searchChangeRef.current({ create: undefined, customer: undefined })
-    })
-    return () => {
-      active = false
-    }
-  }, [createRequested])
-  const groups = useQuery({
+
+  const groupsQuery = useQuery({
     queryKey: keys.customerGroups,
     queryFn: fetchCustomerGroups,
     enabled: books,
   })
-
-  const urlQuery = search.q ?? ""
-  const [text, setText] = useUrlSearchText(urlQuery, (q) =>
-    onSearchChange({ q })
-  )
-  const settledSearch = urlQuery.trim()
-
-  const balance = customerBalanceFilters(search)
+  // Active groups, plus a retired one while the view still filters by it.
+  const allGroups = groupsQuery.data
   const groupOptions = useMemo(
     () =>
-      (groups.data ?? [])
-        .filter((group) => group.is_active || group.id === search.group)
-        .map((group) => ({ value: group.id, label: group.name })),
-    [groups.data, search.group]
+      books
+        ? (allGroups ?? [])
+            .filter((group) => group.is_active)
+            .map((group) => ({ value: group.id, label: group.name }))
+        : null,
+    [books, allGroups]
   )
-  // A group filter applies only for the books roles, who can see groups.
-  const group = books ? search.group : undefined
-  const groupName =
-    groups.data?.find((item) => item.id === group)?.name ?? "Chosen group"
-  const sort = customerSort(search)
-  const { key: sortKey, direction } = splitSort(sort)
-
-  // The register row a view handed over, so the sheet shows it at once.
-  const [openedRow, setOpenedRow] = useState<CustomerRegisterRow>()
-  const sheetRow =
-    openedRow && openedRow.id === search.customer ? openedRow : undefined
-  // With the Full page layout a row opens the customer's page as a new
-  // step, so Back returns to this register as it was left.
-  const navigate = useNavigate()
-  const sheetLayout = useSheetLayout(CUSTOMER_LAYOUT_STORAGE_KEY, {
-    onPhones: true,
-  })
-  const { fullPage } = sheetLayout
-  const openRow = useCallback(
-    (row: CustomerRegisterRow) => {
-      if (fullPage) {
-        void navigate({
-          to: "/customers/$customerId",
-          params: { customerId: row.id },
-        })
-        return
-      }
-      setOpenedRow(row)
-      onSearchChange({ customer: row.id })
+  const viewGroupOptions = useCallback(
+    (view: DatabaseView) => {
+      if (!books) return null
+      const chosen = view.filters.group ?? []
+      return (allGroups ?? [])
+        .filter((group) => group.is_active || chosen.includes(group.id))
+        .map((group) => ({ value: group.id, label: group.name }))
     },
-    [fullPage, navigate, onSearchChange]
+    [books, allGroups]
   )
-
-  function openView(next: CustomerView) {
-    onSearchChange({
-      view: next === "table" ? undefined : next,
-      page: undefined,
-    })
-  }
-
-  function setBalance(next: CustomerBalance[]) {
-    onSearchChange({ balance: balanceSearchValue(next) })
-  }
-
-  function setSort(next: typeof sort) {
-    onSearchChange({ sort: next === DEFAULT_CUSTOMER_SORT ? undefined : next })
-  }
-
-  function clearFilters() {
-    setText("")
-    onSearchChange({
-      q: undefined,
-      balance: undefined,
-      type: undefined,
-      group: undefined,
-    })
-  }
-
-  function openAdd() {
-    setAddedId(null)
-    setAdding(true)
-    if (search.customer) onSearchChange({ customer: undefined })
-  }
-
-  const query: Omit<CustomerRegisterQuery, "balance" | "limit"> = {
-    archived: view === "archived",
-    settledSearch,
-    type: search.type,
-    group,
-    sort,
-  }
-  const filtered = Boolean(
-    settledSearch || balance.length || search.type || group
+  const save = useCallback(
+    (row: CustomerRegisterRow, edit: PartyFieldEdit) =>
+      savePartyField(queryClient, row, edit, "customer"),
+    [queryClient]
   )
-
-  const chips = [
-    ...balance.map((state) => ({
-      key: `balance-${state}`,
-      kind: "Balance",
-      label: customerBalanceLabel(state),
-      clearLabel: `Clear ${customerBalanceLabel(state).toLocaleLowerCase()} filter`,
-      onClear: () => setBalance(balance.filter((item) => item !== state)),
-    })),
-    ...(search.type
-      ? [
-          {
-            key: "type",
-            kind: "Type",
-            label: entityTypeLabel(search.type),
-            clearLabel: "Clear type filter",
-            onClear: () => onSearchChange({ type: undefined }),
-          },
-        ]
-      : []),
-    ...(group
-      ? [
-          {
-            key: "group",
-            kind: "Group",
-            label: groupName,
-            clearLabel: "Clear group filter",
-            onClear: () => onSearchChange({ group: undefined }),
-          },
-        ]
-      : []),
-  ]
-
-  const { hidden, toggle: toggleColumn } = columnsState
-  const { order, move: moveColumn } = columnOrder
-  const shownIds = useMemo(
-    () => order.filter((id) => !hidden.includes(id as OptionalCustomerColumn)),
-    [order, hidden]
+  const builtIn = useMemo(
+    () => customerColumns({ canEdit: canAdd, groupOptions, save }),
+    [canAdd, groupOptions, save]
   )
-  const listFacts = useMemo(() => {
-    const byId = customerColumns(openRow)
-    return {
-      ...partyListFacts<CustomerRegisterRow>("customer", openRow),
-      value: byId.owed,
-      status: byId.balance,
-    }
-  }, [openRow])
-  const columns = useMemo(() => {
-    const byId = customerColumns(openRow)
-    return shownIds.map((id) => byId[id])
-  }, [openRow, shownIds])
-  const download = useRegisterDownload({
-    name: view === "archived" ? "Archived customers" : "Customers",
-    columns: useMemo(() => exportColumnsFromTable(columns), [columns]),
-    load: (limit) => collectCustomerRows({ ...query, balance }, limit),
+  // The shop's own properties follow the built-in columns.
+  const custom = useCustomProperties({
+    kind: "customer",
+    noun: "customers",
+    columns: builtIn,
+    rowId: customerId,
+    canWrite: canAdd,
+    editable: customerActive,
   })
-  const columnMenu: RecordsTableColumnMenu = {
-    onSort: (key, next) =>
-      setSort(
-        next ? `${key as CustomerSortKey}_${next}` : DEFAULT_CUSTOMER_SORT
-      ),
-    onMove: (id, offset) => moveColumn(id as CustomerColumn, offset, shownIds),
-    onHide: (id) => {
-      const column = id as OptionalCustomerColumn
-      toggleColumn(column, false)
-      announceHiddenColumn(
-        OPTIONAL_CUSTOMER_COLUMNS.find((item) => item.id === column)?.label ??
-          "Column",
-        () => toggleColumn(column, true)
-      )
-    },
-  }
-
-  const empty = (
-    <CustomersEmpty
-      archived={view === "archived"}
-      filtered={filtered}
-      onClearFilters={clearFilters}
-      canAdd={canAdd}
-    />
+  const columns = custom.columns
+  // Each view's columns, with `serverFilter` on those whose rules the
+  // server applies; kept per set of served columns so they stay stable.
+  const viewColumns = useMemo(() => {
+    const keep = keepFirstByKey<typeof columns>(servedColumnsKey)
+    return (view: DatabaseView) =>
+      keep(serverRuleColumns(columns, view, customerRuleServed))
+  }, [columns])
+  const byView = useCallback(
+    (view: DatabaseView) => ({ columns: viewColumns(view) }),
+    [viewColumns]
+  )
+  const lanes = useMemo(
+    () => ({
+      ...customLanes<CustomerRegisterRow, CustomerRegisterQuery>(custom.groups),
+      balance: (query: CustomerRegisterQuery, option: { value: string }) =>
+        !query.balance.length ||
+        query.balance.some((state) => state === option.value)
+          ? {
+              ...query,
+              balance: CUSTOMER_BALANCES.filter(
+                (state) => state === option.value
+              ),
+            }
+          : null,
+      type: (query: CustomerRegisterQuery, option: { value: string }) =>
+        !query.type || query.type === option.value
+          ? {
+              ...query,
+              type: CUSTOMER_TYPES.find((type) => type === option.value),
+            }
+          : null,
+      status: (query: CustomerRegisterQuery, option: { value: string }) =>
+        statusLane(query, option.value === "archived"),
+    }),
+    [custom.groups]
+  )
+  const filters = useCallback(
+    (view: DatabaseView) => customerFilters(viewGroupOptions(view)),
+    [viewGroupOptions]
+  )
+  const groups = useCallback(
+    (view: DatabaseView) => [
+      ...customerGroups({
+        canEdit: canAdd,
+        groupOptions: viewGroupOptions(view),
+        save,
+      }),
+      ...custom.groups,
+    ],
+    [canAdd, viewGroupOptions, save, custom.groups]
   )
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <Tabs
-        value={view}
-        onValueChange={(value) => openView(value as CustomerView)}
-      >
-        <WorkspaceToolbar
-          title="Customers"
-          titleIcon={UserGroupIcon}
-          viewRow
-          view={
-            <RegisterViewTabs
-              label="Customer views"
-              views={CUSTOMER_VIEWS}
-              tabs={tabs.tabs}
-              active={view}
-              onOpen={openView}
-              onAdd={tabs.add}
-              onRemove={tabs.remove}
-            />
-          }
-          search={{
-            id: "customer-search",
-            label: "Search customers",
-            placeholder: PARTY_SEARCH_PLACEHOLDER,
-            shortPlaceholder: "Search",
-            value: text,
-            onValueChange: setText,
-          }}
-          actions={
-            <RegisterDisplayMenu<CustomerSortKey, OptionalCustomerColumn>
-              sortKey={sortKey}
-              direction={direction}
-              options={CUSTOMER_SORT_OPTIONS}
-              onSortChange={(key, next) => setSort(`${key}_${next}`)}
-              columns={
-                view === "board" || view === "list"
-                  ? undefined
-                  : OPTIONAL_CUSTOMER_COLUMNS
-              }
-              layouts={view === "archived"}
-              hiddenColumns={hidden}
-              onToggleColumn={toggleColumn}
-            />
-          }
-          filters={{
-            appliedCount:
-              balance.length + (search.type ? 1 : 0) + (group ? 1 : 0),
-            onClear: () =>
-              onSearchChange({
-                balance: undefined,
-                type: undefined,
-                group: undefined,
-              }),
-            children: (
-              <FieldGroup>
-                <CustomerBalanceFilter value={balance} onChange={setBalance} />
-                <FilterChoice
-                  id="customer-type-filter"
-                  icon={UserIcon}
-                  label="Type"
-                  anyLabel="Any type"
-                  value={search.type ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({
-                      type: CUSTOMER_TYPES.find((type) => type === value) as
-                        | PartyEntityType
-                        | undefined,
-                    })
-                  }
-                  options={ENTITY_OPTIONS}
-                />
-                {books ? (
-                  <FilterChoice
-                    id="customer-group-filter"
-                    icon={UserGroupIcon}
-                    label="Group"
-                    anyLabel="Any group"
-                    value={group ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({ group: value || undefined })
-                    }
-                    options={groupOptions}
-                    disabled={!groupOptions.length}
-                  />
-                ) : null}
-              </FieldGroup>
-            ),
-          }}
-          chips={chips}
-          moreLabel="More customer actions"
-          onMorePrefetch={newSale?.warmSale}
-          moreActions={[
-            download,
-            ...(newSale
-              ? [{ label: "New sale", onSelect: () => newSale.openSale() }]
-              : []),
-            ...(canImport
-              ? [
-                  {
-                    label: "Import CSV or Excel",
-                    onSelect: () => setImportOpen(true),
-                  },
-                ]
-              : []),
-            ...(canManageGroups
-              ? [
-                  {
-                    label: "Customer groups",
-                    onSelect: () => setGroupsOpen(true),
-                  },
-                ]
-              : []),
-          ]}
-          primaryAction={
-            canAdd
-              ? { label: "Add customer", shortLabel: "Add", onClick: openAdd }
-              : null
-          }
-        />
-        <RegisterContent
-          layout={
-            view === "list" ? "list" : view === "table" ? "table" : undefined
-          }
-          aria-label={view === "archived" ? "Archived customers" : "Customers"}
-          data-view={view}
-        >
-          {view === "board" ? (
-            <CustomerBoard
-              query={query}
-              balance={balance}
-              selectedId={search.customer}
-              onOpen={openRow}
-            />
-          ) : (
-            <CustomerList
-              listFacts={listFacts}
-              query={{ ...query, balance }}
-              page={search.page ?? 1}
-              onPageChange={(page) => onSearchChange(pageSearchPatch(page))}
-              columns={columns}
-              empty={empty}
-              selectedId={search.customer}
-              onOpen={openRow}
-              columnMenu={columnMenu}
-            />
-          )}
-        </RegisterContent>
-      </Tabs>
-      <CustomerSideSheet
-        partyId={search.customer ?? addedId ?? undefined}
-        row={sheetRow}
-        sheetLayout={sheetLayout}
-        onClose={() => {
-          setAdding(false)
-          setAddedId(null)
-          onSearchChange({ customer: undefined })
-        }}
-        adding={canAdd && adding}
-        onAdded={(partyId) => {
-          setAdding(false)
-          setAddedId(partyId)
-          setText("")
-          onSearchChange({
-            view: undefined,
-            q: undefined,
-            balance: undefined,
-            type: undefined,
-            group: undefined,
-            customer: partyId,
-          })
-          toast.success("Customer saved.")
-        }}
-      />
+    <DatabaseRegisterPage
+      definition={{
+        title: "Customers",
+        icon: UserGroupIcon,
+        moreLabel: "More customer actions",
+        noun: ["customer", "customers"],
+        label: (view) =>
+          archivedView(view) ? "Archived customers" : "Customers",
+        views: {
+          storageKey: CUSTOMER_VIEWS_STORAGE_KEY,
+          defaults: DEFAULT_CUSTOMER_VIEWS,
+          firstGroup: "balance",
+        },
+        columns,
+        byView,
+        addProperty: custom.addNew,
+        filters,
+        groups,
+        rowId: customerId,
+        detail: CUSTOMER_DOCUMENTS_DETAIL,
+        rowLabel: customerName,
+        face: customerFace,
+        rowMuted: customerInactive,
+        search: {
+          label: "Search customers",
+          placeholder: PARTY_SEARCH_PLACEHOLDER,
+        },
+        source: {
+          kind: "paged",
+          queryOf: (view, settled) =>
+            customerQueryOf(view, settled, books, viewColumns(view)),
+          queryKey: customerRegisterKey,
+          fetchPage: fetchCustomerPage,
+          lanes,
+          lanePageSize: CUSTOMER_BOARD_PAGE_SIZE,
+        },
+        empty: {
+          icon: UserGroupIcon,
+          words: ({ searched, view }) => {
+            const query = customerQueryOf(view, "", books, viewColumns(view))
+            const filtered = Boolean(
+              searched ||
+              query.balance.length ||
+              query.type ||
+              query.group ||
+              viewRules(view).length
+            )
+            return customersEmptyWords(query.archived, filtered, canAdd)
+          },
+          // Clear filters keeps the Active or Archived choice.
+          keepFilters: (view): Record<string, string[]> =>
+            view.filters.status ? { status: view.filters.status } : {},
+        },
+        loadError: {
+          title: "Customers could not be loaded",
+          recovery: "Check the connection and try again.",
+        },
+      }}
+      url={{ search, onChange: onSearchChange }}
+      legacy={[
+        {
+          // A record's Back to archived customers.
+          when: (current) => current.view === "archived",
+          view: archivedView,
+          drop: { view: undefined },
+        },
+      ]}
+      record={{
+        key: "customer",
+        layoutStorageKey: CUSTOMER_LAYOUT_STORAGE_KEY,
+        // Full page opens the customer's page as a new step, so Back
+        // returns to this register as it was left.
+        fullPage: {
+          open: (row) =>
+            void navigate({
+              to: "/customers/$customerId",
+              params: { customerId: row.id },
+            }),
+        },
+        render: (slot) => (
+          <CustomerSideSheet
+            partyId={slot.id}
+            row={slot.row}
+            sheetLayout={slot.sheetLayout}
+            ids={slot.ids}
+            onSwitch={slot.onSwitch}
+            onClose={slot.onClose}
+            adding={slot.adding}
+            onAdded={slot.onAdded}
+          />
+        ),
+      }}
+      newRecord={{
+        allowed: canAdd,
+        label: "New customer",
+        hiddenIn: archivedView,
+        saved: "Customer saved.",
+      }}
+      onMorePrefetch={newSale?.warmSale}
+      moreActions={[
+        ...(newSale
+          ? [{ label: "New sale", onSelect: () => newSale.openSale() }]
+          : []),
+        ...(canImport
+          ? [
+              {
+                label: "Import CSV or Excel",
+                onSelect: () => setImportOpen(true),
+              },
+            ]
+          : []),
+        ...(canManageGroups
+          ? [
+              {
+                label: "Customer groups",
+                onSelect: () => setGroupsOpen(true),
+              },
+            ]
+          : []),
+      ]}
+    >
       {canImport ? (
         <PartyImportSheet
           open={importOpen}
@@ -545,141 +336,35 @@ export function CustomersPage({
       {canManageGroups ? (
         <CustomerGroupsSheet open={groupsOpen} onOpenChange={setGroupsOpen} />
       ) : null}
-    </div>
+    </DatabaseRegisterPage>
   )
 }
 
-function CustomerList({
-  query,
-  page,
-  onPageChange,
-  columns,
-  empty,
-  selectedId,
-  onOpen,
-  columnMenu,
-  listFacts,
-}: {
-  query: Omit<CustomerRegisterQuery, "limit">
-  page: number
-  onPageChange: (page: number) => void
-  columns: RecordsTableColumn<CustomerRegisterRow>[]
-  empty: ReactNode
-  selectedId: string | undefined
-  onOpen: (row: CustomerRegisterRow) => void
-  columnMenu: RecordsTableColumnMenu
-  listFacts: RecordListFacts<CustomerRegisterRow>
-}) {
-  const size = useTablePageSize(CUSTOMER_PAGE_SIZE_STORAGE_KEY)
-  const register = useCustomerRegisterPage(query, { page, onPageChange, size })
-  return (
-    <RegisterRecords
-      register={register}
-      columns={columns}
-      caption={query.archived ? "Archived customers" : "Customers"}
-      empty={empty}
-      selectedId={selectedId}
-      onOpen={onOpen}
-      sort={splitSort(query.sort)}
-      columnMenu={columnMenu}
-      listFacts={listFacts}
-      recovery="Customers could not be loaded. Check the connection and try again."
-    />
-  )
-}
-
-function CustomersEmpty({
-  archived,
-  filtered,
-  onClearFilters,
-  canAdd,
-}: {
-  archived: boolean
-  filtered: boolean
-  onClearFilters: () => void
-  /** Steps teach adding a customer, so only people who may add see them. */
+function customersEmptyWords(
+  archived: boolean,
+  filtered: boolean,
   canAdd: boolean
-}) {
-  const title = filtered
-    ? archived
-      ? "No matching archived customers"
-      : "No matching customers"
-    : archived
-      ? "No archived customers"
-      : "No customers yet"
-  const description = filtered
-    ? "Try another name, phone, email, balance or type."
-    : archived
-      ? "Archived customers appear here."
-      : "Add the people and businesses you sell to."
-  // Add customer stays the header's one primary action (DESIGN layout).
-  return (
-    <RegisterEmpty
-      icon={UserGroupIcon}
-      title={title}
-      description={description}
-      filtered={filtered}
-      onClearFilters={onClearFilters}
-      steps={
-        archived || !canAdd
-          ? undefined
-          : ["onboarding.empty.customers.1", "onboarding.empty.customers.2"]
+): DatabaseEmptyWords {
+  if (filtered)
+    return {
+      title: archived
+        ? "No matching archived customers"
+        : "No matching customers",
+      description: "Try another name, phone, email, balance or type.",
+      filtered,
+    }
+  return archived
+    ? {
+        title: "No archived customers",
+        description: "Archived customers appear here.",
+        filtered,
       }
-    />
-  )
-}
-
-/** Every List column by id; the viewer's order and hidden set pick from it. */
-function customerColumns(
-  onOpen: (row: CustomerRegisterRow) => void
-): Record<CustomerColumn, RecordsTableColumn<CustomerRegisterRow>> {
-  // One line per record at every width (owner direction, 18 Oct 2026).
-  // From the tablet breakpoint every column the viewer keeps shows and the
-  // table scrolls sideways; phones drop to a few columns and the side sheet
-  // holds the rest.
-  return {
-    ...partyRegisterColumns<CustomerRegisterRow>("customer", onOpen),
-    group: {
-      id: "group",
-      header: "Group",
-      hideable: true,
-      cell: (row) =>
-        row.customer_group_name ? (
-          <span dir="auto">{row.customer_group_name}</span>
-        ) : (
-          "—"
-        ),
-    },
-    balance: {
-      id: "balance",
-      header: "Balance",
-      hideable: true,
-      kind: "status",
-      cell: (row) => <CustomerBalanceStatus state={row.balance} />,
-    },
-    owed: {
-      id: "owed",
-      header: "Still owed",
-      sortKey: "owed",
-      hideable: true,
-      numeric: true,
-      exportValue: (row) => numberCell(row.owed),
-      cell: (row) => <MoneyText value={row.owed} />,
-    },
-    overdue: {
-      id: "overdue",
-      header: "Overdue",
-      hideable: true,
-      numeric: true,
-      exportValue: (row) => numberCell(row.overdue_amount),
-      cell: (row) => <MoneyText value={row.overdue_amount} />,
-    },
-    activity: {
-      id: "activity",
-      header: "Last activity",
-      sortKey: "activity",
-      hideable: true,
-      cell: (row) => formatBusinessDate(row.last_activity_on),
-    },
-  }
+    : {
+        title: "No customers yet",
+        description: "Add the people and businesses you sell to.",
+        filtered,
+        steps: canAdd
+          ? ["onboarding.empty.customers.1", "onboarding.empty.customers.2"]
+          : undefined,
+      }
 }

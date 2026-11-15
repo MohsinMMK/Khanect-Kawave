@@ -1,4 +1,5 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query"
+import type { CustomRecordKind } from "./custom-properties"
 import { businessQueryKey } from "./session-runtime"
 
 export type WarrantyPagesFilter = {
@@ -49,6 +50,12 @@ export const keys = {
   get inventory() {
     return businessQueryKey(["inventory"] as const)
   },
+  get labelPrinters() {
+    return businessQueryKey(["label-printers"] as const)
+  },
+  /** A record kind's custom properties with every record's values. */
+  customProperties: (kind: CustomRecordKind) =>
+    businessQueryKey(["custom-properties", kind] as const),
   get inventoryLocations() {
     return businessQueryKey(["inventory", "locations"] as const)
   },
@@ -173,14 +180,6 @@ export const keys = {
   },
   itemPricing: (kind: string, id: string) =>
     businessQueryKey(["pricing", "items", kind, id] as const),
-  resolvedPrice: (partyId: string, kind: string, id: string) =>
-    businessQueryKey([
-      "pricing",
-      "resolve",
-      partyId || "walk-in",
-      kind,
-      id,
-    ] as const),
   documents: (docType?: string) =>
     businessQueryKey(["documents", docType ?? "all"] as const),
   documentPages: (filter: string) =>
@@ -293,6 +292,17 @@ export function postingRefreshKeys(): QueryKey[] {
     // Home's Setup checklist ticks off the first sale, purchase and stock.
     keys.readiness,
   ]
+}
+
+/**
+ * What to refresh after a period is closed or reopened: the periods
+ * themselves and everything that shows whether its dates are locked or
+ * reads their figures — every report (operational, trial balance, profit
+ * and loss, balance sheet, the ledger) and the parties, whose statements
+ * sit beneath them.
+ */
+export function periodRefreshKeys(): QueryKey[] {
+  return [keys.periods, businessQueryKey(["reports"]), keys.parties]
 }
 
 /**

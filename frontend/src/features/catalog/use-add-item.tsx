@@ -9,7 +9,6 @@ import {
 import {
   ArrowDown01Icon,
   Package01Icon,
-  PackageAddIcon,
   PaintBoardIcon,
   SmartPhone01Icon,
   TextIcon,
@@ -17,17 +16,19 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { cn } from "cn"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import {
+  RECORD_ROW_VALUE,
   RecordFieldPair,
   RecordFieldRow,
   RecordFieldSection,
   RecordSections,
 } from "@/components/record-profile"
-import { ChoiceTiles, type ChoiceTile } from "@/components/record-sheet-parts"
+import type { ChoiceTile } from "@/components/record-sheet-parts"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -51,6 +52,7 @@ import {
   fetchVariants,
   lookupCatalogCode,
   replaceItemPricing,
+  updateProduct,
 } from "@/lib/api"
 import { compressProductPhoto } from "@/lib/image-compress"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
@@ -67,10 +69,10 @@ import { useBusinessAction } from "@/lib/use-business-action"
 import { BrandPicker } from "./brand-picker"
 import { CategoryPicker } from "./category-picker"
 import { CatalogLabelSample } from "./catalog-label-print-lazy"
-import { canPrintAsBarcode, useFitsStandardLabel } from "./label-barcode"
-import { suggestItemCode, uniqueItemCode } from "./item-code"
+import { canPrintAsBarcode } from "./label-barcode"
+import { nextShopBarcode, suggestItemCode, uniqueItemCode } from "./item-code"
 import {
-  capacityText,
+  deviceItemName,
   memoryOptions,
   parseStorage,
   splitCapacityName,
@@ -116,6 +118,18 @@ import { shopPriceRule } from "./catalog-utils"
 import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
 
 type BarcodeSource = "shop" | "box"
+
+type ItemCondition = "new" | "used" | "refurbished"
+
+const CONDITION_LABEL: Record<ItemCondition, string> = {
+  new: "New",
+  used: "Used",
+  refurbished: "Refurbished",
+}
+
+const CONDITION_OPTIONS = (
+  Object.entries(CONDITION_LABEL) as [ItemCondition, string][]
+).map(([value, label]) => ({ value, label }))
 
 /** An outside source's answer to a scan, to fill the form with. */
 type ArrivedLookup = { match: OutsideMatch; via: "barcode" | "imei" }
@@ -169,10 +183,13 @@ export function useAddItem({
   onSaved,
   onServiceSaved,
   onDone,
+  canSetCost = false,
 }: {
   /** The sheet is open on the add form. */
   active: boolean
   purpose?: "catalog" | "purchase"
+  /** The owner sets the item's reference cost; others don't see the field. */
+  canSetCost?: boolean
   request: AddItemRequest
   onOpenModelFamily?: () => void
   /** A saved item: the catalog sheet shows its profile next. */
@@ -212,11 +229,14 @@ export function useAddItem({
   const allProducts = useMemo(() => products.data ?? [], [products.data])
   const allVariants = useMemo(() => variants.data ?? [], [variants.data])
 
-  /** The kind a request starts on; none means the choice tiles show first. */
-  function startKindFor(next: AddItemRequest): NewItemKind | null {
+  /**
+   * The kind a request starts on. Add item opens straight on the form, so a
+   * request that names nothing starts as a device; the Type row, or a scan,
+   * changes it.
+   */
+  function startKindFor(next: AddItemRequest): NewItemKind {
     if (next.kind) return next.kind
-    if (next.brand) return "device"
-    if (!next.productId) return null
+    if (next.brand || !next.productId) return "device"
     const siblings = (
       queryClient.getQueryData<Variant[]>(keys.variants) ?? []
     ).filter((variant) => variant.product_id === next.productId)
@@ -227,9 +247,9 @@ export function useAddItem({
   }
 
   const [startedKey, setStartedKey] = useState(request.key)
-  const [kind, setKind] = useState<NewItemKind | null>(() =>
-    startKindFor(request)
-  )
+  const [kind, setKind] = useState<NewItemKind>(() => startKindFor(request))
+  // A scan may still set the type until the viewer, or the request, has.
+  const [kindPicked, setKindPicked] = useState(false)
   const isService = kind === "service"
   const contextual = Boolean(request.productId)
   const initialBrand = request.brand ?? null
@@ -249,6 +269,7 @@ export function useAddItem({
   const [categoryId, setCategoryId] = useState("")
 
   // Item
+  const [condition, setCondition] = useState<ItemCondition>("new")
   const [color, setColor] = useState("")
   /** A memory (RAM) choice such as "12 GB", or none. */
   const [memory, setMemory] = useState("")
@@ -258,18 +279,19 @@ export function useAddItem({
   const [size, setSize] = useState("")
   const [itemName, setItemName] = useState("")
   const [price, setPrice] = useState("")
+  /** The owner's reference cost, shown to staff when they sell. */
+  const [cost, setCost] = useState("")
   /** How devices are recorded, once chosen; until then it follows the product. */
   const [identifierChoice, setIdentifierChoice] = useState<
     "imei" | "serial" | null
   >(null)
-  const [trimId, setTrimId] = useState("")
+  const [trimId, setTrimId] = useState(request.trimId ?? "")
   const [baseUnitId, setBaseUnitId] = useState("")
+  const [moreOpen, setMoreOpen] = useState(false)
 
-  // Barcode and label
-  const [itemCode, setItemCode] = useState<string | null>(null)
-  const [barcodeSource, setBarcodeSource] = useState<BarcodeSource>(
-    purpose === "purchase" ? "box" : "shop"
-  )
+  // Barcode and label: a shop barcode is made for every item; the box's
+  // own barcode is the option.
+  const [barcodeSource, setBarcodeSource] = useState<BarcodeSource>("shop")
   const [boxBarcode, setBoxBarcode] = useState("")
 
   const [serviceName, setServiceName] = useState("")
@@ -308,24 +330,27 @@ export function useAddItem({
 
   function start(next: AddItemRequest) {
     setKind(startKindFor(next))
+    setKindPicked(false)
     setProductId(next.productId ?? "")
     setProductQuery("")
     setNewProductName(next.brand ? "" : null)
     setBrandId(next.brand?.brand_id ?? null)
     setBrandName(next.brand ? productBrand(next.brand) : "")
     setCategoryId("")
+    setCondition("new")
     setColor("")
     setMemory("")
     setStorage("")
     setSize("")
     setItemName("")
     setPrice("")
+    setCost("")
     setIdentifierChoice(null)
     specState.reset()
-    setTrimId("")
+    setTrimId(next.trimId ?? "")
     setBaseUnitId("")
-    setItemCode(null)
-    setBarcodeSource(purpose === "purchase" ? "box" : "shop")
+    setMoreOpen(false)
+    setBarcodeSource("shop")
     setBoxBarcode("")
     setServiceName("")
     setSubmitted(false)
@@ -371,7 +396,7 @@ export function useAddItem({
   const trims = useQuery({
     queryKey: businessQueryKey(["catalog", "trims", productId]),
     queryFn: () => fetchProductTrims(productId),
-    enabled: active && Boolean(product) && kind !== null && !isService,
+    enabled: active && Boolean(product) && !isService,
   })
   const activeTrims = (trims.data ?? []).filter((trim) => trim.is_active)
   // Only an edition the select can show is saved: one filled from a scanned
@@ -384,10 +409,15 @@ export function useAddItem({
     .filter((unit) => unit.is_active)
     .map((unit) => ({ value: unit.id, label: `${unit.name} (${unit.symbol})` }))
 
-  const categoryName = product
-    ? (product.category_name ?? "")
-    : ((categories.data ?? []).find((entry) => entry.id === categoryId)?.name ??
-      "")
+  // A product without a category can take one here.
+  const choosesCategory =
+    creatingProduct || Boolean(product && !product.category_id)
+  const categoryName =
+    product?.category_name ||
+    (choosesCategory
+      ? ((categories.data ?? []).find((entry) => entry.id === categoryId)
+          ?.name ?? "")
+      : "")
   const specKind = productSpecKind({
     kind,
     productName: selectedProductName,
@@ -398,16 +428,18 @@ export function useAddItem({
 
   const storageSize = parseStorage(storage)
   const memorySize = parseStorage(memory)
-  const generatedName = (
+  // Color, RAM, storage and size are all optional; the condition is saved
+  // on its own, not in the name. A device reads "Black · 12/256 GB"; an item
+  // with nothing to tell it apart is "Standard", shown as the item name's
+  // placeholder so typing replaces it.
+  const describedName =
     kind === "device"
-      ? [capacityText(memory, storage), color.trim()]
+      ? deviceItemName(color, memory, storage)
       : kind === "accessory"
-        ? [size.trim(), color.trim()]
-        : []
-  )
-    .filter(Boolean)
-    .join(" · ")
-  const resolvedName = (itemName.trim() || generatedName).trim()
+        ? [size.trim(), color.trim()].filter(Boolean).join(" · ")
+        : ""
+  const generatedItemName = describedName || (isService ? "" : "Standard")
+  const resolvedName = (itemName.trim() || generatedItemName).trim()
   const nameTaken = siblings.some((variant) =>
     sameText(variant.name, resolvedName)
   )
@@ -415,6 +447,13 @@ export function useAddItem({
   const priceError =
     price.trim() && !(canonicalPrice && moneyPositive(canonicalPrice))
       ? `Enter a price above zero, ${shopPriceRule()}.`
+      : null
+  const canonicalCost = canSetCost && cost.trim() ? parseStaffMoney(cost) : null
+  const costError =
+    canSetCost &&
+    cost.trim() &&
+    !(canonicalCost && moneyPositive(canonicalCost))
+      ? `Enter a cost above zero, ${shopPriceRule()}.`
       : null
 
   const takenCodes = useMemo(
@@ -424,7 +463,9 @@ export function useAddItem({
       ),
     [allVariants]
   )
-  const suggestedCode = uniqueItemCode(
+  // The item code is always made here; a name with no English letters still
+  // gets one.
+  const code = uniqueItemCode(
     suggestItemCode({
       brand: selectedBrand,
       product: selectedProductName,
@@ -434,27 +475,21 @@ export function useAddItem({
       storage: kind === "device" ? (storageSize?.amount ?? "") : "",
       storageUnit: storageSize?.unit ?? "GB",
       color: kind === "device" ? color : "",
-    }),
+    }) || "ITEM",
     takenCodes
   )
-  const code = (itemCode ?? suggestedCode).trim()
   const codeOwner = allVariants.find(
     (variant) =>
       sameText(variant.sku, code) ||
       (Boolean(variant.barcode) && sameText(variant.barcode ?? "", code))
   )
-  const codeError = !code
-    ? "Enter an item code."
-    : code.length > 200
-      ? "An item code can have at most 200 characters."
-      : codeOwner
-        ? `Another item already uses this code (${codeOwner.name}). Enter a different one.`
-        : barcodeSource === "shop" && !canPrintAsBarcode(code)
-          ? "Use English letters, numbers and dashes so the code prints as a barcode."
-          : null
-  const codeTooLong = !useFitsStandardLabel(
-    barcodeSource === "shop" && !codeError ? code : null
-  )
+  const codeError = codeOwner
+    ? `Another item already uses item code ${code} (${codeOwner.name}).`
+    : !canPrintAsBarcode(code)
+      ? "This item code can’t be printed. Change the product name."
+      : null
+  // A short number, so the label scans on every roll size.
+  const shopBarcode = nextShopBarcode(takenCodes)
 
   const box = boxBarcode.trim()
   const boxOwner = box
@@ -471,7 +506,7 @@ export function useAddItem({
           (boxOwner
             ? `This barcode already belongs to ${boxOwner.name} (${boxOwner.sku}).`
             : null))
-  const savedBarcode = barcodeSource === "shop" ? code : box
+  const savedBarcode = barcodeSource === "shop" ? shopBarcode : box
 
   const problems = {
     product:
@@ -493,6 +528,7 @@ export function useAddItem({
     serviceName:
       isService && !serviceName.trim() ? "Enter the service name." : null,
     price: priceError,
+    cost: isService ? null : costError,
     code: isService ? null : codeError,
     box: isService ? null : boxError,
     specs: creatingProduct && !isService ? specs.problem : null,
@@ -512,6 +548,7 @@ export function useAddItem({
     (newProductName ?? "").trim() ||
     (!initialBrand && brandId) ||
     categoryId ||
+    condition !== "new" ||
     color.trim() ||
     memory ||
     storage ||
@@ -520,7 +557,7 @@ export function useAddItem({
     specs.dirty ||
     itemName.trim() ||
     price.trim() ||
-    itemCode !== null ||
+    cost.trim() ||
     box ||
     trimId ||
     baseUnitId ||
@@ -529,9 +566,9 @@ export function useAddItem({
   )
 
   function chooseKind(next: NewItemKind) {
-    // The scan field is rebuilt once there is a type, which would drop the
-    // focus a barcode scanner's next code needs.
-    if (kind === null && document.activeElement?.id === SCAN_FIELD_ID)
+    // Changing the type rebuilds the form around the scan field, which
+    // would drop the focus a barcode scanner's next code needs.
+    if (next !== kind && document.activeElement?.id === SCAN_FIELD_ID)
       refocusScan.current = true
     setKind(next)
     setError(null)
@@ -742,9 +779,12 @@ export function useAddItem({
     const rows: ScanFillRow[] = []
     const filledSpecs: ScanFill["specifications"] = []
     let newBrand = ""
-    const fillKind = contextual || kind ? kind : found.kind
+    const scanSetsKind =
+      !contextual && !request.kind && !request.brand && !kindPicked
+    const fillKind = scanSetsKind && found.kind ? found.kind : kind
     if (fillKind === "service") return { filled, newBrand }
-    if (!contextual && kind === null && found.kind) chooseKind(found.kind)
+    if (scanSetsKind && found.kind && found.kind !== kind)
+      chooseKind(found.kind)
 
     /** Other sources' values for a field, as the form would hold them. */
     function others(
@@ -1052,11 +1092,7 @@ export function useAddItem({
       const listed = listedName(match.product)
       return `${lead}${sourceAtStart(match.sourceName)} lists it${listed ? ` as ${listed}` : ""}; the details already entered stay.${brandHint}${tail}`
     }
-    const choose =
-      kind === null && !match.product.kind
-        ? " Choose what you are adding to see the details."
-        : " Check the details before you save."
-    return `${lead}Filled the ${filledWords(filled)} from ${match.sourceName}.${choose}${brandHint}${tail}`
+    return `${lead}Filled the ${filledWords(filled)} from ${match.sourceName}. Check the details before you save.${brandHint}${tail}`
   }
 
   /** Starts a look-up, cancelling any earlier one. */
@@ -1200,14 +1236,14 @@ export function useAddItem({
 
   // Choosing the type by a scan rebuilds the scan field: focus the new one.
   useLayoutEffect(() => {
-    if (kind === null || !refocusScan.current) return
+    if (!refocusScan.current) return
     refocusScan.current = false
     document.getElementById(SCAN_FIELD_ID)?.focus()
   }, [kind])
 
   // The fields a scan's details leave empty, while its result shows.
   const stillToFill: StillToFill[] =
-    scanFill && kind !== null && !isService
+    scanFill && !isService
       ? [
           ...(creatingProduct && !brandId
             ? [{ label: "Brand", fieldId: "new-product-brand" }]
@@ -1325,6 +1361,15 @@ export function useAddItem({
         setNewProductName(null)
         target = created
       }
+      if (product && target === product && !product.category_id && categoryId) {
+        const updated = await businessAction(() =>
+          updateProduct(product.id, { category_id: categoryId })
+        )
+        queryClient.setQueryData<Product[]>(keys.products, (current) =>
+          current?.map((entry) => (entry.id === updated.id ? updated : entry))
+        )
+        target = updated
+      }
       const productForItem = target
       const variant = await businessAction(() =>
         createVariant(productForItem.id, {
@@ -1332,10 +1377,12 @@ export function useAddItem({
           barcode: savedBarcode || null,
           name: resolvedName,
           tracking_mode: kind === "device" ? "serialized" : "quantity",
-          condition_default: "new",
+          condition_default: condition,
           required_identifier_kind: kind === "device" ? identifierKind : null,
           base_unit_id: kind === "accessory" ? baseUnitId || null : null,
           trim_id: chosenTrimId || null,
+          // Only the owner may send it; the API refuses it from anyone else.
+          ...(canonicalCost ? { reference_cost: canonicalCost } : {}),
         })
       )
       let savedVariant = variant
@@ -1440,7 +1487,6 @@ export function useAddItem({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (kind === null) return
     setSubmitted(true)
     // Save waits while a scan's look-up runs, whatever submitted the form.
     if (!valid || pending || scanPending) return
@@ -1501,6 +1547,24 @@ export function useAddItem({
       disabled={pending}
     />
   )
+  // The owner's cost sits beside the price, so staff selling later can see
+  // what the item cost against what they charge.
+  const priceRows = canSetCost ? (
+    <RecordFieldPair>
+      <PriceRow
+        id="new-item-cost"
+        label="Cost price"
+        placeholder="Optional"
+        value={cost}
+        onChange={setCost}
+        problem={shown(problems.cost)}
+        disabled={pending}
+      />
+      {priceRow}
+    </RecordFieldPair>
+  ) : (
+    priceRow
+  )
 
   const modelFamilyLink =
     purpose === "catalog" && !contextual && !isService && onOpenModelFamily ? (
@@ -1524,25 +1588,26 @@ export function useAddItem({
     </Alert>
   ) : null
 
-  const typeRow =
-    kind === null ? null : (
-      <RecordFieldRow label="Type" htmlFor="new-item-kind">
-        <AppSelect
-          id="new-item-kind"
-          value={kind}
-          disabled={pending || contextual}
-          onChange={(next) => {
-            const choice = kindChoices.find((entry) => entry.value === next)
-            if (choice) chooseKind(choice.value)
-          }}
-          placeholder="Type"
-          options={kindChoices.map((choice) => ({
-            value: choice.value,
-            label: choice.label,
-          }))}
-        />
-      </RecordFieldRow>
-    )
+  const typeRow = (
+    <RecordFieldRow label="Type" htmlFor="new-item-kind">
+      <AppSelect
+        id="new-item-kind"
+        value={kind}
+        disabled={pending || contextual}
+        onChange={(next) => {
+          const choice = kindChoices.find((entry) => entry.value === next)
+          if (!choice) return
+          setKindPicked(true)
+          chooseKind(choice.value)
+        }}
+        placeholder="Type"
+        options={kindChoices.map((choice) => ({
+          value: choice.value,
+          label: choice.label,
+        }))}
+      />
+    </RecordFieldRow>
+  )
 
   const productProblem = shown(problems.product)
   const productSection = isService ? null : (
@@ -1566,55 +1631,46 @@ export function useAddItem({
               }}
             />
           </RecordFieldPair>
-          <RecordFieldPair>
-            <RecordFieldRow label="Product name" htmlFor="new-product-name">
-              <Input
-                id="new-product-name"
-                value={newProductName ?? ""}
-                autoComplete="off"
-                dir="auto"
-                disabled={pending}
-                placeholder={kind === "device" ? "iPhone 15" : "USB-C cable"}
-                aria-invalid={
-                  duplicateProduct || shown(problems.productName)
-                    ? true
-                    : undefined
-                }
-                aria-describedby={
-                  duplicateProduct || shown(problems.productName)
-                    ? "new-product-name-error"
-                    : undefined
-                }
-                onChange={(event) => setNewProductName(event.target.value)}
-              />
-              {duplicateProduct ? (
-                // Shown as soon as it matches, like a possible duplicate
-                // customer, so the existing product can be used instead.
-                <FieldError id="new-product-name-error">
-                  This product is already in the catalog.{" "}
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="text-link"
-                    onClick={() => chooseProduct(duplicateProduct.id)}
-                  >
-                    Use {duplicateProduct.name}
-                  </Button>
-                </FieldError>
-              ) : shown(problems.productName) ? (
-                <FieldError id="new-product-name-error">
-                  {problems.productName}
-                </FieldError>
-              ) : null}
-            </RecordFieldRow>
-            <CategoryPicker
-              id="new-product-category"
-              categoryId={categoryId}
-              onChange={(id) => setCategoryId(id)}
-              canWrite
+          <RecordFieldRow label="Product name" htmlFor="new-product-name">
+            <Input
+              id="new-product-name"
+              value={newProductName ?? ""}
+              autoComplete="off"
+              dir="auto"
               disabled={pending}
+              placeholder={kind === "device" ? "iPhone 15" : "USB-C cable"}
+              aria-invalid={
+                duplicateProduct || shown(problems.productName)
+                  ? true
+                  : undefined
+              }
+              aria-describedby={
+                duplicateProduct || shown(problems.productName)
+                  ? "new-product-name-error"
+                  : undefined
+              }
+              onChange={(event) => setNewProductName(event.target.value)}
             />
-          </RecordFieldPair>
+            {duplicateProduct ? (
+              // Shown as soon as it matches, like a possible duplicate
+              // customer, so the existing product can be used instead.
+              <FieldError id="new-product-name-error">
+                This product is already in the catalog.{" "}
+                <Button
+                  type="button"
+                  variant="link"
+                  size="text-link"
+                  onClick={() => chooseProduct(duplicateProduct.id)}
+                >
+                  Use {duplicateProduct.name}
+                </Button>
+              </FieldError>
+            ) : shown(problems.productName) ? (
+              <FieldError id="new-product-name-error">
+                {problems.productName}
+              </FieldError>
+            ) : null}
+          </RecordFieldRow>
           <Button
             type="button"
             variant="link"
@@ -1662,29 +1718,156 @@ export function useAddItem({
     </RecordFieldSection>
   )
 
+  // Rarely needed details stay folded, and open while they hold anything.
+  const moreHeld = Boolean(
+    itemName.trim() ||
+    condition !== "new" ||
+    categoryId ||
+    size.trim() ||
+    identifierChoice ||
+    baseUnitId ||
+    trimId ||
+    nameTaken ||
+    shown(problems.itemName)
+  )
+  const moreDetails = (
+    <Collapsible open={moreOpen || moreHeld} onOpenChange={setMoreOpen}>
+      {moreHeld ? null : (
+        <CollapsibleTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="group self-start"
+            />
+          }
+        >
+          More details
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            aria-hidden="true"
+            className="group-aria-expanded:rotate-180"
+          />
+        </CollapsibleTrigger>
+      )}
+      <CollapsibleContent>
+        <div className="flex min-w-0 flex-col gap-4 pt-3">
+          {textRow({
+            id: "new-item-name",
+            icon: TextIcon,
+            label: "Item name",
+            value: itemName || describedName,
+            onChange: setItemName,
+            problem: problems.itemName,
+            placeholder:
+              generatedItemName ||
+              (kind === "device" ? "Black · 256 GB" : "2 m · White"),
+            hint: nameTaken
+              ? "This product already has an item with this name. Check it isn’t the same item."
+              : undefined,
+          })}
+          <RecordFieldPair>
+            <RecordFieldRow label="Condition" htmlFor="new-item-condition">
+              <AppSelect
+                id="new-item-condition"
+                value={condition}
+                disabled={pending}
+                onChange={(next) =>
+                  setCondition(
+                    next === "used" || next === "refurbished" ? next : "new"
+                  )
+                }
+                placeholder="Condition"
+                options={CONDITION_OPTIONS}
+              />
+            </RecordFieldRow>
+            {choosesCategory ? (
+              <CategoryPicker
+                id={
+                  creatingProduct ? "new-product-category" : "new-item-category"
+                }
+                categoryId={categoryId}
+                onChange={(id) => setCategoryId(id)}
+                canWrite
+                disabled={pending}
+              />
+            ) : null}
+          </RecordFieldPair>
+          <RecordFieldPair>
+            {kind === "accessory"
+              ? textRow({
+                  id: "new-item-size",
+                  icon: TextIcon,
+                  label: "Size",
+                  value: size,
+                  onChange: setSize,
+                  placeholder: "2 m",
+                  maxLength: 60,
+                })
+              : null}
+            {kind === "device" ? (
+              <RecordFieldRow label="Recorded by" htmlFor="new-item-identifier">
+                <AppSelect
+                  id="new-item-identifier"
+                  value={identifierKind}
+                  disabled={pending}
+                  onChange={(next) =>
+                    setIdentifierChoice(next === "serial" ? "serial" : "imei")
+                  }
+                  placeholder="Recorded by"
+                  options={[
+                    { value: "imei", label: "IMEI" },
+                    { value: "serial", label: "Serial number" },
+                  ]}
+                />
+              </RecordFieldRow>
+            ) : null}
+            {kind === "accessory" && unitOptions.length > 0 ? (
+              <RecordFieldRow label="Unit" htmlFor="new-item-unit">
+                <AppSelect
+                  id="new-item-unit"
+                  value={baseUnitId}
+                  onChange={setBaseUnitId}
+                  placeholder="No unit"
+                  clearLabel="No unit"
+                  options={unitOptions}
+                />
+              </RecordFieldRow>
+            ) : null}
+          </RecordFieldPair>
+          {product && activeTrims.length > 0 ? (
+            <RecordFieldRow label="Edition" htmlFor="new-item-edition">
+              <AppSelect
+                id="new-item-edition"
+                value={trimId}
+                onChange={setTrimId}
+                placeholder="No edition"
+                clearLabel="No edition"
+                options={activeTrims.map((trim) => ({
+                  value: trim.id,
+                  label: trim.name,
+                }))}
+              />
+            </RecordFieldRow>
+          ) : null}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+
   const itemSection = isService ? null : (
     <RecordFieldSection title="Item">
-      <RecordFieldPair>
-        {textRow({
-          id: "new-item-color",
-          icon: PaintBoardIcon,
-          label: "Color",
-          value: color,
-          onChange: setColor,
-          placeholder: kind === "device" ? "Black" : "White",
-        })}
-        {kind === "accessory"
-          ? textRow({
-              id: "new-item-size",
-              icon: TextIcon,
-              label: "Size",
-              value: size,
-              onChange: setSize,
-              placeholder: "2 m",
-              maxLength: 60,
-            })
-          : null}
-        {kind === "device" ? (
+      {textRow({
+        id: "new-item-color",
+        icon: PaintBoardIcon,
+        label: "Color",
+        value: color,
+        onChange: setColor,
+        placeholder: "Optional",
+      })}
+      {kind === "device" ? (
+        <RecordFieldPair>
           <RecordFieldRow label="RAM" htmlFor="new-item-memory">
             <AppSelect
               id="new-item-memory"
@@ -1696,8 +1879,6 @@ export function useAddItem({
               options={memoryOptions(memory)}
             />
           </RecordFieldRow>
-        ) : null}
-        {kind === "device" ? (
           <RecordFieldRow label="Storage" htmlFor="new-item-storage">
             <AppSelect
               id="new-item-storage"
@@ -1709,146 +1890,96 @@ export function useAddItem({
               options={storageOptions(storage)}
             />
           </RecordFieldRow>
-        ) : null}
-      </RecordFieldPair>
-      {textRow({
-        id: "new-item-name",
-        icon: TextIcon,
-        label: "Item name",
-        value: itemName || generatedName,
-        onChange: setItemName,
-        problem: problems.itemName,
-        placeholder: kind === "device" ? "256 GB · Black" : "2 m · White",
-        hint: nameTaken
-          ? "This product already has an item with this name. Check it isn’t the same item."
-          : undefined,
-      })}
-      <RecordFieldPair>
-        {priceRow}
-        {kind === "device" ? (
-          <RecordFieldRow label="Recorded by" htmlFor="new-item-identifier">
-            <AppSelect
-              id="new-item-identifier"
-              value={identifierKind}
-              disabled={pending}
-              onChange={(next) =>
-                setIdentifierChoice(next === "serial" ? "serial" : "imei")
-              }
-              placeholder="Recorded by"
-              options={[
-                { value: "imei", label: "IMEI" },
-                { value: "serial", label: "Serial number" },
-              ]}
-            />
-          </RecordFieldRow>
-        ) : null}
-        {kind === "accessory" && unitOptions.length > 0 ? (
-          <RecordFieldRow label="Unit" htmlFor="new-item-unit">
-            <AppSelect
-              id="new-item-unit"
-              value={baseUnitId}
-              onChange={setBaseUnitId}
-              placeholder="No unit"
-              clearLabel="No unit"
-              options={unitOptions}
-            />
-          </RecordFieldRow>
-        ) : null}
-      </RecordFieldPair>
-      {product && activeTrims.length > 0 ? (
-        <RecordFieldRow label="Edition" htmlFor="new-item-edition">
-          <AppSelect
-            id="new-item-edition"
-            value={trimId}
-            onChange={setTrimId}
-            placeholder="No edition"
-            clearLabel="No edition"
-            options={activeTrims.map((trim) => ({
-              value: trim.id,
-              label: trim.name,
-            }))}
-          />
-        </RecordFieldRow>
+        </RecordFieldPair>
       ) : null}
+      {priceRows}
+      {moreDetails}
     </RecordFieldSection>
   )
 
   const codeProblem = shown(problems.code)
   const boxProblem = shown(problems.box)
   const barcodeSection = isService ? null : (
-    <RecordFieldSection title="Barcode and label">
-      <RecordFieldPair>
-        <RecordFieldRow label="Item code" htmlFor="new-item-code">
-          <Input
-            id="new-item-code"
-            value={itemCode ?? suggestedCode}
-            autoComplete="off"
-            spellCheck={false}
-            dir="ltr"
-            disabled={pending}
-            aria-invalid={codeProblem ? true : undefined}
-            aria-describedby={codeProblem ? "new-item-code-error" : undefined}
-            onChange={(event) => setItemCode(event.target.value)}
-          />
-          {codeProblem ? (
-            <FieldError id="new-item-code-error">{codeProblem}</FieldError>
-          ) : null}
+    <RecordFieldSection title="Barcode">
+      {barcodeSource === "shop" ? (
+        <RecordFieldRow label="Shop barcode" htmlFor="new-item-shop-barcode">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4">
+            <output
+              id="new-item-shop-barcode"
+              className={cn(RECORD_ROW_VALUE, "font-medium")}
+            >
+              <bdi dir="ltr">{shopBarcode}</bdi>
+            </output>
+            <Button
+              type="button"
+              variant="link"
+              size="text-link"
+              disabled={pending}
+              onClick={() => setBarcodeSource("box")}
+            >
+              Use the barcode on the box
+            </Button>
+          </div>
         </RecordFieldRow>
-        <RecordFieldRow label="Barcode" htmlFor="new-item-barcode">
-          <AppSelect
-            id="new-item-barcode"
-            value={barcodeSource}
+      ) : (
+        <>
+          <RecordFieldRow
+            label="Barcode on the box"
+            htmlFor="new-item-box-barcode"
+          >
+            <Input
+              id="new-item-box-barcode"
+              value={boxBarcode}
+              autoComplete="off"
+              spellCheck={false}
+              dir="ltr"
+              enterKeyHint="done"
+              placeholder="Scan it, or type the numbers"
+              disabled={pending}
+              aria-invalid={boxProblem ? true : undefined}
+              aria-describedby={
+                boxProblem ? "new-item-box-barcode-error" : undefined
+              }
+              onChange={(event) => setBoxBarcode(event.target.value)}
+              onKeyDown={(event) => {
+                // Scanners end with Enter; keep the sheet open.
+                if (event.key === "Enter") event.preventDefault()
+              }}
+            />
+            {boxProblem ? (
+              <FieldError id="new-item-box-barcode-error">
+                {boxProblem}
+              </FieldError>
+            ) : null}
+          </RecordFieldRow>
+          <Button
+            type="button"
+            variant="link"
+            size="text-link"
+            className="self-start"
             disabled={pending}
-            onChange={(next) =>
-              setBarcodeSource(next === "box" ? "box" : "shop")
-            }
-            placeholder="Barcode"
-            options={[
-              { value: "shop", label: "Print a shop barcode" },
-              { value: "box", label: "Use the barcode on the box" },
-            ]}
-          />
-        </RecordFieldRow>
-      </RecordFieldPair>
-      {barcodeSource === "box" ? (
-        <RecordFieldRow
-          label="Barcode on the box"
-          htmlFor="new-item-box-barcode"
-        >
-          <Input
-            id="new-item-box-barcode"
-            value={boxBarcode}
-            autoComplete="off"
-            spellCheck={false}
-            dir="ltr"
-            enterKeyHint="done"
-            placeholder="Scan it, or type the numbers"
-            disabled={pending}
-            aria-invalid={boxProblem ? true : undefined}
-            aria-describedby={
-              boxProblem ? "new-item-box-barcode-error" : undefined
-            }
-            onChange={(event) => setBoxBarcode(event.target.value)}
-            onKeyDown={(event) => {
-              // Scanners end with Enter; keep the sheet open.
-              if (event.key === "Enter") event.preventDefault()
+            onClick={() => {
+              setBarcodeSource("shop")
+              setBoxBarcode("")
             }}
-          />
-          {boxProblem ? (
-            <FieldError id="new-item-box-barcode-error">
-              {boxProblem}
-            </FieldError>
-          ) : null}
-        </RecordFieldRow>
-      ) : null}
-      {codeTooLong ? (
-        <Alert variant="warning">
-          <AlertTitle>This code is long for a 60 × 40 mm label</AlertTitle>
-          <AlertDescription>
-            Shorten the item code, or print on the wide label size.
-          </AlertDescription>
-        </Alert>
-      ) : null}
+          >
+            Print a shop barcode instead
+          </Button>
+        </>
+      )}
+      <RecordFieldRow
+        label="Item code"
+        htmlFor="new-item-code"
+        invalid={Boolean(codeProblem)}
+      >
+        <output
+          id="new-item-code"
+          className={cn(RECORD_ROW_VALUE, "font-medium")}
+        >
+          <bdi dir="ltr">{code}</bdi>
+        </output>
+        {codeProblem ? <FieldError>{codeProblem}</FieldError> : null}
+      </RecordFieldRow>
     </RecordFieldSection>
   )
 
@@ -1884,59 +2015,52 @@ export function useAddItem({
           />
           <p className="text-xs text-foreground/70">
             {purpose === "purchase"
-              ? "Shown at 60 × 40 mm. Print labels for what arrives after you save the purchase."
-              : "Shown at 60 × 40 mm. Choose the size and number of labels when you print."}
+              ? "Print labels for what arrives after you save the purchase."
+              : "Choose the number of labels when you print."}
           </p>
         </div>
       </CollapsibleContent>
     </Collapsible>
   )
 
-  const body =
-    kind === null ? (
-      <div className="flex min-w-0 flex-col gap-4">
-        {scanField}
-        <ChoiceTiles label="Type" choices={kindChoices} onChoose={chooseKind} />
-        {modelFamilyLink}
-      </div>
-    ) : (
-      <RecordSections key={startedKey}>
-        {isService ? (
-          <RecordFieldSection title="Service">
-            <RecordFieldPair>
-              {typeRow}
-              {textRow({
-                id: "new-service-name",
-                icon: Wrench01Icon,
-                label: "Service name",
-                value: serviceName,
-                onChange: setServiceName,
-                problem: problems.serviceName,
-                placeholder: "Screen replacement",
-                maxLength: 200,
-              })}
-            </RecordFieldPair>
-            {priceRow}
-          </RecordFieldSection>
-        ) : (
-          <>
-            {productSection}
-            {itemSection}
-            {creatingProduct ? (
-              <NewProductSpecsSection
-                idPrefix="new-product"
-                fields={specs.fields}
-                problem={shown(problems.specs)}
-                disabled={pending}
-              />
-            ) : null}
-            {barcodeSection}
-            {labelSection}
-          </>
-        )}
-        {failure}
-      </RecordSections>
-    )
+  const body = (
+    <RecordSections key={startedKey}>
+      {isService ? (
+        <RecordFieldSection title="Service">
+          <RecordFieldPair>
+            {typeRow}
+            {textRow({
+              id: "new-service-name",
+              icon: Wrench01Icon,
+              label: "Service name",
+              value: serviceName,
+              onChange: setServiceName,
+              problem: problems.serviceName,
+              placeholder: "Screen replacement",
+              maxLength: 200,
+            })}
+          </RecordFieldPair>
+          {priceRow}
+        </RecordFieldSection>
+      ) : (
+        <>
+          {productSection}
+          {itemSection}
+          {creatingProduct ? (
+            <NewProductSpecsSection
+              idPrefix="new-product"
+              fields={specs.fields}
+              problem={shown(problems.specs)}
+              disabled={pending}
+            />
+          ) : null}
+          {barcodeSection}
+          {labelSection}
+        </>
+      )}
+      {failure}
+    </RecordSections>
+  )
 
   const saveLabel = isService
     ? "Save service"
@@ -1953,16 +2077,15 @@ export function useAddItem({
         : purpose === "purchase"
           ? "It is saved to the catalog and added to this purchase."
           : undefined,
-      icon: kind === null ? PackageAddIcon : KIND_ICON[kind],
+      icon: KIND_ICON[kind],
       dirty,
       pending,
       form: { onSubmit: submit, noValidate: true },
-      footer:
-        kind === null ? null : (
-          <Button type="submit" disabled={pending || scanPending}>
-            {pending ? "Saving…" : saveLabel}
-          </Button>
-        ),
+      footer: (
+        <Button type="submit" disabled={pending || scanPending}>
+          {pending ? "Saving…" : saveLabel}
+        </Button>
+      ),
     },
     body,
     reset: () => {

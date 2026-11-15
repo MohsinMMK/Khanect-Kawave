@@ -1,19 +1,14 @@
-import { createElement, useState, type ReactNode } from "react"
 import { describe, expect, it, vi } from "vite-plus/test"
 
-import type { RecordsTableColumn } from "@/components/records-table"
 import {
   boundRows,
   buildCsv,
   collectRegisterRows,
   collectPages,
   csvRowCount,
-  exportColumnsFromTable,
   exportFilename,
   numberCell,
   printedCell,
-  reactNodeText,
-  shownNumber,
   spreadsheetSafe,
 } from "./export-table"
 
@@ -26,18 +21,6 @@ describe("spreadsheetSafe", () => {
     expect(spreadsheetSafe("\tx")).toBe("'\tx")
     expect(spreadsheetSafe("Maya Stores")).toBe("Maya Stores")
     expect(spreadsheetSafe("356938035643809")).toBe("356938035643809")
-  })
-})
-
-describe("shownNumber", () => {
-  it("reads counts and amounts as shown, without the currency code or commas", () => {
-    expect(shownNumber("1,234")).toBe(1234)
-    expect(shownNumber("QAR 1,200.50")).toBe(1200.5)
-    expect(shownNumber("-QAR 5.00")).toBe(-5)
-    expect(shownNumber("USD 12")).toBe(12)
-    expect(shownNumber("12 left")).toBe("12 left")
-    expect(shownNumber("1,23")).toBe("1,23")
-    expect(shownNumber("007")).toBe("007")
   })
 })
 
@@ -87,88 +70,25 @@ describe("csvRowCount", () => {
   })
 })
 
-describe("exportColumnsFromTable", () => {
-  type Row = { id: string; name: string; total: string; items: string }
-  const columns: RecordsTableColumn<Row>[] = [
-    { id: "photo", header: "Photo", cell: () => "img" },
-    {
-      id: "name",
-      header: "Name",
-      cell: (row) => createElement("b", null, row.name),
-    },
-    {
-      id: "total",
-      header: "Total",
-      cell: (row) => createElement("span", null, `QAR ${row.total}`),
-      exportValue: (row) => numberCell(row.total),
-    },
-    {
-      id: "items",
-      header: "Items",
-      numeric: true,
-      cell: (row) => createElement("span", null, row.items),
-    },
-    { id: "menu", header: "Menu", kind: "actions", cell: () => null },
-    { id: "blank", header: " ", cell: () => "x" },
-  ]
-
-  it("uses header text, exportValue or cell text, skips actions and photos, empties a dash cell and prints what the table shows while files keep the raw value", () => {
-    const exportColumns = exportColumnsFromTable(columns)
-    expect(exportColumns.map((column) => column.header)).toEqual([
-      "Name",
-      "Total",
-      "Items",
-    ])
-    const row = { id: "1", name: "Maya", total: "12.50", items: "4" }
-    expect(exportColumns.map((column) => column.value(row))).toEqual([
-      "Maya",
-      12.5,
-      4,
-    ])
-    expect(exportColumns[2].value({ ...row, items: "1,200 pcs" })).toBe(
-      "1,200 pcs"
-    )
-    const [dash] = exportColumnsFromTable<{ id: string }>([
-      { id: "x", header: "X", cell: () => "—" },
-    ])
-    expect(dash.value({ id: "1" })).toBe("")
-
-    const [name, total] = exportColumns
-    expect(total.value(row)).toBe(12.5)
-    expect(printedCell(total, row)).toBe("QAR 12.50")
-    expect(printedCell(name, row)).toBe("Maya")
-  })
-
-  it("reads nested text without aria-hidden parts, calls small function components for their text and falls back to children when one needs hooks", () => {
+describe("printedCell", () => {
+  it("prints a column's own text when it has one, else its value", () => {
+    const row = { total: "12.50" }
     expect(
-      reactNodeText([
-        "A",
-        createElement("span", null, [
-          "B",
-          createElement("i", { "aria-hidden": true }, "icon"),
-        ]),
-        null,
-        3,
-      ])
-    ).toBe("A B 3")
-    const Money = ({ value }: { value: string }) =>
-      createElement("span", null, `QAR ${value}`)
-    const Dot = ({ children }: { children: ReactNode }) =>
-      createElement(
-        "span",
-        null,
-        createElement("i", { "aria-hidden": true }, "*"),
-        children
+      printedCell(
+        {
+          header: "Total",
+          value: (r: typeof row) => numberCell(r.total),
+          text: (r: typeof row) => `QAR ${r.total}`,
+        },
+        row
       )
-    const NeedsState = ({ children }: { children?: ReactNode }) => {
-      useState(0)
-      return createElement("div", null, children)
-    }
-    expect(reactNodeText(createElement(Money, { value: "12.50" }))).toBe(
-      "QAR 12.50"
-    )
-    expect(reactNodeText(createElement(Dot, null, "Paid"))).toBe("Paid")
-    expect(reactNodeText(createElement(NeedsState, null, "Kept"))).toBe("Kept")
+    ).toBe("QAR 12.50")
+    expect(
+      printedCell(
+        { header: "Total", value: (r: typeof row) => numberCell(r.total) },
+        row
+      )
+    ).toBe("12.5")
   })
 })
 

@@ -136,6 +136,7 @@
   display: block;
   width: 100%;
   height: 10mm;
+  margin-inline: auto;
 }
 
 .catalog-product-label-code p {
@@ -196,16 +197,22 @@
     pointer-events: auto;
   }
 
-  .catalog-label-print-root[data-layout="single"] {
+  /* A roll prints one row of labels per page: the page is the row. */
+  .catalog-label-print-root[data-layout="roll"] {
     display: block !important;
   }
 
-  .catalog-label-print-root[data-layout="single"] .catalog-product-label {
+  .catalog-label-print-row {
+    display: grid;
+    grid-template-columns: repeat(
+      var(--catalog-label-columns),
+      var(--catalog-label-width)
+    );
+    column-gap: var(--catalog-label-gap);
     break-after: page;
   }
 
-  .catalog-label-print-root[data-layout="single"]
-    .catalog-product-label:last-child {
+  .catalog-label-print-row:last-child {
     break-after: auto;
   }
 
@@ -226,6 +233,87 @@
   line-height: 1.1;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Short labels (30 mm tall or less: 50 × 30 and 32 × 25 rolls, jewellery
+   tags, DYMO, Brother DK): no brand line, smaller type, item code and price
+   on one line when they fit, a shorter barcode. With a barcode, the variant
+   follows the name on its line. The horizontal padding stays 2.5 mm so the
+   barcode width check holds. */
+.catalog-product-label[data-density="compact"] {
+  padding: 1mm 2.5mm;
+}
+
+.catalog-product-label[data-density="compact"] h3 {
+  margin-top: 0;
+  font-size: 7pt;
+  line-height: 1.1;
+  -webkit-line-clamp: 3;
+}
+
+.catalog-product-label[data-density="compact"] .catalog-product-label-variant {
+  margin-top: 0.3mm !important;
+  font-size: 6pt;
+}
+
+.catalog-product-label[data-density="compact"]
+  h3
+  .catalog-product-label-variant {
+  font-weight: 400;
+  white-space: normal;
+}
+
+.catalog-product-label-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 1.5mm;
+  overflow: hidden;
+  margin-top: 0.3mm;
+  white-space: nowrap;
+}
+
+.catalog-product-label-meta .catalog-product-label-sku {
+  margin-top: 0 !important;
+  font-size: 6pt;
+  overflow-wrap: normal;
+}
+
+.catalog-product-label-meta .catalog-product-label-price {
+  margin-top: 0 !important;
+  margin-inline-start: auto;
+  font-size: 7.5pt;
+}
+
+.catalog-product-label[data-density="compact"] .catalog-product-label-code {
+  padding-top: 0.3mm;
+}
+
+.catalog-product-label[data-density="compact"] .catalog-label-barcode {
+  height: 5.5mm;
+}
+
+.catalog-product-label[data-density="compact"] .catalog-product-label-code p {
+  margin-top: 0.3mm;
+  font-size: 5.5pt;
+}
+
+/* Strip labels (16 mm tall or less with a barcode, such as 56 × 13 rolls):
+   the barcode sits in its own column beside the copy. */
+.catalog-product-label[data-shape="strip"] {
+  grid-template-columns: minmax(0, 1fr) var(--catalog-label-barcode-column);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
+  column-gap: 1.5mm;
+}
+
+.catalog-product-label[data-shape="strip"] .catalog-product-label-code {
+  padding-top: 0;
+}
+
+.catalog-product-label[data-shape="strip"] .catalog-label-barcode {
+  height: 6.5mm;
 }
 
 /* An unscaled label inside a form: the muted canvas of the print preview,

@@ -1,0 +1,136 @@
+[
+  {
+    "key": "stock",
+    "path": "/api/purchases",
+    "body": {
+      "idempotency_key": "large-model-stock",
+      "period_id": "large-period",
+      "party_id": "large-supplier",
+      "source": "supplier",
+      "transaction_date": "$date",
+      "backdate_reason": "Large shop fixture",
+      "accessories": [{ "variant_id": "large-item", "quantity": "1000", "unit_cost": "4.00" }],
+      "settlements": [{ "method": "bank_transfer", "amount": "4000.00" }]
+    }
+  },
+  {
+    "key": "phone_sold",
+    "path": "/api/purchases",
+    "body": {
+      "idempotency_key": "large-model-phone-sold",
+      "period_id": "large-period",
+      "party_id": "large-supplier",
+      "source": "supplier",
+      "transaction_date": "$date",
+      "backdate_reason": "Large shop fixture",
+      "devices": [
+        {
+          "variant_id": "large-model",
+          "condition": "new",
+          "unit_cost": "600.00",
+          "identifiers": [{ "identifier_type": "imei", "value": "350000000000001" }]
+        }
+      ],
+      "settlements": [{ "method": "bank_transfer", "amount": "600.00" }]
+    }
+  },
+  {
+    "key": "phones",
+    "path": "/api/purchases",
+    "body": {
+      "idempotency_key": "large-model-phones",
+      "period_id": "large-period",
+      "party_id": "large-supplier",
+      "source": "supplier",
+      "transaction_date": "$date",
+      "backdate_reason": "Large shop fixture",
+      "devices": [
+        {
+          "variant_id": "large-model",
+          "condition": "new",
+          "unit_cost": "600.00",
+          "identifiers": [{ "identifier_type": "imei", "value": "350000000000002" }]
+        },
+        {
+          "variant_id": "large-model",
+          "condition": "new",
+          "unit_cost": "600.00",
+          "identifiers": [{ "identifier_type": "imei", "value": "350000000000003" }]
+        }
+      ],
+      "settlements": [{ "method": "on_account", "amount": "1200.00" }]
+    }
+  },
+  {
+    "key": "paid",
+    "path": "/api/sales",
+    "body": {
+      "idempotency_key": "large-model-paid",
+      "period_id": "large-period",
+      "transaction_date": "$date",
+      "backdate_reason": "Large shop fixture",
+      "lines": [
+        { "kind": "accessory", "variant_id": "large-item", "quantity": "2", "unit_price": "9.50" }
+      ],
+      "settlements": [{ "method": "bank_transfer", "amount": "19.00" }]
+    }
+  },
+  {
+    "key": "owed",
+    "path": "/api/sales",
+    "body": {
+      "idempotency_key": "large-model-owed",
+      "period_id": "large-period",
+      "party_id": "large-customer",
+      "transaction_date": "$date",
+      "backdate_reason": "Large shop fixture",
+      "lines": [
+        { "kind": "accessory", "variant_id": "large-item", "quantity": "1", "unit_price": "9.50" }
+      ],
+      "settlements": [{ "method": "on_account", "amount": "9.50" }]
+    }
+  },
+  {
+    "key": "settled",
+    "path": "/api/sales",
+    "body": {
+      "idempotency_key": "large-model-settled",
+      "period_id": "large-period",
+      "party_id": "large-customer",
+      "transaction_date": "$date",
+      "backdate_reason": "Large shop fixture",
+      "lines": [
+        { "kind": "accessory", "variant_id": "large-item", "quantity": "3", "unit_price": "9.50" }
+      ],
+      "settlements": [{ "method": "on_account", "amount": "28.50" }]
+    }
+  },
+  {
+    "key": "receipt",
+    "path": "/api/receipts",
+    "body": {
+      "idempotency_key": "large-model-receipt",
+      "period_id": "large-period",
+      "party_id": "large-customer",
+      "transaction_date": "$date",
+      "backdate_reason": "Large shop fixture",
+      "settlements": [{ "method": "bank_transfer", "amount": "28.50" }],
+      "allocations": [{ "document_id": "$document:settled", "amount": "28.50" }]
+    }
+  },
+  {
+    "key": "phone_sale",
+    "path": "/api/sales",
+    "body": {
+      "idempotency_key": "large-model-phone-sale",
+      "period_id": "large-period",
+      "party_id": "large-customer",
+      "transaction_date": "$date",
+      "backdate_reason": "Large shop fixture",
+      "lines": [
+        { "kind": "device", "device_id": "$device:phone_sold", "unit_price": "950.00" }
+      ],
+      "settlements": [{ "method": "bank_transfer", "amount": "950.00" }]
+    }
+  }
+]

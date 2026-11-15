@@ -12,20 +12,17 @@ import {
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert, LoadingBlock, QueryGate } from "@/components/query-state"
 import {
-  NotAdded,
   RecordRow,
   RecordSection,
   RecordSections,
 } from "@/components/record-profile"
 import { RecordPageTabs } from "@/components/record-page"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { CompactEmpty } from "@/components/compact-empty"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
 import { displayQuantity } from "@/lib/money"
-import { QuoteStatusDot } from "@/features/sales-documents/document-status-dots"
 import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-paper"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { SalesReservationsPanel } from "@/features/sales/sales-reservations-panel"
@@ -38,7 +35,7 @@ import type { SalesWorkItem, SalesWorkSummary } from "@/lib/types"
 import { QuoteDeliveryHistory } from "./quote-delivery-history"
 import { kindLabel } from "./quote-lines"
 import { QuoteRevisionPaper } from "./quote-revision-paper"
-import { quoteExpired, salesWorkPartyName } from "./quotes-filters"
+import { QuoteLinesTable } from "./quote-row-details"
 import type { QuoteRecordActions } from "./use-quote-record-actions"
 
 /*
@@ -182,7 +179,7 @@ function QuoteDeclineFacts({
       <AlertDescription>
         {decline ? (
           <dl className="mt-2 grid min-w-0 gap-2">
-            <DeclineFact label="Declined (Qatar time)">
+            <DeclineFact label="Declined">
               {formatQatarPostedOn(decline.declined_at)}
             </DeclineFact>
             <DeclineFact label="Link recipient">
@@ -225,71 +222,41 @@ export function QuoteDetails({
 }) {
   const quote = actions.quote
   const kind = row?.kind ?? work?.kind
-  const status = work?.status ?? row?.status
-  const total = work?.total ?? row?.total
-  const party = work ?? row
-  const expiresAt = quote?.expires_at ?? row?.expires_at ?? null
-  const quoteState = quote?.state ?? row?.quote_state ?? null
   const memo = work?.memo.trim() ? work.memo : null
-  const expired =
-    status !== undefined &&
-    quoteExpired({ status, quote_state: quoteState, expires_at: expiresAt })
   const noun = kind ? kindLabel(kind) : "Quote"
+  const hasOffer = Boolean(
+    quote?.snapshot.customer_reference || quote?.snapshot.terms || memo
+  )
+  // The total, status, type, dates and customer already show once as the
+  // page's properties; only what they do not carry is here.
+  if (!hasOffer && !work?.fulfillments.length)
+    return <CompactEmpty kind="nothing-yet">Nothing more to show.</CompactEmpty>
   return (
     <RecordSections>
-      <RecordSection title={noun}>
-        <RecordRow label="Total">
-          {total ? <MoneyText value={total} /> : <NotAdded>—</NotAdded>}
-        </RecordRow>
-        <RecordRow label="Status">
-          {status ? (
-            <QuoteStatusDot
-              status={status}
-              revisionState={quoteState}
-              expired={expired}
-            />
-          ) : (
-            "—"
-          )}
-        </RecordRow>
-        <RecordRow label="Type">{kind ? kindLabel(kind) : "—"}</RecordRow>
-        <RecordRow label="Created">
-          {formatQatarPostedOn(work?.created_at ?? row?.created_at ?? null)}
-        </RecordRow>
-        {kind === "held_cart" ? null : (
-          <RecordRow label="Valid until">
-            {expiresAt ? formatQatarPostedOn(expiresAt) : "—"}
-          </RecordRow>
-        )}
-        {quote?.snapshot.customer_reference ? (
-          <RecordRow label="Reference">
-            <bdi dir="auto">{quote.snapshot.customer_reference}</bdi>
-          </RecordRow>
-        ) : null}
-        {quote?.snapshot.terms ? (
-          <RecordRow label="Terms">
-            <bdi dir="auto" className="whitespace-pre-line">
-              {quote.snapshot.terms}
-            </bdi>
-          </RecordRow>
-        ) : null}
-        <RecordRow label="Last change">
-          {formatQatarPostedOn(work?.updated_at ?? row?.updated_at ?? null)}
-        </RecordRow>
-        {memo ? (
-          // Staff only; never printed or sent to the customer.
-          <RecordRow label="Internal memo">
-            <span dir="auto" className="whitespace-pre-line">
-              {memo}
-            </span>
-          </RecordRow>
-        ) : null}
-      </RecordSection>
-      <RecordSection title="Customer">
-        <RecordRow label="Customer">
-          <bdi dir="auto">{party ? salesWorkPartyName(party) : "—"}</bdi>
-        </RecordRow>
-      </RecordSection>
+      {hasOffer ? (
+        <RecordSection title={noun}>
+          {quote?.snapshot.customer_reference ? (
+            <RecordRow label="Reference">
+              <bdi dir="auto">{quote.snapshot.customer_reference}</bdi>
+            </RecordRow>
+          ) : null}
+          {quote?.snapshot.terms ? (
+            <RecordRow label="Terms">
+              <bdi dir="auto" className="whitespace-pre-line">
+                {quote.snapshot.terms}
+              </bdi>
+            </RecordRow>
+          ) : null}
+          {memo ? (
+            // Staff only; never printed or sent to the customer.
+            <RecordRow label="Internal memo">
+              <span dir="auto" className="whitespace-pre-line">
+                {memo}
+              </span>
+            </RecordRow>
+          ) : null}
+        </RecordSection>
+      ) : null}
       {work?.fulfillments.length ? (
         <RecordSection title="Invoices">
           {work.fulfillments.map((item) => (
@@ -405,7 +372,7 @@ export function QuoteSections({
         <TabsContent value="items" className={content}>
           {gate((loaded) => (
             <div className="flex min-w-0 flex-col gap-6">
-              <QuoteLines work={loaded} />
+              <QuoteLinesTable work={loaded} />
               <SalesReservationsPanel
                 work={loaded}
                 canReserve={actions.books}
@@ -426,76 +393,6 @@ export function QuoteSections({
         ) : null}
       </RecordPageTabs>
     </Tabs>
-  )
-}
-
-/**
- * Each saved line: what remains to invoice at its saved price, the current
- * price when it changed, and whether it is available now.
- */
-function QuoteLines({ work }: { work: SalesWorkItem }) {
-  const closed = work.status === "fulfilled" || work.status === "cancelled"
-  if (!work.lines.length)
-    return <CompactEmpty kind="nothing-yet">No item lines.</CompactEmpty>
-  return (
-    <ul
-      aria-label="Lines"
-      className="flex min-w-0 flex-col divide-y divide-border"
-    >
-      {work.lines.map((line) => {
-        const unit = line.pack_symbol ?? line.base_unit_symbol
-        return (
-          <li
-            key={line.id}
-            className="flex min-w-0 flex-col gap-1 py-3 text-sm"
-          >
-            <span className="flex min-w-0 items-start justify-between gap-3">
-              <span className="flex min-w-0 flex-col gap-1">
-                <bdi className="font-medium break-words">{line.item_name}</bdi>
-                {line.sku ? (
-                  <bdi className="truncate text-xs text-muted-foreground">
-                    {line.sku}
-                  </bdi>
-                ) : null}
-              </span>
-              <span className="shrink-0 tabular-nums">
-                <MoneyText value={line.line_amount} />
-              </span>
-            </span>
-            <span className="text-xs text-muted-foreground">
-              <bdi dir="ltr">
-                {displayQuantity(line.transaction_quantity ?? line.quantity)}
-                {unit ? ` ${unit}` : ""}
-              </bdi>{" "}
-              × <MoneyText value={line.unit_price} />
-              {line.price_changed ? (
-                <>
-                  {" "}
-                  · now{" "}
-                  {line.current_unit_price ? (
-                    <MoneyText value={line.current_unit_price} />
-                  ) : (
-                    "no saved price"
-                  )}
-                </>
-              ) : null}
-              {" · "}
-              {displayQuantity(line.remaining_quantity)}{" "}
-              {line.base_unit_symbol ?? ""} remaining
-            </span>
-            {!closed && Number(line.remaining_quantity) > 0 ? (
-              <span>
-                <Badge variant={line.available ? "secondary" : "destructive"}>
-                  {line.available
-                    ? "Available now"
-                    : (line.availability_reason ?? "Unavailable")}
-                </Badge>
-              </span>
-            ) : null}
-          </li>
-        )
-      })}
-    </ul>
   )
 }
 

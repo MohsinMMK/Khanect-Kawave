@@ -1,9 +1,4 @@
 import type {
-  RegisterColumnOption,
-  RegisterSortOption,
-  SortDirection,
-} from "@/components/register-display-menu"
-import type {
   Brand,
   CatalogCategory,
   Product,
@@ -12,36 +7,22 @@ import type {
 } from "@/lib/types"
 
 /**
- * The catalog registers' data model: search and status helpers, the counts
- * and price ranges behind the Products, Brands and Categories registers, and
- * each register's columns, sort options and sort order. The cells live in
- * `catalog-register-columns.tsx`.
+ * The catalog databases' data model: the brand name helper, the counts
+ * and price ranges behind the Products, Brands and Categories databases, and
+ * each one's sort order. Columns live in `catalog-*-database.tsx`.
  */
+
+/** A sort direction for the catalog's sort helpers. */
+export type SortDirection = "asc" | "desc"
 
 export const catalogCollator = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: "base",
 })
 
-export function includesCatalogQuery(
-  value: string | null | undefined,
-  query: string
-) {
-  return String(value ?? "")
-    .toLocaleLowerCase()
-    .includes(query)
-}
-
 /** A product's brand as staff read it: the managed brand, else its text. */
 export function productBrandName(product: Product | undefined): string {
   return (product?.brand_name || product?.brand || "").trim()
-}
-
-/** Status filter shared by the Products, Items and Brands registers. */
-export type CatalogStatusFilter = "" | "active" | "archived"
-
-export function matchesStatus(isActive: boolean, filter: CatalogStatusFilter) {
-  return !filter || (filter === "active") === isActive
 }
 
 // ---------------------------------------------------------------------------
@@ -136,21 +117,7 @@ export function summarizeCategories(
 }
 
 // ---------------------------------------------------------------------------
-// Register layout: the viewer's columns, their order and the sort, with the
-// Display menu and column header menu, as on the customer register.
-
-export type RegisterSpec<C extends string, K extends string> = {
-  /** Every column in its default order; the first is the name. */
-  columnIds: readonly C[]
-  /** Columns the viewer may hide, with their Display labels. */
-  optional: readonly RegisterColumnOption<C>[]
-  optionalIds: readonly C[]
-  defaultHidden?: readonly C[]
-  hiddenKey: string
-  orderKey: string
-  sortOptions: readonly RegisterSortOption<K>[]
-  defaultSort: { key: K; direction: SortDirection }
-}
+// Sorting: each database's sort keys and order.
 
 /** Sorts a copy of `rows` by the register's chosen key and order. */
 export function sortRows<T, K extends string>(
@@ -169,65 +136,7 @@ function byNumber(left: number | null, right: number | null) {
 // ---------------------------------------------------------------------------
 // Products register: one row per product (brand and model).
 
-export type ProductColumn =
-  | "name"
-  | "brand"
-  | "category"
-  | "items"
-  | "price"
-  | "status"
 type ProductSortKey = "name" | "brand" | "items" | "price"
-
-const PRODUCT_COLUMN_IDS: readonly ProductColumn[] = [
-  "name",
-  "brand",
-  "category",
-  "items",
-  "price",
-  "status",
-]
-const PRODUCT_OPTIONAL: readonly RegisterColumnOption<ProductColumn>[] = [
-  { id: "brand", label: "Brand" },
-  { id: "category", label: "Category" },
-  { id: "items", label: "Items" },
-  { id: "price", label: "Price" },
-  { id: "status", label: "Status" },
-]
-
-export const PRODUCT_REGISTER: RegisterSpec<ProductColumn, ProductSortKey> = {
-  columnIds: PRODUCT_COLUMN_IDS,
-  optional: PRODUCT_OPTIONAL,
-  optionalIds: PRODUCT_OPTIONAL.map((column) => column.id),
-  hiddenKey: "kawave.catalog.product-columns",
-  orderKey: "kawave.catalog.product-column-order",
-  sortOptions: [
-    {
-      key: "name",
-      label: "Name",
-      directions: ["A to Z", "Z to A"],
-      initial: "asc",
-    },
-    {
-      key: "brand",
-      label: "Brand",
-      directions: ["A to Z", "Z to A"],
-      initial: "asc",
-    },
-    {
-      key: "items",
-      label: "Items",
-      directions: ["Fewest first", "Most first"],
-      initial: "desc",
-    },
-    {
-      key: "price",
-      label: "Price",
-      directions: ["Lowest first", "Highest first"],
-      initial: "asc",
-    },
-  ],
-  defaultSort: { key: "name", direction: "asc" },
-}
 
 export const PRODUCT_SORT: Record<
   ProductSortKey,
@@ -247,74 +156,7 @@ export const PRODUCT_SORT: Record<
 // ---------------------------------------------------------------------------
 // Items register: one row per item (what is sold).
 
-export type ItemColumn =
-  | "name"
-  | "sku"
-  | "product"
-  | "edition"
-  | "price"
-  | "tracking"
-  | "unit"
-  | "ident"
-  | "status"
 type ItemSortKey = "name" | "sku" | "product" | "price"
-
-const ITEM_COLUMN_IDS: readonly ItemColumn[] = [
-  "name",
-  "sku",
-  "product",
-  "edition",
-  "price",
-  "tracking",
-  "unit",
-  "ident",
-  "status",
-]
-const ITEM_OPTIONAL: readonly RegisterColumnOption<ItemColumn>[] = [
-  { id: "sku", label: "Item code" },
-  { id: "product", label: "Product" },
-  { id: "edition", label: "Edition" },
-  { id: "price", label: "Selling price" },
-  { id: "tracking", label: "Tracking" },
-  { id: "unit", label: "Unit" },
-  { id: "ident", label: "IMEI or serial" },
-  { id: "status", label: "Status" },
-]
-
-export const ITEM_REGISTER: RegisterSpec<ItemColumn, ItemSortKey> = {
-  columnIds: ITEM_COLUMN_IDS,
-  optional: ITEM_OPTIONAL,
-  optionalIds: ITEM_OPTIONAL.map((column) => column.id),
-  hiddenKey: "kawave.catalog.item-columns",
-  orderKey: "kawave.catalog.item-column-order",
-  sortOptions: [
-    {
-      key: "name",
-      label: "Name",
-      directions: ["A to Z", "Z to A"],
-      initial: "asc",
-    },
-    {
-      key: "sku",
-      label: "Item code",
-      directions: ["A to Z", "Z to A"],
-      initial: "asc",
-    },
-    {
-      key: "product",
-      label: "Product",
-      directions: ["A to Z", "Z to A"],
-      initial: "asc",
-    },
-    {
-      key: "price",
-      label: "Selling price",
-      directions: ["Lowest first", "Highest first"],
-      initial: "asc",
-    },
-  ],
-  defaultSort: { key: "product", direction: "asc" },
-}
 
 export type ItemRow = Variant & { product?: Product }
 
@@ -340,49 +182,7 @@ export const ITEM_SORT: Record<
 // ---------------------------------------------------------------------------
 // Brands register.
 
-export type BrandColumn = "name" | "products" | "items" | "status"
 type BrandSortKey = "name" | "products" | "items"
-
-const BRAND_COLUMN_IDS: readonly BrandColumn[] = [
-  "name",
-  "products",
-  "items",
-  "status",
-]
-const BRAND_OPTIONAL: readonly RegisterColumnOption<BrandColumn>[] = [
-  { id: "products", label: "Products" },
-  { id: "items", label: "Items" },
-  { id: "status", label: "Status" },
-]
-
-export const BRAND_REGISTER: RegisterSpec<BrandColumn, BrandSortKey> = {
-  columnIds: BRAND_COLUMN_IDS,
-  optional: BRAND_OPTIONAL,
-  optionalIds: BRAND_OPTIONAL.map((column) => column.id),
-  hiddenKey: "kawave.catalog.brand-columns",
-  orderKey: "kawave.catalog.brand-column-order",
-  sortOptions: [
-    {
-      key: "name",
-      label: "Name",
-      directions: ["A to Z", "Z to A"],
-      initial: "asc",
-    },
-    {
-      key: "products",
-      label: "Products",
-      directions: ["Fewest first", "Most first"],
-      initial: "desc",
-    },
-    {
-      key: "items",
-      label: "Items",
-      directions: ["Fewest first", "Most first"],
-      initial: "desc",
-    },
-  ],
-  defaultSort: { key: "name", direction: "asc" },
-}
 
 export const BRAND_SORT: Record<
   BrandSortKey,
@@ -397,44 +197,7 @@ export const BRAND_SORT: Record<
 // ---------------------------------------------------------------------------
 // Categories register.
 
-export type CategoryColumn = "name" | "products" | "items" | "status"
 type CategorySortKey = "name" | "products"
-
-const CATEGORY_COLUMN_IDS: readonly CategoryColumn[] = [
-  "name",
-  "products",
-  "items",
-  "status",
-]
-const CATEGORY_OPTIONAL: readonly RegisterColumnOption<CategoryColumn>[] = [
-  { id: "products", label: "Products" },
-  { id: "items", label: "Items" },
-  { id: "status", label: "Status" },
-]
-
-export const CATEGORY_REGISTER: RegisterSpec<CategoryColumn, CategorySortKey> =
-  {
-    columnIds: CATEGORY_COLUMN_IDS,
-    optional: CATEGORY_OPTIONAL,
-    optionalIds: CATEGORY_OPTIONAL.map((column) => column.id),
-    hiddenKey: "kawave.catalog.category-columns",
-    orderKey: "kawave.catalog.category-column-order",
-    sortOptions: [
-      {
-        key: "name",
-        label: "Name",
-        directions: ["A to Z", "Z to A"],
-        initial: "asc",
-      },
-      {
-        key: "products",
-        label: "Products",
-        directions: ["Fewest first", "Most first"],
-        initial: "desc",
-      },
-    ],
-    defaultSort: { key: "name", direction: "asc" },
-  }
 
 export const CATEGORY_SORT: Record<
   CategorySortKey,
@@ -448,43 +211,7 @@ export const CATEGORY_SORT: Record<
 // ---------------------------------------------------------------------------
 // Services register (fees; no profile, as there is no service detail API).
 
-export type ServiceColumn = "name" | "price" | "notes" | "status"
 type ServiceSortKey = "name" | "price"
-
-const SERVICE_COLUMN_IDS: readonly ServiceColumn[] = [
-  "name",
-  "price",
-  "notes",
-  "status",
-]
-const SERVICE_OPTIONAL: readonly RegisterColumnOption<ServiceColumn>[] = [
-  { id: "price", label: "Selling price" },
-  { id: "notes", label: "Notes" },
-  { id: "status", label: "Status" },
-]
-
-export const SERVICE_REGISTER: RegisterSpec<ServiceColumn, ServiceSortKey> = {
-  columnIds: SERVICE_COLUMN_IDS,
-  optional: SERVICE_OPTIONAL,
-  optionalIds: SERVICE_OPTIONAL.map((column) => column.id),
-  hiddenKey: "kawave.catalog.service-columns",
-  orderKey: "kawave.catalog.service-column-order",
-  sortOptions: [
-    {
-      key: "name",
-      label: "Name",
-      directions: ["A to Z", "Z to A"],
-      initial: "asc",
-    },
-    {
-      key: "price",
-      label: "Selling price",
-      directions: ["Lowest first", "Highest first"],
-      initial: "asc",
-    },
-  ],
-  defaultSort: { key: "name", direction: "asc" },
-}
 
 function servicePrice(row: Service) {
   const price = Number(row.base_selling_price)

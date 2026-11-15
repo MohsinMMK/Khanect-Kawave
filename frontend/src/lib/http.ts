@@ -283,6 +283,11 @@ export type RequestOptions = {
   receivesSession?: boolean
   /** Captures the authorized workspace generation at dispatch. */
   assertCurrent?: () => void
+  /**
+   * The request may outlive the page (`fetch` keepalive), for a save sent
+   * as the tab is hidden or left. Browsers cap such bodies near 64 KB.
+   */
+  keepalive?: boolean
 }
 
 export const SESSION_INVALIDATED_EVENT = "kawave-session-invalidated"
@@ -417,6 +422,7 @@ export async function apiRequest<T>(
         options.anonymous && !options.receivesSession ? "omit" : "include",
       cache: "no-store",
       signal: options.signal,
+      ...(options.keepalive ? { keepalive: true } : {}),
       headers,
       body:
         options.body === undefined ? undefined : JSON.stringify(options.body),

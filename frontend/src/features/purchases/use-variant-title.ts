@@ -39,3 +39,27 @@ export function variantOptionLabel(
 ): string {
   return `${title} · ${variant.sku}`
 }
+
+/**
+ * The item picker's choices on a draft lines table, by title and item code,
+ * with a lookup of each choice's label for the column's value.
+ */
+export function variantPickerOptions(
+  variants: readonly Variant[],
+  itemTitle: (variant: Variant) => string
+) {
+  const options = variants.map((variant) => ({
+    value: variant.id,
+    label: variantOptionLabel(itemTitle(variant), variant),
+  }))
+  const labelById = new Map(
+    options.map((option) => [option.value, option.label])
+  )
+  return { options, labelOf: (id: string) => labelById.get(id) ?? null }
+}
+
+/** A typed line quantity as a number, or null while blank or not a number. */
+export function lineQuantityValue(text: string): number | null {
+  const quantity = Number(text)
+  return text.trim() && Number.isFinite(quantity) ? quantity : null
+}

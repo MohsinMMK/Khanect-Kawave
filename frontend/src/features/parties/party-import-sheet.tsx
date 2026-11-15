@@ -1,18 +1,15 @@
 import { useBusinessAction } from "@/lib/use-business-action"
 import { useRef, useState } from "react"
 import { toast } from "@/lib/toast"
-import { FormSheet } from "@/components/form-sheet"
+import { UserGroupIcon, UserIcon } from "@hugeicons/core-free-icons"
+import { DatabaseReadCell } from "@/components/database/database-cells"
+import { DatabaseInlineTable } from "@/components/database/database-inline-table"
+import type { DatabaseColumn } from "@/components/database/database-model"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
+import { Upload01Icon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import { errorMessage } from "@/components/form-utils"
 import {
   downloadImportTemplate,
@@ -27,6 +24,44 @@ import {
   type PartyImportPreview,
   type PartyImportRow,
 } from "./party-import"
+
+/** Rows shown in the preview; every row is still validated and imported. */
+const PREVIEW_ROWS = 25
+
+function roleLabel(row: PartyImportRow) {
+  return row.is_customer && row.is_supplier
+    ? "Both"
+    : row.is_customer
+      ? "Customer"
+      : "Supplier"
+}
+
+const previewColumns: DatabaseColumn<PartyImportRow>[] = [
+  {
+    id: "name",
+    label: "Name",
+    icon: UserIcon,
+    width: 260,
+    title: true,
+    sortable: true,
+    value: (row) => row.display_name,
+    // Names always wrap, so a long name reads in full.
+    cell: (row) => (
+      <DatabaseReadCell wrapped>
+        <bdi>{row.display_name}</bdi>
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "role",
+    label: "Role",
+    icon: UserGroupIcon,
+    width: 140,
+    sortable: true,
+    value: roleLabel,
+    cell: (row) => <DatabaseReadCell>{roleLabel(row)}</DatabaseReadCell>,
+  },
+]
 
 export function PartyImportSheet({
   open,
@@ -90,8 +125,7 @@ export function PartyImportSheet({
     }
   }
   return (
-    <FormSheet
-      showMobileClose={false}
+    <RecordAddSheet
       open={open}
       onOpenChange={(value) => {
         if (!value) reset()
@@ -101,21 +135,11 @@ export function PartyImportSheet({
       description="Preview your file before saving."
       dirty={rows.length > 0}
       pending={pending}
-      size="xl"
+      icon={Upload01Icon}
+      wide
       footer={
-        <div className="flex w-full gap-3">
+        <RecordAddFooter>
           <Button
-            variant="outline"
-            disabled={pending}
-            onClick={() => {
-              reset()
-              onOpenChange(false)
-            }}
-          >
-            Close
-          </Button>
-          <Button
-            className="flex-1"
             disabled={
               pending || !rows.length || Boolean(preview?.issues.length)
             }
@@ -127,7 +151,7 @@ export function PartyImportSheet({
                 ? "Import customers and suppliers"
                 : "Preview import"}
           </Button>
-        </div>
+        </RecordAddFooter>
       }
     >
       <div className="flex flex-col gap-4">
@@ -177,38 +201,22 @@ export function PartyImportSheet({
           </ul>
         ) : null}
         {rows.length ? (
-          <Table grid>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Role</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.slice(0, 25).map((row) => (
-                <TableRow key={row.row_number}>
-                  <TableCell className="whitespace-normal">
-                    {row.display_name}
-                  </TableCell>
-                  <TableCell>
-                    {row.is_customer && row.is_supplier
-                      ? "Both"
-                      : row.is_customer
-                        ? "Customer"
-                        : "Supplier"}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : null}
-        {rows.length > 25 ? (
-          <p className="text-sm text-muted-foreground">
-            Showing 25 of {rows.length} rows. All rows are validated and
-            imported together.
-          </p>
+          <DatabaseInlineTable
+            label="Import preview"
+            storageKey="kawave.party-import.rows.views.v1"
+            columns={previewColumns}
+            rows={rows.slice(0, PREVIEW_ROWS)}
+            rowId={(row) => String(row.row_number)}
+            rowLabel={(row) => `Row ${row.row_number}`}
+            empty="No rows"
+            footer={
+              rows.length > PREVIEW_ROWS
+                ? `Showing ${PREVIEW_ROWS} of ${rows.length} rows. All rows are validated and imported together.`
+                : undefined
+            }
+          />
         ) : null}
       </div>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

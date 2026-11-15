@@ -1,411 +1,159 @@
-import { useMemo, useState } from "react"
-import {
-  Agreement01Icon,
-  Package01Icon,
-  Shield01Icon,
-  SmartPhone01Icon,
-  CheckmarkCircle02Icon,
-} from "@hugeicons/core-free-icons"
+import { useMemo, useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Shield01Icon } from "@hugeicons/core-free-icons"
+import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 
-import { RegisterContent } from "@/components/register-content"
-import { FilterChoice } from "@/components/filter-fields"
-import { IconTile } from "@/components/icon-tile"
-import { QueryGate } from "@/components/query-state"
-import { useInPlaceRecordPage } from "@/components/record-page-model"
+import { sortViewRows } from "@/components/database/database-engine"
+import {
+  viewSorts,
+  type DatabaseColumn,
+  type DatabaseView,
+} from "@/components/database/database-model"
+import { DatabaseRegisterPage } from "@/components/database/database-register-page"
+import type {
+  DatabaseLegacyLink,
+  DatabaseRecordSlot,
+  DatabaseRegisterPageOptions,
+  DatabaseRegisterUrl,
+} from "@/components/database/use-database-register-page"
 import { useSheetLayout } from "@/components/record-sheet-model"
-import {
-  RecordsTable,
-  type RecordsTableColumn,
-  type RecordsTableColumnMenu,
-} from "@/components/records-table"
-import { announceHiddenColumn } from "@/components/records-table-notices"
-import {
-  RecordLinkCell,
-  StatusDot,
-  TextCell,
-} from "@/components/register-cells"
-import {
-  RegisterDisplayMenu,
-  type SortDirection,
-} from "@/components/register-display-menu"
-import { RegisterViewTabs } from "@/components/register-view-tabs"
-import { SettlingNote, SettlingRows } from "@/components/settling-rows"
-import { TablePager } from "@/components/table-pager"
-import {
-  useCursorPages,
-  useTablePageSize,
-  useTablePaging,
-} from "@/lib/register-state"
-import { Button } from "@/components/ui/button"
-import { Tabs } from "@/components/ui/tabs"
-import {
-  WorkspaceToolbar,
-  type WorkspaceToolbarChip,
-} from "@/components/workspace-toolbar"
-import {
-  fetchWarrantyClaimPage,
-  fetchWarrantyPolicies,
-  fetchWarrantySnapshotPage,
-} from "@/lib/api"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { passesServerRules } from "@/components/database/database-server-rules"
+import { useFitBandLabels } from "@/hooks/use-fit-band-labels"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { fetchWarrantyPolicies } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { keys } from "@/lib/query-keys"
-import {
-  useRegisterTabs,
-  useStoredColumnOrder,
-  useStoredHiddenColumns,
-} from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
-import { staffLabel } from "@/lib/staff-labels"
-import type { WarrantyPolicy, WarrantySnapshotPageRecord } from "@/lib/types"
-import { useRegisterDownload } from "@/hooks/use-register-download"
-import { collectPages, exportColumnsFromTable } from "@/lib/export-table"
-import { useUrlSearchText } from "@/lib/use-url-search-text"
+import type { WarrantySnapshotPageRecord } from "@/lib/types"
 
 import { WarrantyClaimSheet } from "./warranty-claim-sheet"
+import {
+  CLAIM_VIEWS_STORAGE_KEY,
+  DEFAULT_CLAIM_VIEWS,
+  DEFAULT_DEVICE_WARRANTY_VIEWS,
+  DEFAULT_TERM_VIEWS,
+  DEVICE_WARRANTY_VIEWS_STORAGE_KEY,
+  WARRANTY_TERMS_VIEWS_STORAGE_KEY,
+  claimColumns,
+  claimFace,
+  claimFilters,
+  claimGroups,
+  claimRowLabel,
+  deviceWarrantyColumns,
+  deviceWarrantyFace,
+  deviceWarrantyFilters,
+  deviceWarrantyGroups,
+  deviceWarrantyRowLabel,
+  termColumns,
+  termFace,
+  termFilters,
+  termGroups,
+  termInView,
+  termRowLabel,
+  termSearchText,
+  useClaimSaves,
+  type ClaimRow,
+  type DeviceRow,
+  type TermRow,
+} from "./warranty-database"
 import { WarrantyPolicySheet } from "./warranty-policy-sheet"
 import {
-  warrantyStatusOptions,
-  warrantyTab,
-  type WarrantySearch,
-} from "./warranty-register-search"
+  WARRANTY_PAGE_SIZE,
+  claimQueryOf,
+  claimRegisterKey,
+  deviceQueryOf,
+  deviceRegisterKey,
+  fetchClaimRows,
+  fetchDeviceRows,
+  statusLane,
+  useDeviceRegisterAnswered,
+  useLoadedClaim,
+  useLoadedDeviceWarranty,
+  type WarrantyRegisterQuery,
+} from "./warranty-register-query"
+import { warrantyTab, type WarrantySearch } from "./warranty-register-search"
 import {
-  CLAIM_COLUMN_IDS,
   CLAIM_LAYOUT_STORAGE_KEY,
-  CLAIM_COLUMN_ORDER_STORAGE_KEY,
-  CLAIM_COLUMNS_STORAGE_KEY,
-  CLAIM_SORT_OPTIONS,
-  DEFAULT_HIDDEN_CLAIM_COLUMNS,
-  DEFAULT_HIDDEN_DEVICE_COLUMNS,
-  DEFAULT_HIDDEN_POLICY_COLUMNS,
-  DEFAULT_WARRANTY_TABS,
-  DEVICE_COLUMN_IDS,
-  DEVICE_COLUMN_ORDER_STORAGE_KEY,
-  DEVICE_COLUMNS_STORAGE_KEY,
-  DEVICE_SORT_OPTIONS,
-  OPTIONAL_CLAIM_COLUMN_IDS,
-  OPTIONAL_CLAIM_COLUMNS,
-  OPTIONAL_DEVICE_COLUMN_IDS,
-  OPTIONAL_DEVICE_COLUMNS,
-  OPTIONAL_POLICY_COLUMN_IDS,
-  OPTIONAL_POLICY_COLUMNS,
-  POLICY_COLUMN_IDS,
-  POLICY_COLUMN_ORDER_STORAGE_KEY,
-  POLICY_COLUMNS_STORAGE_KEY,
-  POLICY_SORT_OPTIONS,
   SNAPSHOT_LAYOUT_STORAGE_KEY,
-  WARRANTY_TABS_STORAGE_KEY,
   WARRANTY_VIEWS,
-  type ClaimColumn,
-  type DeviceColumn,
-  type DeviceSortKey,
-  type OptionalClaimColumn,
-  type OptionalDeviceColumn,
-  type OptionalPolicyColumn,
-  type PolicyColumn,
-  type PolicySortKey,
 } from "./warranty-register-views"
-import { ClaimStatusDot, WarrantyStatusDot } from "./warranty-shared"
-import {
-  deviceLabel,
-  formatDate,
-  primaryDeviceLabel,
-  type ClaimRecord,
-  type WarrantyTab,
-} from "./warranty-shared-model"
-import { formatShopDay } from "@/lib/qatar"
-import { RegisterEmpty } from "@/components/register-empty"
+import type { ClaimRecord, WarrantyTab } from "./warranty-shared-model"
 import { useWarrantySnapshotLookup } from "./warranty-snapshot-lookup"
 import { WarrantySnapshotSheet } from "./warranty-snapshot-sheet"
+import { WarrantyTermPeek } from "./warranty-term-peek"
 
-type ClaimRow = ClaimRecord & { id: string }
-type DeviceRow = WarrantySnapshotPageRecord & { id: string }
+const LANE_PAGE_SIZE = 25
+/** Warranty terms only peek; this choice is never offered or saved. */
+const TERM_LAYOUT_STORAGE_KEY = "kawave.warranty-terms.layout.v1"
 
-/** The register's picture: an icon tile. */
-function nameTile(icon: typeof Package01Icon) {
-  return (
-    <IconTile size="xs">
-      <HugeiconsIcon icon={icon} aria-hidden="true" className="size-4" />
-    </IconTile>
-  )
+const rowIdOf = (row: { id: string }) => row.id
+
+/** An older link's status opens the shown register's view for it, once. */
+const STATUS_LINK: DatabaseLegacyLink<WarrantySearch> = {
+  when: (search) => Boolean(search.status),
+  view: (view, search) => view.filters.status?.[0] === search.status,
+  drop: { status: undefined },
 }
 
-function claimColumns(
-  open: (row: ClaimRow) => void
-): Record<ClaimColumn, RecordsTableColumn<ClaimRow>> {
-  return {
-    name: {
-      id: "name",
-      header: "Device",
-      media: () => nameTile(Package01Icon),
-      cell: (row) => (
-        <RecordLinkCell
-          label={primaryDeviceLabel(row.device)}
-          accessibleLabel={`View ${deviceLabel(row.device)} claim — ${staffLabel(row.claim.status)}`}
-          onOpen={() => open(row)}
-        />
-      ),
-    },
-    status: {
-      id: "status",
-      header: "Status",
-      hideable: true,
-      cell: (row) => <ClaimStatusDot value={row.claim.status} />,
-    },
-    note: {
-      id: "note",
-      header: "Note",
-      hideable: true,
-      cell: (row) => <TextCell value={row.claim.notes} />,
-    },
-    warranty: {
-      id: "warranty",
-      header: "Warranty",
-      hideable: true,
-      cell: (row) =>
-        row.snapshot ? <WarrantyStatusDot value={row.snapshot.status} /> : "—",
-    },
-    ends: {
-      id: "ends",
-      header: "Warranty ends",
-      hideable: true,
-      cell: (row) => (row.snapshot ? formatDate(row.snapshot.ends_on) : "—"),
-    },
-    recorded: {
-      id: "recorded",
-      header: "Recorded",
-      hideable: true,
-      sortKey: "recorded",
-      cell: (row) => formatShopDay(row.claim.created_at),
-    },
-    updated: {
-      id: "updated",
-      header: "Last changed",
-      hideable: true,
-      cell: (row) => formatShopDay(row.claim.updated_at),
-    },
+/** The records a register opens; one shows at a time. */
+const RECORD_KEYS = ["claim", "warranty", "term"] as const
+
+/** What every register on the page shares: the URL, the title band and the claim form. */
+type WarrantyPage = {
+  search: WarrantySearch
+  onSearchChange: (patch: Partial<WarrantySearch>) => void
+  /** The URL as the registers write it: opening one record closes the others. */
+  url: DatabaseRegisterUrl<WarrantySearch>
+  books: boolean
+  policies: UseQueryResult<TermRow[]>
+  titleBand: DatabaseRegisterPageOptions<
+    unknown,
+    unknown,
+    WarrantySearch
+  >["titleBand"]
+  moreActions: DatabaseRegisterPageOptions<
+    unknown,
+    unknown,
+    WarrantySearch
+  >["moreActions"]
+  /** Record claim note's add form, open from any register. */
+  claim: {
+    adding: boolean
+    addStart: WarrantySnapshotPageRecord | null
+    /** The claim just saved, while the address catches up. */
+    addedId: string | null
+    saved: ClaimRecord | null
+    added: (record: ClaimRecord) => void
+    reset: () => void
   }
-}
-
-function deviceColumns(
-  open: (row: DeviceRow) => void
-): Record<DeviceColumn, RecordsTableColumn<DeviceRow>> {
-  return {
-    name: {
-      id: "name",
-      header: "Device",
-      media: () => nameTile(SmartPhone01Icon),
-      cell: (row) => (
-        <RecordLinkCell
-          label={primaryDeviceLabel(row.device)}
-          accessibleLabel={`View ${deviceLabel(row.device)} warranty`}
-          onOpen={() => open(row)}
-        />
-      ),
-    },
-    status: {
-      id: "status",
-      header: "Warranty",
-      hideable: true,
-      cell: (row) => <WarrantyStatusDot value={row.snapshot.status} />,
-    },
-    starts: {
-      id: "starts",
-      header: "Starts",
-      hideable: true,
-      cell: (row) => formatDate(row.snapshot.starts_on),
-    },
-    ends: {
-      id: "ends",
-      header: "Ends",
-      hideable: true,
-      sortKey: "ends",
-      cell: (row) => formatDate(row.snapshot.ends_on),
-    },
-    coverage: {
-      id: "coverage",
-      header: "Coverage",
-      hideable: true,
-      cell: (row) => (
-        <TextCell
-          value={row.snapshot.coverage_text.trim() || "No saved coverage text"}
-        />
-      ),
-    },
-    sale: {
-      id: "sale",
-      header: "Sale",
-      hideable: true,
-      cell: (row) =>
-        row.snapshot.sale_document_id ? (
-          <Button
-            variant="link"
-            size="text-link"
-            nativeButton={false}
-            render={
-              <Link
-                to="/documents/$documentId"
-                params={{ documentId: row.snapshot.sale_document_id }}
-              />
-            }
-          >
-            View sale
-          </Button>
-        ) : (
-          "—"
-        ),
-    },
-  }
-}
-
-function policyColumns(): Record<
-  PolicyColumn,
-  RecordsTableColumn<WarrantyPolicy>
-> {
-  return {
-    name: {
-      id: "name",
-      header: "Name",
-      sortKey: "name",
-      media: () => nameTile(Agreement01Icon),
-      cell: (policy) => (
-        <bdi className="min-w-0 truncate" title={policy.name}>
-          {policy.name}
-        </bdi>
-      ),
-    },
-    status: {
-      id: "status",
-      header: "Status",
-      hideable: true,
-      cell: (policy) => (
-        <StatusDot tone={policy.is_active ? "success" : "muted"}>
-          {policy.is_active ? "Active" : "Inactive"}
-        </StatusDot>
-      ),
-    },
-    duration: {
-      id: "duration",
-      header: "Duration",
-      hideable: true,
-      sortKey: "duration",
-      cell: (policy) =>
-        policy.duration_days === null
-          ? "No fixed duration"
-          : `${policy.duration_days} days`,
-    },
-    coverage: {
-      id: "coverage",
-      header: "Coverage",
-      hideable: true,
-      cell: (policy) => (
-        <TextCell
-          value={policy.coverage_text.trim() || "No coverage text recorded"}
-        />
-      ),
-    },
-  }
-}
-
-/** The device warranties in the order the table shows them. */
-type RegisterFilter = {
-  search: string | undefined
-  status: string | undefined
-}
-
-/** One page of claim notes as register rows, for the table and Download. */
-function fetchClaimRows(
-  filter: RegisterFilter,
-  cursor: string | null | undefined,
-  limit: number,
-  signal?: AbortSignal
-) {
-  return fetchWarrantyClaimPage(
-    { ...filter, cursor: cursor ?? undefined, limit },
-    signal
-  ).then((page) => ({
-    ...page,
-    rows: page.items.map((record): ClaimRow => ({
-      ...record,
-      id: record.claim.id,
-    })),
-  }))
-}
-
-/** One page of device warranties as register rows, for the table and Download. */
-function fetchDeviceRows(
-  filter: RegisterFilter,
-  cursor: string | null | undefined,
-  limit: number,
-  signal?: AbortSignal
-) {
-  return fetchWarrantySnapshotPage(
-    { ...filter, cursor: cursor ?? undefined, limit },
-    signal
-  ).then((page) => ({
-    ...page,
-    rows: page.items.map((record): DeviceRow => ({
-      ...record,
-      id: record.snapshot.id,
-    })),
-  }))
+  recordClaim: (record: WarrantySnapshotPageRecord) => void
+  /** Sheets that are no register's record (New warranty terms). */
+  after: ReactNode
 }
 
 /**
- * A column menu's Move and Hide for one view: moving swaps with the shown
- * neighbour, hiding toasts with Show again.
+ * `/warranties`: three shared database registers (DESIGN.md "Database
+ * views") on one page, switched in the title band: Claim notes, Device
+ * warranties and Warranty terms. Each is a `DatabaseRegisterPage` with its
+ * own saved views (status filters, sort, board, columns) in this browser.
+ * Claim notes and device warranties search and filter on the server; terms
+ * are all loaded and filter here.
+ *
+ * A claim note opens in the side peek (`claim=<id>`) or its full page in
+ * place of the registers; its status and note change in place. A device
+ * warranty opens the same way (`warranty=<id>`) and only shows, as it was
+ * saved with its sale. Warranty terms open in the side peek (`term=<id>`)
+ * and only show. A record stays open across a register switch. Record
+ * claim note opens the add form, which turns into the saved claim note's
+ * peek.
  */
-function moveAndHide<Column extends string, Optional extends Column>(
-  order: {
-    move: (id: Column, offset: -1 | 1, shown: readonly Column[]) => void
-  },
-  hidden: { toggle: (id: Optional, shown: boolean) => void },
-  shownIds: readonly Column[],
-  optional: readonly { id: Optional; label: string }[]
-): Pick<RecordsTableColumnMenu, "onMove" | "onHide"> {
-  return {
-    onMove: (id, offset) => order.move(id as Column, offset, shownIds),
-    onHide: (id) => {
-      const column = id as Optional
-      hidden.toggle(column, false)
-      announceHiddenColumn(
-        optional.find((item) => item.id === column)?.label ?? "Column",
-        () => hidden.toggle(column, true)
-      )
-    },
-  }
-}
-
-function orderDevices(
-  deviceRows: DeviceRow[],
-  deviceSort: { key: string; direction: "asc" | "desc" }
-): DeviceRow[] {
-  if (deviceSort.key === "ends") {
-    const rows = [...deviceRows].sort(compareEnds)
-    return deviceSort.direction === "asc" ? rows : rows.reverse()
-  }
-  return deviceSort.direction === "desc"
-    ? deviceRows
-    : [...deviceRows].reverse()
-}
-
-function compareEnds(left: DeviceRow, right: DeviceRow): number {
-  const a = left.snapshot.ends_on
-  const b = right.snapshot.ends_on
-  if (a === b) return 0
-  if (!a) return 1
-  if (!b) return -1
-  return a < b ? -1 : 1
-}
-
 export function WarrantyWorkspace({
   search,
   onSearchChange,
   onSearchPush,
 }: {
-  /** The page's URL state: view, search, status and the open record. */
+  /** The page's URL state: register, search and the open record. */
   search: WarrantySearch
   onSearchChange: (patch: Partial<WarrantySearch>) => void
   /** The same change as a new history entry (a record's full page). */
@@ -413,25 +161,17 @@ export function WarrantyWorkspace({
 }) {
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
+  const isMobile = useIsMobile()
+  const [switchElement, setSwitchElement] = useState<HTMLElement | null>(null)
+  useFitBandLabels(switchElement)
   const activeTab = warrantyTab(search)
-  const tabs = useRegisterTabs(
-    WARRANTY_TABS_STORAGE_KEY,
-    WARRANTY_VIEWS,
-    DEFAULT_WARRANTY_TABS
-  )
-  // The box shows typing at once; the URL (and the server search) follow.
-  const [searchText, setSearchText] = useUrlSearchText(search.q ?? "", (q) =>
-    onSearchChange({ q })
-  )
-  const settledSearch = (search.q ?? "").trim()
-  const status = search.status ?? "all"
-  const setStatus = (next: string) =>
-    onSearchChange({ status: next === "all" ? undefined : next })
   const [policyOpen, setPolicyOpen] = useState(false)
 
-  const claimId = search.claim
-  const setClaimId = (next: string | undefined) =>
-    onSearchChange({ claim: next })
+  const policies = useQuery({
+    queryKey: keys.warranties,
+    queryFn: fetchWarrantyPolicies,
+  })
+
   // Record claim note opens the claim sheet on its add form. A saved claim
   // shows from its id at once while the address catches up, so the sheet
   // turns into the claim without closing.
@@ -440,665 +180,565 @@ export function WarrantyWorkspace({
     null
   )
   const [addedId, setAddedId] = useState<string | null>(null)
-  if (addedId && claimId === addedId) setAddedId(null)
+  if (addedId && search.claim === addedId) setAddedId(null)
   const [savedRecord, setSavedRecord] = useState<ClaimRecord | null>(null)
-  const sheetClaimId = claimId ?? addedId ?? undefined
-  // A claim note opens as a drawer or a full page, the viewer's choice;
-  // phones offer both, like customers. The page fills the workspace in
-  // place of the register.
-  const claimLayout = useSheetLayout(CLAIM_LAYOUT_STORAGE_KEY, {
-    onPhones: true,
-  })
-  const claimPage = useInPlaceRecordPage(claimId)
-  const claimPageOpen = claimLayout.fullPage && Boolean(sheetClaimId)
-  // A device warranty opens the same way from its id in the URL; the row
-  // clicked is held so it shows at once while the register refetches.
-  const warrantyId = search.warranty
-  const [openedSnapshot, setOpenedSnapshot] =
-    useState<WarrantySnapshotPageRecord | null>(null)
-  const snapshotLayout = useSheetLayout(SNAPSHOT_LAYOUT_STORAGE_KEY, {
-    onPhones: true,
-  })
-  const snapshotPage = useInPlaceRecordPage(warrantyId)
-  const snapshotPageOpen =
-    snapshotLayout.fullPage && Boolean(warrantyId) && !claimPageOpen
-  const pageOpen = claimPageOpen || snapshotPageOpen
 
-  const [claimDirection, setClaimDirection] = useState<SortDirection>("desc")
-  const [deviceSort, setDeviceSort] = useState<{
-    key: DeviceSortKey
-    direction: SortDirection
-  }>({ key: "added", direction: "desc" })
-  const [policySort, setPolicySort] = useState<{
-    key: PolicySortKey
-    direction: SortDirection
-  }>({ key: "name", direction: "asc" })
-
-  const claimHidden = useStoredHiddenColumns(
-    CLAIM_COLUMNS_STORAGE_KEY,
-    OPTIONAL_CLAIM_COLUMN_IDS,
-    DEFAULT_HIDDEN_CLAIM_COLUMNS
-  )
-  const claimOrder = useStoredColumnOrder(
-    CLAIM_COLUMN_ORDER_STORAGE_KEY,
-    CLAIM_COLUMN_IDS
-  )
-  const deviceHidden = useStoredHiddenColumns(
-    DEVICE_COLUMNS_STORAGE_KEY,
-    OPTIONAL_DEVICE_COLUMN_IDS,
-    DEFAULT_HIDDEN_DEVICE_COLUMNS
-  )
-  const deviceOrder = useStoredColumnOrder(
-    DEVICE_COLUMN_ORDER_STORAGE_KEY,
-    DEVICE_COLUMN_IDS
-  )
-  const policyHidden = useStoredHiddenColumns(
-    POLICY_COLUMNS_STORAGE_KEY,
-    OPTIONAL_POLICY_COLUMN_IDS,
-    DEFAULT_HIDDEN_POLICY_COLUMNS
-  )
-  const policyOrder = useStoredColumnOrder(
-    POLICY_COLUMN_ORDER_STORAGE_KEY,
-    POLICY_COLUMN_IDS
-  )
-
-  const policies = useQuery({
-    queryKey: keys.warranties,
-    queryFn: fetchWarrantyPolicies,
-  })
-  const claimFilter = `${settledSearch}|${status}`
-  const registerFilter: RegisterFilter = {
-    search: settledSearch || undefined,
-    status: status === "all" ? undefined : status,
-  }
-  const claimSize = useTablePageSize("kawave.warranty-claims.page-size")
-  const { area: claimSizeArea } = claimSize
-  const {
-    query: claims,
-    error: claimsError,
-    rows: claimRows,
-    settling: claimsPlaceholder,
-    pager: claimPager,
-  } = useCursorPages<ClaimRow>({
-    queryKey: keys.claimPages(claimFilter),
-    size: claimSize,
-    enabled: activeTab === "claims",
-    label: "Claim note pages",
-    fetchPage: (cursor, limit, signal) =>
-      fetchClaimRows(registerFilter, cursor, limit, signal),
-  })
-  const deviceSize = useTablePageSize("kawave.device-warranties.page-size")
-  const { area: deviceSizeArea } = deviceSize
-  const {
-    query: warrantyPages,
-    error: warrantyPagesError,
-    rows: deviceRows,
-    settling: devicesPlaceholder,
-    pager: devicePager,
-  } = useCursorPages<DeviceRow>({
-    queryKey: keys.warrantyPages({
-      scope: "devices",
-      search: settledSearch,
-      status,
-    }),
-    size: deviceSize,
-    enabled: activeTab === "devices",
-    label: "Device warranty pages",
-    fetchPage: (cursor, limit, signal) =>
-      fetchDeviceRows(registerFilter, cursor, limit, signal),
-  })
-  // The server finds matching claims and lists them newest first; Oldest
-  // first turns the loaded rows.
-  const visibleClaims = useMemo(
-    () => (claimDirection === "asc" ? [...claimRows].reverse() : claimRows),
-    [claimRows, claimDirection]
-  )
-  const sortedDevices = useMemo(
-    () => orderDevices(deviceRows, deviceSort),
-    [deviceRows, deviceSort]
-  )
-  // Terms filter in the browser, but on the settled search like the other
-  // views, so every view changes at the same moment.
-  const visiblePolicies = useMemo(() => {
-    const query = (search.q ?? "").trim().toLocaleLowerCase()
-    const rows = (policies.data ?? []).filter(
-      (policy) =>
-        (status === "all" ||
-          (status === "active" && policy.is_active) ||
-          (status === "inactive" && !policy.is_active)) &&
-        [
-          policy.name,
-          policy.coverage_text,
-          policy.duration_days,
-          policy.is_active ? "active" : "inactive",
-        ]
-          .join(" ")
-          .toLocaleLowerCase()
-          .includes(query)
-    )
-    const sign = policySort.direction === "asc" ? 1 : -1
-    return rows.sort((left, right) =>
-      policySort.key === "name"
-        ? sign * left.name.localeCompare(right.name)
-        : sign *
-          ((left.duration_days ?? Number.POSITIVE_INFINITY) -
-            (right.duration_days ?? Number.POSITIVE_INFINITY) || 0)
-    )
-  }, [policies.data, search.q, status, policySort])
-
-  const policyPaging = useTablePaging({
-    rows: visiblePolicies,
-    storageKey: "kawave.warranty-terms",
-    resetKey: `${settledSearch}|${status}`,
-  })
-  const { area: policyPagingArea } = policyPaging
-
-  const snapshotRecord =
-    deviceRows.find((row) => row.id === warrantyId) ??
-    (openedSnapshot?.snapshot.id === warrantyId ? openedSnapshot : undefined)
-  // A warranty outside the loaded rows (a link or a reload) is looked up
-  // once the device register has answered, or at once from another view.
-  const snapshotLookup = useWarrantySnapshotLookup(
-    warrantyId,
-    !snapshotRecord && !(activeTab === "devices" && warrantyPages.isPending)
-  )
-  const shownSnapshot = snapshotRecord ?? snapshotLookup.data
-
-  const sheetRecord =
-    claimRows.find((row) => row.id === sheetClaimId) ??
-    (savedRecord && savedRecord.claim.id === sheetClaimId
-      ? savedRecord
-      : undefined)
-
-  const openClaim = (row: ClaimRow) => {
+  function resetClaim() {
     setAdding(false)
-    // A full page gets its own history entry, so its Back returns here.
-    if (claimLayout.fullPage && onSearchPush) {
-      claimPage.opened(row.id)
-      onSearchPush({ claim: row.id })
-    } else setClaimId(row.id)
+    setAddedId(null)
+    setSavedRecord(null)
   }
-  const openSnapshot = (row: WarrantySnapshotPageRecord) => {
-    setOpenedSnapshot(row)
-    // A full page gets its own history entry, so its Back returns here.
-    if (snapshotLayout.fullPage && onSearchPush) {
-      snapshotPage.opened(row.snapshot.id)
-      onSearchPush({ warranty: row.snapshot.id })
-    } else onSearchChange({ warranty: row.snapshot.id })
+  function claimAdded(record: ClaimRecord) {
+    // The add hook already said "Claim note saved."; show the claim.
+    setAdding(false)
+    setAddStart(null)
+    setSavedRecord(record)
+    setAddedId(record.claim.id)
+    // Show the new claim in Claim notes, without a search.
+    onSearchChange({
+      tab: undefined,
+      q: undefined,
+      status: undefined,
+      claim: record.claim.id,
+      warranty: undefined,
+      term: undefined,
+    })
   }
-  const closeSnapshot = () => onSearchChange({ warranty: undefined })
-  const claimShownIds = useMemo(
-    () =>
-      claimOrder.order.filter(
-        (id) => !claimHidden.hidden.includes(id as OptionalClaimColumn)
-      ),
-    [claimOrder.order, claimHidden.hidden]
-  )
-  const deviceShownIds = useMemo(
-    () =>
-      deviceOrder.order.filter(
-        (id) => !deviceHidden.hidden.includes(id as OptionalDeviceColumn)
-      ),
-    [deviceOrder.order, deviceHidden.hidden]
-  )
-  const policyShownIds = useMemo(
-    () =>
-      policyOrder.order.filter(
-        (id) => !policyHidden.hidden.includes(id as OptionalPolicyColumn)
-      ),
-    [policyOrder.order, policyHidden.hidden]
-  )
-  const claimColumnById = claimColumns(openClaim)
-  const claimTableColumns = claimShownIds.map((id) => claimColumnById[id])
-  const deviceColumnById = deviceColumns(openSnapshot)
-  const deviceTableColumns = deviceShownIds.map((id) => deviceColumnById[id])
-  const policyColumnById = policyColumns()
-  const policyTableColumns = policyShownIds.map((id) => policyColumnById[id])
-
-  // Download takes the open tab: claim notes and device warranties page
-  // through the server with the screen's filters, terms are already loaded.
-  const claimDownload = useRegisterDownload({
-    name: "Claim notes",
-    columns: exportColumnsFromTable(claimTableColumns),
-    load: async (limit) => {
-      const collected = await collectPages<ClaimRow, string>({
-        limit,
-        fetchPage: async (cursor, pageSize) => {
-          const page = await fetchClaimRows(registerFilter, cursor, pageSize)
-          return { rows: page.rows, next: page.next_cursor }
-        },
-      })
-      return claimDirection === "asc"
-        ? { ...collected, rows: collected.rows.reverse() }
-        : collected
-    },
-  })
-  const deviceDownload = useRegisterDownload({
-    name: "Device warranties",
-    columns: exportColumnsFromTable(deviceTableColumns),
-    load: async (limit) => {
-      const collected = await collectPages<DeviceRow, string>({
-        limit,
-        fetchPage: async (cursor, pageSize) => {
-          const page = await fetchDeviceRows(registerFilter, cursor, pageSize)
-          return { rows: page.rows, next: page.next_cursor }
-        },
-      })
-      return { ...collected, rows: orderDevices(collected.rows, deviceSort) }
-    },
-  })
-  const policyDownload = useRegisterDownload({
-    name: "Warranty terms",
-    columns: exportColumnsFromTable(policyTableColumns),
-    rows: visiblePolicies,
-  })
-  const download =
-    activeTab === "claims"
-      ? claimDownload
-      : activeTab === "devices"
-        ? deviceDownload
-        : policyDownload
-
-  const claimColumnMenu: RecordsTableColumnMenu = {
-    onSort: (_key, next) => setClaimDirection(next ?? "desc"),
-    ...moveAndHide(
-      claimOrder,
-      claimHidden,
-      claimShownIds,
-      OPTIONAL_CLAIM_COLUMNS
-    ),
-  }
-  const deviceColumnMenu: RecordsTableColumnMenu = {
-    onSort: (key, next) =>
-      setDeviceSort(
-        next
-          ? { key: key as DeviceSortKey, direction: next }
-          : { key: "added", direction: "desc" }
-      ),
-    ...moveAndHide(
-      deviceOrder,
-      deviceHidden,
-      deviceShownIds,
-      OPTIONAL_DEVICE_COLUMNS
-    ),
-  }
-  const policyColumnMenu: RecordsTableColumnMenu = {
-    onSort: (key, next) =>
-      setPolicySort(
-        next
-          ? { key: key as PolicySortKey, direction: next }
-          : { key: "name", direction: "asc" }
-      ),
-    ...moveAndHide(
-      policyOrder,
-      policyHidden,
-      policyShownIds,
-      OPTIONAL_POLICY_COLUMNS
-    ),
+  function recordClaim(record: WarrantySnapshotPageRecord) {
+    setAddStart(record)
+    onSearchChange({ warranty: undefined, claim: undefined })
+    setAdding(true)
   }
 
-  const searchConfig =
-    activeTab === "claims"
-      ? {
-          id: "claim-search",
-          label: "Search claim notes",
-          placeholder: "Search IMEI, serial, brand, note or status…",
-        }
-      : activeTab === "devices"
-        ? {
-            id: "device-warranty-search",
-            label: "Search device warranties",
-            placeholder: "Search IMEI, serial, brand or coverage…",
-          }
-        : {
-            id: "policy-search",
-            label: "Search warranty terms",
-            placeholder: "Search name, coverage or status…",
-          }
-  const statusOptions = warrantyStatusOptions(activeTab)
-  const clearFilters = () => {
-    setSearchText("")
-    onSearchChange({ q: undefined, status: undefined })
+  // Opening a record from a register closes any other open record, so one
+  // peek shows at a time; closing a claim note ends its add form too.
+  function oneRecord(patch: Partial<WarrantySearch>): Partial<WarrantySearch> {
+    if (patch.claim !== undefined) setAdding(false)
+    else if ("claim" in patch) resetClaim()
+    if (RECORD_KEYS.every((key) => patch[key] === undefined)) return patch
+    return { claim: undefined, warranty: undefined, term: undefined, ...patch }
   }
-  // Each view starts with its own search and status, so both clear.
-  const openTab = (next: WarrantyTab) => {
-    setSearchText("")
+
+  // Each register starts with its own search, so it clears on a switch.
+  function openTab(next: WarrantyTab) {
     onSearchChange({
       tab: next === "claims" ? undefined : next,
       q: undefined,
       status: undefined,
     })
   }
-  const chips: WorkspaceToolbarChip[] =
-    status !== "all"
-      ? [
-          {
-            key: "status",
-            kind: "Status",
-            label:
-              statusOptions.find((option) => option.value === status)?.label ??
-              status,
-            clearLabel: "Clear status filter",
-            onClear: () => setStatus("all"),
-          },
-        ]
-      : []
 
-  const displayMenu =
-    activeTab === "claims" ? (
-      <RegisterDisplayMenu<"recorded", OptionalClaimColumn>
-        sortKey="recorded"
-        direction={claimDirection}
-        options={CLAIM_SORT_OPTIONS}
-        onSortChange={(_key, next) => setClaimDirection(next)}
-        columns={OPTIONAL_CLAIM_COLUMNS}
-        hiddenColumns={claimHidden.hidden}
-        onToggleColumn={claimHidden.toggle}
-      />
-    ) : activeTab === "devices" ? (
-      <RegisterDisplayMenu<DeviceSortKey, OptionalDeviceColumn>
-        sortKey={deviceSort.key}
-        direction={deviceSort.direction}
-        options={DEVICE_SORT_OPTIONS}
-        onSortChange={(key, direction) => setDeviceSort({ key, direction })}
-        columns={OPTIONAL_DEVICE_COLUMNS}
-        hiddenColumns={deviceHidden.hidden}
-        onToggleColumn={deviceHidden.toggle}
-      />
-    ) : (
-      <RegisterDisplayMenu<PolicySortKey, OptionalPolicyColumn>
-        sortKey={policySort.key}
-        direction={policySort.direction}
-        options={POLICY_SORT_OPTIONS}
-        onSortChange={(key, direction) => setPolicySort({ key, direction })}
-        columns={OPTIONAL_POLICY_COLUMNS}
-        hiddenColumns={policyHidden.hidden}
-        onToggleColumn={policyHidden.toggle}
-      />
-    )
+  // The register switch: in the title band on wider screens, its own row
+  // on phones. Every register shows its name while the band has room;
+  // when the title, the switch and Record claim note would not fit on one
+  // line, the other registers show their icon alone, as view tabs do
+  // (`useFitBandLabels`).
+  const registerSwitch = (
+    <TabsList
+      ref={isMobile ? undefined : setSwitchElement}
+      variant={isMobile ? "scroll" : "toolbar"}
+      aria-label="Warranty registers"
+    >
+      {WARRANTY_VIEWS.map((option) => (
+        <TabsTrigger
+          key={option.value}
+          value={option.value}
+          aria-label={option.label}
+        >
+          {option.icon ? (
+            <HugeiconsIcon icon={option.icon} aria-hidden="true" />
+          ) : null}
+          <span
+            aria-hidden="true"
+            className={
+              isMobile || option.value === activeTab
+                ? undefined
+                : "in-data-[labels=icons]:sr-only"
+            }
+          >
+            {option.label}
+          </span>
+        </TabsTrigger>
+      ))}
+    </TabsList>
+  )
 
-  // Typed text not yet sent, or rows still from the last search: the rows
-  // stay on screen, busy and dimmed, so they are not read as matches.
-  const typing = searchText.trim() !== settledSearch
-  const claimsSettling = typing || claimsPlaceholder
-  const claimsFiltered = settledSearch !== "" || status !== "all"
-  const devicesSettling = typing || devicesPlaceholder
-  const devicesFiltered = settledSearch !== "" || status !== "all"
-  const policyList = policies.data ?? []
-
-  function closeClaim() {
-    setAdding(false)
-    setAddedId(null)
-    setSavedRecord(null)
-    setClaimId(undefined)
+  const page: WarrantyPage = {
+    search,
+    onSearchChange,
+    url: {
+      search,
+      onChange: (patch) => onSearchChange(oneRecord(patch)),
+      onPush: onSearchPush
+        ? (patch) => onSearchPush(oneRecord(patch))
+        : undefined,
+    },
+    books,
+    policies,
+    titleBand: {
+      view: registerSwitch,
+      actions: isMobile ? undefined : registerSwitch,
+      primaryAction: {
+        label: "Record claim note",
+        // The short label is part of the full one, so saying what is shown
+        // presses the button.
+        shortLabel: "Record",
+        onClick: () => {
+          setAddStart(null)
+          setAdding(true)
+          onSearchChange({
+            claim: undefined,
+            warranty: undefined,
+            term: undefined,
+          })
+        },
+      },
+    },
+    moreActions: books
+      ? [{ label: "New warranty terms", onSelect: () => setPolicyOpen(true) }]
+      : [],
+    claim: {
+      adding,
+      addStart,
+      addedId,
+      saved: savedRecord,
+      added: claimAdded,
+      reset: resetClaim,
+    },
+    recordClaim,
+    after: books ? (
+      <WarrantyPolicySheet open={policyOpen} onOpenChange={setPolicyOpen} />
+    ) : null,
   }
-  const claimSheet = (
+
+  return (
+    <Tabs
+      value={activeTab}
+      onValueChange={(value) => openTab(value as WarrantyTab)}
+      className="min-w-0"
+    >
+      {activeTab === "claims" ? (
+        <ClaimRegister key="claims" page={page} />
+      ) : activeTab === "devices" ? (
+        <DeviceRegister key="devices" page={page} />
+      ) : (
+        <TermRegister key="policies" page={page} />
+      )}
+    </Tabs>
+  )
+}
+
+/* Registers ---------------------------------------------------------------- */
+
+const TITLE = "Warranties"
+const MORE_LABEL = "More warranty actions"
+
+/**
+ * Claim notes and device warranties: the server lists newest first and
+ * cannot sort, so every sort orders the loaded rows, and a Status rule the
+ * query cannot say is tested on them.
+ */
+function loadedRowRules<R>(columns: readonly DatabaseColumn<R>[]) {
+  return {
+    sortRows: (rows: readonly R[], view: DatabaseView) =>
+      sortViewRows(rows, columns, viewSorts(view)),
+    rowInView: (row: R, view: DatabaseView) =>
+      passesServerRules(row, view, columns),
+  }
+}
+
+function ClaimRegister({ page }: { page: WarrantyPage }) {
+  const { saves: claimSaves, closeDialog } = useClaimSaves()
+  const columns = useMemo(() => claimColumns(claimSaves), [claimSaves])
+  const groups = useMemo(() => claimGroups(claimSaves), [claimSaves])
+  const filters = useMemo(() => claimFilters(), [])
+  return (
+    <WarrantyFrame tab="claims" page={page}>
+      <DatabaseRegisterPage<ClaimRow, WarrantyRegisterQuery, WarrantySearch>
+        definition={{
+          title: TITLE,
+          icon: Shield01Icon,
+          moreLabel: MORE_LABEL,
+          noun: ["claim note", "claim notes"],
+          label: () => "Claim notes",
+          views: {
+            storageKey: CLAIM_VIEWS_STORAGE_KEY,
+            defaults: DEFAULT_CLAIM_VIEWS,
+            firstGroup: "status",
+          },
+          columns,
+          filters,
+          groups,
+          rowId: rowIdOf,
+          rowLabel: claimRowLabel,
+          face: claimFace,
+          rowMuted: (row) => row.claim.status === "closed",
+          ...loadedRowRules(columns),
+          search: {
+            label: "Search claim notes",
+            placeholder: "Search IMEI, serial, brand, note or status…",
+          },
+          source: {
+            kind: "paged",
+            queryOf: claimQueryOf,
+            queryKey: claimRegisterKey,
+            fetchPage: fetchClaimRows,
+            pageSize: WARRANTY_PAGE_SIZE,
+            lanes: { status: statusLane },
+            lanePageSize: LANE_PAGE_SIZE,
+          },
+          empty: {
+            icon: Shield01Icon,
+            words: ({ searched }) => ({
+              title: searched
+                ? "No matching claim notes"
+                : "No claim notes yet",
+              description: searched ? "Clear the search." : undefined,
+              filtered: searched,
+            }),
+          },
+          loadError: {
+            title: "Could not load claim notes",
+            recovery:
+              "Claim notes or their saved device context could not be loaded. Try again.",
+          },
+        }}
+        url={page.url}
+        legacy={[STATUS_LINK]}
+        record={{
+          key: "claim",
+          layoutStorageKey: CLAIM_LAYOUT_STORAGE_KEY,
+          fullPage: "in-place",
+          render: (slot) => <ClaimRecordSheet slot={slot} page={page} />,
+        }}
+        moreActions={page.moreActions}
+        titleBand={page.titleBand}
+      />
+      {closeDialog}
+    </WarrantyFrame>
+  )
+}
+
+function DeviceRegister({ page }: { page: WarrantyPage }) {
+  const columns = useMemo(() => deviceWarrantyColumns(), [])
+  const groups = useMemo(() => deviceWarrantyGroups(), [])
+  const filters = useMemo(() => deviceWarrantyFilters(), [])
+  return (
+    <WarrantyFrame tab="devices" page={page}>
+      <DatabaseRegisterPage<DeviceRow, WarrantyRegisterQuery, WarrantySearch>
+        definition={{
+          title: TITLE,
+          icon: Shield01Icon,
+          moreLabel: MORE_LABEL,
+          noun: ["device warranty", "device warranties"],
+          label: () => "Device warranties",
+          views: {
+            storageKey: DEVICE_WARRANTY_VIEWS_STORAGE_KEY,
+            defaults: DEFAULT_DEVICE_WARRANTY_VIEWS,
+            firstGroup: "status",
+          },
+          columns,
+          filters,
+          groups,
+          rowId: rowIdOf,
+          rowLabel: deviceWarrantyRowLabel,
+          face: deviceWarrantyFace,
+          rowMuted: (row) => row.snapshot.status !== "active",
+          ...loadedRowRules(columns),
+          search: {
+            label: "Search device warranties",
+            placeholder: "Search IMEI, serial, brand or coverage…",
+          },
+          source: {
+            kind: "paged",
+            queryOf: deviceQueryOf,
+            queryKey: deviceRegisterKey,
+            fetchPage: fetchDeviceRows,
+            pageSize: WARRANTY_PAGE_SIZE,
+            lanes: { status: statusLane },
+            lanePageSize: LANE_PAGE_SIZE,
+          },
+          empty: {
+            icon: Shield01Icon,
+            words: ({ searched }) => ({
+              title: searched
+                ? "No matching device warranties"
+                : "No device warranties",
+              description: searched ? "Clear the search." : undefined,
+              filtered: searched,
+            }),
+          },
+          loadError: {
+            title: "Could not load device warranties",
+            recovery:
+              "Device warranties or IMEI and serial numbers could not be loaded. Try again.",
+          },
+        }}
+        url={page.url}
+        legacy={[STATUS_LINK]}
+        record={{
+          key: "warranty",
+          layoutStorageKey: SNAPSHOT_LAYOUT_STORAGE_KEY,
+          fullPage: "in-place",
+          render: (slot) => <SnapshotRecordSheet slot={slot} page={page} />,
+        }}
+        moreActions={page.moreActions}
+        titleBand={page.titleBand}
+      />
+    </WarrantyFrame>
+  )
+}
+
+function TermRegister({ page }: { page: WarrantyPage }) {
+  const { policies, books } = page
+  const columns = useMemo(() => termColumns(), [])
+  const groups = useMemo(() => termGroups(), [])
+  const filters = useMemo(() => termFilters(), [])
+  const anyTerms = Boolean(policies.data?.length)
+  return (
+    <WarrantyFrame tab="policies" page={page}>
+      <DatabaseRegisterPage<TermRow, unknown, WarrantySearch>
+        definition={{
+          title: TITLE,
+          icon: Shield01Icon,
+          moreLabel: MORE_LABEL,
+          noun: ["warranty terms", "warranty terms"],
+          label: () => "Warranty terms",
+          views: {
+            storageKey: WARRANTY_TERMS_VIEWS_STORAGE_KEY,
+            defaults: DEFAULT_TERM_VIEWS,
+            firstGroup: "status",
+          },
+          columns,
+          filters,
+          groups,
+          rowId: rowIdOf,
+          rowLabel: termRowLabel,
+          face: termFace,
+          rowMuted: (term) => !term.is_active,
+          search: {
+            label: "Search warranty terms",
+            placeholder: "Search name, coverage or status…",
+          },
+          // Terms filter on the settled search like the other registers, so
+          // every register changes at the same moment.
+          source: {
+            kind: "client",
+            rows: policies.data,
+            status: policies,
+            match: termInView,
+            searchText: termSearchText,
+          },
+          empty: {
+            icon: Shield01Icon,
+            words: ({ searched }) => ({
+              title: anyTerms
+                ? "No matching warranty terms"
+                : "No warranty terms yet",
+              description: searched
+                ? "Clear the search."
+                : anyTerms || books
+                  ? undefined
+                  : "Only the owner or accountant can add them.",
+              filtered: searched,
+              readOnly: !books,
+            }),
+          },
+          loadError: {
+            title: "Could not load warranty terms",
+            recovery: "Warranty terms could not be loaded. Try again.",
+          },
+        }}
+        url={page.url}
+        legacy={[STATUS_LINK]}
+        record={{
+          key: "term",
+          layoutStorageKey: TERM_LAYOUT_STORAGE_KEY,
+          // Terms only peek.
+          fullPage: { open: (term) => page.url.onChange({ term: term.id }) },
+          render: (slot) => (
+            <WarrantyTermPeek
+              termId={slot.id}
+              term={policies.data?.find((term) => term.id === slot.id)}
+              loading={policies}
+              ids={slot.ids}
+              onSwitch={slot.onSwitch}
+              onClose={slot.onClose}
+            />
+          ),
+        }}
+        moreActions={page.moreActions}
+        titleBand={page.titleBand}
+      />
+    </WarrantyFrame>
+  )
+}
+
+/* Records ------------------------------------------------------------------ */
+
+/** The claim note register's own record: the open claim or the add form. */
+function ClaimRecordSheet({
+  slot,
+  page,
+}: {
+  slot: DatabaseRecordSlot<ClaimRow>
+  page: WarrantyPage
+}) {
+  const { claim } = page
+  const claimId = slot.id ?? claim.addedId ?? undefined
+  const loaded = useLoadedClaim(slot.row ? undefined : claimId)
+  const record =
+    slot.row ??
+    loaded ??
+    (claim.saved && claim.saved.claim.id === claimId ? claim.saved : undefined)
+  return (
+    <WarrantyClaimSheet
+      sheetLayout={slot.sheetLayout}
+      presentation={slot.presentation}
+      onBack={slot.onBack}
+      claimId={claimId}
+      record={record}
+      adding={claim.adding}
+      addStart={claim.addStart}
+      onClose={slot.onClose}
+      ids={slot.ids}
+      onSwitch={slot.onSwitch}
+      onAdded={(saved) => {
+        slot.onAdded(saved.claim.id)
+        claim.added(saved)
+      }}
+    />
+  )
+}
+
+/**
+ * The device warranty register's own record. A warranty outside the loaded
+ * rows (a link or a reload) is looked up once the register has answered.
+ */
+function SnapshotRecordSheet({
+  slot,
+  page,
+}: {
+  slot: DatabaseRecordSlot<DeviceRow>
+  page: WarrantyPage
+}) {
+  const answered = useDeviceRegisterAnswered()
+  const lookup = useWarrantySnapshotLookup(slot.id, !slot.row && answered)
+  return (
+    <WarrantySnapshotSheet
+      sheetLayout={slot.sheetLayout}
+      presentation={slot.presentation}
+      onBack={slot.onBack}
+      warrantyId={slot.id}
+      record={slot.row ?? lookup.data}
+      lookup={lookup}
+      onClose={slot.onClose}
+      ids={slot.ids}
+      onSwitch={slot.onSwitch}
+      onRecordClaim={page.recordClaim}
+    />
+  )
+}
+
+/**
+ * One register with the records the other registers own: a claim note,
+ * device warranty or warranty terms stay open across a register switch,
+ * and Record claim note opens from every register. Another register's
+ * full page shows in place of this one.
+ */
+function WarrantyFrame({
+  tab,
+  page,
+  children,
+}: {
+  tab: WarrantyTab
+  page: WarrantyPage
+  children: ReactNode
+}) {
+  const { search, onSearchChange, claim, policies } = page
+  const claimHere = tab !== "claims"
+  const snapshotHere = tab !== "devices"
+  const claimLayout = useSheetLayout(CLAIM_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+  const snapshotLayout = useSheetLayout(SNAPSHOT_LAYOUT_STORAGE_KEY, {
+    onPhones: true,
+  })
+
+  const claimId = search.claim ?? claim.addedId ?? undefined
+  const loadedClaim = useLoadedClaim(claimHere ? claimId : undefined)
+  const claimPageOpen = claimHere && claimLayout.fullPage && Boolean(claimId)
+  function closeClaim() {
+    claim.reset()
+    onSearchChange({ claim: undefined })
+  }
+  const claimSheet = claimHere ? (
     <WarrantyClaimSheet
       sheetLayout={claimLayout}
       presentation={claimPageOpen ? "page" : "drawer"}
-      onBack={() => claimPage.back(closeClaim)}
-      claimId={sheetClaimId}
-      record={sheetRecord}
-      adding={adding}
-      addStart={addStart}
+      onBack={closeClaim}
+      claimId={claimId}
+      record={
+        loadedClaim ??
+        (claim.saved && claim.saved.claim.id === claimId
+          ? claim.saved
+          : undefined)
+      }
+      adding={claim.adding}
+      addStart={claim.addStart}
       onClose={closeClaim}
-      onAdded={(record) => {
-        // The add hook already said "Claim note saved."; show the claim.
-        setAdding(false)
-        setAddStart(null)
-        setSavedRecord(record)
-        setAddedId(record.claim.id)
-        // Show the new claim in an unfiltered Claim notes view.
-        setSearchText("")
-        onSearchChange({
-          tab: undefined,
-          q: undefined,
-          status: undefined,
-          claim: record.claim.id,
-        })
-      }}
+      onSwitch={(id) => onSearchChange({ claim: id })}
+      onAdded={claim.added}
     />
-  )
+  ) : null
 
-  const snapshotSheet = (
+  const warrantyId = snapshotHere ? search.warranty : undefined
+  const loadedSnapshot = useLoadedDeviceWarranty(warrantyId)
+  const lookup = useWarrantySnapshotLookup(warrantyId, !loadedSnapshot)
+  const snapshotPageOpen =
+    snapshotHere &&
+    snapshotLayout.fullPage &&
+    Boolean(warrantyId) &&
+    !claimPageOpen
+  function closeSnapshot() {
+    onSearchChange({ warranty: undefined })
+  }
+  const snapshotSheet = snapshotHere ? (
     <WarrantySnapshotSheet
       sheetLayout={snapshotLayout}
       presentation={snapshotPageOpen ? "page" : "drawer"}
-      onBack={() => snapshotPage.back(closeSnapshot)}
+      onBack={closeSnapshot}
       warrantyId={warrantyId}
-      record={shownSnapshot}
-      lookup={snapshotLookup}
+      record={loadedSnapshot ?? lookup.data}
+      lookup={lookup}
       onClose={closeSnapshot}
-      onRecordClaim={(record) => {
-        setAddStart(record)
-        onSearchChange({ warranty: undefined, claim: undefined })
-        setAdding(true)
-      }}
+      onSwitch={(warranty) => onSearchChange({ warranty })}
+      onRecordClaim={page.recordClaim}
     />
-  )
+  ) : null
+
+  const termPeek =
+    tab !== "policies" ? (
+      <WarrantyTermPeek
+        termId={search.term}
+        term={policies.data?.find((term) => term.id === search.term)}
+        loading={policies}
+        onSwitch={(term) => onSearchChange({ term })}
+        onClose={() => onSearchChange({ term: undefined })}
+      />
+    ) : null
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-4">
       {claimPageOpen ? claimSheet : null}
       {snapshotPageOpen ? snapshotSheet : null}
-      <Tabs
-        hidden={pageOpen}
-        value={activeTab}
-        onValueChange={(value) => openTab(value as WarrantyTab)}
-      >
-        <WorkspaceToolbar
-          title="Warranties"
-          titleIcon={Shield01Icon}
-          viewRow
-          view={
-            <RegisterViewTabs
-              label="Warranty views"
-              views={WARRANTY_VIEWS}
-              tabs={tabs.tabs}
-              active={activeTab}
-              onOpen={openTab}
-              onAdd={tabs.add}
-              onRemove={tabs.remove}
-            />
-          }
-          search={{
-            id: searchConfig.id,
-            label: searchConfig.label,
-            placeholder: searchConfig.placeholder,
-            shortPlaceholder: "Search",
-            value: searchText,
-            onValueChange: setSearchText,
-          }}
-          actions={displayMenu}
-          filters={{
-            appliedCount: status !== "all" ? 1 : 0,
-            onClear: () => setStatus("all"),
-            children: (
-              <FilterChoice
-                key={activeTab}
-                id={`${activeTab}-status`}
-                icon={CheckmarkCircle02Icon}
-                label="Status"
-                anyLabel="Any status"
-                value={status === "all" ? "" : status}
-                onChange={(next) => setStatus(next || "all")}
-                options={statusOptions}
-              />
-            ),
-          }}
-          chips={chips}
-          moreLabel="More warranty actions"
-          moreActions={[
-            download,
-            ...(books
-              ? [
-                  {
-                    label: "New warranty terms",
-                    onSelect: () => setPolicyOpen(true),
-                  },
-                ]
-              : []),
-          ]}
-          primaryAction={{
-            label: "Record claim note",
-            shortLabel: "New",
-            onClick: () => {
-              setAddStart(null)
-              setClaimId(undefined)
-              setAdding(true)
-            },
-          }}
-        />
-        {activeTab === "claims" ? (
-          <RegisterContent ref={claimSizeArea} aria-label="Claim notes">
-            <QueryGate
-              isPending={claims.isPending}
-              error={claimsError}
-              onRetry={() => void claims.refetch()}
-              isRetrying={claims.isFetching}
-              errorTitle="Could not load claim notes"
-              recovery="Claim notes or their saved device context could not be loaded. Try again."
-            >
-              {claimsSettling ? (
-                <SettlingNote>Searching claim notes…</SettlingNote>
-              ) : null}
-              {visibleClaims.length ? (
-                <SettlingRows settling={claimsSettling}>
-                  <RecordsTable
-                    density="register"
-                    rows={visibleClaims}
-                    columns={claimTableColumns}
-                    caption="Claim notes"
-                    onRowClick={openClaim}
-                    selectedRowId={sheetClaimId}
-                    sort={{ key: "recorded", direction: claimDirection }}
-                    columnMenu={claimColumnMenu}
-                    columnFit
-                    pinFirstColumn
-                    pager={<TablePager {...claimPager} />}
-                  />
-                </SettlingRows>
-              ) : claimsSettling ? null : (
-                <RegisterEmpty
-                  icon={Shield01Icon}
-                  filtered={claimsFiltered}
-                  onClearFilters={clearFilters}
-                  title={
-                    claimsFiltered
-                      ? "No matching claim notes"
-                      : "No claim notes yet"
-                  }
-                  description={
-                    claimsFiltered
-                      ? "Clear the search or change the status filter."
-                      : undefined
-                  }
-                />
-              )}
-            </QueryGate>
-          </RegisterContent>
-        ) : null}
-        {activeTab === "devices" ? (
-          <RegisterContent ref={deviceSizeArea} aria-label="Device warranties">
-            <QueryGate
-              isPending={warrantyPages.isPending}
-              error={warrantyPagesError}
-              onRetry={() => void warrantyPages.refetch()}
-              isRetrying={warrantyPages.isFetching}
-              errorTitle="Could not load device warranties"
-              recovery="Device warranties or IMEI and serial numbers could not be loaded. Try again."
-            >
-              {devicesSettling ? (
-                <SettlingNote>Searching device warranties…</SettlingNote>
-              ) : null}
-              {sortedDevices.length ? (
-                <SettlingRows settling={devicesSettling}>
-                  <RecordsTable
-                    density="register"
-                    rows={sortedDevices}
-                    columns={deviceTableColumns}
-                    caption="Device warranties"
-                    onRowClick={openSnapshot}
-                    selectedRowId={warrantyId}
-                    sort={deviceSort}
-                    columnMenu={deviceColumnMenu}
-                    columnFit
-                    pinFirstColumn
-                    pager={<TablePager {...devicePager} />}
-                  />
-                </SettlingRows>
-              ) : devicesSettling ? null : (
-                <RegisterEmpty
-                  icon={Shield01Icon}
-                  filtered={devicesFiltered}
-                  onClearFilters={clearFilters}
-                  title={
-                    devicesFiltered
-                      ? "No matching device warranties"
-                      : "No device warranties"
-                  }
-                  description={
-                    devicesFiltered
-                      ? "Clear the search or change the status filter."
-                      : undefined
-                  }
-                />
-              )}
-            </QueryGate>
-          </RegisterContent>
-        ) : null}
-        {activeTab === "policies" ? (
-          <RegisterContent ref={policyPagingArea} aria-label="Warranty terms">
-            <QueryGate
-              isPending={policies.isPending}
-              error={policies.error}
-              onRetry={() => void policies.refetch()}
-              isRetrying={policies.isFetching}
-              errorTitle="Could not load warranty terms"
-              recovery="Warranty terms could not be loaded. Try again."
-            >
-              {visiblePolicies.length ? (
-                // Rows do not open: terms have no edit API, only add.
-                <RecordsTable
-                  density="register"
-                  rows={policyPaging.rows}
-                  columns={policyTableColumns}
-                  caption="Warranty terms"
-                  sort={policySort}
-                  columnMenu={policyColumnMenu}
-                  columnFit
-                  pinFirstColumn
-                  pager={<TablePager {...policyPaging.pager} />}
-                />
-              ) : (
-                <RegisterEmpty
-                  icon={Shield01Icon}
-                  filtered={policyList.length > 0}
-                  onClearFilters={clearFilters}
-                  readOnly={!books}
-                  title={
-                    policyList.length
-                      ? "No matching warranty terms"
-                      : "No warranty terms yet"
-                  }
-                  description={
-                    policyList.length
-                      ? "Clear the search or change the status filter."
-                      : books
-                        ? undefined
-                        : "Only the owner or accountant can add them."
-                  }
-                />
-              )}
-            </QueryGate>
-          </RegisterContent>
-        ) : null}
-      </Tabs>
+      <div hidden={claimPageOpen || snapshotPageOpen} className="min-w-0">
+        {children}
+      </div>
       {claimPageOpen ? null : claimSheet}
       {snapshotPageOpen ? null : snapshotSheet}
-      {books ? (
-        <WarrantyPolicySheet open={policyOpen} onOpenChange={setPolicyOpen} />
-      ) : null}
+      {termPeek}
+      {page.after}
     </div>
   )
 }

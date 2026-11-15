@@ -1,26 +1,19 @@
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import { useMemo, useState } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { RulerIcon } from "@hugeicons/core-free-icons"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
-import { FormSheet } from "@/components/form-sheet"
-import { IconTile } from "@/components/icon-tile"
+import { RecordAddSheet } from "@/components/record-add-sheet"
 import { InlineField } from "@/components/inline-field"
-import { RECORD_ROWS } from "@/components/record-profile"
+import { RecordFieldRow, RecordRows } from "@/components/record-profile"
 import { StatusBadge } from "@/components/staff-status"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
+import { FieldDescription, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   configureVariantUnit,
@@ -192,23 +185,11 @@ export function CatalogBaseUnitsSheet({
   )
 
   return (
-    <FormSheet
+    <RecordAddSheet
       open={open}
       onOpenChange={onOpenChange}
       title="Units"
-      headerLayout="record"
-      titleLeading={
-        <IconTile size="drawer">
-          <HugeiconsIcon
-            icon={RulerIcon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      size="lg"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
+      icon={RulerIcon}
       dirty={Boolean(
         name ||
         symbol ||
@@ -238,28 +219,23 @@ export function CatalogBaseUnitsSheet({
               are unique.
             </p>
           </div>
-          <FieldGroup
-            density="comfortable"
-            className="grid sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:items-end"
-          >
-            <Field>
-              <FieldLabel htmlFor="base-unit-name">Name</FieldLabel>
+          <FieldGroup layout="record-rows">
+            <RecordFieldRow label="Name" htmlFor="base-unit-name">
               <Input
                 id="base-unit-name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder="Kilogram"
               />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="base-unit-symbol">Symbol</FieldLabel>
+            </RecordFieldRow>
+            <RecordFieldRow label="Symbol" htmlFor="base-unit-symbol">
               <Input
                 id="base-unit-symbol"
                 value={symbol}
                 onChange={(event) => setSymbol(event.target.value)}
                 placeholder="kg"
               />
-            </Field>
+            </RecordFieldRow>
             <div className="flex gap-2">
               <Button
                 type="button"
@@ -301,7 +277,7 @@ export function CatalogBaseUnitsSheet({
                   aria-label={unit.name}
                   className="flex flex-col gap-1 px-4 py-3"
                 >
-                  <dl className={RECORD_ROWS}>
+                  <RecordRows>
                     <InlineField
                       label="Name"
                       value={unit.name}
@@ -332,7 +308,7 @@ export function CatalogBaseUnitsSheet({
                         markRename(`${unit.id}:symbol`, unsaved)
                       }
                     />
-                  </dl>
+                  </RecordRows>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <StatusBadge
                       value={unit.is_active ? "active" : "inactive"}
@@ -371,9 +347,8 @@ export function CatalogBaseUnitsSheet({
               documents exist, the unit's meaning cannot change.
             </p>
           </div>
-          <FieldGroup density="comfortable" className="grid sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor="unit-variant">Accessory</FieldLabel>
+          <FieldGroup layout="record-rows">
+            <RecordFieldRow label="Accessory" htmlFor="unit-variant">
               <AppSelect
                 id="unit-variant"
                 value={variantId}
@@ -396,9 +371,8 @@ export function CatalogBaseUnitsSheet({
                   label: `${productsById.get(variant.product_id)?.name ?? "Unknown product"} · ${variant.name} · ${variant.sku}`,
                 }))}
               />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="unit-assignment">Unit</FieldLabel>
+            </RecordFieldRow>
+            <RecordFieldRow label="Unit" htmlFor="unit-assignment">
               <AppSelect
                 id="unit-assignment"
                 value={baseUnitId}
@@ -417,11 +391,8 @@ export function CatalogBaseUnitsSheet({
                   ? "Unit saved"
                   : "No unit set · existing quantities keep their original meaning."}
               </FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="stock-precision">
-                How stock is counted
-              </FieldLabel>
+            </RecordFieldRow>
+            <RecordFieldRow label="Counted as" htmlFor="stock-precision">
               <AppSelect
                 id="stock-precision"
                 value={precision}
@@ -439,7 +410,7 @@ export function CatalogBaseUnitsSheet({
                 Packs must convert exactly into this. Quantities are never
                 rounded without telling you.
               </FieldDescription>
-            </Field>
+            </RecordFieldRow>
           </FieldGroup>
           <Button
             type="button"
@@ -526,29 +497,24 @@ export function CatalogBaseUnitsSheet({
                 </RecordPanel>
               )}
 
-              <FieldGroup density="comfortable" className="grid sm:grid-cols-2">
-                <Field>
-                  <FieldLabel htmlFor="pack-name">Pack name</FieldLabel>
+              <FieldGroup layout="record-rows">
+                <RecordFieldRow label="Pack name" htmlFor="pack-name">
                   <Input
                     id="pack-name"
                     value={packName}
                     onChange={(event) => setPackName(event.target.value)}
                     placeholder="Box"
                   />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="pack-symbol">Symbol</FieldLabel>
+                </RecordFieldRow>
+                <RecordFieldRow label="Symbol" htmlFor="pack-symbol">
                   <Input
                     id="pack-symbol"
                     value={packSymbol}
                     onChange={(event) => setPackSymbol(event.target.value)}
                     placeholder="box"
                   />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="pack-numerator">
-                    Units in the pack (top number)
-                  </FieldLabel>
+                </RecordFieldRow>
+                <RecordFieldRow label="Units" htmlFor="pack-numerator">
                   <Input
                     id="pack-numerator"
                     inputMode="numeric"
@@ -556,11 +522,11 @@ export function CatalogBaseUnitsSheet({
                     onChange={(event) => setPackNumerator(event.target.value)}
                     placeholder="12"
                   />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="pack-denominator">
-                    Units in the pack (bottom number)
-                  </FieldLabel>
+                  <FieldDescription>
+                    Top number: how many units are in the pack.
+                  </FieldDescription>
+                </RecordFieldRow>
+                <RecordFieldRow label="Divided by" htmlFor="pack-denominator">
                   <Input
                     id="pack-denominator"
                     inputMode="numeric"
@@ -568,7 +534,10 @@ export function CatalogBaseUnitsSheet({
                     onChange={(event) => setPackDenominator(event.target.value)}
                     placeholder="1"
                   />
-                </Field>
+                  <FieldDescription>
+                    Bottom number: 1 unless the pack is a fraction of a unit.
+                  </FieldDescription>
+                </RecordFieldRow>
               </FieldGroup>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -613,6 +582,6 @@ export function CatalogBaseUnitsSheet({
           </Alert>
         ) : null}
       </div>
-    </FormSheet>
+    </RecordAddSheet>
   )
 }

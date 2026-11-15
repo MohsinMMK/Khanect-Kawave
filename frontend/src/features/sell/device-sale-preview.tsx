@@ -16,6 +16,7 @@ import {
   fetchVariantSuppliers,
   variantImageUrl,
 } from "@/lib/api"
+import { formatMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 
@@ -163,6 +164,15 @@ export function DeviceSalePreview({
                 { name: "Item code", value: variant.sku },
                 ...(variant.trim_name
                   ? [{ name: "Edition", value: variant.trim_name }]
+                  : []),
+                // The owner's reference cost, beside the price being typed.
+                ...(variant.reference_cost
+                  ? [
+                      {
+                        name: "Cost price",
+                        value: formatMoney(variant.reference_cost),
+                      },
+                    ]
                   : []),
               ]
             : []),

@@ -10,7 +10,6 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 
 import {
@@ -49,6 +48,7 @@ import {
 import { settingsQueryOptions } from "@/lib/settings-query"
 
 import { SectionHeader } from "./settings-chrome"
+import { LabelPrinterGroup } from "./settings-label-printers"
 import { TestPrintPage } from "./settings-test-print"
 import {
   PRINT_PAPERS,
@@ -449,28 +449,6 @@ function PrinterGroup() {
         </div>
       </SettingsRow>
       {testPrint.printing ? <TestPrintPage paper={paper} /> : null}
-    </SettingsGroup>
-  )
-}
-
-function LabelPrinterGroup() {
-  const t = useT()
-  return (
-    <SettingsGroup title={t("settings.devices.printerGroup")}>
-      <ol className="flex list-decimal flex-col gap-2 ps-4 text-sm text-muted-foreground">
-        <li>{t("settings.devices.step1")}</li>
-        <li>{t("settings.devices.step2")}</li>
-        <li>{t("settings.devices.step3")}</li>
-      </ol>
-      <div>
-        <Button
-          variant="outline"
-          nativeButton={false}
-          render={<Link to="/catalog" />}
-        >
-          {t("settings.devices.openCatalog")}
-        </Button>
-      </div>
     </SettingsGroup>
   )
 }

@@ -22,6 +22,7 @@ import { toast } from "@/lib/toast"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ThemeProvider } from "@/components/theme-provider"
+import { openToolbarSearch } from "@/test/toolbar-search"
 import { Route as ConsoleRoute } from "@/routes/console"
 import { translate } from "@/lib/i18n/i18n"
 import { useBatchedSearchPatch } from "@/lib/route-search"
@@ -238,6 +239,7 @@ function renderConsole(
 
 afterEach(() => {
   window.localStorage.clear()
+  window.sessionStorage.clear()
   document.documentElement.dir = "ltr"
   document.documentElement.lang = "en"
   vi.unstubAllGlobals()
@@ -281,13 +283,18 @@ describe("ConsoleHome", () => {
     ).toBeInTheDocument()
     const table = await screen.findByRole("table", { name: "All shops" })
     expect(
-      within(table).getByRole("button", { name: "Review Corner Mobiles" })
+      within(table).getByRole("button", {
+        name: "Open Corner Mobiles, Sara Ali",
+      })
     ).toBeInTheDocument()
     expect(
-      within(table).getByRole("button", { name: "View Old Town Phones" })
+      within(table).getByRole("button", { name: "Open Old Town Phones, Omar" })
     ).toBeInTheDocument()
     expect(
-      within(table).getByRole("button", { name: "View Half Done" })
+      within(table).getByRole("button", { name: "Open Half Done, Lina" })
+    ).toBeInTheDocument()
+    expect(
+      within(table).getByDisplayValue("Corner Mobiles")
     ).toBeInTheDocument()
     expect(within(table).getByText("Waiting")).toBeInTheDocument()
     expect(within(table).getByText("Approved")).toBeInTheDocument()
@@ -295,27 +302,31 @@ describe("ConsoleHome", () => {
     expect(within(table).getByText("Sara Ali")).toBeInTheDocument()
     expect(within(table).getByText("Not opened yet")).toBeInTheDocument()
     expect(within(table).getAllByText("10 Oct 2026")).toHaveLength(3)
-    expect(screen.getByText("1–3 of 3")).toBeInTheDocument()
-    // Shops switches between its own views with the shared register tabs.
-    const views = screen.getByRole("tablist", { name: "Shop views" })
-    expect(
-      within(views)
-        .getAllByRole("tab")
-        .map((tab) => tab.getAttribute("aria-label"))
-    ).toEqual(["All shops", "Approved", "Suspended", "Failed"])
-    expect(
-      within(views).getByRole("tab", { name: "All shops" })
-    ).toHaveAttribute("aria-selected", "true")
+    // The old Approvals and Shops tabs are saved views of the one register.
+    for (const name of [
+      "All shops",
+      "Waiting for approval",
+      "Still setting up",
+      "Over 30 days",
+      "Declined",
+      "Approved",
+      "Suspended",
+      "Failed",
+    ])
+      expect(screen.getByRole("button", { name })).toBeInTheDocument()
 
     // Search finds shops by owner or email.
-    await user.type(screen.getByLabelText("Search shops"), "omar")
-    await waitFor(() => expect(screen.queryByText("Corner Mobiles")).toBeNull())
-    expect(screen.getByText("Old Town Phones")).toBeInTheDocument()
-    expect(screen.getByText("1–1 of 1")).toBeInTheDocument()
-    expect(router.state.location.search).toMatchObject({ q: "omar" })
+    await user.type(await openToolbarSearch(user, "Search shops"), "omar")
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue("Corner Mobiles")).toBeNull()
+    )
+    expect(screen.getByDisplayValue("Old Town Phones")).toBeInTheDocument()
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ q: "omar" })
+    )
   })
 
-  it("keeps approvals on their own sidebar page with tabs for its views", async () => {
+  it("keeps approvals on their own sidebar page, opening the matching saved view", async () => {
     const user = userEvent.setup()
     mockApi({
       "GET /api/console/shops": () => json({ shops: SHOPS }),
@@ -337,34 +348,37 @@ describe("ConsoleHome", () => {
     })
     expect(approvals).toHaveAttribute("href", "/console?view=waiting")
 
+    // The link's view opens the matching saved view once and leaves the URL.
     await user.click(approvals)
     expect(
       await screen.findByRole("heading", { level: 1, name: "Approvals" })
     ).toBeInTheDocument()
-    expect(router.state.location.search).toMatchObject({ view: "waiting" })
-    expect(approvals).toHaveAttribute("aria-current", "page")
-    const views = screen.getByRole("tablist", { name: "Shop views" })
-    expect(
-      within(views).getByRole("tab", {
-        name: "Waiting for approval, 1 waiting",
-      })
-    ).toHaveAttribute("aria-selected", "true")
-    expect(
-      within(
-        await screen.findByRole("table", { name: "Waiting for approval" })
-      ).getByText("Corner Mobiles")
-    ).toBeInTheDocument()
-
-    await user.click(
-      within(views).getByRole("tab", { name: "Still setting up" })
-    )
     await waitFor(() =>
-      expect(router.state.location.search).toMatchObject({ view: "setup" })
+      expect(router.state.location.search).not.toHaveProperty("view")
     )
+    expect(approvals).toHaveAttribute("aria-current", "page")
+    const waiting = await screen.findByRole("table", {
+      name: "Waiting for approval",
+    })
+    expect(
+      within(waiting).getByDisplayValue("Corner Mobiles")
+    ).toBeInTheDocument()
+    expect(within(waiting).queryByDisplayValue("Half Done")).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Still setting up" }))
     expect(
       within(
         await screen.findByRole("table", { name: "Still setting up" })
-      ).getByText("Half Done")
+      ).getByDisplayValue("Half Done")
+    ).toBeInTheDocument()
+
+    // Shops goes back to every shop.
+    await user.click(within(pages).getByRole("link", { name: "Shops" }))
+    expect(
+      await screen.findByRole("table", { name: "All shops" })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Shops" })
     ).toBeInTheDocument()
     // The Console has no way into a shop's app.
     expect(screen.queryByRole("link", { name: "Back to app" })).toBeNull()
@@ -424,6 +438,9 @@ describe("ConsoleHome", () => {
       expect(router.state.location.search).toMatchObject({ shop: "b-2" })
     )
     expect(
+      await screen.findByRole("complementary", { name: /Old Town Phones/ })
+    ).toBeInTheDocument()
+    expect(
       screen.queryByRole("dialog", { name: "Search the Console" })
     ).toBeNull()
     await user.keyboard("{Escape}")
@@ -434,7 +451,7 @@ describe("ConsoleHome", () => {
     // The account menu saves a theme to the account and signs out.
     await user.click(
       await screen.findByRole("button", {
-        name: "Account menu for Product Owner",
+        name: /^Account menu for Product Owner,/,
       })
     )
     const menu = await screen.findByRole("menu")
@@ -464,7 +481,7 @@ describe("ConsoleHome", () => {
     ).toBe(true)
   })
 
-  it("opens a shop in a sheet over the list with its actions", async () => {
+  it("opens a shop in the side peek with its actions", async () => {
     const user = userEvent.setup()
     const calls = mockApi({
       "GET /api/console/shops": () => json({ shops: SHOPS }),
@@ -472,10 +489,21 @@ describe("ConsoleHome", () => {
     })
     const router = renderConsole("/console")
     await user.click(
-      await screen.findByRole("button", { name: "Review Corner Mobiles" })
+      await screen.findByRole("button", {
+        name: "Open Corner Mobiles, Sara Ali",
+      })
     )
-    const sheet = await screen.findByRole("dialog", { name: "Corner Mobiles" })
+    const sheet = await screen.findByRole("complementary", {
+      name: "Corner Mobiles, Shop",
+    })
     expect(router.state.location.search).toMatchObject({ shop: "b-1" })
+    // The register's columns are the peek's properties, and only show.
+    expect(
+      within(sheet).getByRole("list", { name: "Details" })
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).getByRole("textbox", { name: "Shop" })
+    ).toHaveAttribute("readonly")
     expect(
       within(sheet).getByRole("link", { name: "Email sara@example.test" })
     ).toHaveAttribute("href", "mailto:sara@example.test")
@@ -483,7 +511,10 @@ describe("ConsoleHome", () => {
       await within(sheet).findByRole("link", { name: "Call +974 5555 0100" })
     ).toHaveAttribute("href", "tel:+97455550100")
     expect(
-      within(sheet).getByRole("region", { name: "Setup details" })
+      await within(sheet).findByRole("region", { name: "Setup details" })
+    ).toBeInTheDocument()
+    expect(
+      within(sheet).getByRole("button", { name: "More shop actions" })
     ).toBeInTheDocument()
 
     await user.click(
@@ -505,11 +536,13 @@ describe("ConsoleHome", () => {
     })
     const router = renderConsole("/console")
     await user.click(
-      await screen.findByRole("button", { name: "Review Corner Mobiles" })
+      await screen.findByRole("button", {
+        name: "Open Corner Mobiles, Sara Ali",
+      })
     )
     const [page] = await screen.findAllByRole("region", { name: "Shop" })
     expect(router.state.location.search).toMatchObject({ shop: "b-1" })
-    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.queryByRole("complementary")).toBeNull()
     expect(screen.queryByRole("table", { name: "All shops" })).toBeNull()
     expect(
       within(page).getByRole("heading", { level: 1, name: "Corner Mobiles" })
@@ -517,13 +550,6 @@ describe("ConsoleHome", () => {
     expect(
       await screen.findByRole("region", { name: "Users" })
     ).toBeInTheDocument()
-
-    await user.click(within(page).getByRole("button", { name: "Back" }))
-    expect(
-      await screen.findByRole("table", { name: "All shops" })
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("region", { name: "Shop" })).toBeNull()
-    expect(router.state.location.search).not.toHaveProperty("shop")
   })
 
   it("shows only the row's facts when the shop's detail cannot load", async () => {
@@ -536,12 +562,14 @@ describe("ConsoleHome", () => {
         ),
     })
     renderConsole("/console?shop=b-1")
-    const sheet = await screen.findByRole("dialog", { name: "Corner Mobiles" })
+    const sheet = await screen.findByRole("complementary", {
+      name: "Corner Mobiles, Shop",
+    })
     expect(
       await within(sheet).findByText("We couldn’t load this shop")
     ).toBeInTheDocument()
     expect(
-      within(sheet).getByRole("region", { name: "Shop" })
+      within(sheet).getByRole("list", { name: "Details" })
     ).toBeInTheDocument()
     // A failed load is not a shop with no setup or no users.
     expect(
@@ -571,14 +599,16 @@ describe("ConsoleHome", () => {
 
     failing = false
     await user.click(screen.getByRole("button", { name: "Try again" }))
-    expect(await screen.findByText("Old Town Phones")).toBeInTheDocument()
+    expect(
+      await screen.findByDisplayValue("Old Town Phones")
+    ).toBeInTheDocument()
 
     failing = true
     await client.refetchQueries()
     expect(
       await screen.findByText("We couldn’t refresh the shops")
     ).toBeInTheDocument()
-    expect(screen.getByText("Old Town Phones")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("Old Town Phones")).toBeInTheDocument()
     expect(screen.queryByText("We couldn’t load the shops")).toBeNull()
 
     failing = false
@@ -601,7 +631,9 @@ describe("ConsoleHome", () => {
       })
       renderConsole("/console", client)
       if (!goneAtFirst) {
-        expect(await screen.findByText("Old Town Phones")).toBeInTheDocument()
+        expect(
+          await screen.findByDisplayValue("Old Town Phones")
+        ).toBeInTheDocument()
         gone = true
         await client.refetchQueries()
       }
@@ -612,7 +644,7 @@ describe("ConsoleHome", () => {
         "href",
         "/console/sign-in"
       )
-      expect(screen.queryByText("Old Town Phones")).toBeNull()
+      expect(screen.queryByDisplayValue("Old Town Phones")).toBeNull()
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
       expect(
         screen.queryByText(/We couldn’t (load|refresh) the shops/)
@@ -774,11 +806,10 @@ describe("ConsoleShopDetailPage", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Corner Mobiles" })
     ).toBeInTheDocument()
-    // The page's left column is named Shop too; the facts sit inside it.
-    const [, facts] = screen.getAllByRole("region", { name: "Shop" })
-    expect(
-      within(facts).getByText("Sara Ali · sara@example.test")
-    ).toBeInTheDocument()
+    // The register's columns are the page's properties.
+    const facts = screen.getByRole("list", { name: "Details" })
+    expect(within(facts).getByText("Sara Ali")).toBeInTheDocument()
+    expect(within(facts).getByText("sara@example.test")).toBeInTheDocument()
     const setup = screen.getByRole("region", { name: "Setup details" })
     expect(
       within(setup).getByText("Phones and electronics")
@@ -790,13 +821,13 @@ describe("ConsoleShopDetailPage", () => {
 
     const users = screen.getByRole("region", { name: "Users" })
     expect(within(users).getByText("Sara Ali")).toBeInTheDocument()
-    expect(
-      within(users).getByText(/sara@example.test · Owner/)
-    ).toBeInTheDocument()
-    expect(
-      within(users).getByText(/kamal@example.test · Cashier/)
-    ).toBeInTheDocument()
-    expect(within(users).getByText("Suspended")).toBeInTheDocument()
+    const sara = within(users).getByRole("row", { name: /Sara Ali/ })
+    expect(within(sara).getByText("sara@example.test")).toBeInTheDocument()
+    expect(within(sara).getByText("Owner")).toBeInTheDocument()
+    const kamal = within(users).getByRole("row", { name: /Kamal/ })
+    expect(within(kamal).getByText("kamal@example.test")).toBeInTheDocument()
+    expect(within(kamal).getByText("Cashier")).toBeInTheDocument()
+    expect(within(kamal).getByText("Suspended")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Approve shop" })
     ).toBeInTheDocument()
@@ -861,7 +892,7 @@ describe("ConsoleShopDetailPage", () => {
       await screen.findByRole("menuitemradio", { name: /Drawer/ })
     )
     expect(
-      await screen.findByRole("dialog", { name: "Corner Mobiles" })
+      await screen.findByRole("complementary", { name: "Corner Mobiles, Shop" })
     ).toBeInTheDocument()
   })
 
@@ -1744,7 +1775,7 @@ describe("Console plans and limits", () => {
     const table = await screen.findByRole("table", {
       name: "Plans",
     })
-    expect(within(table).getByText("Starter")).toBeInTheDocument()
+    expect(within(table).getByDisplayValue("Starter")).toBeInTheDocument()
     expect(within(table).getByText("Default")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "New plan" }))
@@ -1889,21 +1920,21 @@ describe("Console approval views", () => {
           ],
         }),
     })
-    const router = renderConsole("/console?view=waiting")
-    const views = await screen.findByRole("tablist", { name: "Shop views" })
-    await user.click(within(views).getByRole("tab", { name: "Declined" }))
+    renderConsole("/console?view=waiting")
+    // An older link's tab opens the matching saved view.
+    await screen.findByRole("table", { name: "Waiting for approval" })
+    await user.click(screen.getByRole("button", { name: "Declined" }))
     const declined = await screen.findByRole("table", { name: "Declined" })
-    expect(within(declined).getByText("Turned Down")).toBeInTheDocument()
-    expect(within(declined).queryByText("Corner Mobiles")).toBeNull()
+    expect(
+      within(declined).getByDisplayValue("Turned Down")
+    ).toBeInTheDocument()
+    expect(within(declined).queryByDisplayValue("Corner Mobiles")).toBeNull()
 
-    await user.click(within(views).getByRole("tab", { name: "Over 30 days" }))
-    await waitFor(() =>
-      expect(router.state.location.search).toMatchObject({ view: "stalled" })
-    )
+    await user.click(screen.getByRole("button", { name: "Over 30 days" }))
     const stalled = await screen.findByRole("table", { name: "Over 30 days" })
-    expect(within(stalled).getByText("Long Wait")).toBeInTheDocument()
+    expect(within(stalled).getByDisplayValue("Long Wait")).toBeInTheDocument()
     // Half Done began a week ago, so it is not stalled yet.
-    expect(within(stalled).queryByText("Half Done")).toBeNull()
+    expect(within(stalled).queryByDisplayValue("Half Done")).toBeNull()
   })
 })
 

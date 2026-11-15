@@ -21,9 +21,9 @@ import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import type { DocumentView } from "@/lib/types"
+import { PURCHASE_LAYOUT_STORAGE_KEY } from "./purchase-bill-model"
 import { partyName } from "./purchase-bill-search"
 import {
-  PURCHASE_LAYOUT_STORAGE_KEY,
   PurchaseActionChips,
   PurchaseDetails,
   PurchaseHeaderActions,

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { AppSelect } from "@/components/app-select"
+import { DatabasePickerCell } from "@/components/database/database-cells"
 import { Button } from "@/components/ui/button"
 import { fetchAllDevices } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
@@ -9,7 +9,8 @@ import { deviceStatusLabel } from "@/lib/staff-labels"
 /**
  * Picks the device a stock correction takes out: one of the item's devices
  * in stock at the correction's location, named by IMEI or serial number.
- * The record id it sends is never shown or typed.
+ * The record id it sends is never shown or typed. It is a lines-table
+ * cell (`DatabasePickerCell`): type to narrow, pick with the arrows.
  */
 export function AdjustmentDevicePicker({
   id,
@@ -59,20 +60,19 @@ export function AdjustmentDevicePicker({
           ? "Choose device"
           : "None at this location"
   return (
-    <div className="flex min-w-48 flex-col gap-1">
-      <label htmlFor={id} className="sr-only">
-        {label}
-      </label>
-      <AppSelect
+    <div className="flex min-w-0 flex-1 flex-col">
+      <DatabasePickerCell
         id={id}
+        label={label}
         value={value}
         onChange={onChange}
         placeholder={placeholder}
+        empty="No matching device"
         options={options}
         disabled={disabled || !devices.isSuccess || !options.length}
       />
       {devices.isError ? (
-        <p className="text-xs text-destructive">
+        <p className="px-2 pb-2 text-xs text-destructive">
           Devices could not be loaded.{" "}
           <Button
             type="button"
@@ -84,7 +84,7 @@ export function AdjustmentDevicePicker({
           </Button>
         </p>
       ) : devices.data && !devices.data.complete ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="px-2 pb-2 text-xs text-muted-foreground">
           Only the first {options.length} devices here are listed.
         </p>
       ) : null}

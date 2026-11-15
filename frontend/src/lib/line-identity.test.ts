@@ -53,6 +53,14 @@ describe("line identity conversion labels", () => {
     )
     expect(lineCatalogDetailLines(line({}))).toEqual([])
   })
+  it("names a variant called like its product once", () => {
+    expect(
+      lineIdentityLines(
+        line({ product_name: "AirPods 4", variant_name: "AirPods 4" })
+      )[0]
+    ).toBe("AirPods 4")
+    expect(lineIdentityLines(line({}))[0]).toBe("Case Clear")
+  })
   it("keeps stock-only quantities on unconverted lines and labels an exact partial pack without inventing a rounded quantity", () => {
     expect(lineQuantityLabel(line({}))).toBe("24 ea")
 

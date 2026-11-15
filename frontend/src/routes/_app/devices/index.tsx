@@ -8,10 +8,9 @@ import {
 import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**
- * `/devices`: the device register. Defaults stay out of the URL; `status`
- * picks a view, `q` (with `by=serial` for a serial number) finds one device,
- * `item` keeps one catalog item's devices and `device` opens that device's
- * side sheet.
+ * `/devices`: the device register. Defaults stay out of the URL; `q` (with
+ * `by=serial` for a serial number) finds one device, `item` keeps one
+ * catalog item's devices and `device` opens that device in the side peek.
  */
 export const Route = createFileRoute("/_app/devices/")({
   validateSearch: validateDevicesSearch,

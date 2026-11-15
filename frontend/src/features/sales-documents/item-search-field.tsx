@@ -55,6 +55,7 @@ export function ItemSearchField({
   disabled = false,
   label = "Add item",
   autoFocusOnMount = false,
+  startCode,
 }: {
   onResolved: (item: ResolvedItem) => void
   customerId: string | null
@@ -64,6 +65,12 @@ export function ItemSearchField({
   label?: string
   /** One-shot focus from the just-created draft's consumed handoff. */
   autoFocusOnMount?: boolean
+  /**
+   * An item code to add once when the field opens (New invoice on a
+   * catalog item): the same path as typing it, so a quantity item lands on
+   * a line and a serialized one asks for its unit.
+   */
+  startCode?: string
 }) {
   const id = useId()
   const inputId = `${id}-item`
@@ -147,6 +154,17 @@ export function ItemSearchField({
       return null
     })
   }
+
+  const startAttempted = useRef(false)
+  const catalogReady = !lookup.catalogPending
+  useEffect(() => {
+    if (!startCode || !catalogReady || disabled || startAttempted.current)
+      return
+    startAttempted.current = true
+    submitCode(startCode)
+    // One shot for the code the field opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startCode, catalogReady, disabled])
 
   function onKeyDown(event: BaseUIKeyboardEvent) {
     if (

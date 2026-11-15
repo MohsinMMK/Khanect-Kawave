@@ -1,9 +1,9 @@
 import type { ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { OptionChip } from "@/components/database/database-cells"
 import { InlineField } from "@/components/inline-field"
-import { RECORD_ROWS } from "@/components/record-profile"
-import { StatusDot } from "@/components/register-cells"
+import { RecordRows } from "@/components/record-profile"
 import { fetchAccounts, updateExpenseCategory } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { useBusinessAction } from "@/lib/use-business-action"
@@ -63,7 +63,7 @@ export function ExpenseCategoryFields({
 
   return (
     <li role="group" aria-label={category.name} className="py-4 first:pt-0">
-      <dl className={RECORD_ROWS}>
+      <RecordRows>
         <InlineField
           label="Category"
           value={category.name}
@@ -76,7 +76,13 @@ export function ExpenseCategoryFields({
           actions={
             <>
               {category.is_active ? null : (
-                <StatusDot tone="muted">Inactive</StatusDot>
+                <OptionChip
+                  option={{
+                    value: "inactive",
+                    label: "Inactive",
+                    tone: "secondary",
+                  }}
+                />
               )}
               {menu}
             </>
@@ -91,7 +97,7 @@ export function ExpenseCategoryFields({
           half
           onSave={(account_id) => save({ account_id })}
         />
-      </dl>
+      </RecordRows>
     </li>
   )
 }

@@ -7,6 +7,7 @@ import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
+  RecordFieldGroup,
   RecordFieldPair,
   RecordFieldRow,
   RecordFieldSection,
@@ -14,14 +15,8 @@ import {
 } from "@/components/record-profile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field"
+import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { RecordPanel } from "@/components/ui/record-panel"
 import { BrandPicker } from "@/features/catalog/brand-picker"
 import {
   commitCatalogImport,
@@ -550,7 +545,8 @@ export function ModelFamilySheet({
           {options.length < MAX_OPTIONS ? (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
+              size="sm"
               className="self-start"
               disabled={pending !== null}
               onClick={() => {
@@ -652,24 +648,11 @@ function OptionLine({
 }) {
   const id = option.id
   return (
-    <RecordPanel
-      padding="sm"
-      spacing="compact"
-      className="flex flex-col"
-      role="group"
-      aria-label={`Item ${index + 1}`}
-    >
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <p className="min-w-0 truncate text-sm">
-          <span className="font-medium">Item {index + 1}</span>
-          {optionName(option) ? (
-            <span className="text-muted-foreground">
-              {" "}
-              · {optionName(option)}
-            </span>
-          ) : null}
-        </p>
-        {onRemove ? (
+    <RecordFieldGroup
+      label={`Item ${index + 1}`}
+      detail={optionName(option) || undefined}
+      action={
+        onRemove ? (
           <Button
             type="button"
             size="sm"
@@ -680,133 +663,134 @@ function OptionLine({
           >
             Remove
           </Button>
+        ) : null
+      }
+    >
+      <RecordFieldRow label="Edition" htmlFor={`${id}-edition`}>
+        <Input
+          id={`${id}-edition`}
+          value={option.edition}
+          placeholder="Pro, Ultra…"
+          disabled={disabled}
+          onChange={(event) => onChange({ edition: event.target.value })}
+        />
+      </RecordFieldRow>
+      <RecordFieldRow
+        label="Memory / size"
+        htmlFor={`${id}-configuration`}
+        invalid={Boolean(problems.name)}
+      >
+        <Input
+          id={`${id}-configuration`}
+          value={option.configuration}
+          list={configurations ? `${id}-configurations` : undefined}
+          placeholder="256 GB"
+          disabled={disabled}
+          aria-invalid={problems.name ? true : undefined}
+          onChange={(event) => onChange({ configuration: event.target.value })}
+        />
+        {configurations ? (
+          <datalist id={`${id}-configurations`}>
+            {configurations.map((value) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
         ) : null}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field>
-          <FieldLabel htmlFor={`${id}-edition`}>Edition</FieldLabel>
-          <Input
-            id={`${id}-edition`}
-            value={option.edition}
-            placeholder="Pro, Ultra…"
-            disabled={disabled}
-            onChange={(event) => onChange({ edition: event.target.value })}
-          />
-        </Field>
-        <Field data-invalid={problems.name ? true : undefined}>
-          <FieldLabel htmlFor={`${id}-configuration`}>Memory / size</FieldLabel>
-          <Input
-            id={`${id}-configuration`}
-            value={option.configuration}
-            list={configurations ? `${id}-configurations` : undefined}
-            placeholder="256 GB"
-            disabled={disabled}
-            aria-invalid={problems.name ? true : undefined}
-            onChange={(event) =>
-              onChange({ configuration: event.target.value })
-            }
-          />
-          {configurations ? (
-            <datalist id={`${id}-configurations`}>
-              {configurations.map((value) => (
-                <option key={value} value={value} />
-              ))}
-            </datalist>
-          ) : null}
-        </Field>
-        <Field data-invalid={problems.name ? true : undefined}>
-          <FieldLabel htmlFor={`${id}-color`}>Color / finish</FieldLabel>
-          <Input
-            id={`${id}-color`}
-            value={option.color}
-            list={colors ? `${id}-colors` : undefined}
-            placeholder="Black"
-            disabled={disabled}
-            aria-invalid={problems.name ? true : undefined}
-            onChange={(event) => onChange({ color: event.target.value })}
-          />
-          {colors ? (
-            <datalist id={`${id}-colors`}>
-              {colors.map((value) => (
-                <option key={value} value={value} />
-              ))}
-            </datalist>
-          ) : null}
-        </Field>
-      </div>
-      {problems.name ? <FieldError>{problems.name}</FieldError> : null}
-      {/* Item code takes two columns so Suggest leaves room for the code. */}
-      <div className="grid gap-3 sm:grid-cols-4">
-        <Field
-          data-invalid={problems.sku ? true : undefined}
-          className="sm:col-span-2"
-        >
-          <FieldLabel htmlFor={`${id}-sku`}>Item code</FieldLabel>
-          <div className="flex gap-1">
-            {/* The input does not shrink on its own; Suggest stays in its column. */}
-            <div className="min-w-0 flex-1">
-              <Input
-                id={`${id}-sku`}
-                value={option.sku}
-                placeholder="Unique code"
-                disabled={disabled}
-                aria-invalid={problems.sku ? true : undefined}
-                aria-describedby={problems.sku ? `${id}-sku-error` : undefined}
-                onChange={(event) => onChange({ sku: event.target.value })}
-              />
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={disabled || !canSuggest}
-              onClick={onSuggest}
-            >
-              Suggest
-            </Button>
+      </RecordFieldRow>
+      <RecordFieldRow
+        label="Color / finish"
+        htmlFor={`${id}-color`}
+        invalid={Boolean(problems.name)}
+      >
+        <Input
+          id={`${id}-color`}
+          value={option.color}
+          list={colors ? `${id}-colors` : undefined}
+          placeholder="Black"
+          disabled={disabled}
+          aria-invalid={problems.name ? true : undefined}
+          onChange={(event) => onChange({ color: event.target.value })}
+        />
+        {colors ? (
+          <datalist id={`${id}-colors`}>
+            {colors.map((value) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
+        ) : null}
+        {problems.name ? <FieldError>{problems.name}</FieldError> : null}
+      </RecordFieldRow>
+      <RecordFieldRow
+        label="Item code"
+        htmlFor={`${id}-sku`}
+        invalid={Boolean(problems.sku)}
+      >
+        <div className="flex min-w-0 items-center gap-1">
+          {/* The input does not shrink on its own; Suggest keeps its width. */}
+          <div className="min-w-0 flex-1">
+            <Input
+              id={`${id}-sku`}
+              value={option.sku}
+              placeholder="Unique code"
+              disabled={disabled}
+              aria-invalid={problems.sku ? true : undefined}
+              aria-describedby={problems.sku ? `${id}-sku-error` : undefined}
+              onChange={(event) => onChange({ sku: event.target.value })}
+            />
           </div>
-          {problems.sku ? (
-            <FieldError id={`${id}-sku-error`}>{problems.sku}</FieldError>
-          ) : null}
-        </Field>
-        <Field data-invalid={problems.barcode ? true : undefined}>
-          <FieldLabel htmlFor={`${id}-barcode`}>Barcode</FieldLabel>
-          <Input
-            id={`${id}-barcode`}
-            value={option.barcode}
-            placeholder="Scan or type"
-            disabled={disabled}
-            aria-invalid={problems.barcode ? true : undefined}
-            aria-describedby={
-              problems.barcode ? `${id}-barcode-error` : undefined
-            }
-            onChange={(event) => onChange({ barcode: event.target.value })}
-          />
-          {problems.barcode ? (
-            <FieldError id={`${id}-barcode-error`}>
-              {problems.barcode}
-            </FieldError>
-          ) : null}
-        </Field>
-        <Field data-invalid={problems.price ? true : undefined}>
-          <FieldLabel htmlFor={`${id}-price`}>
-            Price · {shopCurrency()}
-          </FieldLabel>
-          <Input
-            id={`${id}-price`}
-            value={option.price}
-            inputMode="decimal"
-            placeholder="Set later"
-            disabled={disabled}
-            aria-invalid={problems.price ? true : undefined}
-            aria-describedby={problems.price ? `${id}-price-error` : undefined}
-            onChange={(event) => onChange({ price: event.target.value })}
-          />
-          {problems.price ? (
-            <FieldError id={`${id}-price-error`}>{problems.price}</FieldError>
-          ) : null}
-        </Field>
-      </div>
-    </RecordPanel>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={disabled || !canSuggest}
+            onClick={onSuggest}
+          >
+            Suggest
+          </Button>
+        </div>
+        {problems.sku ? (
+          <FieldError id={`${id}-sku-error`}>{problems.sku}</FieldError>
+        ) : null}
+      </RecordFieldRow>
+      <RecordFieldRow
+        label="Barcode"
+        htmlFor={`${id}-barcode`}
+        invalid={Boolean(problems.barcode)}
+      >
+        <Input
+          id={`${id}-barcode`}
+          value={option.barcode}
+          placeholder="Scan or type"
+          disabled={disabled}
+          aria-invalid={problems.barcode ? true : undefined}
+          aria-describedby={
+            problems.barcode ? `${id}-barcode-error` : undefined
+          }
+          onChange={(event) => onChange({ barcode: event.target.value })}
+        />
+        {problems.barcode ? (
+          <FieldError id={`${id}-barcode-error`}>{problems.barcode}</FieldError>
+        ) : null}
+      </RecordFieldRow>
+      <RecordFieldRow
+        label={`Price · ${shopCurrency()}`}
+        htmlFor={`${id}-price`}
+        invalid={Boolean(problems.price)}
+      >
+        <Input
+          id={`${id}-price`}
+          value={option.price}
+          inputMode="decimal"
+          placeholder="Set later"
+          disabled={disabled}
+          aria-invalid={problems.price ? true : undefined}
+          aria-describedby={problems.price ? `${id}-price-error` : undefined}
+          onChange={(event) => onChange({ price: event.target.value })}
+        />
+        {problems.price ? (
+          <FieldError id={`${id}-price-error`}>{problems.price}</FieldError>
+        ) : null}
+      </RecordFieldRow>
+    </RecordFieldGroup>
   )
 }

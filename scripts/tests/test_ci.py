@@ -350,7 +350,7 @@ class ShardTests(unittest.TestCase):
         shards.validate_manifest(self.manifest, self.names)
         totals = [sum(test["estimated_seconds"] for test in shard["tests"]) for shard in self.manifest["shards"]]
         self.assertLess(max(totals) - min(totals), 3)
-        self.assertEqual(len(self.names), 366)
+        self.assertEqual(len(self.names), 380)
         shards.validate_selection(planner.classify([], trusted=True), self.manifest, self.names)
         shards.validate_selection(planner.classify([entry("backend/src/domain/catalog_media.rs")]), self.manifest, self.names)
 
@@ -491,6 +491,8 @@ class LocalCommandTests(unittest.TestCase):
                 binary.write_text('#!/bin/bash\nprintf "%s %s\\n" "${0##*/}" "$*" >> "$CI_COMMAND_LOG"\n'
                                   'if [[ "$*" == "${CI_FAIL_COMMAND:-never}" ]]; then exit 9; fi\n')
                 binary.chmod(0o700)
+            # The journeys need a real runtime; here only their place in the order matters.
+            (root / "scripts/e2e-local.sh").write_text('#!/bin/bash\nprintf "e2e-local %s\\n" "$*" >> "$CI_COMMAND_LOG"\n')
             renderer = root / "chrome"
             renderer.write_text("#!/bin/bash\nexit 0\n")
             renderer.chmod(0o700)
@@ -524,6 +526,8 @@ class LocalCommandTests(unittest.TestCase):
             self.assertRegex(full_commands[5], r"^python3 \S+/scripts/ci-plan\.py --full$")
             self.assertRegex(full_commands[6], r"^python3 \S+/scripts/ci-shards\.py run-lanes --artifact-dir \S+/compiled$")
             self.assertIn("pnpm audit --json", full_commands)
+            self.assertEqual(full_commands[-1], "e2e-local ")
+            self.assertNotIn("e2e-local ", quick_commands)
             self.assertIn("pnpm run lint", full_commands)
             self.assertIn("pnpm run test", full_commands)
             self.assertFalse(any("cached:" in command for command in full_commands))

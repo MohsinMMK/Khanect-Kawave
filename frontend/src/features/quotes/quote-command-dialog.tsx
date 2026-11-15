@@ -348,11 +348,11 @@ function QuoteCommandForm({
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="quote-expiry">
-                      Link expires (Qatar time)
+                      Link expires (shop time)
                     </FieldLabel>
                     <DateTimePickerField
                       id="quote-expiry"
-                      label="Link expires (Qatar time)"
+                      label="Link expires (shop time)"
                       externalLabel
                       value={expires}
                       onChange={setExpires}

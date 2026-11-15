@@ -1,7 +1,6 @@
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
-  act,
   cleanup,
   render,
   screen,
@@ -12,7 +11,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser, LotRegisterRow } from "@/lib/types"
-import type { LotSearch } from "./lot-register-model"
+import type { LotSearch } from "./inventory-search"
 import { LotsWorkspace } from "./lots-workspace"
 
 const authState = vi.hoisted(() => ({
@@ -148,9 +147,10 @@ function registerUrls(requests: Request[]) {
 
 function renderLots(initial: LotSearch = {}) {
   let search = initial
+  let view: ReturnType<typeof render> | undefined
   const onSearchChange = vi.fn((patch: Partial<LotSearch>) => {
     search = { ...search, ...patch }
-    view.rerender(tree())
+    queueMicrotask(() => view?.rerender(tree()))
   })
   const tree = () => (
     <QueryClientProvider client={queryClient}>
@@ -162,7 +162,7 @@ function renderLots(initial: LotSearch = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
-  const view = render(tree())
+  view = render(tree())
   return { onSearchChange, current: () => search }
 }
 
@@ -178,6 +178,8 @@ async function pick(
 }
 
 beforeEach(() => {
+  window.localStorage.clear()
+  window.sessionStorage.clear()
   authState.user = { id: "u1", username: "owner", role: "owner" }
   toasts.mockClear()
   toasts.success.mockClear()
@@ -187,56 +189,49 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const rowName = "Open LOT-A, Cable · 1m"
+const peekName = "LOT-A, batch page"
+
 describe("Batches & expiry register", () => {
-  it("lists every batch soonest expiry first and opens a batch sheet with its details and stock per location", async () => {
+  it("lists every batch soonest expiry first and opens the batch in the side peek with its properties and stock per location", async () => {
     const requests = installFetch()
-    const { onSearchChange } = renderLots()
+    renderLots()
 
     expect(
-      await screen.findByRole("button", { name: "Show batch LOT-A" })
+      await screen.findByRole("button", { name: rowName })
     ).toBeInTheDocument()
-    const table = screen.getByRole("table", { name: "Batches" })
+    // The register is the shared database: its views as tabs, the open
+    // view as a table.
+    const table = screen.getByRole("table", { name: "All batches" })
     expect(within(table).getByText("Cable · 1m")).toBeInTheDocument()
     expect(within(table).getByText("Expiring soon")).toBeInTheDocument()
     expect(within(table).getByText("2 locations")).toBeInTheDocument()
+    // Every cell only shows: stock moves through postings.
+    expect(
+      within(table).getByRole("textbox", { name: "Batch number" })
+    ).toHaveAttribute("readonly")
     const [first] = registerUrls(requests)
     expect(first?.pathname).toBe("/api/inventory/lots")
     expect(first?.searchParams.get("sort")).toBe("expiry_asc")
     expect(first?.searchParams.get("offset")).toBe("0")
-    // Without a measurable page the pager falls back to 25 rows.
-    expect(first?.searchParams.get("limit")).toBe("25")
+    expect(first?.searchParams.get("limit")).toBe("50")
     // All leaves out used-up batches; no status is fixed.
     expect(first?.searchParams.has("status")).toBe(false)
     expect(first?.searchParams.get("in_stock")).toBe("true")
-    // No pick-and-Load form is left.
-    expect(screen.queryByRole("button", { name: "Load" })).toBeNull()
-
-    // The Expired view fixes the status and sends search and location.
-    act(() =>
-      onSearchChange({ view: "expired", q: "cable", location: "loc-1" })
-    )
-    await waitFor(() =>
-      expect(registerUrls(requests).at(-1)?.searchParams.get("status")).toBe(
-        "expired"
-      )
-    )
-    const last = registerUrls(requests).at(-1)
-    expect(last?.searchParams.has("in_stock")).toBe(false)
-    expect(last?.searchParams.get("search")).toBe("cable")
-    expect(last?.searchParams.get("location_id")).toBe("loc-1")
 
     cleanup()
     installFetch()
     const user = userEvent.setup()
     const { current } = renderLots()
 
-    await user.click(
-      await screen.findByRole("button", { name: "Show batch LOT-A" })
-    )
+    await user.click(await screen.findByRole("button", { name: rowName }))
     expect(current().batch).toBe("lot-1")
-    const sheet = await screen.findByRole("dialog")
-    expect(within(sheet).getByText("Gulf Supply")).toBeInTheDocument()
-    expect(within(sheet).getByText("1 Nov 2026")).toBeInTheDocument()
+    const sheet = await screen.findByRole("complementary", { name: peekName })
+    const properties = within(sheet).getByRole("list", {
+      name: "Batch properties",
+    })
+    expect(within(properties).getByText("Gulf Supply")).toBeInTheDocument()
+    expect(within(properties).getByText("1 Nov 2026")).toBeInTheDocument()
     expect(within(sheet).getByText("Stock by location")).toBeInTheDocument()
     expect(within(sheet).getByText("In transit")).toBeInTheDocument()
     expect(within(sheet).getByText("On its way")).toBeInTheDocument()
@@ -249,7 +244,7 @@ describe("Batches & expiry register", () => {
 
     // The batch's More menu opens Assign old stock on this item.
     await user.click(
-      within(sheet).getByRole("button", { name: "More batch actions" })
+      within(sheet).getByRole("button", { name: "More for batch LOT-A" })
     )
     await user.click(
       await screen.findByRole("menuitem", { name: "Assign old stock" })
@@ -263,19 +258,52 @@ describe("Batches & expiry register", () => {
     ).toHaveTextContent("Cable · CABLE")
   })
 
+  it("asks the server for the open view's status, the search and an old link's location", async () => {
+    const requests = installFetch()
+    const user = userEvent.setup()
+    const { onSearchChange } = renderLots({
+      view: "expired",
+      q: "cable",
+      location: "loc-1",
+    })
+
+    // An old link opens the matching view once and leaves the URL.
+    await waitFor(() =>
+      expect(onSearchChange).toHaveBeenCalledWith(
+        expect.objectContaining({ view: undefined, location: undefined })
+      )
+    )
+    await waitFor(() =>
+      expect(registerUrls(requests).at(-1)?.searchParams.get("status")).toBe(
+        "expired"
+      )
+    )
+    await screen.findByRole("button", { name: rowName })
+    const last = registerUrls(requests).at(-1)
+    expect(last?.searchParams.has("in_stock")).toBe(false)
+    expect(last?.searchParams.get("search")).toBe("cable")
+    expect(last?.searchParams.get("location_id")).toBe("loc-1")
+
+    // A saved view asks for its own status.
+    await user.click(screen.getByRole("button", { name: "Expiring soon" }))
+    await waitFor(() =>
+      expect(registerUrls(requests).at(-1)?.searchParams.get("status")).toBe(
+        "expiring"
+      )
+    )
+  })
+
   it("opens a batch as a full page in place of the register when the viewer chose Full page", async () => {
     installFetch()
     window.localStorage.setItem("kawave.lots.sheet-layout", "page")
     try {
       const user = userEvent.setup()
       const { current } = renderLots()
-      await user.click(
-        await screen.findByRole("button", { name: "Show batch LOT-A" })
-      )
+      await user.click(await screen.findByRole("button", { name: rowName }))
       expect(current().batch).toBe("lot-1")
       const page = await screen.findByRole("region", { name: "Batch" })
       expect(screen.queryByRole("dialog")).toBeNull()
-      expect(screen.queryByRole("table", { name: "Batches" })).toBeNull()
+      expect(screen.queryByRole("table", { name: "All batches" })).toBeNull()
       expect(
         within(page).getByRole("heading", { name: "LOT-A" })
       ).toBeInTheDocument()
@@ -286,12 +314,6 @@ describe("Batches & expiry register", () => {
         "true"
       )
       expect(screen.getByText("Stock by location")).toBeInTheDocument()
-
-      await user.click(within(page).getByRole("button", { name: "Back" }))
-      expect(current().batch).toBeUndefined()
-      expect(
-        await screen.findByRole("table", { name: "Batches" })
-      ).toBeInTheDocument()
     } finally {
       window.localStorage.removeItem("kawave.lots.sheet-layout")
     }
@@ -301,7 +323,9 @@ describe("Batches & expiry register", () => {
     installFetch([], { listed: false })
     renderLots({ batch: "lot-gone" })
 
-    const sheet = await screen.findByRole("dialog")
+    const sheet = await screen.findByRole("complementary", {
+      name: "Batch, batch page",
+    })
     expect(
       await within(sheet).findByText(
         "This batch could not be found. It may have been removed."
@@ -316,10 +340,12 @@ describe("Batches & expiry register", () => {
     )
     renderLots({ batch: "lot-7" })
 
-    const sheet = await screen.findByRole("dialog")
-    expect((await within(sheet).findAllByText("LOT-Z")).length).toBeGreaterThan(
-      0
-    )
+    const sheet = await screen.findByRole("complementary", {
+      name: "LOT-Z, batch page",
+    })
+    expect(
+      await within(sheet).findByRole("textbox", { name: "Batch number" })
+    ).toHaveValue("LOT-Z")
     const linked = registerUrls(requests).find((url) =>
       url.searchParams.has("id")
     )
@@ -362,14 +388,19 @@ describe("Batches & expiry item tasks", () => {
     ).toBeNull()
     await user.keyboard("{Escape}")
 
-    await user.click(
-      await screen.findByRole("button", { name: "Show batch LOT-A" })
-    )
-    const sheet = await screen.findByRole("dialog")
+    await user.click(await screen.findByRole("button", { name: rowName }))
+    const sheet = await screen.findByRole("complementary", { name: peekName })
     expect(within(sheet).getByText("Stock by location")).toBeInTheDocument()
-    expect(
-      within(sheet).queryByRole("button", { name: "More batch actions" })
-    ).toBeNull()
+    // The peek's menu may offer the layout, but never the batch tasks.
+    const more = within(sheet).queryByRole("button", {
+      name: "More for batch LOT-A",
+    })
+    if (more) {
+      await user.click(more)
+      expect(
+        screen.queryByRole("menuitem", { name: "Assign old stock" })
+      ).toBeNull()
+    }
   })
 
   it("saves batch settings from the loaded values, keeping expiry tracking", async () => {

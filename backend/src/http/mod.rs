@@ -22,8 +22,11 @@ mod business_setup;
 mod calendar;
 mod catalog;
 mod catalog_media;
+mod catalog_registers;
 mod console;
 mod credit_notes;
+mod custom_properties;
+mod database_views;
 pub(crate) mod document_delivery;
 mod fulfillment;
 mod google_auth;
@@ -32,6 +35,7 @@ mod inventory;
 mod invoice_drafts;
 mod invoice_followup;
 mod journals;
+mod label_printers;
 mod locations;
 mod lots;
 mod money_registers;
@@ -451,6 +455,54 @@ pub(crate) fn router_with_document_dependencies(
             get(locations::list).post(locations::create),
         )
         .route("/api/inventory/locations/{id}", patch(locations::update))
+        .route(
+            "/api/custom-properties",
+            get(custom_properties::list).post(custom_properties::create),
+        )
+        .route(
+            "/api/custom-properties/records",
+            get(custom_properties::records),
+        )
+        .route(
+            "/api/custom-properties/people",
+            get(custom_properties::people),
+        )
+        .route(
+            "/api/custom-properties/from-field",
+            post(custom_properties::from_field),
+        )
+        .route(
+            "/api/custom-properties/from-field/check",
+            post(custom_properties::field_check),
+        )
+        .route(
+            "/api/custom-properties/order",
+            put(custom_properties::reorder),
+        )
+        .route(
+            "/api/custom-properties/{id}",
+            put(custom_properties::change).delete(custom_properties::remove),
+        )
+        .route(
+            "/api/custom-properties/{id}/type-check",
+            post(custom_properties::type_check),
+        )
+        .route(
+            "/api/custom-properties/{id}/values/{record_id}",
+            put(custom_properties::set_value),
+        )
+        .route(
+            "/api/database-views",
+            get(database_views::list).put(database_views::save),
+        )
+        .route(
+            "/api/label-printers",
+            get(label_printers::list).post(label_printers::create),
+        )
+        .route(
+            "/api/label-printers/{id}",
+            put(label_printers::replace).delete(label_printers::remove),
+        )
         .route("/api/accounts", get(accounts::list).post(accounts::create))
         .route("/api/periods", get(periods::list).post(periods::create))
         .route("/api/periods/open", get(periods::list_open))
@@ -526,6 +578,14 @@ pub(crate) fn router_with_document_dependencies(
                 .layer(DefaultBodyLimit::max(MAX_BRAND_JSON_BYTES)),
         )
         .route("/api/brands/{id}/logo", get(catalog_media::get_logo))
+        .route(
+            "/api/catalog/brands/register",
+            get(catalog_registers::brands_register_route),
+        )
+        .route(
+            "/api/catalog/models/register",
+            get(catalog_registers::models_register_route),
+        )
         .route(
             "/api/catalog/base-units",
             get(catalog::list_base_units).post(catalog::create_base_unit),

@@ -13,7 +13,9 @@ import {
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
+  Copy01Icon,
   Invoice01Icon,
+  MoreHorizontalIcon,
   Shield01Icon,
   SmartPhone01Icon,
   Task01Icon,
@@ -22,9 +24,14 @@ import {
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
-import { FormSheet } from "@/components/form-sheet"
+import {
+  DatabasePageTitle,
+  DatabasePeek,
+  DatabaseProperties,
+} from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
+import { useDatabaseViews } from "@/components/database/use-database-views"
 import { errorMessage } from "@/components/form-utils"
-import { InlineField } from "@/components/inline-field"
 import { LoadMoreRecords } from "@/components/load-more-records"
 import { RecordAddSheet } from "@/components/record-add-sheet"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
@@ -35,42 +42,43 @@ import {
   RecordSection,
   RecordSections,
 } from "@/components/record-profile"
-import {
-  RecordPage,
-  RecordPageDetails,
-  RecordPageIdentity,
-  RecordPageTabs,
-} from "@/components/record-page"
+import { RecordPage, RecordPageTabs } from "@/components/record-page"
 import {
   ActionChipLabel,
   RecordActionChips,
   SheetLayoutMenu,
-  SheetMoreMenu,
+  SheetLayoutMenuItems,
+  type RecordActionDefinition,
   ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
+  type SheetLayout,
   type SheetLayoutChoice,
   useRecordAddMode,
 } from "@/components/record-sheet-model"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { SearchField } from "@/components/search-field"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { CompactEmpty } from "@/components/compact-empty"
+import { DatabaseBarButton, DatabasePageBody } from "@/components/ui/database"
 import {
+  DropdownMenu,
+  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { FieldError } from "@/components/ui/field"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import { useIsMobile } from "@/hooks/use-mobile"
 import {
   createWarrantyClaim,
   fetchWarrantyClaim,
   fetchWarrantySnapshotPage,
-  patchWarrantyClaim,
 } from "@/lib/api"
 import { isNotFound } from "@/lib/http"
 import { keys } from "@/lib/query-keys"
@@ -84,27 +92,27 @@ import type {
 } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
+import {
+  CLAIM_VIEWS_STORAGE_KEY,
+  DEFAULT_CLAIM_VIEWS,
+  claimColumns,
+  useClaimSaves,
+  type ClaimRow,
+} from "./warranty-database"
 import { CLAIM_ACTIONS_STORAGE_KEY } from "./warranty-register-views"
+import { CoverageSection, DeviceSection, WarrantyTile } from "./warranty-shared"
 import {
-  ClaimStatusDot,
-  CoverageSection,
-  DeviceSection,
-  WarrantyTile,
-} from "./warranty-shared"
-import {
-  CLAIM_STATUSES,
   deviceLabel,
   formatDate,
-  isClaimStatus,
   primaryDeviceLabel,
   type ClaimRecord,
 } from "./warranty-shared-model"
-import { formatShopDay, formatShop, shopDay } from "@/lib/qatar"
+import { formatShop, shopDay } from "@/lib/qatar"
 
 type ClaimSection = "details" | "history"
 type ClaimAction = "sale" | "device"
 
-const CLAIM_ACTIONS: readonly RegisterViewDefinition<ClaimAction>[] = [
+const CLAIM_ACTIONS: readonly RecordActionDefinition<ClaimAction>[] = [
   {
     value: "sale",
     label: "Sale",
@@ -368,12 +376,13 @@ function useClaimAdd({
 }
 
 /**
- * A claim note over the register: its status, note, device and the
- * warranty saved at sale, with the status change as the one action. In add
- * mode the same sheet records a new claim note, then shows it. With
- * `presentation="page"` (the viewer chose Full page) the claim fills the
- * page in place of the register, laid out like the customer's: chips and
- * details on the left, History on the right.
+ * A claim note over the register in the shared database peek (DESIGN.md
+ * "Database views"): the register's columns as its properties, where the
+ * status and the note change in place as before (a closed claim note
+ * cannot be reopened), then its details and history. In add mode the same
+ * sheet records a new claim note, then shows it. With `presentation="page"`
+ * (the viewer chose Full page) the claim fills the page in place of the
+ * register: its page on the left, Details and History on the right.
  */
 export function WarrantyClaimSheet({
   claimId,
@@ -385,6 +394,8 @@ export function WarrantyClaimSheet({
   sheetLayout,
   presentation = "drawer",
   onBack,
+  ids,
+  onSwitch,
 }: {
   claimId: string | undefined
   /** The register row (or the claim just saved): shows at once. */
@@ -400,6 +411,9 @@ export function WarrantyClaimSheet({
   presentation?: "drawer" | "page"
   /** The full page's Back; closes the claim when left out. */
   onBack?: () => void
+  /** The rows the register's view shows, for previous and next. */
+  ids?: readonly string[]
+  onSwitch?: (claimId: string) => void
 }) {
   const { open, addMode, showAdd, viewId, addClosed } = useRecordAddMode({
     recordId: claimId,
@@ -420,6 +434,7 @@ export function WarrantyClaimSheet({
   const base =
     record ?? (!claimId && heldRecord?.claim.id === viewId ? heldRecord : null)
   const page = presentation === "page" && !addMode
+  const exit = useDatabasePeekExit(Boolean(claimId) && !page)
   const detail = useQuery({
     queryKey: businessQueryKey(["warranty-claims", "one", viewId ?? ""]),
     queryFn: () => fetchWarrantyClaim(viewId ?? ""),
@@ -444,104 +459,17 @@ export function WarrantyClaimSheet({
       </RecordAddSheet>
     )
 
-  const snapshot: Pick<
-    DeviceWarrantyView,
-    "status" | "starts_on" | "ends_on" | "coverage_text"
-  > | null = base
-    ? base.snapshot
-    : claim && claim.coverage_text !== undefined
-      ? {
-          status: "",
-          starts_on: claim.starts_on ?? null,
-          ends_on: claim.ends_on ?? null,
-          coverage_text: claim.coverage_text,
-        }
-      : null
-  const device = base?.device ?? null
-  const saleId = base?.snapshot?.sale_document_id ?? claim?.sale_document_id
-  const deviceId = device?.id ?? claim?.device_id
-  const title = device ? primaryDeviceLabel(device) : "Warranty claim"
-  const description = claim
-    ? `${staffLabel(claim.status)} claim note`
+  // The claim as a register row: the detail's claim (with its version and
+  // history) beside the warranty and device the register row carried.
+  const row: ClaimRow | undefined = claim
+    ? {
+        id: claim.id,
+        claim,
+        snapshot: base?.snapshot ?? null,
+        device: base?.device ?? null,
+      }
     : undefined
 
-  const chips = (rows: boolean) =>
-    claim ? (
-      <RecordActionChips
-        label="Claim actions"
-        actions={CLAIM_ACTIONS}
-        defaults={DEFAULT_CLAIM_ACTIONS}
-        storageKey={CLAIM_ACTIONS_STORAGE_KEY}
-        words={ACTION_PICKER_WORDS}
-        rows={rows}
-        chip={(action) => {
-          switch (action) {
-            case "sale":
-              return saleId ? (
-                <Link
-                  to="/documents/$documentId"
-                  params={{ documentId: saleId }}
-                  aria-label="View sale"
-                  className={ACTION_CHIP_CLASS}
-                >
-                  <ActionChipLabel icon={Invoice01Icon} label="Sale" />
-                </Link>
-              ) : null
-            case "device":
-              return deviceId ? (
-                <Link
-                  to="/devices/$deviceId"
-                  params={{ deviceId }}
-                  aria-label="View device"
-                  className={ACTION_CHIP_CLASS}
-                >
-                  <ActionChipLabel icon={SmartPhone01Icon} label="Device" />
-                </Link>
-              ) : null
-          }
-        }}
-      />
-    ) : undefined
-
-  const headerActions = claim ? (
-    <>
-      {sheetLayout.showMenu ? (
-        <SheetLayoutMenu
-          layout={page ? "page" : "drawer"}
-          onLayoutChange={sheetLayout.setLayout}
-        />
-      ) : null}
-      <SheetMoreMenu label="More claim actions">
-        <DropdownMenuGroup>
-          <DropdownMenuItem
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(claim.id)
-                toast.success("Support reference copied.")
-              } catch {
-                toast.error("The support reference could not be copied.")
-              }
-            }}
-          >
-            Copy support reference
-          </DropdownMenuItem>
-          <ShowOnCalendarItem day={shopDay(claim.created_at)} />
-        </DropdownMenuGroup>
-      </SheetMoreMenu>
-    </>
-  ) : undefined
-
-  const details = claim ? (
-    <ClaimDetails claim={claim} snapshot={snapshot} device={device} />
-  ) : null
-  const history = claim ? (
-    <ClaimHistory
-      claim={claim}
-      error={detail.isError ? detail.error : null}
-      onRetry={() => void detail.refetch()}
-      retrying={detail.isFetching}
-    />
-  ) : null
   // A claim note the shop does not have cannot appear by trying again.
   const loading = !viewId ? null : !claim && isNotFound(detail.error) ? (
     <ErrorAlert
@@ -561,142 +489,355 @@ export function WarrantyClaimSheet({
       {null}
     </QueryGate>
   )
+  const history = claim ? (
+    <ClaimHistory
+      claim={claim}
+      error={detail.isError ? detail.error : null}
+      onRetry={() => void detail.refetch()}
+      retrying={detail.isFetching}
+    />
+  ) : null
 
   if (page)
     return (
       <RecordPage
         label="Claim note"
         onBack={onBack ?? onClose}
-        headerActions={headerActions}
-        aside={
-          claim ? (
-            <ClaimSections
-              key={claim.id}
+        headerActions={
+          row ? (
+            <ClaimActionsMenu
+              place="page"
+              row={row}
               layout="page"
-              details={details}
+              showLayout={sheetLayout.showMenu}
+              onLayoutChange={sheetLayout.setLayout}
+            />
+          ) : undefined
+        }
+        aside={
+          row ? (
+            <ClaimSections
+              key={row.id}
+              layout="page"
+              details={<ClaimDetails row={row} />}
               history={history}
             />
           ) : undefined
         }
       >
-        {claim ? (
-          <>
-            <RecordPageIdentity
-              leading={<WarrantyTile size="hero" />}
-              title={title}
-              description={description}
-            >
-              {chips(true)}
-            </RecordPageIdentity>
-            <RecordPageDetails>{details}</RecordPageDetails>
-          </>
-        ) : (
-          <div className="px-4 py-6 sm:px-6">{loading}</div>
-        )}
+        <DatabasePageBody>
+          {row ? (
+            <>
+              {/* The page title names the device; the heading is for
+                  screen readers. */}
+              <h1 className="sr-only">
+                <bdi>{claimTitle(row)}</bdi>
+              </h1>
+              <ClaimPeekPage key={row.id} row={row} chipRows />
+            </>
+          ) : (
+            loading
+          )}
+        </DatabasePageBody>
       </RecordPage>
     )
 
+  if (!exit.shown || !viewId) return null
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={title}
-      headerLayout="record"
-      titleLeading={<WarrantyTile size="sm" />}
-      description={description}
-      headerRow={chips(false)}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      headerActions={headerActions ?? null}
-      footer={null}
+    <DatabasePeek
+      label={`${row ? claimTitle(row) : "Claim note"}, claim note page`}
+      noun="claim note"
+      ids={ids}
+      currentId={viewId}
+      onSwitch={onSwitch}
+      onClose={onClose}
+      closing={exit.closing}
+      editedAt={row?.claim.updated_at}
+      actions={
+        row ? (
+          <ClaimActionsMenu
+            place="peek"
+            row={row}
+            layout={sheetLayout.layout}
+            showLayout={sheetLayout.showMenu}
+            onLayoutChange={sheetLayout.setLayout}
+          />
+        ) : null
+      }
     >
-      {claim ? (
-        <ClaimSections
-          key={claim.id}
-          layout="sheet"
-          details={details}
-          history={history}
+      {row ? (
+        <ClaimPeekPage
+          key={row.id}
+          row={row}
+          sections={
+            <ClaimSections
+              layout="sheet"
+              details={<ClaimDetails row={row} />}
+              history={history}
+            />
+          }
         />
       ) : (
         loading
       )}
-    </FormSheet>
+    </DatabasePeek>
   )
 }
 
-function ClaimDetails({
-  claim,
-  snapshot,
-  device,
+function claimTitle(row: ClaimRow) {
+  return row.device ? primaryDeviceLabel(row.device) : "Warranty claim"
+}
+
+/** The sale the claim's warranty came from, and the device it covers. */
+function claimLinks(row: ClaimRow) {
+  return {
+    saleId: row.snapshot?.sale_document_id ?? row.claim.sale_document_id,
+    deviceId: row.device?.id ?? row.claim.device_id,
+  }
+}
+
+/**
+ * The claim note's page: its icon and device, the one-tap links, the
+ * register's columns as properties (status and note change in place),
+ * then the sections. The side peek shows it whole; the full page shows the
+ * sections beside it.
+ */
+function ClaimPeekPage({
+  row,
+  sections,
+  chipRows = false,
 }: {
-  claim: WarrantyClaim
-  snapshot: Pick<
+  row: ClaimRow
+  /** Left out on the full page, which shows them beside the page. */
+  sections?: ReactNode
+  /** Two rows of chips (the full page's left column). */
+  chipRows?: boolean
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-col gap-4">
+        {/* The device comes from the warranty, so the name only shows. */}
+        <DatabasePageTitle
+          leading={<WarrantyTile size="hero" />}
+          value={claimTitle(row)}
+          label="Device"
+        />
+        <div className="ps-6">
+          <ClaimActionChips row={row} rows={chipRows} />
+        </div>
+        <ClaimProperties row={row} />
+      </div>
+      {sections}
+    </div>
+  )
+}
+
+/**
+ * The Claim notes register's columns as the page's properties, in the
+ * open view's order and names: hiding, renaming or moving one here changes
+ * the table too. Status and note save on choice, on Enter or on leaving.
+ */
+function ClaimProperties({ row }: { row: ClaimRow }) {
+  const { saves, closeDialog } = useClaimSaves()
+  const views = useDatabaseViews(
+    CLAIM_VIEWS_STORAGE_KEY,
+    DEFAULT_CLAIM_VIEWS,
+    "status"
+  )
+  const columns = useMemo(() => claimColumns(saves), [saves])
+  return (
+    <>
+      <DatabaseProperties
+        row={row}
+        columns={columns}
+        views={views}
+        label="Claim note properties"
+        idPrefix={`claim-${row.id}`}
+      />
+      {closeDialog}
+    </>
+  )
+}
+
+/** The one-tap links: the sale the warranty came from and the device. */
+function ClaimActionChips({ row, rows }: { row: ClaimRow; rows: boolean }) {
+  const { saleId, deviceId } = claimLinks(row)
+  return (
+    <RecordActionChips
+      label="Claim actions"
+      actions={CLAIM_ACTIONS}
+      defaults={DEFAULT_CLAIM_ACTIONS}
+      storageKey={CLAIM_ACTIONS_STORAGE_KEY}
+      words={ACTION_PICKER_WORDS}
+      rows={rows}
+      chip={(action) => {
+        switch (action) {
+          case "sale":
+            return saleId ? (
+              <Link
+                to="/documents/$documentId"
+                params={{ documentId: saleId }}
+                aria-label="View sale"
+                className={ACTION_CHIP_CLASS}
+              >
+                <ActionChipLabel icon={Invoice01Icon} label="Sale" />
+              </Link>
+            ) : null
+          case "device":
+            return deviceId ? (
+              <Link
+                to="/devices/$deviceId"
+                params={{ deviceId }}
+                aria-label="View device"
+                className={ACTION_CHIP_CLASS}
+              >
+                <ActionChipLabel icon={SmartPhone01Icon} label="Device" />
+              </Link>
+            ) : null
+        }
+      }}
+    />
+  )
+}
+
+/**
+ * The ⋯ menu of a claim note's page, the same in the side peek and on the
+ * full page: how it opens (Drawer or Full page), its sale and device, the
+ * support reference and its day on the calendar. On the full page it sits
+ * in the header beside Drawer or Full page, which phones fold into it.
+ */
+function ClaimActionsMenu({
+  row,
+  layout,
+  showLayout,
+  onLayoutChange,
+  place,
+}: {
+  row: ClaimRow
+  layout: SheetLayout
+  showLayout: boolean
+  onLayoutChange: (layout: SheetLayout) => void
+  /** The peek's band or the full page's header. */
+  place: "peek" | "page"
+}) {
+  const isMobile = useIsMobile()
+  const layoutInMenu = showLayout && (place === "peek" || isMobile)
+  const { saleId, deviceId } = claimLinks(row)
+  const menuLabel = `More for ${claimTitle(row)}`
+  return (
+    <>
+      {place === "page" && showLayout && !isMobile ? (
+        <SheetLayoutMenu layout={layout} onLayoutChange={onLayoutChange} />
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            place === "peek" ? (
+              <DatabaseBarButton aria-label={menuLabel} />
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={menuLabel}
+              />
+            )
+          }
+        >
+          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          {layoutInMenu ? (
+            <>
+              <SheetLayoutMenuItems
+                layout={layout}
+                onLayoutChange={onLayoutChange}
+              />
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
+          {saleId || deviceId ? (
+            <>
+              <DropdownMenuGroup>
+                {saleId ? (
+                  <DropdownMenuItem
+                    render={
+                      <Link
+                        to="/documents/$documentId"
+                        params={{ documentId: saleId }}
+                      />
+                    }
+                  >
+                    <HugeiconsIcon icon={Invoice01Icon} aria-hidden="true" />
+                    Open sale
+                  </DropdownMenuItem>
+                ) : null}
+                {deviceId ? (
+                  <DropdownMenuItem
+                    render={
+                      <Link to="/devices/$deviceId" params={{ deviceId }} />
+                    }
+                  >
+                    <HugeiconsIcon icon={SmartPhone01Icon} aria-hidden="true" />
+                    Open device
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
+          <DropdownMenuGroup>
+            <DropdownMenuItem
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(row.claim.id)
+                  toast.success("Support reference copied.")
+                } catch {
+                  toast.error("The support reference could not be copied.")
+                }
+              }}
+            >
+              <HugeiconsIcon icon={Copy01Icon} aria-hidden="true" />
+              Copy support reference
+            </DropdownMenuItem>
+            <ShowOnCalendarItem day={shopDay(row.claim.created_at)} />
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  )
+}
+
+/**
+ * What the properties do not show: the support reference, the device's
+ * IMEI and serial numbers and the coverage saved at sale. A claim opened
+ * from a link has no register row, so its own saved coverage shows.
+ */
+function ClaimDetails({ row }: { row: ClaimRow }) {
+  const { claim } = row
+  const snapshot: Pick<
     DeviceWarrantyView,
     "status" | "starts_on" | "ends_on" | "coverage_text"
-  > | null
-  device: ClaimRecord["device"]
-}) {
-  const businessAction = useBusinessAction()
-  const queryClient = useQueryClient()
-  const recorded = formatShopDay(claim.created_at, null)
-  const changed = formatShopDay(claim.updated_at, null)
-  async function saveNote(notes: string) {
-    await businessAction(() =>
-      patchWarrantyClaim(claim.id, {
-        expected_version: claim.version ?? 1,
-        notes: notes.trim(),
-      })
-    )
-    await queryClient.invalidateQueries({ queryKey: keys.claims })
-  }
-  async function saveStatus(next: string) {
-    if (!isClaimStatus(next)) return false
-    await businessAction(() =>
-      patchWarrantyClaim(claim.id, {
-        expected_version: claim.version ?? 1,
-        status: next,
-      })
-    )
-    await queryClient.invalidateQueries({ queryKey: keys.claims })
-  }
+  > | null =
+    row.snapshot ??
+    (claim.coverage_text !== undefined
+      ? {
+          status: "",
+          starts_on: claim.starts_on ?? null,
+          ends_on: claim.ends_on ?? null,
+          coverage_text: claim.coverage_text,
+        }
+      : null)
   return (
     <RecordSections>
       <RecordSection title="Claim">
-        {/* Saves on choice. It changes the claim note only, never the
-            warranty, and a closed claim cannot be reopened. */}
-        <InlineField
-          label="Status"
-          value={claim.status}
-          display={<ClaimStatusDot value={claim.status} />}
-          canEdit={claim.status !== "closed"}
-          editor={{ kind: "select", options: CLAIM_STATUSES }}
-          onSave={saveStatus}
-        />
-        <InlineField
-          label="Note"
-          value={claim.notes}
-          canEdit
-          editor={{ kind: "multiline", maxLength: 4000 }}
-          validate={(value) =>
-            value.trim() ? undefined : "Write the claim note."
-          }
-          onSave={saveNote}
-        />
-        {recorded ? <RecordRow label="Recorded">{recorded}</RecordRow> : null}
-        {changed && changed !== recorded ? (
-          <RecordRow label="Last changed">{changed}</RecordRow>
-        ) : null}
         <RecordRow label="Support reference">
           <bdi className="min-w-0 break-all text-muted-foreground">
             {claim.id}
           </bdi>
         </RecordRow>
       </RecordSection>
-      <DeviceSection device={device} />
+      <DeviceSection device={row.device} />
       <CoverageSection snapshot={snapshot} />
     </RecordSections>
   )
@@ -750,10 +891,7 @@ function ClaimHistory({
   )
 }
 
-/**
- * The claim's tabs: Details and History in the drawer; History alone on the
- * full page, which shows the details in its left column.
- */
+/** The claim's tabs, in the peek under its page and beside the full page. */
 function ClaimSections({
   layout,
   details,
@@ -763,11 +901,11 @@ function ClaimSections({
   details: ReactNode
   history: ReactNode
 }) {
-  const fullPage = layout === "page"
   const [section, setSection] = useState<ClaimSection>("details")
+  const spacing = layout === "page" ? "mt-0" : "mt-2"
   return (
     <Tabs
-      value={fullPage ? "history" : section}
+      value={section}
       onValueChange={(value) => setSection(value as ClaimSection)}
       className="min-w-0"
     >
@@ -775,12 +913,10 @@ function ClaimSections({
         layout={layout}
         list={
           <TabsList variant="scroll" aria-label="Claim sections">
-            {fullPage ? null : (
-              <TabsTrigger value="details">
-                <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
-                Details
-              </TabsTrigger>
-            )}
+            <TabsTrigger value="details">
+              <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
+              Details
+            </TabsTrigger>
             <TabsTrigger value="history">
               <HugeiconsIcon icon={WorkHistoryIcon} aria-hidden="true" />
               History
@@ -788,12 +924,10 @@ function ClaimSections({
           </TabsList>
         }
       >
-        {fullPage ? null : (
-          <TabsContent value="details" className="mt-2">
-            {details}
-          </TabsContent>
-        )}
-        <TabsContent value="history" className={fullPage ? "mt-0" : "mt-2"}>
+        <TabsContent value="details" className={spacing}>
+          {details}
+        </TabsContent>
+        <TabsContent value="history" className={spacing}>
           {history}
         </TabsContent>
       </RecordPageTabs>

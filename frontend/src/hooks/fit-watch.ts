@@ -1,6 +1,6 @@
 /**
  * Shared plumbing for the hooks that fit a row to its width (useFitLabels,
- * useFitRows, useFitRowActions): each writes a data attribute before paint
+ * useFitStack, useFitRows, useFitRowActions): each writes a data attribute before paint
  * and checks again whenever the row resizes or its content changes.
  */
 

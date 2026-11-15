@@ -157,16 +157,19 @@ describe("LineItemsTable line discounts", () => {
       />
     )
     const row = screen.getAllByRole("row")[1]
-    // Same cells as before: the discount does not add a grid column.
-    expect(within(row).getAllByRole("cell")).toHaveLength(6)
-    const add = within(row).getAllByRole("cell")[0].querySelector("button")
-    expect(add).toHaveAccessibleName("Add discount to iPhone 17 Pro")
+    // The item cell plus the start gutter, quantity, unit, price and
+    // amount: the discount does not add a column.
+    const itemCell = within(row).getByRole("rowheader")
+    expect(within(row).getAllByRole("cell")).toHaveLength(5)
+    const add = within(itemCell).getByRole("button", {
+      name: "Add discount to iPhone 17 Pro",
+    })
     expect(screen.queryByLabelText(/Line discount/)).not.toBeInTheDocument()
 
-    await user.click(add!)
+    await user.click(add)
     const field = screen.getByLabelText("Line discount (QAR)")
     expect(field).toHaveFocus()
-    expect(within(row).getAllByRole("cell")[0].contains(field)).toBe(true)
+    expect(itemCell.contains(field)).toBe(true)
     await user.type(field, "4")
     expect(onDiscountChange).toHaveBeenLastCalledWith("phone", {
       mode: "amount",

@@ -79,11 +79,6 @@ export function optionalSearchPage(value: unknown): number | undefined {
     : undefined
 }
 
-/** The search patch that opens a register page; page 1 stays out of the URL. */
-export function pageSearchPatch(page: number): { page: number | undefined } {
-  return { page: page > 1 ? page : undefined }
-}
-
 /**
  * Merges search patches written in the same task (for example Clear filters
  * resetting search, type and stage) into one history-replacing navigation.

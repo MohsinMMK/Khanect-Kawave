@@ -28,38 +28,43 @@ import {
   sameText,
 } from "./add-item-model"
 
+/** A money field in the shop's currency: the selling price by default. */
 export function PriceRow({
+  id = "new-item-price",
+  label = "Selling price",
+  placeholder = "Manual at sale",
   value,
   onChange,
   problem,
   disabled,
 }: {
+  id?: string
+  label?: string
+  placeholder?: string
   value: string
   onChange: (value: string) => void
   problem: string | null
   disabled: boolean
 }) {
   return (
-    <RecordFieldRow label="Selling price" htmlFor="new-item-price">
+    <RecordFieldRow label={label} htmlFor={id}>
       <InputGroup>
         <InputGroupAddon>
           <InputGroupText>{shopCurrency()}</InputGroupText>
         </InputGroupAddon>
         <InputGroupInput
-          id="new-item-price"
+          id={id}
           inputMode="decimal"
           value={value}
           autoComplete="off"
-          placeholder="Manual at sale"
+          placeholder={placeholder}
           disabled={disabled}
           aria-invalid={problem ? true : undefined}
-          aria-describedby={problem ? "new-item-price-error" : undefined}
+          aria-describedby={problem ? `${id}-error` : undefined}
           onChange={(event) => onChange(event.target.value)}
         />
       </InputGroup>
-      {problem ? (
-        <FieldError id="new-item-price-error">{problem}</FieldError>
-      ) : null}
+      {problem ? <FieldError id={`${id}-error`}>{problem}</FieldError> : null}
     </RecordFieldRow>
   )
 }

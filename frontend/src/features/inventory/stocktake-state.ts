@@ -1,5 +1,5 @@
 import { locationLabel } from "@/lib/location-label"
-import type { StocktakeSummary } from "@/lib/types"
+import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
 
 type StocktakeApproval = Pick<
   StocktakeSummary,
@@ -52,4 +52,31 @@ export function countsChanged(
     const enteredNumber = Number(entered)
     return Number.isNaN(enteredNumber) || enteredNumber !== Number(loaded)
   })
+}
+
+/**
+ * A loaded count as a register row, for a count opened from a link before
+ * the list holds its row.
+ */
+export function stocktakeSummaryOf(
+  session: StocktakeSession
+): StocktakeSummary {
+  return {
+    id: session.id,
+    location_id: session.location_id,
+    location_code: session.location_code,
+    location_name: session.location_name,
+    status: session.status,
+    version: session.version,
+    snapshot_at: session.snapshot_at,
+    note: session.note,
+    stale: session.stale,
+    approval_reason: session.approval_reason,
+    posted_document_id: session.posted_document_id,
+    counted_lines: session.lines.filter(
+      (line) => line.counted_quantity !== null
+    ).length,
+    created_at: session.created_at,
+    updated_at: session.updated_at,
+  }
 }

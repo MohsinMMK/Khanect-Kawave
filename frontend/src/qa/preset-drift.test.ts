@@ -642,6 +642,9 @@ const menuWrapperParts: Record<
     official: "MenuSubTrigger",
     missing: [
       "[&_svg:not([class*='size-'])]:size-4.5",
+      // A drill-down page covers its row, so the row never shows an open tint.
+      "data-popup-open:bg-accent",
+      "data-popup-open:text-accent-foreground",
       "min-h-8",
       "outline-none",
       "sm:[&_svg:not([class*='size-'])]:size-4",
@@ -650,7 +653,8 @@ const menuWrapperParts: Record<
       "text-base",
     ],
   },
-  DropdownMenuSubContent: { official: "MenuSubPopup", missing: [] },
+  // Opens over its parent as a drill-down page, not beside it.
+  DropdownMenuSubContent: { official: "MenuSubPopup", missing: ["inline-end"] },
 }
 
 /** Rows a finger presses: the wrapper must keep their 36px phone height. */

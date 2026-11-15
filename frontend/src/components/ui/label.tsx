@@ -12,18 +12,14 @@ export function Label({
   ...props
 }: useRender.ComponentProps<"label"> & {
   /**
-   * `line-item`: hidden column-header label in a wide line-items table, shown
-   * as a small muted field caption when the row turns compact (@container).
-   * `line-item-caption`: the same small muted caption, always visible (for
-   * a field inside a line, such as its discount).
+   * `line-item-caption`: a small muted caption for a field inside a line,
+   * such as its discount.
    */
-  variant?: "default" | "line-item" | "line-item-caption"
+  variant?: "default" | "line-item-caption"
 }): React.ReactElement {
   const defaultProps = {
     className: cn(
       "inline-flex items-center gap-2 text-sm/4 font-medium text-foreground",
-      variant === "line-item" &&
-        "sr-only text-xs text-muted-foreground sm:text-xs @max-2xl:not-sr-only @max-2xl:mb-1",
       variant === "line-item-caption" &&
         "text-xs text-muted-foreground sm:text-xs",
       className

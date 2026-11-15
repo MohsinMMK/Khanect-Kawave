@@ -1,6 +1,5 @@
 import { useId, useState } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Add01Icon, DeliveryReturn01Icon } from "@hugeicons/core-free-icons"
+import { DeliveryReturn01Icon } from "@hugeicons/core-free-icons"
 import { useQueries, useQuery } from "@tanstack/react-query"
 
 import { AppSelect } from "@/components/app-select"
@@ -260,31 +259,19 @@ export function TransferDraftSheet({
                 itemsDisabled={variants.isPending || variants.isError}
                 problems={problems.byLine}
                 onChange={changeLine}
+                onAdd={() =>
+                  setLines((current) => [...current, emptyTransferLine()])
+                }
                 onRemove={(localId) =>
                   setLines((current) =>
                     current.filter((line) => line.local_id !== localId)
                   )
                 }
+                onReorder={setLines}
               />
               {problems.lines ? (
                 <FieldError>{problems.lines}</FieldError>
               ) : null}
-              <div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    setLines((current) => [...current, emptyTransferLine()])
-                  }
-                >
-                  <HugeiconsIcon
-                    icon={Add01Icon}
-                    data-icon="inline-start"
-                    aria-hidden="true"
-                  />
-                  Add line
-                </Button>
-              </div>
             </div>
           </RecordFieldSection>
           <RecordFieldSection title="Notes">

@@ -1,13 +1,22 @@
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowDown01Icon,
+  BookOpen01Icon,
   CircleQuestionMarkIcon,
-  Package01Icon,
+  HashtagIcon,
+  Money03Icon,
+  MoneyReceive01Icon,
+  MoneySend01Icon,
+  Note01Icon,
   PrinterIcon,
+  Wallet01Icon,
 } from "@hugeicons/core-free-icons"
 import { Link } from "@tanstack/react-router"
 
 import { CopyableId } from "@/components/copyable-id"
+import { DatabaseReadCell } from "@/components/database/database-cells"
+import { DatabaseInlineTable } from "@/components/database/database-inline-table"
+import type { DatabaseColumn } from "@/components/database/database-model"
 import { MoneyText } from "@/components/money-text"
 import { ReceiptCode } from "@/components/receipt-code"
 import { StatusBadge } from "@/components/staff-status"
@@ -24,32 +33,15 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
-import { moneyEqual, sumMoney } from "@/lib/money"
+import { DocumentLinesTable } from "@/features/documents/document-lines-table"
+import { formatMoney, moneyEqual, sumMoney } from "@/lib/money"
 import { documentDateFacts } from "@/lib/render-document-dates"
 import { staffLabel } from "@/lib/staff-labels"
-import { cn } from "@/lib/utils"
-import type { DocumentView } from "@/lib/types"
+import type { DocumentView, JournalLineView, SettlementView } from "@/lib/types"
 import { SectionTitle } from "@/components/workspace-heading"
 
 /** Plain name of the record a return or cancellation came from. */
@@ -67,6 +59,120 @@ function paymentLabel(docType: string): string {
   if (docType === "sale_return") return "Refunded to customer"
   return "Payment received"
 }
+
+function settlementMethod(item: SettlementView): string {
+  return item.method === "on_account"
+    ? "On account (original)"
+    : staffLabel(item.method)
+}
+
+/** Money that moved with the record: how, how much, the terminal's slip. */
+const PAYMENT_COLUMNS: DatabaseColumn<SettlementView>[] = [
+  {
+    id: "method",
+    type: "text",
+    label: "Method",
+    icon: Wallet01Icon,
+    width: 200,
+    title: true,
+    value: settlementMethod,
+    cell: (item) => (
+      <DatabaseReadCell>{settlementMethod(item)}</DatabaseReadCell>
+    ),
+  },
+  {
+    id: "amount",
+    type: "money",
+    label: "Amount",
+    icon: Money03Icon,
+    width: 140,
+    numeric: true,
+    money: true,
+    format: (value) => formatMoney(String(value)),
+    value: (item) => Number(item.amount),
+    cell: (item) => (
+      <DatabaseReadCell numeric>
+        <MoneyText value={item.amount} />
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "terminal_reference",
+    type: "identifier",
+    label: "Terminal ref",
+    icon: HashtagIcon,
+    width: 180,
+    value: (item) => item.terminal_reference ?? "",
+    cell: (item) => (
+      <DatabaseReadCell>
+        {item.terminal_reference ? <bdi>{item.terminal_reference}</bdi> : null}
+      </DatabaseReadCell>
+    ),
+  },
+]
+
+/** How the record changed the books, one row per journal line. */
+const JOURNAL_COLUMNS: DatabaseColumn<JournalLineView>[] = [
+  {
+    id: "account",
+    type: "text",
+    label: "Account",
+    icon: BookOpen01Icon,
+    width: 200,
+    title: true,
+    value: (line) => line.account_id,
+    cell: (line) => (
+      <DatabaseReadCell>
+        <bdi className="truncate">{line.account_id}</bdi>
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "debit",
+    type: "money",
+    label: "Debit",
+    icon: MoneyReceive01Icon,
+    width: 130,
+    numeric: true,
+    money: true,
+    locked: true,
+    format: (value) => formatMoney(String(value)),
+    value: (line) => Number(line.debit),
+    cell: (line) => (
+      <DatabaseReadCell numeric>
+        <MoneyText value={line.debit} />
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "credit",
+    type: "money",
+    label: "Credit",
+    icon: MoneySend01Icon,
+    width: 130,
+    numeric: true,
+    money: true,
+    locked: true,
+    format: (value) => formatMoney(String(value)),
+    value: (line) => Number(line.credit),
+    cell: (line) => (
+      <DatabaseReadCell numeric>
+        <MoneyText value={line.credit} />
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "memo",
+    type: "text",
+    label: "Memo",
+    icon: Note01Icon,
+    width: 220,
+    value: (line) => staffLabel(line.memo),
+    cell: (line) => (
+      <DatabaseReadCell>{staffLabel(line.memo)}</DatabaseReadCell>
+    ),
+  },
+]
 
 export function DocumentDetail({
   document,
@@ -161,7 +267,7 @@ export function DocumentDetail({
                 </dd>
               </div>
               <div className="flex min-w-0 flex-col items-start gap-1 print:flex-row print:flex-wrap print:items-baseline print:justify-between print:gap-2">
-                <dt className="text-muted-foreground">Saved at (Qatar time)</dt>
+                <dt className="text-muted-foreground">Saved at</dt>
                 <dd>
                   <bdi>{dates.recordedAt}</bdi>
                 </dd>
@@ -302,108 +408,10 @@ export function DocumentDetail({
           ) : null}
         </section>
       </div>
-      <div className="min-w-0">
-        <Table grid className="min-w-2xl" density="compact-mobile" scrollHint>
-          <TableCaption className="sr-only">Items</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>#</TableHead>
-              <TableHead>Kind</TableHead>
-              <TableHead variant="records" columnWidth="identity">
-                Item
-              </TableHead>
-              <TableHead variant="records" numeric>
-                Qty
-              </TableHead>
-              <TableHead variant="records" numeric>
-                Price
-              </TableHead>
-              {showCost ? (
-                <TableHead variant="records" numeric printHidden>
-                  Cost
-                </TableHead>
-              ) : null}
-              <TableHead variant="records" numeric>
-                Amount
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {document.lines.length === 0 ? (
-              <TableRow variant="empty">
-                <TableCell colSpan={showCost ? 7 : 6} variant="flush">
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <HugeiconsIcon icon={Package01Icon} />
-                      </EmptyMedia>
-                      <EmptyTitle>No lines</EmptyTitle>
-                      <EmptyDescription>
-                        This document has no item lines.
-                      </EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
-                </TableCell>
-              </TableRow>
-            ) : (
-              document.lines.map((line) => {
-                const identity = lineIdentityLines(line)
-                return (
-                  <TableRow key={line.line_no}>
-                    <TableCell>{line.line_no}</TableCell>
-                    <TableCell>
-                      <StatusBadge value={line.line_kind} />
-                    </TableCell>
-                    <TableCell variant="records" columnWidth="identity" wrap>
-                      {identity.length === 0 ? (
-                        "—"
-                      ) : (
-                        <div className="flex flex-col gap-0.5">
-                          {identity.map((part, index) => (
-                            <span
-                              key={part}
-                              className={cn(
-                                index === 0
-                                  ? "font-medium"
-                                  : "text-xs text-muted-foreground"
-                              )}
-                            >
-                              <bdi>{part}</bdi>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell variant="records" numeric>
-                      <bdi dir="ltr">{lineQuantityLabel(line)}</bdi>
-                    </TableCell>
-                    <TableCell variant="records" numeric>
-                      <MoneyText value={line.unit_price} />
-                      {line.pricing ? (
-                        <span className="mt-0.5 block text-xs text-muted-foreground">
-                          {line.pricing.source_label}
-                          {line.pricing.overridden ? " · override" : ""}
-                        </span>
-                      ) : null}
-                    </TableCell>
-                    {showCost ? (
-                      <TableCell variant="records" numeric printHidden>
-                        {line.unit_cost ? (
-                          <MoneyText value={line.unit_cost} />
-                        ) : (
-                          "—"
-                        )}
-                      </TableCell>
-                    ) : null}
-                    <TableCell variant="records" numeric>
-                      <MoneyText value={line.line_amount} />
-                    </TableCell>
-                  </TableRow>
-                )
-              })
-            )}
-          </TableBody>
-        </Table>
+      {/* Staff who may see cost see Unit cost on screen; paper never shows
+          it (the record page prints this as the customer's copy). */}
+      <div className="min-w-0 print:[&_[data-col=unit\_cost]]:hidden">
+        <DocumentLinesTable document={document} cost={showCost} details="all" />
       </div>
       <section className="flex flex-col gap-3">
         <header className="flex flex-col gap-1">
@@ -412,54 +420,16 @@ export function DocumentDetail({
             Terminal reference only. No card numbers stored.
           </p>
         </header>
-        <div className="overflow-x-auto">
-          <Table grid>
-            <TableCaption className="sr-only">Recorded payments</TableCaption>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Method</TableHead>
-                <TableHead variant="records" numeric>
-                  Amount
-                </TableHead>
-                <TableHead>Terminal ref</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {document.settlements.length === 0 ? (
-                <TableRow variant="empty">
-                  <TableCell colSpan={3} variant="flush">
-                    <Empty>
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <HugeiconsIcon icon={Package01Icon} />
-                        </EmptyMedia>
-                        <EmptyTitle>No payments recorded</EmptyTitle>
-                        <EmptyDescription>
-                          Cash, card, bank transfer or on-account rows appear
-                          after saving.
-                        </EmptyDescription>
-                      </EmptyHeader>
-                    </Empty>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                document.settlements.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>
-                      {item.method === "on_account"
-                        ? "On account (original)"
-                        : staffLabel(item.method)}
-                    </TableCell>
-                    <TableCell variant="records" numeric>
-                      <MoneyText value={item.amount} />
-                    </TableCell>
-                    <TableCell>{item.terminal_reference ?? "—"}</TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
+        <DatabaseInlineTable
+          label="Recorded payments"
+          storageKey="kawave.documents.payments.views.v1"
+          columns={PAYMENT_COLUMNS}
+          rows={document.settlements}
+          rowId={(item) => item.id}
+          rowLabel={settlementMethod}
+          empty="No payments recorded. Cash, card, bank transfer or on-account rows appear after saving."
+          stackOnPhones
+        />
       </section>
       {showJournal ? (
         <section className="no-print">
@@ -485,41 +455,16 @@ export function DocumentDetail({
                 <p className="text-sm text-muted-foreground">
                   Staff only. How this record changed the books.
                 </p>
-                <Table grid scrollHint>
-                  <TableCaption className="sr-only">
-                    Accounting entries
-                  </TableCaption>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Account</TableHead>
-                      <TableHead variant="records" numeric>
-                        Debit
-                      </TableHead>
-                      <TableHead variant="records" numeric>
-                        Credit
-                      </TableHead>
-                      <TableHead>Memo</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {document.journal_lines.map((line) => (
-                      <TableRow key={line.line_no}>
-                        <TableCell className="max-w-[10rem]">
-                          <span className="block truncate">
-                            {line.account_id}
-                          </span>
-                        </TableCell>
-                        <TableCell variant="records" numeric>
-                          <MoneyText value={line.debit} />
-                        </TableCell>
-                        <TableCell variant="records" numeric>
-                          <MoneyText value={line.credit} />
-                        </TableCell>
-                        <TableCell>{staffLabel(line.memo)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <DatabaseInlineTable
+                  label="Accounting entries"
+                  storageKey="kawave.documents.journal.views.v1"
+                  columns={JOURNAL_COLUMNS}
+                  rows={document.journal_lines}
+                  rowId={(line) => String(line.line_no)}
+                  rowLabel={(line) => `Entry ${line.line_no}`}
+                  empty="No accounting entries."
+                  stackOnPhones
+                />
               </div>
             </CollapsibleContent>
           </Collapsible>

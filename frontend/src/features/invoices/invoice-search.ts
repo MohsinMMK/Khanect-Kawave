@@ -12,13 +12,13 @@ import {
   searchList,
   searchListValue,
 } from "@/lib/route-search"
-import { sortValues, splitSort } from "@/lib/register-state"
 import type { RegisterSort, RegisterSortKey } from "@/lib/types"
 
 /**
- * Register views that appear in the URL. The default List view is omitted;
- * a new view adds its value here, an entry in `INVOICE_VIEWS`
- * (invoice-views.ts) and a case in `RegisterViewContent` (invoices-page.tsx).
+ * Register views an older link can name. Views now live in the saved
+ * database views (invoice-database.tsx): `drafts` still opens the drafts
+ * register, and the others open the matching saved view once and leave the
+ * URL (invoices-page.tsx).
  */
 const INVOICE_URL_VIEWS = [
   "list",
@@ -71,7 +71,9 @@ export type InvoicesSearch = {
 }
 
 /** Only an exact `<key>_<asc|desc>`; extra segments are dropped. */
-const INVOICE_SORTS: readonly RegisterSort[] = sortValues(INVOICE_SORT_KEYS)
+const INVOICE_SORTS: readonly RegisterSort[] = INVOICE_SORT_KEYS.flatMap(
+  (key) => [`${key}_asc`, `${key}_desc`] as const
+)
 
 function parseSort(value: unknown): RegisterSort | undefined {
   const sort = optionalSearchChoice(value, INVOICE_SORTS)
@@ -127,7 +129,9 @@ export function nextInvoiceSort(
   current: RegisterSort,
   key: RegisterSortKey
 ): RegisterSort {
-  const { key: currentKey, direction } = splitSort(current)
+  const cut = current.lastIndexOf("_")
+  const currentKey = current.slice(0, cut)
+  const direction = current.slice(cut + 1)
   if (currentKey === key)
     return `${key}_${direction === "asc" ? "desc" : "asc"}`
   return `${key}_${key === "date" ? "desc" : "asc"}`
@@ -136,10 +140,15 @@ export function nextInvoiceSort(
 export type NewInvoiceSearch = {
   /** Preselected customer id. */
   customer?: string
+  /** Item code added as the first line. */
+  item?: string
 }
 
 export function validateNewInvoiceSearch(
   search: Record<string, unknown>
 ): NewInvoiceSearch {
-  return { customer: optionalSearchText(search.customer) }
+  return {
+    customer: optionalSearchText(search.customer),
+    item: optionalSearchText(search.item),
+  }
 }

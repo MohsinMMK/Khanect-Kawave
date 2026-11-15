@@ -1,38 +1,26 @@
-import { useMemo } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react"
 import {
-  Analytics01Icon,
-  Calendar03Icon,
-  Location01Icon,
-  Wallet01Icon,
-} from "@hugeicons/core-free-icons"
-import { toast } from "@/lib/toast"
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
+import { Analytics01Icon } from "@hugeicons/core-free-icons"
 
-import { RegisterContent } from "@/components/register-content"
-import { FilterChoice, FilterDateRange } from "@/components/filter-fields"
+import {
+  searchViewRows,
+  sortViewRows,
+} from "@/components/database/database-engine"
+import {
+  viewColumns,
+  viewRules,
+  viewSorts,
+  type DatabaseLayout,
+} from "@/components/database/database-model"
+import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import { MoneyText } from "@/components/money-text"
-import { ErrorAlert, LoadingBlock } from "@/components/query-state"
-import {
-  RecordsTable,
-  type RecordsTableColumnMenu,
-} from "@/components/records-table"
-import { RegisterDisplayMenu } from "@/components/register-display-menu"
-import { RegisterViewTabs } from "@/components/register-view-tabs"
-import { TablePager } from "@/components/table-pager"
-import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { FieldGroup } from "@/components/ui/field"
-import { Tabs } from "@/components/ui/tabs"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import type { DatabaseLegacyLink } from "@/components/database/use-database-register-page"
+import type { DatabaseCursorPage } from "@/components/database/use-database-pages"
 import {
   fetchInventoryLocations,
   fetchOperationalReport,
@@ -40,59 +28,165 @@ import {
   type OperationalReportFilters,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { useRegisterDownload } from "@/hooks/use-register-download"
-import { collectPages, exportColumnsFromTable } from "@/lib/export-table"
 import { locationLabel } from "@/lib/location-label"
 import { sumMoney, zeroMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
-import {
-  useRegisterTabs,
-  useStoredColumnOrder,
-  useStoredHiddenColumns,
-} from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
-import { useCursorPages, useTablePageSize } from "@/lib/register-state"
 import type {
   OperationalReport,
   OperationalReportKind,
   OperationalReportRow,
 } from "@/lib/types"
-import { RegisterEmpty } from "@/components/register-empty"
 
-import { reportTableColumns } from "./report-columns"
 import {
-  OPTIONAL_REPORT_COLUMN_IDS,
-  REPORT_COLUMN_IDS,
-  REPORT_COLUMN_ORDER_STORAGE_KEY,
-  REPORT_COLUMNS_STORAGE_KEY,
-  REPORT_TABS_STORAGE_KEY,
+  DEFAULT_REPORT_VIEWS,
+  reportColumns,
+  reportExportColumns,
+  reportFace,
+  reportFilters,
+  reportRowLabel,
+  reportScopeOf,
+  reportSearchText,
+} from "./report-database"
+import { ReportMenu } from "./report-menu"
+import {
+  REPORT_PAGE_SIZE,
   REPORT_VIEWS,
-  reportColumnSpecs,
   reportView,
+  reportViewsStorageKey,
 } from "./report-model"
+import { ReportPeriodMenu } from "./report-period-menu"
 import {
-  REPORT_PERIODS,
   periodLabel,
   presetDates,
   type ReportDates,
   type ReportPeriod,
   type ReportPeriodPreset,
 } from "./report-period"
-import { isReportKind, type ReportSearch } from "./report-search"
+import type { ReportSearch } from "./report-search"
 
-const BALANCE_OPTIONS = [
-  { value: "receivable", label: "Customers owe you" },
-  { value: "payable", label: "You owe suppliers" },
-]
+/** Reports are read-only tables and short lists; they have no board. */
+const REPORT_LAYOUTS: readonly DatabaseLayout[] = ["table", "list"]
+
+/** One report under one scope: dates, location and balance side. */
+type ReportQuery = {
+  kind: OperationalReportKind
+  scope: Omit<OperationalReportFilters, "cursor" | "limit">
+}
+
+/** What the first page says about the whole report, for the empty words. */
+type ReportMeta = Pick<OperationalReport, "availability" | "definition">
+
+const reportRowId = (row: OperationalReportRow) => row.id
+
+function reportQueryKey({ kind, scope }: ReportQuery, limit: number) {
+  return [
+    ...keys.operationalReport(
+      kind,
+      Object.fromEntries(
+        Object.entries(scope).map(([key, value]) => [key, String(value)])
+      )
+    ),
+    "pages",
+    limit,
+  ]
+}
+
+async function fetchReportPage(
+  { kind, scope }: ReportQuery,
+  cursor: string | null,
+  limit: number
+): Promise<DatabaseCursorPage<OperationalReportRow>> {
+  const page = await fetchOperationalReport(kind, {
+    ...scope,
+    ...(cursor ? { cursor } : {}),
+    limit,
+  })
+  return {
+    rows: page.rows,
+    next: page.next_cursor ?? null,
+    meta: {
+      availability: page.availability,
+      definition: page.definition,
+    } satisfies ReportMeta,
+  }
+}
 
 /**
- * `/reports`: one view tab per report this person may see, a period menu
- * and Filters (location, the balance side of Money owed, exact dates) in
- * the view row, and the results in a register table. The tab and filters
- * live in the URL (`report-search.ts`); every choice updates the results
- * at once, and each scope is its own cached query, so going back to one is
- * instant. Export CSV (in More) exports the full result for the scope on
- * screen, not just the page.
+ * Whether the report on screen is fully loaded: its own query (the one the
+ * page observes) has settled and its last page has no next cursor. Read
+ * from the query cache because the shared page shows the rows but keeps
+ * Load more to itself; a new scope reads false until its own rows arrive.
+ */
+function useReportLoaded(kind: OperationalReportKind): boolean {
+  const queryClient = useQueryClient()
+  const loaded = useCallback(() => {
+    const prefix = keys.operationalReport(kind, {}).slice(0, -1)
+    const onScreen = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: prefix, type: "active" })
+      .filter((query) => query.queryKey.includes("pages"))
+    return (
+      onScreen.length > 0 &&
+      onScreen.every((query) => {
+        const data = query.state.data as
+          | InfiniteData<DatabaseCursorPage<OperationalReportRow>>
+          | undefined
+        return (
+          query.state.fetchStatus === "idle" &&
+          data?.pages.at(-1)?.next === null
+        )
+      })
+    )
+  }, [kind, queryClient])
+  return useSyncExternalStore(
+    (notify) => queryClient.getQueryCache().subscribe(notify),
+    loaded,
+    loaded
+  )
+}
+
+/**
+ * Older links carried the Location and the Money owed side in the URL: they
+ * are laid over the open view's filters once and dropped.
+ */
+function reportLegacyLinks(
+  kind: OperationalReportKind
+): readonly DatabaseLegacyLink<ReportSearch>[] {
+  return [
+    {
+      when: (search) =>
+        Boolean(search.location) || search.balance === "payable",
+      filters: (search) => ({
+        ...(search.location ? { location: [search.location] } : {}),
+        ...(search.balance === "payable" && kind === "dues"
+          ? { balance: ["payable"] }
+          : {}),
+      }),
+      drop: { location: undefined, balance: undefined },
+    },
+  ]
+}
+
+/** Clear filters also resets the period and any older link's fields. */
+const REPORT_URL_CLEAR: Partial<ReportSearch> = {
+  period: undefined,
+  from: undefined,
+  to: undefined,
+  location: undefined,
+  balance: undefined,
+}
+
+/**
+ * `/reports`: the open report as a shared database (DESIGN.md "Database
+ * views"). The Report menu in the title band picks the report (`kind`);
+ * each report keeps its own saved views, with their sort, Location and
+ * Balance filters and columns, in this browser. The Period (a preset or
+ * exact dates) and the search live in the URL. The server does the dates,
+ * Location and Balance and pages by cursor under Load more; the search and
+ * the sort work on the rows loaded so far. Every cell only shows, and a
+ * row's document or device number is its link. Download in More exports
+ * the full result for the scope on screen, not just the loaded rows.
  */
 export function OperationalReportsWorkspace({
   search,
@@ -102,19 +196,42 @@ export function OperationalReportsWorkspace({
   onSearchChange: (patch: Partial<ReportSearch>) => void
 }) {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const books = Boolean(user && isBooksRole(user.role))
-  const views = useMemo(
-    () => REPORT_VIEWS.filter((view) => books || !view.booksOnly),
+  const reports = useMemo(
+    () => REPORT_VIEWS.filter((item) => books || !item.booksOnly),
     [books]
   )
-  const defaultTabs = useMemo(() => views.map((view) => view.value), [views])
-  const tabs = useRegisterTabs(REPORT_TABS_STORAGE_KEY, views, defaultTabs)
   const requestedKind = search.kind ?? "sales"
-  const kind: OperationalReportKind = views.some(
-    (view) => view.value === requestedKind
+  const kind: OperationalReportKind = reports.some(
+    (item) => item.value === requestedKind
   )
     ? requestedKind
     : "sales"
+  const report = reportView(kind)
+  // The money total of a complete result, over the rows on screen (a
+  // search narrows it, so the words say so): a result with more to load
+  // sums nothing.
+  const loaded = useReportLoaded(kind)
+  const [shownRows, setShownRows] = useState<readonly OperationalReportRow[]>(
+    []
+  )
+  const totalField = report.total
+  const footer =
+    loaded && totalField && shownRows.length ? (
+      <p className="text-sm text-muted-foreground">
+        Total of shown rows:{" "}
+        <MoneyText
+          value={sumMoney(
+            shownRows.map((row) => {
+              const value = row[totalField]
+              return typeof value === "string" ? value : zeroMoney()
+            })
+          )}
+        />
+      </p>
+    ) : undefined
+
   const period: ReportPeriod =
     search.from || search.to ? "custom" : (search.period ?? "all")
   const dates = useMemo<ReportDates>(
@@ -124,27 +241,60 @@ export function OperationalReportsWorkspace({
         : presetDates(period),
     [period, search.from, search.to]
   )
-  const location = search.location ?? ""
-  // Only the books see suppliers' side; others get the server's default.
-  const entryKind = books && search.balance === "payable" ? "payable" : null
 
-  const { hidden, toggle: toggleColumn } = useStoredHiddenColumns(
-    REPORT_COLUMNS_STORAGE_KEY,
-    OPTIONAL_REPORT_COLUMN_IDS
+  const locations = useQuery({
+    queryKey: keys.inventoryLocations,
+    queryFn: fetchInventoryLocations,
+  })
+  const locationOptions = useMemo(
+    () =>
+      (locations.data ?? []).map((item) => ({
+        value: item.id,
+        label: locationLabel(item),
+      })),
+    [locations.data]
   )
-  const { order, move: moveColumn } = useStoredColumnOrder(
-    REPORT_COLUMN_ORDER_STORAGE_KEY,
-    REPORT_COLUMN_IDS
+  const columns = useMemo(() => reportColumns(kind, books), [kind, books])
+  const filters = useMemo(
+    () => reportFilters(kind, books, locationOptions),
+    [kind, books, locationOptions]
+  )
+  const searchText = useMemo(() => reportSearchText(columns), [columns])
+  const face = useMemo(() => reportFace(kind), [kind])
+  const rowLabel = useMemo(() => reportRowLabel(kind), [kind])
+  const legacy = useMemo(() => reportLegacyLinks(kind), [kind])
+
+  // The scope on screen; Download uses the same scope without paging.
+  const queryOf = useCallback(
+    (view: Parameters<typeof reportScopeOf>[0]): ReportQuery => {
+      const { location_id: locationId, entry_kind: entryKind } = reportScopeOf(
+        view,
+        kind,
+        books
+      )
+      return {
+        kind,
+        scope: {
+          ...(dates.from ? { from_date: dates.from } : {}),
+          ...(dates.to ? { to_date: dates.to } : {}),
+          ...(locationId ? { location_id: locationId } : {}),
+          ...(entryKind ? { entry_kind: entryKind } : {}),
+        },
+      }
+    },
+    [kind, books, dates]
   )
 
   function openKind(next: OperationalReportKind) {
     onSearchChange({
       kind: next === "sales" ? undefined : next,
-      balance: next === "dues" ? search.balance : undefined,
+      q: undefined,
+      balance: undefined,
+      location: undefined,
     })
   }
 
-  function choosePeriod(next: ReportPeriodPreset) {
+  function choosePreset(next: ReportPeriodPreset) {
     onSearchChange({
       period: next === "all" ? undefined : next,
       from: undefined,
@@ -160,402 +310,128 @@ export function OperationalReportsWorkspace({
     })
   }
 
-  function chooseLocation(next: string) {
-    onSearchChange({ location: next || undefined })
-  }
-
-  function chooseBalance(next: string) {
-    onSearchChange({ balance: next === "payable" ? "payable" : undefined })
-  }
-
-  // The scope on screen; Export CSV uses the same scope without paging.
-  const scope = useMemo<OperationalReportFilters>(
-    () => ({
-      ...(dates.from ? { from_date: dates.from } : {}),
-      ...(dates.to ? { to_date: dates.to } : {}),
-      ...(location ? { location_id: location } : {}),
-      ...(kind === "dues" && books
-        ? { entry_kind: entryKind ?? "receivable" }
-        : {}),
-    }),
-    [dates, location, kind, books, entryKind]
-  )
-  // Any change of scope, from here or from Back, starts at the first page.
-  const size = useTablePageSize("kawave.operational-reports.page-size")
-  const { area } = size
-  const {
-    query: report,
-    pager,
-    settling,
-  } = useCursorPages<OperationalReportRow, OperationalReport>({
-    queryKey: keys.operationalReport(
-      kind,
-      Object.fromEntries(
-        Object.entries(scope).map(([key, value]) => [key, String(value)])
-      )
-    ),
-    size,
-    label: "Report pages",
-    fetchPage: (cursor, limit) =>
-      fetchOperationalReport(kind, {
-        ...scope,
-        ...(cursor ? { cursor } : {}),
-        limit,
-      }),
-    // Another report's rows never stand in under the wrong columns.
-    keepRows: (previous) => previous.kind === kind,
-  })
-  const locations = useQuery({
-    queryKey: keys.inventoryLocations,
-    queryFn: fetchInventoryLocations,
-  })
-
-  const specs = useMemo(() => reportColumnSpecs(kind, books), [kind, books])
-  const firstId = specs[0].id
-  const shownSpecs = useMemo(() => {
-    const own = specs.map((spec) => spec.id)
-    return order
-      .filter((id) => own.includes(id) && !hidden.includes(id))
-      .map((id) => specs.find((spec) => spec.id === id)!)
-  }, [specs, order, hidden])
-  const shownIds = shownSpecs.map((spec) => spec.id)
-  const columns = useMemo(
-    () => reportTableColumns(shownSpecs, firstId),
-    [shownSpecs, firstId]
-  )
-  // CSV is the server's own export (full scope and every field, 5,000 rows
-  // at most); Excel, PDF and a CSV the server finds too large are built from
-  // the same scope's rows, 100 at a time, in the columns on screen.
-  const download = useRegisterDownload({
-    name: reportView(kind).label,
-    columns: exportColumnsFromTable(columns),
-    load: (limit) =>
-      collectPages({
-        limit,
-        fetchPage: async (cursor: string | null, pageSize) => {
-          const page = await fetchOperationalReport(kind, {
-            ...scope,
-            ...(cursor ? { cursor } : {}),
-            limit: pageSize,
+  // A row opens the document or device it came from; rows without one open
+  // nothing.
+  const openRow = useCallback(
+    (row: OperationalReportRow) => {
+      if (kind === "stock_age") {
+        if (row.device_id)
+          void navigate({
+            to: "/devices/$deviceId",
+            params: { deviceId: row.device_id },
           })
-          return { rows: page.rows, next: page.next_cursor ?? null }
-        },
-      }),
-    serverCsv: async () => ({
-      text: await fetchOperationalReportCsv(kind, scope),
-      truncated: false,
-    }),
-    disabled: report.isPending,
-  })
-  const columnMenu: RecordsTableColumnMenu = {
-    // Reports keep the server's order; no column offers sorting.
-    onSort: () => undefined,
-    onMove: (id, offset) => moveColumn(id, offset, shownIds),
-    onHide: (id) => {
-      toggleColumn(id, false)
-      const label = specs.find((spec) => spec.id === id)?.label ?? "Column"
-      toast(`${label} hidden.`, {
-        description: "Show it again from Display.",
-        action: { label: "Show again", onClick: () => toggleColumn(id, true) },
-      })
+      } else if (row.document_id) {
+        void navigate({
+          to: "/documents/$documentId",
+          params: { documentId: row.document_id },
+        })
+      }
     },
-  }
-
-  const locationName = (id: string | null | undefined) => {
-    if (!id) return "All locations"
-    const selected = locations.data?.find((item) => item.id === id)
-    return selected ? locationLabel(selected) : "Chosen location"
-  }
-
-  const payable = kind === "dues" && entryKind === "payable"
-  const filtered = period !== "all" || Boolean(location) || payable
-  function clearFilters() {
-    onSearchChange({
-      period: undefined,
-      from: undefined,
-      to: undefined,
-      location: undefined,
-      balance: undefined,
-    })
-  }
-  const chips = [
-    ...(period === "custom"
-      ? [
-          {
-            key: "dates",
-            kind: "Dates",
-            label: periodLabel(period, dates),
-            clearLabel: "Clear date filter",
-            onClear: () => chooseDates({ from: "", to: "" }),
-          },
-        ]
-      : []),
-    ...(location
-      ? [
-          {
-            key: "location",
-            kind: "Location",
-            label: locationName(location),
-            clearLabel: "Clear location filter",
-            onClear: () => chooseLocation(""),
-          },
-        ]
-      : []),
-    ...(payable
-      ? [
-          {
-            key: "balance",
-            kind: "Balance",
-            label: "You owe suppliers",
-            clearLabel: "Clear balance filter",
-            onClear: () => chooseBalance(""),
-          },
-        ]
-      : []),
-  ]
-
-  const view = reportView(kind)
-  const data = report.data
-  // The rows on screen are the whole result only on a single page; a
-  // paged result shows its page count instead of a misleading sum.
-  const whole = Boolean(
-    data && !data.next_cursor && pager.page === 1 && !settling
+    [kind, navigate]
   )
-  const totalField = view.total
-  // The pager counts the rows; the footer keeps only the money total of a
-  // result that fits one page.
-  const footer =
-    data?.rows.length && whole && totalField ? (
-      <>
-        Total:{" "}
-        <MoneyText
-          value={sumMoney(
-            data.rows.map((row) => {
-              const value = row[totalField]
-              return typeof value === "string" ? value : zeroMoney()
-            })
-          )}
-        />
-      </>
-    ) : undefined
 
-  const rowLink =
-    kind === "sales" ||
-    kind === "purchases" ||
-    kind === "returns" ||
-    kind === "dues"
-      ? (row: OperationalReport["rows"][number]) =>
-          // A sale line's own id is not a document's, so a row without
-          // its document has no link.
-          row.document_id
-            ? {
-                to: "/documents/$documentId" as const,
-                params: { documentId: row.document_id },
+  return (
+    <DatabaseRegisterPage
+      definition={{
+        title: "Reports",
+        icon: Analytics01Icon,
+        moreLabel: "More report actions",
+        noun: ["row", "rows"],
+        label: () => report.label,
+        views: {
+          storageKey: reportViewsStorageKey(kind),
+          defaults: DEFAULT_REPORT_VIEWS[kind],
+        },
+        columns,
+        filters,
+        layouts: REPORT_LAYOUTS,
+        rowId: reportRowId,
+        rowLabel,
+        face,
+        reorderable: false,
+        // Reports have no server search or sort: the engine searches and
+        // sorts the rows loaded so far, by every sort key and each column's
+        // type (the server keeps its own order until a sort is chosen).
+        narrowRows: (rows, _view, term) =>
+          searchViewRows(rows, columns, term, searchText),
+        sortRows: (rows, view) => sortViewRows(rows, columns, viewSorts(view)),
+        search: {
+          label: "Search this report",
+          placeholder: "Find in the rows loaded…",
+        },
+        source: {
+          kind: "cursor",
+          queryOf,
+          queryKey: reportQueryKey,
+          fetchPage: fetchReportPage,
+          pageSize: REPORT_PAGE_SIZE,
+        },
+        // CSV is the server's own export (full scope and every field);
+        // Excel and PDF are built from the same scope's rows in the columns
+        // on screen.
+        download: {
+          serverCsv: async ({ kind: csvKind, scope }) => ({
+            text: await fetchOperationalReportCsv(csvKind, scope),
+            truncated: false,
+          }),
+        },
+        exportColumns: (view) =>
+          reportExportColumns(viewColumns(columns, view)),
+        empty: {
+          icon: report.icon,
+          // A view's own filters are the view; the period and the search
+          // narrow it.
+          words: ({ searched, view, meta }) => {
+            const first = meta as ReportMeta | undefined
+            if (first?.availability === "unavailable")
+              return {
+                title: "Report unavailable",
+                description: first.definition,
+                filtered: false,
               }
-            : null
-      : kind === "stock_age"
-        ? (row: OperationalReport["rows"][number]) =>
-            row.device_id
+            const filtered =
+              searched ||
+              period !== "all" ||
+              Object.keys(view.filters).length > 0 ||
+              viewRules(view).length > 0
+            return filtered
               ? {
-                  to: "/devices/$deviceId" as const,
-                  params: { deviceId: row.device_id },
+                  title: "Nothing matches these filters",
+                  description:
+                    "Try another period, location, filter or search.",
+                  filtered: true,
                 }
-              : null
-        : undefined
-
-  return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <Tabs
-        value={kind}
-        onValueChange={(value) => {
-          if (isReportKind(value)) openKind(value)
-        }}
-      >
-        <WorkspaceToolbar
-          title="Reports"
-          titleIcon={Analytics01Icon}
-          viewRow
-          view={
-            <RegisterViewTabs
-              label="Reports"
-              views={views}
-              tabs={tabs.tabs}
-              active={kind}
-              onOpen={openKind}
-              onAdd={tabs.add}
-              onRemove={tabs.remove}
-            />
-          }
-          filters={{
-            appliedCount:
-              (period === "custom" ? 1 : 0) +
-              (location ? 1 : 0) +
-              (payable ? 1 : 0),
-            onClear: clearFilters,
-            children: (
-              <FieldGroup>
-                <FilterChoice
-                  id="operational-location"
-                  icon={Location01Icon}
-                  label="Location"
-                  anyLabel="All locations"
-                  value={location}
-                  onChange={chooseLocation}
-                  options={(locations.data ?? []).map((item) => ({
-                    value: item.id,
-                    label: locationLabel(item),
-                  }))}
-                />
-                {kind === "dues" && books ? (
-                  <FilterChoice
-                    id="operational-entry-kind"
-                    icon={Wallet01Icon}
-                    label="Balance"
-                    value={entryKind ?? "receivable"}
-                    onChange={chooseBalance}
-                    options={BALANCE_OPTIONS}
-                  />
-                ) : null}
-                <FilterDateRange
-                  idPrefix="operational"
-                  from={dates.from || undefined}
-                  to={dates.to || undefined}
-                  onChange={(patch) => chooseDates({ ...dates, ...patch })}
-                />
-              </FieldGroup>
-            ),
-          }}
-          chips={chips}
-          actions={
-            <>
-              <ReportPeriodMenu
-                period={period}
-                label={periodLabel(period, dates)}
-                onChoose={choosePeriod}
-              />
-              <RegisterDisplayMenu<never, string>
-                layouts={false}
-                columns={specs.slice(1)}
-                hiddenColumns={hidden}
-                onToggleColumn={toggleColumn}
-              />
-            </>
-          }
-          moreLabel="More report actions"
-          moreActions={[download]}
+              : { title: `No ${report.unit} yet`, filtered: false }
+          },
+          clearRules: true,
+        },
+        loadError: {
+          title: "Could not load the report",
+          more: "Could not load more rows",
+          // A result loaded before stays, under Try again.
+          kept: "Could not refresh the report",
+        },
+      }}
+      url={{ search, onChange: onSearchChange, clear: REPORT_URL_CLEAR }}
+      legacy={legacy}
+      onShownRows={setShownRows}
+      footer={footer}
+      // Till history and the Activity log have no document to open.
+      onOpenRow={kind === "shifts" || kind === "audit" ? undefined : openRow}
+      titleBand={{
+        actions: (
+          <ReportMenu kind={kind} reports={reports} onChoose={openKind} />
+        ),
+      }}
+      toolbarActions={
+        <ReportPeriodMenu
+          period={period}
+          label={periodLabel(period, dates)}
+          dates={dates}
+          onChoosePreset={choosePreset}
+          onChooseDates={chooseDates}
         />
-        <RegisterContent
-          tableOnly
-          ref={area}
-          aria-label={view.label}
-          aria-busy={report.isFetching}
-        >
-          {report.isPending ? (
-            <LoadingBlock label="Loading report" />
-          ) : report.error ? (
-            <ErrorAlert
-              error={report.error}
-              onRetry={() => void report.refetch()}
-              isRetrying={report.isFetching}
-            />
-          ) : data ? (
-            <>
-              {data.rows.length === 0 ? (
-                <RegisterEmpty
-                  icon={view.icon}
-                  title={
-                    data.availability === "unavailable"
-                      ? "Report unavailable"
-                      : filtered
-                        ? "Nothing matches these filters"
-                        : `No ${view.unit} yet`
-                  }
-                  description={
-                    data.availability === "unavailable"
-                      ? data.definition
-                      : filtered
-                        ? "Try another period or location."
-                        : undefined
-                  }
-                  filtered={filtered && data.availability !== "unavailable"}
-                  onClearFilters={clearFilters}
-                />
-              ) : (
-                <RecordsTable
-                  density="register"
-                  columnFit
-                  pinFirstColumn
-                  scrollHint
-                  rows={data.rows}
-                  columns={columns}
-                  columnMenu={columnMenu}
-                  caption={view.label}
-                  rowLink={rowLink}
-                  rowLinkColumn={
-                    kind === "stock_age"
-                      ? { header: "Details", label: () => "View device" }
-                      : {
-                          header: "Document",
-                          label: (row) => row.doc_number || "View document",
-                        }
-                  }
-                  footer={footer}
-                  pager={<TablePager {...pager} />}
-                />
-              )}
-            </>
-          ) : null}
-        </RegisterContent>
-      </Tabs>
-    </div>
-  )
-}
-
-/**
- * The period presets as one compact view-row control, styled like Display:
- * a calendar mark and the period's name. Exact dates live in Filters.
- */
-function ReportPeriodMenu({
-  period,
-  label,
-  onChoose,
-}: {
-  period: ReportPeriod
-  label: string
-  onChoose: (period: ReportPeriodPreset) => void
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            size="fit-label"
-            aria-label={`Period: ${label}`}
-          />
-        }
-      >
-        <HugeiconsIcon icon={Calendar03Icon} aria-hidden="true" />
-        <span aria-hidden="true" className="in-data-[labels=icons]:hidden">
-          {label}
-        </span>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Period</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={period}
-            onValueChange={(next: ReportPeriodPreset) => onChoose(next)}
-          >
-            {REPORT_PERIODS.map((item) => (
-              <DropdownMenuRadioItem key={item.value} value={item.value}>
-                {item.label}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      }
+    />
   )
 }

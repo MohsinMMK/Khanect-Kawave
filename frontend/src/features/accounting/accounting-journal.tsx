@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "@/lib/toast"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { AccountField } from "@/components/account-field"
+import { DatabaseLinesTotals } from "@/components/database/database-lines-table"
 import { MoneyText } from "@/components/money-text"
 import { PeriodField } from "@/components/period-field"
 import { PostingReview } from "@/components/posting-review"
@@ -13,7 +13,7 @@ import { ErrorAlert } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   fetchAccounts,
@@ -35,6 +35,7 @@ import {
   zeroMoney,
 } from "@/lib/money"
 import { journalAmount, validJournalSide } from "./accounting-model"
+import { JournalLinesTable, type JournalLineDraft } from "./journal-lines-table"
 
 type JournalCommand = Readonly<{
   idempotency_key: string
@@ -212,6 +213,16 @@ export function JournalPanel({
     [isCurrent]
   )
   const [postedJournalId, setPostedJournalId] = useState<string | null>(null)
+
+  const changeLine = (
+    id: string,
+    patch: Partial<Omit<JournalLineDraft, "id">>
+  ) => {
+    const first = id === "1"
+    if (patch.account !== undefined) (first ? setA1 : setA2)(patch.account)
+    if (patch.debit !== undefined) (first ? setD1 : setD2)(patch.debit)
+    if (patch.credit !== undefined) (first ? setC1 : setC2)(patch.credit)
+  }
 
   const debitTotal = (() => {
     try {
@@ -442,55 +453,36 @@ export function JournalPanel({
               autoComplete="off"
             />
           </Field>
-          <FieldGroup density="compact" className="grid lg:grid-cols-3">
-            <AccountField
-              id="je-a1"
-              label="Account 1"
-              value={a1}
-              onChange={setA1}
-              manualOnly
-            />
-            <Field>
-              <FieldLabel htmlFor="je-d1">Debit 1</FieldLabel>
-              <Input
-                id="je-d1"
-                value={d1}
-                onChange={(event) => setD1(event.target.value)}
+          <JournalLinesTable
+            label="Journal lines"
+            storageKey="kawave.journal-lines"
+            idPrefix="je"
+            manualOnly
+            readOnly={locked}
+            lines={[
+              { id: "1", account: a1, debit: d1, credit: c1 },
+              { id: "2", account: a2, debit: d2, credit: c2 },
+            ]}
+            onChange={changeLine}
+            totals={
+              <DatabaseLinesTotals
+                rows={[
+                  {
+                    label: "Debit total",
+                    value: debitTotal ? <MoneyText value={debitTotal} /> : "—",
+                  },
+                  {
+                    label: "Credit total",
+                    value: creditTotal ? (
+                      <MoneyText value={creditTotal} />
+                    ) : (
+                      "—"
+                    ),
+                  },
+                ]}
               />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="je-c1">Credit 1</FieldLabel>
-              <Input
-                id="je-c1"
-                value={c1}
-                onChange={(event) => setC1(event.target.value)}
-              />
-            </Field>
-            <AccountField
-              id="je-a2"
-              label="Account 2"
-              value={a2}
-              onChange={setA2}
-              manualOnly
-            />
-            <Field>
-              <FieldLabel htmlFor="je-d2">Debit 2</FieldLabel>
-              <Input
-                id="je-d2"
-                value={d2}
-                onChange={(event) => setD2(event.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="je-c2">Credit 2</FieldLabel>
-              <Input
-                id="je-c2"
-                value={c2}
-                onChange={(event) => setC2(event.target.value)}
-                autoComplete="off"
-              />
-            </Field>
-          </FieldGroup>
+            }
+          />
         </StepPanel>
         <StepPanel step={1}>
           <PostingReview

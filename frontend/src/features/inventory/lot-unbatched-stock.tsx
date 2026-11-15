@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { errorMessage } from "@/components/form-utils"
 import { NotAdded, RecordRow, RecordSection } from "@/components/record-profile"
-import { StatusDot } from "@/components/register-cells"
+import { DatabaseStatusChip } from "@/components/database/database-cells"
 import { fetchInventoryLocations, fetchLotBalances } from "@/lib/api"
 import { locationLabel } from "@/lib/location-label"
 import { displayQuantity } from "@/lib/money"
@@ -65,9 +65,9 @@ export function UnbatchedStock({
             <span className="flex min-w-0 flex-wrap items-center gap-3">
               <bdi dir="ltr">{displayQuantity(balance.quantity)}</bdi>
               {balance.quarantined ? (
-                <StatusDot tone="warning">On hold</StatusDot>
+                <DatabaseStatusChip tone="warning">On hold</DatabaseStatusChip>
               ) : balance.sellable ? (
-                <StatusDot tone="success">Can sell</StatusDot>
+                <DatabaseStatusChip tone="success">Can sell</DatabaseStatusChip>
               ) : null}
             </span>
           </RecordRow>

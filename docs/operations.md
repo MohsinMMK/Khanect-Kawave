@@ -362,15 +362,17 @@ They cover dry-run with no writes, upgrading only the selected business, unchang
 | Compact | 25 × 20 mm | 2 mm | 3 |
 | Standard (default) | 60 × 40 mm | 3 mm | 3 |
 | Wide | 100 × 50 mm | 3 mm | 2 |
-| Custom | width 25–120 mm, height 20–80 mm | 0–20 mm | 1–6 |
+| Custom | width 15–120 mm, height 10–150 mm | 0–20 mm | 1–6 |
 
+- **Saved printers:** Settings → Printer and scanner → Add printer saves a label printer for the whole shop: brand (suggested list or typed), optional model, print width (2 inch 54 mm, 3 inch 80 mm, 4 inch 108 mm, or not sure) and its rolls, picked from common sizes or typed (width, height, gap, labels across). People who may change the catalog add, change and remove them; everyone who prints sees them. Common sizes include small tags (DYMO 51 × 19, Brother 54 × 17, jewellery 56 × 13 mm). Labels 30 mm tall or less print compactly: no brand, item code and price on one line when they fit, a 5.5 mm barcode, and with a barcode the variant on the name line. Labels 16 mm tall or less (56 × 13 mm) put a 22 mm barcode beside the text. Bars stretch to the label's width up to 0.5 mm each. A label still too small for its barcode and text is refused before printing.
+- **Label size:** Print labels lists the saved rolls first, then the presets and Custom size. A saved roll prints as a **Label roll**: each page is one row of labels (`across × width + gaps` wide, the label's height tall, no margin), so the driver's paper must be that size. The last size chosen is remembered per browser; with none, the first saved roll is used. **Sheet grid** keeps the 4 mm page margin and 1–6 columns.
 - Quantity per print is 1–100. Preview and print share physical geometry.
-- Labels show brand, product, item name, selling price (on by default when the item has one; Include price turns it off) and the stored barcode, else the item code. Reprint after a price change. A batch run (Print all after receiving) holds up to 500 labels, at most 100 per item; every item's label must fit before any print. Add item suggests item codes of at most 15 characters so the shop barcode fits the Standard label.
+- Labels show the shop's name (the brand when no shop is signed in; labels 30 mm tall or less leave it off), product, item name, selling price (on by default when the item has one; Include price turns it off) and the stored barcode, else the item code. Reprint after a price change. A batch run (Print all after receiving) holds up to 500 labels, at most 100 per item; every item's label must fit before any print. Add item gives each new item a 6-digit shop barcode, which fits every common roll down to 32 × 25 mm; the item code prints as text.
 - Code 128 accepts printable ASCII only. Identity overflow or barcode density below one CSS pixel per module at 100% blocks printing.
 
 Calibration:
 
-1. Select the measured media. Print one label at **100%** with fit-to-page off, and measure it. For a driver mismatch, fix driver media/scale, not app dimensions.
+1. Select the measured media (for a saved roll, set the driver's paper to the row size the print dialog shows). Print one label at **100%** with fit-to-page off, and measure it. For a driver mismatch, fix driver media/scale, not app dimensions.
 2. Scan it in Settings → Printer and scanner; confirm the exact saved SKU/variant.
 3. Repeat after changing printer, media, browser print options or scanner.
 

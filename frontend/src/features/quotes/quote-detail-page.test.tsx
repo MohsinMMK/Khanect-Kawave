@@ -142,7 +142,8 @@ function stubRecord(
   }
 }
 
-const MORE_ACTIONS = /^More .* actions$/
+/** The page's ⋯ menu ("More for QT-000001"). */
+const MORE_ACTIONS = /^More for \S+$/
 
 /** The record's own details section (the page column shares its name). */
 async function recordSection(name: string) {
@@ -211,13 +212,9 @@ describe("Quote record page", () => {
     renderQuotes("/quotes/work-1")
     const user = userEvent.setup()
     await screen.findByRole("heading", { name: "QT-000001" })
-    const summaryFacts = await recordSection("Quote")
-    expect(
-      within(summaryFacts).getByText("Total", { selector: "dt span" })
-    ).toBeInTheDocument()
-    expect(
-      within(summaryFacts).queryByText("Captured total")
-    ).not.toBeInTheDocument()
+    // The total shows once, as a property of the page.
+    expect((await screen.findAllByText("Total")).length).toBeGreaterThan(0)
+    expect(screen.queryByText("Captured total")).not.toBeInTheDocument()
     await user.click(
       screen.getAllByRole("button", { name: "Mark as accepted" })[0]
     )
@@ -409,8 +406,8 @@ describe("Quote record page", () => {
     expect(
       await screen.findByText("USB-C Cable · 1.0000 units")
     ).toBeInTheDocument()
-    // 2026-10-01T20:00Z renders as 23:00 Qatar time.
-    expect(screen.getByText(/expires .* \(Qatar time\)/)).toBeInTheDocument()
+    // 2026-10-01T20:00Z renders as 23:00 in the shop's zone (Asia/Qatar).
+    expect(screen.getByText(/expires 1 Oct 2026, 23:00/)).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Reserve stock…" }))
     const sheet = await screen.findByRole("dialog", { name: "Reserve stock" })
     await user.type(
@@ -420,7 +417,7 @@ describe("Quote record page", () => {
     // Wall time entered as Asia/Qatar: 23:00 Qatar submits 20:00Z.
     await pickCalendarDateTime(
       user,
-      within(sheet).getByLabelText("Expiry (optional, Qatar time)"),
+      within(sheet).getByLabelText("Expiry (optional, shop time)"),
       "2026-10-01T23:00"
     )
     await user.click(within(sheet).getByRole("button", { name: "Reserve" }))
@@ -475,7 +472,7 @@ describe("Quote record page", () => {
     // for the new date.
     const extend = await within(sheet).findByRole("button", { name: "Extend" })
     expect(extend).toBeDisabled()
-    const expiry = within(sheet).getByLabelText("Expiry (optional, Qatar time)")
+    const expiry = within(sheet).getByLabelText("Expiry (optional, shop time)")
     await pickCalendarDateTime(user, expiry, "2026-10-02T23:00")
     expect(extend).toBeEnabled()
     await user.click(extend)
@@ -758,10 +755,10 @@ describe("Quote record page", () => {
       expect(within(dialog).getByLabelText("Recipient email")).toHaveValue(
         "maya@example.test"
       )
-      // The link expiry is entered and shown in Qatar time (UTC+3), whatever
-      // the browser's timezone: 20:00 UTC is 23:00 in Qatar.
+      // The link expiry is entered and shown in shop time (Asia/Qatar, UTC+3),
+      // whatever the browser's timezone: 20:00 UTC is 23:00 in the shop.
       expect(
-        within(dialog).getByLabelText("Link expires (Qatar time)")
+        within(dialog).getByLabelText("Link expires (shop time)")
       ).toHaveTextContent(shownDateTime("2026-10-30T23:00"))
       cleanup()
       authMock.user = { id: "owner-1", username: "owner", role: "owner" }
@@ -807,7 +804,12 @@ describe("Quote record page", () => {
         expect(router.state.location.search).not.toHaveProperty("done")
       )
       expect(screen.queryByText("Quote sent")).not.toBeInTheDocument()
-      expect(screen.getByText("Declined")).toBeInTheDocument()
+      // The status property shows the decline; the details repeat it.
+      expect(
+        within(
+          screen.getByRole("list", { name: "Quote properties" })
+        ).getByText("Declined")
+      ).toBeInTheDocument()
       expect(
         screen.getByText("Found a better price elsewhere")
       ).toBeInTheDocument()
@@ -839,28 +841,15 @@ describe("Quote record page", () => {
       )
       renderQuotes("/quotes/work-1")
       const details = await recordSection("Quote")
-      expect(await within(details).findByText("Expired")).toBeInTheDocument()
-      expect(
-        within(await recordSection("Customer")).getByText("Customer", {
-          selector: "dt span",
-        })
-      ).toBeInTheDocument()
-      for (const label of [
-        "Type",
-        "Created",
-        "Valid until",
-        "Reference",
-        "Terms",
-        "Last change",
-        "Internal memo",
-      ])
+      // Status, type, dates and the customer are the page's properties;
+      // the Quote section holds only what they do not carry.
+      for (const label of ["Reference", "Terms", "Internal memo"])
         expect(
-          within(details).getByText(label, { selector: "dt span" })
+          await within(details).findByText(label, { selector: "dt span" })
         ).toBeInTheDocument()
-      // Created and Last change share the Qatar date-and-time format.
       expect(
-        within(details).getByText("20 Sept 2026, 11:00")
-      ).toBeInTheDocument()
+        within(details).queryByText("Created", { selector: "dt span" })
+      ).toBeNull()
       // The staff memo shows on the record, never on the customer's paper.
       expect(
         within(details).getByText("Call before delivery")

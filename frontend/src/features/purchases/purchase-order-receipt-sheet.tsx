@@ -1,10 +1,23 @@
 import { useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { PackageReceiveIcon } from "@hugeicons/core-free-icons"
+import {
+  HashtagIcon,
+  Money03Icon,
+  PackageIcon,
+  PackageReceive01Icon,
+  PackageReceiveIcon,
+  Tag01Icon,
+} from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
 import { blockRetainedPosting } from "@/components/command-palette/retained-posting-guard"
+import {
+  DatabaseQuantityCell,
+  DatabaseReadCell,
+} from "@/components/database/database-cells"
+import { DatabaseLinesTable } from "@/components/database/database-lines-table"
+import type { DatabaseColumn } from "@/components/database/database-model"
 import { DeviceIdentifierInput } from "@/components/device-identifier-input"
 import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { MoneyText } from "@/components/money-text"
@@ -20,16 +33,7 @@ import { SettlementFields } from "@/components/settlement-fields"
 import { Button } from "@/components/ui/button"
 import { FieldDescription, FieldError, FieldGroup } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { fetchOpenPeriods, receivePurchaseOrder } from "@/lib/api"
 import { serverRefusalReason } from "@/lib/http"
@@ -62,6 +66,7 @@ import { useTransactionDate } from "@/lib/use-transaction-date"
 
 import { readBoxLabel } from "./box-label"
 import type { ReceivedCount } from "./purchase-order-draft"
+import { lineQuantityValue } from "./use-variant-title"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
 
 type ReceiptDeviceDraft = {
@@ -270,6 +275,14 @@ export function PurchaseOrderReceiptSheet({
       }
     : { items: undefined, period: null, payment: undefined }
 
+  /** What a line adds at the quantity entered now, or null while blank or wrong. */
+  const receiveNowAmount = (line: PurchaseOrderLine): string | null => {
+    const quantity = quantities[line.id] ?? ""
+    return !quantityErrors[line.id] && quantityPositive(quantity)
+      ? receiptLineAmount(line, quantity)
+      : null
+  }
+
   const updateQuantity = (line: PurchaseOrderLine, value: string) => {
     setQuantities((current) => ({ ...current, [line.id]: value }))
     if (line.tracking_mode !== "serialized") return
@@ -311,6 +324,109 @@ export function PurchaseOrderReceiptSheet({
         second_imei: read.imeis.second,
       })
   }
+
+  /** The receive-now grid: what is left on each open line and how much arrives. */
+  const receiptColumns: DatabaseColumn<PurchaseOrderLine>[] = [
+    {
+      id: "item",
+      label: "Item",
+      icon: PackageIcon,
+      width: 300,
+      type: "text",
+      noRules: true,
+      title: true,
+      value: (line) => `${line.product_name} · ${line.variant_name}`,
+      cell: (line) => (
+        <div className="flex min-w-0 flex-1 flex-col">
+          <DatabaseReadCell>
+            {line.product_name} · {line.variant_name}
+          </DatabaseReadCell>
+          <p className="px-2 pb-2 text-xs text-muted-foreground">
+            {line.sku}
+            {line.pack_symbol
+              ? ` · Ordered ${displayQuantity(line.transaction_quantity ?? "")} ${line.pack_symbol}; the confirmed price is shared across the units received.`
+              : ""}
+          </p>
+        </div>
+      ),
+    },
+    {
+      id: "receive",
+      label: "Receive now",
+      // Where the line's required figure is entered: never hidden.
+      locked: true,
+      icon: PackageReceive01Icon,
+      width: 140,
+      type: "quantity",
+      noRules: true,
+      numeric: true,
+      value: (line) => lineQuantityValue(quantities[line.id] ?? ""),
+      cell: (line) => (
+        <DatabaseQuantityCell
+          id={`receipt-quantity-${line.id}`}
+          label={`Receive now${line.base_unit_symbol ? ` (${line.base_unit_symbol})` : ""}`}
+          placeholder="0"
+          value={quantities[line.id] ?? ""}
+          onChange={(value) => updateQuantity(line, value)}
+        />
+      ),
+    },
+    {
+      id: "remaining",
+      label: "Remaining",
+      icon: HashtagIcon,
+      width: 120,
+      type: "quantity",
+      noRules: true,
+      numeric: true,
+      value: (line) => Number(line.remaining_quantity),
+      cell: (line) => (
+        <DatabaseReadCell numeric>
+          {displayQuantity(line.remaining_quantity)}
+          {line.base_unit_symbol ? ` ${line.base_unit_symbol}` : ""}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "unit_cost",
+      label: "Unit cost",
+      icon: Tag01Icon,
+      width: 160,
+      type: "money",
+      noRules: true,
+      numeric: true,
+      money: true,
+      value: (line) => Number(line.unit_cost),
+      cell: (line) => (
+        <DatabaseReadCell numeric>
+          <MoneyText value={line.unit_cost} />
+          {line.pack_symbol ? ` per ${line.pack_symbol}` : ""}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "amount",
+      label: "Amount",
+      icon: Money03Icon,
+      width: 140,
+      type: "money",
+      noRules: true,
+      numeric: true,
+      money: true,
+      value: (line) => {
+        const amount = receiveNowAmount(line)
+        return amount === null ? null : Number(amount)
+      },
+      cell: (line) => {
+        const amount = receiveNowAmount(line)
+        return (
+          <DatabaseReadCell numeric>
+            {amount ? <MoneyText value={amount} /> : null}
+          </DatabaseReadCell>
+        )
+      },
+    },
+  ]
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -458,108 +574,17 @@ export function PurchaseOrderReceiptSheet({
 
         <RecordFieldSection title="Items">
           <div className="flex min-w-0 flex-col gap-3">
-            <div className="@container min-w-0">
-              <Table grid>
-                <caption className="sr-only">Order lines to receive</caption>
-                <TableHeader className="@max-2xl:sr-only">
-                  <TableRow>
-                    <TableHead>Item</TableHead>
-                    <TableHead>Receive now</TableHead>
-                    <TableHead>Remaining</TableHead>
-                    <TableHead>Unit cost</TableHead>
-                    <TableHead variant="records" numeric>
-                      Amount
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {openLines.map((line) => {
-                    const error = quantityErrors[line.id]
-                    const quantity = quantities[line.id] ?? ""
-                    const amount =
-                      !error && quantityPositive(quantity)
-                        ? receiptLineAmount(line, quantity)
-                        : null
-                    const helpId = `receipt-quantity-help-${line.id}`
-                    const errorId = `receipt-quantity-error-${line.id}`
-                    return (
-                      <TableRow
-                        key={line.id}
-                        variant="line-item"
-                        aria-invalid={error ? true : undefined}
-                      >
-                        <TableCell variant="line-item-identity">
-                          <div className="flex min-w-0 flex-col gap-1">
-                            <span className="font-medium">
-                              {line.product_name} · {line.variant_name}
-                            </span>
-                            <span className="text-xs text-muted-foreground">
-                              {line.sku}
-                              {line.pack_symbol
-                                ? ` · Ordered ${displayQuantity(line.transaction_quantity ?? "")} ${line.pack_symbol}; the confirmed price is shared across the units received.`
-                                : ""}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell variant="line-item-quantity">
-                          <Label
-                            htmlFor={`receipt-quantity-${line.id}`}
-                            variant="line-item"
-                          >
-                            Receive now
-                            {line.base_unit_symbol
-                              ? ` (${line.base_unit_symbol})`
-                              : ""}
-                          </Label>
-                          <Input
-                            id={`receipt-quantity-${line.id}`}
-                            aria-invalid={Boolean(error)}
-                            aria-describedby={`${helpId}${error ? ` ${errorId}` : ""}`}
-                            inputMode="decimal"
-                            autoComplete="off"
-                            value={quantity}
-                            onChange={(event) =>
-                              updateQuantity(line, event.target.value)
-                            }
-                            placeholder="0"
-                          />
-                          {error ? (
-                            <FieldError id={errorId}>{error}</FieldError>
-                          ) : null}
-                        </TableCell>
-                        <TableCell variant="line-item-unit">
-                          <span className="sr-only @max-2xl:not-sr-only @max-2xl:text-xs @max-2xl:text-muted-foreground">
-                            Remaining{" "}
-                          </span>
-                          <span id={helpId} className="block">
-                            <span className="sr-only">Up to </span>
-                            {displayQuantity(line.remaining_quantity)}
-                            {line.base_unit_symbol
-                              ? ` ${line.base_unit_symbol}`
-                              : ""}
-                          </span>
-                        </TableCell>
-                        <TableCell variant="line-item-price">
-                          <span className="sr-only @max-2xl:not-sr-only @max-2xl:text-xs @max-2xl:text-muted-foreground">
-                            Unit cost{" "}
-                          </span>
-                          <span className="block">
-                            <MoneyText value={line.unit_cost} />
-                            {line.pack_symbol ? ` per ${line.pack_symbol}` : ""}
-                          </span>
-                        </TableCell>
-                        <TableCell variant="line-item-amount">
-                          <span className="sr-only @max-2xl:not-sr-only @max-2xl:mb-1 @max-2xl:text-xs @max-2xl:text-muted-foreground">
-                            Amount{" "}
-                          </span>
-                          {amount ? <MoneyText value={amount} /> : "—"}
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
+            <DatabaseLinesTable
+              label="Order lines to receive"
+              storageKey="purchase-order-receipt-lines"
+              columns={receiptColumns}
+              rows={openLines}
+              rowId={(line) => line.id}
+              rowLabel={(line) => `${line.product_name} · ${line.variant_name}`}
+              errors={(line) => ({
+                receive: quantityErrors[line.id] ?? undefined,
+              })}
+            />
             {imeiError ? (
               <p role="alert" className="text-sm text-destructive">
                 {imeiError}

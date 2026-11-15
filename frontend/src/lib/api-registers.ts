@@ -1,9 +1,16 @@
 /**
  * Read-only registers for Payments, Expenses and Trade-ins: one page at a
  * time, filtered, ordered and paged by the server (`GET /api/payments`,
- * `/api/expenses`, `/api/trade-ins` and their `/{id}` detail routes).
+ * `/api/expenses`, `/api/trade-ins` and their `/{id}` detail routes), and
+ * the Catalog tree's brand and model pages (`GET /api/catalog/brands/register`,
+ * `/api/catalog/models/register`).
  */
+import {
+  appendCustomPropertyQuery,
+  type CustomPropertyQuery,
+} from "@/lib/custom-properties"
 import { apiRequest } from "@/lib/http"
+import type { Product } from "@/lib/types"
 
 /** `cancelled` when the record (or a linked sale or purchase) was reversed. */
 export type RegisterRecordStatus = "posted" | "cancelled"
@@ -122,13 +129,17 @@ export type TradeInRegisterPage = {
 
 type QueryValue = string | number | readonly string[] | undefined
 
-function registerQuery(filters: Record<string, QueryValue>) {
+function registerQuery(
+  filters: Record<string, QueryValue>,
+  custom: CustomPropertyQuery = {}
+) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(filters)) {
     if (value === undefined) continue
     const text = Array.isArray(value) ? value.join(",") : String(value)
     if (text !== "") params.set(key, text)
   }
+  appendCustomPropertyQuery(params, custom.cp_filters, custom.cp_sort)
   return params.toString()
 }
 
@@ -222,6 +233,99 @@ export function fetchTradeIn(id: string, signal?: AbortSignal) {
   return apiRequest<TradeInRegisterRow>(
     "GET",
     `/api/trade-ins/${encodeURIComponent(id)}`,
+    { signal }
+  )
+}
+
+/** A brand on the Catalog tree's first level. */
+export type CatalogBrandRegisterRow = {
+  id: string
+  name: string
+  has_logo: boolean
+  is_active: boolean
+  /** Models under the brand (matching the search, when there is one). */
+  model_count: number
+  /** Items under those models (matching the search, when there is one). */
+  item_count: number
+}
+
+export type CatalogBrandRegisterPage = {
+  rows: CatalogBrandRegisterRow[]
+  has_more: boolean
+  total: number
+  /** Matching models with no brand record: the "No brand" branch. */
+  unbranded_model_count: number
+}
+
+/** A model (product) under a brand, with its counts and price range. */
+export type CatalogModelRegisterRow = Product & {
+  created_at: string
+  /** Items of the model (matching the search, when there is one). */
+  item_count: number
+  /** Editions of the model (matching the search, when there is one). */
+  trim_count: number
+  /** Lowest and highest item selling price; `null` when none is priced. */
+  price_min: string | null
+  price_max: string | null
+}
+
+export type CatalogModelRegisterPage = {
+  rows: CatalogModelRegisterRow[]
+  has_more: boolean
+  total: number
+}
+
+export type CatalogModelSortKey = "name" | "items" | "price" | "created"
+
+export type CatalogBrandSortKey = "name" | "models" | "items"
+
+/**
+ * One page of brands. A search keeps a brand whose name, or any model,
+ * edition or item under it (name, SKU, barcode), has every word; the
+ * shop's own brand properties filter and order them (`cp_filters`,
+ * `cp_sort`) before `sort`. `status` keeps active or archived brands.
+ */
+export function fetchCatalogBrandRegister(
+  filters: {
+    search?: string
+    sort?: `${CatalogBrandSortKey}_${RegisterSortDirection}`
+    status?: "active" | "archived"
+    offset?: number
+    limit?: number
+  } & CustomPropertyQuery,
+  signal?: AbortSignal
+) {
+  const { cp_filters, cp_sort, ...rest } = filters
+  return apiRequest<CatalogBrandRegisterPage>(
+    "GET",
+    `/api/catalog/brands/register?${registerQuery(rest, { cp_filters, cp_sort })}`,
+    { signal }
+  )
+}
+
+/**
+ * One page of models: of one brand (`brand_id`), with no brand
+ * (`unbranded`), or every model (neither); the shop's own model properties
+ * filter and order them (`cp_filters`, `cp_sort`).
+ */
+export function fetchCatalogModelRegister(
+  filters: {
+    brand_id?: string
+    unbranded?: boolean
+    search?: string
+    sort?: `${CatalogModelSortKey}_${RegisterSortDirection}`
+    offset?: number
+    limit?: number
+  } & CustomPropertyQuery,
+  signal?: AbortSignal
+) {
+  const { unbranded, cp_filters, cp_sort, ...rest } = filters
+  return apiRequest<CatalogModelRegisterPage>(
+    "GET",
+    `/api/catalog/models/register?${registerQuery(
+      { ...rest, unbranded: unbranded ? "true" : undefined },
+      { cp_filters, cp_sort }
+    )}`,
     { signal }
   )
 }

@@ -13,8 +13,22 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  * item or service sheet live in the URL, so a reload or a shared link keeps them.
  */
 export const Route = createFileRoute("/_app/catalog")({
-  loader: ({ context }) => prefetchCatalog(context.queryClient),
   validateSearch: validateCatalogSearch,
+  // The Catalog tree (no `view`) loads brands by page and models by branch,
+  // so it prefetches nothing; the flat registers and a record or Add item
+  // opened from the URL read the whole lists.
+  loaderDeps: ({ search }) => ({
+    fullLists: Boolean(
+      search.view ||
+      search.brand ||
+      search.product ||
+      search.item ||
+      search.service ||
+      search.create
+    ),
+  }),
+  loader: ({ context, deps }) =>
+    deps.fullLists ? prefetchCatalog(context.queryClient) : undefined,
   component: CatalogRoute,
 })
 

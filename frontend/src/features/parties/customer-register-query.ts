@@ -1,11 +1,9 @@
 import { fetchCustomerRegister } from "@/lib/api"
-import { collectRegisterRows } from "@/lib/export-table"
+import type {
+  CustomPropertyFilter,
+  CustomPropertySort,
+} from "@/lib/custom-properties"
 import { keys } from "@/lib/query-keys"
-import {
-  useRegisterPage,
-  useRegisterPages,
-  type TablePageSize,
-} from "@/lib/register-state"
 import type {
   CustomerBalance,
   CustomerSort,
@@ -15,6 +13,8 @@ import type {
 /** One server query behind a Customers register view. */
 export type CustomerRegisterQuery = {
   archived: boolean
+  /** The view picks Active or Archived; a Status board keeps to it. */
+  statusChosen: boolean
   /** The debounced search text written to the URL. */
   settledSearch: string
   /** Empty means every balance. */
@@ -22,89 +22,50 @@ export type CustomerRegisterQuery = {
   type: PartyEntityType | undefined
   group: string | undefined
   sort: CustomerSort
-  limit: number
+  /** The view's rules on the shop's own properties the server applies. */
+  cpFilters: readonly CustomPropertyFilter[]
+  /** A first sort key on one of the shop's own properties. */
+  cpSort: CustomPropertySort | null
 }
 
 export const CUSTOMER_BOARD_PAGE_SIZE = 20
 
 /**
- * Pages of the Customers register for one query. The key sits under
+ * The cache key of one Customers query and page size. It sits under
  * `keys.parties`, so every customer save or posting that refreshes the
  * parties list refreshes the register too.
  */
-export function useCustomerRegisterPages(query: CustomerRegisterQuery) {
-  return useRegisterPages({
-    queryKey: keys.customerRegister(JSON.stringify(query)),
-    fetchPage: (offset, signal) =>
-      fetchCustomerRegister(
-        {
-          status: query.archived ? "archived" : "active",
-          search: query.settledSearch || undefined,
-          balance: query.balance,
-          entity_type: query.type,
-          customer_group_id: query.group,
-          sort: query.sort,
-          offset,
-          limit: query.limit,
-        },
-        signal
-      ),
-  })
-}
-
-/**
- * One numbered page of the Customers List for one query (the page and size
- * come from the register; `query.limit` is for the Board's Load more).
- */
-export function useCustomerRegisterPage(
-  query: Omit<CustomerRegisterQuery, "limit">,
-  paging: {
-    page: number
-    onPageChange: (page: number) => void
-    size: TablePageSize
-  }
-) {
-  return useRegisterPage({
-    queryKey: keys.customerRegister(JSON.stringify(query)),
-    fetchPage: (offset, limit, signal) =>
-      fetchCustomerRegister(
-        {
-          status: query.archived ? "archived" : "active",
-          search: query.settledSearch || undefined,
-          balance: query.balance,
-          entity_type: query.type,
-          customer_group_id: query.group,
-          sort: query.sort,
-          offset,
-          limit,
-        },
-        signal
-      ),
-    label: query.archived ? "Archived customers pages" : "Customers pages",
-    ...paging,
-  })
-}
-
-/**
- * Every customer the register's filters match, in 100-row pages up to
- * `limit`, for a download.
- */
-export function collectCustomerRows(
-  query: Omit<CustomerRegisterQuery, "limit">,
+export function customerRegisterKey(
+  query: CustomerRegisterQuery,
   limit: number
 ) {
-  return collectRegisterRows(
-    (offset, pageSize) =>
-      fetchCustomerRegister({
-        status: query.archived ? "archived" : "active",
-        search: query.settledSearch || undefined,
-        balance: query.balance,
-        entity_type: query.type,
-        customer_group_id: query.group,
-        sort: query.sort,
-        offset,
-        limit: pageSize,
-      }),
-    limit
+  return keys.customerRegister(JSON.stringify({ ...query, limit }))
+}
+
+/**
+ * One offset page of the Customers register (docs/api.md "Customers
+ * register"), with the custom property filters and sort beside the
+ * register's own.
+ */
+export function fetchCustomerPage(
+  query: CustomerRegisterQuery,
+  offset: number,
+  limit: number,
+  signal?: AbortSignal
+) {
+  return fetchCustomerRegister(
+    {
+      status: query.archived ? "archived" : "active",
+      search: query.settledSearch,
+      balance: query.balance,
+      entity_type: query.type,
+      customer_group_id: query.group,
+      sort: query.sort,
+      offset,
+      limit,
+      cp_filters: query.cpFilters,
+      cp_sort: query.cpSort,
+    },
+    signal
   )
 }

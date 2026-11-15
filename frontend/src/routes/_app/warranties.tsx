@@ -10,10 +10,12 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**
  * `/warranties`: claim notes, device warranties and warranty terms. The
- * view (`tab`), search (`q`) and status filter live in the URL; defaults
- * stay out. `claim` opens that claim note and `warranty` that device
- * warranty in the record sheet, or on its full page (its own history entry)
- * when the viewer chose Full page.
+ * register (`tab`) and search (`q`) live in the URL; defaults stay out.
+ * Status filters are saved views in the browser; an older link's `status`
+ * opens the matching view once. `claim` opens that claim note and
+ * `warranty` that device warranty in the side peek, or on its full page
+ * (its own history entry) when the viewer chose Full page; `term` opens
+ * those warranty terms in the side peek.
  */
 export const Route = createFileRoute("/_app/warranties")({
   loader: ({ context }) => prefetchWarranties(context.queryClient),

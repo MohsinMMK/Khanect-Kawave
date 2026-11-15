@@ -100,6 +100,16 @@ export function zoneOffset(zone: string, instant: Date = new Date()): string {
 
 export type ZoneChoice = { zone: string; label: string }
 
+/** A zone's city, such as "Doha" or "New York". */
+function zoneCity(zone: string): string {
+  return (zone.split("/").at(-1) ?? zone).replaceAll("_", " ")
+}
+
+/** A zone as its city and offset at `instant`, such as "Doha (UTC+3)". */
+export function zoneLabel(zone: string, instant: Date = new Date()): string {
+  return `${zoneCity(zone)} (${zoneOffset(zone, instant)})`
+}
+
 /**
  * A country's zones for a picker, west to east, as "Chicago (UTC−5)": the
  * zone's city and its offset at `instant`.
@@ -117,14 +127,11 @@ export function zoneChoices(
   return country.zones
     .map((zone) => ({
       zone,
-      city: (zone.split("/").at(-1) ?? zone).replaceAll("_", " "),
+      city: zoneCity(zone),
       offset: offsetMinutes(zone),
     }))
     .sort((a, b) => a.offset - b.offset || a.city.localeCompare(b.city))
-    .map(({ zone, city }) => ({
-      zone,
-      label: `${city} (${zoneOffset(zone, instant)})`,
-    }))
+    .map(({ zone }) => ({ zone, label: zoneLabel(zone, instant) }))
 }
 
 /** This device's zone when it is one of the country's, so it can be offered first. */

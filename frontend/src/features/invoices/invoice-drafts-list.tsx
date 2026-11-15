@@ -1,18 +1,15 @@
-import { formatShop } from "@/lib/qatar"
-import { useEffect, useState } from "react"
+import { useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Invoice01Icon } from "@hugeicons/core-free-icons"
-import { toast } from "@/lib/toast"
+import { Delete02Icon, Invoice01Icon } from "@hugeicons/core-free-icons"
 
-import { IconTile } from "@/components/icon-tile"
-import { MoneyText } from "@/components/money-text"
-import { ErrorAlert, QueryGate } from "@/components/query-state"
-import { RecordsTable } from "@/components/records-table"
-import { SearchField } from "@/components/search-field"
-import { SettlingRows } from "@/components/settling-rows"
-import { TablePager } from "@/components/table-pager"
+import {
+  viewRules,
+  type DatabaseRowDetail,
+} from "@/components/database/database-model"
+import { DatabaseRegisterPage } from "@/components/database/database-register-page"
+import { DatabaseSelectionAction } from "@/components/database/database-selection-bar"
+import { ErrorAlert } from "@/components/query-state"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,71 +20,58 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Button, buttonVariants } from "@/components/ui/button"
-import { RegisterEmpty } from "@/components/register-empty"
 import {
   discardInvoiceDraft,
-  fetchInvoiceDraftPage,
   isInvoiceDraftClosed,
   type InvoiceDraftSummary,
 } from "@/lib/invoice-drafts"
 import { keys } from "@/lib/query-keys"
-import { useCursorPages, useTablePageSize } from "@/lib/register-state"
+import { toast } from "@/lib/toast"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import { invoiceDraftLink } from "./invoice-links"
 
-const SEARCH_DEBOUNCE_MS = 250
+import {
+  DEFAULT_INVOICE_DRAFT_VIEWS,
+  INVOICE_DRAFT_VIEWS_STORAGE_KEY,
+  invoiceDraftColumns,
+  invoiceDraftFace,
+  invoiceDraftFilters,
+  invoiceDraftRowLabel,
+} from "./invoice-drafts-database"
+import {
+  fetchInvoiceDrafts,
+  invoiceDraftPagesKey,
+  invoiceDraftQueryOf,
+} from "./invoice-drafts-source"
+import { invoiceDraftLink, newInvoiceLink } from "./invoice-links"
+import { useInvoiceMoreActions } from "./invoice-more-actions"
+import { InvoiceDraftLinesDetail } from "./invoice-row-details"
+
+const draftId = (row: InvoiceDraftSummary) => row.id
+/** A draft row unfolds to its lines. */
+const INVOICE_DRAFT_LINES_DETAIL: DatabaseRowDetail<InvoiceDraftSummary> = {
+  noun: ["line", "lines"],
+  has: (row) => row.line_count > 0,
+  count: (row) => row.line_count,
+  render: (row) => <InvoiceDraftLinesDetail draftId={row.id} />,
+}
 
 /**
- * Open invoice drafts, newest save first: search by customer, reference or
- * creator, cursor paging, and a guarded discard. Owner and accountant see
- * every open draft; a cashier sees only their own (the server decides).
- * A row opens the draft in the invoice editor. The Invoices page passes the
- * search from its shared header and lays the list out in its register
- * section; alone, the list shows its own field.
+ * Open invoice drafts, newest save first, on the shared database page
+ * (`DatabaseRegisterPage`): its own views, server search (kept on this
+ * page, not in the URL), a Created by filter (the viewer's own drafts),
+ * Load more, and a guarded discard for one ticked draft. Owner and
+ * accountant see every open draft; a cashier sees only their own (the
+ * server decides). A row opens the draft in the invoice editor. It keeps
+ * the Invoices title band, whose More leads back to the invoices.
  */
-export function InvoiceDraftsList({
-  search: controlledSearch,
-  onSearchChange,
-}: {
-  search?: string
-  onSearchChange?: (value: string) => void
-}) {
+export function InvoiceDraftsList() {
+  const more = useInvoiceMoreActions()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const [ownSearch, setOwnSearch] = useState("")
-  const search = controlledSearch ?? ownSearch
-  const setSearch = onSearchChange ?? setOwnSearch
-  const [debouncedSearch, setDebouncedSearch] = useState("")
+  const [search, setSearch] = useState<{ q?: string; create?: boolean }>({})
   const [discarding, setDiscarding] = useState<InvoiceDraftSummary | null>(null)
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => setDebouncedSearch(search.trim()),
-      SEARCH_DEBOUNCE_MS
-    )
-    return () => window.clearTimeout(timer)
-  }, [search])
-
-  const size = useTablePageSize("kawave.invoice-drafts.page-size")
-  const { area } = size
-  const {
-    query: drafts,
-    error: draftsError,
-    rows,
-    settling,
-    pager,
-  } = useCursorPages<InvoiceDraftSummary>({
-    queryKey: keys.invoiceDrafts(JSON.stringify({ search: debouncedSearch })),
-    size,
-    label: "Draft pages",
-    fetchPage: (cursor, limit) =>
-      fetchInvoiceDraftPage({
-        search: debouncedSearch,
-        cursor,
-        limit,
-      }).then((page) => ({ ...page, rows: page.items })),
-  })
-  const filtered = Boolean(debouncedSearch)
+  const columns = useMemo(() => invoiceDraftColumns(), [])
+  const filters = useMemo(() => invoiceDraftFilters(), [])
 
   const discard = useMutation({
     mutationFn: (draft: InvoiceDraftSummary) =>
@@ -106,131 +90,90 @@ export function InvoiceDraftsList({
   })
 
   return (
-    <div ref={area} className="flex flex-col">
-      {controlledSearch === undefined ? (
-        <div className="no-print pb-4">
-          <SearchField
-            aria-label="Search drafts"
-            placeholder="Find customer, customer reference or staff"
-            value={search}
-            onValueChange={setSearch}
+    <DatabaseRegisterPage
+      definition={{
+        title: "Invoices",
+        icon: Invoice01Icon,
+        moreLabel: "More invoice actions",
+        noun: ["draft", "drafts"],
+        label: () => "Invoice drafts",
+        views: {
+          storageKey: INVOICE_DRAFT_VIEWS_STORAGE_KEY,
+          defaults: DEFAULT_INVOICE_DRAFT_VIEWS,
+        },
+        columns,
+        filters,
+        layouts: ["table", "list"],
+        rowId: draftId,
+        detail: INVOICE_DRAFT_LINES_DETAIL,
+        rowLabel: invoiceDraftRowLabel,
+        face: invoiceDraftFace,
+        search: {
+          label: "Search drafts",
+          placeholder: "Find customer, customer reference or staff",
+        },
+        source: {
+          kind: "cursor",
+          queryOf: invoiceDraftQueryOf,
+          queryKey: invoiceDraftPagesKey,
+          fetchPage: fetchInvoiceDrafts,
+        },
+        empty: {
+          icon: Invoice01Icon,
+          words: ({ searched, view }) =>
+            searched ||
+            invoiceDraftQueryOf(view, "").mine ||
+            viewRules(view).length > 0
+              ? {
+                  title: "No matching drafts",
+                  description:
+                    "Try another customer, customer reference or staff name.",
+                  filtered: true,
+                }
+              : {
+                  title: "No drafts",
+                  description: "Unfinished invoices save here automatically.",
+                  filtered: false,
+                },
+          // Clear filters empties the search and the Created by filter.
+          keepFilters: () => ({}),
+        },
+        loadError: {
+          title: "Could not load drafts",
+          recovery:
+            "Drafts could not be loaded. Check the connection and try again.",
+        },
+      }}
+      url={{
+        search,
+        onChange: (patch) => setSearch((current) => ({ ...current, ...patch })),
+      }}
+      onOpenRow={(row) => void navigate(invoiceDraftLink(row.id))}
+      newRecord={{
+        allowed: true,
+        label: "New invoice",
+        start: () => void navigate(newInvoiceLink()),
+        saved: "Invoice saved.",
+      }}
+      selectionActions={(selected) =>
+        selected.length === 1 ? (
+          <DatabaseSelectionAction
+            icon={Delete02Icon}
+            label="Discard draft"
+            onClick={() => {
+              discard.reset()
+              setDiscarding(selected[0])
+            }}
           />
-        </div>
-      ) : null}
-      <QueryGate
-        isPending={drafts.isPending}
-        error={draftsError}
-        onRetry={() => void drafts.refetch()}
-        isRetrying={drafts.isFetching}
-        errorTitle="Could not load drafts"
-      >
-        {rows.length === 0 ? (
-          <RegisterEmpty
-            icon={Invoice01Icon}
-            title={filtered ? "No matching drafts" : "No drafts"}
-            description={
-              filtered
-                ? "Try another customer, customer reference or staff name."
-                : "Unfinished invoices save here automatically."
-            }
-            filtered={filtered}
-            onClearFilters={() => setSearch("")}
-          />
-        ) : (
-          <SettlingRows settling={settling}>
-            <RecordsTable
-              density="register"
-              rows={rows}
-              caption="Open invoice drafts, newest save first"
-              onRowClick={(draft) => void navigate(invoiceDraftLink(draft.id))}
-              columnFit
-              pinFirstColumn
-              pager={<TablePager {...pager} />}
-              columns={[
-                {
-                  id: "customer",
-                  header: "Customer",
-                  cell: (draft) => (
-                    <span className="flex min-w-0 items-center gap-2">
-                      <IconTile size="xs">
-                        <HugeiconsIcon
-                          icon={Invoice01Icon}
-                          aria-hidden="true"
-                          className="size-4"
-                        />
-                      </IconTile>
-                      <Link
-                        {...invoiceDraftLink(draft.id)}
-                        className={buttonVariants({
-                          variant: "link",
-                          size: "text-link",
-                        })}
-                      >
-                        <bdi>{draft.party_name ?? "Walk-in customer"}</bdi>
-                      </Link>
-                    </span>
-                  ),
-                },
-                {
-                  id: "reference",
-                  header: "Customer reference",
-                  cell: (draft) =>
-                    draft.customer_reference ? (
-                      <bdi>{draft.customer_reference}</bdi>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    ),
-                },
-                {
-                  id: "lines",
-                  header: "Items",
-                  numeric: true,
-                  cell: (draft) => draft.line_count,
-                },
-                {
-                  id: "gross",
-                  header: "Estimated total",
-                  numeric: true,
-                  cell: (draft) =>
-                    draft.estimated_gross ? (
-                      <MoneyText value={draft.estimated_gross} />
-                    ) : (
-                      <span className="text-muted-foreground">Incomplete</span>
-                    ),
-                },
-                {
-                  id: "created-by",
-                  header: "Created by",
-                  cell: (draft) => draft.created_by_name ?? "—",
-                },
-                {
-                  id: "updated",
-                  header: "Updated",
-                  cell: (draft) => (
-                    <time dateTime={draft.updated_at}>
-                      {formatShop(draft.updated_at)}
-                    </time>
-                  ),
-                },
-              ]}
-              rowActions={(draft) => (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`Discard draft for ${draft.party_name ?? "walk-in customer"}`}
-                  onClick={() => {
-                    discard.reset()
-                    setDiscarding(draft)
-                  }}
-                >
-                  Discard
-                </Button>
-              )}
-            />
-          </SettlingRows>
-        )}
-      </QueryGate>
+        ) : null
+      }
+      onMorePrefetch={more.warmSale}
+      moreLead={[more.newSale]}
+      moreActions={[
+        { label: "Back to invoices", render: <Link to="/invoices" /> },
+        ...more.settings,
+      ]}
+    >
       <AlertDialog
         open={discarding !== null}
         onOpenChange={(open) => {
@@ -268,6 +211,6 @@ export function InvoiceDraftsList({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </DatabaseRegisterPage>
   )
 }

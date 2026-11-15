@@ -9,6 +9,7 @@
     "build": "tsc -b && vp build",
     "lint": "vp lint . --max-warnings=0",
     "design:lint": "designmd lint ../DESIGN.md && node qa/check-design-tokens.ts",
+    "size:check": "node qa/check-startup-size.ts",
     "format": "vp fmt \"**/*.{ts,tsx}\"",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "preview": "vp preview"
@@ -23,6 +24,7 @@
     "@hugeicons/react": "^1.1.10",
     "@tanstack/react-query": "5.107.1",
     "@tanstack/react-router": "1.170.46",
+    "@tanstack/react-virtual": "3.14.20",
     "@zxing/browser": "^0.2.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -38,7 +40,9 @@
     "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
     "@google/design.md": "0.4.0",
+    "@playwright/test": "^1.65.0",
     "@shadcn/lint": "0.2.5",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/router-plugin": "1.169.0",

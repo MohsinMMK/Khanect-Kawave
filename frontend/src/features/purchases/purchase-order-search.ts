@@ -37,9 +37,11 @@ export type OrderSort = (typeof ORDER_SORTS)[number]
 export const DEFAULT_ORDER_SORT: OrderSort = "updated_desc"
 
 /**
- * `/purchase-orders` search params. Defaults (every status and supplier,
- * last changed first, no open sheet) stay out of the URL; `status` is the
- * open view, `order` opens that order's sheet and `create` opens a new order.
+ * `/purchase-orders` search params. `order` opens that order's page,
+ * `create` opens a new order, `planning` shows Reorder planning and `rule`
+ * opens one reorder rule there. `status`, `supplier`, `sort` and `page`
+ * are older links' register state: the page opens the matching view once
+ * and drops them (views are kept in this browser now).
  */
 export type PurchaseOrdersSearch = {
   create?: boolean
@@ -50,8 +52,12 @@ export type PurchaseOrdersSearch = {
   sort?: OrderSort
   /** The page from 2; page 1 stays out of the URL. */
   page?: number
-  /** Shows this purchase order in the record sheet. */
+  /** Shows this purchase order's page. */
   order?: string
+  /** Shows Reorder planning instead of the orders. */
+  planning?: boolean
+  /** On Reorder planning, the item whose rule is open. */
+  rule?: string
 }
 
 export function validatePurchaseOrdersSearch(
@@ -67,6 +73,9 @@ export function validatePurchaseOrdersSearch(
     sort: sort === DEFAULT_ORDER_SORT ? undefined : sort,
     page: optionalSearchPage(search.page),
     order: optionalSearchText(search.order),
+    planning:
+      search.planning === true || search.planning === "true" ? true : undefined,
+    rule: optionalSearchText(search.rule),
   }
 }
 

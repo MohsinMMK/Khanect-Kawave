@@ -36,6 +36,8 @@ case "$1" in
     pnpm exec vp fmt --check
     frontend_task test
     pnpm run build
+    # The build must stay within the start-up size limits.
+    pnpm run size:check
     ;;
   python)
     python3 -m unittest discover -s "$repository_root/scripts/tests" -v

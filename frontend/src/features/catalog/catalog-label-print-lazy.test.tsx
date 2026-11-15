@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
@@ -11,6 +12,11 @@ import {
 } from "./catalog-label-print-lazy"
 
 const labelCode = vi.hoisted(() => ({ loads: false }))
+
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  fetchLabelPrinters: async () => [],
+}))
 
 vi.mock("./catalog-label-print", () => {
   if (!labelCode.loads) throw new Error("Failed to fetch module")
@@ -58,7 +64,15 @@ describe("label code that fails to load", () => {
   it("keeps the form, says so and loads on the next try", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined)
     const failure = vi.spyOn(toast, "error")
-    render(<ItemForm />)
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ItemForm />
+      </QueryClientProvider>
+    )
     const typed = () => screen.getByLabelText<HTMLInputElement>("Item name")
     const print = screen.getByRole("button", { name: "Print labels" })
 

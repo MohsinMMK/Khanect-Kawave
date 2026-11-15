@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowRight01Icon,
@@ -8,46 +8,49 @@ import {
 import { Link } from "@tanstack/react-router"
 
 import { CopyableId } from "@/components/copyable-id"
-import { FormSheet } from "@/components/form-sheet"
+import {
+  DatabasePageTitle,
+  DatabasePeek,
+  DatabaseProperties,
+} from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
+import { useDatabaseViews } from "@/components/database/use-database-views"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
+import { RecordPage, RecordPageSection } from "@/components/record-page"
 import {
   RecordRow,
   RecordSection,
   RecordSections,
 } from "@/components/record-profile"
-import {
-  RecordPage,
-  RecordPageDetails,
-  RecordPageIdentity,
-  RecordPageSection,
-} from "@/components/record-page"
-import { SheetLayoutMenu } from "@/components/record-sheet-parts"
 import type { SheetLayoutChoice } from "@/components/record-sheet-model"
-import { StatusDot } from "@/components/register-cells"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { buttonVariants } from "@/components/ui/button"
+import { DatabasePageBody } from "@/components/ui/database"
 import type { StockMovement } from "@/lib/types"
 import { cn } from "@/lib/utils"
+
+import { InventoryLayoutMenu } from "./inventory-layout-menu"
 import {
-  movementDirection,
-  movementLabel,
-  movementLocation,
-  movementQuantity,
-} from "./stock-movement-display"
-import { formatShop } from "@/lib/qatar"
+  DEFAULT_MOVEMENT_VIEWS,
+  MOVEMENT_VIEWS_STORAGE_KEY,
+  movementColumns,
+} from "./stock-movement-database"
+import { movementLabel } from "./stock-movement-display"
 import { movementItemName, movementSource } from "./stock-movement-model"
 
 export const STOCK_MOVEMENT_LAYOUT_STORAGE_KEY =
   "kawave.stock-movements.sheet-layout"
 
 /**
- * One stock history entry over the register: what changed, where, by how
- * much and at what value, then the record it came from. Stock history is
- * posted fact, so nothing here edits. With `presentation="page"` (the viewer
- * chose Full page) the entry fills the page in place of the register: the
- * details on the left, the source on the right. An entry has no address of
- * its own, so Back simply closes it.
+ * One stock history entry over the register: the shared database peek
+ * (DESIGN.md "Database views") with the item as its name, the register's
+ * columns as properties (what changed, where, by how much and at what
+ * value), then the record it came from. Stock history is posted fact, so
+ * nothing here edits. With `presentation="page"` (the viewer chose Full
+ * page) the entry fills the page in place of the register: the page on the
+ * left, the cost and source on the right. An entry has no address of its
+ * own, so Back simply closes it.
  */
 export function StockMovementSheet({
   movement,
@@ -55,6 +58,8 @@ export function StockMovementSheet({
   deviceLabel,
   sheetLayout,
   presentation = "drawer",
+  ids,
+  onSwitch,
 }: {
   movement: StockMovement | undefined
   onClose: () => void
@@ -63,99 +68,146 @@ export function StockMovementSheet({
   /** The viewer's Drawer or Full page choice, held by the register. */
   sheetLayout: SheetLayoutChoice
   presentation?: "drawer" | "page"
+  /** The rows the register's view shows, for previous and next. */
+  ids?: readonly string[]
+  onSwitch?: (movementId: string) => void
 }) {
-  const open = Boolean(movement)
-  // A closing sheet keeps what it showed until it has slid away.
+  // A closing peek keeps what it showed until it has slid away.
   const [shown, setShown] = useState(movement)
   if (movement && movement !== shown) setShown(movement)
   const view = movement ?? shown
   const page = presentation === "page"
-  const title = view ? movementItemName(view) : "Stock history"
-  const headerActions =
-    view && sheetLayout.showMenu ? (
-      <SheetLayoutMenu
-        layout={page ? "page" : "drawer"}
-        onLayoutChange={sheetLayout.setLayout}
-      />
-    ) : undefined
+  const exit = useDatabasePeekExit(Boolean(movement) && !page)
+  const actions = view ? (
+    <InventoryLayoutMenu
+      label={`More for ${movementItemName(view)}`}
+      place={page ? "page" : "peek"}
+      layout={page ? "page" : sheetLayout.layout}
+      showLayout={sheetLayout.showMenu}
+      onLayoutChange={sheetLayout.setLayout}
+    />
+  ) : undefined
 
   if (page)
     return (
       <RecordPage
         label="Stock history"
         onBack={onClose}
-        headerActions={headerActions}
+        headerActions={actions}
         aside={
           view ? (
             <RecordPageSection icon={File01Icon} label="Source">
               <RecordSections>
-                <MovementSource movement={view} />
+                <MovementExtras movement={view} deviceLabel={deviceLabel} />
               </RecordSections>
             </RecordPageSection>
           ) : undefined
         }
       >
-        {view ? (
-          <>
-            <RecordPageIdentity
-              leading={
-                <IconTile size="hero">
-                  <HugeiconsIcon
-                    icon={PackageReceive01Icon}
-                    aria-hidden="true"
-                  />
-                </IconTile>
-              }
-              title={title}
-              description={movementLabel(view)}
-            />
-            <RecordPageDetails>
-              <RecordSections>
-                <MovementDetails movement={view} deviceLabel={deviceLabel} />
-              </RecordSections>
-            </RecordPageDetails>
-          </>
-        ) : null}
+        <DatabasePageBody>
+          {view ? (
+            <>
+              {/* The page title names the entry; the heading is for screen
+                  readers. */}
+              <h1 className="sr-only">{movementItemName(view)}</h1>
+              <MovementPage
+                key={view.id}
+                movement={view}
+                deviceLabel={deviceLabel}
+              />
+            </>
+          ) : null}
+        </DatabasePageBody>
       </RecordPage>
     )
 
+  if (!exit.shown || !view) return null
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={title}
-      headerLayout="record"
-      descriptionFit="yield"
-      titleLeading={
-        <IconTile size="drawer">
-          <HugeiconsIcon
-            icon={PackageReceive01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      description={view ? movementLabel(view) : undefined}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      headerActions={headerActions}
-      footer={null}
+    <DatabasePeek
+      label={`${movementItemName(view)}, ${movementLabel(view)}, stock history page`}
+      noun="stock entry"
+      ids={ids}
+      currentId={view.id}
+      onSwitch={onSwitch}
+      onClose={onClose}
+      closing={exit.closing}
+      actions={actions}
     >
-      {view ? (
-        <RecordSections>
-          <MovementDetails movement={view} deviceLabel={deviceLabel} />
-          <MovementSource movement={view} />
-        </RecordSections>
-      ) : null}
-    </FormSheet>
+      <MovementPage
+        key={view.id}
+        movement={view}
+        deviceLabel={deviceLabel}
+        sections={<MovementExtras movement={view} deviceLabel={deviceLabel} />}
+      />
+    </DatabasePeek>
   )
 }
 
-function MovementDetails({
+/**
+ * The entry's page, like a Notion database page: its tile and item (read
+ * only: stock history is posted fact), then the register's columns as
+ * properties. The peek adds the cost and source below; the full page shows
+ * them beside the page.
+ */
+function MovementPage({
+  movement,
+  deviceLabel,
+  sections,
+}: {
+  movement: StockMovement
+  deviceLabel: (deviceId: string) => string
+  /** Left out on the full page, which shows them beside the page. */
+  sections?: ReactNode
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-col gap-4">
+        <DatabasePageTitle
+          leading={
+            <IconTile size="hero">
+              <HugeiconsIcon icon={PackageReceive01Icon} aria-hidden="true" />
+            </IconTile>
+          }
+          value={movementItemName(movement)}
+          label="Item"
+        />
+        <MovementProperties movement={movement} deviceLabel={deviceLabel} />
+      </div>
+      {sections ? <RecordSections>{sections}</RecordSections> : null}
+    </div>
+  )
+}
+
+/**
+ * The register's columns as the page's properties, in the open view's
+ * order and names: hiding, renaming or moving one here changes the table
+ * too. Every value only shows.
+ */
+function MovementProperties({
+  movement,
+  deviceLabel,
+}: {
+  movement: StockMovement
+  deviceLabel: (deviceId: string) => string
+}) {
+  const views = useDatabaseViews(
+    MOVEMENT_VIEWS_STORAGE_KEY,
+    DEFAULT_MOVEMENT_VIEWS,
+    "kind"
+  )
+  return (
+    <DatabaseProperties
+      row={movement}
+      columns={movementColumns({ deviceLabel })}
+      views={views}
+      label="Stock history properties"
+      idPrefix={`movement-${movement.id}`}
+    />
+  )
+}
+
+/** What the properties leave out: the device, the unit cost, then the source. */
+function MovementExtras({
   movement: view,
   deviceLabel,
 }: {
@@ -163,41 +215,19 @@ function MovementDetails({
   deviceLabel: (deviceId: string) => string
 }) {
   return (
-    <RecordSection title="Details">
-      <RecordRow label="Type">
-        <StatusDot
-          tone={movementDirection(view) === "in" ? "success" : "muted"}
-        >
-          {movementLabel(view)}
-        </StatusDot>
-      </RecordRow>
-      <RecordRow label="Date (Qatar time)">
-        <span className="tabular-nums" dir="ltr">
-          {formatShop(view.occurred_at)}
-        </span>
-      </RecordRow>
-      <RecordRow label="Item">{movementItemName(view)}</RecordRow>
-      <RecordRow label="Item code">
-        <bdi dir="ltr">{view.sku}</bdi>
-      </RecordRow>
-      {view.device_id ? (
-        <RecordRow label="Device">
-          <bdi dir="ltr">{deviceLabel(view.device_id)}</bdi>
+    <>
+      <RecordSection title="Details">
+        {view.device_id ? (
+          <RecordRow label="Device">
+            <bdi dir="ltr">{deviceLabel(view.device_id)}</bdi>
+          </RecordRow>
+        ) : null}
+        <RecordRow label="Unit cost">
+          <MoneyText value={view.unit_cost} />
         </RecordRow>
-      ) : null}
-      <RecordRow label="Location">{movementLocation(view)}</RecordRow>
-      <RecordRow label="Quantity">
-        <span className="tabular-nums" dir="ltr">
-          {movementQuantity(view)}
-        </span>
-      </RecordRow>
-      <RecordRow label="Value">
-        <MoneyText value={view.value_amount} />
-      </RecordRow>
-      <RecordRow label="Unit cost">
-        <MoneyText value={view.unit_cost} />
-      </RecordRow>
-    </RecordSection>
+      </RecordSection>
+      <MovementSource movement={view} />
+    </>
   )
 }
 

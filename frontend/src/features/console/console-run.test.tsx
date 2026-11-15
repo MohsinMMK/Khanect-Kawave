@@ -104,6 +104,8 @@ function renderAt(path: string, page: ReactNode) {
 }
 
 afterEach(() => {
+  window.localStorage.clear()
+  window.sessionStorage.clear()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
@@ -267,8 +269,15 @@ describe("Console Team", () => {
       idempotency_key: expect.any(String),
     })
 
+    // A member opens in the side peek; its ⋯ menu holds the Console actions.
     await user.click(
-      screen.getByRole("button", { name: "Actions for Sara Ali" })
+      screen.getByRole("button", { name: "Open Sara Ali, sara@example.test" })
+    )
+    const peek = await screen.findByRole("complementary", {
+      name: "Sara Ali, Console team",
+    })
+    await user.click(
+      within(peek).getByRole("button", { name: "Actions for Sara Ali" })
     )
     await user.click(await screen.findByRole("menuitem", { name: "Turn off" }))
     const disable = await screen.findByRole("dialog", {
@@ -336,7 +345,9 @@ describe("Console Announcements", () => {
     )
 
     const table = await screen.findByRole("table", { name: "Announcements" })
-    expect(within(table).getByText("Short pause tonight")).toBeInTheDocument()
+    expect(
+      within(table).getByDisplayValue("Short pause tonight")
+    ).toBeInTheDocument()
     expect(within(table).getByText("2 shops")).toBeInTheDocument()
     expect(within(table).getByText("Showing")).toBeInTheDocument()
 
@@ -382,8 +393,12 @@ describe("Console Announcements", () => {
       reason: "Release notes",
     })
 
+    // A notice opens in the side peek, where a Super admin ends it.
     await user.click(
-      screen.getByRole("button", { name: "End Short pause tonight" })
+      screen.getByRole("button", { name: "Open Short pause tonight" })
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "End Short pause tonight" })
     )
     const end = await screen.findByRole("dialog", {
       name: "End Short pause tonight",
@@ -407,7 +422,9 @@ describe("Console Announcements", () => {
       <ConsoleAnnouncements operator={VIEWER} />
     )
 
-    expect(await screen.findByText("Short pause tonight")).toBeInTheDocument()
+    expect(
+      await screen.findByDisplayValue("Short pause tonight")
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "New announcement" })
     ).not.toBeInTheDocument()

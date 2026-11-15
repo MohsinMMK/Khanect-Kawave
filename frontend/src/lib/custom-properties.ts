@@ -1,0 +1,431 @@
+import { apiRequest } from "./http"
+
+/*
+ * Properties a shop adds itself to its customers, suppliers, catalog items,
+ * models, brands, services and devices (docs/api.md "Custom properties").
+ * Everyone who reads the records reads them; people who may change the
+ * shop's setup add, change, reorder and remove them, and people who may
+ * change that kind of record set their values.
+ */
+
+/** The kinds of record that carry properties, and that a link may target. */
+export const CUSTOM_RECORD_KINDS = [
+  "customer",
+  "supplier",
+  "catalog_item",
+  "catalog_product",
+  "catalog_brand",
+  "catalog_category",
+  "catalog_service",
+  "device",
+] as const
+
+/** The kind of record a property belongs to. */
+export type CustomRecordKind = (typeof CUSTOM_RECORD_KINDS)[number]
+
+/** The property types a shop may add; each is a shared property type. */
+export const CUSTOM_PROPERTY_TYPES = [
+  "text",
+  "number",
+  "money",
+  "select",
+  "multi_select",
+  "date",
+  "checkbox",
+  "phone",
+  "email",
+  "url",
+  "relation",
+  "status",
+  "person",
+  "unique_id",
+] as const
+
+export type CustomPropertyType = (typeof CUSTOM_PROPERTY_TYPES)[number]
+
+/**
+ * The types a built-in column may become: not a linked record or an ID,
+ * which the server refuses, nor a person, which no shop field holds.
+ */
+export const BUILT_IN_TYPES: readonly CustomPropertyType[] =
+  CUSTOM_PROPERTY_TYPES.filter(
+    (type) => type !== "relation" && type !== "unique_id" && type !== "person"
+  )
+
+/**
+ * The type pickers' groups, like Notion's: plain values, the shop's own
+ * choices, ways to reach someone, and links and IDs. Every type is in
+ * exactly one group.
+ */
+export const PROPERTY_TYPE_GROUPS: readonly {
+  id: string
+  label: string
+  types: readonly CustomPropertyType[]
+}[] = [
+  {
+    id: "basic",
+    label: "Basic",
+    types: ["text", "number", "money", "date", "checkbox"],
+  },
+  {
+    id: "choice",
+    label: "Choice",
+    types: ["select", "multi_select", "status"],
+  },
+  { id: "contact", label: "Contact", types: ["phone", "email", "url"] },
+  {
+    id: "advanced",
+    label: "Advanced",
+    types: ["relation", "person", "unique_id"],
+  },
+]
+
+/** The groups holding `types`, in order, with any empty group left out. */
+export function propertyTypeGroups(types: readonly CustomPropertyType[]) {
+  return PROPERTY_TYPE_GROUPS.map((group) => ({
+    ...group,
+    types: group.types.filter((type) => types.includes(type)),
+  })).filter((group) => group.types.length > 0)
+}
+
+/** The custom property type a built-in column shows as, if it is one. */
+export function builtInType(type?: string): CustomPropertyType | undefined {
+  return CUSTOM_PROPERTY_TYPES.find((known) => known === type)
+}
+
+/**
+ * A choice's colour: one of the named Badge colours in DESIGN.md, never a
+ * free colour. Choices saved before colours existed read as `secondary`.
+ */
+export const CUSTOM_OPTION_COLORS = [
+  "secondary",
+  "outline",
+  "info",
+  "success",
+  "warning",
+  "destructive",
+] as const
+
+export type CustomOptionColor = (typeof CUSTOM_OPTION_COLORS)[number]
+
+/** The group a status choice belongs to, in the order they show. */
+export const CUSTOM_STATUS_GROUPS = ["todo", "in_progress", "done"] as const
+
+export type CustomStatusGroup = (typeof CUSTOM_STATUS_GROUPS)[number]
+
+export type CustomPropertyOption = {
+  id: string
+  label: string
+  color: CustomOptionColor
+  /** A status choice's group; other choices have none. */
+  group?: CustomStatusGroup
+}
+
+export type CustomProperty = {
+  id: string
+  record_kind: CustomRecordKind
+  name: string
+  property_type: CustomPropertyType
+  /** The choices of a select, multi_select or status property, in order. */
+  options: CustomPropertyOption[]
+  /** The kind of record a linked record property links to; else null. */
+  target_kind: CustomRecordKind | null
+  /** What an ID property shows before its number, such as "INV"; else absent. */
+  id_prefix?: string | null
+  position: number
+  version: number
+  created_at: string
+  updated_at: string
+}
+
+/**
+ * Text, a figure as text, a date, a choice id, a tick, several choices,
+ * the ids of the linked records or people, or an ID's number as text.
+ */
+export type CustomPropertyValue = string | boolean | string[]
+
+export type CustomPropertySet = {
+  properties: CustomProperty[]
+  /** Record id, then property id; a blank value is left out. */
+  values: Record<string, Record<string, CustomPropertyValue>>
+  /**
+   * The name of every record a link here points to or comes from, and of
+   * every person a person property names, by id. A linked id with no name
+   * here no longer has a record.
+   */
+  records: Record<string, string>
+  /** The links other records hold to records of this kind. */
+  back_links: CustomBackLinks[]
+}
+
+/**
+ * One linked record property that links to this kind, seen from the linked
+ * side: for each linked record's id, the ids of the records linking to it.
+ */
+export type CustomBackLinks = {
+  property: CustomProperty
+  links: Record<string, string[]>
+}
+
+/** A record as the link picker lists it. */
+export type CustomRecordLabel = { id: string; label: string }
+
+/**
+ * A choice to keep (with its id) or to add (without one). Without a colour,
+ * a kept choice keeps its colour and a new one is `secondary`.
+ */
+export type CustomPropertyOptionWrite = {
+  id?: string
+  label: string
+  color?: CustomOptionColor
+  /** A status choice's group; `todo` when left out. */
+  group?: CustomStatusGroup
+}
+
+export function fetchCustomProperties(kind: CustomRecordKind) {
+  return apiRequest<CustomPropertySet>(
+    "GET",
+    `/api/custom-properties?record_kind=${kind}`
+  )
+}
+
+export function createCustomProperty(body: {
+  record_kind: CustomRecordKind
+  name: string
+  property_type: CustomPropertyType
+  options?: CustomPropertyOptionWrite[]
+  /** What a linked record property links to. */
+  target_kind?: CustomRecordKind
+  /** An ID property's prefix: letters and figures, at most ten. */
+  id_prefix?: string
+  /** One key per new property: a retry returns the property already added. */
+  idempotency_key: string
+}) {
+  return apiRequest<CustomProperty>("POST", "/api/custom-properties", { body })
+}
+
+/**
+ * Renames a property, replaces its choices or ID prefix, or changes its
+ * type. A new type keeps each value that fits it and clears the rest
+ * (`values_cleared`); ask `checkCustomTypeChange` first and say so.
+ */
+export function changeCustomProperty(
+  id: string,
+  body: {
+    expected_version: number
+    name: string
+    options?: CustomPropertyOptionWrite[]
+    /** A new type; left out, the type stays. */
+    property_type?: CustomPropertyType
+    target_kind?: CustomRecordKind
+    id_prefix?: string
+  }
+) {
+  return apiRequest<CustomProperty & { values_cleared: number }>(
+    "PUT",
+    `/api/custom-properties/${encodeURIComponent(id)}`,
+    { body }
+  )
+}
+
+/**
+ * Puts a kind's properties in a new order. List every property of the kind
+ * once, each with the version you read; a stale list is a 409 and the
+ * screen reloads. Returns the kind's properties in their new order.
+ */
+export function reorderCustomProperties(
+  kind: CustomRecordKind,
+  order: { id: string; expected_version: number }[]
+) {
+  return apiRequest<CustomProperty[]>("PUT", "/api/custom-properties/order", {
+    body: { record_kind: kind, order },
+  })
+}
+
+/** Removes a property and every record's value for it. */
+export function removeCustomProperty(id: string, expectedVersion: number) {
+  return apiRequest<void>(
+    "DELETE",
+    `/api/custom-properties/${encodeURIComponent(id)}`,
+    { body: { expected_version: expectedVersion } }
+  )
+}
+
+/** Sets one record's value; null, blank, false or no choices clears it. */
+export function setCustomValue(
+  propertyId: string,
+  recordId: string,
+  value: CustomPropertyValue | null
+) {
+  return apiRequest<{
+    property_id: string
+    record_id: string
+    value: CustomPropertyValue | null
+  }>(
+    "PUT",
+    `/api/custom-properties/${encodeURIComponent(propertyId)}/values/${encodeURIComponent(recordId)}`,
+    { body: { value } }
+  )
+}
+
+/** What changing a property's type would clear, before anything changes. */
+export type CustomTypeCheck = {
+  /** How many records hold a value now. */
+  values: number
+  /** How many of those the new type cannot keep. */
+  unfit: number
+  /** A few of the values that would be cleared, as they read now. */
+  examples: string[]
+}
+
+export function checkCustomTypeChange(
+  id: string,
+  body: { property_type: CustomPropertyType; target_kind?: CustomRecordKind }
+) {
+  return apiRequest<CustomTypeCheck>(
+    "POST",
+    `/api/custom-properties/${encodeURIComponent(id)}/type-check`,
+    { body }
+  )
+}
+
+/**
+ * What turning a built-in column (`field`, such as a customer's group)
+ * into a property of the type would keep. Changes nothing.
+ */
+export function checkBuiltInField(body: {
+  record_kind: CustomRecordKind
+  field: string
+  property_type: CustomPropertyType
+}) {
+  return apiRequest<CustomTypeCheck>(
+    "POST",
+    "/api/custom-properties/from-field/check",
+    { body }
+  )
+}
+
+/**
+ * Change type on a built-in column: a new property of the shop's own,
+ * holding each record's value converted to the type. The built-in field
+ * itself stays as it is.
+ */
+export function copyBuiltInField(body: {
+  record_kind: CustomRecordKind
+  field: string
+  name: string
+  property_type: CustomPropertyType
+  /** One key per change: a retry returns the property already added. */
+  idempotency_key: string
+}) {
+  return apiRequest<CustomProperty & { values_cleared: number }>(
+    "POST",
+    "/api/custom-properties/from-field",
+    { body }
+  )
+}
+
+/** The shop's staff in use whose name holds the text, for a person property. */
+export function searchCustomPeople(text: string) {
+  const query = new URLSearchParams({ q: text })
+  return apiRequest<CustomRecordLabel[]>(
+    "GET",
+    `/api/custom-properties/people?${query.toString()}`
+  )
+}
+
+/** Records in use of one kind whose name holds the text, to link to. */
+export function searchCustomRecords(kind: CustomRecordKind, text: string) {
+  const query = new URLSearchParams({ record_kind: kind, q: text })
+  return apiRequest<CustomRecordLabel[]>(
+    "GET",
+    `/api/custom-properties/records?${query.toString()}`
+  )
+}
+
+/**
+ * Filter operations by property type. Every type also takes `empty` and
+ * `not_empty`, which need no value.
+ * - text, phone, email, url: `is` (any case), `contains`
+ * - number, money, unique_id: `eq`, `lt`, `lte`, `gt`, `gte` (a figure)
+ * - date: `eq`, `before`, `on_or_before`, `after`, `on_or_after` (YYYY-MM-DD)
+ * - select, status: `is` (an option id)
+ * - multi_select: `has` (an option id)
+ * - relation: `has` (a linked record id)
+ * - person: `has` (a person's id)
+ * - checkbox: `is` with `true` or `false`
+ */
+export type CustomPropertyFilterOp =
+  | "empty"
+  | "not_empty"
+  | "is"
+  | "contains"
+  | "eq"
+  | "lt"
+  | "lte"
+  | "gt"
+  | "gte"
+  | "before"
+  | "on_or_before"
+  | "after"
+  | "on_or_after"
+  | "has"
+
+/** One custom property filter on a server-paged list; every filter holds. */
+export type CustomPropertyFilter = {
+  propertyId: string
+  op: CustomPropertyFilterOp
+  value?: string | boolean
+}
+
+/**
+ * A sort by one custom property, ahead of the list's own order. Not for
+ * multi_select, relation or person properties, nor the devices list.
+ */
+export type CustomPropertySort = {
+  propertyId: string
+  direction: "asc" | "desc"
+}
+
+/**
+ * The custom property filters and sort a list fetcher takes beside its own
+ * parameters; left out, the request sends neither.
+ */
+export type CustomPropertyQuery = {
+  cp_filters?: readonly CustomPropertyFilter[]
+  cp_sort?: CustomPropertySort | null
+}
+
+/** At most this many filters on one request, as the server allows. */
+export const CUSTOM_PROPERTY_FILTERS_MAX = 10
+
+/**
+ * The `cp_filter` (repeated) and `cp_sort` query parameters for a list
+ * request: `cp_filter=<property_id>:<op>:<value>` and
+ * `cp_sort=<property_id>:<asc|desc>`. URLSearchParams encodes them.
+ */
+export function encodeCustomPropertyQuery(
+  filters: readonly CustomPropertyFilter[] = [],
+  sort?: CustomPropertySort | null
+): [string, string][] {
+  const params: [string, string][] = filters.map((filter) => [
+    "cp_filter",
+    `${filter.propertyId}:${filter.op}:${filter.value === undefined ? "" : String(filter.value)}`,
+  ])
+  if (sort) {
+    params.push(["cp_sort", `${sort.propertyId}:${sort.direction}`])
+  }
+  return params
+}
+
+/** Adds the custom property filters and sort to a list request's query. */
+export function appendCustomPropertyQuery(
+  query: URLSearchParams,
+  filters: readonly CustomPropertyFilter[] = [],
+  sort?: CustomPropertySort | null
+): URLSearchParams {
+  for (const [key, value] of encodeCustomPropertyQuery(filters, sort)) {
+    query.append(key, value)
+  }
+  return query
+}

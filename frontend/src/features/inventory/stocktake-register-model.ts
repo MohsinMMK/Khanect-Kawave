@@ -1,128 +1,46 @@
-import {
-  CheckmarkCircle02Icon,
-  DashboardSquare01Icon,
-  TaskEdit01Icon,
-} from "@hugeicons/core-free-icons"
-
-import type {
-  RegisterColumnOption,
-  RegisterSortOption,
-} from "@/components/register-display-menu"
 import type { StatusTone } from "@/lib/status-tones"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
-import type { RegisterSort } from "@/lib/register-state"
-import type { StocktakeSortKey, StocktakeView } from "./inventory-search"
 import { isStocktakeApproved } from "./stocktake-state"
 
-export {
-  STOCKTAKE_SORT_KEYS,
-  STOCKTAKE_VIEW_VALUES,
-  type StocktakeSearch,
-  type StocktakeSortKey,
-  type StocktakeView,
-} from "./inventory-search"
-
-/** The Stock counts register's states, views, sort and column ids. */
+/**
+ * The Stock counts register's states and names. Its views, columns and
+ * filters are in `stocktake-database.tsx`.
+ */
 
 type StocktakeState = { label: string; tone: StatusTone }
+
+/** The states a count passes through, by the key the filter and board use. */
+export const STOCKTAKE_STATES: readonly (StocktakeState & {
+  key: "draft" | "out_of_date" | "applied"
+})[] = [
+  { key: "draft", label: "Draft", tone: "muted" },
+  { key: "out_of_date", label: "Out of date", tone: "destructive" },
+  { key: "applied", label: "Applied", tone: "success" },
+]
 
 /** Applied, Out of date or Draft, in that order of weight. */
 export function stocktakeState(
   session: StocktakeSummary | StocktakeSession
 ): StocktakeState {
-  if (isStocktakeApproved(session)) return { label: "Applied", tone: "success" }
-  if (session.stale) return { label: "Out of date", tone: "destructive" }
-  return session.status === "draft"
-    ? { label: "Draft", tone: "muted" }
-    : { label: session.status, tone: "muted" }
+  const key = stocktakeStateKey(session)
+  return (
+    STOCKTAKE_STATES.find((state) => state.key === key) ?? {
+      label: session.status,
+      tone: "muted",
+    }
+  )
+}
+
+/** The state as the register's Status filter and board name it. */
+export function stocktakeStateKey(
+  session: StocktakeSummary | StocktakeSession
+): string {
+  if (isStocktakeApproved(session)) return "applied"
+  if (session.stale) return "out_of_date"
+  return session.status
 }
 
 /** The count's name: its note, or "Stock count" when it has none. */
 export function stocktakeName(session: { note: string }) {
   return session.note.trim() || "Stock count"
 }
-
-export const STOCKTAKE_VIEWS: readonly RegisterViewDefinition<StocktakeView>[] =
-  [
-    {
-      value: "all",
-      label: "All counts",
-      description: "Every stock count, latest first.",
-      icon: DashboardSquare01Icon,
-    },
-    {
-      value: "open",
-      label: "Open",
-      description: "Drafts still being counted.",
-      icon: TaskEdit01Icon,
-    },
-    {
-      value: "applied",
-      label: "Applied",
-      description: "Counts the owner has applied to stock.",
-      icon: CheckmarkCircle02Icon,
-    },
-  ]
-export const DEFAULT_STOCKTAKE_TABS: readonly StocktakeView[] = [
-  "all",
-  "open",
-  "applied",
-]
-export const STOCKTAKE_TABS_STORAGE_KEY = "kawave.stocktakes.tabs"
-
-/** True when the count belongs in the view. */
-export function inStocktakeView(view: StocktakeView, row: StocktakeSummary) {
-  if (view === "open") return !isStocktakeApproved(row)
-  if (view === "applied") return isStocktakeApproved(row)
-  return true
-}
-
-export const DEFAULT_STOCKTAKE_SORT: RegisterSort<StocktakeSortKey> =
-  "updated_desc"
-export const STOCKTAKE_SORT_OPTIONS: readonly RegisterSortOption<StocktakeSortKey>[] =
-  [
-    {
-      key: "updated",
-      label: "Updated",
-      directions: ["Oldest first", "Newest first"],
-      initial: "desc",
-    },
-    {
-      key: "started",
-      label: "Count started",
-      directions: ["Oldest first", "Newest first"],
-      initial: "desc",
-    },
-    {
-      key: "name",
-      label: "Name",
-      directions: ["A to Z", "Z to A"],
-      initial: "asc",
-    },
-  ]
-
-export type StocktakeColumn =
-  | "name"
-  | "location"
-  | "status"
-  | "counted"
-  | "started"
-  | "updated"
-export type OptionalStocktakeColumn = Exclude<StocktakeColumn, "name">
-export const STOCKTAKE_COLUMN_IDS: readonly StocktakeColumn[] = [
-  "name",
-  "location",
-  "status",
-  "counted",
-  "started",
-  "updated",
-]
-export const OPTIONAL_STOCKTAKE_COLUMNS: readonly RegisterColumnOption<OptionalStocktakeColumn>[] =
-  [
-    { id: "location", label: "Location" },
-    { id: "status", label: "Status" },
-    { id: "counted", label: "Counted" },
-    { id: "started", label: "Count started" },
-    { id: "updated", label: "Updated" },
-  ]

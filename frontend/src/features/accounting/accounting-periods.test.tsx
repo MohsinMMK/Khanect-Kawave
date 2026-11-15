@@ -5,16 +5,14 @@ import { useState } from "react"
 import { toast } from "@/lib/toast"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import type { SheetLayoutChoice } from "@/components/record-sheet-model"
 import { SidebarProvider } from "@/components/ui/sidebar"
 
-import {
-  NewPeriodSheet,
-  PeriodSheet,
-  PeriodsRegister,
-} from "./accounting-periods"
+import { PeriodsRegister } from "./accounting-periods"
+import type { AccountingSearch } from "./accounting-views"
 import { suggestedPeriod } from "./suggested-period"
 import { pickCalendarDate, shownDate } from "@/test/calendar"
+import { formatBusinessDate } from "@/lib/qatar"
+import { openToolbarSearch } from "@/test/toolbar-search"
 
 vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
@@ -23,6 +21,8 @@ vi.mock("@/lib/toast", () => ({
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.mocked(toast.success).mockClear()
+  window.localStorage.clear()
+  window.sessionStorage.clear()
 })
 
 function json(data: unknown, status = 200) {
@@ -53,54 +53,32 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-const drawerLayout: SheetLayoutChoice = {
-  layout: "drawer",
-  setLayout: vi.fn(),
-  fullPage: false,
-  showMenu: false,
-}
-
-/** The accounting route's period state: one selected period, one new sheet. */
+/** The accounting route's period state, kept as the router would. */
 function PeriodsHarness({
   search = "",
-  onCreateBusy,
   onPeriodBusy,
 }: {
   search?: string
-  onCreateBusy?: (busy: boolean) => void
   onPeriodBusy?: (busy: boolean) => void
 }) {
-  const [selectedId, setSelectedId] = useState<string | undefined>()
-  const [creating, setCreating] = useState(false)
+  const [state, setState] = useState<AccountingSearch>({
+    view: "periods",
+    q: search || undefined,
+  })
+  const patch = (next: Partial<AccountingSearch>) =>
+    setState((current) => ({ ...current, ...next }))
   return (
-    <>
-      <button type="button" onClick={() => setCreating(true)}>
-        New period
-      </button>
-      <PeriodsRegister
-        search={search}
-        selectedId={selectedId}
-        onOpen={setSelectedId}
-        onClearSearch={() => {}}
-      />
-      <NewPeriodSheet
-        open={creating}
-        onOpenChange={setCreating}
-        onBusyChange={onCreateBusy}
-      />
-      <PeriodSheet
-        periodId={selectedId}
-        onClose={() => setSelectedId(undefined)}
-        sheetLayout={drawerLayout}
-        onBusyChange={onPeriodBusy}
-      />
-    </>
+    <PeriodsRegister
+      search={state}
+      onSearchChange={patch}
+      onSearchPush={patch}
+      onBusyChange={onPeriodBusy}
+    />
   )
 }
 
 function renderPeriods(props?: {
   search?: string
-  onCreateBusy?: (busy: boolean) => void
   onPeriodBusy?: (busy: boolean) => void
 }) {
   const queryClient = new QueryClient({
@@ -224,9 +202,14 @@ function listRefetched(calls: Calls) {
   )
 }
 
+/** A register row's Open button: the period's name, then its status. */
+const OPEN_JANUARY = "Open January, Open"
+const OPEN_DECEMBER = "Open December, Closed"
+
+/** New opens Open books as a property page in the side peek. */
 async function openCreateSheet(user: User) {
-  await user.click(screen.getByRole("button", { name: "New period" }))
-  return screen.findByRole("dialog", { name: "Open books" })
+  await user.click(screen.getByRole("button", { name: "Open books" }))
+  return screen.findByRole("complementary", { name: "Open books" })
 }
 
 async function fillCreateForm(
@@ -250,9 +233,11 @@ async function fillCreateForm(
   await pickCalendarDate(user, within(sheet).getByLabelText("Ends"), values.end)
 }
 
+/** Opens a period from its row; the side peek is named after it. */
 async function openPeriodSheet(user: User, name: string) {
-  await user.click(await screen.findByRole("cell", { name }))
-  return screen.findByRole("dialog", { name })
+  const label = name === "January" ? OPEN_JANUARY : OPEN_DECEMBER
+  await user.click(await screen.findByRole("button", { name: label }))
+  return screen.findByRole("complementary", { name: `${name}, period page` })
 }
 
 describe("suggestedPeriod", () => {
@@ -265,7 +250,7 @@ describe("suggestedPeriod", () => {
     status: "open",
   })
 
-  it("suggests this Qatar year, even on New Year's Eve in UTC, and nothing when it cannot", () => {
+  it("suggests the shop's year, even on New Year's Eve in UTC, and nothing when it cannot", () => {
     expect(suggestedPeriod([], october)).toEqual({
       name: "2026",
       start: "2026-01-01",
@@ -315,37 +300,92 @@ describe("suggestedPeriod", () => {
 })
 
 describe("PeriodsRegister", () => {
-  // The search box, pager reset and no-match state are shared register parts
-  // with their own tests.
-  it("lists each period's name, dates and status and opens a row", async () => {
+  it("lists each period's name, dates and status as a database table", async () => {
     const user = userEvent.setup()
     setupApi({ periods: basePeriods() })
     renderPeriods()
-    const table = await screen.findByRole("table", { name: "Periods" })
+    const table = await screen.findByRole("table", { name: "All periods" })
     for (const header of ["Name", "Dates", "Status"]) {
       expect(
-        within(table).getByRole("columnheader", { name: header })
+        within(table).getByRole("columnheader", {
+          name: new RegExp(`^${header}`),
+        })
       ).toBeInTheDocument()
     }
+    // Newest dates first.
+    await screen.findAllByRole("button", { name: /^Open (January|December)/ })
+    expect(
+      screen
+        .getAllByRole("button", { name: /^Open (January|December)/ })
+        .map((button) => button.getAttribute("aria-label"))
+    ).toEqual([OPEN_JANUARY, OPEN_DECEMBER])
     const january = within(table).getByRole("row", { name: /January/ })
     expect(january).toHaveTextContent("Open")
+    expect(january).toHaveTextContent(formatBusinessDate("2026-01-01"))
     expect(
       within(table).getByRole("row", { name: /December/ })
     ).toHaveTextContent("Closed")
-    expect(screen.getByText("1–2 of 2")).toBeInTheDocument()
+    // A saved period never changes in a cell.
+    expect(within(table).getByDisplayValue("January")).toHaveAttribute(
+      "readonly"
+    )
 
-    await user.click(within(january).getByRole("cell", { name: "January" }))
-    const sheet = await screen.findByRole("dialog", { name: "January" })
-    expect(within(sheet).getByText("Details")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: OPEN_JANUARY }))
+    const peek = await screen.findByRole("complementary", {
+      name: "January, period page",
+    })
+    expect(
+      within(peek).getByRole("textbox", { name: "Period name" })
+    ).toHaveAttribute("readonly")
+    expect(
+      within(peek).getByRole("list", { name: "Period properties" })
+    ).toBeInTheDocument()
+    expect(within(peek).getByRole("tab", { name: "Details" })).toBeVisible()
+    await user.click(within(peek).getByRole("tab", { name: "About" }))
+    expect(
+      within(peek).getByText(/An accounting period is the dates/)
+    ).toBeInTheDocument()
+  })
+
+  it("filters by status with its views and searches by name", async () => {
+    const user = userEvent.setup()
+    setupApi({ periods: basePeriods() })
+    renderPeriods()
+    await screen.findByRole("button", { name: OPEN_JANUARY })
+
+    await user.click(screen.getByRole("button", { name: "Closed" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: OPEN_JANUARY })
+      ).not.toBeInTheDocument()
+    )
+    expect(
+      screen.getByRole("button", { name: OPEN_DECEMBER })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "All periods" }))
+    const search = await openToolbarSearch(user, "Search periods")
+    await user.type(search, "jan")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: OPEN_DECEMBER })
+      ).not.toBeInTheDocument()
+    )
+    expect(
+      screen.getByRole("button", { name: OPEN_JANUARY })
+    ).toBeInTheDocument()
+    await user.clear(search)
+    await user.type(search, "nothing")
+    expect(await screen.findByText("No matching periods")).toBeInTheDocument()
   })
 })
 
-describe("NewPeriodSheet", () => {
+describe("Open books", () => {
   it("prefills the suggested year from the loaded periods", async () => {
     const user = userEvent.setup()
     setupApi({ periods: basePeriods() })
     renderPeriods()
-    await screen.findByRole("cell", { name: "January" })
+    await screen.findByRole("button", { name: OPEN_JANUARY })
     const sheet = await openCreateSheet(user)
     const suggestion = suggestedPeriod(basePeriods())
     await waitFor(() =>
@@ -363,7 +403,7 @@ describe("NewPeriodSheet", () => {
     const user = userEvent.setup()
     const calls = setupApi({ periods: basePeriods() })
     renderPeriods()
-    await screen.findByRole("cell", { name: "January" })
+    await screen.findByRole("button", { name: OPEN_JANUARY })
     const sheet = await openCreateSheet(user)
     const submit = within(sheet).getByRole("button", {
       name: "Open the books",
@@ -375,8 +415,8 @@ describe("NewPeriodSheet", () => {
       end: "2026-02-28",
     })
     await user.click(submit)
+    // A blank name shows under the name itself.
     const blank = await within(sheet).findByRole("alert")
-    expect(blank).toHaveTextContent("Not saved")
     expect(blank).toHaveTextContent("Period name is required")
     expect(within(sheet).getByLabelText("Name")).toHaveAttribute(
       "aria-invalid",
@@ -396,11 +436,15 @@ describe("NewPeriodSheet", () => {
       end: "2026-02-01",
     })
     await user.click(submit)
-    expect(await within(sheet).findByRole("alert")).toHaveTextContent(
+    const order = await within(sheet).findByRole("alert")
+    expect(order).toHaveTextContent("Not saved")
+    expect(order).toHaveTextContent(
       "End date must be on or after the start date"
     )
     expect(postCalls(calls, "/api/periods")).toHaveLength(0)
-    expect(screen.getByRole("dialog", { name: "Open books" })).toBeVisible()
+    expect(
+      screen.getByRole("complementary", { name: "Open books" })
+    ).toBeVisible()
   })
 
   it("shows the server create error and retains the draft for recovery", async () => {
@@ -416,7 +460,7 @@ describe("NewPeriodSheet", () => {
           : null,
     })
     renderPeriods()
-    await screen.findByRole("cell", { name: "January" })
+    await screen.findByRole("button", { name: OPEN_JANUARY })
     const sheet = await openCreateSheet(user)
     await fillCreateForm(user, sheet, {
       name: "Overlap",
@@ -437,22 +481,24 @@ describe("NewPeriodSheet", () => {
     expect(within(sheet).getByLabelText("Ends")).toHaveTextContent(
       shownDate("2026-02-15")
     )
-    expect(screen.getByRole("dialog", { name: "Open books" })).toBeVisible()
+    expect(
+      screen.getByRole("complementary", { name: "Open books" })
+    ).toBeVisible()
     expect(toast.success).not.toHaveBeenCalled()
   })
 
-  it("sends one create on double press, locks the sheet while pending, then closes and lists the new period", async () => {
+  it("sends one create on double press, locks the page while pending, then turns it into the new period's page", async () => {
     const user = userEvent.setup()
     const gate = deferred<Response>()
     const busyLog: boolean[] = []
-    const onCreateBusy = (busy: boolean) => busyLog.push(busy)
+    const onPeriodBusy = (busy: boolean) => busyLog.push(busy)
     const calls = setupApi({
       periods: basePeriods(),
       postPeriods: (url) =>
         url.endsWith("/api/periods") ? gate.promise : null,
     })
-    renderPeriods({ onCreateBusy })
-    await screen.findByRole("cell", { name: "January" })
+    renderPeriods({ onPeriodBusy })
+    await screen.findByRole("button", { name: OPEN_JANUARY })
     const sheet = await openCreateSheet(user)
     await fillCreateForm(user, sheet, {
       name: "  February ",
@@ -473,21 +519,29 @@ describe("NewPeriodSheet", () => {
     expect(within(sheet).getByLabelText("Name")).toBeDisabled()
     expect(within(sheet).getByLabelText("Starts")).toBeDisabled()
     expect(within(sheet).getByLabelText("Ends")).toBeDisabled()
-    expect(
-      within(sheet).queryByRole("button", { name: "Close" })
-    ).not.toBeInTheDocument()
     expect(busyLog).toContain(true)
+    // Neither Close nor Escape leaves the page while it is saving.
+    await user.click(within(sheet).getByRole("button", { name: "Close" }))
     await user.keyboard("{Escape}")
-    expect(screen.getByRole("dialog", { name: "Open books" })).toBeVisible()
+    expect(
+      screen.getByRole("complementary", { name: "Open books" })
+    ).toBeVisible()
 
     gate.resolve(json(february))
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Open books" })
-      ).not.toBeInTheDocument()
-    )
     await listRefetched(calls)
-    expect(await screen.findByRole("cell", { name: "February" })).toBeVisible()
+    // The page becomes February's, and the register lists it.
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("complementary", { name: "Open books" })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("complementary", { name: "February, period page" })
+      ).toBeVisible()
+      // The open row shows its menu in place of its Open button.
+      expect(
+        screen.getByRole("button", { name: "More for February" })
+      ).toBeInTheDocument()
+    })
     expect(postCalls(calls, "/api/periods")).toHaveLength(1)
     const sent = vi
       .mocked(fetch)
@@ -503,18 +557,20 @@ describe("NewPeriodSheet", () => {
       starts_on: "2026-02-01",
       ends_on: "2026-02-28",
     })
+    // The register says it once, naming the period.
+    expect(toast.success).toHaveBeenCalledTimes(1)
     expect(toast.success).toHaveBeenCalledWith("Books opened for February")
     await waitFor(() => expect(busyLog.at(-1)).toBe(false))
   })
 })
 
-describe("PeriodSheet", () => {
+describe("PeriodPeek", () => {
   it("shows the period's details and only the action its status allows", async () => {
     const user = userEvent.setup()
     setupApi({ periods: basePeriods() })
     renderPeriods()
     const open = await openPeriodSheet(user, "January")
-    expect(within(open).getByText("Details")).toBeInTheDocument()
+    expect(within(open).getByRole("tab", { name: "Details" })).toBeVisible()
     expect(
       within(open).getByRole("button", { name: "Close the books" })
     ).toBeEnabled()
@@ -524,7 +580,7 @@ describe("PeriodSheet", () => {
     await user.click(within(open).getByRole("button", { name: "Close" }))
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: "January" })
+        screen.queryByRole("complementary", { name: "January, period page" })
       ).not.toBeInTheDocument()
     )
 
@@ -582,7 +638,9 @@ describe("PeriodSheet", () => {
     expect(postCalls(calls, "/api/periods/per-open/close")).toHaveLength(1)
     expect(toast.success).toHaveBeenCalledWith("Books closed for January")
     // The sheet now offers the reopen its new status allows.
-    const reopened = screen.getByRole("dialog", { name: "January" })
+    const reopened = screen.getByRole("complementary", {
+      name: "January, period page",
+    })
     expect(
       await within(reopened).findByRole("button", { name: "Reopen the books" })
     ).toBeEnabled()
@@ -633,7 +691,9 @@ describe("PeriodSheet", () => {
     await waitFor(() =>
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     )
-    const again = screen.getByRole("dialog", { name: "January" })
+    const again = screen.getByRole("complementary", {
+      name: "January, period page",
+    })
     await user.click(
       within(again).getByRole("button", { name: "Close the books" })
     )
@@ -673,12 +733,17 @@ describe("PeriodSheet", () => {
         within(sheet).getByRole("button", { name: "Reopening…" })
       ).toBeDisabled()
     )
-    expect(
-      within(sheet).queryByRole("button", { name: "Close" })
-    ).not.toBeInTheDocument()
     expect(busyLog).toContain(true)
+    // Neither Close nor Escape leaves the peek while the reopen is saving,
+    // and the layout and sibling steps wait with it.
+    await user.click(within(sheet).getByRole("button", { name: "Close" }))
     await user.keyboard("{Escape}")
-    expect(screen.getByRole("dialog", { name: "December" })).toBeVisible()
+    expect(
+      screen.getByRole("complementary", { name: "December, period page" })
+    ).toBeVisible()
+    expect(
+      within(sheet).queryByRole("button", { name: "Previous period" })
+    ).not.toBeInTheDocument()
 
     gate.resolve(json({ ...basePeriods()[1], status: "open" }))
     await listRefetched(calls)

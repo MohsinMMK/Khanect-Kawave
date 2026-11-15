@@ -1,6 +1,11 @@
 import { QueryClient } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vite-plus/test"
-import { keys, postingRefreshKeys, refreshAfterPosting } from "./query-keys"
+import {
+  keys,
+  periodRefreshKeys,
+  postingRefreshKeys,
+  refreshAfterPosting,
+} from "./query-keys"
 import { businessQueryKey } from "./session-runtime"
 
 describe("Sell till query scope", () => {
@@ -104,5 +109,27 @@ describe("posting refresh keys", () => {
     expect(invalidate).toHaveBeenCalledTimes(postingRefreshKeys().length)
     invalidate.mockReset().mockResolvedValue(undefined)
     await expect(refreshAfterPosting(client)).resolves.toBe(true)
+  })
+})
+
+describe("period refresh keys", () => {
+  it("reach the periods, every report, the ledger and party statements", async () => {
+    const client = new QueryClient()
+    const reached = [
+      keys.periods,
+      keys.openPeriods,
+      keys.reports.tb("2026-10-31"),
+      keys.reports.pnl("2026-10-01", "2026-10-31"),
+      keys.reports.bs("2026-10-31"),
+      keys.reports.gl("1000", "2026-10-01", "2026-10-31"),
+      keys.operationalReport("sales", {}),
+      keys.partyStatement("party-1"),
+    ]
+    for (const queryKey of reached) client.setQueryData(queryKey, [])
+    for (const queryKey of periodRefreshKeys())
+      await client.invalidateQueries({ queryKey, refetchType: "none" })
+    for (const queryKey of reached)
+      expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true)
+    client.clear()
   })
 })

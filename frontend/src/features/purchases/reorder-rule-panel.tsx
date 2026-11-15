@@ -7,7 +7,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { AppSelect } from "@/components/app-select"
 import { InlineField } from "@/components/inline-field"
 import { ErrorAlert } from "@/components/query-state"
-import { RECORD_ROWS, RecordFieldRow } from "@/components/record-profile"
+import { RecordFieldRow, RecordRows } from "@/components/record-profile"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"
 import {
   AlertDialog,
@@ -203,7 +203,7 @@ function SavedReorderRule({
           </>
         }
       />
-      <dl className={RECORD_ROWS}>
+      <RecordRows>
         <InlineField
           label="Reorder point"
           value={displayQuantity(rule.reorder_point)}
@@ -241,7 +241,7 @@ function SavedReorderRule({
           canEdit
           onSave={(value) => save({ preferred_supplier_id: value })}
         />
-      </dl>
+      </RecordRows>
       <AlertDialog
         open={confirmRemove}
         onOpenChange={(next) => {

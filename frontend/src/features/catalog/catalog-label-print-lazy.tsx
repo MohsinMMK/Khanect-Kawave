@@ -7,7 +7,11 @@ import {
   type ReactNode,
 } from "react"
 
+import { useQuery } from "@tanstack/react-query"
+
 import { ErrorAlert } from "@/components/query-state"
+import { fetchLabelPrinters } from "@/lib/api"
+import { keys } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
 
 function lazyLabels() {
@@ -60,13 +64,33 @@ class LabelLoadBoundary extends Component<
   }
 }
 
+type LabelPrintProps = ComponentProps<ReturnType<typeof lazyLabels>["Print"]>
+
+/**
+ * The sheet with the shop's label printers, whose rolls are its first sizes.
+ * Until they load, or if they cannot, the ready-made sizes still print.
+ */
+function LabelPrintWithPrinters(props: Omit<LabelPrintProps, "labelPrinters">) {
+  const printers = useQuery({
+    queryKey: keys.labelPrinters,
+    queryFn: fetchLabelPrinters,
+    staleTime: 60_000,
+  })
+  return (
+    <labels.Print
+      {...props}
+      labelPrinters={printers.isError ? [] : printers.data}
+    />
+  )
+}
+
 /**
  * The label sheet and its barcode encoder, loaded the first time it opens and
  * kept after that, so it can close with its usual motion. A failed load closes
  * it with a message; opening it again tries again.
  */
 export function CatalogLabelPrint(
-  props: ComponentProps<ReturnType<typeof lazyLabels>["Print"]>
+  props: Omit<LabelPrintProps, "labelPrinters">
 ) {
   const [opened, setOpened] = useState(props.open)
   if (props.open && !opened) setOpened(true)
@@ -84,16 +108,35 @@ export function CatalogLabelPrint(
     >
       {() => (
         <Suspense fallback={null}>
-          <labels.Print {...props} />
+          <LabelPrintWithPrinters {...props} />
         </Suspense>
       )}
     </LabelLoadBoundary>
   )
 }
 
-/** The label preview, loaded when it is shown. */
+type LabelSampleProps = ComponentProps<ReturnType<typeof lazyLabels>["Sample"]>
+
+/** The preview with the shop's printer rolls among its sizes, once known. */
+function LabelSampleWithPrinters(
+  props: Omit<LabelSampleProps, "labelPrinters">
+) {
+  const printers = useQuery({
+    queryKey: keys.labelPrinters,
+    queryFn: fetchLabelPrinters,
+    staleTime: 60_000,
+  })
+  return (
+    <labels.Sample
+      {...props}
+      labelPrinters={printers.isError ? [] : printers.data}
+    />
+  )
+}
+
+/** The label preview and its size choice, loaded when it is shown. */
 export function CatalogLabelSample(
-  props: ComponentProps<ReturnType<typeof lazyLabels>["Sample"]>
+  props: Omit<LabelSampleProps, "labelPrinters">
 ) {
   return (
     <LabelLoadBoundary
@@ -108,7 +151,7 @@ export function CatalogLabelSample(
     >
       {() => (
         <Suspense fallback={null}>
-          <labels.Sample {...props} />
+          <LabelSampleWithPrinters {...props} />
         </Suspense>
       )}
     </LabelLoadBoundary>

@@ -12,7 +12,7 @@ import { ShoppingCart01Icon } from "@hugeicons/core-free-icons"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 
-import { FormSheet } from "@/components/form-sheet"
+import { RecordAddSheet } from "@/components/record-add-sheet"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,11 +23,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import {
-  SaleLoadingBody,
-  SaleLoadingFooter,
-  SaleSheetIcon,
-} from "./sale-sheet-parts"
+import { SaleLoadingBody, SaleLoadingFooter } from "./sale-sheet-parts"
 import { NewSaleContext } from "./use-new-sale"
 import { prefetchSell } from "@/lib/prefetch"
 
@@ -183,23 +179,18 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
           fallback={
             // Matches the empty sale it gives way to (width, phone height,
             // header and footer), so the sheet keeps its size once it loads.
-            <FormSheet
+            <RecordAddSheet
               open={open}
               onOpenChange={changeOpen}
               title="New sale"
-              headerLayout="record"
-              titleLeading={<SaleSheetIcon icon={ShoppingCart01Icon} />}
-              presentation="sale"
-              size="lg"
-              contentSizing="content"
-              desktopContentSizing="fill"
+              icon={ShoppingCart01Icon}
+              counter={{ size: "lg", phoneSizing: "content" }}
               returnFocusRef={returnFocusRef}
-              footerDensity="band"
               footer={<SaleLoadingFooter onClose={() => changeOpen(false)} />}
               showMobileClose={false}
             >
               <SaleLoadingBody label="Preparing new sale" />
-            </FormSheet>
+            </RecordAddSheet>
           }
         >
           <SaleWorkspace

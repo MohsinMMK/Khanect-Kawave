@@ -7,7 +7,7 @@ import {
   RouterProvider,
   useNavigate,
 } from "@tanstack/react-router"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
@@ -33,6 +33,7 @@ vi.mock("@/lib/auth", () => ({
 afterEach(() => {
   role = "accountant"
   window.localStorage.clear()
+  window.sessionStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -73,6 +74,23 @@ function report(nextCursor: string | null = "cursor-two", includeBooks = true) {
       },
     ],
     next_cursor: nextCursor,
+  }
+}
+
+/** The second page of the sales report: one more line, no further cursor. */
+function reportPageTwo() {
+  return {
+    ...report(null),
+    rows: [
+      {
+        ...report().rows[0],
+        id: "line-2",
+        document_id: "sale-2",
+        item_name: "Second page item",
+        net_sales: "60.00",
+        margin: "20.00",
+      },
+    ],
   }
 }
 
@@ -191,24 +209,26 @@ async function exportCsv(user: User) {
   await user.click(await screen.findByRole("menuitem", { name: "CSV" }))
 }
 
-/** Location, the balance side and exact dates live in Filters. */
+/** The names the table's Item column gives each row, in order. */
+function itemNames() {
+  return screen
+    .getAllByRole("textbox", { name: "Item" })
+    .map((input) => (input as HTMLInputElement).value)
+}
+
+/** Location and the balance side are filters of the open view. */
 async function chooseFilter(user: User, field: string, option: string) {
-  if (!screen.queryByRole("dialog", { name: "Filters" })) {
-    await user.click(screen.getByRole("button", { name: /^Filters/ }))
-    await screen.findByRole("dialog", { name: "Filters" })
-  }
-  // A few choices are chips in a group named by the filter; more are a list.
-  const chips = screen.queryByRole("group", { name: field })
-  if (chips) {
-    await user.click(within(chips).getByRole("button", { name: option }))
-  } else {
-    await user.click(screen.getByRole("combobox", { name: field }))
-    await user.click(await screen.findByRole("option", { name: option }))
-  }
+  await user.click(screen.getByRole("button", { name: "Filter" }))
+  await user.click(await screen.findByRole("menuitem", { name: field }))
+  await user.click(await screen.findByRole("menuitemradio", { name: option }))
   await user.keyboard("{Escape}")
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog", { name: "Filters" })).toBeNull()
+}
+
+async function chooseReport(user: User, from: string, report: string) {
+  await user.click(
+    await screen.findByRole("button", { name: `Report: ${from}` })
   )
+  await user.click(await screen.findByRole("menuitemradio", { name: report }))
 }
 
 function stubDownload() {
@@ -221,14 +241,14 @@ function stubDownload() {
 }
 
 describe("OperationalReportsWorkspace", () => {
-  it("shows the report header, protected margin and opaque pagination", async () => {
+  it("shows the report database, protected margin and Load more", async () => {
     const fetchMock = vi.fn(async (input: string) => {
       if (input.endsWith("/api/inventory/locations"))
         return json([MAIN_LOCATION])
       if (input.includes("format=csv")) {
         return new Response("item_name,net_sales\nReport item,180.00\n")
       }
-      if (input.includes("cursor=cursor-two")) return json(report(null))
+      if (input.includes("cursor=cursor-two")) return json(reportPageTwo())
       if (input.includes("/api/reports/operational/sales"))
         return json(report())
       return json([])
@@ -239,10 +259,7 @@ describe("OperationalReportsWorkspace", () => {
     const user = userEvent.setup()
 
     expect(
-      await screen.findByRole("tab", { name: "Sales by item" })
-    ).toHaveAttribute("aria-selected", "true")
-    expect(
-      screen.getByRole("tab", { name: "Activity log" })
+      await screen.findByRole("button", { name: "Report: Sales by item" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Period: All dates" })
@@ -250,34 +267,75 @@ describe("OperationalReportsWorkspace", () => {
     expect(
       screen.queryByRole("button", { name: "Apply filters" })
     ).not.toBeInTheDocument()
-
+    expect(
+      await screen.findByRole("table", { name: "Sales by item" })
+    ).toBeInTheDocument()
+    expect(await screen.findByDisplayValue("Report item · Each")).toBeVisible()
+    expect(screen.getByRole("button", { name: "List" })).toBeInTheDocument()
     expect(
       await screen.findByText("Historical category unavailable")
     ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "About this report" })
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Margin" })).toBeInTheDocument()
     expect(screen.getByText("QAR 100.00")).toBeInTheDocument()
-    // A paged result counts its page instead of summing a partial total.
-    expect(screen.getByText("1–1")).toBeInTheDocument()
-    expect(screen.queryByText(/^Total:/)).not.toBeInTheDocument()
+    // A result with more to load counts nothing and sums nothing.
+    expect(screen.queryByText(/^Total of shown rows:/)).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Next page" }))
+    await user.click(screen.getByRole("button", { name: "Load more" }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining("cursor=cursor-two"),
         expect.anything()
       )
     )
-    await user.click(
-      await screen.findByRole("button", { name: "Previous page" })
+    expect(await screen.findByDisplayValue("Second page item")).toBeVisible()
+    expect(itemNames()).toEqual(["Report item · Each", "Second page item"])
+    // Everything is loaded, so the exact total shows and Load more is gone.
+    expect(await screen.findByText(/^Total of shown rows:/)).toHaveTextContent(
+      "Total of shown rows: QAR 240.00"
     )
+    expect(
+      screen.queryByRole("button", { name: "Load more" })
+    ).not.toBeInTheDocument()
+
+    // Books roles may open every report.
+    await user.click(
+      screen.getByRole("button", { name: "Report: Sales by item" })
+    )
+    expect(
+      await screen.findByRole("menuitemradio", { name: "Activity log" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitemradio", { name: "Purchases" })
+    ).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+
     await exportCsv(user)
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining("format=csv"),
         expect.anything()
       )
+    )
+  })
+
+  it("links a row to its document and opens it from Open", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/inventory/locations")) return json([])
+        return json(report(null))
+      })
+    )
+    const router = renderWorkspace()
+    const user = userEvent.setup()
+
+    const link = await screen.findByRole("link", { name: "View document" })
+    expect(link).toHaveAttribute("href", "/documents/sale-1")
+    await user.click(
+      screen.getByRole("button", { name: "Open Report item · Each, MAIN" })
+    )
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/documents/sale-1")
     )
   })
 
@@ -290,22 +348,31 @@ describe("OperationalReportsWorkspace", () => {
         return json(report(null, false))
       })
     )
+    const user = userEvent.setup()
     renderWorkspace()
 
-    // One page: the money total sits under the table and the pager has
-    // nowhere to go.
-    expect(await screen.findByText(/^Total:/)).toBeInTheDocument()
+    // One page: the money total sits under the table and there is nothing
+    // more to load.
+    expect(await screen.findByText(/^Total of shown rows:/)).toBeInTheDocument()
     expect(screen.getAllByText("QAR 180.00")).toHaveLength(2)
-    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    )
     expect(
-      screen.queryByRole("button", { name: "Margin column options" })
+      screen.queryByRole("button", { name: "Load more" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Margin" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("QAR 100.00")).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "Report: Sales by item" })
+    )
     expect(
-      screen.queryByRole("tab", { name: "Activity log" })
+      await screen.findByRole("menuitemradio", { name: "Returns" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("menuitemradio", { name: "Activity log" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("menuitemradio", { name: "Purchases" })
     ).not.toBeInTheDocument()
   })
 
@@ -334,55 +401,15 @@ describe("OperationalReportsWorkspace", () => {
     )
     try {
       renderWorkspace()
-      const total = await screen.findByText(/^Total:/)
-      expect(total).toHaveTextContent("Total: KWD 1.250")
+      const total = await screen.findByText(/^Total of shown rows:/)
+      expect(total).toHaveTextContent("Total of shown rows: KWD 1.250")
+      expect(screen.getByText("Unavailable")).toBeInTheDocument()
     } finally {
       setShopLocation(null)
     }
   })
 
-  it("updates results and the URL as soon as a filter changes, from the first page, and exports that scope", async () => {
-    const oldPageOne = () => ({
-      ...report(),
-      rows: [
-        {
-          ...report().rows[0],
-          id: "line-old-1",
-          document_id: "sale-old-1",
-          item_name: "Old scope item",
-        },
-      ],
-    })
-    const oldPageTwo = () => ({
-      ...report(null),
-      rows: [
-        {
-          ...report(null).rows[0],
-          id: "line-old-2",
-          document_id: "sale-old-2",
-          item_name: "Old scope item page two",
-        },
-      ],
-    })
-    const filtered = () => ({
-      ...report(null),
-      filters: {
-        from_date: null,
-        to_date: null,
-        location_id: "loc-main",
-        entry_kind: null,
-        limit: 50,
-      },
-      rows: [
-        {
-          ...report(null).rows[0],
-          id: "line-new-1",
-          document_id: "sale-new-1",
-          item_name: "Filtered shop item",
-          net_sales: "90.00",
-        },
-      ],
-    })
+  it("asks the server for the chosen Location from the first page and exports that scope", async () => {
     const fetchMock = vi.fn(async (input: string) => {
       if (input.endsWith("/api/inventory/locations"))
         return json([MAIN_LOCATION])
@@ -390,15 +417,27 @@ describe("OperationalReportsWorkspace", () => {
         return new Response("item_name,net_sales\nReport item,180.00\n")
       }
       if (input.includes("/api/reports/operational/sales")) {
-        if (input.includes("location_id=loc-main")) return json(filtered())
-        if (input.includes("cursor=cursor-two")) return json(oldPageTwo())
-        return json(oldPageOne())
+        if (input.includes("location_id=loc-main")) {
+          return json({
+            ...report(null),
+            rows: [
+              {
+                ...report(null).rows[0],
+                id: "line-new-1",
+                item_name: "Filtered shop item",
+                net_sales: "90.00",
+              },
+            ],
+          })
+        }
+        if (input.includes("cursor=cursor-two")) return json(reportPageTwo())
+        return json(report())
       }
       return json([])
     })
     vi.stubGlobal("fetch", fetchMock)
     stubDownload()
-    const salesRenders = () =>
+    const salesRequests = () =>
       fetchMock.mock.calls
         .map(([input]) => String(input))
         .filter(
@@ -409,25 +448,25 @@ describe("OperationalReportsWorkspace", () => {
     const router = renderWorkspace()
     const user = userEvent.setup()
 
-    expect(await screen.findByText("Old scope item")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Next page" }))
-    expect(
-      await screen.findByText("Old scope item page two")
-    ).toBeInTheDocument()
-    expect(salesRenders().at(-1)).toContain("cursor=cursor-two")
+    expect(await screen.findByDisplayValue("Report item · Each")).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Load more" }))
+    expect(await screen.findByDisplayValue("Second page item")).toBeVisible()
+    expect(salesRequests().at(-1)).toContain("cursor=cursor-two")
 
     await chooseFilter(user, "Location", "Current shop")
-    expect(await screen.findByText("Filtered shop item")).toBeInTheDocument()
+    expect(await screen.findByDisplayValue("Filtered shop item")).toBeVisible()
+    expect(screen.queryByDisplayValue("Second page item")).toBeNull()
+    const applied = salesRequests().at(-1)!
+    expect(applied).toContain("location_id=loc-main")
+    expect(applied).not.toContain("cursor=")
     expect(
-      screen.queryByText("Old scope item page two")
-    ).not.toBeInTheDocument()
-    const appliedRender = salesRenders().at(-1)!
-    expect(appliedRender).toContain("location_id=loc-main")
-    expect(appliedRender).not.toContain("cursor=")
-    expect(
-      screen.getByRole("button", { name: /^Clear location filter/ })
+      screen.getByRole("button", { name: "Location: Current shop" })
     ).toBeInTheDocument()
-    expect(router.state.location.search).toEqual({ location: "loc-main" })
+    // The Location belongs to the saved view, not to the link.
+    expect(router.state.location.search).toEqual({})
+    expect(
+      window.localStorage.getItem("kawave.reports.sales.views.v1")
+    ).toContain("loc-main")
 
     await exportCsv(user)
     await waitFor(() =>
@@ -446,7 +485,7 @@ describe("OperationalReportsWorkspace", () => {
     expect(csv).not.toMatch(/[?&]limit=/)
   })
 
-  it("asks for the chosen period's Qatar dates", async () => {
+  it("asks for the chosen period's dates and keeps the preset relative in the URL", async () => {
     const fetchMock = vi.fn(async (input: string) => {
       if (input.endsWith("/api/inventory/locations")) return json([])
       return json(report(null))
@@ -458,9 +497,7 @@ describe("OperationalReportsWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "Period: All dates" })
     )
-    await user.click(
-      await screen.findByRole("menuitemradio", { name: "Last 7 days" })
-    )
+    await user.click(await screen.findByRole("button", { name: "Last 7 days" }))
     expect(
       await screen.findByRole("button", { name: "Period: Last 7 days" })
     ).toBeInTheDocument()
@@ -469,11 +506,66 @@ describe("OperationalReportsWorkspace", () => {
         /from_date=\d{4}-\d{2}-\d{2}&to_date=\d{4}-\d{2}-\d{2}/
       )
     )
-    // The preset stays relative in the URL.
     expect(router.state.location.search).toEqual({ period: "last-7" })
   })
 
-  it("keeps the dues side in the URL across paging, exports and a failed retry", async () => {
+  it("narrows the loaded rows by search and sorts them, keeping the view in this browser", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/api/inventory/locations")) return json([])
+        return json({
+          ...report(null),
+          rows: [
+            {
+              ...report().rows[0],
+              id: "a",
+              item_name: "Alpha",
+              net_sales: "300.00",
+            },
+            {
+              ...report().rows[0],
+              id: "b",
+              item_name: "Bravo",
+              net_sales: "90.00",
+            },
+            {
+              ...report().rows[0],
+              id: "c",
+              item_name: "Charlie",
+              net_sales: "180.00",
+            },
+          ],
+        })
+      })
+    )
+    const router = renderWorkspace()
+    const user = userEvent.setup()
+
+    expect(await screen.findByDisplayValue("Alpha")).toBeVisible()
+    expect(itemNames()).toEqual(["Alpha", "Bravo", "Charlie"])
+
+    await user.click(screen.getByRole("button", { name: "Sort" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Net sales" }))
+    expect(itemNames()).toEqual(["Bravo", "Charlie", "Alpha"])
+    expect(
+      window.localStorage.getItem("kawave.reports.sales.views.v1")
+    ).toContain('"net"')
+
+    await user.click(screen.getByRole("button", { name: "Search this report" }))
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search this report" }),
+      "brav"
+    )
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ q: "brav" })
+    )
+    expect(itemNames()).toEqual(["Bravo"])
+    // The toolbar no longer shows a shown-of-total count.
+    expect(screen.queryByText("1 of 3")).not.toBeInTheDocument()
+  })
+
+  it("keeps each report's own views and shows the dues side as a Balance filter across Load more, exports and a failed retry", async () => {
     let rejectReceivables = false
     const fetchMock = vi.fn(async (input: string) => {
       if (input.endsWith("/api/inventory/locations")) return json([])
@@ -511,19 +603,31 @@ describe("OperationalReportsWorkspace", () => {
     const user = userEvent.setup()
     const router = renderWorkspace()
 
-    await user.click(await screen.findByRole("tab", { name: "Money owed" }))
-    expect(await screen.findByText("Customer balance")).toBeInTheDocument()
+    await chooseReport(user, "Sales by item", "Money owed")
+    expect(await screen.findByDisplayValue("Customer balance")).toBeVisible()
     expect(router.state.location.search).toEqual({ kind: "dues" })
-    await chooseFilter(user, "Balance", "You owe suppliers")
-    expect(await screen.findByText("Supplier balance")).toBeInTheDocument()
-    expect(requests(false).at(-1)).toContain("entry_kind=payable")
-    expect(router.state.location.search).toEqual({
-      kind: "dues",
-      balance: "payable",
-    })
+    expect(
+      await screen.findByRole("table", { name: "Money owed" })
+    ).toBeInTheDocument()
+    expect(requests(false).at(-1)).toContain("entry_kind=receivable")
 
-    await user.click(screen.getByRole("button", { name: "Next page" }))
-    expect(await screen.findByText("Supplier page two")).toBeInTheDocument()
+    await chooseFilter(user, "Balance", "You owe suppliers")
+    expect(await screen.findByDisplayValue("Supplier balance")).toBeVisible()
+    expect(requests(false).at(-1)).toContain("entry_kind=payable")
+    expect(
+      screen.getByRole("button", { name: "Balance: You owe suppliers" })
+    ).toBeInTheDocument()
+    expect(router.state.location.search).toEqual({ kind: "dues" })
+    // Each report keeps its own views.
+    expect(
+      window.localStorage.getItem("kawave.reports.dues.views.v1")
+    ).toContain("payable")
+    expect(
+      window.localStorage.getItem("kawave.reports.sales.views.v1")
+    ).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Load more" }))
+    expect(await screen.findByDisplayValue("Supplier page two")).toBeVisible()
     expect(requests(false).at(-1)).toContain("cursor=dues-page-two")
 
     await exportCsv(user)
@@ -533,18 +637,22 @@ describe("OperationalReportsWorkspace", () => {
 
     rejectReceivables = true
     await user.click(
-      screen.getByRole("button", { name: /^Clear balance filter/ })
+      screen.getByRole("button", { name: "Balance: You owe suppliers" })
     )
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: "Customers owe you" })
+    )
+    await user.keyboard("{Escape}")
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Service unavailable. Check connection and retry."
     )
-    expect(screen.queryByText("Supplier balance")).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue("Supplier balance")).toBeNull()
     expect(screen.queryByText("Nothing in this period")).not.toBeInTheDocument()
 
     rejectReceivables = false
     const requestsBeforeRetry = fetchMock.mock.calls.length
     await user.click(screen.getByRole("button", { name: "Try again" }))
-    expect(await screen.findByText("Customer balance")).toBeInTheDocument()
+    expect(await screen.findByDisplayValue("Customer balance")).toBeVisible()
     expect(fetchMock.mock.calls.slice(requestsBeforeRetry)).toEqual([
       [expect.stringContaining("entry_kind=receivable"), expect.anything()],
     ])
@@ -588,18 +696,23 @@ describe("OperationalReportsWorkspace", () => {
     )
     renderWorkspace("/?kind=stock_age")
 
-    expect(await screen.findByText(/Phone · 128GB/)).toBeInTheDocument()
+    expect(await screen.findByDisplayValue(/Phone · 128GB/)).toBeVisible()
     expect(
-      screen.getByRole("tab", { name: "Stock age & expiry" })
-    ).toHaveAttribute("aria-selected", "true")
+      screen.getByRole("button", { name: "Report: Stock age & expiry" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "View device" })).toHaveAttribute(
+      "href",
+      "/devices/device-1"
+    )
+    expect(screen.getByText("9 days")).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Current cost column options" })
+      screen.queryByRole("button", { name: "Current cost" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("QAR 12.50")).not.toBeInTheDocument()
   })
 
   // The empty states themselves are covered in register-empty.test.tsx.
-  it("clears the URL filters from an empty filtered report", async () => {
+  it("clears the period and the view's filters from an empty filtered report", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -613,7 +726,7 @@ describe("OperationalReportsWorkspace", () => {
 
     await router.navigate({
       to: "/",
-      search: { location: "loc-main" } as never,
+      search: { period: "last-7" } as never,
     })
     expect(
       await screen.findByRole("heading", {
@@ -625,5 +738,26 @@ describe("OperationalReportsWorkspace", () => {
       await screen.findByRole("heading", { name: "No sale lines yet" })
     ).toBeInTheDocument()
     expect(router.state.location.search).toEqual({})
+  })
+
+  it("says when a report is unavailable", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/api/inventory/locations")) return json([])
+        return json({
+          ...report(null),
+          availability: "unavailable",
+          definition: "Expiry is not recorded yet.",
+          rows: [],
+        })
+      })
+    )
+    renderWorkspace()
+
+    expect(
+      await screen.findByRole("heading", { name: "Report unavailable" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Expiry is not recorded yet.")).toBeInTheDocument()
   })
 })

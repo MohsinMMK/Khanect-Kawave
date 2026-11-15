@@ -1,26 +1,32 @@
-import { useState, type ReactNode } from "react"
+import { useId, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { Link } from "@tanstack/react-router"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import {
   Activity01Icon,
   BarCode01Icon,
   Building03Icon,
+  Calendar03Icon,
   DeliveryReturn01Icon,
   FullScreenIcon,
   InformationCircleIcon,
   LeftToRightListBulletIcon,
   Link01Icon,
+  Money03Icon,
   MoneySend01Icon,
+  Package01Icon,
   PrinterIcon,
-  ShoppingBag01Icon,
   UndoIcon,
   UserIcon,
 } from "@hugeicons/core-free-icons"
 
+import {
+  DatabaseReadCell,
+  OptionChip,
+} from "@/components/database/database-cells"
+import { DatabaseInlineTable } from "@/components/database/database-inline-table"
+import type { DatabaseColumn } from "@/components/database/database-model"
 import { DocumentDetail } from "@/components/document-detail"
-import { FormSheet } from "@/components/form-sheet"
-import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import {
@@ -36,18 +42,13 @@ import {
   SheetMoreMenu,
   ShowOnCalendarItem,
 } from "@/components/record-sheet-parts"
-import { RecordPageTabs, StaleRecordAlert } from "@/components/record-page"
-import { useOpenRecordPage } from "@/components/record-page-model"
+import { RecordPageTabs } from "@/components/record-page"
 import {
   ACTION_PICKER_WORDS,
   type SheetLayout,
-  type SheetLayoutChoice,
-  useRecordAddMode,
 } from "@/components/record-sheet-model"
-import { RecordsTable } from "@/components/records-table"
-import { StatusDot } from "@/components/register-cells"
-import { type RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button } from "@/components/ui/button"
+import { SectionTitle } from "@/components/workspace-heading"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -61,14 +62,14 @@ import { registerBusinessDay } from "@/features/invoices/invoice-register"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { fetchDocument } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { useOriginReturnDocuments } from "@/lib/document-list"
 import { isCancelledDocument } from "@/lib/document-status"
+import { useOriginReturnDocuments } from "@/lib/document-list"
 import {
   lineCatalogDetailLines,
   lineIdentityLines,
   lineQuantityLabel,
 } from "@/lib/line-identity"
-import { displayQuantity } from "@/lib/money"
+import { displayQuantity, formatMoney } from "@/lib/money"
 import { can } from "@/lib/permissions"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
@@ -77,7 +78,6 @@ import type {
   DocumentLineView,
   DocumentListRow,
   DocumentView,
-  Party,
 } from "@/lib/types"
 
 import {
@@ -85,17 +85,21 @@ import {
   billTypeLabel,
   documentTotal,
   isPurchaseBill,
-  partyName,
   purchaseDate,
 } from "./purchase-bill-search"
-import { statusTone } from "@/lib/status-tones"
+import { billStatusOption, canUndoPurchase } from "./purchase-bill-model"
 
 type BillSection = "details" | "items" | "serials" | "returns" | "activity"
 
 type BillAction = "return" | "print"
 
 /** The header's one-tap actions, in chip and + Action picker order. */
-const BILL_ACTIONS: readonly RegisterViewDefinition<BillAction>[] = [
+const BILL_ACTIONS: readonly {
+  value: BillAction
+  label: string
+  description: string
+  icon: IconSvgElement
+}[] = [
   {
     value: "return",
     label: "Return",
@@ -116,169 +120,11 @@ const DEFAULT_BILL_ACTIONS: readonly BillAction[] = BILL_ACTIONS.map(
 
 const ACTIONS_STORAGE_KEY = "kawave.purchases.sheet-actions"
 
-/** The sheet's Drawer or Full page choice, shared with the full page. */
-export const PURCHASE_LAYOUT_STORAGE_KEY = "kawave.purchases.sheet-layout"
-
 function settlementLabel(method: string) {
   if (method === "bank_transfer") return "Bank transfer"
   if (method === "card_terminal") return "Card terminal"
   if (method === "on_account") return "On account"
   return staffLabel(method)
-}
-
-/** A list row that already carries the whole document (older API shape). */
-function isWholeDocument(
-  row: DocumentListRow
-): row is DocumentListRow & DocumentView {
-  const candidate = row as Partial<DocumentView>
-  return Array.isArray(candidate.lines) && Array.isArray(candidate.settlements)
-}
-
-/**
- * A saved purchase or supplier return over the register (`bill=<id>`),
- * laid out like the customer sheet: the number and supplier in the header,
- * Return and Print as one-tap actions, then Details, Items, Serial numbers,
- * Returns and Activity. Choosing Full page opens the purchase's own page
- * (`/documents/<id>`, `purchase-page.tsx`) instead. Starting a return opens
- * the return task sheet. Printing prints the whole purchase, whatever tab
- * is open.
- */
-export function PurchaseBillSheet({
-  billId,
-  row,
-  parties,
-  sheetLayout,
-  onClose,
-  onOpenBill,
-  onReturn,
-}: {
-  billId: string | undefined
-  /** The register row when it is loaded: shows the header at once. */
-  row: DocumentListRow | undefined
-  parties: Party[]
-  /** The register's Drawer or Full page choice. */
-  sheetLayout: SheetLayoutChoice
-  onClose: () => void
-  /** Shows another purchase or return in this sheet. */
-  onOpenBill: (id: string) => void
-  /** Absent when the person may not record supplier returns. */
-  onReturn?: (id: string) => void
-}) {
-  // A closing sheet keeps the bill it showed until it has slid away.
-  const { open, viewId } = useRecordAddMode({ recordId: billId })
-  const navigate = useNavigate()
-  // The Full page choice opens the record's own page instead of the sheet.
-  const openPage = sheetLayout.fullPage ? billId : undefined
-  useOpenRecordPage(openPage, {
-    leaveRegister: () =>
-      void navigate({
-        from: "/purchases",
-        to: "/purchases",
-        search: (previous) => ({ ...previous, bill: undefined }),
-        replace: true,
-      }),
-    openPage: (id) =>
-      void navigate({
-        to: "/documents/$documentId",
-        params: { documentId: id },
-      }),
-  })
-  const detail = useQuery({
-    queryKey: keys.document(viewId ?? ""),
-    queryFn: () => fetchDocument(viewId ?? ""),
-    enabled: Boolean(viewId) && !openPage,
-  })
-  const listRow = row?.id === viewId ? row : undefined
-  const bill: DocumentView | undefined =
-    detail.data?.id === viewId && Array.isArray(detail.data?.lines)
-      ? detail.data
-      : listRow && isWholeDocument(listRow)
-        ? listRow
-        : undefined
-  const header = bill ?? listRow
-  const isReturn = header?.doc_type === "purchase_return"
-  // The register row carries the party's name; a bill opened from its link
-  // looks it up.
-  const party = header
-    ? partyName(
-        { party_id: header.party_id, party_name: listRow?.party_name },
-        parties
-      )
-    : undefined
-  const shown = viewId && !openPage ? viewId : undefined
-  return (
-    <>
-      <FormSheet
-        open={open && !openPage}
-        onOpenChange={(next) => {
-          if (!next) onClose()
-        }}
-        title={header?.doc_number ?? (isReturn ? "Return" : "Purchase")}
-        headerLayout="record"
-        descriptionFit="yield"
-        titleLeading={
-          <IconTile size="sm">
-            <HugeiconsIcon
-              icon={isReturn ? DeliveryReturn01Icon : ShoppingBag01Icon}
-              aria-hidden="true"
-            />
-          </IconTile>
-        }
-        description={party}
-        headerRow={
-          bill ? (
-            <PurchaseActionChips bill={bill} onReturn={onReturn} />
-          ) : undefined
-        }
-        headerActions={
-          header ? (
-            <PurchaseHeaderActions
-              header={header}
-              bill={bill}
-              layout={sheetLayout.layout}
-              showLayout={sheetLayout.showMenu}
-              onLayoutChange={sheetLayout.setLayout}
-            />
-          ) : null
-        }
-        size="profile"
-        contentSizing="fill"
-        mobileDrawerSize="tall"
-        mobileClosePlacement="header"
-        printHidden
-        footer={null}
-      >
-        {shown ? (
-          <QueryGate
-            isPending={!bill && detail.isPending}
-            error={bill ? null : detail.error}
-            onRetry={() => void detail.refetch()}
-            isRetrying={detail.isFetching}
-            errorTitle="Could not load this purchase"
-          >
-            {bill ? (
-              <div className="flex min-w-0 flex-col gap-4">
-                <StaleRecordAlert
-                  query={detail}
-                  noun={isReturn ? "return" : "purchase"}
-                />
-                <PurchaseSections
-                  key={bill.id}
-                  bill={bill}
-                  party={party ?? ""}
-                  layout="sheet"
-                  onOpenBill={onOpenBill}
-                />
-              </div>
-            ) : null}
-          </QueryGate>
-        ) : null}
-      </FormSheet>
-      {open && !openPage && bill ? (
-        <PurchasePrint bill={bill} party={party} />
-      ) : null}
-    </>
-  )
 }
 
 /** The whole purchase as Print prints it, hidden on screen. */
@@ -296,6 +142,12 @@ export function PurchasePrint({
   )
 }
 
+/** The purchase's or return's identity, as the header and its menu read it. */
+export type PurchaseHeader = Pick<
+  DocumentListRow,
+  "id" | "doc_type" | "party_id" | "transaction_date" | "posted_at"
+>
+
 /**
  * The layout menu (when the viewer may switch) and More: the full page
  * (from the drawer), Copy link, the supplier or customer, Pay supplier and
@@ -308,10 +160,7 @@ export function PurchaseHeaderActions({
   showLayout,
   onLayoutChange,
 }: {
-  header: Pick<
-    DocumentListRow,
-    "id" | "doc_type" | "party_id" | "transaction_date" | "posted_at"
-  >
+  header: PurchaseHeader
   /** The loaded purchase: Undo waits for it. */
   bill: DocumentView | undefined
   layout: SheetLayout
@@ -320,112 +169,128 @@ export function PurchaseHeaderActions({
 }) {
   const { user } = useAuth()
   const [undoOpen, setUndoOpen] = useState(false)
-  const isReturn = header.doc_type === "purchase_return"
-  const noun = isReturn ? "return" : "purchase"
-  const canUndo = Boolean(
-    bill &&
-    can(user, "document_reverse") &&
-    !isCancelledDocument(bill) &&
-    !bill.sales_work_item_id &&
-    bill.source !== "deposit_apply" &&
-    bill.source !== "advance_apply"
-  )
-  const canPay =
-    header.doc_type === "supplier_purchase" &&
-    Boolean(header.party_id) &&
-    can(user, "supplier_payment_record")
+  const noun = header.doc_type === "purchase_return" ? "return" : "purchase"
   return (
     <>
       {showLayout ? (
         <SheetLayoutMenu layout={layout} onLayoutChange={onLayoutChange} />
       ) : null}
       <SheetMoreMenu label={`More ${noun} actions`}>
-        <DropdownMenuGroup>
-          {layout === "page" ? null : (
-            <DropdownMenuItem
-              render={
-                <Link
-                  to="/documents/$documentId"
-                  params={{ documentId: header.id }}
-                />
-              }
-            >
-              <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
-              {isReturn ? "Open return page" : "Open purchase page"}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem
-            onClick={() => void copyRecordLink(`/documents/${header.id}`)}
-          >
-            <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
-            Copy link
-          </DropdownMenuItem>
-          <ShowOnCalendarItem day={registerBusinessDay(bill ?? header)} />
-        </DropdownMenuGroup>
-        {header.party_id ? (
-          <DropdownMenuGroup>
-            {header.doc_type === "customer_purchase" ? (
-              <DropdownMenuItem
-                render={
-                  <Link
-                    to="/customers"
-                    search={{ customer: header.party_id }}
-                  />
-                }
-              >
-                <HugeiconsIcon icon={UserIcon} aria-hidden="true" />
-                Open customer
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem
-                render={
-                  <Link
-                    to="/suppliers"
-                    search={{ supplier: header.party_id }}
-                  />
-                }
-              >
-                <HugeiconsIcon icon={Building03Icon} aria-hidden="true" />
-                Open supplier
-              </DropdownMenuItem>
-            )}
-            {canPay ? (
-              <DropdownMenuItem
-                render={
-                  <Link
-                    to="/money"
-                    search={{
-                      task: "supplier-payment",
-                      party: header.party_id,
-                    }}
-                  />
-                }
-              >
-                <HugeiconsIcon icon={MoneySend01Icon} aria-hidden="true" />
-                Pay supplier
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuGroup>
-        ) : null}
-        {canUndo ? (
-          <DropdownMenuGroup>
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => setUndoOpen(true)}
-            >
-              <HugeiconsIcon icon={UndoIcon} aria-hidden="true" />
-              Undo
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-        ) : null}
+        <PurchaseMoreItems
+          header={header}
+          bill={bill}
+          openPage={layout !== "page"}
+          onUndo={() => setUndoOpen(true)}
+        />
       </SheetMoreMenu>
-      {bill && canUndo ? (
+      {bill && canUndoPurchase(user, bill) ? (
         <ReverseDocumentSheet
           key={bill.id}
           document={bill}
           open={undoOpen}
           onOpenChange={setUndoOpen}
         />
+      ) : null}
+    </>
+  )
+}
+
+/**
+ * The More menu's groups, shared by the drawer, the database peek and the
+ * full page: Open page (`openPage`), Copy link and Show on calendar; the
+ * supplier or customer and Pay supplier; then Undo, which `onUndo` opens
+ * beside the menu so it outlives it.
+ */
+export function PurchaseMoreItems({
+  header,
+  bill,
+  openPage,
+  onUndo,
+}: {
+  header: PurchaseHeader
+  /** The loaded purchase: Undo waits for it. */
+  bill: DocumentView | undefined
+  /** Offer the purchase's own page (left out on that page). */
+  openPage: boolean
+  onUndo: () => void
+}) {
+  const { user } = useAuth()
+  const isReturn = header.doc_type === "purchase_return"
+  const canUndo = canUndoPurchase(user, bill)
+  const canPay =
+    header.doc_type === "supplier_purchase" &&
+    Boolean(header.party_id) &&
+    can(user, "supplier_payment_record")
+  return (
+    <>
+      <DropdownMenuGroup>
+        {openPage ? (
+          <DropdownMenuItem
+            render={
+              <Link
+                to="/documents/$documentId"
+                params={{ documentId: header.id }}
+              />
+            }
+          >
+            <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
+            {isReturn ? "Open return page" : "Open purchase page"}
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem
+          onClick={() => void copyRecordLink(`/documents/${header.id}`)}
+        >
+          <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
+          Copy link
+        </DropdownMenuItem>
+        <ShowOnCalendarItem day={registerBusinessDay(bill ?? header)} />
+      </DropdownMenuGroup>
+      {header.party_id ? (
+        <DropdownMenuGroup>
+          {header.doc_type === "customer_purchase" ? (
+            <DropdownMenuItem
+              render={
+                <Link to="/customers" search={{ customer: header.party_id }} />
+              }
+            >
+              <HugeiconsIcon icon={UserIcon} aria-hidden="true" />
+              Open customer
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem
+              render={
+                <Link to="/suppliers" search={{ supplier: header.party_id }} />
+              }
+            >
+              <HugeiconsIcon icon={Building03Icon} aria-hidden="true" />
+              Open supplier
+            </DropdownMenuItem>
+          )}
+          {canPay ? (
+            <DropdownMenuItem
+              render={
+                <Link
+                  to="/money"
+                  search={{
+                    task: "supplier-payment",
+                    party: header.party_id,
+                  }}
+                />
+              }
+            >
+              <HugeiconsIcon icon={MoneySend01Icon} aria-hidden="true" />
+              Pay supplier
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
+      ) : null}
+      {canUndo ? (
+        <DropdownMenuGroup>
+          <DropdownMenuItem variant="destructive" onClick={onUndo}>
+            <HugeiconsIcon icon={UndoIcon} aria-hidden="true" />
+            Undo
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
       ) : null}
     </>
   )
@@ -506,11 +371,17 @@ export function PurchaseSections({
   bill,
   party,
   layout,
+  brief = false,
   onOpenBill,
 }: {
   bill: DocumentView
   party: string
   layout: "sheet" | "page"
+  /**
+   * The database peek: its properties already show the supplier, type,
+   * status, date and total, so Details leaves them out.
+   */
+  brief?: boolean
   onOpenBill: (id: string) => void
 }) {
   const fullPage = layout === "page"
@@ -572,7 +443,7 @@ export function PurchaseSections({
       <RecordPageTabs layout={layout} list={list}>
         {fullPage ? null : (
           <TabsContent value="details" className="mt-2">
-            <PurchaseDetails bill={bill} party={party} />
+            <PurchaseDetails bill={bill} party={party} brief={brief} />
           </TabsContent>
         )}
         <TabsContent value="items" className={content}>
@@ -644,42 +515,50 @@ function BillActivity({
   )
 }
 
-/** Who it was with, when it was saved and how it was paid. */
+/**
+ * Who it was with, when it was saved and how it was paid. `brief` (the
+ * database peek) leaves out what its properties already show.
+ */
 export function PurchaseDetails({
   bill,
   party,
+  brief = false,
 }: {
   bill: DocumentView
   party: string
+  brief?: boolean
 }) {
   const isReturn = bill.doc_type === "purchase_return"
   const credit = bill.original_on_account
-  const status = billStatus(bill)
   return (
     <RecordSections>
       <RecordSection title={isReturn ? "Return" : "Purchase"}>
-        <RecordRow
-          label={
-            bill.doc_type === "customer_purchase" ? "Customer" : "Supplier"
-          }
-        >
-          {bill.party_id ? party : <NotAdded />}
-        </RecordRow>
-        <RecordRow label="Type">{billTypeLabel(bill.doc_type)}</RecordRow>
-        <RecordRow label="Status">
-          <StatusDot tone={statusTone("bill", status)}>
-            {staffLabel(status)}
-          </StatusDot>
-        </RecordRow>
-        <RecordRow label="Date">
-          <span dir="auto">{purchaseDate(bill)}</span>
-        </RecordRow>
+        {brief ? null : (
+          <>
+            <RecordRow
+              label={
+                bill.doc_type === "customer_purchase" ? "Customer" : "Supplier"
+              }
+            >
+              {bill.party_id ? party : <NotAdded />}
+            </RecordRow>
+            <RecordRow label="Type">{billTypeLabel(bill.doc_type)}</RecordRow>
+            <RecordRow label="Status">
+              <OptionChip option={billStatusOption(billStatus(bill))} />
+            </RecordRow>
+            <RecordRow label="Date">
+              <span dir="auto">{purchaseDate(bill)}</span>
+            </RecordRow>
+          </>
+        )}
         <RecordRow label="Saved">
           <span dir="auto">{formatQatarPostedOn(bill.posted_at)}</span>
         </RecordRow>
-        <RecordRow label="Net total">
-          <MoneyText value={documentTotal(bill)} />
-        </RecordRow>
+        {brief ? null : (
+          <RecordRow label="Net total">
+            <MoneyText value={documentTotal(bill)} />
+          </RecordRow>
+        )}
         <RecordRow label="Notes">
           {bill.memo.trim() ? bill.memo : <NotAdded />}
         </RecordRow>
@@ -713,65 +592,121 @@ function itemLines(bill: DocumentView) {
   return bill.lines.filter((line) => line.line_kind !== "account")
 }
 
-/** Each item line with its quantity and cost, then the net total. */
-function BillLines({ bill }: { bill: DocumentView }) {
-  const rows = itemLines(bill).map((line) => ({
+type BillLineRow = { id: string; line: DocumentLineView }
+
+const BILL_LINES_STORAGE_KEY = "kawave.purchases.bill-lines.views.v1"
+const BILL_RETURNS_STORAGE_KEY = "kawave.purchases.bill-returns.views.v1"
+
+/** The item lines' columns: each only shows; typed, with no filter rules. */
+const BILL_LINE_COLUMNS: readonly DatabaseColumn<BillLineRow>[] = [
+  {
+    id: "item",
+    type: "text",
+    noRules: true,
+    label: "Item",
+    icon: Package01Icon,
+    width: 260,
+    title: true,
+    value: ({ line }) => lineTitle(line),
+    cell: ({ line }, wrapped) => {
+      const details = lineCatalogDetailLines(line)
+      return (
+        <span className="flex min-w-0 flex-1 items-center ps-2">
+          <DatabaseReadCell wrapped={wrapped}>
+            <bdi className="truncate font-medium">{lineTitle(line)}</bdi>
+            {details.length ? (
+              <span className="truncate text-muted-foreground">
+                <bdi>{details.join(" · ")}</bdi>
+              </span>
+            ) : null}
+          </DatabaseReadCell>
+        </span>
+      )
+    },
+  },
+  {
+    id: "quantity",
+    type: "quantity",
+    noRules: true,
+    label: "Quantity",
+    icon: LeftToRightListBulletIcon,
+    width: 120,
+    numeric: true,
+    value: ({ line }) => Number(line.quantity),
+    preview: ({ line }) => lineQuantityLabel(line),
+    cell: ({ line }) => (
+      <DatabaseReadCell numeric>
+        <bdi dir="ltr">{lineQuantityLabel(line)}</bdi>
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "cost",
+    type: "money",
+    noRules: true,
+    label: "Unit cost",
+    icon: Money03Icon,
+    width: 130,
+    numeric: true,
+    money: true,
+    format: (value) => formatMoney(String(value)),
+    value: ({ line }) => Number(line.unit_cost ?? line.unit_price),
+    cell: ({ line }) => (
+      <DatabaseReadCell numeric>
+        <MoneyText value={line.unit_cost ?? line.unit_price} />
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "total",
+    type: "money",
+    noRules: true,
+    label: "Total",
+    icon: Money03Icon,
+    width: 130,
+    numeric: true,
+    money: true,
+    format: (value) => formatMoney(String(value)),
+    value: ({ line }) => Number(line.line_amount),
+    cell: ({ line }) => (
+      <DatabaseReadCell numeric>
+        <MoneyText value={line.line_amount} />
+      </DatabaseReadCell>
+    ),
+  },
+]
+
+/**
+ * Each item line with its quantity and cost, then the net total. Also the
+ * register row's unfolded lines (`PURCHASE_BILL_LINES_DETAIL`), stacked on
+ * phones there.
+ */
+export function BillLines({
+  bill,
+  stackOnPhones = false,
+}: {
+  bill: DocumentView
+  stackOnPhones?: boolean
+}) {
+  const rows: BillLineRow[] = itemLines(bill).map((line) => ({
     id: String(line.line_no),
     line,
   }))
   return (
-    <RecordsTable
-      fit={false}
-      density="register"
+    <DatabaseInlineTable
+      label="Purchase items"
+      storageKey={BILL_LINES_STORAGE_KEY}
+      columns={BILL_LINE_COLUMNS}
       rows={rows}
-      caption="Purchase items"
-      emptyTitle="No items"
-      emptyDescription="This purchase has no item lines."
-      columnFit
-      columns={[
-        {
-          id: "item",
-          header: "Item",
-          cell: ({ line }) => (
-            <span className="flex min-w-0 flex-col">
-              <bdi className="truncate">{lineTitle(line)}</bdi>
-              {lineCatalogDetailLines(line).map((detail) => (
-                <span
-                  key={detail}
-                  className="truncate text-xs text-muted-foreground"
-                >
-                  <bdi>{detail}</bdi>
-                </span>
-              ))}
-            </span>
-          ),
-        },
-        {
-          id: "quantity",
-          header: "Quantity",
-          numeric: true,
-          cell: ({ line }) => <bdi dir="ltr">{lineQuantityLabel(line)}</bdi>,
-        },
-        {
-          id: "cost",
-          header: "Unit cost",
-          numeric: true,
-          cell: ({ line }) => (
-            <MoneyText value={line.unit_cost ?? line.unit_price} />
-          ),
-        },
-        {
-          id: "total",
-          header: "Total",
-          numeric: true,
-          cell: ({ line }) => <MoneyText value={line.line_amount} />,
-        },
-      ]}
+      rowId={(row) => row.id}
+      rowLabel={(row) => lineTitle(row.line)}
+      empty="This purchase has no item lines."
       footer={
         <span>
           Net total <MoneyText value={documentTotal(bill)} />
         </span>
       }
+      stackOnPhones={stackOnPhones}
     />
   )
 }
@@ -857,6 +792,8 @@ function BillReturns({
   const returns = (related.data ?? []).filter(
     (returned) => returned.originating_document_id === originId
   )
+  const returnsTitle = isPurchase ? "Returns to supplier" : "Returns from it"
+  const returnsTitleId = useId()
   return (
     <RecordSections>
       {!isPurchase ? (
@@ -877,9 +814,13 @@ function BillReturns({
           </RecordRow>
         </RecordSection>
       ) : null}
-      <RecordSection
-        title={isPurchase ? "Returns to supplier" : "Returns from it"}
+      <section
+        aria-labelledby={returnsTitleId}
+        className="flex min-w-0 flex-col gap-4"
       >
+        <SectionTitle id={returnsTitleId} level={3} size="sm">
+          {returnsTitle}
+        </SectionTitle>
         <QueryGate
           isPending={Boolean(originId) && related.isPending}
           error={related.error}
@@ -887,34 +828,108 @@ function BillReturns({
           isRetrying={related.isFetching}
           errorTitle="Could not load returns"
         >
-          {returns.length ? (
-            returns.map((returned) => (
-              <RecordRow key={returned.id} label={purchaseDate(returned)}>
-                <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                  {returned.id === bill.id ? (
-                    <bdi className="truncate">{returned.doc_number}</bdi>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="text-link"
-                      aria-label={`Show return ${returned.doc_number}`}
-                      onClick={() => onOpenBill(returned.id)}
-                    >
-                      <bdi>{returned.doc_number}</bdi>
-                    </Button>
-                  )}
-                  <MoneyText value={documentTotal(returned)} />
-                </span>
-              </RecordRow>
-            ))
-          ) : (
-            <RecordRow label="Returns">
-              <NotAdded>No returns linked to this purchase</NotAdded>
-            </RecordRow>
-          )}
+          <DatabaseInlineTable
+            label={returnsTitle}
+            storageKey={BILL_RETURNS_STORAGE_KEY}
+            columns={billReturnColumns(bill.id, onOpenBill)}
+            rows={returns}
+            rowId={(returned) => returned.id}
+            rowLabel={(returned) => returned.doc_number}
+            empty="No returns linked to this purchase"
+          />
         </QueryGate>
-      </RecordSection>
+      </section>
     </RecordSections>
   )
+}
+
+/**
+ * The linked returns' columns: each only shows, typed with no filter rules
+ * (a purchase has few returns). A return other than the one open opens in
+ * its place.
+ */
+function billReturnColumns(
+  currentId: string,
+  onOpenBill: (id: string) => void
+): DatabaseColumn<DocumentView>[] {
+  return [
+    {
+      id: "number",
+      type: "identifier",
+      noRules: true,
+      label: "Return",
+      icon: DeliveryReturn01Icon,
+      width: 170,
+      title: true,
+      value: (returned) => returned.doc_number,
+      cell: (returned, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center ps-2">
+          <DatabaseReadCell wrapped={wrapped}>
+            {returned.id === currentId ? (
+              <bdi className="truncate font-medium">{returned.doc_number}</bdi>
+            ) : (
+              <Button
+                type="button"
+                variant="link"
+                size="text-link"
+                aria-label={`Show return ${returned.doc_number}`}
+                onClick={() => onOpenBill(returned.id)}
+              >
+                <bdi>{returned.doc_number}</bdi>
+              </Button>
+            )}
+          </DatabaseReadCell>
+        </span>
+      ),
+    },
+    {
+      id: "date",
+      type: "date",
+      noRules: true,
+      label: "Date",
+      icon: Calendar03Icon,
+      width: 130,
+      sortable: true,
+      value: (returned) => registerBusinessDay(returned) ?? "",
+      preview: (returned) => purchaseDate(returned),
+      cell: (returned) => (
+        <DatabaseReadCell>{purchaseDate(returned)}</DatabaseReadCell>
+      ),
+    },
+    {
+      id: "status",
+      type: "status",
+      noRules: true,
+      label: "Status",
+      icon: Activity01Icon,
+      width: 130,
+      value: (returned) => billStatus(returned),
+      preview: (returned) => staffLabel(billStatus(returned)),
+      cell: (returned, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          <OptionChip option={billStatusOption(billStatus(returned))} />
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "total",
+      type: "money",
+      noRules: true,
+      label: "Total",
+      icon: Money03Icon,
+      width: 130,
+      numeric: true,
+      money: true,
+      // A cancelled (reversed) return sent nothing back: it stays out of
+      // Sum and Average.
+      inCalc: (returned) => !isCancelledDocument(returned),
+      format: (value) => formatMoney(String(value)),
+      value: (returned) => Number(documentTotal(returned)),
+      cell: (returned) => (
+        <DatabaseReadCell numeric>
+          <MoneyText value={documentTotal(returned)} />
+        </DatabaseReadCell>
+      ),
+    },
+  ]
 }

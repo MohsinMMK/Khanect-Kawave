@@ -92,7 +92,7 @@ function ConsolePicture() {
           <span className="mt-2 px-2 text-xs text-sidebar-foreground">
             {t("console.nav.run")}
           </span>
-          <span className="flex h-8 items-center gap-2 rounded-lg bg-sidebar-accent px-2 font-medium">
+          <span className="flex h-8 items-center gap-2 rounded-lg bg-sidebar-accent px-2 font-medium text-sidebar-accent-foreground">
             <HugeiconsIcon icon={DashboardSquare01Icon} />
             {t("console.nav.overview")}
           </span>
@@ -170,7 +170,8 @@ function ShopPicture({
               key={item.label}
               className={cn(
                 RAIL_PICTURE_ITEM,
-                "active" in item && "bg-sidebar-accent"
+                "active" in item &&
+                  "bg-sidebar-accent text-sidebar-accent-foreground"
               )}
             >
               <HugeiconsIcon icon={item.icon} />
@@ -184,7 +185,7 @@ function ShopPicture({
         </div>
         <div className="flex w-60 shrink-0 flex-col gap-1 border-e border-sidebar-border bg-sidebar p-2 text-sm text-sidebar-foreground [&_svg]:size-4">
           <div className="flex h-12 items-center gap-2 rounded-lg px-2">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-accent font-medium">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-accent font-medium text-sidebar-accent-foreground">
               {firstLetter(shownShop)}
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
@@ -214,7 +215,7 @@ function ShopPicture({
             <HugeiconsIcon icon={Add01Icon} />
             New sale
           </span>
-          <span className="flex h-8 items-center gap-2 rounded-lg bg-sidebar-accent px-2 font-medium">
+          <span className="flex h-8 items-center gap-2 rounded-lg bg-sidebar-accent px-2 font-medium text-sidebar-accent-foreground">
             <HugeiconsIcon icon={Home01Icon} />
             Home
           </span>

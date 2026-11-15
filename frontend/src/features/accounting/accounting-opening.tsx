@@ -10,7 +10,6 @@ import { useEffect, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/toast"
 
-import { AccountField } from "@/components/account-field"
 import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import { PeriodField } from "@/components/period-field"
@@ -37,6 +36,7 @@ import {
   positiveAmount,
   validJournalSide,
 } from "./accounting-model"
+import { JournalLinesTable, type JournalLineDraft } from "./journal-lines-table"
 
 type DeviceCondition = "new" | "used" | "refurbished"
 
@@ -147,6 +147,20 @@ export function OpeningPanel({
     variants.data?.find((variant) => variant.id === accVariant)
       ?.base_unit_symbol ?? selectedAccessoryProfile?.base_unit_symbol
   const glCount = [a1, a2].filter(Boolean).length
+  const partyOptions = (parties.data ?? []).map((party) => ({
+    value: party.id,
+    label: party.display_name,
+  }))
+  const changeLine = (
+    id: string,
+    patch: Partial<Omit<JournalLineDraft, "id">>
+  ) => {
+    const first = id === "1"
+    if (patch.account !== undefined) (first ? setA1 : setA2)(patch.account)
+    if (patch.debit !== undefined) (first ? setD1 : setD2)(patch.debit)
+    if (patch.credit !== undefined) (first ? setC1 : setC2)(patch.credit)
+    if (patch.party !== undefined) (first ? setP1 : setP2)(patch.party)
+  }
 
   /**
    * Posts the opening. The first attempt freezes the exact command, key
@@ -511,81 +525,18 @@ export function OpeningPanel({
           </FieldGroup>
         </StepPanel>
         <StepPanel step={1}>
-          <FieldGroup
-            density="compact"
-            className="grid sm:grid-cols-2 xl:grid-cols-4"
-          >
-            <AccountField
-              id="ob-a1"
-              label="Account 1"
-              value={a1}
-              onChange={setA1}
-            />
-            <Field>
-              <FieldLabel htmlFor="ob-d1">Debit 1</FieldLabel>
-              <Input
-                id="ob-d1"
-                value={d1}
-                onChange={(event) => setD1(event.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="ob-c1">Credit 1</FieldLabel>
-              <Input
-                id="ob-c1"
-                value={c1}
-                onChange={(event) => setC1(event.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="ob-p1">Customer or supplier 1</FieldLabel>
-              <AppSelect
-                id="ob-p1"
-                value={p1}
-                onChange={setP1}
-                placeholder="Party"
-                options={(parties.data ?? []).map((party) => ({
-                  value: party.id,
-                  label: party.display_name,
-                }))}
-              />
-            </Field>
-            <AccountField
-              id="ob-a2"
-              label="Account 2"
-              value={a2}
-              onChange={setA2}
-            />
-            <Field>
-              <FieldLabel htmlFor="ob-d2">Debit 2</FieldLabel>
-              <Input
-                id="ob-d2"
-                value={d2}
-                onChange={(event) => setD2(event.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="ob-c2">Credit 2</FieldLabel>
-              <Input
-                id="ob-c2"
-                value={c2}
-                onChange={(event) => setC2(event.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="ob-p2">Customer or supplier 2</FieldLabel>
-              <AppSelect
-                id="ob-p2"
-                value={p2}
-                onChange={setP2}
-                placeholder="Party"
-                options={(parties.data ?? []).map((party) => ({
-                  value: party.id,
-                  label: party.display_name,
-                }))}
-              />
-            </Field>
-          </FieldGroup>
+          <JournalLinesTable
+            label="Opening balance lines"
+            storageKey="kawave.opening-lines"
+            idPrefix="ob"
+            readOnly={pending || uncertain}
+            lines={[
+              { id: "1", account: a1, debit: d1, credit: c1, party: p1 },
+              { id: "2", account: a2, debit: d2, credit: c2, party: p2 },
+            ]}
+            parties={partyOptions}
+            onChange={changeLine}
+          />
         </StepPanel>
         <StepPanel step={2}>
           {postError ? (

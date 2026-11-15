@@ -32,6 +32,14 @@ export function newInvoiceLink(customerId?: string) {
   })
 }
 
+/**
+ * Opens the invoice editor with this catalog item as the first line, ready
+ * for the customer (New invoice on an item or product).
+ */
+export function newInvoiceForItemLink(itemCode: string) {
+  return linkOptions({ to: "/invoices/new", search: { item: itemCode } })
+}
+
 /** Opens a saved invoice draft in the editor. */
 export function invoiceDraftLink(draftId: string) {
   return linkOptions({

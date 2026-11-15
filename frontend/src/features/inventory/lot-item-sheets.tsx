@@ -19,7 +19,6 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import {
   attributeLot,
-  fetchInventoryLocations,
   fetchLotSettings,
   fetchParties,
   fetchVariants,
@@ -27,7 +26,6 @@ import {
 } from "@/lib/api"
 import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { locationLabel } from "@/lib/location-label"
 import { quantityPositive } from "@/lib/money"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
@@ -36,6 +34,7 @@ import {
   useVariantTitle,
   variantOptionLabel,
 } from "@/features/purchases/use-variant-title"
+import { useInventoryLocations } from "./inventory-locations"
 import { UnbatchedStock } from "./lot-unbatched-stock"
 
 /**
@@ -353,11 +352,7 @@ export function LotAssignSheet({
     }
   }
   const items = useQuantityItems(open)
-  const locations = useQuery({
-    queryKey: keys.inventoryLocations,
-    queryFn: fetchInventoryLocations,
-    enabled: open,
-  })
+  const locations = useInventoryLocations(open)
   const parties = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
@@ -396,7 +391,8 @@ export function LotAssignSheet({
     problems[field] ? (
       <FieldError id={`${ids[field]}-error`}>{problems[field]}</FieldError>
     ) : null
-  const choicesError = items.variants.error ?? locations.error ?? parties.error
+  const choicesError =
+    items.variants.error ?? locations.query.error ?? parties.error
   function reset() {
     setStarted(false)
     if (uncertain) return
@@ -470,12 +466,7 @@ export function LotAssignSheet({
               value={draft.locationId}
               onChange={set("locationId")}
               placeholder="Choose location"
-              options={(locations.data ?? [])
-                .filter((location) => location.id !== "loc_transit")
-                .map((location) => ({
-                  value: location.id,
-                  label: locationLabel(location),
-                }))}
+              options={locations.options}
               {...errorProps("locationId")}
             />
             {fieldError("locationId")}

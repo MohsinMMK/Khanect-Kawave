@@ -1,5 +1,5 @@
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::IntoResponse;
 use chrono::NaiveDate;
@@ -14,6 +14,7 @@ use crate::domain::cash::{
     CloseSessionRequest, MovementRequest, OpenSessionRequest, close_session, get_session,
     get_session_for_user, list_sessions, list_sessions_for_user, move_cash, open_session,
 };
+use crate::domain::custom_properties::{RecordKind, custom_query_from_raw};
 use crate::domain::daily_money::{
     ExpenseCategoryWrite, create_expense_category, due_queue, list_expense_categories,
     reconciliation, update_expense_category,
@@ -774,6 +775,7 @@ pub async fn devices(
             variant_id: device_variant_filter(query.variant_id.as_deref())?,
             location_id: device_location_filter(query.location_id.as_deref())?,
             ids: ids.as_deref(),
+            custom: None,
         },
     )
     .await?;
@@ -788,6 +790,7 @@ pub async fn devices_page(
     State(state): State<AppState>,
     user: AuthUser,
     Query(query): Query<DevicePageQuery>,
+    RawQuery(raw_query): RawQuery,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
@@ -807,6 +810,10 @@ pub async fn devices_page(
         ));
     }
     let ids = device_ids_filter(query.ids.as_deref())?;
+    // `cp_filter` (repeatable) by the shop's device properties; `cp_sort`
+    // is refused, since the pages follow the device id.
+    let custom =
+        custom_query_from_raw(&__tenant_pool, RecordKind::Device, raw_query.as_deref()).await?;
     let mut page = list_device_page_filtered(
         &__tenant_pool,
         DeviceFilter {
@@ -816,6 +823,7 @@ pub async fn devices_page(
             variant_id: device_variant_filter(query.variant_id.as_deref())?,
             location_id: device_location_filter(query.location_id.as_deref())?,
             ids: ids.as_deref(),
+            custom: Some(&custom),
         },
         query.cursor.as_deref(),
         limit,

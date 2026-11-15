@@ -1,45 +1,30 @@
-import { pageSearchPatch } from "@/lib/route-search"
-import { sessionRuntime } from "@/lib/session-runtime"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
-import { useInPlaceRecordPage } from "@/components/record-page-model"
-import { useSheetLayout } from "@/components/record-sheet-model"
+import { useNavigate } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { toast } from "@/lib/toast"
-import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import {
-  Add01Icon,
-  ArrowLeft02Icon,
-  Settings02Icon,
-  Task01Icon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
+import { ChartLineData01Icon, Task01Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
+import { moveLine } from "@/components/database/database-lines-model"
+import { DatabaseRegisterPage } from "@/components/database/database-register-page"
+import type { DatabaseView } from "@/components/database/database-model"
 import { MoneyText } from "@/components/money-text"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import {
-  ErrorAlert,
-  PermissionAlert,
-  QueryGate,
-} from "@/components/query-state"
+import { DiscardChangesDialog } from "@/components/leave-guard-dialog"
+import { ErrorAlert } from "@/components/query-state"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import {
   RecordFieldRow,
   RecordFieldSection,
   RecordSections,
 } from "@/components/record-profile"
-import { RecordsTable } from "@/components/records-table"
 import { Button } from "@/components/ui/button"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty"
 import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { AddItemSheet } from "@/features/catalog/add-item-flow"
+import { ReceivedLabels } from "@/features/catalog/received-labels"
+import { PartyCreateSheet } from "@/features/parties/party-create-sheet"
+import { passesServerRules } from "@/components/database/database-server-rules"
 import {
   cancelPurchaseOrder,
   confirmPurchaseOrder,
@@ -49,34 +34,43 @@ import {
   fetchPurchaseOrderPage,
   fetchReorderPlanning,
   fetchVariantUnitProfiles,
-  validateCatalogConversion,
   fetchVariants,
   updatePurchaseOrder,
+  validateCatalogConversion,
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { collectRegisterRows } from "@/lib/export-table"
-import { PartyCreateSheet } from "@/features/parties/party-create-sheet"
-import { AddItemSheet } from "@/features/catalog/add-item-flow"
-import { ReceivedLabels } from "@/features/catalog/received-labels"
 import { ApiRequestError } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import {
-  addMoney,
-  displayQuantity,
-  parseStaffMoney,
-  quantityPositive,
-} from "@/lib/money"
-import { keys } from "@/lib/query-keys"
-import { useRegisterPage, useTablePageSize } from "@/lib/register-state"
+import { addMoney, parseStaffMoney, quantityPositive } from "@/lib/money"
 import { can } from "@/lib/permissions"
+import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
+import { sessionRuntime } from "@/lib/session-runtime"
+import { toast } from "@/lib/toast"
+import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import type {
   PurchaseOrder,
-  Party,
+  PurchaseOrderSummary,
   ReorderSuggestion,
-  Variant,
 } from "@/lib/types"
-import { PurchaseOrderRegister } from "./purchase-order-browser"
+
+import {
+  DEFAULT_PURCHASE_ORDER_VIEWS,
+  PURCHASE_ORDER_DOWNLOAD_NAME,
+  PURCHASE_ORDER_VIEWS_STORAGE_KEY,
+  purchaseOrderColumns,
+  purchaseOrderEmptyWords,
+  purchaseOrderFace,
+  purchaseOrderFilters,
+  purchaseOrderGroups,
+  purchaseOrderLaneQueryOf,
+  purchaseOrderLegacyRequest,
+  purchaseOrderMuted,
+  purchaseOrderQueryOf,
+  purchaseOrderRowLabel,
+  purchaseOrderSupplierOptions,
+  type PurchaseOrderQuery,
+} from "./purchase-order-database"
 import {
   blankLine,
   lineAmount,
@@ -86,18 +80,52 @@ import {
   type OrderDraft,
   type ReceivedCount,
 } from "./purchase-order-draft"
-import { PurchaseOrderReceiptSheet } from "./purchase-order-receipt-sheet"
 import { PurchaseOrderLinesTable } from "./purchase-order-lines"
-import { useVariantTitle } from "./use-variant-title"
-import { ReorderRulePanel } from "./reorder-rule-panel"
-import {
-  DEFAULT_ORDER_SORT,
-  type PurchaseOrdersSearch,
-} from "./purchase-order-search"
+import { PurchaseOrderReceiptSheet } from "./purchase-order-receipt-sheet"
+import type { PurchaseOrdersSearch } from "./purchase-order-search"
 import {
   PURCHASE_ORDER_LAYOUT_STORAGE_KEY,
   PurchaseOrderSheet,
 } from "./purchase-order-sheet"
+import { SupplierReturnSheet } from "./purchase-return-sheet"
+import { ReorderPlanningPage } from "./reorder-planning-page"
+import { useVariantTitle } from "./use-variant-title"
+import { PURCHASE_ORDER_LINES_DETAIL } from "./purchase-row-detail-config"
+
+const orderRowId = (row: PurchaseOrderSummary) => row.id
+
+const queryKey = (query: PurchaseOrderQuery, limit: number) =>
+  keys.purchaseOrderPages(JSON.stringify({ ...query, limit }))
+
+const fetchPage = (
+  query: PurchaseOrderQuery,
+  offset: number,
+  limit: number,
+  signal?: AbortSignal
+) => fetchPurchaseOrderPage({ ...query, offset, limit }, signal)
+
+/** The status board's lanes each load their own orders. */
+const lanes = {
+  status: (query: PurchaseOrderQuery, option: { value: string }) =>
+    purchaseOrderLaneQueryOf(query, option.value),
+}
+
+/** The empty words read the view's query; any search counts as one. */
+const emptyWords = ({
+  searched,
+  view,
+}: {
+  searched: boolean
+  view: DatabaseView
+}) => purchaseOrderEmptyWords(purchaseOrderQueryOf(view, searched ? "…" : ""))
+
+/** The saved receipt a Return starts from: the latest one. */
+function latestReceiptDocument(order: PurchaseOrder): string {
+  const latest = [...order.receipts].sort((first, second) =>
+    second.posted_at.localeCompare(first.posted_at)
+  )[0]
+  return latest?.document_id ?? ""
+}
 
 function saveFailure(error: unknown) {
   if (
@@ -131,9 +159,12 @@ function saveFailure(error: unknown) {
 }
 
 /**
- * `/purchase-orders`: the order register with its search, filter, sort and
- * open order kept in the URL. A row opens the order sheet; creating,
- * editing and receiving stay task sheets over the register.
+ * `/purchase-orders`: the order register on the shared database page
+ * (`DatabaseRegisterPage`, definition in `purchase-order-database.tsx`).
+ * `order` opens an order's peek or in-place full page, `create` opens a new
+ * order and `planning` shows Reorder planning (`reorder-planning-page.tsx`).
+ * Creating, editing, receiving and returning stay task sheets over either
+ * page.
  */
 export function PurchaseOrdersWorkspace({
   search,
@@ -147,26 +178,14 @@ export function PurchaseOrdersWorkspace({
 }) {
   const createRequested = search.create === true
   const { user } = useAuth()
-  const orderLayout = useSheetLayout(PURCHASE_ORDER_LAYOUT_STORAGE_KEY, {
-    onPhones: true,
-  })
-  const orderPage = useInPlaceRecordPage(search.order)
-  // With Full page chosen, the open order replaces the register.
-  const pageOpen = orderLayout.fullPage && Boolean(search.order)
-  const openOrder = (id: string) => {
-    if (orderLayout.fullPage && onSearchPush) {
-      orderPage.opened(id)
-      onSearchPush({ order: id })
-    } else onSearchChange({ order: id })
-  }
-  const closeOrder = () => onSearchChange({ order: undefined })
+  const navigate = useNavigate()
   // The batched URL writer changes each render; effects read the latest.
   const searchChangeRef = useRef(onSearchChange)
   useEffect(() => {
     searchChangeRef.current = onSearchChange
   })
   // Reading orders and reorder planning follow the role; creating, editing,
-  // confirming, cancelling and receiving orders follow the per-person
+  // confirming, cancelling, receiving and returning follow the per-person
   // purchase permission.
   const canWrite = user ? isBooksRole(user.role) : false
   const canRecord = can(user, "purchase_record")
@@ -175,14 +194,18 @@ export function PurchaseOrdersWorkspace({
   const queryClient = useQueryClient()
   const createKey = useIdempotencyKey("purchase-order")
   const createHandledRef = useRef(false)
-  const [mode, setMode] = useState<"list" | "planning">("list")
-  // Creating, editing and receiving open over the register or order sheet.
+  // Creating, editing and receiving open over the register or order page.
   const [task, setTask] = useState<"edit" | "receive" | null>(null)
   const [editing, setEditing] = useState<PurchaseOrder | null>(null)
   const [lastSavedOrder, setLastSavedOrder] = useState<PurchaseOrder | null>(
     null
   )
   const [selected, setSelected] = useState<PurchaseOrder | null>(null)
+  // A supplier return started from an order: mounted on first open.
+  const [supplierReturn, setSupplierReturn] = useState<{
+    originId: string
+    open: boolean
+  } | null>(null)
   const [supplierId, setSupplierId] = useState("")
   const [quickSupplierOpen, setQuickSupplierOpen] = useState(false)
   const [newItemOpen, setNewItemOpen] = useState(false)
@@ -202,26 +225,10 @@ export function PurchaseOrdersWorkspace({
   const [draftStart, setDraftStart] = useState("")
   // Field problems show once Save draft or Confirm order was pressed.
   const [orderSubmitted, setOrderSubmitted] = useState(false)
+  // A reorder suggestion waiting on "Discard unsaved changes?" because the
+  // order form still holds changes that were not saved.
+  const [pendingPlan, setPendingPlan] = useState<ReorderSuggestion | null>(null)
 
-  // The server filters, searches, sorts and counts the register, one numbered
-  // page at a time.
-  const orderFilter = {
-    status: search.status,
-    supplier_id: search.supplier,
-    search: search.q?.trim() || undefined,
-    sort: search.sort ?? DEFAULT_ORDER_SORT,
-  }
-  const orderSize = useTablePageSize("kawave.purchase-orders.page-size")
-  const orderPages = useRegisterPage({
-    queryKey: keys.purchaseOrderPages(JSON.stringify(orderFilter)),
-    enabled: canWrite,
-    page: search.page ?? 1,
-    onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
-    size: orderSize,
-    label: "Purchase order pages",
-    fetchPage: (offset, limit, signal) =>
-      fetchPurchaseOrderPage({ ...orderFilter, offset, limit }, signal),
-  })
   const parties = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
@@ -243,6 +250,16 @@ export function PurchaseOrdersWorkspace({
     queryFn: fetchVariantUnitProfiles,
     enabled: canWrite,
   })
+
+  const columns = useMemo(() => purchaseOrderColumns(), [])
+  const filters = useMemo(
+    () =>
+      purchaseOrderFilters(
+        purchaseOrderSupplierOptions(parties.data ?? [], [])
+      ),
+    [parties.data]
+  )
+  const groups = useMemo(() => purchaseOrderGroups(), [])
 
   const suppliers = (parties.data ?? []).filter(
     (party) => party.is_supplier && party.is_active
@@ -350,7 +367,11 @@ export function PurchaseOrdersWorkspace({
       setLastSavedOrder(null)
       setDraftOwner(null)
       setTask(null)
-      onSearchChange({ order: order.id })
+      onSearchChange({
+        order: order.id,
+        planning: undefined,
+        rule: undefined,
+      })
     },
     onError: async (error) => {
       if (saveFailure(error).kind === "supplier") {
@@ -417,20 +438,6 @@ export function PurchaseOrdersWorkspace({
     }
   }, [canRecord, createRequested, draftOwner, startNewOrderDraft])
 
-  if (!canWrite) {
-    return (
-      <div className="flex min-w-0 flex-col gap-6">
-        <WorkspaceToolbar
-          titleBand
-          title="Purchase orders"
-          phoneTitle="Orders"
-          titleIcon={Task01Icon}
-        />
-        <PermissionAlert action="view purchase orders" />
-      </div>
-    )
-  }
-
   const beginNew = () => {
     // A closed new order continues where it was left.
     if (draftOwner !== "new") startNewOrderDraft()
@@ -464,7 +471,11 @@ export function PurchaseOrdersWorkspace({
     loadDraft(order.id, draft, order)
     setTask("edit")
   }
-  const beginPlannedDraft = (suggestion: ReorderSuggestion) => {
+  const draftDirty =
+    draftOwner !== null &&
+    orderDraftSignature({ supplierId, supplierReference, memo, lines }) !==
+      draftStart
+  const loadPlannedDraft = (suggestion: ReorderSuggestion) => {
     loadDraft("new", {
       supplierId: suggestion.preferred_supplier_eligible
         ? (suggestion.preferred_supplier_id ?? "")
@@ -488,6 +499,15 @@ export function PurchaseOrdersWorkspace({
     })
     setTask("edit")
   }
+  // Plan order replaces the order form's draft, so unsaved changes there
+  // (a new order or an edit) ask first, as closing the form does.
+  const beginPlannedDraft = (suggestion: ReorderSuggestion) => {
+    if (draftDirty) {
+      setPendingPlan(suggestion)
+      return
+    }
+    loadPlannedDraft(suggestion)
+  }
   const saveOrder = (confirm: boolean) => {
     setOrderSubmitted(true)
     if (!draftValid || saveMutation.isPending) return
@@ -504,9 +524,6 @@ export function PurchaseOrdersWorkspace({
     ? saveFailure(saveMutation.error)
     : null
 
-  const shownRow = search.order
-    ? orderPages.rows.find((order) => order.id === search.order)
-    : undefined
   const receivedLabels =
     search.order && receiptLabels?.orderId === search.order ? (
       <ReceivedLabels
@@ -517,557 +534,437 @@ export function PurchaseOrdersWorkspace({
       />
     ) : null
 
-  const orderSheet = (
-    <PurchaseOrderSheet
-      orderId={search.order}
-      row={shownRow}
-      onClose={closeOrder}
-      onEdit={canRecord ? beginEdit : undefined}
-      onReceive={
-        canRecord
-          ? (order) => {
-              setSelected(order)
-              setTask("receive")
+  const page = search.planning ? (
+    <ReorderPlanningPage
+      search={search}
+      onSearchChange={onSearchChange}
+      onSearchPush={onSearchPush}
+      canRead={canWrite}
+      planning={reorderPlanning}
+      variants={activeVariants}
+      itemTitle={itemTitle}
+      suppliers={suppliers}
+      onPlan={canRecord ? beginPlannedDraft : undefined}
+      onShowOrders={() =>
+        onSearchChange({ planning: undefined, rule: undefined, q: undefined })
+      }
+    />
+  ) : (
+    <DatabaseRegisterPage
+      definition={{
+        title: "Purchase orders",
+        icon: Task01Icon,
+        moreLabel: "More purchase order actions",
+        noun: ["purchase order", "purchase orders"],
+        label: () => PURCHASE_ORDER_DOWNLOAD_NAME,
+        views: {
+          storageKey: PURCHASE_ORDER_VIEWS_STORAGE_KEY,
+          defaults: DEFAULT_PURCHASE_ORDER_VIEWS,
+          firstGroup: "status",
+        },
+        columns,
+        filters,
+        groups,
+        rowId: orderRowId,
+        detail: PURCHASE_ORDER_LINES_DETAIL,
+        rowLabel: purchaseOrderRowLabel,
+        face: purchaseOrderFace,
+        rowMuted: purchaseOrderMuted,
+        // A Status rule the query cannot say still holds on the server's rows.
+        rowInView: (row, view) => passesServerRules(row, view, columns),
+        // Orders keep the server's order.
+        reorderable: false,
+        search: {
+          label: "Search purchase orders",
+          placeholder: "Find order, supplier or reference",
+        },
+        source: {
+          kind: "paged",
+          queryOf: purchaseOrderQueryOf,
+          queryKey,
+          fetchPage,
+          lanes,
+        },
+        empty: {
+          icon: Task01Icon,
+          words: emptyWords,
+          // A supplier makes a miss ("No matching orders"), so Clear filters
+          // drops it with the search and keeps the view's Status choice.
+          keepFilters: (view): Record<string, string[]> =>
+            view.filters.status ? { status: view.filters.status } : {},
+        },
+        loadError: {
+          title: "Purchase orders could not be loaded",
+          recovery: "Check the connection and try again.",
+        },
+      }}
+      // `create` is handled above: a new order is a task sheet.
+      url={{
+        search: { ...search, create: undefined },
+        onChange: onSearchChange,
+        onPush: onSearchPush,
+      }}
+      access={{ allowed: canWrite, action: "view purchase orders" }}
+      legacy={[
+        {
+          // Older links kept status, supplier, sort and page in the URL; a
+          // view keeps them in this browser now.
+          when: (current) =>
+            Boolean(
+              current.status || current.supplier || current.sort || current.page
+            ),
+          view: (view, current) =>
+            view.id === purchaseOrderLegacyRequest(current)?.view,
+          filters: (current) =>
+            purchaseOrderLegacyRequest(current)?.filters ?? {},
+          drop: {
+            status: undefined,
+            supplier: undefined,
+            sort: undefined,
+            page: undefined,
+          },
+        },
+      ]}
+      record={{
+        key: "order",
+        layoutStorageKey: PURCHASE_ORDER_LAYOUT_STORAGE_KEY,
+        fullPage: "in-place",
+        render: (slot) => (
+          <PurchaseOrderSheet
+            orderId={slot.id}
+            row={slot.row}
+            onClose={slot.onClose}
+            onEdit={canRecord ? beginEdit : undefined}
+            onReceive={
+              canRecord
+                ? (order) => {
+                    setSelected(order)
+                    setTask("receive")
+                  }
+                : undefined
             }
-          : undefined
-      }
-      onCancel={canRecord ? (order) => cancelMutation.mutate(order) : undefined}
-      cancelPending={cancelMutation.isPending}
-      cancelError={
-        cancelMutation.variables?.id === search.order
-          ? cancelMutation.error
-          : null
-      }
-      labels={receivedLabels}
-      sheetLayout={orderLayout}
-      presentation={pageOpen ? "page" : "drawer"}
-      onBack={() => orderPage.back(closeOrder)}
+            onReturn={
+              canRecord
+                ? (order) =>
+                    setSupplierReturn({
+                      originId: latestReceiptDocument(order),
+                      open: true,
+                    })
+                : undefined
+            }
+            onCancel={
+              canRecord ? (order) => cancelMutation.mutate(order) : undefined
+            }
+            cancelPending={cancelMutation.isPending}
+            cancelError={
+              cancelMutation.variables?.id === slot.id
+                ? cancelMutation.error
+                : null
+            }
+            labels={receivedLabels}
+            sheetLayout={slot.sheetLayout}
+            presentation={slot.presentation}
+            onBack={slot.onBack}
+            ids={slot.ids}
+            onSwitch={slot.onSwitch}
+          />
+        ),
+      }}
+      newRecord={{
+        allowed: canRecord,
+        label: "New purchase order",
+        start: beginNew,
+        inLanes: false,
+        saved: "Order confirmed.",
+      }}
+      moreActions={[
+        {
+          label: "Reorder planning",
+          icon: ChartLineData01Icon,
+          onSelect: () =>
+            onSearchChange({ planning: true, q: undefined, order: undefined }),
+        },
+      ]}
     />
   )
 
   return (
     <>
-      {pageOpen ? orderSheet : null}
-      <div hidden={pageOpen} className="flex min-w-0 flex-col gap-6">
-        {mode === "list" ? (
-          <PurchaseOrderRegister
-            register={{ ...orderPages, area: orderSize.area }}
-            parties={parties.data ?? []}
-            search={search}
-            onSearchChange={onSearchChange}
-            onOpenOrder={openOrder}
-            onNew={canRecord ? beginNew : undefined}
-            onPlanning={() => setMode("planning")}
-            loadAll={(limit) =>
-              collectRegisterRows(
-                (offset, pageSize) =>
-                  fetchPurchaseOrderPage({
-                    ...orderFilter,
-                    offset,
-                    limit: pageSize,
-                  }),
-                limit
-              )
-            }
-          />
-        ) : (
-          <>
-            <WorkspaceToolbar
-              titleBand
-              title="Reorder planning"
-              titleIcon={Task01Icon}
-              leading={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Back to orders"
-                  onClick={() => setMode("list")}
-                >
-                  <HugeiconsIcon
-                    icon={ArrowLeft02Icon}
-                    aria-hidden="true"
-                    className="rtl:rotate-180"
-                  />
-                </Button>
-              }
-            />
-            <ReorderPlanning
-              suggestions={reorderPlanning.data ?? []}
-              variants={activeVariants}
-              itemTitle={itemTitle}
-              suppliers={suppliers}
-              isPending={reorderPlanning.isPending}
-              error={reorderPlanning.error}
-              onRetry={() => reorderPlanning.refetch()}
-              isRetrying={reorderPlanning.isFetching}
-              onPlan={canRecord ? beginPlannedDraft : undefined}
-            />
-          </>
-        )}
+      {page}
 
-        {pageOpen ? null : orderSheet}
+      <DiscardChangesDialog
+        open={pendingPlan !== null}
+        onKeepEditing={() => {
+          // Back to the order that holds the changes.
+          setPendingPlan(null)
+          setTask("edit")
+        }}
+        onDiscard={() => {
+          const suggestion = pendingPlan
+          setPendingPlan(null)
+          if (suggestion) loadPlannedDraft(suggestion)
+        }}
+        description={
+          editing
+            ? `${editing.order_number} has changes that were not saved. Planning this order clears them.`
+            : "The new purchase order has changes that were not saved. Planning this order clears them."
+        }
+      />
 
-        {selected ? (
-          <PurchaseOrderReceiptSheet
-            key={`${selected.id}-${selected.version}`}
-            open={task === "receive"}
-            order={selected}
-            onOpenChange={(open) => {
-              if (!open) setTask(null)
-            }}
-            onPosted={(order, received) => {
-              queryClient.setQueryData(keys.purchaseOrder(order.id), order)
-              setReceiptLabels({ orderId: order.id, counts: received })
-              setSelected(order)
-              setEditing(null)
-              setTask(null)
-              onSearchChange({ order: order.id })
-            }}
-          />
-        ) : null}
-
-        <RecordAddSheet
-          icon={Task01Icon}
-          open={task === "edit"}
+      {selected ? (
+        <PurchaseOrderReceiptSheet
+          key={`${selected.id}-${selected.version}`}
+          open={task === "receive"}
+          order={selected}
           onOpenChange={(open) => {
             if (!open) setTask(null)
           }}
-          title={
-            editing ? `Edit ${editing.order_number}` : "New purchase order"
-          }
-          description="Saving or confirming an order does not add stock."
-          pending={saveMutation.isPending}
-          dirty={
-            orderDraftSignature({
-              supplierId,
-              supplierReference,
-              memo,
-              lines,
-            }) !== draftStart
-          }
-          // The next New or Edit starts from the saved order again.
-          onDiscard={() => setDraftOwner(null)}
-          form={{
-            noValidate: true,
-            onSubmit: (event) => {
-              event.preventDefault()
-              // A quick-add sheet's own form submits through this one in React.
-              if (event.target !== event.currentTarget) return
-              saveOrder(true)
-            },
+          onPosted={(order, received) => {
+            queryClient.setQueryData(keys.purchaseOrder(order.id), order)
+            setReceiptLabels({ orderId: order.id, counts: received })
+            setSelected(order)
+            setEditing(null)
+            setTask(null)
+            onSearchChange({ order: order.id })
           }}
-          footer={
-            <RecordAddFooter
-              summary={
-                <>
-                  Total <MoneyText value={draftTotal} />
-                </>
-              }
-            >
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => saveOrder(false)}
-                disabled={saveMutation.isPending}
-              >
-                Save draft
-              </Button>
-              <Button type="submit" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? (
-                  <Spinner data-icon="inline-start" />
-                ) : null}
-                Confirm order
-              </Button>
-            </RecordAddFooter>
-          }
-        >
-          {/* Nested here so the quick-add sheets layer over this task. */}
-          <PartyCreateSheet
-            open={quickSupplierOpen}
-            onOpenChange={setQuickSupplierOpen}
-            origin="purchase"
-            kind="supplier"
-            existingParties={parties.data ?? []}
-            onSelected={setSupplierId}
-          />
-          {/* Mounted on first use; each New item starts a fresh sheet. */}
-          {newItemKey > 0 ? (
-            <AddItemSheet
-              key={newItemKey}
-              purpose="purchase"
-              open={newItemOpen}
-              onOpenChange={setNewItemOpen}
-              onSaved={({ variant }) =>
-                // Fill the first empty line, or add one for the new item.
-                setLines((current) => {
-                  const empty = current.find((line) => !line.variant_id)
-                  return empty
-                    ? current.map((line) =>
-                        line.local_id === empty.local_id
-                          ? {
-                              ...line,
-                              variant_id: variant.id,
-                              pack_version_id: undefined,
-                            }
-                          : line
-                      )
-                    : [...current, { ...blankLine(), variant_id: variant.id }]
-                })
-              }
-            />
-          ) : null}
-          <RecordSections>
-            {parties.error || variants.error ? (
-              <ErrorAlert
-                error={parties.error ?? variants.error}
-                title="Could not load order choices"
-                onRetry={() => {
-                  void parties.refetch()
-                  void variants.refetch()
-                }}
-                isRetrying={parties.isFetching || variants.isFetching}
-              />
-            ) : null}
-            <RecordFieldSection title="Order">
-              <RecordFieldRow
-                label="Supplier"
-                htmlFor="order-supplier"
-                invalid={Boolean(supplierProblem)}
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <AppSelect
-                      id="order-supplier"
-                      value={supplierId}
-                      onChange={setSupplierId}
-                      placeholder="Select supplier"
-                      options={suppliers.map((party) => ({
-                        value: party.id,
-                        label: party.display_name,
-                      }))}
-                      disabled={parties.isPending || parties.isError}
-                      aria-invalid={supplierProblem ? true : undefined}
-                      aria-describedby={
-                        supplierProblem ? "order-supplier-error" : undefined
-                      }
-                    />
-                  </div>
-                  {canAddParty ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setQuickSupplierOpen(true)}
-                    >
-                      Add supplier
-                    </Button>
-                  ) : null}
-                </div>
-                {supplierProblem ? (
-                  <FieldError id="order-supplier-error">
-                    {supplierProblem}
-                  </FieldError>
-                ) : null}
-              </RecordFieldRow>
-              <RecordFieldRow
-                label="Supplier reference"
-                htmlFor="order-supplier-reference"
-              >
-                <Input
-                  id="order-supplier-reference"
-                  value={supplierReference}
-                  maxLength={200}
-                  autoComplete="off"
-                  onChange={(event) => setSupplierReference(event.target.value)}
-                  placeholder="Supplier quote or order reference"
-                />
-              </RecordFieldRow>
-              <RecordFieldRow label="Notes" htmlFor="order-memo">
-                <Textarea
-                  id="order-memo"
-                  value={memo}
-                  maxLength={2000}
-                  onChange={(event) => setMemo(event.target.value)}
-                  placeholder="Internal purchasing note"
-                />
-              </RecordFieldRow>
-            </RecordFieldSection>
-            <RecordFieldSection title="Items">
-              <div className="flex min-w-0 flex-col gap-3">
-                <PurchaseOrderLinesTable
-                  lines={lines}
-                  variants={activeVariants}
-                  itemTitle={itemTitle}
-                  variantById={variantById}
-                  profileByVariantId={profileByVariantId}
-                  problems={lineProblems}
-                  itemsDisabled={variants.isPending || variants.isError}
-                  onChange={(localId, patch) =>
-                    setLines((current) =>
-                      current.map((item) =>
-                        item.local_id === localId ? { ...item, ...patch } : item
-                      )
-                    )
-                  }
-                  onRemove={(localId) =>
-                    setLines((current) =>
-                      current.filter((item) => item.local_id !== localId)
-                    )
-                  }
-                />
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() =>
-                      setLines((current) => [...current, blankLine()])
-                    }
-                  >
-                    <HugeiconsIcon
-                      icon={Add01Icon}
-                      data-icon="inline-start"
-                      aria-hidden="true"
-                    />
-                    Add line
-                  </Button>
-                  {canAddItem ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        setNewItemKey((value) => value + 1)
-                        setNewItemOpen(true)
-                      }}
-                    >
-                      New item
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-            </RecordFieldSection>
-            {saveMutation.error && currentSaveFailure ? (
-              <ErrorAlert
-                error={saveMutation.error}
-                title={currentSaveFailure.title}
-                recovery={currentSaveFailure.recovery}
-                onRetry={
-                  currentSaveFailure.kind === "version"
-                    ? () => void refreshEditingVersion()
-                    : undefined
-                }
-                retryLabel="Reload order"
-              />
-            ) : null}
-          </RecordSections>
-        </RecordAddSheet>
-      </div>
-    </>
-  )
-}
-
-function ReorderPlanning({
-  suggestions,
-  variants,
-  itemTitle,
-  suppliers,
-  isPending,
-  error,
-  onRetry,
-  isRetrying,
-  onPlan,
-}: {
-  suggestions: ReorderSuggestion[]
-  variants: Variant[]
-  /** A variant's name with its product. */
-  itemTitle: (variant: Variant) => string
-  suppliers: Party[]
-  isPending: boolean
-  error: Error | null
-  onRetry: () => unknown
-  isRetrying: boolean
-  /** Absent when the person may not record purchases. */
-  onPlan?: (suggestion: ReorderSuggestion) => void
-}) {
-  // The rule open beside the planner: a variant's saved rule, or a new one.
-  const [openRule, setOpenRule] = useState<{ variantId: string } | null>(null)
-  const savedRule = openRule?.variantId
-    ? (suggestions.find((item) => item.variant_id === openRule.variantId) ??
-      null)
-    : null
-  const unruledAccessories = variants.filter(
-    (variant) =>
-      variant.tracking_mode === "quantity" &&
-      variant.base_unit_id &&
-      !suggestions.some((item) => item.variant_id === variant.id)
-  )
-  const editPolicy = (suggestion: ReorderSuggestion) =>
-    setOpenRule({ variantId: suggestion.variant_id })
-
-  return (
-    <section className="flex flex-col gap-6" aria-label="Reorder suggestions">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Suggestions use the stock you have now and confirmed orders still to
-          arrive. Drafts, cancelled orders and devices with an IMEI or serial
-          number are left out.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => setOpenRule({ variantId: "" })}
-        >
-          <HugeiconsIcon icon={Settings02Icon} data-icon="inline-start" />
-          Configure item
-        </Button>
-      </div>
-
-      {openRule && (savedRule || !openRule.variantId) ? (
-        <ReorderRulePanel
-          // A different rule starts its fields afresh.
-          key={openRule.variantId || "new"}
-          rule={savedRule}
-          accessories={unruledAccessories}
-          itemTitle={itemTitle}
-          suppliers={suppliers}
-          onClose={() => setOpenRule(null)}
         />
       ) : null}
 
-      <QueryGate
-        isPending={isPending}
-        error={error}
-        onRetry={onRetry}
-        isRetrying={isRetrying}
-        errorTitle="Could not load reorder planning"
+      {supplierReturn ? (
+        <SupplierReturnSheet
+          key={supplierReturn.originId}
+          open={supplierReturn.open}
+          onOpenChange={(open) =>
+            setSupplierReturn((current) =>
+              current ? { ...current, open } : current
+            )
+          }
+          initialOriginalId={supplierReturn.originId}
+          onViewReturn={(id) => {
+            // A fresh return starts from an empty draft next time.
+            setSupplierReturn(null)
+            void navigate({ to: "/purchases", search: { bill: id } })
+          }}
+        />
+      ) : null}
+
+      <RecordAddSheet
+        icon={Task01Icon}
+        open={task === "edit"}
+        onOpenChange={(open) => {
+          if (!open) setTask(null)
+        }}
+        title={editing ? `Edit ${editing.order_number}` : "New purchase order"}
+        description="Saving or confirming an order does not add stock."
+        pending={saveMutation.isPending}
+        dirty={draftDirty}
+        // The next New or Edit starts from the saved order again.
+        onDiscard={() => setDraftOwner(null)}
+        form={{
+          noValidate: true,
+          onSubmit: (event) => {
+            event.preventDefault()
+            // A quick-add sheet's own form submits through this one in React.
+            if (event.target !== event.currentTarget) return
+            saveOrder(true)
+          },
+        }}
+        footer={
+          <RecordAddFooter
+            summary={
+              <>
+                Total <MoneyText value={draftTotal} />
+              </>
+            }
+          >
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => saveOrder(false)}
+              disabled={saveMutation.isPending}
+            >
+              Save draft
+            </Button>
+            <Button type="submit" disabled={saveMutation.isPending}>
+              {saveMutation.isPending ? (
+                <Spinner data-icon="inline-start" />
+              ) : null}
+              Confirm order
+            </Button>
+          </RecordAddFooter>
+        }
       >
-        {suggestions.length === 0 ? (
-          <Empty variant="page" kind="nothing-yet">
-            <EmptyHeader>
-              <EmptyTitle>No reorder rules yet</EmptyTitle>
-              <EmptyDescription>
-                Set up an accessory to see when it needs reordering.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <>
-            <RecordsTable
-              fit={false}
-              rows={suggestions.map((item) => ({
-                ...item,
-                id: item.variant_id,
-              }))}
-              caption="Reorder rules"
-              columns={[
-                {
-                  id: "item",
-                  header: "Item",
-                  width: "identity",
-                  cell: (item) => (
-                    <div>
-                      <p className="font-medium">
-                        {item.product_name} · {item.variant_name}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {item.sku} · {item.base_unit_symbol}
-                      </p>
-                      {!item.item_eligible ? (
-                        <p className="text-xs font-medium text-destructive">
-                          {item.item_unavailable_reason ??
-                            "Item is unavailable"}
-                        </p>
-                      ) : null}
-                    </div>
-                  ),
-                },
-                {
-                  id: "on-hand",
-                  header: "On hand",
-                  numeric: true,
-                  cell: (item) => displayQuantity(item.on_hand),
-                },
-                {
-                  id: "outstanding",
-                  header: "On order",
-                  numeric: true,
-                  cell: (item) => displayQuantity(item.outstanding_quantity),
-                },
-                {
-                  id: "position",
-                  header: "Position",
-                  numeric: true,
-                  cell: (item) => displayQuantity(item.inventory_position),
-                },
-                {
-                  id: "threshold",
-                  header: "Point / target",
-                  numeric: true,
-                  cell: (item) =>
-                    `${displayQuantity(item.reorder_point)} / ${displayQuantity(item.target_quantity)}`,
-                },
-                {
-                  id: "suggested",
-                  header: "Suggested",
-                  numeric: true,
-                  cell: (item) => (
-                    <span
-                      className={
-                        item.needs_reorder
-                          ? "font-medium text-foreground"
-                          : "text-muted-foreground"
-                      }
-                    >
-                      {displayQuantity(item.suggested_quantity)}
-                      {item.suggested_transaction_quantity &&
-                      item.active_pack_symbol
-                        ? ` · ${displayQuantity(item.suggested_transaction_quantity)} ${item.active_pack_symbol}`
-                        : ""}
-                    </span>
-                  ),
-                },
-                {
-                  id: "supplier",
-                  header: "Supplier",
-                  cell: (item) =>
-                    item.preferred_supplier_name
-                      ? `${item.preferred_supplier_name}${item.preferred_supplier_eligible ? "" : " · unavailable"}`
-                      : "No preferred supplier",
-                },
-              ]}
-              rowActions={(item) => (
-                <div className="flex justify-end gap-1">
+        {/* Nested here so the quick-add sheets layer over this task. */}
+        <PartyCreateSheet
+          open={quickSupplierOpen}
+          onOpenChange={setQuickSupplierOpen}
+          origin="purchase"
+          kind="supplier"
+          existingParties={parties.data ?? []}
+          onSelected={setSupplierId}
+        />
+        {/* Mounted on first use; each New item starts a fresh sheet. */}
+        {newItemKey > 0 ? (
+          <AddItemSheet
+            key={newItemKey}
+            purpose="purchase"
+            canSetCost={user?.role === "owner"}
+            open={newItemOpen}
+            onOpenChange={setNewItemOpen}
+            onSaved={({ variant }) =>
+              // Fill the first empty line, or add one for the new item.
+              setLines((current) => {
+                const empty = current.find((line) => !line.variant_id)
+                return empty
+                  ? current.map((line) =>
+                      line.local_id === empty.local_id
+                        ? {
+                            ...line,
+                            variant_id: variant.id,
+                            pack_version_id: undefined,
+                          }
+                        : line
+                    )
+                  : [...current, { ...blankLine(), variant_id: variant.id }]
+              })
+            }
+          />
+        ) : null}
+        <RecordSections>
+          {parties.error || variants.error ? (
+            <ErrorAlert
+              error={parties.error ?? variants.error}
+              title="Could not load order choices"
+              onRetry={() => {
+                void parties.refetch()
+                void variants.refetch()
+              }}
+              isRetrying={parties.isFetching || variants.isFetching}
+            />
+          ) : null}
+          <RecordFieldSection title="Order">
+            <RecordFieldRow
+              label="Supplier"
+              htmlFor="order-supplier"
+              invalid={Boolean(supplierProblem)}
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <AppSelect
+                    id="order-supplier"
+                    value={supplierId}
+                    onChange={setSupplierId}
+                    placeholder="Select supplier"
+                    options={suppliers.map((party) => ({
+                      value: party.id,
+                      label: party.display_name,
+                    }))}
+                    disabled={parties.isPending || parties.isError}
+                    aria-invalid={supplierProblem ? true : undefined}
+                    aria-describedby={
+                      supplierProblem ? "order-supplier-error" : undefined
+                    }
+                  />
+                </div>
+                {canAddParty ? (
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => editPolicy(item)}
+                    variant="outline"
+                    onClick={() => setQuickSupplierOpen(true)}
                   >
-                    Configure
+                    Add supplier
                   </Button>
-                  {onPlan && item.needs_reorder && item.item_eligible ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => onPlan(item)}
-                    >
-                      Plan order
-                    </Button>
-                  ) : null}
-                </div>
-              )}
+                ) : null}
+              </div>
+              {supplierProblem ? (
+                <FieldError id="order-supplier-error">
+                  {supplierProblem}
+                </FieldError>
+              ) : null}
+            </RecordFieldRow>
+            <RecordFieldRow
+              label="Supplier reference"
+              htmlFor="order-supplier-reference"
+            >
+              <Input
+                id="order-supplier-reference"
+                value={supplierReference}
+                maxLength={200}
+                autoComplete="off"
+                onChange={(event) => setSupplierReference(event.target.value)}
+                placeholder="Supplier quote or order reference"
+              />
+            </RecordFieldRow>
+            <RecordFieldRow label="Notes" htmlFor="order-memo">
+              <Textarea
+                id="order-memo"
+                value={memo}
+                maxLength={2000}
+                onChange={(event) => setMemo(event.target.value)}
+                placeholder="Internal purchasing note"
+              />
+            </RecordFieldRow>
+          </RecordFieldSection>
+          <RecordFieldSection title="Items">
+            <div className="flex min-w-0 flex-col gap-3">
+              <PurchaseOrderLinesTable
+                lines={lines}
+                variants={activeVariants}
+                itemTitle={itemTitle}
+                variantById={variantById}
+                profileByVariantId={profileByVariantId}
+                problems={lineProblems}
+                itemsDisabled={variants.isPending || variants.isError}
+                onChange={(localId, patch) =>
+                  setLines((current) =>
+                    current.map((item) =>
+                      item.local_id === localId ? { ...item, ...patch } : item
+                    )
+                  )
+                }
+                onAdd={() => setLines((current) => [...current, blankLine()])}
+                onRemove={(localId) =>
+                  setLines((current) =>
+                    current.filter((item) => item.local_id !== localId)
+                  )
+                }
+                onMove={(localId, to) =>
+                  setLines((current) =>
+                    moveLine(current, (item) => item.local_id, localId, to)
+                  )
+                }
+              />
+              <div className="flex flex-wrap gap-2">
+                {canAddItem ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setNewItemKey((value) => value + 1)
+                      setNewItemOpen(true)
+                    }}
+                  >
+                    New item
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </RecordFieldSection>
+          {saveMutation.error && currentSaveFailure ? (
+            <ErrorAlert
+              error={saveMutation.error}
+              title={currentSaveFailure.title}
+              recovery={currentSaveFailure.recovery}
+              onRetry={
+                currentSaveFailure.kind === "version"
+                  ? () => void refreshEditingVersion()
+                  : undefined
+              }
+              retryLabel="Reload order"
             />
-            {suggestions.some(
-              (item) =>
-                item.preferred_supplier_id && !item.preferred_supplier_eligible
-            ) ? (
-              <p className="text-sm text-muted-foreground">
-                Inactive suppliers, and customers who are not suppliers, stay
-                visible but are not chosen automatically in new drafts.
-              </p>
-            ) : null}
-          </>
-        )}
-      </QueryGate>
-    </section>
+          ) : null}
+        </RecordSections>
+      </RecordAddSheet>
+    </>
   )
 }

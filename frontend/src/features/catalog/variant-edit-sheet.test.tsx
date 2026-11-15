@@ -65,7 +65,7 @@ describe("VariantEditSheet", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
     // Only the changed field is sent; the server keeps the rest.
     expect(updateVariant).toHaveBeenCalledWith("option-1", {
-      name: "256 GB · Blue",
+      name: "Blue · 256 GB",
     })
   })
 
@@ -99,7 +99,7 @@ describe("VariantEditSheet", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
     expect(updateVariant).toHaveBeenCalledWith(
       "option-1",
-      expect.objectContaining({ name: "1 TB · Black" })
+      expect.objectContaining({ name: "Black · 1 TB" })
     )
   })
 

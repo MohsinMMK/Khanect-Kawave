@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
 import {
+  sortValues,
   TRANSFER_SORT_KEYS,
   TRANSFER_VIEW_VALUES,
   type TransferSearch,
@@ -11,7 +12,6 @@ import {
   optionalSearchText,
   useBatchedSearchPatch,
 } from "@/lib/route-search"
-import { sortValues } from "@/lib/register-state"
 
 /**
  * `/transfers`: the transfers register. `create` opens New transfer;

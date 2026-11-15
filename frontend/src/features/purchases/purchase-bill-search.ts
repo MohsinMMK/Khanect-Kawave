@@ -14,14 +14,13 @@ import type { DocumentListRow, Party } from "@/lib/types"
 /* URL search contract                                                       */
 /* ------------------------------------------------------------------------ */
 
-export type PurchaseView = "purchases" | "returns"
 const PURCHASE_VIEW_VALUES = ["purchases", "returns"] as const
 
 export const PURCHASE_TYPES = [
   "supplier_purchase",
   "customer_purchase",
 ] as const
-export type PurchaseTypeFilter = (typeof PURCHASE_TYPES)[number]
+type PurchaseTypeFilter = (typeof PURCHASE_TYPES)[number]
 
 export const PURCHASE_DATE_RANGES = ["today", "last-7", "last-30"] as const
 export type PurchaseDateRange = (typeof PURCHASE_DATE_RANGES)[number]
@@ -68,10 +67,6 @@ export function validatePurchasesSearch(
     bill: optionalSearchText(search.bill),
     returnFor: optionalSearchText(search.returnFor),
   }
-}
-
-export function purchaseView(search: PurchasesSearch): PurchaseView {
-  return search.view === "returns" ? "returns" : "purchases"
 }
 
 /* ------------------------------------------------------------------------ */

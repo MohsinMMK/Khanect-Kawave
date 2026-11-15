@@ -7,10 +7,12 @@ import {
   Download01Icon,
   Flag02Icon,
   FullScreenIcon,
+  Link01Icon,
   Logout01Icon,
   Mail01Icon,
   MailSend01Icon,
   MessageQuestionIcon,
+  MoreHorizontalIcon,
   PauseIcon,
   PlayIcon,
   RefreshIcon,
@@ -19,35 +21,40 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 
-import { FormSheet } from "@/components/form-sheet"
+import { DatabasePeek } from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
+import { useDatabaseViews } from "@/components/database/use-database-views"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
-import {
-  RecordPage,
-  RecordPageDetails,
-  RecordPageIdentity,
-} from "@/components/record-page"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
+import { RecordPage } from "@/components/record-page"
 import {
   ActionChipLabel,
   RecordActionChips,
+  type RecordActionDefinition,
   SheetLayoutMenu,
-  SheetMoreMenu,
+  SheetLayoutMenuItems,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
+  type SheetLayout,
   type SheetLayoutChoice,
   useRecordAddMode,
 } from "@/components/record-sheet-model"
 import { Button } from "@/components/ui/button"
+import { DatabaseBarButton, DatabasePageBody } from "@/components/ui/database"
 import {
+  DropdownMenu,
+  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { copyRecordLink } from "@/features/sales-documents/record-link"
+import { useIsMobile } from "@/hooks/use-mobile"
 
 import {
   CONSOLE_PAGE_REFRESH_MS,
@@ -59,25 +66,31 @@ import {
   type ConsoleShopDetail,
 } from "./console-api"
 import { useConsoleWords, type ConsoleWords } from "./console-format"
+import { ConsolePeekPage } from "./console-peek"
 import { CONSOLE_ACTIONS_STORAGE_KEY } from "./console-register"
 import { useConsoleEnded } from "./console-session"
 import { ShopActionFlow } from "./console-shop-actions"
+import {
+  SHOP_VIEWS_STORAGE_KEY,
+  defaultShopViews,
+  shopColumns,
+} from "./console-shop-database"
 import { useRetryCreation } from "./console-shop-hooks"
 import {
   ConsoleSessionEnded,
   ShopDetails,
   ShopSections,
-  ShopStatus,
   ShopTile,
 } from "./console-shop-profile"
 import type { ShopActionKind } from "./console-action"
+import { useNow } from "./use-now"
 
 type ShopAction = "approve" | "email" | "call"
 const DEFAULT_SHOP_ACTIONS: readonly ShopAction[] = ["approve", "email", "call"]
 
 function shopActions({
   t,
-}: ConsoleWords): RegisterViewDefinition<ShopAction>[] {
+}: ConsoleWords): RecordActionDefinition<ShopAction>[] {
   return [
     {
       value: "approve",
@@ -101,14 +114,16 @@ function shopActions({
 }
 
 /**
- * One shop over the Console list, as a record sheet: the shop's icon, name
- * and status in the header, one-tap actions (Approve while it waits, Email
- * the owner, Call the shop), the Drawer or Full page switch and More, then
- * the Details, Users, Plan and Notes tabs. With `presentation="page"` (the
- * viewer chose Full page, or `/console/$businessId` was opened) the shop
- * fills the page instead: chips and details on the left, Users, Plan and
- * Notes on the right. The row's facts show
- * at once; the shop's detail is reread every 30 seconds while it is open.
+ * One shop over the Console register, in the shared database's side peek
+ * (DESIGN.md "Database views") or, with `presentation="page"` (the viewer
+ * chose Full page, or `/console/$businessId` was opened), as a page in
+ * place of the register. The page is the shop's name, its one-tap actions
+ * (Approve while it waits, Email the owner, Call the shop), the register's
+ * columns as properties, then the Details, Users, Plan and Notes tabs; the
+ * full page shows the same page on the left and the tabs on the right. The
+ * row's facts show at once; the shop's detail is reread every 30 seconds
+ * while it is open. Every property only shows: a shop changes through the
+ * ⋯ menu's actions, which ask why.
  */
 export function ConsoleShopSheet({
   businessId,
@@ -117,6 +132,8 @@ export function ConsoleShopSheet({
   sheetLayout,
   presentation = "drawer",
   onBack,
+  ids,
+  onSwitch,
 }: {
   businessId: string | undefined
   /** The list row when it is loaded: shows at once, before the fetch. */
@@ -127,11 +144,15 @@ export function ConsoleShopSheet({
   presentation?: "drawer" | "page"
   /** The full page's Back; closes the shop when left out. */
   onBack?: () => void
+  /** The rows the register's view shows, for previous and next. */
+  ids?: readonly string[]
+  onSwitch?: (businessId: string) => void
 }) {
   const { t } = useConsoleWords()
-  // A closing sheet keeps what it showed until it has slid away.
+  // A closing peek keeps what it showed until it has slid away.
   const { open, viewId } = useRecordAddMode({ recordId: businessId })
   const page = presentation === "page"
+  const exit = useDatabasePeekExit(Boolean(businessId) && !page)
   const [action, setAction] = useState<ShopActionKind | null>(null)
   const detail = useQuery({
     queryKey: consoleKeys.shop(viewId ?? ""),
@@ -205,53 +226,19 @@ export function ConsoleShopSheet({
         rows={rows}
       />
     ) : undefined
-  const headerActions =
+  const menu =
     shown && !(page && gone) ? (
-      <>
-        {sheetLayout.showMenu ? (
-          <SheetLayoutMenu
-            layout={page ? "page" : "drawer"}
-            onLayoutChange={sheetLayout.setLayout}
-          />
-        ) : null}
-        <SheetMoreMenu label={t("console.shop.more")}>
-          {gone ? null : (
-            <ShopMenuActions
-              shop={shown}
-              onChoose={setAction}
-              onRetry={retryCreation.retry}
-              retrying={retryCreation.retrying}
-            />
-          )}
-          <DropdownMenuGroup>
-            <DropdownMenuItem
-              render={
-                <Link
-                  to="/console/activity"
-                  search={{ shop: shown.business_id }}
-                />
-              }
-            >
-              <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
-              {t("console.shop.activity")}
-            </DropdownMenuItem>
-            {/* The full page is the shop page. */}
-            {page ? null : (
-              <DropdownMenuItem
-                render={
-                  <Link
-                    to="/console/$businessId"
-                    params={{ businessId: shown.business_id }}
-                  />
-                }
-              >
-                <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
-                {t("console.shop.openPage")}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuGroup>
-        </SheetMoreMenu>
-      </>
+      <ShopActionsMenu
+        place={page ? "page" : "peek"}
+        shop={shown}
+        gone={gone}
+        layout={page ? "page" : "drawer"}
+        showLayout={sheetLayout.showMenu}
+        onLayoutChange={sheetLayout.setLayout}
+        onChoose={setAction}
+        onRetry={retryCreation.retry}
+        retrying={retryCreation.retrying}
+      />
     ) : undefined
   const approval = shown ? (
     <ShopActionFlow
@@ -260,88 +247,236 @@ export function ConsoleShopSheet({
       onClose={() => setAction(null)}
     />
   ) : null
+  const sections = (layout: "sheet" | "page") =>
+    shown && !state ? (
+      <ShopSections
+        key={shown.business_id}
+        businessId={shown.business_id}
+        shopName={shown.shop_name}
+        layout={layout}
+        details={details}
+        people={data}
+        limits={data?.limits}
+      />
+    ) : undefined
 
   if (page)
     return (
       <RecordPage
         label={t("console.detail.shop")}
         onBack={onBack ?? onClose}
-        headerActions={headerActions}
-        aside={
-          shown && !state && !failed ? (
-            <ShopSections
-              key={shown.business_id}
-              businessId={shown.business_id}
-              shopName={shown.shop_name}
-              layout="page"
-              details={details}
-              people={data}
-              limits={data?.limits}
-            />
-          ) : undefined
-        }
+        headerActions={menu}
+        aside={!failed ? sections("page") : undefined}
       >
-        {shown && !state ? (
-          <>
-            <RecordPageIdentity
-              leading={<ShopTile size="hero" />}
-              title={shown.shop_name}
-              description={<ShopStatus shop={shown} />}
-            >
-              {chips(true)}
-            </RecordPageIdentity>
-            <RecordPageDetails>
-              {refreshAlert}
-              {details}
-            </RecordPageDetails>
-          </>
-        ) : (
-          <div className="px-4 py-6 sm:px-6">{state}</div>
-        )}
+        <DatabasePageBody>
+          {shown && !state ? (
+            <>
+              {/* The page title names the shop; the heading is for screen
+                  readers. */}
+              <h1 className="sr-only">
+                <bdi>{shown.shop_name}</bdi>
+              </h1>
+              <div className="flex min-w-0 flex-col gap-6">
+                {refreshAlert}
+                <ShopPeekPage
+                  key={shown.business_id}
+                  shop={shown}
+                  chips={chips(true)}
+                  sections={details}
+                />
+              </div>
+            </>
+          ) : (
+            state
+          )}
+        </DatabasePageBody>
         {approval}
       </RecordPage>
     )
 
+  if (!exit.shown || !viewId) return null
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={shown?.shop_name ?? t("console.detail.shop")}
-      headerLayout="record"
-      titleLeading={shown ? <ShopTile size="header" /> : undefined}
-      description={shown ? <ShopStatus shop={shown} /> : undefined}
-      headerRow={chips(false)}
-      headerActions={headerActions ?? null}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footer={null}
-    >
-      {viewId
-        ? (state ?? (
-            <div className="flex min-w-0 flex-col gap-4">
-              {refreshAlert}
-              {failed ? (
-                details
-              ) : shown ? (
-                <ShopSections
-                  key={shown.business_id}
-                  businessId={shown.business_id}
-                  shopName={shown.shop_name}
-                  layout="sheet"
-                  details={details}
-                  people={data}
-                  limits={data?.limits}
-                />
-              ) : null}
-            </div>
-          ))
-        : null}
+    <>
+      <DatabasePeek
+        label={`${shown?.shop_name ?? t("console.detail.shop")}, ${t("console.detail.shop")}`}
+        noun={t("console.detail.shop").toLocaleLowerCase()}
+        ids={ids}
+        currentId={viewId}
+        onSwitch={onSwitch}
+        onClose={onClose}
+        closing={exit.closing}
+        actions={menu}
+      >
+        {shown && !state ? (
+          <div className="flex min-w-0 flex-col gap-6">
+            {refreshAlert}
+            <ShopPeekPage
+              key={shown.business_id}
+              shop={shown}
+              chips={chips(false)}
+              sections={failed ? details : sections("sheet")}
+            />
+          </div>
+        ) : (
+          state
+        )}
+      </DatabasePeek>
       {approval}
-    </FormSheet>
+    </>
+  )
+}
+
+/**
+ * The shop's page, like a Notion database page: its icon and name, the
+ * one-tap actions, the register's columns as properties (in the open view's
+ * order and names: hiding or moving one here changes the register too), then
+ * the sections. Every value only shows.
+ */
+function ShopPeekPage({
+  shop,
+  chips,
+  sections,
+}: {
+  shop: ConsoleShop
+  chips: ReactNode
+  /** Left out on the full page, which shows them beside the page. */
+  sections?: ReactNode
+}) {
+  const words = useConsoleWords()
+  const { t } = words
+  const now = useNow()
+  const defaults = useMemo(() => defaultShopViews(t), [t])
+  const views = useDatabaseViews(SHOP_VIEWS_STORAGE_KEY, defaults, "standing")
+  const columns = useMemo(() => shopColumns(words, now), [words, now])
+  return (
+    <ConsolePeekPage<ConsoleShop>
+      row={shop}
+      title={shop.shop_name}
+      titleLabel={t("console.detail.shop")}
+      leading={<ShopTile size="hero" />}
+      chips={chips}
+      columns={columns}
+      views={views}
+      propertiesLabel={t("console.shop.details")}
+      idPrefix={`console-shop-${shop.business_id}`}
+      sections={sections}
+    />
+  )
+}
+
+/**
+ * The ⋯ menu of a shop's page, the same in the side peek and on the full
+ * page: how the shop opens (Drawer or Full page), the Console actions its
+ * state allows, its activity log, its full page and its link. In the peek
+ * it is the band's own button; on the full page it sits in the header
+ * beside Drawer or Full page, which phones fold into this menu.
+ */
+function ShopActionsMenu({
+  place,
+  shop,
+  gone,
+  layout,
+  showLayout,
+  onLayoutChange,
+  onChoose,
+  onRetry,
+  retrying,
+}: {
+  place: "peek" | "page"
+  shop: ConsoleShop
+  /** The Console session ended: only the links stay. */
+  gone: boolean
+  layout: SheetLayout
+  showLayout: boolean
+  onLayoutChange: (layout: SheetLayout) => void
+  onChoose: (kind: ShopActionKind) => void
+  onRetry: () => void
+  retrying: boolean
+}) {
+  const { t } = useConsoleWords()
+  const isMobile = useIsMobile()
+  const layoutInMenu = showLayout && (place === "peek" || isMobile)
+  const label = t("console.shop.more")
+  return (
+    <>
+      {place === "page" && showLayout && !isMobile ? (
+        <SheetLayoutMenu layout={layout} onLayoutChange={onLayoutChange} />
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            place === "peek" ? (
+              <DatabaseBarButton aria-label={label} />
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={label}
+              />
+            )
+          }
+        >
+          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          {layoutInMenu ? (
+            <>
+              <SheetLayoutMenuItems
+                layout={layout}
+                onLayoutChange={onLayoutChange}
+              />
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
+          {gone ? null : (
+            <ShopMenuActions
+              shop={shop}
+              onChoose={onChoose}
+              onRetry={onRetry}
+              retrying={retrying}
+            />
+          )}
+          <DropdownMenuGroup>
+            <DropdownMenuItem
+              render={
+                <Link
+                  to="/console/activity"
+                  search={{ shop: shop.business_id }}
+                />
+              }
+            >
+              <HugeiconsIcon icon={Activity01Icon} aria-hidden="true" />
+              {t("console.shop.activity")}
+            </DropdownMenuItem>
+            {/* The full page is the shop page. */}
+            {place === "page" ? null : (
+              <DropdownMenuItem
+                render={
+                  <Link
+                    to="/console/$businessId"
+                    params={{ businessId: shop.business_id }}
+                  />
+                }
+              >
+                <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
+                {t("console.shop.openPage")}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              onClick={() =>
+                void copyRecordLink(
+                  `/console?shop=${encodeURIComponent(shop.business_id)}`
+                )
+              }
+            >
+              <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
+              Copy link
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   )
 }
 

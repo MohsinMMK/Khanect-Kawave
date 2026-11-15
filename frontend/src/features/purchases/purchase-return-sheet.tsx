@@ -1,10 +1,22 @@
 import { useMemo, useRef, useState, type FormEvent } from "react"
-import { DeliveryReturn01Icon } from "@hugeicons/core-free-icons"
+import {
+  DeliveryReturn01Icon,
+  HashtagIcon,
+  Money03Icon,
+  Package01Icon,
+} from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
+import {
+  DatabaseMoneyCell,
+  DatabaseQuantityCell,
+  DatabaseReadCell,
+} from "@/components/database/database-cells"
+import { DatabaseLinesTable } from "@/components/database/database-lines-table"
+import type { DatabaseColumn } from "@/components/database/database-model"
 import {
   blockRetainedPosting,
   useRetainedPostingGuard,
@@ -21,6 +33,7 @@ import {
 import { SettlementFields } from "@/components/settlement-fields"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { DatabaseCellBox } from "@/components/ui/database"
 import {
   Empty,
   EmptyDescription,
@@ -28,17 +41,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { FieldError } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import {
   fetchDevicesByIds,
   fetchDocument,
@@ -52,6 +55,7 @@ import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import {
   displayQuantity,
+  formatMoney,
   isQuantityString,
   isWholeQuantity,
   moneyEqual,
@@ -79,6 +83,37 @@ import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
 import { leftToReturnText } from "@/lib/line-identity"
+
+const RETURN_LINES_STORAGE_KEY = "kawave.purchases.return-lines.views.v1"
+
+/** A line left on the original purchase, as the return's lines show it. */
+type ReturnLine =
+  | {
+      kind: "accessory"
+      id: string
+      variantId: string
+      name: string
+      sku: string | null
+      /** Such as "2 ea left to return". */
+      remainingText: string
+      /** The return quantity as typed. */
+      quantity: string
+      /** Why the typed quantity cannot be returned. */
+      problem: string | undefined
+      amount: string | null
+    }
+  | {
+      kind: "device"
+      id: string
+      deviceId: string
+      name: string
+      sku: string | null
+      /** The device's IMEIs or serial number. */
+      ident: string
+      checkboxLabel: string
+      checked: boolean
+      amount: string | null
+    }
 
 /**
  * A return to a supplier as one record sheet: the date, period and
@@ -371,6 +406,206 @@ export function SupplierReturnSheet({
   }
 
   const showLines = Boolean(original.data && priorReturnsQuery.isSuccess)
+  // What is left on the purchase, accessories then devices, each with the
+  // amount its chosen return refunds. The lines table only draws them.
+  const variantById = new Map(
+    (variants.data ?? []).map((variant) => [variant.id, variant])
+  )
+  const deviceById = new Map(
+    (devices.data ?? []).map((device) => [device.id, device])
+  )
+  const accessoryLines = remaining.map((line): ReturnLine => {
+    const variant = variantById.get(line.variant_id)
+    const posted = original.data?.lines.find(
+      (row) =>
+        row.line_kind === "accessory" && row.variant_id === line.variant_id
+    )?.identity
+    const name =
+      [posted?.product_name, posted?.variant_name].filter(Boolean).join(" ") ||
+      variant?.name ||
+      "Accessory"
+    const unit = posted?.base_unit_symbol ?? variant?.base_unit_symbol
+    const quantity = accQty[line.variant_id] ?? ""
+    const typed = quantity.trim()
+    const wrongPrecision =
+      line.stock_precision_class === "whole" &&
+      isQuantityString(typed) &&
+      !isWholeQuantity(typed)
+    const invalid =
+      Boolean(typed) &&
+      (!isQuantityString(typed) ||
+        wrongPrecision ||
+        accessoryQtyExceedsRemaining(typed, line.remaining))
+    return {
+      kind: "accessory",
+      id: `accessory:${line.variant_id}`,
+      variantId: line.variant_id,
+      name,
+      sku: posted?.sku ?? variant?.sku ?? null,
+      remainingText: leftToReturnText(line.remaining, unit),
+      quantity,
+      problem: invalid
+        ? wrongPrecision
+          ? "Use a whole quantity."
+          : `Enter a valid quantity up to ${displayQuantity(line.remaining)}.`
+        : undefined,
+      amount:
+        original.data && !invalid && quantityPositive(typed)
+          ? selectedPurchaseReturnTotal(
+              original.data,
+              [],
+              { [line.variant_id]: quantity },
+              priorReturns
+            )
+          : null,
+    }
+  })
+  const deviceLines = remainingDevices.map((line): ReturnLine => {
+    const device = deviceById.get(line.device_id)
+    const variant = device ? variantById.get(device.variant_id) : undefined
+    const posted = original.data?.lines.find(
+      (row) => row.device_id === line.device_id
+    )?.identity
+    const name =
+      [posted?.product_name, posted?.variant_name].filter(Boolean).join(" ") ||
+      variant?.name ||
+      "Device"
+    const sku = posted?.sku ?? variant?.sku ?? null
+    const ident = posted?.imeis?.length
+      ? posted.imeis.join(" / ")
+      : posted?.serial ||
+        device?.identifiers.map((item) => item.value).join(" / ") ||
+        ""
+    const checked = selectedDevices.includes(line.device_id)
+    return {
+      kind: "device",
+      id: `device:${line.device_id}`,
+      deviceId: line.device_id,
+      name,
+      sku,
+      ident,
+      checkboxLabel: [[sku, name].filter(Boolean).join(" "), ident]
+        .filter(Boolean)
+        .join(" · "),
+      checked,
+      amount:
+        original.data && checked
+          ? selectedPurchaseReturnTotal(
+              original.data,
+              [line.device_id],
+              {},
+              priorReturns
+            )
+          : null,
+    }
+  })
+  const returnLines = [...accessoryLines, ...deviceLines]
+  const returnLineColumns: DatabaseColumn<ReturnLine>[] = [
+    {
+      id: "item",
+      label: "Item",
+      icon: Package01Icon,
+      width: 260,
+      type: "text",
+      noRules: true,
+      title: true,
+      value: (line) => line.name,
+      cell: (line, wrapped) => {
+        const details = [
+          line.sku ? `Item code ${line.sku}` : "",
+          line.kind === "device" ? line.ident : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+        return (
+          <DatabaseReadCell wrapped={wrapped}>
+            <bdi className="truncate font-medium">{line.name}</bdi>
+            {details ? (
+              <span className="truncate text-muted-foreground">
+                <bdi>{details}</bdi>
+              </span>
+            ) : null}
+          </DatabaseReadCell>
+        )
+      },
+    },
+    {
+      id: "quantity",
+      label: "Return",
+      // Where the line's required figure is entered: never hidden.
+      locked: true,
+      icon: DeliveryReturn01Icon,
+      width: 130,
+      type: "quantity",
+      noRules: true,
+      value: (line) =>
+        line.kind === "accessory"
+          ? line.quantity.trim() || null
+          : line.checked
+            ? "Return"
+            : null,
+      cell: (line) =>
+        line.kind === "accessory" ? (
+          <DatabaseQuantityCell
+            id={`pr-acc-${line.variantId}`}
+            label={`Return quantity for ${line.name}, ${line.remainingText}`}
+            placeholder="0"
+            value={line.quantity}
+            onChange={(next) =>
+              setAccQty((current) => ({
+                ...current,
+                [line.variantId]: next,
+              }))
+            }
+          />
+        ) : (
+          <DatabaseCellBox>
+            <Checkbox
+              id={`pr-dev-${line.deviceId}`}
+              aria-label={line.checkboxLabel}
+              checked={line.checked}
+              onCheckedChange={(next) =>
+                setSelectedDevices((current) =>
+                  next
+                    ? [...current, line.deviceId]
+                    : current.filter((id) => id !== line.deviceId)
+                )
+              }
+            />
+          </DatabaseCellBox>
+        ),
+    },
+    {
+      id: "remaining",
+      label: "Remaining",
+      icon: HashtagIcon,
+      width: 170,
+      type: "text",
+      noRules: true,
+      value: (line) =>
+        line.kind === "accessory" ? line.remainingText : "Available",
+      cell: (line) => (
+        <DatabaseReadCell>
+          {line.kind === "accessory" ? line.remainingText : "Available"}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "amount",
+      label: "Amount",
+      icon: Money03Icon,
+      width: 130,
+      type: "money",
+      noRules: true,
+      numeric: true,
+      money: true,
+      format: (value) => formatMoney(String(value)),
+      value: (line) => (line.amount ? Number(line.amount) : null),
+      cell: (line) => (
+        <DatabaseMoneyCell label="Amount" value={line.amount ?? ""} />
+      ),
+    },
+  ]
   const formBody = (
     <fieldset
       disabled={postingLocked}
@@ -454,219 +689,20 @@ export function SupplierReturnSheet({
                 onRetry={() => void priorReturnsQuery.refetch()}
               />
             ) : null}
-            {showLines &&
-            (remaining.length > 0 || remainingDevices.length > 0) ? (
-              <div className="@container min-w-0">
-                <Table grid>
-                  <caption className="sr-only">Items left to return</caption>
-                  <TableHeader className="@max-2xl:sr-only">
-                    <TableRow>
-                      <TableHead>Item</TableHead>
-                      <TableHead>Return</TableHead>
-                      <TableHead>Remaining</TableHead>
-                      <TableHead variant="records" numeric>
-                        Amount
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {remaining.map((line) => {
-                      const variant = (variants.data ?? []).find(
-                        (row) => row.id === line.variant_id
-                      )
-                      const posted = original.data?.lines.find(
-                        (row) =>
-                          row.line_kind === "accessory" &&
-                          row.variant_id === line.variant_id
-                      )?.identity
-                      const name =
-                        [posted?.product_name, posted?.variant_name]
-                          .filter(Boolean)
-                          .join(" ") ||
-                        variant?.name ||
-                        "Accessory"
-                      const sku = posted?.sku ?? variant?.sku
-                      const unit =
-                        posted?.base_unit_symbol ?? variant?.base_unit_symbol
-                      const quantity = accQty[line.variant_id] ?? ""
-                      const invalid =
-                        Boolean(quantity.trim()) &&
-                        (!isQuantityString(quantity.trim()) ||
-                          (line.stock_precision_class === "whole" &&
-                            !isWholeQuantity(quantity.trim())) ||
-                          accessoryQtyExceedsRemaining(
-                            quantity.trim(),
-                            line.remaining
-                          ))
-                      const amount =
-                        original.data &&
-                        !invalid &&
-                        quantityPositive(quantity.trim())
-                          ? selectedPurchaseReturnTotal(
-                              original.data,
-                              [],
-                              { [line.variant_id]: quantity },
-                              priorReturns
-                            )
-                          : null
-                      const errorId = `pr-acc-error-${line.variant_id}`
-                      return (
-                        <TableRow
-                          key={line.variant_id}
-                          variant="line-item"
-                          aria-invalid={invalid ? true : undefined}
-                        >
-                          <TableCell variant="line-item-identity">
-                            <div className="flex min-w-0 flex-col gap-1">
-                              <span className="font-medium">{name}</span>
-                              {sku ? (
-                                <span className="text-xs text-muted-foreground">
-                                  Item code {sku}
-                                </span>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                          <TableCell variant="line-item-quantity">
-                            <Label
-                              htmlFor={`pr-acc-${line.variant_id}`}
-                              variant="line-item"
-                            >
-                              Return quantity
-                            </Label>
-                            <Input
-                              id={`pr-acc-${line.variant_id}`}
-                              aria-label={`Return quantity for ${name}, ${leftToReturnText(line.remaining, unit)}`}
-                              aria-invalid={invalid}
-                              aria-describedby={invalid ? errorId : undefined}
-                              inputMode="decimal"
-                              placeholder="0"
-                              value={quantity}
-                              onChange={(event) =>
-                                setAccQty((current) => ({
-                                  ...current,
-                                  [line.variant_id]: event.target.value,
-                                }))
-                              }
-                              autoComplete="off"
-                            />
-                            {invalid ? (
-                              <FieldError id={errorId}>
-                                {line.stock_precision_class === "whole" &&
-                                isQuantityString(quantity.trim()) &&
-                                !isWholeQuantity(quantity.trim())
-                                  ? "Use a whole quantity."
-                                  : `Enter a valid quantity up to ${displayQuantity(line.remaining)}.`}
-                              </FieldError>
-                            ) : null}
-                          </TableCell>
-                          <TableCell variant="line-item-unit">
-                            <span className="block">
-                              {leftToReturnText(line.remaining, unit)}
-                            </span>
-                          </TableCell>
-                          <TableCell variant="line-item-amount">
-                            <span className="sr-only @max-2xl:not-sr-only @max-2xl:mb-1 @max-2xl:text-xs @max-2xl:text-muted-foreground">
-                              Amount{" "}
-                            </span>
-                            {amount ? <MoneyText value={amount} /> : "—"}
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })}
-                    {remainingDevices.map((line) => {
-                      const device = (devices.data ?? []).find(
-                        (row) => row.id === line.device_id
-                      )
-                      const variant = (variants.data ?? []).find(
-                        (row) => row.id === device?.variant_id
-                      )
-                      const posted = original.data?.lines.find(
-                        (row) => row.device_id === line.device_id
-                      )?.identity
-                      const name =
-                        [posted?.product_name, posted?.variant_name]
-                          .filter(Boolean)
-                          .join(" ") ||
-                        variant?.name ||
-                        "Device"
-                      const sku = posted?.sku ?? variant?.sku
-                      const ident = posted?.imeis?.length
-                        ? posted.imeis.join(" / ")
-                        : posted?.serial ||
-                          device?.identifiers
-                            .map((item) => item.value)
-                            .join(" / ") ||
-                          ""
-                      const label = [
-                        [sku, name].filter(Boolean).join(" "),
-                        ident,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")
-                      const fieldId = `pr-dev-${line.device_id}`
-                      const checked = selectedDevices.includes(line.device_id)
-                      const amount =
-                        original.data && checked
-                          ? selectedPurchaseReturnTotal(
-                              original.data,
-                              [line.device_id],
-                              {},
-                              priorReturns
-                            )
-                          : null
-                      return (
-                        <TableRow key={line.device_id} variant="line-item">
-                          <TableCell variant="line-item-identity">
-                            <div className="flex min-w-0 flex-col gap-1">
-                              <span className="font-medium">{name}</span>
-                              {sku ? (
-                                <span className="text-xs text-muted-foreground">
-                                  Item code {sku}
-                                </span>
-                              ) : null}
-                              {ident ? (
-                                <span className="text-xs break-all text-muted-foreground">
-                                  {ident}
-                                </span>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                          <TableCell variant="line-item-quantity">
-                            <div className="flex items-center gap-2">
-                              <Checkbox
-                                id={fieldId}
-                                aria-label={label}
-                                checked={checked}
-                                onCheckedChange={(next) =>
-                                  setSelectedDevices((current) =>
-                                    next
-                                      ? [...current, line.device_id]
-                                      : current.filter(
-                                          (id) => id !== line.device_id
-                                        )
-                                  )
-                                }
-                              />
-                              <Label htmlFor={fieldId} variant="line-item">
-                                Return this device
-                              </Label>
-                            </div>
-                          </TableCell>
-                          <TableCell variant="line-item-unit">
-                            <span className="block">Available</span>
-                          </TableCell>
-                          <TableCell variant="line-item-amount">
-                            <span className="sr-only @max-2xl:not-sr-only @max-2xl:mb-1 @max-2xl:text-xs @max-2xl:text-muted-foreground">
-                              Amount{" "}
-                            </span>
-                            {amount ? <MoneyText value={amount} /> : "—"}
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
+            {showLines && returnLines.length > 0 ? (
+              <DatabaseLinesTable
+                label="Items left to return"
+                storageKey={RETURN_LINES_STORAGE_KEY}
+                columns={returnLineColumns}
+                rows={returnLines}
+                rowId={(line) => line.id}
+                rowLabel={(line) => line.name}
+                errors={(line) =>
+                  line.kind === "accessory"
+                    ? { quantity: line.problem }
+                    : undefined
+                }
+              />
             ) : null}
             {devices.isError ? (
               <ErrorAlert

@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 344.539,
+      "estimated_seconds": 397.019,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -366,12 +366,40 @@
         {
           "name": "live_tests_credit_apply::supplier_advance_pays_a_later_bill",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_catalog_registers::catalog_registers_page_brands_and_models_and_search_down_the_tree",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_custom_properties::custom_properties_are_typed_versioned_and_gated_by_record_kind",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_custom_properties::a_cashier_cannot_define_custom_properties_but_still_sets_values",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_customer_decline_revise_and_guards",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_random_shop_day::a_random_shop_day_keeps_books_and_stock_in_agreement",
+          "estimated_seconds": 18.0
+        },
+        {
+          "name": "live_tests_reservations::extend_revalidates_deadline_after_lock_wait",
+          "estimated_seconds": 6.7
+        },
+        {
+          "name": "live_tests_custom_properties::catalog_categories_carry_the_shops_own_properties_and_links",
+          "estimated_seconds": 3.0
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 351.0,
+      "estimated_seconds": 394.485,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -732,16 +760,48 @@
         {
           "name": "live_tests_onboarding_marks::onboarding_marks_are_per_person_idempotent_and_resettable",
           "estimated_seconds": 2.0
+        },
+        {
+          "name": "live_tests_custom_properties::linked_record_properties_link_records_and_show_the_link_back",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_credentials::live::two_factor_gates_managed_sign_in",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_upgrade::saved_older_shops_upgrade_without_changing_their_books",
+          "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_credentials::live::unauthorized_business_throttle_parity_with_unknown",
+          "estimated_seconds": 9.921
+        },
+        {
+          "name": "live_tests_lots_expiry::mixed_identified_and_legacy_transfer_legs_conserve_after_opt_out",
+          "estimated_seconds": 9.478
+        },
+        {
+          "name": "live_tests_review::review_round2_remaining_p1s",
+          "estimated_seconds": 4.566
+        },
+        {
+          "name": "live_tests_custom_properties::catalog_built_in_columns_turn_into_the_shops_own_properties",
+          "estimated_seconds": 3.0
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 347.546,
+      "estimated_seconds": 394.12,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
           "estimated_seconds": 8.527
+        },
+        {
+          "name": "live_tests_database_views::a_stale_view_save_is_refused_instead_of_overwriting_another_device",
+          "estimated_seconds": 3.0
         },
         {
           "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_frozen_revision_replay_and_linked_fulfillment",
@@ -762,10 +822,6 @@
         {
           "name": "domain::transaction_date::tests::foundation_guards_metadata_economic_rollback_and_actual_clocks",
           "estimated_seconds": 2.637
-        },
-        {
-          "name": "domain::transaction_date::tests::historical_http_readiness_typed_errors_and_staff_redaction_keep_authority",
-          "estimated_seconds": 2.981
         },
         {
           "name": "domain::transaction_date::tests::historical_opening_and_unsupported_policy_roots_leave_no_partial_effects",
@@ -800,16 +856,8 @@
           "estimated_seconds": 3.844
         },
         {
-          "name": "live_tests_credentials::live::two_factor_gates_managed_sign_in",
-          "estimated_seconds": 4.0
-        },
-        {
           "name": "live_tests_credentials::live::switch_after_explicit_revoke_mints_nothing",
           "estimated_seconds": 3.67
-        },
-        {
-          "name": "live_tests_credentials::live::unauthorized_business_throttle_parity_with_unknown",
-          "estimated_seconds": 9.921
         },
         {
           "name": "live_tests_document_paging::document_pages_and_origin_returns_reach_beyond_legacy_cap",
@@ -822,10 +870,6 @@
         {
           "name": "live_tests_lifecycle::live::expiry_purpose_replay_and_resend",
           "estimated_seconds": 4.072
-        },
-        {
-          "name": "live_tests_lifecycle::live::intent_expiry_during_approval_lock_wait",
-          "estimated_seconds": 6.36
         },
         {
           "name": "live_tests_lifecycle::live::interrupted_provision_finalize_recovers_idempotently",
@@ -864,16 +908,8 @@
           "estimated_seconds": 3.07
         },
         {
-          "name": "live_tests_lots_expiry::mixed_identified_and_legacy_transfer_legs_conserve_after_opt_out",
-          "estimated_seconds": 9.478
-        },
-        {
           "name": "live_tests_lots_expiry::mixed_location_balances_distinguish_eligibility",
           "estimated_seconds": 2.944
-        },
-        {
-          "name": "live_tests_lots_expiry::premigration_mixed_transfer_backfills_and_settles_after_reenable",
-          "estimated_seconds": 9.064
         },
         {
           "name": "live_tests_lots_expiry::reversal_compensates_lot_identity",
@@ -916,20 +952,12 @@
           "estimated_seconds": 3.699
         },
         {
-          "name": "live_tests_readiness::electronics_and_general_retail_reach_reconciled_local_pilot_readiness",
-          "estimated_seconds": 7.356
-        },
-        {
           "name": "live_tests_receiving::purchase_order_partial_receiving_is_atomic_idempotent_and_concurrency_safe",
           "estimated_seconds": 2.84
         },
         {
           "name": "live_tests_reservations::device_write_off_respects_order_hold",
           "estimated_seconds": 3.0
-        },
-        {
-          "name": "live_tests_reservations::extend_revalidates_deadline_after_lock_wait",
-          "estimated_seconds": 6.7
         },
         {
           "name": "live_tests_reservations::lot_expiry_uses_wall_clock_across_midnight_boundary",
@@ -950,10 +978,6 @@
         {
           "name": "live_tests_review::login_throttle_threshold_case_expiry_and_record_failure",
           "estimated_seconds": 5.171
-        },
-        {
-          "name": "live_tests_review::review_round2_remaining_p1s",
-          "estimated_seconds": 4.566
         },
         {
           "name": "live_tests_review::user_create_rolls_back_when_audit_fails",
@@ -1008,19 +1032,11 @@
           "estimated_seconds": 2.837
         },
         {
-          "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_customer_decline_revise_and_guards",
-          "estimated_seconds": 4.0
-        },
-        {
           "name": "live_tests_document_settings::live_tests_document_settings_freeze_into_issued_invoices_and_render",
           "estimated_seconds": 4.0
         },
         {
           "name": "live_tests_invoice_drafts::live_tests_invoice_drafts_scope_cas_discard_and_linked_posting",
-          "estimated_seconds": 4.0
-        },
-        {
-          "name": "live_tests_invoice_followup::invoice_public_logo_serves_frozen_bytes_without_counting",
           "estimated_seconds": 4.0
         },
         {
@@ -1118,12 +1134,20 @@
         {
           "name": "live_tests_calendar::live_tests_calendar_activity_records_catalog_edits_and_targets",
           "estimated_seconds": 4.5
+        },
+        {
+          "name": "live_tests_reference_cost::reference_cost_is_owner_set_and_shown_to_sellers",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_large_shop::large_shop_stays_fast",
+          "estimated_seconds": 100.0
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 348.617,
+      "estimated_seconds": 394.598,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1492,6 +1516,38 @@
         {
           "name": "domain::subledger::live_tests_payments_upgrade::cancelled_invoice_refuses_a_new_or_waiting_credit_note",
           "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_label_printers::label_printers_are_shop_wide_versioned_and_catalog_gated",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_database_views::views_are_each_persons_own_and_the_owner_shares_with_the_shop",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_invoice_followup::invoice_public_logo_serves_frozen_bytes_without_counting",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_lots_expiry::premigration_mixed_transfer_backfills_and_settles_after_reenable",
+          "estimated_seconds": 9.064
+        },
+        {
+          "name": "live_tests_readiness::electronics_and_general_retail_reach_reconciled_local_pilot_readiness",
+          "estimated_seconds": 7.356
+        },
+        {
+          "name": "live_tests_lifecycle::live::intent_expiry_during_approval_lock_wait",
+          "estimated_seconds": 6.36
+        },
+        {
+          "name": "domain::transaction_date::tests::historical_http_readiness_typed_errors_and_staff_redaction_keep_authority",
+          "estimated_seconds": 2.981
+        },
+        {
+          "name": "live_tests_custom_properties::status_person_and_id_properties_and_a_type_change_that_asks_first",
+          "estimated_seconds": 3.0
         }
       ]
     }

@@ -12,9 +12,35 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { InvoiceDraftSummary } from "@/lib/invoice-drafts"
+import { openToolbarSearch } from "@/test/toolbar-search"
 import { InvoiceDraftsList } from "./invoice-drafts-list"
 
-afterEach(() => vi.unstubAllGlobals())
+// The list keeps the Invoices title band (New sale, settings links).
+vi.mock("@/features/sell/use-new-sale", () => ({
+  useNewSale: () => ({ openSale: vi.fn(), warmSale: vi.fn() }),
+}))
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({
+    user: { id: "u1", username: "cashier", role: "cashier" },
+    isLoading: false,
+    isError: false,
+    login: vi.fn(),
+    logout: vi.fn(),
+  }),
+}))
+vi.mock("@/components/ui/sidebar", () => ({
+  SidebarTrigger: ({ className }: { className?: string }) => (
+    <button type="button" className={className} aria-label="Toggle Sidebar" />
+  ),
+}))
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  // Saved views live in this browser; each test starts from the defaults.
+  window.localStorage.clear()
+})
+
+const mayaRow = "Open Maya Stores, PO-77"
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -72,7 +98,7 @@ function renderList() {
 }
 
 describe("InvoiceDraftsList", () => {
-  it("lists drafts with links, an incomplete gross and cursor paging", async () => {
+  it("lists drafts with an incomplete gross and loads more by cursor", async () => {
     const urls: string[] = []
     vi.stubGlobal(
       "fetch",
@@ -97,21 +123,18 @@ describe("InvoiceDraftsList", () => {
     )
     const user = userEvent.setup()
     renderList()
-    const link = await screen.findByRole("link", { name: "Maya Stores" })
-    expect(link).toHaveAttribute("href", "/invoices/drafts/draft-1")
-    const table = screen.getByRole("table")
+    await screen.findByRole("button", { name: mayaRow })
+    const table = screen.getByRole("treegrid")
     expect(within(table).getByText("PO-77")).toBeInTheDocument()
     expect(within(table).getByText("QAR 1,015.00")).toBeInTheDocument()
     expect(within(table).getByText("Sara")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Next page" }))
+    await user.click(screen.getByRole("button", { name: "Load more" }))
     expect(
-      await screen.findByRole("link", { name: "Walk-in customer" })
-    ).toHaveAttribute("href", "/invoices/drafts/draft-2")
-    expect(screen.getByText("Incomplete")).toBeInTheDocument()
-    // Without a measurable page the pager falls back to 25 rows.
-    expect(urls[0]).toContain("/api/invoice-drafts/page?limit=25")
+      await screen.findByRole("button", { name: "Open Walk-in customer" })
+    ).toBeInTheDocument()
+    expect(within(table).getByText("Incomplete")).toBeInTheDocument()
+    expect(urls[0]).toContain("/api/invoice-drafts/page?limit=50")
     expect(urls[1]).toContain("cursor=next-1")
-    // Pager buttons and paging back: table-pager.test.tsx.
   })
 
   it("searches drafts on the server", async () => {
@@ -129,16 +152,13 @@ describe("InvoiceDraftsList", () => {
     )
     const user = userEvent.setup()
     renderList()
-    await screen.findByRole("link", { name: "Maya Stores" })
-    await user.type(
-      screen.getByRole("textbox", { name: "Search drafts" }),
-      "PO-9"
-    )
+    await screen.findByRole("button", { name: mayaRow })
+    await user.type(await openToolbarSearch(user, "Search drafts"), "PO-9")
     expect(await screen.findByText("No matching drafts")).toBeInTheDocument()
     expect(urls.at(-1)).toContain("search=PO-9")
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(
-      await screen.findByRole("link", { name: "Maya Stores" })
+      await screen.findByRole("button", { name: mayaRow })
     ).toBeInTheDocument()
   })
 
@@ -149,9 +169,7 @@ describe("InvoiceDraftsList", () => {
     )
     const user = userEvent.setup()
     renderList()
-    await screen.findByRole("link", { name: "Maya Stores" })
-    expect(screen.getByText("1–1")).toBeInTheDocument()
-    await user.click(screen.getByText("PO-77"))
+    await user.click(await screen.findByRole("button", { name: mayaRow }))
     expect(await screen.findByText("Draft editor")).toBeInTheDocument()
   })
 
@@ -172,11 +190,11 @@ describe("InvoiceDraftsList", () => {
     )
     const user = userEvent.setup()
     renderList()
+    // Discard acts on one ticked draft.
     await user.click(
-      await screen.findByRole("button", {
-        name: "Discard draft for Maya Stores",
-      })
+      await screen.findByRole("checkbox", { name: "Select Maya Stores, PO-77" })
     )
+    await user.click(screen.getByRole("button", { name: "Discard draft" }))
     const dialog = await screen.findByRole("alertdialog", {
       name: "Discard this draft?",
     })

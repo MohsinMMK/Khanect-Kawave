@@ -1,43 +1,38 @@
 import { useNavigate } from "@tanstack/react-router"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Invoice01Icon } from "@hugeicons/core-free-icons"
 
-import { IconTile } from "@/components/icon-tile"
 import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
-import {
-  RecordPage,
-  RecordPageDetails,
-  RecordPageIdentity,
-  StaleRecordAlert,
-} from "@/components/record-page"
+import { RecordPage, StaleRecordAlert } from "@/components/record-page"
 import { useRecordPageBack } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
+import { DatabasePageBody } from "@/components/ui/database"
 import { useLeaveGuard } from "@/hooks/use-leave-guard"
 import type { DocumentView } from "@/lib/types"
+import { invoiceRowOf } from "./invoice-database"
 import {
   correctionChanged,
   INVOICE_LAYOUT_STORAGE_KEY,
   useCorrection,
   usePanelDocument,
+  usePanelPayment,
   usePanelUi,
   usePrintSetup,
 } from "./invoice-panel-model"
+import { InvoiceActionsMenu, InvoiceRecordBody } from "./invoice-peek"
 import {
-  InvoiceActionChips,
   InvoiceDetails,
   InvoiceDialogs,
   InvoiceFooter,
-  InvoiceHeaderActions,
   InvoiceSections,
 } from "./invoice-side-panel"
 import { PrintSettingsNotice } from "./print-settings-notice"
 
 /**
  * A posted sales invoice on its full page (`/documents/<id>`), the Full page
- * layout of its sheet, laid out like the customer's (`RecordPage`): the
- * number, the one-tap actions and every detail in the left column, with
- * Print / PDF (or Save changes while the owner edits) under them; Preview,
- * Items and Activity as tabs on the right. Back returns to where the page
+ * layout of its peek, laid out like the customer's (`RecordPage`): the
+ * database page (number, one-tap actions, the register's columns as
+ * properties and every detail, with Print / PDF or Save changes while the
+ * owner edits under them) on the left; Preview, Items and Activity as tabs
+ * on the right. Back returns to where the page
  * was opened from, or to the register when the page was opened directly.
  * Choosing Drawer goes back to the register with the sheet open. Leaving
  * with an unsaved edit asks first.
@@ -58,7 +53,9 @@ export function InvoicePage({ document }: { document: DocumentView }) {
   const goBack = useRecordPageBack(() => {
     void navigate({ to: "/invoices" })
   })
-  const customer = document.render_document?.customer?.name
+  const shown = query.data ?? document
+  const payment = usePanelPayment(document.id, undefined, shown)
+  const row = invoiceRowOf(shown, payment, undefined)
 
   return (
     <>
@@ -66,9 +63,11 @@ export function InvoicePage({ document }: { document: DocumentView }) {
         label="Invoice"
         onBack={goBack}
         headerActions={
-          <InvoiceHeaderActions
+          <InvoiceActionsMenu
+            place="page"
             documentId={document.id}
             row={undefined}
+            view={shown}
             panel={panel}
             onStartReturn={null}
             layout="page"
@@ -94,36 +93,31 @@ export function InvoicePage({ document }: { document: DocumentView }) {
           />
         }
       >
-        <RecordPageIdentity
-          leading={
-            <IconTile size="hero">
-              <HugeiconsIcon icon={Invoice01Icon} aria-hidden="true" />
-            </IconTile>
-          }
-          title={document.doc_number}
-          description={<bdi dir="auto">{customer ?? "Walk-in customer"}</bdi>}
-        >
-          <InvoiceActionChips
+        <DatabasePageBody>
+          <h1 className="sr-only">{shown.doc_number}</h1>
+          <InvoiceRecordBody
             documentId={document.id}
-            row={undefined}
-            rows
-            onOpen={(dialog) => panel.update({ dialog })}
-          />
-        </RecordPageIdentity>
-        <RecordPageDetails>
-          <PrintSettingsNotice settings={print.settings} />
-          <StaleRecordAlert query={query} noun="invoice" />
-          <InvoiceDetails
-            documentId={document.id}
-            row={undefined}
-            correction={correction}
-          />
-          <InvoiceFooter
-            documentId={document.id}
-            row={undefined}
-            correction={correction}
-          />
-        </RecordPageDetails>
+            row={row}
+            chipRow={undefined}
+            panel={panel}
+            stale={<StaleRecordAlert query={query} noun="invoice" />}
+            chipRows
+            footer={
+              <InvoiceFooter
+                documentId={document.id}
+                row={undefined}
+                correction={correction}
+              />
+            }
+          >
+            <PrintSettingsNotice settings={print.settings} />
+            <InvoiceDetails
+              documentId={document.id}
+              row={undefined}
+              correction={correction}
+            />
+          </InvoiceRecordBody>
+        </DatabasePageBody>
       </RecordPage>
       <InvoiceDialogs
         documentId={document.id}

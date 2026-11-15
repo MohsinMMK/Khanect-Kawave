@@ -117,8 +117,14 @@ describe("DocumentDetail", () => {
   it("hides cost and GL from print DOM when present on screen and omits redacted fields for cashier receipts", async () => {
     {
       render(<DocumentDetail document={saleDoc()} />)
-      expect(screen.getByRole("columnheader", { name: "Cost" })).toHaveClass(
-        "no-print"
+      // Unit cost shows on screen; the Items section hides its column in print.
+      const cost = screen.getByRole("columnheader", { name: /Unit cost/ })
+      expect(cost).toHaveAttribute("data-col", "unit_cost")
+      let printRule: Element | null = cost
+      while (printRule && !printRule.className.toString().includes("print:"))
+        printRule = printRule.parentElement
+      expect(printRule?.className).toContain(
+        "print:[&_[data-col=unit\\_cost]]:hidden"
       )
       // Accounting entries are technical: collapsed until staff open them.
       expect(screen.queryByText("acc-cogs")).not.toBeInTheDocument()
@@ -142,12 +148,22 @@ describe("DocumentDetail", () => {
         />
       )
       expect(
-        screen.queryByRole("columnheader", { name: "Cost" })
+        screen.queryByRole("columnheader", { name: /Unit cost/ })
       ).not.toBeInTheDocument()
       expect(screen.queryByText("acc-cogs")).not.toBeInTheDocument()
       expect(
         screen.queryByRole("columnheader", { name: "Account" })
       ).not.toBeInTheDocument()
+    }
+    cleanup()
+    {
+      // The record page shows cost on screen as anywhere else; its printed
+      // customer copy leaves the column out through the same print rule.
+      render(<DocumentDetail document={saleDoc()} presentation="page" />)
+      const cost = screen.getByRole("columnheader", { name: /Unit cost/ })
+      expect(cost.closest("[class*='data-col=unit']")?.className).toContain(
+        "print:[&_[data-col=unit\\_cost]]:hidden"
+      )
     }
   })
 
@@ -447,7 +463,7 @@ describe("generic frozen document dates", () => {
     )
     expect(container).toHaveTextContent("Date1 June 2026")
     expect(container).toHaveTextContent("Date entered by staff.")
-    expect(container).toHaveTextContent("Saved at (Qatar time)")
+    expect(container).toHaveTextContent("Saved at")
     expect(container).toHaveTextContent("13:00")
     expect(container).not.toHaveTextContent("2030")
     expect(container).not.toHaveTextContent("PRIVATE-DATE-REASON")
@@ -456,7 +472,7 @@ describe("generic frozen document dates", () => {
     cleanup()
     render(<DocumentDetail document={saleDoc()} />)
     expect(screen.getByText("Original date unavailable")).toBeInTheDocument()
-    expect(screen.getByText("Saved at (Qatar time)")).toBeInTheDocument()
+    expect(screen.getByText("Saved at")).toBeInTheDocument()
     expect(screen.getByText("1 Jan 2026, 03:00")).toBeInTheDocument()
   })
 })

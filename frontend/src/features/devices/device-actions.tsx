@@ -1,11 +1,17 @@
 import { useState } from "react"
+import { SmartPhone01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
-import { FormSheet } from "@/components/form-sheet"
 import { errorMessage } from "@/components/form-utils"
 import { MoneyText } from "@/components/money-text"
 import { PeriodField } from "@/components/period-field"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
+import {
+  RecordFieldRow,
+  RecordFieldSection,
+  RecordSections,
+} from "@/components/record-profile"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -92,7 +98,7 @@ export function CorrectIdentifierSheet({
   }
 
   return (
-    <FormSheet
+    <RecordAddSheet
       open={open}
       onOpenChange={(next) => {
         onOpenChange(next)
@@ -101,57 +107,57 @@ export function CorrectIdentifierSheet({
       }}
       title="Correct IMEI or serial number"
       description="Fix a typing mistake"
+      icon={SmartPhone01Icon}
       dirty={dirty}
       pending={correct.isPending}
       footer={
-        <Button type="button" disabled={correct.isPending} onClick={save}>
-          Save correction
-        </Button>
+        <RecordAddFooter>
+          <Button type="button" disabled={correct.isPending} onClick={save}>
+            Save correction
+          </Button>
+        </RecordAddFooter>
       }
     >
-      <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="ident-id">IMEI or serial number</FieldLabel>
-          <AppSelect
-            id="ident-id"
-            value={identifierId}
-            onChange={(id) =>
-              choose(device.identifiers.find((item) => item.id === id))
-            }
-            placeholder="Select IMEI or serial number"
-            options={device.identifiers.map((item) => ({
-              value: item.id,
-              label: formatIdentifier(item),
-            }))}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="ident-new">New value</FieldLabel>
-          <Input
-            id="ident-new"
-            value={newValue}
-            onChange={(event) => setNewValue(event.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="ident-scope">
-            Brand (for serial numbers)
-          </FieldLabel>
-          <Input
-            id="ident-scope"
-            value={scope}
-            onChange={(event) => setScope(event.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="ident-reason">Reason</FieldLabel>
-          <Input
-            id="ident-reason"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            maxLength={500}
-          />
-        </Field>
+      <RecordSections>
+        <RecordFieldSection title="Correction">
+          <RecordFieldRow label="Number" htmlFor="ident-id">
+            <AppSelect
+              id="ident-id"
+              value={identifierId}
+              onChange={(id) =>
+                choose(device.identifiers.find((item) => item.id === id))
+              }
+              placeholder="Select IMEI or serial number"
+              options={device.identifiers.map((item) => ({
+                value: item.id,
+                label: formatIdentifier(item),
+              }))}
+            />
+          </RecordFieldRow>
+          <RecordFieldRow label="New value" htmlFor="ident-new">
+            <Input
+              id="ident-new"
+              value={newValue}
+              onChange={(event) => setNewValue(event.target.value)}
+            />
+          </RecordFieldRow>
+          <RecordFieldRow label="Brand" htmlFor="ident-scope">
+            <Input
+              id="ident-scope"
+              value={scope}
+              onChange={(event) => setScope(event.target.value)}
+            />
+            <FieldDescription>Only for serial numbers.</FieldDescription>
+          </RecordFieldRow>
+          <RecordFieldRow label="Reason" htmlFor="ident-reason">
+            <Input
+              id="ident-reason"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              maxLength={500}
+            />
+          </RecordFieldRow>
+        </RecordFieldSection>
         {submitted && unchanged ? (
           <p role="alert" className="text-sm text-destructive">
             Nothing to change. Type the correct IMEI or serial number first.
@@ -161,8 +167,8 @@ export function CorrectIdentifierSheet({
             {errorMessage(correct.error)}
           </p>
         ) : null}
-      </FieldGroup>
-    </FormSheet>
+      </RecordSections>
+    </RecordAddSheet>
   )
 }
 

@@ -102,9 +102,6 @@ export const onboardingEn = {
     "Devices arrive when you record a purchase or a trade-in.",
   "onboarding.empty.devices.2":
     "Each one is tracked by its IMEI or serial number from then on.",
-  "onboarding.empty.purchases.1": "Choose or add the supplier.",
-  "onboarding.empty.purchases.2":
-    "Enter what you received with its cost; saving adds the stock.",
 
   // Settings › Help
   "onboarding.help.title": "Learn Kawave",
@@ -266,9 +263,6 @@ export const onboardingAr: Record<keyof typeof onboardingEn, string> = {
   "onboarding.empty.devices.1": "تصل الأجهزة عند تسجيل شراء أو استبدال.",
   "onboarding.empty.devices.2":
     "يُتتبَّع كل جهاز برقم IMEI أو رقمه التسلسلي من ذلك الحين.",
-  "onboarding.empty.purchases.1": "اختر المورّد أو أضفه.",
-  "onboarding.empty.purchases.2":
-    "أدخل ما استلمته مع تكلفته؛ الحفظ يضيف المخزون.",
 
   "onboarding.help.title": "تعلّم Kawave",
   "onboarding.help.guide": "دليل البدء",

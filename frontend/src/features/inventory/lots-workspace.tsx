@@ -1,72 +1,97 @@
-import { pageSearchPatch } from "@/lib/route-search"
-import { useCallback, useMemo, useState } from "react"
-import {
-  Tag01Icon,
-  CheckmarkCircle02Icon,
-  Location01Icon,
-  Settings01Icon,
-} from "@hugeicons/core-free-icons"
+import { useMemo, useState } from "react"
+import { Settings01Icon, Tag01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
 
-import { RegisterContent } from "@/components/register-content"
-import { FilterChoice } from "@/components/filter-fields"
-import { PermissionAlert } from "@/components/query-state"
-import { useInPlaceRecordPage } from "@/components/record-page-model"
-import { useSheetLayout } from "@/components/record-sheet-model"
-import { RegisterDisplayMenu } from "@/components/register-display-menu"
-import { RegisterViewTabs } from "@/components/register-view-tabs"
-import { FieldGroup } from "@/components/ui/field"
-import { Tabs } from "@/components/ui/tabs"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/components/register-empty"
-import { RegisterRecords } from "@/components/register-records"
-import { fetchInventoryLocations, fetchLotRegister } from "@/lib/api"
-import { useRegisterDownload } from "@/hooks/use-register-download"
-import { collectRegisterRows, exportColumnsFromTable } from "@/lib/export-table"
+import { DatabaseRegisterPage } from "@/components/database/database-register-page"
+import { passesServerRules } from "@/components/database/database-server-rules"
+import type {
+  DatabaseLegacyLink,
+  DatabaseRecordSlot,
+} from "@/components/database/use-database-register-page"
+import { fetchLotRegister } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
-import { locationLabel } from "@/lib/location-label"
 import { keys } from "@/lib/query-keys"
-import { useRegisterTabs } from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
 import type { LotRegisterRow } from "@/lib/types"
+
 import {
-  readSort,
-  useRegisterColumns,
-  useTablePageSize,
-} from "@/lib/register-state"
-import { useUrlSearchText } from "@/lib/use-url-search-text"
-import { useInventorySearch } from "./inventory-register"
-import { LotAssignSheet, LotSettingsSheet } from "./lot-item-sheets"
-import { LOT_LAYOUT_STORAGE_KEY, LotSheet } from "./lot-register"
-import { lotColumns } from "./lot-register-columns"
-import {
-  DEFAULT_LOT_SORT,
-  LOT_COLUMN_IDS,
-  LOT_SORT_KEYS,
-  LOT_SORT_OPTIONS,
-  LOT_STATUSES,
-  LOT_STATUS_OPTIONS,
-  LOT_TABS_STORAGE_KEY,
-  LOT_VIEWS,
-  LOT_VIEW_VALUES,
-  OPTIONAL_LOT_COLUMNS,
-  lotStatus,
-  lotViewFilter,
-  useLotRegisterPage,
   type LotSearch,
-  type LotSortKey,
   type LotView,
-  type OptionalLotColumn,
-} from "./lot-register-model"
+  useInventorySearch,
+} from "./inventory-search"
+import { useInventoryLocations } from "./inventory-locations"
+import { LotAssignSheet, LotSettingsSheet } from "./lot-item-sheets"
+import {
+  DEFAULT_LOT_VIEWS,
+  LOT_VIEWS_STORAGE_KEY,
+  fetchLotPage,
+  lotColumns,
+  lotFace,
+  lotFilters,
+  lotGroups,
+  lotQueryOf,
+  lotRegisterKey,
+  lotRowLabel,
+  lotStatusLane,
+} from "./lot-database"
+import { LOT_LAYOUT_STORAGE_KEY, LotSheet } from "./lot-register"
+
+/** The saved view an old `view=` link asks for. */
+const LEGACY_VIEWS: Record<Exclude<LotView, "all">, string> = {
+  expiring: "expiring",
+  expired: "expired",
+}
 
 /**
- * Batches & expiry: every batch in one register (`GET /api/inventory/lots`)
- * with All / Expiring soon / Expired views, server search, filters and
- * Display. A row opens the batch's sheet (or its full page, when the viewer
- * chose Full page) with its stock per location. An
+ * Tabs, status, sort and page now live in the views: an old link's view
+ * and location open once, and the rest leave the URL.
+ */
+const LOT_LEGACY_LINKS: readonly DatabaseLegacyLink<LotSearch>[] = [
+  {
+    when: (search) =>
+      Boolean(
+        search.view ||
+        search.status ||
+        search.location ||
+        search.sort ||
+        search.page
+      ),
+    view: (view, search) =>
+      Boolean(
+        search.view &&
+        search.view !== "all" &&
+        view.id === LEGACY_VIEWS[search.view]
+      ),
+    filters: (search): Record<string, string[]> =>
+      search.location ? { location: [search.location] } : {},
+    drop: {
+      view: undefined,
+      status: undefined,
+      location: undefined,
+      sort: undefined,
+      page: undefined,
+    },
+  },
+]
+
+const lotRowId = (row: LotRegisterRow) => row.id
+const lotLabel = () => "Batches"
+const lotLanes = { status: lotStatusLane }
+
+type LotTask = { kind: "settings" | "assign"; variantId?: string }
+
+/**
+ * Batches & expiry: every batch as a shared database (DESIGN.md "Database
+ * views"), laid out like Customers (`GET /api/inventory/lots`). Saved
+ * views keep their Status and Location filters, sort, grouping and columns
+ * in this browser; the server does the filters, the sort and the search
+ * (`q`). A batch's stock changes through receiving, selling and
+ * correcting, so its cells only show. A row opens the batch in the side
+ * peek (`batch=<id>`), or its full page in place of the register. An
  * owner or accountant sets an item's batch settings, or assigns old stock
- * to a batch, from the ⋯ menu.
+ * to a batch, from the ⋯ menu or the batch's own. An old `view=`, `status=`,
+ * `location=`, `sort=` or `page=` link opens the matching view once.
  */
 export function LotsWorkspace({
   search: routeSearch,
@@ -87,335 +112,122 @@ export function LotsWorkspace({
     routeSearch,
     onRouteSearchChange
   )
-  const view: LotView = search.view ?? "all"
-  const tabs = useRegisterTabs(LOT_TABS_STORAGE_KEY, LOT_VIEWS, LOT_VIEW_VALUES)
-  const shownTabs = tabs.tabs.includes(view)
-    ? tabs.tabs
-    : LOT_VIEW_VALUES.filter(
-        (value) => value === view || tabs.tabs.includes(value)
-      )
-  const openView = useCallback(
-    (next: LotView) =>
-      onSearchChange({
-        view: next === "all" ? undefined : next,
-        status: undefined,
-        batch: undefined,
-      }),
-    [onSearchChange]
-  )
-  const [text, setText] = useUrlSearchText(search.q ?? "", (q) =>
-    onSearchChange({ q })
-  )
-  const settledSearch = (search.q ?? "").trim()
-  const sort = readSort(search.sort, LOT_SORT_KEYS, DEFAULT_LOT_SORT)
-  const setSort = (key: LotSortKey, direction: "asc" | "desc") => {
-    const next = `${key}_${direction}` as const
-    onSearchChange({ sort: next === DEFAULT_LOT_SORT ? undefined : next })
-  }
-  const columnState = useRegisterColumns({
-    storageKey: "kawave.lots",
-    ids: LOT_COLUMN_IDS,
-    optional: OPTIONAL_LOT_COLUMNS,
-    onSort: (key, direction) =>
-      direction
-        ? setSort(key as LotSortKey, direction)
-        : onSearchChange({ sort: undefined }),
-  })
-  const lotLayout = useSheetLayout(LOT_LAYOUT_STORAGE_KEY, { onPhones: true })
-  const lotPage = useInPlaceRecordPage(search.batch)
-  const lotPageOpened = lotPage.opened
-  const openRow = useCallback(
-    (row: LotRegisterRow) => {
-      if (lotLayout.fullPage && onSearchPush) {
-        lotPageOpened(row.id)
-        onSearchPush({ batch: row.id })
-        return
-      }
-      onSearchChange({ batch: row.id })
-    },
-    [onSearchChange, onSearchPush, lotLayout.fullPage, lotPageOpened]
-  )
-  const columns = useMemo(() => {
-    const byId = lotColumns(openRow)
-    return columnState.shownIds.map((id) => byId[id])
-  }, [openRow, columnState.shownIds])
 
-  const statusFilter = view === "all" ? search.status : undefined
-  const size = useTablePageSize("kawave.lots.page-size")
-  const register = useLotRegisterPage(
-    {
-      ...lotViewFilter(view, statusFilter),
-      location_id: search.location,
-      search: settledSearch || undefined,
-      sort: `${sort.key}_${sort.direction}`,
-    },
-    canView,
-    {
-      page: search.page ?? 1,
-      onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
-      size,
-    }
+  const { options: locationOptions } = useInventoryLocations(canView)
+  const columns = useMemo(
+    () => lotColumns({ locationOptions }),
+    [locationOptions]
   )
-  const download = useRegisterDownload({
-    name: "Batches",
-    columns: useMemo(() => exportColumnsFromTable(columns), [columns]),
-    load: (limit) =>
-      collectRegisterRows(
-        (offset, pageSize) =>
-          fetchLotRegister({
-            ...lotViewFilter(view, statusFilter),
-            location_id: search.location,
-            search: settledSearch || undefined,
-            sort: `${sort.key}_${sort.direction}`,
-            offset,
-            limit: pageSize,
-          }),
-        limit
-      ),
-    disabled: !canView,
-  })
-  const locations = useQuery({
-    queryKey: keys.inventoryLocations,
-    queryFn: fetchInventoryLocations,
-    enabled: canView,
-  })
-  const locationOptions = (locations.data ?? [])
-    .filter((location) => location.id !== "loc_transit")
-    .map((location) => ({
-      value: location.id,
-      label: locationLabel(location),
-    }))
-
-  // A linked batch outside the loaded pages is fetched on its own.
-  const loadedBatch = search.batch
-    ? register.rows.find((row) => row.id === search.batch)
-    : undefined
-  const linkedBatch = useQuery({
-    queryKey: keys.lotRegister(JSON.stringify({ id: search.batch })),
-    queryFn: ({ signal }) =>
-      fetchLotRegister({ id: search.batch, limit: 1 }, signal),
-    enabled: canView && Boolean(search.batch) && !loadedBatch,
-  })
-  const sheetRow = search.batch
-    ? (loadedBatch ??
-      linkedBatch.data?.rows.find((row) => row.id === search.batch))
-    : undefined
-
-  const pageOpen = lotLayout.fullPage && Boolean(search.batch)
+  const filters = useMemo(() => lotFilters(locationOptions), [locationOptions])
+  const groups = useMemo(() => lotGroups(), [])
 
   // A batch task, for the item chosen in the sheet or the open batch's item.
-  const [taskSheet, setTaskSheet] = useState<{
-    kind: "settings" | "assign"
-    variantId?: string
-  } | null>(null)
-
-  if (!canView) {
-    return (
-      <div className="flex min-w-0 flex-col gap-6">
-        <WorkspaceToolbar
-          titleBand
-          title="Batches & expiry"
-          titleIcon={Tag01Icon}
-        />
-        <PermissionAlert action="view batches" />
-      </div>
-    )
-  }
-
-  const appliedCount = (statusFilter ? 1 : 0) + (search.location ? 1 : 0)
-  const filtered = Boolean(settledSearch || appliedCount)
-  const clearFilters = { status: undefined, location: undefined }
-  const chips = [
-    ...(statusFilter
-      ? [
-          {
-            key: "status",
-            kind: "Status",
-            label: lotStatus(statusFilter).label,
-            clearLabel: "Clear status filter",
-            onClear: () => onSearchChange({ status: undefined }),
-          },
-        ]
-      : []),
-    ...(search.location
-      ? [
-          {
-            key: "location",
-            kind: "Location",
-            label:
-              locationOptions.find((option) => option.value === search.location)
-                ?.label ?? "Location",
-            clearLabel: "Clear location filter",
-            onClear: () => onSearchChange({ location: undefined }),
-          },
-        ]
-      : []),
-  ]
-  const viewLabel = LOT_VIEWS.find((item) => item.value === view)?.label
-  const caption = view === "all" ? "Batches" : `${viewLabel} batches`
-  const emptyTitle = filtered
-    ? "No matching batches"
-    : view === "expiring"
-      ? "No batches expiring soon"
-      : view === "expired"
-        ? "No expired batches"
-        : "No batches yet"
-  // A first-use empty state is the title alone.
-  const emptyDescription = filtered
-    ? "Try another item, batch number or supplier."
-    : undefined
-
-  const closeLot = () => onSearchChange({ batch: undefined })
-  const lotSheet = (
-    <LotSheet
-      row={sheetRow}
-      batchId={search.batch}
-      lookup={{
-        isLoading: linkedBatch.isLoading,
-        error: linkedBatch.error,
-        onRetry: () => void linkedBatch.refetch(),
-      }}
-      onClose={closeLot}
-      onTask={
-        canManage
-          ? (kind, variantId) => {
-              closeLot()
-              setTaskSheet({ kind, variantId })
-            }
-          : undefined
-      }
-      sheetLayout={lotLayout}
-      presentation={pageOpen ? "page" : "drawer"}
-      onBack={() => lotPage.back(closeLot)}
-    />
-  )
+  const [taskSheet, setTaskSheet] = useState<LotTask | null>(null)
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      {pageOpen ? lotSheet : null}
-      <Tabs
-        hidden={pageOpen}
-        value={view}
-        onValueChange={(value) => openView(value as LotView)}
-      >
-        <WorkspaceToolbar
-          title="Batches & expiry"
-          titleIcon={Tag01Icon}
-          viewRow
-          view={
-            <RegisterViewTabs
-              label="Batch views"
-              views={LOT_VIEWS}
-              tabs={shownTabs}
-              active={view}
-              onOpen={openView}
-              onAdd={tabs.add}
-              onRemove={tabs.remove}
-            />
-          }
-          search={{
-            id: "lot-search",
-            label: "Search batches",
-            placeholder: "Find item, batch number or supplier",
-            shortPlaceholder: "Search",
-            value: text,
-            onValueChange: setText,
-          }}
-          actions={
-            <RegisterDisplayMenu<LotSortKey, OptionalLotColumn>
-              sortKey={sort.key}
-              direction={sort.direction}
-              options={LOT_SORT_OPTIONS}
-              onSortChange={setSort}
-              columns={OPTIONAL_LOT_COLUMNS}
-              hiddenColumns={columnState.hidden}
-              onToggleColumn={columnState.toggle}
-            />
-          }
-          filters={{
-            appliedCount,
-            onClear: () => onSearchChange(clearFilters),
-            children: (
-              <FieldGroup>
-                {view === "all" ? (
-                  <FilterChoice
-                    id="lot-status-filter"
-                    icon={CheckmarkCircle02Icon}
-                    label="Status"
-                    anyLabel="Any status"
-                    value={search.status ?? ""}
-                    onChange={(value) =>
-                      onSearchChange({
-                        status: LOT_STATUSES.find((status) => status === value),
-                      })
-                    }
-                    options={LOT_STATUS_OPTIONS}
-                  />
-                ) : null}
-                <FilterChoice
-                  id="lot-location-filter"
-                  icon={Location01Icon}
-                  label="Location"
-                  anyLabel="Any location"
-                  value={search.location ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({ location: value || undefined })
-                  }
-                  options={locationOptions}
-                />
-              </FieldGroup>
-            ),
-          }}
-          chips={chips}
-          moreLabel="More batch actions"
-          moreActions={[
-            download,
-            ...(canManage
-              ? [
-                  {
-                    label: "Batch settings",
-                    icon: Settings01Icon,
-                    onSelect: () => setTaskSheet({ kind: "settings" }),
-                  },
-                  {
-                    label: "Assign old stock to a batch",
-                    icon: Tag01Icon,
-                    onSelect: () => setTaskSheet({ kind: "assign" }),
-                  },
-                ]
-              : []),
-          ]}
-        />
-        <RegisterContent
-          aria-label={caption}
-
-          data-view={view}
-        >
-          <RegisterRecords
-            register={register}
-            columns={columns}
-            caption={caption}
-            empty={
-              <RegisterEmpty
-                icon={Tag01Icon}
-                title={emptyTitle}
-                description={emptyDescription}
-                filtered={filtered}
-                onClearFilters={() => {
-                  setText("")
-                  onSearchChange({ ...clearFilters, q: undefined })
-                }}
-              />
+    <DatabaseRegisterPage
+      definition={{
+        title: "Batches & expiry",
+        icon: Tag01Icon,
+        moreLabel: "More batch actions",
+        noun: ["batch", "batches"],
+        // The frame and Download keep the register's short name.
+        label: lotLabel,
+        views: {
+          storageKey: LOT_VIEWS_STORAGE_KEY,
+          defaults: DEFAULT_LOT_VIEWS,
+          firstGroup: "status",
+        },
+        columns,
+        filters,
+        groups,
+        rowId: lotRowId,
+        rowLabel: lotRowLabel,
+        face: lotFace,
+        rowMuted: (row) => row.status === "empty",
+        // Status and Location rules the query cannot say hold on its rows.
+        rowInView: (row, view) => passesServerRules(row, view, columns),
+        search: {
+          label: "Search batches",
+          placeholder: "Find item, batch number or supplier",
+        },
+        source: {
+          kind: "paged",
+          queryOf: lotQueryOf,
+          queryKey: lotRegisterKey,
+          fetchPage: fetchLotPage,
+          // A status follows the batch's stock and expiry date, so cards
+          // do not move between lanes.
+          lanes: lotLanes,
+        },
+        empty: {
+          icon: Tag01Icon,
+          // A view's own filters are the view; the search narrows it.
+          words: ({ searched, view }) => {
+            if (searched)
+              return {
+                title: "No matching batches",
+                description: "Try another item, batch number or supplier.",
+                filtered: true,
+              }
+            const status = lotQueryOf(view, "").status
+            // A first-use empty state is the title alone.
+            return {
+              title:
+                status === "expiring"
+                  ? "No batches expiring soon"
+                  : status === "expired"
+                    ? "No expired batches"
+                    : "No batches yet",
+              filtered: false,
             }
-            selectedId={search.batch}
-            onOpen={openRow}
-            sort={sort}
-            columnMenu={columnState.menu}
-            recovery="Batches could not be loaded. Check the connection and try again."
+          },
+        },
+        loadError: {
+          title: "Could not load batches",
+          recovery:
+            "Batches could not be loaded. Check the connection and try again.",
+        },
+      }}
+      url={{ search, onChange: onSearchChange, onPush: onSearchPush }}
+      access={{ allowed: canView, action: "view batches" }}
+      legacy={LOT_LEGACY_LINKS}
+      record={{
+        key: "batch",
+        layoutStorageKey: LOT_LAYOUT_STORAGE_KEY,
+        fullPage: "in-place",
+        render: (slot) => (
+          <LotRecord
+            slot={slot}
+            enabled={canView}
+            onTask={
+              canManage
+                ? (kind, variantId) => {
+                    slot.onClose()
+                    setTaskSheet({ kind, variantId })
+                  }
+                : undefined
+            }
           />
-        </RegisterContent>
-      </Tabs>
-      {pageOpen ? null : lotSheet}
+        ),
+      }}
+      moreActions={
+        canManage
+          ? [
+              {
+                label: "Batch settings",
+                icon: Settings01Icon,
+                onSelect: () => setTaskSheet({ kind: "settings" }),
+              },
+              {
+                label: "Assign old stock to a batch",
+                icon: Tag01Icon,
+                onSelect: () => setTaskSheet({ kind: "assign" }),
+              },
+            ]
+          : []
+      }
+    >
       <LotSettingsSheet
         open={taskSheet?.kind === "settings"}
         variantId={taskSheet?.variantId}
@@ -426,6 +238,50 @@ export function LotsWorkspace({
         variantId={taskSheet?.variantId}
         onClose={() => setTaskSheet(null)}
       />
-    </div>
+    </DatabaseRegisterPage>
+  )
+}
+
+/**
+ * The open batch: the register's row, or, for a linked batch outside the
+ * loaded pages, the batch fetched on its own.
+ */
+function LotRecord({
+  slot,
+  enabled,
+  onTask,
+}: {
+  slot: DatabaseRecordSlot<LotRegisterRow>
+  enabled: boolean
+  onTask?: (kind: "settings" | "assign", variantId: string) => void
+}) {
+  const batchId = slot.id
+  const linkedBatch = useQuery({
+    queryKey: keys.lotRegister(JSON.stringify({ id: batchId })),
+    queryFn: ({ signal }) =>
+      fetchLotRegister({ id: batchId, limit: 1 }, signal),
+    enabled: enabled && Boolean(batchId) && !slot.row,
+  })
+  const row = batchId
+    ? (slot.row ?? linkedBatch.data?.rows.find((item) => item.id === batchId))
+    : undefined
+  return (
+    <LotSheet
+      views={slot.views}
+      row={row}
+      batchId={batchId}
+      lookup={{
+        isLoading: linkedBatch.isLoading,
+        error: linkedBatch.error,
+        onRetry: () => void linkedBatch.refetch(),
+      }}
+      onClose={slot.onClose}
+      onTask={onTask}
+      sheetLayout={slot.sheetLayout}
+      presentation={slot.presentation}
+      onBack={slot.onBack}
+      ids={slot.ids}
+      onSwitch={slot.onSwitch}
+    />
   )
 }

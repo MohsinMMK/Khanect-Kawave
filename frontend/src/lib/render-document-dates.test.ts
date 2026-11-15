@@ -29,7 +29,7 @@ describe("immutable document transaction-date presentation v1", () => {
         },
         posted_at: recorded,
       }).transactionDateNote
-    ).toBe("Date (Qatar time) set when saved.")
+    ).toBe("Date (shop time) set when saved.")
   })
   it("does not enrich absent, invalid or legacy frozen dates, substitute a live posted timestamp for sealed null issue time or manufacture one from an issued calendar date", () => {
     const renderDocuments = [

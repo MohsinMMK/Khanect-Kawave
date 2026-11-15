@@ -1,24 +1,17 @@
 /**
- * The Console shops register: its views, sort orders, columns and where each
- * shop stands, with the URL search contract (`/console`) from
- * `console-route-search`. Defaults (All shops, newest first, any activity, no
- * open sheet) stay out of the URL. The list is not paged, so views, search and
+ * The Console shops register: where each shop stands and the older views
+ * (now the register's saved views, `console-shop-database`), with the URL
+ * search contract (`/console`) from `console-route-search`. The search and
+ * the open shop are the URL's; the list is not paged, so views, search and
  * sort apply in the browser.
  */
 import { HourglassIcon, Store01Icon } from "@hugeicons/core-free-icons"
 
 import type { MessageKey } from "@/lib/i18n/i18n"
 import type { StatusTone } from "@/lib/status-tones"
-import { splitSort } from "@/lib/register-state"
 
 import { isWaitingForApproval, type ConsoleShop } from "./console-api"
-import {
-  DEFAULT_CONSOLE_SORT,
-  type ConsoleActivity,
-  type ConsoleSearch,
-  type ConsoleSortKey,
-  type ConsoleView,
-} from "./console-route-search"
+import type { ConsoleSearch, ConsoleView } from "./console-route-search"
 
 export {
   CONSOLE_ACTIVITIES,
@@ -60,43 +53,14 @@ export function consoleSection(view: ConsoleView): ConsoleSection {
     : "shops"
 }
 
-/** The URL search that opens a view (All shops is the bare `/console`). */
+/**
+ * The URL search that opens a view: the register opens the saved view that
+ * matches (All shops for `all`) and takes `view` out of the URL again.
+ */
 export function consoleViewSearch(view: ConsoleView): ConsoleSearch {
-  return view === "all" ? {} : { view }
+  return { view }
 }
 
-export function consoleSort(search: ConsoleSearch): {
-  key: ConsoleSortKey
-  direction: "asc" | "desc"
-} {
-  return splitSort(search.sort ?? DEFAULT_CONSOLE_SORT)
-}
-
-/** Names read A to Z first; dates start newest first. */
-export function initialConsoleDirection(key: ConsoleSortKey): "asc" | "desc" {
-  return key === "name" ? "asc" : "desc"
-}
-
-/** Every List column, in its default order. */
-export const CONSOLE_COLUMN_IDS = [
-  "name",
-  "status",
-  "owner",
-  "email",
-  "users",
-  "active",
-  "created",
-  "finished",
-] as const
-export type ConsoleColumn = (typeof CONSOLE_COLUMN_IDS)[number]
-/** The shop's name always shows; every other column may be hidden. */
-export type OptionalConsoleColumn = Exclude<ConsoleColumn, "name">
-export const OPTIONAL_CONSOLE_COLUMN_IDS = CONSOLE_COLUMN_IDS.filter(
-  (id): id is OptionalConsoleColumn => id !== "name"
-)
-
-export const CONSOLE_COLUMNS_STORAGE_KEY = "kawave.console.hidden-columns"
-export const CONSOLE_COLUMN_ORDER_STORAGE_KEY = "kawave.console.column-order"
 export const CONSOLE_ACTIONS_STORAGE_KEY = "kawave.console.shop-actions"
 export const CONSOLE_LAYOUT_STORAGE_KEY = "kawave.console.shop-layout"
 
@@ -167,27 +131,6 @@ function instant(value: string | null): number {
   return Number.isNaN(time) ? 0 : time
 }
 
-/** The shops in the chosen order; ties fall back to the name. */
-export function sortShops(
-  shops: readonly ConsoleShop[],
-  key: ConsoleSortKey,
-  direction: "asc" | "desc"
-): ConsoleShop[] {
-  const sign = direction === "asc" ? 1 : -1
-  const byName = (a: ConsoleShop, b: ConsoleShop) =>
-    a.shop_name.localeCompare(b.shop_name) ||
-    a.business_id.localeCompare(b.business_id)
-  return [...shops].sort((a, b) => {
-    const order =
-      key === "name"
-        ? byName(a, b)
-        : key === "created"
-          ? instant(a.created_at) - instant(b.created_at)
-          : instant(a.last_seen_at) - instant(b.last_seen_at)
-    return order * sign || byName(a, b)
-  })
-}
-
 /** Shop name, owner name and owner email, ignoring case. */
 export function matchesShopSearch(shop: ConsoleShop, query: string): boolean {
   const needle = query.trim().toLocaleLowerCase()
@@ -195,12 +138,4 @@ export function matchesShopSearch(shop: ConsoleShop, query: string): boolean {
   return [shop.shop_name, shop.owner_name, shop.owner_email].some((value) =>
     value.toLocaleLowerCase().includes(needle)
   )
-}
-
-export function matchesShopActivity(
-  shop: ConsoleShop,
-  activity: ConsoleActivity | undefined
-): boolean {
-  if (!activity) return true
-  return activity === "opened" ? Boolean(shop.last_seen_at) : !shop.last_seen_at
 }

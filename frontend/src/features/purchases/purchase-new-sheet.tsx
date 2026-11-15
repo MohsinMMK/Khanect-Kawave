@@ -660,6 +660,7 @@ export function NewPurchaseSheet({
         <AddItemSheet
           key={newItemKey}
           purpose="purchase"
+          canSetCost={user?.role === "owner"}
           open={newItemOpen}
           onOpenChange={setNewItemOpen}
           initialKind={itemKind}

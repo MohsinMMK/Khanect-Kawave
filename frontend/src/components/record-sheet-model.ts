@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import type { RegisterPickerWords } from "@/components/register-view-tabs"
+import type { RecordPickerWords } from "@/components/record-action-picker"
 import { buttonVariants } from "@/components/ui/button"
 import { useIsMobile } from "@/hooks/use-mobile"
 
@@ -17,7 +17,7 @@ export const ACTION_CHIP_CLASS = buttonVariants({
 })
 
 /** The words for a record header's + Action picker. */
-export const ACTION_PICKER_WORDS: RegisterPickerWords = {
+export const ACTION_PICKER_WORDS: RecordPickerWords = {
   button: "Action",
   buttonLabel: "Add or remove actions",
   title: "Actions",

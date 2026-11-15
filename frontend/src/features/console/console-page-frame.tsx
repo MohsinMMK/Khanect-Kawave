@@ -1,10 +1,17 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from "react"
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { SearchIcon } from "@hugeicons/core-free-icons"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 
 import { AppFrame } from "@/components/app-frame"
+import { useDatabaseRegisterView } from "@/components/database/use-database-register-page"
 import { KawaveMark } from "@/components/kawave-mark"
 import { AccountMenu } from "@/components/sidebar-account-menu"
 import { SidebarTitle } from "@/components/sidebar-title"
@@ -55,6 +62,11 @@ import {
 } from "./console-register"
 import { ConsoleSearch, type ConsolePage } from "./console-search"
 import {
+  SHOP_VIEWS_STORAGE_KEY,
+  defaultShopViews,
+  viewSection,
+} from "./console-shop-database"
+import {
   useConsoleEnded,
   useConsoleOperator,
   useOperatorAppearance,
@@ -101,12 +113,24 @@ const PLACE_BY_PATH = new Map<string, ConsoleNavKey>(
 
 function useConsolePlace(): { place: ConsolePlace; exact: boolean } {
   const location = useRouterState({ select: (state) => state.location })
+  const t = useT()
+  // The shops register's open saved view tells Approvals from Shops once a
+  // link's `view` has been read and left the URL.
+  const defaults = useMemo(() => defaultShopViews(t), [t])
+  const activeView = useDatabaseRegisterView({
+    storageKey: SHOP_VIEWS_STORAGE_KEY,
+    defaults,
+    firstGroup: "standing",
+  })
   const path = location.pathname.replace(/\/$/, "")
   if (path === "/console") {
-    const view =
-      validateConsoleSearch(location.search as Record<string, unknown>).view ??
-      "all"
-    return { place: consoleSection(view), exact: true }
+    const { view } = validateConsoleSearch(
+      location.search as Record<string, unknown>
+    )
+    return {
+      place: view ? consoleSection(view) : viewSection(activeView),
+      exact: true,
+    }
   }
   const page = PLACE_BY_PATH.get(path)
   if (page) return { place: page, exact: true }

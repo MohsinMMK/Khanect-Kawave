@@ -1,0 +1,72 @@
+import type { QueryClient } from "@tanstack/react-query"
+
+import { fetchDocumentPage, fetchSalesSummary } from "@/lib/api"
+import { keys } from "@/lib/query-keys"
+
+import { salesSummaryQueryKey } from "./invoice-followup-keys"
+import type { RegisterQuery } from "./invoice-register-query"
+import type { InvoicePaymentFilter } from "./invoice-search"
+
+/** The server query of an invoice register view (search, filters, sort). */
+export type InvoiceQuery = Omit<RegisterQuery, "limit">
+
+/** The cache key of one invoice query at one page size. */
+export function invoicePagesKey(query: InvoiceQuery, limit: number) {
+  return keys.documentPages(
+    JSON.stringify({ register: "invoices", ...query, limit })
+  )
+}
+
+/**
+ * One offset page of invoices or returns. While nothing is searched, the
+ * first page of a payment-filtered invoice query also reads the sales
+ * summary, so the register and each Payment lane count all their records
+ * (the summary counts every sale in the date range).
+ */
+export async function fetchInvoicePage(
+  queryClient: QueryClient,
+  query: InvoiceQuery,
+  offset: number,
+  limit: number,
+  signal?: AbortSignal
+) {
+  const counted =
+    offset === 0 &&
+    query.scope === "sale" &&
+    !query.settledSearch &&
+    query.payment.length > 0
+  const range = { date_from: query.dateFrom, date_to: query.dateTo }
+  const [page, summary] = await Promise.all([
+    fetchDocumentPage(
+      {
+        scope: query.scope,
+        search: query.settledSearch || undefined,
+        date_from: query.dateFrom,
+        date_to: query.dateTo,
+        payment_state: query.scope === "sale" ? query.payment : undefined,
+        sort: query.sort,
+        offset,
+        limit,
+      },
+      signal
+    ),
+    counted
+      ? queryClient
+          .fetchQuery({
+            queryKey: salesSummaryQueryKey(range),
+            queryFn: () => fetchSalesSummary(range),
+          })
+          .catch(() => undefined)
+      : undefined,
+  ])
+  const count = summary
+    ? query.payment.reduce(
+        (sum, state: InvoicePaymentFilter) => sum + summary[state].count,
+        0
+      )
+    : undefined
+  return {
+    ...page,
+    total: count === undefined ? undefined : Math.max(count, page.rows.length),
+  }
+}

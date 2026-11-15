@@ -15,6 +15,7 @@ import {
   within,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { openToolbarSearch } from "@/test/toolbar-search"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import {
@@ -26,7 +27,7 @@ import type { AuthUser, StockMovement } from "@/lib/types"
 import {
   MOVEMENT_VIEW_VALUES,
   type StockMovementsSearch,
-} from "./stock-movement-model"
+} from "./inventory-search"
 import { StockMovementsWorkspace } from "./stock-movements-workspace"
 
 const authMock = vi.hoisted(() => ({
@@ -51,6 +52,8 @@ vi.mock("@/components/ui/sidebar", () => ({
 }))
 
 afterEach(() => {
+  window.localStorage.clear()
+  window.sessionStorage.clear()
   authMock.user = { id: "u1", username: "books", role: "accountant" }
   vi.unstubAllGlobals()
   Object.defineProperty(window, "innerWidth", {
@@ -251,34 +254,29 @@ describe("StockMovementsWorkspace", () => {
     )
     await user.click(
       screen.getByRole("button", {
-        name: /Show stock history for Movement product/,
+        name: /Open Movement product · Quantity stock/,
       })
     )
-    const sheet = await screen.findByRole("dialog", {
-      name: "Movement product · Quantity stock",
+    const sheet = await screen.findByRole("complementary", {
+      name: /Movement product · Quantity stock, .*stock history page/,
     })
     expect(
       within(sheet).getByText(/original location was not recorded/i)
     ).toBeInTheDocument()
-    // Times are Qatar time, named as on documents: the register column and
-    // the sheet's row.
-    expect(screen.getAllByText("Date (Qatar time)")).toHaveLength(2)
+    // Times are shop time, named as on documents: the register column and
+    // the peek's property.
+    expect(
+      screen.getAllByText("Date (shop time)").length
+    ).toBeGreaterThanOrEqual(2)
     await user.click(within(sheet).getByRole("button", { name: "Close" }))
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", {
-          name: "Movement product · Quantity stock",
-        })
-      ).toBeNull()
-    )
+    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull())
 
-    await user.click(screen.getByRole("button", { name: "Next page" }))
+    await user.click(screen.getByRole("button", { name: "Load more" }))
     await waitFor(() =>
       expect(urls.some((url) => url.includes("cursor="))).toBe(true)
     )
   })
 
-  // Previous/Next mechanics are covered in table-pager.test.tsx.
   it("starts a view changed through the URL from the first page", async () => {
     mockDependencies(() => json({ rows: [], next_cursor: null, limit: 50 }))
     const base = vi.mocked(fetch).getMockImplementation()!
@@ -298,13 +296,12 @@ describe("StockMovementsWorkspace", () => {
     const router = renderRoutedWorkspace()
 
     expect(await screen.findByText("SALE-0001")).toBeInTheDocument()
-    // On page 2, a link to another view (the sidebar, Back) keeps this page
-    // mounted; the new view still starts from its first entry.
-    await user.click(screen.getByRole("button", { name: "Next page" }))
+    // After loading more, an old link to another view (the sidebar, Back)
+    // keeps this page mounted; the new view still starts from its first
+    // entries and the link leaves the URL.
+    await user.click(screen.getByRole("button", { name: "Load more" }))
     await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Previous page" })
-      ).not.toHaveAttribute("aria-disabled")
+      expect(requestedUrls().some((url) => url.includes("cursor="))).toBe(true)
     )
     await router.navigate({
       to: "/stock-movements",
@@ -320,26 +317,32 @@ describe("StockMovementsWorkspace", () => {
         (url) => url.includes("event_kind=sale") && url.includes("cursor=")
       )
     ).toEqual([])
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
+    expect(screen.getByRole("button", { name: /^Sales/ })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
   })
 
-  it("switches the view from its tabs and writes it to the URL", async () => {
+  it("switches the view from its tabs and asks the server for that type", async () => {
     mockDependencies(json({ rows: [], next_cursor: null, limit: 50 }))
     const user = userEvent.setup()
-    const router = renderRoutedWorkspace()
+    renderWorkspace()
 
     expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
-    await user.click(screen.getByRole("tab", { name: "Sales" }))
-
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ view: "sale" })
-    )
+    await user.click(screen.getByRole("button", { name: "Sales" }))
     await waitFor(() =>
       expect(
         requestedUrls().some((url) => url.includes("event_kind=sale"))
       ).toBe(true)
     )
-    await user.click(screen.getByRole("tab", { name: "All entries" }))
-    await waitFor(() => expect(router.state.location.search).toEqual({}))
+    await user.click(screen.getByRole("button", { name: "All entries" }))
+    await waitFor(() => {
+      const lists = requestedUrls().filter((url) =>
+        url.includes("/api/inventory/stock-movements")
+      )
+      expect(lists.at(-1)).not.toContain("event_kind=")
+    })
   })
 
   it("downloads every CSV page by the cursor in its header, with no extra list request", async () => {
@@ -378,7 +381,7 @@ describe("StockMovementsWorkspace", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
     const user = userEvent.setup()
     renderWorkspace()
-    await screen.findAllByText("Date (Qatar time)")
+    await screen.findByText("SALE-0001")
     const listedBefore = listUrls.length
 
     await user.click(
@@ -396,57 +399,6 @@ describe("StockMovementsWorkspace", () => {
     // The pages join under one header.
     expect(await blobs[0]!.text()).toBe("entry,quantity\nFirst,2\nSecond,1\n")
     expect(listUrls).toHaveLength(listedBefore)
-  })
-
-  it("looks up an IMEI or serial number exactly and says when it matches nothing or could not be checked", async () => {
-    mockDependencies(json({ rows: [], next_cursor: null, limit: 50 }))
-    const base = vi.mocked(fetch).getMockImplementation()!
-    vi.mocked(fetch).mockImplementation(async (input, init) =>
-      typeof input === "string" && input.includes("imei=111111111111111")
-        ? Promise.reject(new TypeError("Failed to fetch"))
-        : base(input, init)
-    )
-    const user = userEvent.setup()
-    renderWorkspace()
-    expect(await screen.findByText("No stock history yet")).toBeInTheDocument()
-    const applyNumber = async (value: string) => {
-      // A number that finds no device keeps the filters open.
-      if (!screen.queryByLabelText("IMEI or serial number"))
-        await user.click(screen.getByRole("button", { name: /Filters/ }))
-      const field = await screen.findByLabelText("IMEI or serial number")
-      await user.clear(field)
-      await user.type(field, value)
-      await user.click(screen.getByRole("button", { name: "Apply filters" }))
-    }
-
-    await applyNumber("000000000000000")
-    expect(
-      await screen.findByText("No device has this IMEI or serial number.")
-    ).toBeInTheDocument()
-    expect(requestedUrls().some((url) => url.includes("device_id="))).toBe(
-      false
-    )
-
-    await applyNumber("111111111111111")
-    expect(
-      await screen.findByText(
-        "We couldn't check this IMEI or serial number. Try again."
-      )
-    ).toBeInTheDocument()
-    expect(requestedUrls().some((url) => url.includes("device_id="))).toBe(
-      false
-    )
-
-    // A device beyond the loaded list is found by its exact number.
-    await applyNumber("356938035643809")
-    await waitFor(() =>
-      expect(
-        requestedUrls().some((url) => url.includes("device_id=dev-900"))
-      ).toBe(true)
-    )
-    expect(
-      screen.queryByText("No device has this IMEI or serial number.")
-    ).not.toBeInTheDocument()
   })
 
   it("does not expose values to cashiers and names returns, reversals and transfer legs by where they came from", async () => {
@@ -517,7 +469,7 @@ describe("StockMovementsWorkspace", () => {
     expect(screen.queryByText("Stock correction")).not.toBeInTheDocument()
   })
 
-  it("renders a near-midnight instant in Qatar shop time and opens each movement in its record sheet with source, entry and reason", async () => {
+  it("renders a near-midnight instant in Qatar shop time and opens each movement in its peek with source, entry and reason", async () => {
     mockDependencies(
       json({
         rows: [
@@ -555,18 +507,18 @@ describe("StockMovementsWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
 
-    // Nothing opens until a row is chosen; there is no side pane.
+    // Nothing opens until a row is chosen.
     await screen.findByText("PUR-0002")
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(screen.queryByRole("complementary")).toBeNull()
 
     await user.click(
       screen.getByRole("button", {
-        name: /Show stock history for Second product/,
+        name: /Open Second product · Quantity stock/,
       })
     )
-    const sheet = await screen.findByRole("dialog", {
-      name: "Second product · Quantity stock",
+    const sheet = await screen.findByRole("complementary", {
+      name: /Second product · Quantity stock, .*stock history page/,
     })
     expect(
       within(sheet).getByRole("link", {
@@ -579,15 +531,14 @@ describe("StockMovementsWorkspace", () => {
       within(sheet).getByRole("button", { name: "Technical details" })
     )
     expect(within(sheet).getByText("journal-2")).toBeVisible()
-    expect(
-      within(within(sheet).getByRole("region", { name: "Details" })).getByText(
-        "Sale"
-      )
-    ).toBeInTheDocument()
-    // Posted history is read-only: no save or edit action in the sheet.
+    // The type is one of the peek's properties.
+    expect(within(sheet).getByText("Sale")).toBeInTheDocument()
+    // Posted history is read-only: no save or edit action in the peek.
     expect(
       within(sheet).queryByRole("button", { name: /save|edit/i })
     ).toBeNull()
+    for (const field of within(sheet).queryAllByRole("textbox"))
+      expect(field).toHaveAttribute("readonly")
   })
 
   it("searches the whole history on the server from a phone, keeps q in the URL and clears it", async () => {
@@ -614,25 +565,17 @@ describe("StockMovementsWorkspace", () => {
     const user = userEvent.setup()
     const router = renderRoutedWorkspace("/stock-movements?view=sale")
     await screen.findByText("SALE-0001")
+    // An old link's view opens once and leaves the URL.
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
     // A row outside the first page is not loaded until the server finds it.
     expect(screen.queryByText("PUR-0002")).not.toBeInTheDocument()
 
-    const searchButton = screen.queryByRole("button", {
-      name: "Search stock history",
-    })
-    if (searchButton) await user.click(searchButton)
-    const searchBox = screen.getByRole("textbox", {
-      name: "Search stock history",
-    })
+    const searchBox = await openToolbarSearch(user, "Search stock history")
     await user.type(searchBox, "pur-0002")
     expect(await screen.findByText("PUR-0002")).toBeInTheDocument()
     expect(screen.queryByText("SALE-0001")).not.toBeInTheDocument()
-    expect(screen.getByText("1–1")).toBeInTheDocument()
     await waitFor(() =>
-      expect(router.state.location.search).toEqual({
-        view: "sale",
-        q: "pur-0002",
-      })
+      expect(router.state.location.search).toEqual({ q: "pur-0002" })
     )
     // Search goes to the API with the view, settled once (not per letter).
     const searched = requestedUrls().filter((url) => url.includes("search="))
@@ -650,15 +593,24 @@ describe("StockMovementsWorkspace", () => {
         "Nothing matches this search. Try other words or clear it."
       )
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Clear filters" }))
-    expect(await screen.findByText("SALE-0001")).toBeInTheDocument()
-    expect(searchBox).toHaveValue("")
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ view: "sale" })
+    // The empty state's Clear filters, not the toolbar's.
+    await user.click(
+      within(
+        screen
+          .getByText("No matching stock history")
+          .closest<HTMLElement>('[data-slot="empty"]')!
+      ).getByRole("button", { name: "Clear filters" })
     )
+    expect(await screen.findByText("SALE-0001")).toBeInTheDocument()
+    // The field is empty, or has folded back into its icon.
+    const cleared = screen.queryByRole("textbox", {
+      name: "Search stock history",
+    })
+    if (cleared) expect(cleared).toHaveValue("")
+    await waitFor(() => expect(router.state.location.search).toEqual({}))
   })
 
-  it("opens with the URL's search and applies a device filter on top of it", async () => {
+  it("opens with the URL's search", async () => {
     mockDependencies(
       json({
         rows: [movement("first", false, { document_number: "PUR-0002" })],
@@ -666,38 +618,13 @@ describe("StockMovementsWorkspace", () => {
         limit: 50,
       })
     )
-    const user = userEvent.setup()
     renderRoutedWorkspace("/stock-movements?q=PUR-0002")
     expect(await screen.findByText("PUR-0002")).toBeInTheDocument()
     expect(
-      screen.getByRole("textbox", { name: "Search stock history" })
+      await openToolbarSearch(userEvent.setup(), "Search stock history")
     ).toHaveValue("PUR-0002")
     expect(requestedUrls().some((url) => url.includes("search=PUR-0002"))).toBe(
       true
-    )
-
-    await user.click(screen.getByRole("button", { name: "Filters" }))
-    const filterPopover = screen.getByRole("dialog", { name: "Filters" })
-    await user.type(
-      within(filterPopover).getByRole("textbox", {
-        name: "IMEI or serial number",
-      }),
-      "490154203237518"
-    )
-    await user.click(
-      within(filterPopover).getByRole("button", { name: "Apply filters" })
-    )
-    await waitFor(() =>
-      expect(
-        requestedUrls().some(
-          (url) =>
-            url.includes("device_id=dev-7") && url.includes("search=PUR-0002")
-        )
-      ).toBe(true)
-    )
-    // Applied filters close the popover so the list is visible again.
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Filters" })).toBeNull()
     )
   })
 

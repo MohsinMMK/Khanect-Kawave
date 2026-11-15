@@ -11,7 +11,7 @@ case "$verification_mode" in
   -h|--help)
     printf 'Usage: %s [quick|full|focused BASE]\n' "$0"
     printf 'quick: all normal format, lint, type, unit tests, and frontend build (unchanged frontend steps replay)\n'
-    printf 'full: quick checks uncached, plus both audits and all owned integration tests\n'
+    printf 'full: quick checks uncached, plus both audits, all owned integration tests and the browser journeys\n'
     printf 'focused BASE: conservative affected lanes, including uncommitted source; not full validation\n'
     exit 0 ;;
   *) printf 'Unknown verification mode: %s\n' "$verification_mode" >&2; exit 2 ;;
@@ -75,12 +75,16 @@ if [[ "$verification_mode" == full ]]; then
   # then run every integration test in parallel lanes with one PostgreSQL container each.
   integration_dir="$(mktemp -d "${TMPDIR:-/tmp}/kawave-full-integration.XXXXXX")"
   python3 "$repository_root/scripts/ci-shards.py" prepare --artifact-dir "$integration_dir/compiled"
-  CI_PLAN_JSON="$(python3 "$repository_root/scripts/ci-plan.py" --full)" \
+  # The local run is not sharing a busy CI host, so the strict growth ratios apply.
+  CI_PLAN_JSON="$(python3 "$repository_root/scripts/ci-plan.py" --full)" KAWAVE_PERF_STRICT=1 \
     python3 "$repository_root/scripts/ci-shards.py" run-lanes --artifact-dir "$integration_dir/compiled"
   rm -rf "$integration_dir"
   KAWAVE_TASK_CACHE=0 bash "$repository_root/scripts/ci-checks.sh" frontend
   (cd "$repository_root/frontend" && pnpm audit --json)
   bash "$repository_root/scripts/ci-checks.sh" python
+  # Last, because it is the slowest: the browser journeys on their own
+  # disposable runtime (database 55200, API 18100, frontend 15200).
+  E2E_SKIP_BUILD=1 bash "$repository_root/scripts/e2e-local.sh"
   exit 0
 fi
 

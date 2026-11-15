@@ -8,7 +8,6 @@ import {
   optionalSearchPage,
   optionalSearchText,
 } from "@/lib/route-search"
-import { sortValues } from "@/lib/register-state"
 import type {
   SalesWorkKind,
   SalesWorkSort,
@@ -23,9 +22,9 @@ const SALES_WORK_KINDS = [
 ] as const satisfies readonly SalesWorkKind[]
 
 /**
- * Register views that appear in the URL. The default List view is omitted;
- * a new view adds its value here, an entry in `QUOTE_VIEWS`
- * (quote-views.ts) and a case in `QuoteViewContent` (quotes-page.tsx).
+ * Register views older links name in the URL. Views now live in the
+ * shared database views (quote-database.tsx); `QuotesPage` opens the
+ * matching one once and clears the parameter.
  */
 const QUOTE_URL_VIEWS = ["list", "board", "cards", "overview"] as const
 type QuoteUrlView = (typeof QUOTE_URL_VIEWS)[number]
@@ -54,7 +53,9 @@ export type QuotesSearch = {
 }
 
 /** Only an exact `<key>_<asc|desc>`; extra segments are dropped. */
-const QUOTE_SORTS: readonly SalesWorkSort[] = sortValues(QUOTE_SORT_KEYS)
+const QUOTE_SORTS: readonly SalesWorkSort[] = QUOTE_SORT_KEYS.flatMap(
+  (key) => [`${key}_asc`, `${key}_desc`] as const
+)
 
 function parseSort(value: unknown): SalesWorkSort | undefined {
   const sort = optionalSearchChoice(value, QUOTE_SORTS)

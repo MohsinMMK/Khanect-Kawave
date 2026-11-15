@@ -189,6 +189,33 @@ export type InventoryLocation = {
   updated_at: string
 }
 
+/** One roll size loaded in a label printer; `across` labels sit side by side. */
+export type LabelRoll = {
+  width_mm: number
+  height_mm: number
+  gap_mm: number
+  across: number
+}
+
+/** A shop label printer by brand and model, with the rolls it takes. */
+export type LabelPrinter = {
+  id: string
+  brand: string
+  model: string | null
+  print_width_mm: number | null
+  rolls: LabelRoll[]
+  version: number
+  created_at: string
+  updated_at: string
+}
+
+export type LabelPrinterWrite = {
+  brand: string
+  model: string | null
+  print_width_mm: number | null
+  rolls: LabelRoll[]
+}
+
 export type StockMovement = {
   id: string
   occurred_at: string
@@ -1057,6 +1084,8 @@ export type Variant = {
   base_unit_name?: string | null
   base_unit_symbol?: string | null
   base_selling_price: string | null
+  /** The owner's reference cost: shown to staff, never posted. */
+  reference_cost?: string | null
   is_active: boolean
 }
 
@@ -2014,6 +2043,8 @@ export type SellVariant = {
   name: string
   tracking_mode: string
   base_selling_price: string | null
+  /** The owner's reference cost: shown to staff, never posted. */
+  reference_cost?: string | null
   base_unit_symbol: string | null
   is_active: boolean
 }

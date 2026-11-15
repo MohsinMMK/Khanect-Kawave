@@ -237,6 +237,8 @@ pub struct Variant {
     pub base_unit_name: Option<String>,
     pub base_unit_symbol: Option<String>,
     pub base_selling_price: Option<String>,
+    /// The owner's reference cost: shown to staff, never posted.
+    pub reference_cost: Option<String>,
     pub is_active: bool,
 }
 
@@ -253,6 +255,9 @@ pub struct VariantWrite {
     pub base_unit_id: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_optional_nullable")]
     pub trim_id: Option<Option<String>>,
+    /// Owner only (checked by the route); `null` or missing leaves it unset.
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    pub reference_cost: Option<Option<String>>,
     pub is_active: Option<bool>,
 }
 
@@ -273,6 +278,9 @@ pub struct VariantPatch {
     pub base_unit_id: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_optional_nullable")]
     pub trim_id: Option<Option<String>>,
+    /// Owner only (checked by the route); `null` clears it.
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    pub reference_cost: Option<Option<String>>,
     pub is_active: Option<bool>,
 }
 
@@ -323,6 +331,8 @@ pub struct SellVariant {
     pub name: String,
     pub tracking_mode: String,
     pub base_selling_price: Option<String>,
+    /// The owner's reference cost; every role that sells may see it.
+    pub reference_cost: Option<String>,
     pub base_unit_symbol: Option<String>,
     pub is_active: bool,
 }
@@ -339,7 +349,7 @@ pub struct SellService {
 pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppError> {
     let rows = sqlx::query(
         "SELECT v.id, v.sku, v.barcode, v.name, v.tracking_mode, v.base_selling_price,
-                u.symbol AS base_unit_symbol
+                v.reference_cost, u.symbol AS base_unit_symbol
          FROM variants v
          JOIN products p ON p.id = v.product_id
          LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
@@ -358,6 +368,9 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
                 tracking_mode: row.try_get("tracking_mode")?,
                 base_selling_price: row
                     .try_get::<Option<rust_decimal::Decimal>, _>("base_selling_price")?
+                    .map(money_string),
+                reference_cost: row
+                    .try_get::<Option<rust_decimal::Decimal>, _>("reference_cost")?
                     .map(money_string),
                 base_unit_symbol: row.try_get("base_unit_symbol")?,
                 is_active: true,
@@ -761,7 +774,7 @@ pub async fn list_variants(
             "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                     v.condition_default, v.required_identifier_kind, v.base_unit_id,
                     u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                    v.base_selling_price, v.is_active
+                    v.base_selling_price, v.reference_cost, v.is_active
              FROM variants v
              LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
              LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -775,7 +788,7 @@ pub async fn list_variants(
             "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                     v.condition_default, v.required_identifier_kind, v.base_unit_id,
                     u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                    v.base_selling_price, v.is_active
+                    v.base_selling_price, v.reference_cost, v.is_active
              FROM variants v
              LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
              LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -809,12 +822,13 @@ pub async fn create_variant(
     if let Some(trim_id) = trim_id {
         validate_trim(pool, product_id, trim_id).await?;
     }
+    let reference_cost = reference_cost_amount(write.reference_cost.as_ref())?;
     let id = new_id();
     sqlx::query(
         "INSERT INTO variants (
             id, product_id, trim_id, sku, barcode, name, tracking_mode, condition_default,
-            required_identifier_kind, base_unit_id
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+            required_identifier_kind, base_unit_id, reference_cost
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
     )
     .bind(&id)
     .bind(product_id)
@@ -826,9 +840,34 @@ pub async fn create_variant(
     .bind(write.condition_default.as_str())
     .bind(required_kind)
     .bind(base_unit_id)
+    .bind(reference_cost)
     .execute(pool)
     .await?;
     get_variant(pool, &id).await
+}
+
+/// The owner's reference cost: an amount above zero in the shop's minor
+/// units, or nothing. It is descriptive and never posts.
+fn reference_cost_amount(
+    value: Option<&Option<String>>,
+) -> Result<Option<rust_decimal::Decimal>, AppError> {
+    let Some(text) = value.and_then(|inner| inner.as_deref()) else {
+        return Ok(None);
+    };
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let amount = crate::money::parse_money(text).map_err(|_| {
+        AppError::validation(format!(
+            "The cost price can have {places}.",
+            places = crate::money::decimal_places_rule()
+        ))
+    })?;
+    if amount <= rust_decimal::Decimal::ZERO {
+        return Err(AppError::validation("The cost price must be above zero."));
+    }
+    Ok(Some(amount))
 }
 
 pub async fn get_variant<'e>(
@@ -839,7 +878,7 @@ pub async fn get_variant<'e>(
         "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                 v.condition_default, v.required_identifier_kind, v.base_unit_id,
                 u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                v.base_selling_price, v.is_active
+                v.base_selling_price, v.reference_cost, v.is_active
          FROM variants v
          LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
          LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -859,7 +898,7 @@ pub async fn get_variant_by_barcode(pool: &PgPool, barcode: &str) -> Result<Vari
         "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                 v.condition_default, v.required_identifier_kind, v.base_unit_id,
                 u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                v.base_selling_price, v.is_active
+                v.base_selling_price, v.reference_cost, v.is_active
          FROM variants v
          LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
          LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -933,6 +972,7 @@ pub async fn update_variant(
     let current_tracking_mode = stored.tracking_mode.clone();
     let current_base_unit_id = stored.base_unit_id.clone();
     let current_trim_id = stored.trim_id.clone();
+    let current_reference_cost = stored.reference_cost.clone();
     let product_id = stored.product_id.clone();
     let write = merge_variant_patch(stored, patch);
     let (tracking_mode, required_kind) = validate_variant(&write)?;
@@ -987,9 +1027,11 @@ pub async fn update_variant(
         }
         None => current_trim_id.as_deref(),
     };
+    let reference_cost = reference_cost_amount(write.reference_cost.as_ref())?;
     sqlx::query(
         "UPDATE variants SET sku = $2, barcode = $3, name = $4, tracking_mode = $5, condition_default = $6,
-            required_identifier_kind = $7, base_unit_id = $8, is_active = $9, trim_id = $10, updated_at = now()
+            required_identifier_kind = $7, base_unit_id = $8, is_active = $9, trim_id = $10,
+            reference_cost = $11, updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
@@ -1002,11 +1044,29 @@ pub async fn update_variant(
     .bind(desired_base_unit_id)
     .bind(is_active)
     .bind(desired_trim_id)
+    .bind(reference_cost)
     .execute(&mut *tx)
     .await?;
     let updated = get_variant(&mut *tx, id).await?;
     // The shop calendar lists edits; the payload stays empty on purpose.
     super::catalog_media::audit(&mut tx, actor_id, "variant.update", "variant", id).await?;
+    // The owner's reference cost is kept with its before and after, apart
+    // from the plain edit above so the calendar still lists one edit.
+    if updated.reference_cost != current_reference_cost {
+        sqlx::query(
+            "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+             VALUES ($1, $2, 'variant.reference_cost.update', 'variant', $3, $4)",
+        )
+        .bind(new_id())
+        .bind(actor_id)
+        .bind(id)
+        .bind(json!({
+            "before": current_reference_cost,
+            "after": updated.reference_cost,
+        }))
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(updated)
 }
@@ -1055,6 +1115,7 @@ fn merge_variant_patch(current: Variant, patch: VariantPatch) -> VariantWrite {
         required_identifier_kind,
         base_unit_id: patch.base_unit_id,
         trim_id: patch.trim_id,
+        reference_cost: Some(patch.reference_cost.unwrap_or(current.reference_cost)),
         is_active: Some(patch.is_active.unwrap_or(current.is_active)),
     }
 }
@@ -1444,6 +1505,9 @@ fn map_variant(row: sqlx::postgres::PgRow) -> Result<Variant, AppError> {
         base_selling_price: row
             .try_get::<Option<rust_decimal::Decimal>, _>("base_selling_price")?
             .map(money_string),
+        reference_cost: row
+            .try_get::<Option<rust_decimal::Decimal>, _>("reference_cost")?
+            .map(money_string),
         is_active: row.try_get("is_active")?,
     })
 }
@@ -1481,6 +1545,7 @@ mod tests {
             base_unit_name: None,
             base_unit_symbol: None,
             base_selling_price: None,
+            reference_cost: Some("1200.00".into()),
             is_active: false,
         }
     }
@@ -1498,6 +1563,11 @@ mod tests {
         assert_eq!(write.is_active, Some(false), "omission never reactivates");
         assert_eq!(write.base_unit_id, None, "unit untouched");
         assert_eq!(write.trim_id, None, "trim untouched");
+        assert_eq!(
+            write.reference_cost,
+            Some(Some("1200.00".to_owned())),
+            "reference cost kept"
+        );
     }
 
     #[test]
@@ -1509,6 +1579,33 @@ mod tests {
         assert_eq!(write.barcode, None);
         assert_eq!(write.is_active, Some(true));
         assert_eq!(write.required_identifier_kind.as_deref(), Some("serial"));
+        assert_eq!(write.reference_cost, Some(Some("1200.00".to_owned())));
+    }
+
+    #[test]
+    fn variant_patch_null_clears_the_reference_cost() {
+        let patch: VariantPatch =
+            serde_json::from_value(serde_json::json!({"reference_cost": null}))
+                .expect("cost patch");
+        let write = merge_variant_patch(stored_variant(), patch);
+        assert_eq!(write.reference_cost, Some(None));
+        assert_eq!(
+            super::reference_cost_amount(write.reference_cost.as_ref()).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn reference_cost_must_be_money_above_zero() {
+        let amount = |text: &str| super::reference_cost_amount(Some(&Some(text.to_owned())));
+        assert_eq!(
+            amount(" 950.5 ").unwrap(),
+            Some(rust_decimal::Decimal::new(9505, 1))
+        );
+        assert_eq!(amount("").unwrap(), None);
+        assert!(amount("0").is_err());
+        assert!(amount("-3").is_err());
+        assert!(amount("abc").is_err());
     }
 
     #[test]

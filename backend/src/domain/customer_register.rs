@@ -6,6 +6,7 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 use sqlx::{PgPool, Row};
 
+use crate::domain::custom_properties::CustomRecordQuery;
 use crate::error::AppError;
 use crate::money::money_string;
 
@@ -129,6 +130,9 @@ pub struct CustomerRegisterFilter<'a> {
     pub customer_group_id: Option<&'a str>,
     /// One customer by id, for a side sheet opened from a link.
     pub party_id: Option<&'a str>,
+    /// Custom property filters, and a custom property sort that comes
+    /// before `sort`.
+    pub custom: &'a CustomRecordQuery,
     pub sort: CustomerSort,
     pub offset: i64,
     pub limit: i64,
@@ -218,7 +222,7 @@ pub async fn list_customer_register_page(
     }
     check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
-    let rows = sqlx::query(concat!(
+    let query = sqlx::query(concat!(
         "WITH business AS (
             SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date AS today
          ), listed AS (
@@ -282,10 +286,18 @@ pub async fn list_customer_register_page(
                    OR ($4 = 'person' AND p.entity_type IS NULL))
               AND ($5::text IS NULL OR p.customer_group_id = $5)
               AND ($10::text IS NULL OR p.id = $10)
+              AND ",
+        crate::custom_property_filter_sql!("p.id", "$11", "$12", "$13"),
+        "
          )
-         SELECT listed.*, COUNT(*) OVER () AS total_count FROM listed
+         SELECT listed.*, COUNT(*) OVER () AS total_count FROM listed",
+        crate::custom_property_sort_join_sql!("listed.id", "$14"),
+        "
          WHERE cardinality($3::text[]) = 0 OR balance = ANY($3)
          ORDER BY
+            ",
+        crate::custom_property_sort_sql!("$15", "$16", "$17"),
+        "
             CASE WHEN $6 = 'owed' AND $7 THEN owed END ASC,
             CASE WHEN $6 = 'owed' AND NOT $7 THEN owed END DESC,
             CASE WHEN $6 = 'activity' THEN last_activity_on IS NULL END ASC,
@@ -313,9 +325,12 @@ pub async fn list_customer_register_page(
     .bind(filter.sort.ascending)
     .bind(filter.limit + 1)
     .bind(filter.offset)
-    .bind(filter.party_id)
-    .fetch_all(pool)
-    .await?;
+    .bind(filter.party_id);
+    let rows = filter
+        .custom
+        .bind_filters_and_sort(query)
+        .fetch_all(pool)
+        .await?;
     let has_more = rows.len() as i64 > filter.limit;
     // A page past the end has no rows to carry the count; it lists nothing.
     let total = match rows.first() {
@@ -387,6 +402,9 @@ pub struct SupplierRegisterFilter<'a> {
     pub entity_type: Option<&'a str>,
     /// One supplier by id, for a side sheet opened from a link.
     pub party_id: Option<&'a str>,
+    /// Custom property filters, and a custom property sort that comes
+    /// before `sort`.
+    pub custom: &'a CustomRecordQuery,
     pub sort: SupplierSort,
     pub offset: i64,
     pub limit: i64,
@@ -412,7 +430,7 @@ pub async fn list_supplier_register_page(
     }
     check_search(filter.search)?;
     let tokens = search_tokens(filter.search);
-    let rows = sqlx::query(concat!(
+    let query = sqlx::query(concat!(
         "SELECT ",
         party_columns!(),
         ",
@@ -425,7 +443,9 @@ pub async fn list_supplier_register_page(
                 COUNT(*) OVER () AS total_count
          FROM parties p
          LEFT JOIN customer_groups cg ON cg.id = p.customer_group_id
-         LEFT JOIN party_avatars pa ON pa.party_id = p.id
+         LEFT JOIN party_avatars pa ON pa.party_id = p.id",
+        crate::custom_property_sort_join_sql!("p.id", "$12"),
+        "
          WHERE p.is_supplier AND p.is_active = NOT $1
            AND ",
         search_match!(),
@@ -434,7 +454,13 @@ pub async fn list_supplier_register_page(
                 OR ($3 = 'company' AND p.entity_type = 'company')
                 OR ($3 = 'person' AND p.entity_type IS DISTINCT FROM 'company'))
            AND ($4::text IS NULL OR p.id = $4)
+           AND ",
+        crate::custom_property_filter_sql!("p.id", "$9", "$10", "$11"),
+        "
          ORDER BY
+            ",
+        crate::custom_property_sort_sql!("$13", "$14", "$15"),
+        "
             CASE WHEN $5 AND $6 THEN p.created_at END ASC,
             CASE WHEN $5 AND NOT $6 THEN p.created_at END DESC,
             CASE WHEN NOT $5 AND NOT $6 THEN lower(p.display_name) END DESC,
@@ -449,9 +475,12 @@ pub async fn list_supplier_register_page(
     .bind(filter.sort.added)
     .bind(filter.sort.ascending)
     .bind(filter.limit + 1)
-    .bind(filter.offset)
-    .fetch_all(pool)
-    .await?;
+    .bind(filter.offset);
+    let rows = filter
+        .custom
+        .bind_filters_and_sort(query)
+        .fetch_all(pool)
+        .await?;
     let has_more = rows.len() as i64 > filter.limit;
     // A page past the end has no rows to carry the count; it lists nothing.
     let total = match rows.first() {

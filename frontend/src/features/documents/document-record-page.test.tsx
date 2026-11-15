@@ -11,7 +11,11 @@ import { cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import type { AuthUser, DocumentView } from "@/lib/types"
+import {
+  unrecordedLineIdentity,
+  type AuthUser,
+  type DocumentView,
+} from "@/lib/types"
 import { roleCapabilities } from "@/test/permission-fixtures"
 import { DocumentPage } from "./document-page"
 
@@ -112,7 +116,7 @@ describe("DocumentPage reverse action", () => {
     })
     await screen.findByRole("heading", { name: "CDA-1" })
     await user.click(
-      await screen.findByRole("button", { name: "More document actions" })
+      await screen.findByRole("button", { name: "More for CDA-1" })
     )
     await screen.findByRole("menuitem", { name: "Open customer" })
     expect(
@@ -128,7 +132,7 @@ describe("DocumentPage reverse action", () => {
     await screen.findByRole("heading", { name: "SPAY-1" })
     expect(screen.getByText("Cancelled")).toBeInTheDocument()
     await user.click(
-      await screen.findByRole("button", { name: "More document actions" })
+      await screen.findByRole("button", { name: "More for SPAY-1" })
     )
     await screen.findByRole("menuitem", { name: "Copy link" })
     expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
@@ -145,7 +149,7 @@ describe("DocumentPage reverse action", () => {
     renderDocument()
     await screen.findByRole("heading", { name: "SPAY-1" })
     await user.click(
-      await screen.findByRole("button", { name: "More document actions" })
+      await screen.findByRole("button", { name: "More for SPAY-1" })
     )
     await user.click(await screen.findByRole("menuitem", { name: "Undo" }))
     // One sheet: the date, the period and the one Undo button.
@@ -166,7 +170,7 @@ describe("DocumentPage reverse action", () => {
     renderDocument()
     await screen.findByRole("heading", { name: "SPAY-1" })
     await user.click(
-      await screen.findByRole("button", { name: "More document actions" })
+      await screen.findByRole("button", { name: "More for SPAY-1" })
     )
     expect(
       await screen.findByRole("menuitem", { name: "Copy link" })
@@ -195,9 +199,7 @@ describe("DocumentPage for a return", () => {
       "true"
     )
     expect(screen.queryByRole("tab", { name: /^Items/ })).toBeNull()
-    await user.click(
-      screen.getByRole("button", { name: "More return actions" })
-    )
+    await user.click(screen.getByRole("button", { name: "More for SR-1" }))
     expect(
       await screen.findByRole("menuitem", { name: "Open customer" })
     ).toHaveAttribute("href", expect.stringContaining("/customers"))
@@ -253,7 +255,8 @@ describe("DocumentPage for a purchase", () => {
     expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Items" })).toBeInTheDocument()
     expect(screen.queryByRole("tab", { name: "Details" })).toBeNull()
-    expect(screen.getByText("Net total")).toBeInTheDocument()
+    // The purchase sheet names its net total as a property and in the footer band.
+    expect(screen.getAllByText("Net total").length).toBeGreaterThan(0)
     await user.click(
       screen.getByRole("button", { name: "More purchase actions" })
     )
@@ -263,5 +266,76 @@ describe("DocumentPage for a purchase", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Undo" }))
     const sheet = await screen.findByRole("dialog", { name: "Undo" })
     expect(sheet).toHaveTextContent("Cancels PO-1")
+  })
+})
+
+describe("DocumentPage inner tables", () => {
+  it("lists the item lines and the accounting entries as tables", async () => {
+    const user = userEvent.setup()
+    renderDocument({
+      ...payment,
+      // Purchases open on their own page; a return keeps this one.
+      doc_type: "sale_return",
+      doc_number: "SR-2",
+      lines: [
+        {
+          line_no: 1,
+          line_kind: "accessory",
+          variant_id: "variant-1",
+          device_id: null,
+          service_id: null,
+          quantity: "2",
+          unit_price: "10.00",
+          unit_cost: "6.00",
+          line_amount: "20.00",
+          memo: "",
+          identity: {
+            ...unrecordedLineIdentity,
+            recorded_at_posting: true,
+            product_name: "USB-C cable",
+            variant_name: "1 m",
+            sku: "CABLE-1",
+            base_unit_symbol: "pc",
+          },
+        },
+      ],
+      journal_lines: [
+        {
+          line_no: 1,
+          account_id: "1200",
+          debit: "20.00",
+          credit: "0.00",
+          party_id: null,
+          memo: "inventory",
+        },
+      ],
+    })
+    await screen.findByRole("heading", { level: 1, name: "SR-2" })
+
+    // The return's printed snapshot has its own Items table; the lines
+    // list is the database table (a grid of rows, not a <table>).
+    const [items] = (
+      await screen.findAllByRole("table", { name: "Items" })
+    ).filter((table) => table.tagName !== "TABLE")
+    const [line] = within(items).getAllByRole("row").slice(1)
+    expect(
+      within(line).getByRole("rowheader", { name: /USB-C cable 1 m/ })
+    ).toBeInTheDocument()
+    expect(within(line).getByText("Item code CABLE-1")).toBeInTheDocument()
+    expect(within(line).getByText("2 pc")).toHaveAttribute("dir", "ltr")
+    expect(within(line).getByText("QAR 10.00")).toBeInTheDocument()
+    expect(within(line).getByText("QAR 6.00")).toBeInTheDocument()
+    expect(within(line).getByText("QAR 20.00")).toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: "Accounting" }))
+    const entries = await screen.findByRole("table", {
+      name: "Accounting entries",
+    })
+    const [entry] = within(entries).getAllByRole("row").slice(1)
+    expect(
+      within(entry).getByRole("rowheader", { name: /1200/ })
+    ).toBeInTheDocument()
+    expect(within(entry).getByText("QAR 20.00")).toBeInTheDocument()
+    expect(within(entry).getByText("QAR 0.00")).toBeInTheDocument()
   })
 })

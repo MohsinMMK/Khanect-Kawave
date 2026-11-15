@@ -88,13 +88,20 @@ describe("PartyActivity", () => {
     })
     render(<RouterProvider router={router} />)
 
-    const overdue = await screen.findByRole("link", { name: /SI-9/ })
+    // Each document is a row of the shared table, opened from its Open.
+    const rowOf = async (number: RegExp) => {
+      const open = await screen.findByRole("button", { name: number })
+      const row = open.closest<HTMLElement>('[role="row"]')
+      expect(row).not.toBeNull()
+      return row as HTMLElement
+    }
+    const overdue = await rowOf(/^Open .*SI-9/)
     expect(within(overdue).getByText("Overdue")).toBeInTheDocument()
-    const reversed = screen.getByRole("link", { name: /SI-8/ })
+    const reversed = await rowOf(/^Open .*SI-8/)
     expect(within(reversed).getByText(/Cancelled/)).toBeInTheDocument()
     expect(within(reversed).queryByText("Paid")).toBeNull()
     expect(within(reversed).queryByText("Unavailable")).toBeNull()
-    const purchase = screen.getByRole("link", { name: /PB-1/ })
+    const purchase = await rowOf(/^Open .*PB-1/)
     expect(within(purchase).queryByText("Unavailable")).toBeNull()
   })
 })

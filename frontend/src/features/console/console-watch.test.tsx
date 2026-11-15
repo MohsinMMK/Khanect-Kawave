@@ -138,6 +138,8 @@ function renderAt(path: string, page: ReactNode) {
 }
 
 afterEach(() => {
+  window.localStorage.clear()
+  window.sessionStorage.clear()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
@@ -296,7 +298,7 @@ describe("Console Activity log", () => {
             },
           ],
         }),
-      "GET /api/console/activity?shop=biz-1&limit=25": () =>
+      "GET /api/console/activity?shop=biz-1&limit=50": () =>
         json({
           entries: [
             entry({}),
@@ -314,7 +316,7 @@ describe("Console Activity log", () => {
           ],
           next_cursor: "c-2",
         }),
-      "GET /api/console/activity?shop=biz-1&cursor=c-2&limit=25": () =>
+      "GET /api/console/activity?shop=biz-1&cursor=c-2&limit=50": () =>
         json({
           entries: [entry({ audit_id: "a-3", action: "shop.future_thing" })],
           next_cursor: null,
@@ -332,19 +334,22 @@ describe("Console Activity log", () => {
     const table = await screen.findByRole("table", {
       name: "Console activity, newest first",
     })
-    expect(within(table).getByText("Shop approved")).toBeInTheDocument()
+    // The frame shows at once; the first page's rows follow.
+    expect(
+      await within(table).findByDisplayValue("Shop approved")
+    ).toBeInTheDocument()
     expect(
       within(table).getByText("Sara Ali · Corner Café")
     ).toBeInTheDocument()
     expect(within(table).getByText("Kawave")).toBeInTheDocument()
-    expect(screen.getByText("1–2")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Next page" }))
-    expect(await screen.findByText("Shop future thing")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    )
+    // The next 50 come with Load more, below the rows already read.
+    await user.click(screen.getByRole("button", { name: "Load more" }))
+    expect(
+      await screen.findByDisplayValue("Shop future thing")
+    ).toBeInTheDocument()
+    expect(screen.getByDisplayValue("Shop approved")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull()
 
     await user.click(
       screen.getByRole("button", { name: "Clear Shop filter: Corner Café" })
@@ -371,7 +376,7 @@ describe("Console Activity log", () => {
     let exports = 0
     mockApi({
       "GET /api/console/operators": () => json({ operators: [] }),
-      "GET /api/console/activity?shop=biz-1&limit=25": () =>
+      "GET /api/console/activity?shop=biz-1&limit=50": () =>
         json({ entries: [entry({})], next_cursor: null }),
       "GET /api/console/activity/export?shop=biz-1": () => {
         exports += 1
@@ -457,6 +462,12 @@ describe("Console Sign-ins", () => {
     })
     renderAt("/console/sign-ins", <ConsoleSignIns operator={OPERATOR} />)
 
+    // A locked person opens in the side peek, where Unlock asks why.
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Open Sara Ali, sara@example.test",
+      })
+    )
     await user.click(
       await screen.findByRole("button", { name: "Unlock Sara Ali" })
     )
@@ -475,8 +486,11 @@ describe("Console Sign-ins", () => {
     )
     expect(unlockCall?.body).toMatchObject({ reason: "Called the shop" })
 
+    await user.click(screen.getByRole("button", { name: "Open Corner Café" }))
     await user.click(
-      screen.getByRole("button", { name: "Sign everyone out of Corner Café" })
+      await screen.findByRole("button", {
+        name: "Sign everyone out of Corner Café",
+      })
     )
     const signOut = await screen.findByRole("dialog")
     expect(signOut).toHaveTextContent("the owners")
@@ -567,9 +581,15 @@ describe("Console Email", () => {
     const notSent = screen.getByRole("table", {
       name: "Emails that couldn’t be sent this week",
     })
-    expect(within(notSent).getByText("sara@example.test")).toBeInTheDocument()
     expect(
-      within(notSent).getByRole("link", { name: "Open Corner Café" })
+      within(notSent).getByDisplayValue("sara@example.test")
+    ).toBeInTheDocument()
+    // A failed email opens in the side peek, which links to its shop.
+    await user.click(
+      within(notSent).getByRole("button", { name: "Open sara@example.test" })
+    )
+    expect(
+      await screen.findByRole("link", { name: "Open Corner Café" })
     ).toHaveAttribute("href", "/console/biz-1")
 
     await user.click(screen.getByRole("button", { name: "Send test email" }))
@@ -676,18 +696,24 @@ describe("Console Support", () => {
       },
     })
     renderAt("/console/support", <ConsoleSupport operator={OPERATOR} />)
-    const table = await screen.findByRole("table", {
-      name: "Support requests",
-    })
-    expect(within(table).getByText("Sara")).toBeInTheDocument()
-    expect(
-      within(table).getByRole("link", { name: "Corner Café" })
-    ).toHaveAttribute("href", "/console/biz-1")
+    const table = await screen.findByRole("table", { name: "Open" })
+    expect(within(table).getByDisplayValue("Sara")).toBeInTheDocument()
+    expect(within(table).getByText("Corner Café")).toBeInTheDocument()
     expect(
       within(table).getByText("Something isn’t working")
     ).toBeInTheDocument()
+    // A request opens in the side peek, where it is marked done.
     await user.click(
-      within(table).getByRole("button", {
+      within(table).getByRole("button", { name: "Open Sara, Corner Café" })
+    )
+    const peek = await screen.findByRole("complementary", {
+      name: "Sara, Support requests",
+    })
+    expect(
+      within(peek).getByRole("link", { name: "Open Corner Café" })
+    ).toHaveAttribute("href", "/console/biz-1")
+    await user.click(
+      within(peek).getByRole("button", {
         name: "Mark the request from Sara done",
       })
     )
@@ -699,7 +725,9 @@ describe("Console Support", () => {
     ).toEqual({ idempotency_key: expect.any(String) })
     expect(await screen.findByText("No open requests")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Done" }))
-    expect(await screen.findByText("Done by Product Owner")).toBeInTheDocument()
+    expect(
+      (await screen.findAllByText("Done by Product Owner")).length
+    ).toBeGreaterThan(0)
   })
 })
 

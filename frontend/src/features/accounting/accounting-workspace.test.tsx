@@ -38,6 +38,9 @@ vi.mock("@/lib/auth", () => ({
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  // Saved database views live in this browser; each test starts clean.
+  window.localStorage.clear()
+  window.sessionStorage.clear()
 })
 
 function json(data: unknown, status = 200) {
@@ -65,12 +68,25 @@ function AccountingHarness({ initial = {} }: { initial?: AccountingSearch }) {
   const patch = (next: Partial<AccountingSearch>) =>
     setSearch((current) => ({ ...current, ...next }))
   return (
-    <AccountingWorkspace
-      search={search}
-      onSearchChange={patch}
-      onSearchPush={patch}
-    />
+    <>
+      <AccountingWorkspace
+        search={search}
+        onSearchChange={patch}
+        onSearchPush={patch}
+      />
+      {/* The URL's search, for tests that check what a link would hold. */}
+      <output data-testid="accounting-search" hidden>
+        {JSON.stringify(search)}
+      </output>
+    </>
   )
+}
+
+/** The route search the harness holds, with blank keys left out. */
+function currentSearch(): AccountingSearch {
+  return JSON.parse(
+    screen.getByTestId("accounting-search").textContent ?? "{}"
+  ) as AccountingSearch
 }
 
 function renderAccounting(initial: AccountingSearch = {}) {
@@ -210,7 +226,11 @@ describe("AccountingWorkspace", () => {
     )
     const user = userEvent.setup()
     renderAccounting({ task: "new-period" })
-    const sheet = await screen.findByRole("dialog", { name: "Open books" })
+    // The link's task opens Open books in the Periods register's peek.
+    const sheet = await screen.findByRole("complementary", {
+      name: "Open books",
+    })
+    expect(viewTab("Periods")).toHaveAttribute("aria-selected", "true")
     const nameInput = within(sheet).getByLabelText("Name")
     await waitFor(() => expect(nameInput).not.toHaveValue(""))
     await user.clear(nameInput)
@@ -243,6 +263,34 @@ describe("AccountingWorkspace", () => {
     )
   })
 
+  it("opens the period a link names in the side peek, with the view tabs in place", async () => {
+    mockBooksApi((url) =>
+      url.endsWith("/api/periods")
+        ? json([
+            {
+              id: "per1",
+              name: "January",
+              starts_on: "2026-01-01",
+              ends_on: "2026-01-31",
+              status: "closed",
+            },
+          ])
+        : null
+    )
+    renderAccounting({ view: "periods", period: "per1" })
+    const peek = await screen.findByRole("complementary", {
+      name: "January, period page",
+    })
+    // Reopening stays an explicit button, not a cell edit.
+    expect(
+      await within(peek).findByRole("button", { name: "Reopen the books" })
+    ).toBeEnabled()
+    expect(viewTab("Periods")).toHaveAttribute("aria-selected", "true")
+    expect(
+      screen.getByRole("button", { name: "Open books" })
+    ).toBeInTheDocument()
+  })
+
   it("loads only the selected report and switches statement canvases", async () => {
     const requestedReports: string[] = []
     mockBooksApi((url) => {
@@ -265,6 +313,7 @@ describe("AccountingWorkspace", () => {
     )
     expect(await screen.findByText("Income")).toBeInTheDocument()
     expect(screen.getByText("4000")).toBeInTheDocument()
+    expect(currentSearch().report).toBe("profit_loss")
 
     await user.click(screen.getByLabelText("Report"))
     await user.click(
@@ -350,6 +399,63 @@ describe("AccountingWorkspace", () => {
     await waitFor(() => expect(pnlUrls).toHaveLength(2))
     expect(pnlUrls[1]).toContain(`from_date=${fromDate}`)
     expect(pnlUrls[1]).toContain(`to_date=${toDate}`)
+    // The applied range is in the URL, so a link or reload opens it again.
+    expect(currentSearch()).toMatchObject({
+      report: "profit_loss",
+      from: fromDate,
+      to: toDate,
+    })
+  })
+
+  it("opens the report and dates a link names", async () => {
+    const pnlUrls: string[] = []
+    mockBooksApi((url) => {
+      if (url.includes("/api/reports/profit-and-loss")) pnlUrls.push(url)
+      return null
+    })
+    renderAccounting({
+      report: "profit_loss",
+      from: "2026-01-01",
+      to: "2026-01-31",
+    })
+
+    expect(await screen.findByText("Net result")).toBeInTheDocument()
+    expect(pnlUrls).toHaveLength(1)
+    expect(pnlUrls[0]).toContain("from_date=2026-01-01")
+    expect(pnlUrls[0]).toContain("to_date=2026-01-31")
+    expect(screen.getByLabelText("Report")).toHaveTextContent("Profit and loss")
+    expect(screen.getByLabelText("From")).not.toHaveTextContent("Any date")
+    expect(screen.getByLabelText("To")).not.toHaveTextContent("Any date")
+  })
+
+  it("opens a ledger account a link names without Apply", async () => {
+    const glUrls: string[] = []
+    mockBooksApi((url) => {
+      if (url.includes("/api/reports/general-ledger")) {
+        glUrls.push(url)
+        return json([])
+      }
+      return null
+    })
+    renderAccounting({ report: "general_ledger", ledger: "acc-opex" })
+
+    await waitFor(() =>
+      expect(glUrls.some((url) => url.includes("account_id=acc-opex"))).toBe(
+        true
+      )
+    )
+    expect(screen.queryByText("Choose an account")).toBeNull()
+  })
+
+  it("drops the report from the URL when another section opens", async () => {
+    mockBooksApi()
+    const user = userEvent.setup()
+    renderAccounting({ report: "balance_sheet", asOf: "2026-01-31" })
+
+    expect(await screen.findByText("Assets")).toBeInTheDocument()
+    await user.click(viewTab("Accounts"))
+    expect(currentSearch()).not.toHaveProperty("report")
+    expect(currentSearch()).not.toHaveProperty("asOf")
   })
 
   it("creates an account from the accounts form", async () => {
@@ -381,7 +487,9 @@ describe("AccountingWorkspace", () => {
     await user.click(viewTab("Accounts"))
     expect(await screen.findByText("opex")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "New account" }))
-    const sheet = await screen.findByRole("dialog", { name: "New account" })
+    const sheet = await screen.findByRole("complementary", {
+      name: "New account",
+    })
     expect(within(sheet).getByText(/Use a unique purpose/i)).toBeInTheDocument()
     await user.type(within(sheet).getByLabelText("Code"), "6110")
     await user.type(within(sheet).getByLabelText("Name"), "Utilities")
@@ -408,9 +516,12 @@ describe("AccountingWorkspace", () => {
       account_purpose: "utilities",
     })
     expect(created[0]).not.toMatchObject({ account_purpose: "opex" })
-    // The saved account opens, so its details can be checked at once.
+    // The saved account opens in the side peek, so its details can be
+    // checked at once.
     expect(
-      await screen.findByRole("dialog", { name: /Utilities/ })
+      await screen.findByRole("complementary", {
+        name: "Utilities, account page",
+      })
     ).toBeInTheDocument()
   })
 
@@ -425,7 +536,9 @@ describe("AccountingWorkspace", () => {
     })
     const user = userEvent.setup()
     renderAccounting({ view: "accounts", task: "new-account" })
-    const sheet = await screen.findByRole("dialog", { name: "New account" })
+    const sheet = await screen.findByRole("complementary", {
+      name: "New account",
+    })
     await user.type(within(sheet).getByLabelText("Code"), "6120")
     await user.type(within(sheet).getByLabelText("Name"), "Rent")
     await user.type(within(sheet).getByLabelText("Purpose"), "rent")
@@ -745,9 +858,7 @@ describe("AccountingWorkspace", () => {
     )
     await user.click(screen.getByRole("button", { name: "Apply" }))
 
-    expect(
-      await screen.findByRole("cell", { name: "1 Nov 2026" })
-    ).toBeInTheDocument()
+    expect(await screen.findByText("1 Nov 2026")).toBeInTheDocument()
     expect(screen.queryByText("2026-10-31T21:40:00Z")).toBeNull()
   })
 
@@ -784,6 +895,10 @@ describe("AccountingWorkspace", () => {
     expect(
       screen.getByLabelText("General ledger account")
     ).not.toHaveTextContent("acc-opex")
+    expect(currentSearch()).toMatchObject({
+      report: "general_ledger",
+      ledger: "acc-opex",
+    })
   })
 })
 

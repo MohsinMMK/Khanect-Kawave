@@ -112,7 +112,7 @@ export const settingsProfileEn = {
   // Active sessions
   "settings.profile.sessions": "Active sessions",
   "settings.profile.sessionsHelp":
-    "Times are in Qatar time. Sign out any you don’t recognise.",
+    "Times are in shop time. Sign out any you don’t recognise.",
   "settings.profile.sessionsLoading": "Loading signed-in devices",
   "settings.profile.sessionsUnavailable":
     "Signed-in devices could not be loaded",
@@ -190,7 +190,6 @@ export const settingsProfileEn = {
   "settings.preferences.title": "Preferences",
   "settings.preferences.help": "These apply on this device only.",
   "settings.preferences.timeZone": "Time zone",
-  "settings.preferences.timeZoneValue": "Qatar (GMT+3)",
   "settings.preferences.weekStart": "Start of the week",
   "settings.preferences.weekStart.sunday": "Sunday",
   "settings.preferences.weekStart.saturday": "Saturday",

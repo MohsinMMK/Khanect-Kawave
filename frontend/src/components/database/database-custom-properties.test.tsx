@@ -1,0 +1,946 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { useState } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
+
+import type { CustomProperty, CustomPropertySet } from "@/lib/custom-properties"
+import { ApiRequestError } from "@/lib/http"
+
+import {
+  customRulesToQuery,
+  customSortOf,
+  serverRuleColumns,
+  useCustomProperties,
+} from "./database-custom-properties"
+import type {
+  DatabaseColumn,
+  DatabaseEditStart,
+  DatabaseView,
+} from "./database-model"
+
+const api = vi.hoisted(() => ({
+  fetchCustomProperties: vi.fn(),
+  createCustomProperty: vi.fn(),
+  changeCustomProperty: vi.fn(),
+  removeCustomProperty: vi.fn(),
+  reorderCustomProperties: vi.fn(),
+  setCustomValue: vi.fn(),
+  searchCustomRecords: vi.fn(),
+  searchCustomPeople: vi.fn(),
+  checkCustomTypeChange: vi.fn(),
+}))
+
+vi.mock("@/lib/custom-properties", async (original) => ({
+  ...(await original<typeof import("@/lib/custom-properties")>()),
+  ...api,
+}))
+
+// The owner defines properties; setting values follows `canWrite`.
+vi.mock("@/lib/auth", () => ({
+  useAuth: () => ({
+    user: { id: "u1", username: "owner", role: "owner" },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
+afterEach(cleanup)
+
+type Row = { id: string; name: string }
+const ROW: Row = { id: "c1", name: "Aisha" }
+const rowId = (row: Row) => row.id
+const NO_COLUMNS: never[] = []
+
+function property(patch: Partial<CustomProperty>): CustomProperty {
+  return {
+    id: "p1",
+    record_kind: "customer",
+    name: "Tier",
+    property_type: "text",
+    options: [],
+    target_kind: null,
+    position: 0,
+    version: 1,
+    created_at: "2026-11-14T00:00:00Z",
+    updated_at: "2026-11-14T00:00:00Z",
+    ...patch,
+  }
+}
+
+/*
+ * Stands in for the column menus: "Edit property {name}" and Change type
+ * open the property's panel the way the header and the record label do
+ * (in place of the menu), and "New property" opens the add panel.
+ */
+function Harness({ canWrite }: { canWrite: boolean }) {
+  const custom = useCustomProperties<Row>({
+    kind: "customer",
+    noun: "customers",
+    columns: NO_COLUMNS,
+    rowId,
+    canWrite,
+  })
+  const [open, setOpen] = useState<{
+    column: string | null
+    start?: DatabaseEditStart
+  } | null>(null)
+  const close = () => setOpen(null)
+  const editing = open?.column
+    ? custom.columns.find((column) => column.id === open.column)
+    : undefined
+  return (
+    <>
+      {custom.columns.map((column) => (
+        <div key={column.id} data-testid={column.id}>
+          <span>{column.label}</span>
+          {column.cell(ROW, false)}
+          {column.edit ? (
+            <button
+              type="button"
+              onClick={() => setOpen({ column: column.id })}
+            >
+              {column.edit.label} {column.label}
+            </button>
+          ) : null}
+          {column.rename ? (
+            <button type="button" onClick={() => column.rename?.("Level")}>
+              Rename {column.label}
+            </button>
+          ) : null}
+          {column.retype?.options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() =>
+                void Promise.resolve(
+                  column.retype?.onSelect(option.value)
+                ).then((start) => {
+                  if (start) setOpen({ column: column.id, start })
+                })
+              }
+            >
+              Change {column.label} to {option.label}
+            </button>
+          ))}
+        </div>
+      ))}
+      {custom.addNew ? (
+        <button type="button" onClick={() => setOpen({ column: null })}>
+          {custom.addNew.label}
+        </button>
+      ) : null}
+      {open ? (
+        <div role="region" aria-label="Panel">
+          {open.column === null
+            ? custom.addNew?.panel({ onClose: close })
+            : editing?.edit?.panel({ start: open.start, onClose: close })}
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function show(
+  set: Pick<CustomPropertySet, "properties" | "values"> &
+    Partial<CustomPropertySet>,
+  canWrite = true
+) {
+  api.fetchCustomProperties.mockResolvedValue({
+    records: {},
+    back_links: [],
+    ...set,
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <Harness canWrite={canWrite} />
+    </QueryClientProvider>
+  )
+}
+
+beforeEach(() => {
+  for (const mock of Object.values(api)) mock.mockReset()
+})
+
+describe("useCustomProperties", () => {
+  it("shows each property as a column of its type with the record's value", async () => {
+    show({
+      properties: [
+        property({ id: "p1", name: "Nickname" }),
+        property({
+          id: "p2",
+          name: "Tier",
+          property_type: "select",
+          options: [
+            { id: "o1", label: "Gold", color: "warning" },
+            { id: "o2", label: "Silver", color: "secondary" },
+          ],
+        }),
+      ],
+      values: { c1: { p1: "Ash", p2: "o2" } },
+    })
+    expect(await screen.findByText("Nickname")).toBeTruthy()
+    // An editable text property is an open field holding the value.
+    expect(screen.getByDisplayValue("Ash")).toBeTruthy()
+    expect(screen.getByTestId("custom-p2").textContent).toContain("Silver")
+  })
+
+  it("only shows to people who may not change the records", async () => {
+    show({ properties: [property({})], values: { c1: { p1: "Gold" } } }, false)
+    expect(await screen.findByText("Gold")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "New property" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Edit property/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull()
+  })
+
+  it("adds a property from its name and type, then edits it in place", async () => {
+    const user = userEvent.setup()
+    show({ properties: [], values: {} })
+    const shelf = property({ name: "Shelf", property_type: "select" })
+    api.createCustomProperty.mockResolvedValue(shelf)
+    await user.click(
+      await screen.findByRole("button", { name: "New property" })
+    )
+    expect(screen.queryByRole("dialog")).toBeNull()
+    await user.type(await screen.findByLabelText("Property name"), " Shelf ")
+    await user.click(screen.getByRole("button", { name: "Select" }))
+    await waitFor(() =>
+      expect(api.createCustomProperty).toHaveBeenCalledWith({
+        record_kind: "customer",
+        name: "Shelf",
+        property_type: "select",
+        target_kind: undefined,
+        idempotency_key: expect.stringMatching(/^custom-property-/),
+      })
+    )
+    // The panel goes on to the new property's edit, with its choices.
+    expect(await screen.findByText("Edit property")).toBeTruthy()
+    expect(
+      screen.getAllByRole("button", { name: "Add an option" }).length
+    ).toBeGreaterThan(0)
+    // The list is read again so the new column shows.
+    expect(api.fetchCustomProperties).toHaveBeenCalledTimes(2)
+  })
+
+  it("names a property added without a name after its type", async () => {
+    const user = userEvent.setup()
+    show({ properties: [property({ name: "Number" })], values: {} })
+    api.createCustomProperty.mockResolvedValue(property({ id: "p2" }))
+    await user.click(
+      await screen.findByRole("button", { name: "New property" })
+    )
+    await user.click(await screen.findByRole("button", { name: "Number" }))
+    await waitFor(() =>
+      expect(api.createCustomProperty).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Number 2", property_type: "number" })
+      )
+    )
+  })
+
+  it("renames a property for every record and keeps its choices", async () => {
+    const user = userEvent.setup()
+    const tier = property({
+      property_type: "select",
+      version: 3,
+      options: [
+        { id: "o1", label: "Gold", color: "warning" },
+        { id: "o2", label: "Silver", color: "info" },
+      ],
+    })
+    show({ properties: [tier], values: {} })
+    api.changeCustomProperty.mockResolvedValue(tier)
+    await user.click(await screen.findByRole("button", { name: "Rename Tier" }))
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenCalledWith("p1", {
+        expected_version: 3,
+        name: "Level",
+        options: [
+          { id: "o1", label: "Gold", color: "warning" },
+          { id: "o2", label: "Silver", color: "info" },
+        ],
+        id_prefix: undefined,
+      })
+    )
+  })
+
+  it("saves the name from the panel on Enter", async () => {
+    const user = userEvent.setup()
+    const tier = property({ version: 3 })
+    show({ properties: [tier], values: {} })
+    api.changeCustomProperty.mockResolvedValue({ ...tier, name: "Level" })
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Tier" })
+    )
+    const name = await screen.findByLabelText("Property name")
+    await user.clear(name)
+    await user.type(name, "Level{Enter}")
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenCalledWith(
+        "p1",
+        expect.objectContaining({ expected_version: 3, name: "Level" })
+      )
+    )
+  })
+
+  it("adds, recolours and removes choices as they change", async () => {
+    const user = userEvent.setup()
+    const tier = property({
+      property_type: "select",
+      version: 3,
+      options: [
+        { id: "o1", label: "Gold", color: "warning" },
+        { id: "o2", label: "Silver", color: "info" },
+      ],
+    })
+    show({ properties: [tier], values: {} })
+    api.changeCustomProperty.mockResolvedValue(tier)
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Tier" })
+    )
+    await user.click(screen.getByRole("button", { name: "Add an option" }))
+    await user.type(screen.getByLabelText("New option"), "Bronze{Enter}")
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenLastCalledWith("p1", {
+        expected_version: 3,
+        name: "Tier",
+        options: [
+          { id: "o1", label: "Gold", color: "warning" },
+          { id: "o2", label: "Silver", color: "info" },
+          { label: "Bronze", color: "secondary" },
+        ],
+        id_prefix: undefined,
+      })
+    )
+    await user.keyboard("{Escape}")
+
+    await user.click(screen.getByRole("button", { name: "Edit option Silver" }))
+    await user.click(await screen.findByRole("button", { name: "Red" }))
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenLastCalledWith(
+        "p1",
+        expect.objectContaining({
+          options: [
+            { id: "o1", label: "Gold", color: "warning" },
+            { id: "o2", label: "Silver", color: "destructive" },
+          ],
+        })
+      )
+    )
+
+    await user.click(screen.getByRole("button", { name: "Edit option Gold" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Remove option" })
+    )
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenLastCalledWith(
+        "p1",
+        expect.objectContaining({
+          options: [{ id: "o2", label: "Silver", color: "info" }],
+        })
+      )
+    )
+  })
+
+  it("lists a status's choices under its groups, each with its own add", async () => {
+    const user = userEvent.setup()
+    const stage = property({
+      name: "Stage",
+      property_type: "status",
+      options: [
+        { id: "o1", label: "Waiting", color: "secondary", group: "todo" },
+        { id: "o2", label: "Fixed", color: "success", group: "done" },
+      ],
+    })
+    show({ properties: [stage], values: {} })
+    api.changeCustomProperty.mockResolvedValue(stage)
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Stage" })
+    )
+    expect(screen.getByText("To do")).toBeTruthy()
+    await user.click(
+      screen.getByRole("button", { name: "Add an option to In progress" })
+    )
+    await user.type(screen.getByLabelText("New option"), "Repairing{Enter}")
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenCalledWith(
+        "p1",
+        expect.objectContaining({
+          options: [
+            { id: "o1", label: "Waiting", color: "secondary", group: "todo" },
+            { id: "o2", label: "Fixed", color: "success", group: "done" },
+            { label: "Repairing", color: "secondary", group: "in_progress" },
+          ],
+        })
+      )
+    )
+  })
+
+  it("keeps an ID's prefix and saves a new one on leaving it", async () => {
+    const user = userEvent.setup()
+    const job = property({
+      name: "Job",
+      property_type: "unique_id",
+      id_prefix: "JOB",
+      version: 2,
+    })
+    show({ properties: [job], values: {} })
+    api.changeCustomProperty.mockResolvedValue(job)
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Job" })
+    )
+    const prefix = screen.getByLabelText("Prefix")
+    await user.clear(prefix)
+    await user.type(prefix, "rep{Enter}")
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenCalledWith("p1", {
+        expected_version: 2,
+        name: "Job",
+        options: undefined,
+        id_prefix: "REP",
+      })
+    )
+  })
+
+  it("moves a property among the kind's properties", async () => {
+    const user = userEvent.setup()
+    const first = property({ id: "p1", name: "Tier", position: 0, version: 4 })
+    const second = property({
+      id: "p2",
+      name: "Shelf",
+      position: 1,
+      version: 2,
+    })
+    show({ properties: [first, second], values: {} })
+    api.reorderCustomProperties.mockResolvedValue([second, first])
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Shelf" })
+    )
+    expect(
+      (screen.getByRole("button", { name: "Move down" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+    await user.click(screen.getByRole("button", { name: /Move up/ }))
+    await waitFor(() =>
+      expect(api.reorderCustomProperties).toHaveBeenCalledWith("customer", [
+        { id: "p2", expected_version: 2 },
+        { id: "p1", expected_version: 4 },
+      ])
+    )
+    // The order is read again so the columns follow.
+    await waitFor(() =>
+      expect(api.fetchCustomProperties).toHaveBeenCalledTimes(2)
+    )
+  })
+
+  it("says why and reads the order again when it is out of date", async () => {
+    const user = userEvent.setup()
+    show({
+      properties: [
+        property({ id: "p1", name: "Tier", position: 0 }),
+        property({ id: "p2", name: "Shelf", position: 1 }),
+      ],
+      values: {},
+    })
+    api.reorderCustomProperties.mockRejectedValue(
+      new ApiRequestError("Someone else changed these properties.", 409)
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Tier" })
+    )
+    await user.click(screen.getByRole("button", { name: "Move down" }))
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /Someone else changed/
+    )
+    await waitFor(() =>
+      expect(api.fetchCustomProperties).toHaveBeenCalledTimes(2)
+    )
+  })
+
+  it("removes a property only after a second press", async () => {
+    const user = userEvent.setup()
+    show({ properties: [property({ version: 2 })], values: {} })
+    api.removeCustomProperty.mockResolvedValue(undefined)
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Tier" })
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "Remove property" })
+    )
+    expect(api.removeCustomProperty).not.toHaveBeenCalled()
+    expect(screen.getByRole("alert").textContent).toMatch(/cannot be undone/)
+    await user.click(screen.getByRole("button", { name: "Remove for good" }))
+    await waitFor(() =>
+      expect(api.removeCustomProperty).toHaveBeenCalledWith("p1", 2)
+    )
+  })
+
+  it("keeps the panel open and says why when the server refuses", async () => {
+    const user = userEvent.setup()
+    show({ properties: [], values: {} })
+    api.createCustomProperty.mockRejectedValue(
+      new Error("A property with this name already exists.")
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "New property" })
+    )
+    await user.type(await screen.findByLabelText("Property name"), "Tier")
+    await user.click(screen.getByRole("button", { name: "Text" }))
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /already exists/
+    )
+    expect(
+      within(screen.getByRole("region", { name: "Panel" })).getByText(
+        "New property"
+      )
+    ).toBeTruthy()
+  })
+
+  it("adds a linked record property with what it links to", async () => {
+    const user = userEvent.setup()
+    show({ properties: [], values: {} })
+    api.createCustomProperty.mockResolvedValue(property({}))
+    await user.click(
+      await screen.findByRole("button", { name: "New property" })
+    )
+    await user.type(await screen.findByLabelText("Property name"), "Favourites")
+    await user.click(screen.getByRole("button", { name: "Linked record" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Catalog items" })
+    )
+    await waitFor(() =>
+      expect(api.createCustomProperty).toHaveBeenCalledWith({
+        record_kind: "customer",
+        name: "Favourites",
+        property_type: "relation",
+        target_kind: "catalog_item",
+        idempotency_key: expect.stringMatching(/^custom-property-/),
+      })
+    )
+  })
+
+  it("changes a type in the panel only after saying what would be cleared", async () => {
+    const user = userEvent.setup()
+    const size = property({ name: "Size", version: 2 })
+    show({ properties: [size], values: {} })
+    api.checkCustomTypeChange.mockResolvedValue({
+      values: 5,
+      unfit: 2,
+      examples: ["large", "n/a"],
+    })
+    api.changeCustomProperty.mockResolvedValue({
+      ...size,
+      property_type: "number",
+      values_cleared: 2,
+    })
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Size" })
+    )
+    await user.click(screen.getByRole("button", { name: /^Type/ }))
+    await user.click(await screen.findByRole("button", { name: "Number" }))
+    expect(
+      await screen.findByText(/2 of 5 values don't fit Number/)
+    ).toBeTruthy()
+    expect(screen.getByText("large")).toBeTruthy()
+    expect(api.checkCustomTypeChange).toHaveBeenCalledWith("p1", {
+      property_type: "number",
+      target_kind: undefined,
+    })
+    expect(api.changeCustomProperty).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "Change and clear" }))
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenCalledWith("p1", {
+        expected_version: 2,
+        name: "Size",
+        options: undefined,
+        id_prefix: undefined,
+        property_type: "number",
+        target_kind: undefined,
+      })
+    )
+  })
+
+  it("changes a type from the column menu at once when every value fits", async () => {
+    const user = userEvent.setup()
+    const size = property({ name: "Size", version: 3 })
+    show({ properties: [size], values: {} })
+    api.checkCustomTypeChange.mockResolvedValue({
+      values: 4,
+      unfit: 0,
+      examples: [],
+    })
+    api.changeCustomProperty.mockResolvedValue({
+      ...size,
+      property_type: "number",
+      values_cleared: 0,
+    })
+    await user.click(
+      await screen.findByRole("button", { name: "Change Size to Number" })
+    )
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenCalledWith("p1", {
+        expected_version: 3,
+        name: "Size",
+        options: undefined,
+        id_prefix: undefined,
+        property_type: "number",
+        target_kind: undefined,
+      })
+    )
+    // Nothing to ask, so no panel opens.
+    expect(screen.queryByRole("region", { name: "Panel" })).toBeNull()
+  })
+
+  it("keeps a select's choices when it becomes a status", async () => {
+    const user = userEvent.setup()
+    const tier = property({
+      property_type: "select",
+      options: [{ id: "o1", label: "Gold", color: "warning" }],
+    })
+    show({ properties: [tier], values: {} })
+    api.checkCustomTypeChange.mockResolvedValue({
+      values: 1,
+      unfit: 0,
+      examples: [],
+    })
+    api.changeCustomProperty.mockResolvedValue({
+      ...tier,
+      property_type: "status",
+      values_cleared: 0,
+    })
+    await user.click(
+      await screen.findByRole("button", { name: "Change Tier to Status" })
+    )
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenCalledWith(
+        "p1",
+        expect.objectContaining({
+          property_type: "status",
+          options: [{ id: "o1", label: "Gold", color: "warning" }],
+        })
+      )
+    )
+  })
+
+  it("opens the panel to add choices when a new choice type has none", async () => {
+    const user = userEvent.setup()
+    const size = property({ name: "Size" })
+    show({ properties: [size], values: {} })
+    api.checkCustomTypeChange.mockResolvedValue({
+      values: 0,
+      unfit: 0,
+      examples: [],
+    })
+    api.changeCustomProperty.mockResolvedValue({
+      ...size,
+      property_type: "select",
+      values_cleared: 0,
+    })
+    await user.click(
+      await screen.findByRole("button", { name: "Change Size to Select" })
+    )
+    // No choices: the server makes one of each value held now.
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenCalledWith(
+        "p1",
+        expect.objectContaining({ property_type: "select", options: [] })
+      )
+    )
+    expect(await screen.findByRole("region", { name: "Panel" })).toBeTruthy()
+  })
+
+  it("asks before a column menu change would clear values", async () => {
+    const user = userEvent.setup()
+    show({ properties: [property({ name: "Size" })], values: {} })
+    api.checkCustomTypeChange.mockResolvedValue({
+      values: 5,
+      unfit: 2,
+      examples: ["large"],
+    })
+    await user.click(
+      await screen.findByRole("button", { name: "Change Size to Number" })
+    )
+    expect(
+      await screen.findByText(/2 of 5 values don't fit Number/)
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Change and clear" })
+    ).toBeTruthy()
+    expect(api.changeCustomProperty).not.toHaveBeenCalled()
+  })
+
+  it("asks what a property changed to a linked record links to", async () => {
+    const user = userEvent.setup()
+    const size = property({ name: "Size", version: 4 })
+    show({ properties: [size], values: {} })
+    api.checkCustomTypeChange.mockResolvedValue({
+      values: 0,
+      unfit: 0,
+      examples: [],
+    })
+    api.changeCustomProperty.mockResolvedValue({
+      ...size,
+      property_type: "relation",
+      target_kind: "supplier",
+      values_cleared: 0,
+    })
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Change Size to Linked record",
+      })
+    )
+    expect(await screen.findByText("Links to")).toBeTruthy()
+    expect(api.changeCustomProperty).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "Suppliers" }))
+    await waitFor(() =>
+      expect(api.changeCustomProperty).toHaveBeenCalledWith("p1", {
+        expected_version: 4,
+        name: "Size",
+        options: undefined,
+        id_prefix: undefined,
+        property_type: "relation",
+        target_kind: "supplier",
+      })
+    )
+  })
+
+  it("offers no type change to people who may not define properties", async () => {
+    show({ properties: [property({ name: "Size" })], values: {} }, false)
+    expect(await screen.findByText("Size")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Change Size to/ })).toBeNull()
+  })
+
+  it("shows a status choice, the people a record names and its ID", async () => {
+    show({
+      properties: [
+        property({
+          id: "p1",
+          name: "Stage",
+          property_type: "status",
+          options: [
+            { id: "o1", label: "Waiting", color: "secondary", group: "todo" },
+            { id: "o2", label: "Fixed", color: "success", group: "done" },
+          ],
+        }),
+        property({ id: "p2", name: "Owner", property_type: "person" }),
+        property({
+          id: "p3",
+          name: "Job",
+          property_type: "unique_id",
+          id_prefix: "JOB",
+        }),
+      ],
+      values: { c1: { p1: "o2", p2: ["u1", "gone"], p3: "4" } },
+      records: { u1: "Sara" },
+    })
+    expect(await screen.findByText("Fixed")).toBeTruthy()
+    expect(screen.getByTestId("custom-p2").textContent).toContain("Sara")
+    expect(screen.getByTestId("custom-p2").textContent).not.toContain("gone")
+    expect(screen.getByText("JOB-4")).toBeTruthy()
+  })
+
+  it("keeps a custom amount the server would refuse from being saved", async () => {
+    const user = userEvent.setup()
+    show({
+      properties: [property({ name: "Deposit", property_type: "money" })],
+      values: { c1: { p1: "10" } },
+    })
+    const field = await screen.findByDisplayValue("10")
+    await user.clear(field)
+    await user.type(field, "-5{Enter}")
+    expect(field.getAttribute("aria-invalid")).toBe("true")
+    expect(api.setCustomValue).not.toHaveBeenCalled()
+  })
+
+  it("links a record found by name and keeps its chip", async () => {
+    const user = userEvent.setup()
+    const favourites = property({
+      name: "Favourites",
+      property_type: "relation",
+      target_kind: "catalog_item",
+    })
+    show({
+      properties: [favourites],
+      // A linked record since removed has no name and no chip.
+      values: { c1: { p1: ["v1", "gone"] } },
+      records: { v1: "Charger" },
+    })
+    api.searchCustomRecords.mockResolvedValue([
+      { id: "v1", label: "Charger" },
+      { id: "v2", label: "Cable" },
+    ])
+    api.setCustomValue.mockResolvedValue({
+      property_id: "p1",
+      record_id: "c1",
+      value: ["v1", "v2"],
+    })
+    await user.click(
+      await screen.findByRole("button", { name: "Favourites: Charger" })
+    )
+    await user.click(await screen.findByRole("button", { name: "Cable" }))
+    await waitFor(() =>
+      expect(api.setCustomValue).toHaveBeenCalledWith("p1", "c1", ["v1", "v2"])
+    )
+    expect(api.searchCustomRecords).toHaveBeenCalledWith("catalog_item", "")
+    expect(
+      await screen.findByRole("button", { name: "Favourites: Charger, Cable" })
+    ).toBeTruthy()
+  })
+
+  it("shows the link back on the linked records, to read only", async () => {
+    show({
+      properties: [],
+      values: {},
+      records: { v9: "Charger" },
+      back_links: [
+        {
+          property: property({
+            id: "p7",
+            record_kind: "catalog_item",
+            name: "Bought by",
+            property_type: "relation",
+            target_kind: "customer",
+          }),
+          links: { c1: ["v9"] },
+        },
+      ],
+    })
+    expect(await screen.findByText("Bought by (catalog items)")).toBeTruthy()
+    const column = screen.getByTestId("backlink-p7")
+    expect(column.textContent).toContain("Charger")
+    // The chip opens the record; nothing here changes the link.
+    expect(screen.getByRole("button", { name: "Open Charger" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Edit property/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull()
+  })
+})
+
+describe("custom property queries", () => {
+  type Item = { id: string }
+  const NO_ICON = [] as unknown as DatabaseColumn<Item>["icon"]
+  const TIER: DatabaseColumn<Item> = {
+    id: "custom-p1",
+    label: "Tier",
+    type: "select",
+    sortable: true,
+    options: [
+      { value: "o1", label: "Gold" },
+      { value: "o2", label: "Silver" },
+    ],
+    icon: NO_ICON,
+    width: 160,
+    value: () => "",
+    cell: () => null,
+  }
+  const NOTE: DatabaseColumn<Item> = {
+    id: "custom-p2",
+    label: "Note",
+    type: "text",
+    sortable: true,
+    icon: NO_ICON,
+    width: 160,
+    value: () => "",
+    cell: () => null,
+  }
+  const NAME: DatabaseColumn<Item> = {
+    id: "name",
+    label: "Name",
+    type: "text",
+    sortable: true,
+    icon: NO_ICON,
+    width: 160,
+    value: () => "",
+    cell: () => null,
+  }
+  const COLUMNS = [NAME, TIER, NOTE]
+
+  function view(patch: Partial<DatabaseView>): DatabaseView {
+    return {
+      id: "v",
+      name: "All",
+      layout: "table",
+      filters: {},
+      sort: null,
+      group: null,
+      hidden: [],
+      calcs: {},
+      collapsed: [],
+      widths: {},
+      frozen: null,
+      wrap: [],
+      order: [],
+      labels: {},
+      rows: [],
+      ...patch,
+    }
+  }
+
+  it("sends the rules the server can apply and keeps the rest", () => {
+    const query = customRulesToQuery(
+      [
+        { id: "r1", column: "custom-p1", op: "any_of", value: ["o1"] },
+        // Two choices at once is not one server filter.
+        { id: "r2", column: "custom-p1", op: "none_of", value: ["o2"] },
+        { id: "r3", column: "custom-p2", op: "contains", value: "vip" },
+        { id: "r4", column: "name", op: "contains", value: "a" },
+      ],
+      COLUMNS
+    )
+    expect(query.filters).toEqual([
+      { propertyId: "p1", op: "is", value: "o1" },
+      { propertyId: "p2", op: "contains", value: "vip" },
+    ])
+    expect(query.unsupported.map((rule) => rule.id)).toEqual(["r2"])
+  })
+
+  it("sorts on the server only by a first custom key", () => {
+    expect(
+      customSortOf(
+        view({
+          sort: { column: "custom-p1", dir: "desc" },
+          sorts: [{ column: "custom-p1", dir: "desc" }],
+        }),
+        COLUMNS
+      )
+    ).toEqual({ propertyId: "p1", direction: "desc" })
+    expect(
+      customSortOf(
+        view({
+          sort: { column: "name", dir: "asc" },
+          sorts: [
+            { column: "name", dir: "asc" },
+            { column: "custom-p1", dir: "desc" },
+          ],
+        }),
+        COLUMNS
+      )
+    ).toBeNull()
+  })
+
+  it("marks a column served only when every rule on it can be", () => {
+    const served = serverRuleColumns(
+      COLUMNS,
+      view({
+        rules: [
+          { id: "r1", column: "custom-p1", op: "any_of", value: ["o1"] },
+          { id: "r2", column: "custom-p2", op: "starts_with", value: "a" },
+        ],
+      }),
+      () => false
+    )
+    expect(
+      served.find((column) => column.id === "custom-p1")?.serverFilter
+    ).toBe(true)
+    expect(
+      served.find((column) => column.id === "custom-p2")?.serverFilter
+    ).toBeFalsy()
+  })
+})

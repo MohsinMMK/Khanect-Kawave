@@ -8,9 +8,10 @@ import {
 import { useBatchedSearchPatch } from "@/lib/route-search"
 
 /**
- * `/reports`: the report tab, period, dates, location and Money owed side
- * live in the URL, so a reload or link keeps the scope. Filter changes
- * replace the entry, as on Money and Accounting, so Back leaves the page.
+ * `/reports`: the report, period, exact dates and search live in the URL, so
+ * a reload or link keeps the scope (the Location and Money owed side belong
+ * to the report's saved views). Changes replace the entry, as on Money and
+ * Accounting, so Back leaves the page.
  */
 export const Route = createFileRoute("/_app/reports")({
   validateSearch: validateReportSearch,

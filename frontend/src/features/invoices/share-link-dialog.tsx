@@ -219,8 +219,7 @@ export function ShareLinkDialog({
                 <AlertTitle>Copy or share this link now</AlertTitle>
                 <AlertDescription>
                   It can&apos;t be shown again. If it is lost, revoke it and
-                  create a new link. Expires {formatShop(created.expires_at)}{" "}
-                  (Qatar time).
+                  create a new link. Expires {formatShop(created.expires_at)}.
                 </AlertDescription>
               </Alert>
               <Field>

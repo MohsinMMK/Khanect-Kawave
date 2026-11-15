@@ -65,8 +65,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { FormSheet } from "@/components/form-sheet"
-import { RecordAddFooter } from "@/components/record-add-sheet"
+import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
 import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"
 import {
@@ -199,11 +198,7 @@ import { QuantityStepper } from "@/components/quantity-stepper"
 import { SaleCustomerBalance } from "./sale-customer-balance"
 import { SalePaymentFields } from "./sale-payment-fields"
 import { useDefaultSaleTill } from "./use-default-sale-till"
-import {
-  SaleLoadingBody,
-  SaleLoadingFooter,
-  SaleSheetIcon,
-} from "./sale-sheet-parts"
+import { SaleLoadingBody, SaleLoadingFooter } from "./sale-sheet-parts"
 import {
   applySalePayment,
   manualDiscountReasonNeeded,
@@ -536,6 +531,8 @@ export function SellWorkspace({
   const selectedAccessoryVariant = variants.data?.find(
     (variant) => variant.id === accessoryId
   )
+  // The owner's reference cost of the chosen accessory, shown by its price.
+  const accessoryCost = selectedAccessoryVariant?.reference_cost ?? null
   const selectedAccessoryPacks = (selectedAccessoryProfile?.packs ?? []).filter(
     (pack) => pack.is_active
   )
@@ -1686,24 +1683,22 @@ export function SellWorkspace({
 
   function statusPanel(content: ReactNode, footer: ReactNode) {
     return (
-      <FormSheet
+      <RecordAddSheet
         open={open}
         onOpenChange={changeOpen}
         title="New sale"
-        headerLayout="record"
-        titleLeading={<SaleSheetIcon icon={ShoppingCart01Icon} />}
-        presentation="sale"
-        size={checkoutStep === 0 && lines.length === 0 ? "lg" : "xl"}
-        contentSizing="content"
-        desktopContentSizing="fill"
+        icon={ShoppingCart01Icon}
+        counter={{
+          size: checkoutStep === 0 && lines.length === 0 ? "lg" : "xl",
+          phoneSizing: "content",
+        }}
         pending={checkoutPending}
         returnFocusRef={returnFocusRef}
         showMobileClose={false}
-        footerDensity="band"
         footer={footer}
       >
         {content}
-      </FormSheet>
+      </RecordAddSheet>
     )
   }
 
@@ -2214,18 +2209,14 @@ export function SellWorkspace({
   if (heldListOpen)
     return (
       <>
-        <FormSheet
+        <RecordAddSheet
           open={open}
           onOpenChange={changeOpen}
           title="Held sales"
-          headerLayout="record"
-          titleLeading={<SaleSheetIcon icon={PauseIcon} />}
-          presentation="sale"
-          size="xl"
+          icon={PauseIcon}
+          counter={{ size: "xl" }}
           pending={checkoutPending}
           returnFocusRef={returnFocusRef}
-          mobileClosePlacement="header"
-          footerDensity="band"
           footer={
             <Button
               variant="outline"
@@ -2267,20 +2258,21 @@ export function SellWorkspace({
               if (id === held.active?.id) onStartAnother()
             }}
           />
-        </FormSheet>
+        </RecordAddSheet>
         {resumeConfirmation}
       </>
     )
   return (
     <>
       {resumeConfirmation}
-      <FormSheet
+      <RecordAddSheet
         open={open}
         onOpenChange={changeOpen}
         title={checkoutTitle}
-        headerLayout="record"
         description={postedSale?.doc_number}
-        titleLeading={<SaleSheetIcon icon={checkoutIcon} />}
+        // The posted sale's number always shows.
+        descriptionFit="keep"
+        icon={checkoutIcon}
         headerActions={
           postedSale ? undefined : (
             <>
@@ -2316,16 +2308,14 @@ export function SellWorkspace({
           )
         }
         footer={completionFooter ?? checkoutFooter}
-        footerDensity="band"
-        presentation="sale"
-        contentSizing={checkoutStep === 0 ? "content" : "fill"}
-        desktopContentSizing="fill"
-        showMobileClose={checkoutStep !== 0 || Boolean(postedSale)}
-        // Review and the posted result already fill the footer; a header
+        counter={{
+          size: checkoutStep === 0 && lines.length === 0 ? "lg" : "xl",
+          phoneSizing: checkoutStep === 0 ? "content" : "fill",
+        }}
+        // Review and the posted result already fill the footer; the header
         // close avoids a second full-width footer row on phones.
-        mobileClosePlacement="header"
+        showMobileClose={checkoutStep !== 0 || Boolean(postedSale)}
         pending={checkoutPending}
-        size={checkoutStep === 0 && lines.length === 0 ? "lg" : "xl"}
         returnFocusRef={returnFocusRef}
       >
         {completionBody ?? (
@@ -2756,6 +2746,11 @@ export function SellWorkspace({
                                           : accessoryPriceSource
                                             ? "No saved price. Enter the selling price."
                                             : "Loading saved price…"}
+                                  </FieldDescription>
+                                ) : null}
+                                {accessoryCost ? (
+                                  <FieldDescription>
+                                    Cost price {formatMoney(accessoryCost)}
                                   </FieldDescription>
                                 ) : null}
                               </Field>
@@ -3445,7 +3440,7 @@ export function SellWorkspace({
             </fieldset>
           </div>
         )}
-      </FormSheet>
+      </RecordAddSheet>
       <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
         <DialogContent>
           <DialogHeader>

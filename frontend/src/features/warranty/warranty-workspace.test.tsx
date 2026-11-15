@@ -10,7 +10,6 @@ import {
 } from "@tanstack/react-router"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { toast } from "@/lib/toast"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { useBatchedSearchPatch } from "@/lib/route-search"
@@ -288,6 +287,7 @@ const initialClaims: WarrantyClaim[] = [
     document_id: null,
     status: "open",
     notes: "Customer reported display flicker.",
+    version: 1,
   },
   {
     id: "c2",
@@ -295,6 +295,7 @@ const initialClaims: WarrantyClaim[] = [
     document_id: null,
     status: "closed",
     notes: "Serial inspection logged.",
+    version: 1,
   },
 ]
 
@@ -607,16 +608,26 @@ function renderWarrantyWorkspace(path = "/warranties") {
   return Object.assign(view, { router })
 }
 
-/** The status select lives in the header's Filters popover. */
-async function openFilters(user: ReturnType<typeof userEvent.setup>) {
-  if (screen.queryByRole("dialog", { name: "Filters" })) return
-  await user.click(screen.getByRole("button", { name: /^Filters/ }))
-  await screen.findByRole("dialog", { name: "Filters" })
-}
+/* Row and page names ------------------------------------------------------ */
 
-/** Waits until no search is on its way, so the rows are the settled ones. */
-async function settled(note: string) {
-  await waitFor(() => expect(screen.queryByText(note)).not.toBeInTheDocument())
+/** A register row's open button: "Open <device>, <status>". */
+const OPEN_CLAIM = "Open IMEI 111111111111111, Open"
+const OPEN_CLOSED_CLAIM = "Open Serial SERIAL-EXPIRED-9, Closed"
+const OPEN_OLD_WARRANTY = "Open IMEI OLD-ARCHIVE-777, Active warranty"
+const CLAIM_PAGE = "IMEI 111111111111111, claim note page"
+const CLOSED_CLAIM_PAGE = "Serial SERIAL-EXPIRED-9, claim note page"
+const OLD_WARRANTY_PAGE = "IMEI OLD-ARCHIVE-777, device warranty page"
+/** A device warranty's peek before (or without) its record. */
+const UNLOADED_WARRANTY_PAGE = "Device warranty, device warranty page"
+const LAYOUT_KEY = "kawave.warranties.sheet-layout"
+
+/** Waits until the named side peek has slid away. */
+async function peekClosed(name: string) {
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("complementary", { name })
+    ).not.toBeInTheDocument()
+  )
 }
 
 describe("WarrantyWorkspace", () => {
@@ -631,77 +642,85 @@ describe("WarrantyWorkspace", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+    // Saved views and the open view, kept per browser and per tab.
+    window.localStorage.clear()
+    window.sessionStorage.clear()
   })
 
-  it("searches claims on the server, keeps the last rows dimmed while typing and reads saved coverage", async () => {
+  it("searches claims on the server, filters them by view and reads saved coverage", async () => {
     const { requested } = installFetch()
     const user = userEvent.setup()
     renderWarrantyWorkspace()
 
-    await user.click(
-      await screen.findByRole("button", { name: /111111111111111.*Open/ })
-    )
-    const sheet = await screen.findByRole("dialog")
     expect(
-      within(sheet).getByText("Saved snapshot: screen and battery cover.")
+      await screen.findByRole("table", { name: "All claim notes" })
     ).toBeInTheDocument()
-    expect(within(sheet).getByText("222222222222222")).toBeInTheDocument()
+    await user.click(await screen.findByRole("button", { name: OPEN_CLAIM }))
+    const peek = await screen.findByRole("complementary", { name: CLAIM_PAGE })
+    expect(
+      await within(peek).findByText("Saved snapshot: screen and battery cover.")
+    ).toBeInTheDocument()
+    expect(within(peek).getAllByText("222222222222222").length).toBeGreaterThan(
+      0
+    )
     expect(
       screen.queryByText("Current policy wording changed after the sale.")
     ).not.toBeInTheDocument()
-    await user.click(within(sheet).getByRole("button", { name: "Close" }))
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    )
+    await user.click(within(peek).getByRole("button", { name: "Close" }))
+    await peekClosed(CLAIM_PAGE)
 
-    // Typing keeps the last rows on screen, busy and dimmed, with no spinner
-    // in their place.
+    // The server answers the search; the earlier rows stay until it has.
     const search = await openToolbarSearch(user, "Search claim notes")
     await user.type(search, "esim")
-    expect(screen.getByText("Searching claim notes…")).toHaveAttribute(
-      "role",
-      "status"
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: OPEN_CLOSED_CLAIM })
+      ).not.toBeInTheDocument()
     )
-    const stale = screen
-      .getByRole("button", { name: /SERIAL-EXPIRED-9.*Closed/ })
-      .closest("[aria-busy]")
-    expect(stale).toHaveAttribute("aria-busy", "true")
-    expect(screen.queryByText(/Total: 2 claim notes/)).not.toBeInTheDocument()
-    await settled("Searching claim notes…")
-    expect(
-      screen.getByRole("button", { name: /111111111111111.*Open/ })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: /SERIAL-EXPIRED-9.*Closed/ })
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: OPEN_CLAIM })).toBeInTheDocument()
 
-    // The server's matches show as they come: a match on the sale is not
-    // dropped by a second filter in the page.
+    // A match on the sale is not dropped by a second filter in the page.
     await user.clear(search)
     await user.type(search, "sale-1")
-    await settled("Searching claim notes…")
-    expect(
-      screen.getByRole("button", { name: /111111111111111.*Open/ })
-    ).toBeInTheDocument()
-    expect(screen.getByText("1–1")).toBeInTheDocument()
-    expect(
-      requested.some(
-        (url) =>
-          url.includes("/api/warranty-claims/page") &&
-          url.includes("search=sale-1")
-      )
-    ).toBe(true)
-
-    await user.clear(search)
-    await openFilters(user)
-    await user.click(screen.getByRole("button", { name: "Closed" }))
-    await user.click(
-      await screen.findByRole("button", { name: /SERIAL-EXPIRED-9.*Closed/ })
+    await waitFor(() =>
+      expect(
+        requested.some(
+          (url) =>
+            url.includes("/api/warranty-claims/page") &&
+            url.includes("search=sale-1")
+        )
+      ).toBe(true)
     )
     expect(
-      await screen.findByText("Saved expired snapshot coverage.")
+      await screen.findByRole("button", { name: OPEN_CLAIM })
     ).toBeInTheDocument()
-    expect(screen.getAllByText("Expired").length).toBeGreaterThan(0)
+
+    // The Closed view asks the server for closed claim notes only.
+    await user.clear(search)
+    await user.click(screen.getByRole("button", { name: "Closed" }))
+    expect(screen.getByRole("button", { name: "Closed" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
+    await waitFor(() =>
+      expect(
+        requested.some(
+          (url) =>
+            url.includes("/api/warranty-claims/page") &&
+            url.includes("status=closed")
+        )
+      ).toBe(true)
+    )
+    await user.click(
+      await screen.findByRole("button", { name: OPEN_CLOSED_CLAIM })
+    )
+    const closed = await screen.findByRole("complementary", {
+      name: CLOSED_CLAIM_PAGE,
+    })
+    expect(
+      await within(closed).findByText("Saved expired snapshot coverage.")
+    ).toBeInTheDocument()
+    expect(within(closed).getAllByText("Expired").length).toBeGreaterThan(0)
   })
 
   it("starts a claim from a device warranty without a false discard prompt, then records one", async () => {
@@ -709,20 +728,22 @@ describe("WarrantyWorkspace", () => {
     const user = userEvent.setup()
     renderWarrantyWorkspace()
 
-    await screen.findByRole("button", { name: /111111111111111.*Open/ })
+    await screen.findByRole("button", { name: OPEN_CLAIM })
     await user.click(screen.getByRole("tab", { name: "Device warranties" }))
     await user.click(
-      await screen.findByRole("button", {
-        name: /^View .*OLD-ARCHIVE-777.* warranty$/,
-      })
+      await screen.findByRole("button", { name: OPEN_OLD_WARRANTY })
     )
+    const warranty = await screen.findByRole("complementary", {
+      name: OLD_WARRANTY_PAGE,
+    })
     await user.click(
-      await screen.findByRole("button", { name: "New claim note" })
+      within(warranty).getByRole("button", { name: "New claim note" })
     )
     expect(await screen.findByLabelText("Device warranty")).toHaveTextContent(
       /OLD-ARCHIVE-777/
     )
     await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1))
+    await peekClosed(OLD_WARRANTY_PAGE)
     // The warranty chosen before the form opened is not a change.
     await user.keyboard("{Escape}")
     await waitFor(() =>
@@ -759,8 +780,12 @@ describe("WarrantyWorkspace", () => {
         { warranty_id: "w1", notes: "Display flicker after charging" },
       ])
     )
+    // The saved claim note opens in the side peek, its status in place.
+    const saved = await screen.findByRole("complementary", {
+      name: CLAIM_PAGE,
+    })
     expect(
-      await screen.findByRole("combobox", { name: "Status" })
+      await within(saved).findByRole("button", { name: "Status: Reviewed" })
     ).toBeInTheDocument()
     expect(legacyDeviceCalls(requested)).toHaveLength(0)
   })
@@ -773,121 +798,134 @@ describe("WarrantyWorkspace", () => {
       first.router.state.location.search as WarrantySearch
 
     await user.click(
-      await screen.findByRole("button", {
-        name: /^View .*OLD-ARCHIVE-777.* warranty$/,
+      await screen.findByRole("button", { name: OPEN_OLD_WARRANTY })
+    )
+    const peek = await screen.findByRole("complementary", {
+      name: OLD_WARRANTY_PAGE,
+    })
+    expect(
+      within(peek).getAllByText("Deep archive active snapshot.").length
+    ).toBeGreaterThan(0)
+    await waitFor(() => expect(openSearch().warranty).toBe("w-old"))
+    // The peek's More menu offers the full page.
+    await user.click(
+      within(peek).getByRole("button", {
+        name: "More for IMEI OLD-ARCHIVE-777",
       })
     )
-    const sheet = await screen.findByRole("dialog")
     expect(
-      within(sheet).getByText("Deep archive active snapshot.")
-    ).toBeInTheDocument()
-    await waitFor(() => expect(openSearch().warranty).toBe("w-old"))
-    // The drawer offers the full page in its Layout menu.
-    expect(
-      within(sheet).getByRole("button", { name: /layout/i })
+      await screen.findByRole("menuitemradio", { name: "Full page" })
     ).toBeInTheDocument()
     await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("menuitemradio", { name: "Full page" })
+      ).not.toBeInTheDocument()
+    )
+    await user.click(within(peek).getByRole("button", { name: "Close" }))
     await waitFor(() => expect(openSearch().warranty).toBeUndefined())
+    await peekClosed(OLD_WARRANTY_PAGE)
     expect(legacyDeviceCalls(requested)).toHaveLength(0)
     first.unmount()
 
     // A link from another view finds the warranty and, with Full page
     // chosen, shows it in place of the register.
-    window.localStorage.setItem("kawave.warranties.sheet-layout", "page")
-    try {
-      const linked = renderWarrantyWorkspace("/warranties?warranty=w-old")
+    window.localStorage.setItem(LAYOUT_KEY, "page")
+    const linked = renderWarrantyWorkspace("/warranties?warranty=w-old")
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+      "IMEI OLD-ARCHIVE-777"
+    )
+    expect(
+      screen.getAllByText("Deep archive active snapshot.").length
+    ).toBeGreaterThan(0)
+    // The link loads that one warranty by id, not a capped recent list.
+    expect(requested).toContain("/api/device-warranties/w-old")
+    expect(
+      requested.filter((url) => url.endsWith("/api/device-warranties"))
+    ).toHaveLength(0)
+    expect(legacyDeviceCalls(requested)).toHaveLength(0)
+    expect(
+      screen.queryByRole("complementary", { name: OLD_WARRANTY_PAGE })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("tab", { name: "Device warranties" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await waitFor(() =>
       expect(
-        await screen.findByRole("heading", { level: 1 })
-      ).toHaveTextContent("IMEI OLD-ARCHIVE-777")
-      expect(
-        screen.getByText("Deep archive active snapshot.")
-      ).toBeInTheDocument()
-      // The link loads that one warranty by id, not a capped recent list.
-      expect(requested).toContain("/api/device-warranties/w-old")
-      expect(
-        requested.filter((url) => url.endsWith("/api/device-warranties"))
-      ).toHaveLength(0)
-      expect(legacyDeviceCalls(requested)).toHaveLength(0)
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole("tab", { name: "Device warranties" })
-      ).not.toBeInTheDocument()
-      await user.click(screen.getByRole("button", { name: "Back" }))
-      await waitFor(() =>
-        expect(
-          (linked.router.state.location.search as WarrantySearch).warranty
-        ).toBeUndefined()
-      )
-      expect(
-        await screen.findByRole("tab", { name: "Device warranties" })
-      ).toBeInTheDocument()
-    } finally {
-      window.localStorage.removeItem("kawave.warranties.sheet-layout")
-    }
+        (linked.router.state.location.search as WarrantySearch).warranty
+      ).toBeUndefined()
+    )
+    expect(
+      await screen.findByRole("tab", { name: "Device warranties" })
+    ).toBeInTheDocument()
   })
 
-  it("opens a linked warranty beyond the newest 200 by id in the drawer", async () => {
+  it("opens a linked warranty beyond the newest 200 by id in the side peek", async () => {
     const { requested } = installFetch({ bulkActives: 205 })
     renderWarrantyWorkspace("/warranties?warranty=w-old")
 
-    const sheet = await screen.findByRole("dialog")
+    const peek = await screen.findByRole("complementary", {
+      name: OLD_WARRANTY_PAGE,
+    })
     expect(
-      await within(sheet).findByText("Deep archive active snapshot.")
-    ).toBeInTheDocument()
-    expect(
-      within(sheet).getAllByText(/OLD-ARCHIVE-777/).length
+      (await within(peek).findAllByText("Deep archive active snapshot.")).length
     ).toBeGreaterThan(0)
+    // The page's title field names the device.
+    expect(within(peek).getByDisplayValue(/OLD-ARCHIVE-777/)).toBeVisible()
     expect(
       requested.filter((url) => url.includes("/api/device-warranties/w-old"))
     ).toHaveLength(1)
   })
 
-  it("says a linked warranty the shop does not have was not found, in the drawer and on the full page", async () => {
+  it("says a linked warranty the shop does not have was not found, in the peek and on the full page", async () => {
     const { requested } = installFetch()
-    const drawer = renderWarrantyWorkspace("/warranties?warranty=w-missing")
-    const sheet = await screen.findByRole("dialog")
+    const peeked = renderWarrantyWorkspace("/warranties?warranty=w-missing")
+    const peek = await screen.findByRole("complementary", {
+      name: UNLOADED_WARRANTY_PAGE,
+    })
     expect(
-      await within(sheet).findByText("Device warranty not found")
+      await within(peek).findByText("Device warranty not found")
     ).toBeInTheDocument()
     expect(
-      within(sheet).getByText(
+      within(peek).getByText(
         "This device warranty could not be found. Search for its device in Device warranties."
       )
     ).toBeInTheDocument()
     expect(
-      within(sheet).queryByRole("button", { name: "Try again" })
+      within(peek).queryByRole("button", { name: "Try again" })
     ).not.toBeInTheDocument()
     expect(requested).toContain("/api/device-warranties/w-missing")
-    drawer.unmount()
+    peeked.unmount()
 
-    window.localStorage.setItem("kawave.warranties.sheet-layout", "page")
-    try {
-      renderWarrantyWorkspace("/warranties?warranty=w-missing")
-      expect(
-        await screen.findByText("Device warranty not found")
-      ).toBeInTheDocument()
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument()
-    } finally {
-      window.localStorage.removeItem("kawave.warranties.sheet-layout")
-    }
+    window.localStorage.setItem(LAYOUT_KEY, "page")
+    renderWarrantyWorkspace("/warranties?warranty=w-missing")
+    expect(
+      await screen.findByText("Device warranty not found")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("complementary", { name: UNLOADED_WARRANTY_PAGE })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument()
   })
 
   it("says a linked claim note the shop does not have was not found, with nothing to try again", async () => {
     installFetch()
     renderWarrantyWorkspace("/warranties?claim=c-missing")
 
-    const sheet = await screen.findByRole("dialog")
+    const peek = await screen.findByRole("complementary", {
+      name: "Claim note, claim note page",
+    })
     expect(
-      await within(sheet).findByText("Claim note not found")
+      await within(peek).findByText("Claim note not found")
     ).toBeInTheDocument()
     expect(
-      within(sheet).getByText(
+      within(peek).getByText(
         "This claim note could not be found. Search for it in Claim notes."
       )
     ).toBeInTheDocument()
     expect(
-      within(sheet).queryByRole("button", { name: "Try again" })
+      within(peek).queryByRole("button", { name: "Try again" })
     ).not.toBeInTheDocument()
   })
 
@@ -896,14 +934,18 @@ describe("WarrantyWorkspace", () => {
     const user = userEvent.setup()
     renderWarrantyWorkspace("/warranties?warranty=w-old")
 
-    const sheet = await screen.findByRole("dialog")
+    const peek = await screen.findByRole("complementary", {
+      name: UNLOADED_WARRANTY_PAGE,
+    })
     expect(
-      await within(sheet).findByText("Could not load device warranty")
+      await within(peek).findByText("Could not load device warranty")
     ).toBeInTheDocument()
-    await user.click(within(sheet).getByRole("button", { name: "Try again" }))
+    await user.click(within(peek).getByRole("button", { name: "Try again" }))
+    // The same peek now names the device and shows its saved coverage.
     expect(
-      await within(sheet).findByText("Deep archive active snapshot.")
-    ).toBeInTheDocument()
+      (await within(peek).findAllByText("Deep archive active snapshot.")).length
+    ).toBeGreaterThan(0)
+    expect(peek).toHaveAccessibleName(OLD_WARRANTY_PAGE)
   })
 
   it("says when no active warranty matches the claim search and caps the note", async () => {
@@ -911,7 +953,7 @@ describe("WarrantyWorkspace", () => {
     const user = userEvent.setup()
     renderWarrantyWorkspace()
 
-    await screen.findByRole("button", { name: /111111111111111.*Open/ })
+    await screen.findByRole("button", { name: OPEN_CLAIM })
     await user.click(screen.getByRole("button", { name: "Record claim note" }))
     await user.type(
       await screen.findByLabelText("Search active warranties"),
@@ -933,7 +975,7 @@ describe("WarrantyWorkspace", () => {
     const user = userEvent.setup()
     renderWarrantyWorkspace()
 
-    await screen.findByRole("button", { name: /111111111111111.*Open/ })
+    await screen.findByRole("button", { name: OPEN_CLAIM })
     await user.click(screen.getByRole("tab", { name: "Device warranties" }))
     expect(
       await screen.findByText("Saved snapshot: screen and battery cover.")
@@ -942,15 +984,17 @@ describe("WarrantyWorkspace", () => {
       screen.queryByText("Deep archive active snapshot.")
     ).not.toBeInTheDocument()
     await user.type(
-      screen.getByLabelText("Search device warranties"),
+      await openToolbarSearch(user, "Search device warranties"),
       "OLD-ARCHIVE-777"
     )
     expect(
       await screen.findByText("Deep archive active snapshot.")
     ).toBeInTheDocument()
-    expect(
-      screen.queryByText("Saved snapshot: screen and battery cover.")
-    ).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Saved snapshot: screen and battery cover.")
+      ).not.toBeInTheDocument()
+    )
     for (const cost of ["120.00", "150.00", "999.00", "1199.00"]) {
       expect(screen.queryByText(cost)).not.toBeInTheDocument()
     }
@@ -988,7 +1032,9 @@ describe("WarrantyWorkspace", () => {
       screen.getByLabelText("Claim note"),
       "Page-two device reported a fault"
     )
-    expect(screen.getByText(/Page-two target coverage\./)).toBeInTheDocument()
+    expect(
+      within(screen.getByRole("dialog")).getByText(/Page-two target coverage\./)
+    ).toBeInTheDocument()
     expect(
       screen.queryByText("Current policy wording changed after the sale.")
     ).not.toBeInTheDocument()
@@ -1005,39 +1051,35 @@ describe("WarrantyWorkspace", () => {
     expect(legacyDeviceCalls(requested)).toHaveLength(0)
   })
 
-  it("keeps device rows dimmed while a search settles, then shows one device's full history", async () => {
+  it("keeps device rows while a search settles, then shows one device's full history", async () => {
     const { snapshotPageCalls } = installFetch()
     const user = userEvent.setup()
     renderWarrantyWorkspace()
 
-    await screen.findByRole("button", { name: /111111111111111.*Open/ })
+    await screen.findByRole("button", { name: OPEN_CLAIM })
     await user.click(screen.getByRole("tab", { name: "Device warranties" }))
     const previous = await screen.findByText("Saved expired snapshot coverage.")
+    const register = screen.getByRole("region", { name: "Device warranties" })
 
     await user.type(
-      screen.getByLabelText("Search device warranties"),
+      await openToolbarSearch(user, "Search device warranties"),
       "111111111111111"
     )
+    // The last rows stay in place (dimmed while busy), never a spinner.
     expect(previous).toBeInTheDocument()
-    expect(screen.getByText("Searching device warranties…")).toHaveAttribute(
-      "role",
-      "status"
-    )
-    expect(screen.queryByText(/Total: .* device warranties/)).toBeNull()
-    const stale = previous.closest("[aria-busy]")
-    expect(stale).toHaveAttribute("aria-busy", "true")
 
-    await settled("Searching device warranties…")
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Saved expired snapshot coverage.")
+      ).not.toBeInTheDocument()
+    )
+    await waitFor(() => expect(register).not.toHaveAttribute("aria-busy"))
     expect(
       screen.getByText("Older expired snapshot for the same device.")
     ).toBeInTheDocument()
     expect(
       screen.getByText("Saved snapshot: screen and battery cover.")
     ).toBeInTheDocument()
-    expect(
-      screen.queryByText("Saved expired snapshot coverage.")
-    ).not.toBeInTheDocument()
-    expect(screen.getByText("1–2")).toBeInTheDocument()
     const filteredCalls = snapshotPageCalls.filter((url) =>
       url.includes(`search=${encodeURIComponent("111111111111111")}`)
     )
@@ -1045,29 +1087,34 @@ describe("WarrantyWorkspace", () => {
     expect(filteredCalls.every((url) => !url.includes("cursor="))).toBe(true)
   })
 
-  // Slow-page locks and the failed-page retry are pager mechanics, covered in
-  // table-pager.test.tsx and register-state-paging.
-  it("resets paging on search", async () => {
+  it("loads more device warranties, and a new search starts again from the first page", async () => {
     const { snapshotPageCalls } = installFetch({ snapshotPageSize: 2 })
     const user = userEvent.setup()
     renderWarrantyWorkspace()
 
-    await screen.findByRole("button", { name: /111111111111111.*Open/ })
+    await screen.findByRole("button", { name: OPEN_CLAIM })
     await user.click(screen.getByRole("tab", { name: "Device warranties" }))
     expect(
       await screen.findByText("Saved snapshot: screen and battery cover.")
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Next page" }))
+    expect(
+      screen.queryByText("Saved expired snapshot coverage.")
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Load more" }))
     expect(
       await screen.findByText("Saved expired snapshot coverage.")
     ).toBeInTheDocument()
+    expect(snapshotPageCalls.some((url) => url.includes("cursor="))).toBe(true)
 
-    // A new search starts again from the first page.
     await user.type(
-      screen.getByLabelText("Search device warranties"),
+      await openToolbarSearch(user, "Search device warranties"),
       "expired"
     )
-    await settled("Searching device warranties…")
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Saved snapshot: screen and battery cover.")
+      ).not.toBeInTheDocument()
+    )
     expect(
       await screen.findByText("Older expired snapshot for the same device.")
     ).toBeInTheDocument()
@@ -1078,7 +1125,7 @@ describe("WarrantyWorkspace", () => {
     expect(filteredCalls.every((url) => !url.includes("cursor="))).toBe(true)
   })
 
-  it("keeps the view, search and status in the address, leaving defaults out", async () => {
+  it("keeps the register, search and open record in the address; an older status link opens its view", async () => {
     expect(validateWarrantySearch({})).toEqual({})
     expect(
       validateWarrantySearch({ tab: "claims-table", status: "expired" })
@@ -1096,6 +1143,9 @@ describe("WarrantyWorkspace", () => {
       status: "expired",
       claim: "c1",
     })
+    expect(validateWarrantySearch({ term: "policy-1" })).toEqual({
+      term: "policy-1",
+    })
 
     const { snapshotPageCalls } = installFetch()
     const user = userEvent.setup()
@@ -1104,107 +1154,173 @@ describe("WarrantyWorkspace", () => {
     )
     const address = () => router.state.location.search
 
+    // The older link's status opens the Active view, then leaves the URL.
     expect(
       await screen.findByText("Deep archive active snapshot.")
     ).toBeInTheDocument()
     expect(
       screen.getByRole("tab", { name: "Device warranties" })
     ).toHaveAttribute("aria-selected", "true")
-    expect(screen.getByLabelText("Search device warranties")).toHaveValue(
-      "OLD-ARCHIVE-777"
-    )
-    expect(
-      snapshotPageCalls.some(
-        (url) =>
-          url.includes("search=OLD-ARCHIVE-777") &&
-          url.includes("status=active")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute(
+        "aria-current",
+        "page"
       )
-    ).toBe(true)
-
-    await openFilters(user)
-    const deviceStatus = screen.getByRole("group", { name: "Status" })
-    await user.click(
-      within(deviceStatus).getByRole("button", { name: "Expired" })
     )
     await waitFor(() =>
-      expect(address()).toEqual({
-        tab: "devices",
-        q: "OLD-ARCHIVE-777",
-        status: "expired",
-      })
+      expect(address()).toEqual({ tab: "devices", q: "OLD-ARCHIVE-777" })
+    )
+    expect(
+      await openToolbarSearch(user, "Search device warranties")
+    ).toHaveValue("OLD-ARCHIVE-777")
+    await waitFor(() =>
+      expect(
+        snapshotPageCalls.some(
+          (url) =>
+            url.includes("search=OLD-ARCHIVE-777") &&
+            url.includes("status=active")
+        )
+      ).toBe(true)
     )
 
-    // A new view starts with no search and every status.
+    // A view filters on the server and stays out of the address.
+    await user.click(screen.getByRole("button", { name: "Expired" }))
+    await waitFor(() =>
+      expect(
+        snapshotPageCalls.some(
+          (url) =>
+            url.includes("search=OLD-ARCHIVE-777") &&
+            url.includes("status=expired")
+        )
+      ).toBe(true)
+    )
+    expect(address()).toEqual({ tab: "devices", q: "OLD-ARCHIVE-777" })
+
+    // A new register starts with no search.
     await user.click(screen.getByRole("tab", { name: "Warranty terms" }))
     await waitFor(() => expect(address()).toEqual({ tab: "policies" }))
-    await openFilters(user)
-    expect(screen.getByLabelText("Search warranty terms")).toHaveValue("")
-    expect(screen.getByRole("button", { name: "Any status" })).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    )
+    expect(
+      screen.getByRole("button", { name: "Search warranty terms" })
+    ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Inactive" }))
     expect(
       await screen.findByText("No matching warranty terms")
     ).toBeInTheDocument()
-    await waitFor(() =>
-      expect(address()).toEqual({ tab: "policies", status: "inactive" })
+    expect(address()).toEqual({ tab: "policies" })
+
+    // Opening terms keeps them in the address and shows them in the peek.
+    await user.click(screen.getByRole("button", { name: "All warranty terms" }))
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Open Standard device cover, Active",
+      })
     )
-    // Close the Filters popover so its Clear filters cannot shadow this one.
-    await user.keyboard("{Escape}")
-    await user.click(screen.getByRole("button", { name: "Clear filters" }))
-    expect(await screen.findByText("Standard device cover")).toBeInTheDocument()
+    await waitFor(() =>
+      expect(address()).toEqual({ tab: "policies", term: "policy-1" })
+    )
+    const terms = await screen.findByRole("complementary", {
+      name: "Standard device cover, warranty terms page",
+    })
+    await user.click(within(terms).getByRole("button", { name: "Close" }))
     await waitFor(() => expect(address()).toEqual({ tab: "policies" }))
 
     await user.click(screen.getByRole("tab", { name: "Claim notes" }))
     await waitFor(() => expect(address()).toEqual({}))
-    await user.type(screen.getByLabelText("Search claim notes"), "flicker")
+    await user.type(
+      await openToolbarSearch(user, "Search claim notes"),
+      "flicker"
+    )
     await waitFor(() => expect(address()).toEqual({ q: "flicker" }))
   })
 
-  it("changes a claim's status from its Status field with a toast and the claim's version", async () => {
+  it("changes a claim's status from its peek with the claim's version", async () => {
     const { patched } = installFetch()
-    const success = vi.spyOn(toast, "success")
     const user = userEvent.setup()
     renderWarrantyWorkspace()
 
-    // A closed claim cannot be reopened, so its Status is plain text.
+    // A closed claim cannot be reopened, so its Status only shows.
     await user.click(
-      await screen.findByRole("button", { name: /SERIAL-EXPIRED-9.*Closed/ })
+      await screen.findByRole("button", { name: OPEN_CLOSED_CLAIM })
     )
+    const closed = await screen.findByRole("complementary", {
+      name: CLOSED_CLAIM_PAGE,
+    })
     expect(
-      await screen.findByRole("button", { name: "Close" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("combobox", { name: "Status" })
+      within(closed).queryByRole("button", { name: /^Status: / })
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Close" }))
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    )
+    await user.click(within(closed).getByRole("button", { name: "Close" }))
+    await peekClosed(CLOSED_CLAIM_PAGE)
 
     // A search shows matches but changes nothing until a claim is opened.
-    await user.type(screen.getByLabelText("Search claim notes"), "flicker")
-    await settled("Searching claim notes…")
-    expect(
-      screen.queryByRole("combobox", { name: "Status" })
-    ).not.toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: /111111111111111.*Open/ })
+    await user.type(
+      await openToolbarSearch(user, "Search claim notes"),
+      "flicker"
     )
-    const statusField = await screen.findByRole("combobox", { name: "Status" })
-    expect(statusField).toHaveTextContent("Open")
-    await user.click(statusField)
-    await user.click(await screen.findByRole("option", { name: "Reviewed" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: OPEN_CLOSED_CLAIM })
+      ).not.toBeInTheDocument()
+    )
+    expect(patched).toHaveLength(0)
+    await user.click(screen.getByRole("button", { name: OPEN_CLAIM }))
+    const peek = await screen.findByRole("complementary", { name: CLAIM_PAGE })
+    await user.click(
+      await within(peek).findByRole("button", { name: "Status: Open" })
+    )
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: "Reviewed" })
+    )
 
     await waitFor(() =>
       expect(patched).toEqual([
         { id: "c1", body: { expected_version: 1, status: "noted" } },
       ])
     )
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Status saved."))
+    // The peek stays open on the claim, its status changed in place.
+    expect(
+      await within(peek).findByRole("button", { name: "Status: Reviewed" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("complementary", { name: CLAIM_PAGE })
+    ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull()
-    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+  })
+
+  it("asks before closing a claim note and saves nothing on Keep open", async () => {
+    const { patched } = installFetch()
+    const user = userEvent.setup()
+    renderWarrantyWorkspace()
+
+    await user.click(await screen.findByRole("button", { name: OPEN_CLAIM }))
+    const peek = await screen.findByRole("complementary", { name: CLAIM_PAGE })
+    const chooseClosed = async () => {
+      await user.click(
+        await within(peek).findByRole("button", { name: "Status: Open" })
+      )
+      await user.click(
+        await screen.findByRole("menuitemradio", { name: "Closed" })
+      )
+      return screen.findByRole("alertdialog", { name: "Close claim note?" })
+    }
+
+    await user.click(
+      within(await chooseClosed()).getByRole("button", { name: "Keep open" })
+    )
+    expect(
+      await within(peek).findByRole("button", { name: "Status: Open" })
+    ).toBeInTheDocument()
+    expect(patched).toHaveLength(0)
+
+    await user.click(
+      within(await chooseClosed()).getByRole("button", {
+        name: "Close claim note",
+      })
+    )
+    await waitFor(() =>
+      expect(patched).toEqual([
+        { id: "c1", body: { expected_version: 1, status: "closed" } },
+      ])
+    )
   })
 
   it("lets a cashier record and update claims but not add warranty terms", async () => {
@@ -1216,12 +1332,18 @@ describe("WarrantyWorkspace", () => {
     expect(
       await screen.findByRole("button", { name: "Record claim note" })
     ).toBeInTheDocument()
-    await user.click(
-      await screen.findByRole("button", { name: /111111111111111.*Open/ })
-    )
+    await user.click(await screen.findByRole("button", { name: OPEN_CLAIM }))
+    const peek = await screen.findByRole("complementary", { name: CLAIM_PAGE })
     expect(
-      await screen.findByRole("combobox", { name: "Status" })
+      await within(peek).findByRole("button", { name: "Status: Open" })
     ).toBeInTheDocument()
+    await user.click(
+      screen.getAllByRole("button", { name: "More warranty actions" })[0]
+    )
+    expect(await screen.findByRole("menu")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("menuitem", { name: "New warranty terms" })
+    ).not.toBeInTheDocument()
     expect(screen.queryByText("New warranty terms")).not.toBeInTheDocument()
   })
 
@@ -1236,7 +1358,7 @@ describe("WarrantyWorkspace", () => {
     const user = userEvent.setup()
     renderWarrantyWorkspace()
 
-    await screen.findByRole("button", { name: /111111111111111.*Open/ })
+    await screen.findByRole("button", { name: OPEN_CLAIM })
     await user.click(screen.getByRole("button", { name: "Record claim note" }))
     await user.click(screen.getByLabelText("Device warranty"))
     await user.click(
@@ -1296,8 +1418,11 @@ describe("WarrantyWorkspace", () => {
     await waitFor(() =>
       expect(created).toEqual([{ warranty_id: "w1", notes: "Slow draft" }])
     )
+    const saved = await screen.findByRole("complementary", {
+      name: CLAIM_PAGE,
+    })
     expect(
-      await screen.findByRole("combobox", { name: "Status" })
+      await within(saved).findByRole("button", { name: "Status: Reviewed" })
     ).toBeInTheDocument()
   })
 
@@ -1316,7 +1441,7 @@ describe("WarrantyWorkspace", () => {
         expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
       )
 
-    await screen.findByRole("button", { name: /111111111111111.*Open/ })
+    await screen.findByRole("button", { name: OPEN_CLAIM })
     await user.click(screen.getByRole("button", { name: "Record claim note" }))
     await user.click(picker())
     // Search only once the picker has opened; while it is still opening the
@@ -1415,8 +1540,11 @@ describe("WarrantyWorkspace", () => {
         { warranty_id: "w-bulk-0", notes: "Condemned beyond two hundred" },
       ])
     )
+    const saved = await screen.findByRole("complementary", {
+      name: "IMEI BULK-IMEI-0, claim note page",
+    })
     expect(
-      await screen.findByRole("combobox", { name: "Status" })
+      await within(saved).findByRole("button", { name: "Status: Reviewed" })
     ).toBeInTheDocument()
     const filteredCall = snapshotPageCalls.find((url) =>
       url.includes(`search=${encodeURIComponent("PAGE2-TARGET-555")}`)

@@ -57,9 +57,9 @@ describe("held list scope, paging and history-safe discard", () => {
           booksRole ? "Everyone’s held sales" : "Your held sales"
         )
       ).toBeInTheDocument()
-      await screen.findByRole("cell", { name: "Customer" })
+      await screen.findByRole("rowheader", { name: "Customer" })
       expect(
-        Boolean(screen.queryByRole("columnheader", { name: "Held by" }))
+        Boolean(screen.queryByRole("columnheader", { name: /^Held by/ }))
       ).toBe(booksRole)
       expect(Boolean(screen.queryByText("Cashier name"))).toBe(booksRole)
       unmount()
@@ -99,7 +99,9 @@ describe("held list scope, paging and history-safe discard", () => {
       await screen.findByRole("button", { name: "Load more held sales" })
     )
     expect(await screen.findByText("Second customer")).toBeInTheDocument()
-    expect(screen.getByRole("cell", { name: "Customer" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("rowheader", { name: "Customer" })
+    ).toBeInTheDocument()
     expect(fetchPosHeldCartPage).toHaveBeenLastCalledWith("next")
   })
   it("keeps the loaded held sales when Load more fails and retries from the same button", async () => {
@@ -120,7 +122,9 @@ describe("held list scope, paging and history-safe discard", () => {
         "More held sales could not be loaded. Use Load more held sales to retry."
       )
     ).toBeInTheDocument()
-    expect(screen.getByRole("cell", { name: "Customer" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("rowheader", { name: "Customer" })
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Reload held sales" })
     ).not.toBeInTheDocument()
@@ -130,7 +134,7 @@ describe("held list scope, paging and history-safe discard", () => {
     expect(await screen.findByText("Second customer")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
-  it("blocks discard/resume during posting and uses the nothing-yet Empty", async () => {
+  it("blocks discard/resume during posting and says when nothing is held", async () => {
     const { unmount } = setup(false, true)
     expect(await screen.findByRole("button", { name: "Resume" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled()
@@ -140,10 +144,9 @@ describe("held list scope, paging and history-safe discard", () => {
       next_cursor: null,
     })
     setup(false)
-    const title = await screen.findByText("No held sales yet")
-    expect(title.closest('[data-slot="empty"]')).toHaveAttribute(
-      "data-kind",
-      "nothing-yet"
+    const empty = await screen.findByText(
+      "No held sales yet. Hold a sale to save it here and come back to it later."
     )
+    expect(empty.closest('[data-slot="database-empty"]')).not.toBeNull()
   })
 })

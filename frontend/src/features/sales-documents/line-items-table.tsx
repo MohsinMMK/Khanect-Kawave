@@ -1,11 +1,26 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { BarcodeScanIcon, Delete02Icon } from "@hugeicons/core-free-icons"
+import {
+  BarcodeScanIcon,
+  HashtagIcon,
+  Layers01Icon,
+  Money03Icon,
+  PackageIcon,
+  Tag01Icon,
+} from "@hugeicons/core-free-icons"
 
-import { AppSelect } from "@/components/app-select"
+import {
+  DatabaseNumberCell,
+  DatabasePickerCell,
+  DatabaseReadCell,
+} from "@/components/database/database-cells"
+import { DatabaseCellContext } from "@/components/database/database-lines-model"
+import { DatabaseLinesTable } from "@/components/database/database-lines-table"
+import type { DatabaseColumn } from "@/components/database/database-model"
 import { MoneyText } from "@/components/money-text"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { DatabaseCellBox } from "@/components/ui/database"
 import {
   Empty,
   EmptyDescription,
@@ -16,16 +31,8 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 
-import { displayQuantity } from "@/lib/money"
+import { displayQuantity, formatMoney } from "@/lib/money"
 import { shopCurrency } from "@/lib/shop-location"
 
 type LineItemKind = "device" | "variant" | "service"
@@ -96,7 +103,7 @@ type LineItemsTableHandlers = {
 /**
  * The optional line discount inside the item cell: a small “Add discount”
  * text button reveals an amount field with a currency / % choice and Remove, so
- * the compact two-row grid keeps its shape. Focus moves into the field when
+ * the discount adds no column. Focus moves into the field when
  * it opens and back to Add discount when it is removed.
  */
 function LineDiscountControl({
@@ -211,173 +218,118 @@ function LineDiscountControl({
   )
 }
 
-function LineItemRowView({
+/**
+ * The item cell: name, LTR-isolated identifiers, the price confirmation,
+ * the line's problem (which also describes the quantity and price fields)
+ * and the optional line discount.
+ */
+function LineItemIdentity({
   row,
+  errorId,
   disabled,
   handlers,
 }: {
   row: LineItemRow
+  errorId: string
   disabled: boolean
   handlers: LineItemsTableHandlers
 }) {
-  const id = useId()
-  const errorId = `${id}-error`
-  const quantityEditable =
-    (row.quantityEditable ?? row.kind !== "device") &&
-    Boolean(handlers.onQuantityChange)
   return (
-    <TableRow
-      data-kind={row.kind}
-      aria-invalid={row.error ? true : undefined}
-      variant="line-item"
-    >
-      <TableCell variant="line-item-identity">
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="font-medium" dir="auto">
-            {row.title}
-          </span>
-          {row.identifiers.map((identifier) => (
-            <span key={identifier} className="text-xs text-muted-foreground">
-              <bdi dir="ltr">{identifier}</bdi>
-            </span>
-          ))}
-          {row.needsConfirmation ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="warning">Price needs confirmation</Badge>
-              {handlers.onConfirmPrice ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={disabled}
-                  onClick={() => handlers.onConfirmPrice?.(row.key)}
-                >
-                  Confirm {shopCurrency()} {row.unitPrice}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-          {row.error ? (
-            <p id={errorId} role="alert" className="text-sm text-destructive">
-              {row.error}
-            </p>
-          ) : null}
-          {row.discount && handlers.onDiscountChange ? (
-            <LineDiscountControl
-              title={row.title}
-              discount={row.discount}
-              disabled={disabled}
-              onChange={(discount) =>
-                handlers.onDiscountChange?.(row.key, discount)
-              }
-            />
-          ) : null}
-        </div>
-      </TableCell>
-      <TableCell variant="line-item-quantity">
-        <Label htmlFor={`${id}-quantity`} variant="line-item">
-          Quantity
-        </Label>
-        {quantityEditable ? (
-          <Input
-            id={`${id}-quantity`}
-            inputMode="decimal"
-            autoComplete="off"
-            value={row.quantity}
-            disabled={disabled}
-            aria-invalid={row.error ? true : undefined}
-            aria-describedby={row.error ? errorId : undefined}
-            onChange={(event) =>
-              handlers.onQuantityChange?.(row.key, event.target.value)
-            }
-          />
-        ) : (
-          <output id={`${id}-quantity`} className="tabular-nums" dir="ltr">
-            {displayQuantity(row.quantity)}
-          </output>
-        )}
-      </TableCell>
-      <TableCell variant="line-item-unit">
-        <Label htmlFor={`${id}-unit`} variant="line-item">
-          Unit
-        </Label>
-        {row.packOptions.length > 0 && handlers.onPackChange ? (
-          <AppSelect
-            id={`${id}-unit`}
-            value={row.packValue ?? ""}
-            onChange={(value) => handlers.onPackChange?.(row.key, value)}
-            placeholder={row.unitLabel ?? "Unit"}
-            options={[
-              {
-                value: "",
-                label: row.baseUnitLabel ?? row.unitLabel ?? "Unit",
-              },
-              ...row.packOptions,
-            ]}
-            disabled={disabled}
-          />
-        ) : (
-          <output id={`${id}-unit`}>{row.unitLabel ?? "—"}</output>
-        )}
-      </TableCell>
-      <TableCell variant="line-item-price">
-        <Label htmlFor={`${id}-price`} variant="line-item">
-          Unit price ({shopCurrency()})
-        </Label>
-        {handlers.onUnitPriceChange && row.priceEditable !== false ? (
-          <Input
-            id={`${id}-price`}
-            inputMode="decimal"
-            autoComplete="off"
-            value={row.unitPrice}
-            disabled={disabled}
-            aria-invalid={row.error ? true : undefined}
-            aria-describedby={row.error ? errorId : undefined}
-            onChange={(event) =>
-              handlers.onUnitPriceChange?.(row.key, event.target.value)
-            }
-          />
-        ) : (
-          <output id={`${id}-price`}>
-            <MoneyText value={row.unitPrice} />
-          </output>
-        )}
-      </TableCell>
-      <TableCell variant="line-item-amount">
-        <span className="sr-only @max-2xl:not-sr-only @max-2xl:mb-1 @max-2xl:text-xs @max-2xl:text-muted-foreground">
-          Amount{" "}
+    <DatabaseCellBox wrapped>
+      <div data-kind={row.kind} className="flex w-full min-w-0 flex-col gap-1">
+        <span className="font-medium" dir="auto">
+          {row.title}
         </span>
-        {row.amount ? <MoneyText value={row.amount} /> : "—"}
-        {row.discount?.label ? (
-          <span className="block text-xs text-muted-foreground" dir="ltr">
-            {row.discount.label}
+        {row.identifiers.map((identifier) => (
+          <span key={identifier} className="text-xs text-muted-foreground">
+            <bdi dir="ltr">{identifier}</bdi>
           </span>
+        ))}
+        {row.needsConfirmation ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="warning">Price needs confirmation</Badge>
+            {handlers.onConfirmPrice ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => handlers.onConfirmPrice?.(row.key)}
+              >
+                Confirm {shopCurrency()} {row.unitPrice}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
-      </TableCell>
-      {handlers.onRemove ? (
-        <TableCell variant="line-item-action">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
+        {row.error ? (
+          <p id={errorId} role="alert" className="text-sm text-destructive">
+            {row.error}
+          </p>
+        ) : null}
+        {row.discount && handlers.onDiscountChange ? (
+          <LineDiscountControl
+            title={row.title}
+            discount={row.discount}
             disabled={disabled}
-            aria-label={`Remove ${row.title}`}
-            onClick={() => handlers.onRemove?.(row.key)}
-          >
-            <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
-          </Button>
-        </TableCell>
-      ) : null}
-    </TableRow>
+            onChange={(discount) =>
+              handlers.onDiscountChange?.(row.key, discount)
+            }
+          />
+        ) : null}
+      </div>
+    </DatabaseCellBox>
   )
 }
 
 /**
- * Document line items. At wide container widths it is a table with item,
- * quantity, unit, price and amount columns. In narrower containers (such as
- * the editor form pane) each line is two compact grid rows with small visible
- * field labels, and three rows on phone-width containers. Identifiers are LTR-isolated so IMEIs
- * and SKUs read correctly in RTL layouts.
+ * A figure typed on the line (quantity, unit price): the shared number cell,
+ * live (`onChange`), so the editor totals as typed. A plain Enter saves the
+ * editor's form, Ctrl/Cmd+Enter reaches its primary action, Escape puts back
+ * the figure. The line's problem, shown under its name, also describes the
+ * figure: the shared `lineError` only describes the name cell.
+ */
+function LineFigureInput({
+  label,
+  value,
+  errorId,
+  disabled,
+  onChange,
+}: {
+  label: string
+  value: string
+  /** The line's problem, when it has one. */
+  errorId: string | undefined
+  disabled: boolean
+  onChange: (next: string) => void
+}) {
+  return (
+    <DatabaseCellContext.Provider
+      value={{
+        readOnly: false,
+        invalid: Boolean(errorId),
+        describedBy: errorId,
+      }}
+    >
+      <DatabaseNumberCell
+        label={label}
+        value={value}
+        placeholder=""
+        disabled={disabled}
+        onChange={onChange}
+      />
+    </DatabaseCellContext.Provider>
+  )
+}
+
+/** The base unit's choice in the unit picker ("" is the picker's none). */
+const BASE_UNIT = "__base"
+
+/**
+ * Document line items on the shared lines table (`DatabaseLinesTable`):
+ * item, quantity, unit, unit price and amount. The editor owns the lines,
+ * their maths and their problems; this only lays them out. In narrow
+ * containers each line stacks into labelled rows. Identifiers are
+ * LTR-isolated so IMEIs and SKUs read correctly in RTL layouts.
  */
 export function LineItemsTable({
   rows,
@@ -397,6 +349,7 @@ export function LineItemsTable({
   emptyHint?: ReactNode
   disabled?: boolean
 } & LineItemsTableHandlers) {
+  const base = useId()
   if (rows.length === 0)
     return (
       <div data-slot="line-items-table" className="min-w-0">
@@ -416,37 +369,161 @@ export function LineItemsTable({
         </Empty>
       </div>
     )
-  return (
-    <div data-slot="line-items-table" className="@container min-w-0">
-      <Table>
-        <caption className="sr-only">{caption}</caption>
-        <TableHeader className="@max-2xl:sr-only">
-          <TableRow>
-            <TableHead>Item</TableHead>
-            <TableHead>Quantity</TableHead>
-            <TableHead>Unit</TableHead>
-            <TableHead>Unit price</TableHead>
-            <TableHead variant="records" numeric>
-              Amount
-            </TableHead>
-            {handlers.onRemove ? (
-              <TableHead>
-                <span className="sr-only">Actions</span>
-              </TableHead>
+
+  const place = new Map(rows.map((row, index) => [row.key, index]))
+  const errorIdOf = (row: LineItemRow) => `${base}-${place.get(row.key)}-error`
+  const shownErrorId = (row: LineItemRow) =>
+    row.error ? errorIdOf(row) : undefined
+  const priceLabel = `Unit price (${shopCurrency()})`
+
+  const columns: DatabaseColumn<LineItemRow>[] = [
+    {
+      id: "item",
+      type: "text",
+      label: "Item",
+      icon: PackageIcon,
+      width: 320,
+      title: true,
+      value: (row) => row.title,
+      // Always wrapped: the cell holds the identifiers and the discount.
+      cell: (row) => (
+        <LineItemIdentity
+          row={row}
+          errorId={errorIdOf(row)}
+          disabled={disabled}
+          handlers={handlers}
+        />
+      ),
+    },
+    {
+      id: "quantity",
+      type: "quantity",
+      label: "Quantity",
+      icon: HashtagIcon,
+      width: 110,
+      numeric: true,
+      value: (row) => Number(row.quantity) || null,
+      cell: (row) => {
+        const editable =
+          (row.quantityEditable ?? row.kind !== "device") &&
+          Boolean(handlers.onQuantityChange)
+        return editable ? (
+          <LineFigureInput
+            label="Quantity"
+            value={row.quantity}
+            errorId={shownErrorId(row)}
+            disabled={disabled}
+            onChange={(next) => handlers.onQuantityChange?.(row.key, next)}
+          />
+        ) : (
+          <DatabaseReadCell numeric>
+            <output aria-label="Quantity" className="tabular-nums" dir="ltr">
+              {displayQuantity(row.quantity)}
+            </output>
+          </DatabaseReadCell>
+        )
+      },
+    },
+    {
+      id: "unit",
+      type: "text",
+      label: "Unit",
+      icon: Layers01Icon,
+      width: 150,
+      value: (row) => row.unitLabel,
+      cell: (row) =>
+        row.packOptions.length > 0 && handlers.onPackChange ? (
+          <DatabasePickerCell
+            label="Unit"
+            value={row.packValue || BASE_UNIT}
+            options={[
+              {
+                value: BASE_UNIT,
+                label: row.baseUnitLabel ?? row.unitLabel ?? "Unit",
+              },
+              ...row.packOptions,
+            ]}
+            placeholder={row.unitLabel ?? "Unit"}
+            disabled={disabled}
+            onChange={(next) =>
+              handlers.onPackChange?.(row.key, next === BASE_UNIT ? "" : next)
+            }
+          />
+        ) : (
+          <DatabaseReadCell>
+            {row.unitLabel ? (
+              <output aria-label="Unit">{row.unitLabel}</output>
             ) : null}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => (
-            <LineItemRowView
-              key={row.key}
-              row={row}
-              disabled={disabled}
-              handlers={handlers}
-            />
-          ))}
-        </TableBody>
-      </Table>
+          </DatabaseReadCell>
+        ),
+    },
+    {
+      id: "price",
+      type: "money",
+      label: "Unit price",
+      icon: Tag01Icon,
+      width: 150,
+      numeric: true,
+      money: true,
+      format: (value) => formatMoney(String(value)),
+      value: (row) => Number(row.unitPrice) || null,
+      cell: (row) =>
+        handlers.onUnitPriceChange && row.priceEditable !== false ? (
+          <LineFigureInput
+            label={priceLabel}
+            value={row.unitPrice}
+            errorId={shownErrorId(row)}
+            disabled={disabled}
+            onChange={(next) => handlers.onUnitPriceChange?.(row.key, next)}
+          />
+        ) : (
+          <DatabaseReadCell numeric>
+            <output aria-label={priceLabel}>
+              <MoneyText value={row.unitPrice} />
+            </output>
+          </DatabaseReadCell>
+        ),
+    },
+    {
+      id: "amount",
+      type: "money",
+      label: "Amount",
+      icon: Money03Icon,
+      width: 160,
+      numeric: true,
+      money: true,
+      format: (value) => formatMoney(String(value)),
+      value: (row) => (row.amount === null ? null : Number(row.amount)),
+      cell: (row) =>
+        row.discount?.label ? (
+          <DatabaseCellBox wrapped numeric>
+            <span className="flex flex-col items-end">
+              {row.amount ? <MoneyText value={row.amount} /> : "—"}
+              <span className="text-xs text-muted-foreground" dir="ltr">
+                {row.discount.label}
+              </span>
+            </span>
+          </DatabaseCellBox>
+        ) : (
+          <DatabaseReadCell numeric>
+            {row.amount ? <MoneyText value={row.amount} /> : null}
+          </DatabaseReadCell>
+        ),
+    },
+  ]
+
+  return (
+    <div data-slot="line-items-table" className="min-w-0">
+      <DatabaseLinesTable
+        label={caption}
+        storageKey="kawave.sales-documents.line-items.views.v1"
+        columns={columns}
+        rows={rows}
+        rowId={(row) => row.key}
+        rowLabel={(row) => row.title}
+        onRemove={handlers.onRemove}
+        canRemove={() => !disabled}
+      />
     </div>
   )
 }

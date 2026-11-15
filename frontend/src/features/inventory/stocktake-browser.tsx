@@ -1,36 +1,35 @@
-import { useState, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowRight01Icon,
   CheckListIcon,
+  MoreHorizontalIcon,
   Package01Icon,
   Task01Icon,
 } from "@hugeicons/core-free-icons"
 
-import { FormSheet } from "@/components/form-sheet"
+import {
+  DatabasePageTitle,
+  DatabasePeek,
+  DatabaseProperties,
+} from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
+import type { DatabaseViews } from "@/components/database/use-database-views"
 import { IconTile } from "@/components/icon-tile"
 import { QueryGate } from "@/components/query-state"
-import {
-  RecordRow,
-  RecordSection,
-  RecordSections,
-} from "@/components/record-profile"
-import {
-  RecordPage,
-  RecordPageDetails,
-  RecordPageIdentity,
-  RecordPageSection,
-} from "@/components/record-page"
+import { RecordPage, RecordPageSection } from "@/components/record-page"
 import {
   ActionChipLabel,
   RecordActionChips,
   SheetLayoutMenu,
+  SheetLayoutMenuItems,
+  type RecordActionDefinition,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_PICKER_WORDS,
+  type SheetLayout,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { SearchField } from "@/components/search-field"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -43,24 +42,29 @@ import {
 } from "@/components/ui/empty"
 import { Progress } from "@/components/ui/progress"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { DatabaseBarButton, DatabasePageBody } from "@/components/ui/database"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { SectionTitle } from "@/components/workspace-heading"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { displayQuantity } from "@/lib/money"
 import type { StocktakeSession, StocktakeSummary } from "@/lib/types"
-import { formatShop } from "@/lib/qatar"
-import { StocktakeStatus } from "./stocktake-register"
+import { stocktakeColumns } from "./stocktake-database"
 import { stocktakeName } from "./stocktake-register-model"
-import { isStocktakeApproved, sessionLocation } from "./stocktake-state"
+import { isStocktakeApproved, stocktakeSummaryOf } from "./stocktake-state"
 
 /**
- * One stock count over the register: where and when it was counted, how
- * far counting got and every line to review. Counting and applying happen
- * in the count itself (Continue counting), never in this sheet.
+ * One stock count over the register: the shared database peek (DESIGN.md
+ * "Database views") with the count's name, the register's columns as
+ * properties, how far counting got and every line to review. Counting and
+ * applying happen in the count itself (Continue counting), never in this
+ * peek: counting is a draft editor with its own saves, refresh and
+ * approval, and an applied count is a posted stock record, so nothing
+ * here edits.
  */
-
-/** Stock count times in Qatar time, like the rest of the shop screens. */
-function formatShopTime(value: string) {
-  return `${formatShop(value)} (Qatar time)`
-}
 
 function isZeroDecimal(value: string) {
   let text = value.trim()
@@ -243,7 +247,7 @@ function LineReview({
 }
 
 type StocktakeAction = "continue"
-const STOCKTAKE_ACTIONS: readonly RegisterViewDefinition<StocktakeAction>[] = [
+const STOCKTAKE_ACTIONS: readonly RecordActionDefinition<StocktakeAction>[] = [
   {
     value: "continue",
     label: "Continue counting",
@@ -254,8 +258,8 @@ const STOCKTAKE_ACTIONS: readonly RegisterViewDefinition<StocktakeAction>[] = [
 const DEFAULT_STOCKTAKE_ACTIONS: readonly StocktakeAction[] = ["continue"]
 const ACTIONS_STORAGE_KEY = "kawave.stocktakes.sheet-actions"
 
-/** Where and when the count ran, how far counting got and what applies. */
-function StocktakeDetails({ session }: { session: StocktakeSession }) {
+/** How far counting got, and the notice for an out-of-date count. */
+function StocktakeProgress({ session }: { session: StocktakeSession }) {
   const countedLines = session.lines.filter(
     (line) => line.counted_quantity !== null
   ).length
@@ -265,38 +269,14 @@ function StocktakeDetails({ session }: { session: StocktakeSession }) {
     : 0
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <RecordSections>
-        <RecordSection title="Details">
-          <RecordRow label="Location">
-            <bdi>{sessionLocation(session)}</bdi>
-          </RecordRow>
-          <RecordRow label="Status">
-            <StocktakeStatus session={session} />
-          </RecordRow>
-          <RecordRow label="Count started">
-            <bdi dir="ltr">{formatShopTime(session.snapshot_at)}</bdi>
-          </RecordRow>
-          <RecordRow label="Updated">
-            <bdi dir="ltr">{formatShopTime(session.updated_at)}</bdi>
-          </RecordRow>
-          <RecordRow label="Counted">
-            <span className="flex min-w-0 flex-col gap-2">
-              <span className="tabular-nums">
-                <bdi dir="ltr">
-                  {countedLines} / {totalLines} lines
-                </bdi>
-              </span>
-              {totalLines > 0 ? (
-                <Progress value={countedPercent} aria-label="Counted lines" />
-              ) : null}
-            </span>
-          </RecordRow>
-        </RecordSection>
-      </RecordSections>
+    <div className="flex min-w-0 flex-col gap-4">
+      {totalLines > 0 ? (
+        <Progress value={countedPercent} aria-label="Counted lines" />
+      ) : null}
 
-      {/* The Status row names the state; only an out-of-date count needs
-          action. The server never marks an applied or cancelled count stale. */}
+      {/* The Status property names the state; only an out-of-date count
+          needs action. The server never marks an applied or cancelled
+          count stale. */}
       {session.stale ? (
         <Alert variant="destructive">
           <AlertDescription>
@@ -312,14 +292,15 @@ function StocktakeDetails({ session }: { session: StocktakeSession }) {
 export const STOCKTAKE_LAYOUT_STORAGE_KEY = "kawave.stocktakes.sheet-layout"
 
 /**
- * The stock count's record sheet. `summary` names the sheet while its
+ * The stock count's record peek. `summary` names the peek while its
  * details load; `onContinue` opens the count for counting (or, once
  * applied or for someone who can't count, for viewing). With
  * `presentation="page"` (the viewer chose Full page) the count fills the
- * page in place of the register: its details on the left, the lines to
+ * page in place of the register: its page on the left, the lines to
  * review on the right.
  */
 export function StocktakeSheet({
+  views,
   open,
   onClose,
   summary,
@@ -333,7 +314,11 @@ export function StocktakeSheet({
   sheetLayout,
   presentation = "drawer",
   onBack,
+  ids,
+  onSwitch,
 }: {
+  /** The register's views: the page lists the open view's properties. */
+  views: DatabaseViews
   open: boolean
   onClose: () => void
   summary: StocktakeSummary | null
@@ -351,16 +336,18 @@ export function StocktakeSheet({
   presentation?: "drawer" | "page"
   /** The full page's Back; closes the count when left out. */
   onBack?: () => void
+  /** The rows the register's view shows, for previous and next. */
+  ids?: readonly string[]
+  onSwitch?: (stocktakeId: string) => void
 }) {
-  const record = session ?? summary
+  // The loaded count is the latest copy; the list's row names the peek
+  // while it loads.
+  const record = session ? stocktakeSummaryOf(session) : summary
   const posted = record ? isStocktakeApproved(record) : false
   const page = presentation === "page"
+  const exit = useDatabasePeekExit(open && !page)
   const continueLabel =
     posted || !canCount ? "View stock count" : "Continue counting"
-  const title = record ? stocktakeName(record) : "Stock count"
-  const description = record
-    ? `Stock count at ${sessionLocation(record)}`
-    : "Stock count"
   const chips = (rows: boolean) =>
     record ? (
       <RecordActionChips
@@ -384,10 +371,13 @@ export function StocktakeSheet({
         )}
       />
     ) : undefined
-  const headerActions =
-    record && sheetLayout?.showMenu ? (
-      <SheetLayoutMenu
-        layout={page ? "page" : "drawer"}
+  const actions =
+    record && sheetLayout ? (
+      <StocktakeActionsMenu
+        place={page ? "page" : "peek"}
+        name={stocktakeName(record)}
+        layout={page ? "page" : sheetLayout.layout}
+        showLayout={sheetLayout.showMenu}
         onLayoutChange={sheetLayout.setLayout}
       />
     ) : undefined
@@ -410,7 +400,7 @@ export function StocktakeSheet({
       <RecordPage
         label="Stock count"
         onBack={onBack ?? onClose}
-        headerActions={headerActions}
+        headerActions={actions}
         aside={
           ready ? (
             <RecordPageSection icon={CheckListIcon} label="Lines">
@@ -424,62 +414,174 @@ export function StocktakeSheet({
           ) : undefined
         }
       >
-        <RecordPageIdentity
+        <DatabasePageBody>
+          {record ? (
+            <>
+              {/* The page title names the count; the heading is for screen
+                  readers. */}
+              <h1 className="sr-only">{stocktakeName(record)}</h1>
+              <StocktakePage
+                views={views}
+                key={record.id}
+                row={record}
+                chips={chips(true)}
+              >
+                {gate(session ? <StocktakeProgress session={session} /> : null)}
+              </StocktakePage>
+            </>
+          ) : (
+            gate(null)
+          )}
+        </DatabasePageBody>
+      </RecordPage>
+    )
+
+  if (!exit.shown || !open) return null
+  return (
+    <DatabasePeek
+      label={`${record ? stocktakeName(record) : "Stock count"}, stock count page`}
+      noun="stock count"
+      ids={ids}
+      currentId={record?.id ?? ""}
+      onSwitch={onSwitch}
+      onClose={onClose}
+      closing={exit.closing}
+      editedAt={record?.updated_at}
+      actions={actions}
+    >
+      {record ? (
+        <StocktakePage
+          views={views}
+          key={record.id}
+          row={record}
+          chips={chips(false)}
+        >
+          {gate(
+            session ? (
+              <div className="flex min-w-0 flex-col gap-6">
+                <StocktakeProgress session={session} />
+                <LineReview
+                  key={session.id}
+                  session={session}
+                  deviceLabel={deviceLabel}
+                />
+              </div>
+            ) : null
+          )}
+        </StocktakePage>
+      ) : (
+        gate(null)
+      )}
+    </DatabasePeek>
+  )
+}
+
+/**
+ * The count's page, like a Notion database page: its tile and name (read
+ * only: the note was typed when the count started), the one-tap action,
+ * the register's columns as properties, then what the count adds.
+ */
+function StocktakePage({
+  views,
+  row,
+  chips,
+  children,
+}: {
+  /** The register's views: the page lists the open view's properties. */
+  views: DatabaseViews
+  row: StocktakeSummary
+  chips: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-col gap-4">
+        <DatabasePageTitle
           leading={
             <IconTile size="hero">
               <HugeiconsIcon icon={Task01Icon} aria-hidden="true" />
             </IconTile>
           }
-          title={title}
-          description={description}
-        >
-          {chips(true)}
-        </RecordPageIdentity>
-        <RecordPageDetails>
-          {gate(session ? <StocktakeDetails session={session} /> : null)}
-        </RecordPageDetails>
-      </RecordPage>
-    )
+          value={stocktakeName(row)}
+          label="Count name"
+        />
+        <div className="ps-6">{chips}</div>
+        <StocktakeProperties views={views} row={row} />
+      </div>
+      {children}
+    </div>
+  )
+}
 
+/**
+ * The register's columns as the page's properties, in the open view's
+ * order and names: hiding, renaming or moving one here changes the table
+ * too. Every value only shows.
+ */
+function StocktakeProperties({
+  row,
+  views,
+}: {
+  row: StocktakeSummary
+  views: DatabaseViews
+}) {
+  const columns = useMemo(() => stocktakeColumns(), [])
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={title}
-      headerLayout="record"
-      descriptionFit="yield"
-      titleLeading={
-        <IconTile size="drawer">
-          <HugeiconsIcon
-            icon={Task01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      description={description}
-      headerRow={chips(false)}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      headerActions={headerActions}
-      footer={null}
-    >
-      {gate(
-        session ? (
-          <div className="flex min-w-0 flex-col gap-6">
-            <StocktakeDetails session={session} />
-            <LineReview
-              key={session.id}
-              session={session}
-              deviceLabel={deviceLabel}
+    <DatabaseProperties
+      row={row}
+      columns={columns}
+      views={views}
+      label="Stock count properties"
+      idPrefix={`stocktake-${row.id}`}
+    />
+  )
+}
+
+/**
+ * The ⋯ menu of a count's page, the same in the side peek and on the full
+ * page: how the count opens (Drawer or Full page). Nothing else is offered
+ * here; counting and applying are the count's own.
+ */
+function StocktakeActionsMenu({
+  name,
+  place,
+  layout,
+  showLayout,
+  onLayoutChange,
+}: {
+  name: string
+  /** The peek's band or the full page's header. */
+  place: "peek" | "page"
+  layout: SheetLayout
+  showLayout: boolean
+  onLayoutChange: (layout: SheetLayout) => void
+}) {
+  const isMobile = useIsMobile()
+  if (!showLayout) return null
+  if (place === "page" && !isMobile)
+    return <SheetLayoutMenu layout={layout} onLayoutChange={onLayoutChange} />
+  const label = `More for ${name}`
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          place === "peek" ? (
+            <DatabaseBarButton aria-label={label} />
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={label}
             />
-          </div>
-        ) : null
-      )}
-    </FormSheet>
+          )
+        }
+      >
+        <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <SheetLayoutMenuItems layout={layout} onLayoutChange={onLayoutChange} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

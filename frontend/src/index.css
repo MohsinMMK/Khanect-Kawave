@@ -168,7 +168,7 @@
   --secondary: oklch(1 0 0 / 4%);
   --secondary-foreground: oklch(0.97 0 0);
   --muted: oklch(1 0 0 / 4%);
-  --muted-foreground: oklch(0.604 0 0);
+  --muted-foreground: oklch(0.64 0 0);
   --accent: oklch(1 0 0 / 4%);
   --accent-foreground: oklch(0.97 0 0);
   --destructive: oklch(0.704 0.191 22.216);
@@ -324,25 +324,6 @@
     display: flex;
     flex-direction: column;
   }
-  .transaction-layout {
-    display: grid;
-    align-items: start;
-    gap: 1.5rem;
-  }
-  @container page-frame (min-width: 56rem) {
-    .transaction-layout {
-      grid-template-columns: minmax(0, 1fr) minmax(20rem, 22rem);
-    }
-    .sell-device-fields {
-      grid-template-columns: minmax(0, 1fr) 8rem;
-    }
-    .sell-accessory-fields {
-      grid-template-columns: minmax(0, 1fr) 5rem 8rem;
-    }
-    .sell-service-fields {
-      grid-template-columns: minmax(0, 1fr) 8rem;
-    }
-  }
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
@@ -421,8 +402,8 @@
 }
 
 /*
- * A page with a fitted table (`DataTableFrame`, or the box a register marks
- * with `data-table-area` while its rows load): the window does not scroll.
+ * A page with a register's views area (`DatabaseFrame` marks it with
+ * `data-table-area`): the window does not scroll.
  * The shell's inset is exactly one screen tall, the page frame and every
  * box between it and the table share what is left under the header, and the
  * table scrolls inside its own frame. Unlayered, so it beats the frame's
@@ -434,12 +415,10 @@
  * otherwise show again. Horizontal Tabs stack their parts; only the vertical
  * orientation in their classes makes a row.
  */
-[data-slot="sidebar-inset"]:has(
-  > .page-frame :is([data-slot="table-fit"], [data-table-area])
-) {
+[data-slot="sidebar-inset"]:has(> .page-frame [data-table-area]) {
   height: 100dvh;
 }
-.page-frame:has(:is([data-slot="table-fit"], [data-table-area])) {
+.page-frame:has([data-table-area]) {
   display: flex;
   flex-direction: column;
   flex: 1 1 0%;
@@ -448,10 +427,7 @@
   overflow-y: auto;
 }
 .page-frame
-  :is(
-    :has(:is([data-slot="table-fit"], [data-table-area])),
-    [data-table-area]
-  ):not(
+  :is(:has([data-table-area]), [data-table-area]):not(
     [hidden],
     .hidden,
     [class*=":hidden"],
@@ -469,20 +445,17 @@
  * (`-mt-6`, `sm:-mt-8`), so it sticks the same distance above the edge;
  * otherwise it rests one padding low and covers the view row under it. From
  * `md` the header is static and ignores this. */
-.page-frame:has(:is([data-slot="table-fit"], [data-table-area]))
-  [data-slot="workspace-header"] {
+.page-frame:has([data-table-area]) [data-slot="workspace-header"] {
   top: -1.5rem;
 }
 @media (min-width: 40rem) {
-  .page-frame:has(:is([data-slot="table-fit"], [data-table-area]))
-    [data-slot="workspace-header"] {
+  .page-frame:has([data-table-area]) [data-slot="workspace-header"] {
     top: -2rem;
   }
 }
 /* On phones the pager rests just above the section dock. */
 @media (max-width: 47.99rem) {
-  .mobile-dock-content
-    .page-frame:has(:is([data-slot="table-fit"], [data-table-area])) {
+  .mobile-dock-content .page-frame:has([data-table-area]) {
     padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
   }
 }
@@ -511,14 +484,20 @@ body {
     break-inside: avoid;
     box-shadow: none;
   }
-  .purchase-print-receipt [data-slot="table"] {
+  .purchase-print-receipt [data-slot="database-table"] {
     font-size: 10px;
   }
-  .purchase-print-receipt [data-slot="table-head"] {
+  .purchase-print-receipt [data-slot="database-table"] [role="columnheader"] {
     height: 2rem;
+  }
+  .purchase-print-receipt
+    [data-slot="database-table"]
+    [role="columnheader"]
+    > button {
     padding-inline: 0.4rem;
   }
-  .purchase-print-receipt [data-slot="table-cell"] {
+  .purchase-print-receipt [data-slot="database-table"] [data-cell-box] {
+    min-height: 0;
     padding: 0.35rem 0.4rem;
   }
   .purchase-print-receipt [role="img"] {
@@ -531,88 +510,55 @@ body {
 }
 
 /*
- * The near-side fade of a pinned table column (Table `pinStart`): the
- * columns scrolling under the pinned one fade out just past its edge, like
- * the table's far edge (`scroll-fade-x`), while the pinned cell itself stays
- * crisp. The strip blends from the cell's own fill (`--pinned-fill`, which
- * follows row hover and selection), is hidden at rest and fades in over the
- * first few pixels scrolled (the container's `--table-scroll` timeline).
- * Browsers without scroll timelines keep the column pinned without it.
- * The cell's own background stays the square page colour; its fill is a
- * layer under the content (`::before`), so a rounded fill never lets the
- * scrolled columns show through its corners.
+ * Shared print mode for database tables (inline and framed) and their
+ * stacked phone rows. The controls (gutter, Open, Calculate footer, add
+ * lines, selection bar, column-menu extras) carry `print:hidden` at their
+ * source; this block lets the paper hold every column: nothing scrolls or
+ * sticks, columns share the page width in proportion to their screen
+ * widths, text wraps instead of clipping, and everything prints black on
+ * white. Header icons and resize edges drop, so headers read as labels.
  */
-@keyframes pinned-edge-reveal {
-  from {
-    opacity: 0;
+@media print {
+  [data-slot="database-frame"],
+  [data-slot="database-scroll"],
+  [data-slot="database-stacked"] {
+    min-height: 0;
+    overflow: visible;
   }
-  to {
-    opacity: 1;
+  [data-slot="database-table"] {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
   }
-}
-
-/* A record's row outside a table: the same shades as a table row. */
-@utility record-row-tint {
-  &:hover {
-    background-color: color-mix(
-      in srgb,
-      var(--background),
-      var(--color-black) 2%
-    );
+  [data-slot="database-table"] [role="rowgroup"] {
+    position: static;
   }
-  &[data-state="selected"] {
-    background-color: color-mix(
-      in srgb,
-      var(--background),
-      var(--color-black) 4%
-    );
+  [data-slot="database-table"] [role="row"] > * {
+    min-width: 0;
   }
-  &:is(.dark *):hover {
-    background-color: color-mix(
-      in srgb,
-      var(--background),
-      var(--color-white) 2%
-    );
+  [data-slot="database-table"] :is([role="columnheader"], [data-cell-col]) {
+    position: static;
+    flex: 1 1 var(--cell-w);
+    width: auto;
+    min-width: 0;
   }
-  &:is(.dark *)[data-state="selected"] {
-    background-color: color-mix(
-      in srgb,
-      var(--background),
-      var(--color-white) 4%
-    );
+  [data-slot="database-table"] [data-cell-box],
+  [data-slot="database-table"] .truncate {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
-}
-
-@utility pinned-edge {
-  --pinned-fill: var(--background);
-  background-color: var(--background);
-  &::before {
-    content: "";
-    pointer-events: none;
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background-color: var(--pinned-fill);
+  [data-slot="database-table"] [role="columnheader"] svg,
+  [data-slot="database-table"] [data-resize] {
+    display: none;
   }
-  &::after {
-    content: "";
-    pointer-events: none;
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: 100%;
-    width: min(12vw, calc(var(--spacing) * 10));
-    background: linear-gradient(to right, var(--pinned-fill), transparent);
-    opacity: 0;
-  }
-  &:where([dir="rtl"] *)::after {
-    background: linear-gradient(to left, var(--pinned-fill), transparent);
-  }
-  @supports (animation-timeline: scroll()) {
-    &::after {
-      animation: pinned-edge-reveal linear both;
-      animation-timeline: --table-scroll;
-      animation-range: 0 calc(var(--spacing) * 6);
-    }
+  :is([data-slot="database-table"], [data-slot="database-stacked"]),
+  :is([data-slot="database-table"], [data-slot="database-stacked"]) * {
+    color: black;
+    border-color: black;
+    background: transparent;
+    box-shadow: none;
   }
 }
 
@@ -641,6 +587,21 @@ body {
   }
   [dir="rtl"] [data-search-reveal] {
     animation-name: search-reveal-rtl;
+  }
+}
+
+/* A choice inside a database bar's Filter or Sort (and a button's dot)
+   grows in where it is added (DESIGN.md Motion). */
+@keyframes pill-arrival {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-pill-arrival] {
+    animation: pill-arrival var(--duration-moderate) var(--ease-enter);
   }
 }
 
@@ -814,4 +775,54 @@ body {
   [data-landing-steps]:has(:focus-visible) [data-step-progress] {
     animation-play-state: paused;
   }
+}
+
+/*
+ * Property rows (DESIGN.md "Property rows"): a field in a property line
+ * reads as text until it is used, like a database page's cell. Its frame
+ * shows on hover as a soft fill and comes back with the focus ring or an
+ * error. Unlayered, so it beats the controls' own utility borders.
+ */
+[data-slot="property-value"]
+  :is(
+    [data-slot="input-control"],
+    [data-slot="textarea-control"],
+    [data-slot="input-group"],
+    [data-slot="select-trigger"],
+    [data-slot="select-button"]
+  ):not(
+    :focus-visible,
+    :has(:focus-visible),
+    :has([aria-invalid="true"]),
+    [aria-invalid="true"],
+    [data-popup-open]
+  ) {
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+[data-slot="property-value"]
+  :is(
+    [data-slot="input-control"],
+    [data-slot="textarea-control"],
+    [data-slot="input-group"],
+    [data-slot="select-trigger"],
+    [data-slot="select-button"]
+  )::before {
+  display: none;
+}
+[data-slot="property-value"]
+  :is(
+    [data-slot="input-control"],
+    [data-slot="textarea-control"],
+    [data-slot="input-group"],
+    [data-slot="select-trigger"],
+    [data-slot="select-button"]
+  ):not(
+    :focus-visible,
+    :has(:focus-visible),
+    :has(:disabled),
+    :disabled
+  ):hover {
+  background-color: var(--accent);
 }

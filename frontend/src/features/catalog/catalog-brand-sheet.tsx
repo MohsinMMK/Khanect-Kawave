@@ -5,34 +5,33 @@ import {
   Delete02Icon,
   Image01Icon,
   ImageUpload01Icon,
-  InformationCircleIcon,
-  Package01Icon,
   Tag01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "@/lib/toast"
 
-import { FormSheet } from "@/components/form-sheet"
+import { DatabaseInlineTable } from "@/components/database/database-inline-table"
+import {
+  DatabasePageTitle,
+  DatabasePeek,
+} from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
 import { LoadingBlock } from "@/components/query-state"
-import { InlineField } from "@/components/inline-field"
 import { RecordAddSheet } from "@/components/record-add-sheet"
 import { errorMessage } from "@/components/form-utils"
 import {
   RecordPage,
   RecordPageDetails,
   RecordPageIdentity,
-  RecordPageTabs,
 } from "@/components/record-page"
 import {
-  NotAdded,
   RecordFieldRow,
   RecordFieldSection,
-  RecordRow,
-  RecordSection,
   RecordSections,
 } from "@/components/record-profile"
 import {
   ActionChipLabel,
+  PeekMoreMenu,
   RecordActionChips,
   SheetLayoutMenu,
   SheetMoreMenu,
@@ -42,11 +41,8 @@ import {
   useRecordAddMode,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
-import { RecordsTable } from "@/components/records-table"
-import { RecordStatusField } from "@/components/record-status-field"
-import { RecordLinkCell, StatusDot } from "@/components/register-cells"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenuGroup,
@@ -54,7 +50,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { createBrand, updateBrand } from "@/lib/api"
 import { formatCount } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
@@ -62,17 +57,35 @@ import type { Brand } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import { encodeLogo, logoTypes } from "./catalog-brand-model"
-import { CatalogBrandTile, CatalogProductTile } from "./catalog-registers"
+import {
+  catalogProductColumns,
+  catalogRowProduct,
+  productRowOf,
+  type CatalogProductRow,
+} from "./catalog-product-database"
+import { BrandProperties } from "./catalog-properties"
+import { CatalogBrandTile } from "./catalog-registers"
 import { catalogCollator, type ProductSummary } from "./catalog-register-model"
-
-type BrandSection = "products" | "details"
+import type { CatalogActionDefinition, CatalogPeekNav } from "./catalog-views"
 
 /** The viewer's Drawer or Full page choice for brands. */
 export const BRAND_LAYOUT_STORAGE_KEY = "kawave.catalog.brand-sheet-layout"
 
+/** The column settings of a brand's Products table, in this browser. */
+const BRAND_PRODUCTS_TABLE_STORAGE_KEY =
+  "kawave.catalog.brand-products.table.v1"
+
+/**
+ * A brand's products: the Products register's name, items and status
+ * columns, read only. A row opens the product.
+ */
+const BRAND_PRODUCT_COLUMNS = catalogProductColumns({ cost: false })
+  .filter((column) => ["name", "items", "status"].includes(column.id))
+  .map((column) => ({ ...column, filter: undefined, group: undefined }))
+
 type BrandAction = "add" | "logo"
 
-const BRAND_ACTIONS: readonly RegisterViewDefinition<BrandAction>[] = [
+const BRAND_ACTIONS: readonly CatalogActionDefinition<BrandAction>[] = [
   {
     value: "add",
     label: "Add product",
@@ -105,11 +118,12 @@ function useBrandSave() {
 }
 
 /**
- * A brand as a record sheet, like a customer: its logo and name in the
- * header, one-tap actions, then Products and Details. With `adding` and no
- * brand yet, the same sheet holds the add form; once saved it becomes that
- * brand's profile without closing. `nested` renders a product profile
- * opened from the Products tab over this sheet. With `presentation="page"`
+ * A brand as the shared side peek (`DatabasePeek`), laid out like a
+ * customer's: the band (close, previous and next, the ⋯ menu), then its
+ * logo and name, the one-tap actions, its details and its Products table.
+ * With `adding` and no brand yet, the add sheet holds the form; once saved
+ * the brand's page opens. `nested` is a product opened from Products: its
+ * peek sits over this one (`covered`). With `presentation="page"`
  * the brand fills the catalog page in place of the register, laid out like
  * the customer's full page: details on the left, Products on the right.
  */
@@ -127,6 +141,8 @@ export function CatalogBrandSheet({
   sheetLayout,
   presentation = "drawer",
   onBack,
+  nav,
+  covered = false,
   nested,
 }: {
   brandId: string | undefined
@@ -144,11 +160,16 @@ export function CatalogBrandSheet({
   presentation?: "drawer" | "page"
   /** The full page's Back; the drawer closes instead. */
   onBack?: () => void
+  /** Previous and next among the rows this brand was opened from. */
+  nav?: CatalogPeekNav
+  /** A product or item opened from this brand has its peek over this one. */
+  covered?: boolean
   nested?: ReactNode
 }) {
   const record = useRecordAddMode({ recordId: brandId, adding })
   const { open, addMode, viewId } = record
   const page = presentation === "page" && !addMode
+  const exit = useDatabasePeekExit(open && !page && !addMode)
   const brand = viewId ? brands.find((entry) => entry.id === viewId) : undefined
   const save = useBrandSave()
   const logoInput = useRef<HTMLInputElement>(null)
@@ -238,111 +259,41 @@ export function CatalogBrandSheet({
     }
   }
 
-  const details = brand ? (
-    <RecordSections>
-      <RecordSection title="Brand">
-        <InlineField
-          label="Name"
-          value={brand.name}
-          editor={{ kind: "text", maxLength: 200 }}
-          canEdit={canWrite}
-          validate={(value) =>
-            value.trim() ? undefined : "Enter the brand name."
-          }
-          onSave={(value) => save(brand, { name: value.trim() })}
-        />
-        <RecordRow
-          label="Logo"
-          half
-          actions={
-            canWrite ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={logoPending}
-                onClick={() => logoInput.current?.click()}
-              >
-                {brand.has_logo ? "Change" : "Upload"}
-              </Button>
-            ) : null
-          }
-        >
-          {brand.has_logo ? "Uploaded" : <NotAdded />}
-        </RecordRow>
-        <RecordStatusField
-          active={brand.is_active}
-          canEdit={canWrite}
-          name={brand.name}
-          archiveEffect="New products can’t choose it. Its products stay as they are."
-          inactiveLabel="Inactive"
-          onChange={(active) => save(brand, { is_active: active })}
-          half
-        />
-      </RecordSection>
-      <RecordSection title="In the catalog">
-        <RecordRow label="Products" half>
-          {formatCount(owned.length)}
-        </RecordRow>
-        <RecordRow label="Items" half>
-          {formatCount(itemCount)}
-        </RecordRow>
-      </RecordSection>
-    </RecordSections>
+  const row = brand
+    ? { id: brand.id, brand, products: owned.length, items: itemCount }
+    : null
+  const details = row ? (
+    <BrandProperties row={row} canWrite={canWrite} save={save} />
   ) : null
 
   const productsTable = brand ? (
-    <RecordsTable
-      fit={false}
-      density="register"
-      caption={`${brand.name} products`}
-      rows={owned}
-      emptyTitle="No products yet"
-      emptyAction={
+    <DatabaseInlineTable<CatalogProductRow>
+      label={`${brand.name} products`}
+      title="Products"
+      flush
+      actions={
         canWrite && brand.is_active ? (
-          <Button type="button" onClick={() => onAddProduct(brand)}>
-            Add product
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={`Add product to ${brand.name}`}
+            onClick={() => onAddProduct(brand)}
+          >
+            <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+            New
           </Button>
-        ) : undefined
+        ) : null
       }
-      onRowClick={(row) => onOpenProduct(row.id)}
-      columns={[
-        {
-          id: "name",
-          header: "Product",
-          cell: (row) => (
-            <span className="flex min-w-0 items-center gap-2">
-              <CatalogProductTile
-                product={row.product}
-                serialized={row.serialized}
-              />
-              <RecordLinkCell
-                label={row.product.name}
-                accessibleLabel={`Show ${row.product.name}`}
-                title={null}
-                stopPropagation
-                onOpen={() => onOpenProduct(row.id)}
-              />
-            </span>
-          ),
-        },
-        {
-          id: "items",
-          header: "Items",
-          numeric: true,
-          cell: (row) => formatCount(row.items.length),
-        },
-        {
-          id: "status",
-          header: "Status",
-          kind: "status",
-          cell: (row) => (
-            <StatusDot tone={row.product.is_active ? "success" : "muted"}>
-              {row.product.is_active ? "Active" : "Archived"}
-            </StatusDot>
-          ),
-        },
-      ]}
+      storageKey={BRAND_PRODUCTS_TABLE_STORAGE_KEY}
+      columns={BRAND_PRODUCT_COLUMNS}
+      rows={owned.map(productRowOf)}
+      rowId={(row) => row.id}
+      rowLabel={(row) => catalogRowProduct(row).name}
+      onOpen={(row) => onOpenProduct(catalogRowProduct(row).id)}
+      empty="No products yet"
+      sortInBrowser
+      download={{ noun: ["product", "products"] }}
     />
   ) : null
 
@@ -369,6 +320,28 @@ export function CatalogBrandSheet({
     ) : undefined
   }
 
+  const menuItems =
+    brand && canWrite ? (
+      <DropdownMenuGroup>
+        {brand.is_active ? (
+          <DropdownMenuItem onClick={() => onAddProduct(brand)}>
+            <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
+            Add product
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem onClick={() => logoInput.current?.click()}>
+          <HugeiconsIcon icon={ImageUpload01Icon} aria-hidden="true" />
+          {brand.has_logo ? "Change logo" : "Upload logo"}
+        </DropdownMenuItem>
+        {brand.has_logo ? (
+          <DropdownMenuItem onClick={() => void removeLogo()}>
+            <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
+            Remove logo
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuGroup>
+    ) : null
+
   const headerActions = brand ? (
     <>
       {sheetLayout.showMenu ? (
@@ -377,27 +350,8 @@ export function CatalogBrandSheet({
           onLayoutChange={sheetLayout.setLayout}
         />
       ) : null}
-      {canWrite ? (
-        <SheetMoreMenu label="More brand actions">
-          <DropdownMenuGroup>
-            {brand.is_active ? (
-              <DropdownMenuItem onClick={() => onAddProduct(brand)}>
-                <HugeiconsIcon icon={Add01Icon} aria-hidden="true" />
-                Add product
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem onClick={() => logoInput.current?.click()}>
-              <HugeiconsIcon icon={ImageUpload01Icon} aria-hidden="true" />
-              {brand.has_logo ? "Change logo" : "Upload logo"}
-            </DropdownMenuItem>
-            {brand.has_logo ? (
-              <DropdownMenuItem onClick={() => void removeLogo()}>
-                <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
-                Remove logo
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuGroup>
-        </SheetMoreMenu>
+      {menuItems ? (
+        <SheetMoreMenu label="More brand actions">{menuItems}</SheetMoreMenu>
       ) : null}
     </>
   ) : undefined
@@ -431,12 +385,7 @@ export function CatalogBrandSheet({
         headerActions={headerActions}
         aside={
           brand ? (
-            <BrandSections
-              key={brand.id}
-              layout="page"
-              details={details}
-              products={productsTable}
-            />
+            <RecordSections key={brand.id}>{productsTable}</RecordSections>
           ) : undefined
         }
       >
@@ -467,99 +416,75 @@ export function CatalogBrandSheet({
     )
 
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={brand?.name ?? "Brand"}
-      headerLayout="record"
-      titleLeading={
-        brand ? (
-          <CatalogBrandTile
-            brandId={brand.id}
-            hasLogo={brand.has_logo}
-            name={brand.name}
-            size="default"
-          />
-        ) : undefined
-      }
-      description={description}
-      headerRow={chips(false)}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      headerActions={headerActions ?? null}
-      footer={null}
-    >
-      {brand ? (
-        <BrandSections
-          key={brand.id}
-          layout="sheet"
-          details={details}
-          products={productsTable}
-        />
-      ) : (
-        missing
-      )}
-      {logoFile}
-      {nested}
-    </FormSheet>
-  )
-}
-
-/**
- * The brand's tabs: Products, plus Details in the drawer (the full page
- * shows the details in its left column).
- */
-function BrandSections({
-  layout,
-  details,
-  products,
-}: {
-  layout: "sheet" | "page"
-  details: ReactNode
-  products: ReactNode
-}) {
-  const fullPage = layout === "page"
-  const [section, setSection] = useState<BrandSection>("products")
-  return (
-    <Tabs
-      value={fullPage ? "products" : section}
-      onValueChange={(value) => setSection(value as BrandSection)}
-      className="min-w-0"
-    >
-      <RecordPageTabs
-        layout={layout}
-        list={
-          <TabsList variant="scroll" aria-label="Brand sections">
-            <TabsTrigger value="products">
-              <HugeiconsIcon icon={Package01Icon} aria-hidden="true" />
-              Products
-            </TabsTrigger>
-            {fullPage ? null : (
-              <TabsTrigger value="details">
-                <HugeiconsIcon
-                  icon={InformationCircleIcon}
-                  aria-hidden="true"
+    <>
+      {exit.shown && viewId ? (
+        <DatabasePeek
+          label={`${brand?.name ?? "Brand"}, brand page`}
+          noun="brand"
+          ids={nav?.ids}
+          currentId={nav?.currentId ?? viewId}
+          onSwitch={nav?.onSwitch}
+          onClose={onClose}
+          closing={exit.closing}
+          covered={covered}
+          actions={
+            brand ? (
+              <PeekMoreMenu
+                label="More brand actions"
+                sheetLayout={sheetLayout}
+              >
+                {menuItems}
+              </PeekMoreMenu>
+            ) : null
+          }
+        >
+          {brand && row ? (
+            <div key={brand.id} className="flex min-w-0 flex-col gap-6">
+              <div className="flex flex-col gap-4">
+                <DatabasePageTitle
+                  leading={
+                    <CatalogBrandTile
+                      brandId={brand.id}
+                      hasLogo={brand.has_logo}
+                      name={brand.name}
+                      size="hero"
+                    />
+                  }
+                  value={brand.name}
+                  label="Brand name"
+                  placeholder="Brand name"
+                  after={
+                    brand.is_active ? null : (
+                      <Badge variant="outline">Inactive</Badge>
+                    )
+                  }
+                  onSave={
+                    canWrite
+                      ? (value) => {
+                          if (!value) throw new Error("Enter the brand name.")
+                          return save(brand, { name: value })
+                        }
+                      : undefined
+                  }
                 />
-                Details
-              </TabsTrigger>
-            )}
-          </TabsList>
-        }
-      >
-        <TabsContent value="products" className={fullPage ? "mt-0" : "mt-2"}>
-          {products}
-        </TabsContent>
-        {fullPage ? null : (
-          <TabsContent value="details" className="mt-2">
-            {details}
-          </TabsContent>
-        )}
-      </RecordPageTabs>
-    </Tabs>
+                {canWrite ? <div className="ps-6">{chips(true)}</div> : null}
+                <BrandProperties
+                  row={row}
+                  canWrite={canWrite}
+                  save={save}
+                  nameInTitle
+                />
+              </div>
+              <RecordSections>{productsTable}</RecordSections>
+            </div>
+          ) : (
+            missing
+          )}
+          {logoFile}
+        </DatabasePeek>
+      ) : null}
+      {nested}
+    </>
   )
 }
 

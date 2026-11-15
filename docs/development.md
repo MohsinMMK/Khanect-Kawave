@@ -12,7 +12,7 @@ Local setup, runtime, configuration, scripts and the verification/CI contract. P
 | Docker + `postgres:18.6` | `backend/src/test_support.rs`, `backend/docker-compose.yml` | Integration tests and the isolated runtime. |
 | PostgreSQL client tools (`psql`, `pg_dump`) | — | Backup/restore rehearsal only. |
 | `cargo-audit` | `cargo install cargo-audit --locked` | Required by `verify-local.sh full` and the security lane. |
-| Chrome/Chromium | absolute regular executable | Required by `verify-local.sh full` (PDF tests). |
+| Chrome/Chromium | absolute regular executable | Required by `verify-local.sh full` (PDF tests and browser journeys). |
 
 - Keep both lockfiles (`backend/Cargo.lock`, `frontend/pnpm-lock.yaml`).
 - `frontend/pnpm-workspace.yaml` pins Vite+ core and its bundled Vitest together (`vitest@*` override). Do not bump Vitest independently.
@@ -211,6 +211,9 @@ Each source gets 3 seconds and the whole look-up 6, the last second of it kept f
 | Path | Purpose |
 | --- | --- |
 | `scripts/verify-local.sh [quick\|full\|focused BASE]` | Local verification entrypoint (see below). `quick` is the default. |
+| `scripts/e2e-local.sh [--serve [--large] \| --update-looks] [-- playwright arguments]` | On a disposable runtime: the [screen appearance checks](#screen-appearance-checks), the browser journeys ([Browser journeys](#browser-journeys)), then the browser [speed checks](#speed-checks). `--update-looks` saves new screen pictures and stops. |
+| `scripts/load_large_shop.py` | Fills the journey runtime's empty database with the large shop; called by `e2e-local.sh` only ([Speed checks](#speed-checks)). |
+| `scripts/make-upgrade-shop.sh <commit>` | Saves a fictional shop as that commit's release left it, for the [upgrade tests](#upgrade-tests). |
 | `scripts/ci-checks.sh backend\|frontend\|python\|security` | Independent check lanes shared by local and CI runs. No runtime, dotenv or business DB. |
 | `scripts/ci-plan.py` | Conservative lane selection from Git history (`--base` locally, event payload in CI). |
 | `scripts/ci-gate.py` | Aggregate `verify` gate: rejects failed classifiers, failed checks and unexpected skips. |
@@ -247,21 +250,21 @@ From the repository root:
 
 ```sh
 ./scripts/verify-local.sh                # quick: all normal checks; no DB, PDF or audits
-./scripts/verify-local.sh full           # quick checks + both audits + every integration test
+./scripts/verify-local.sh full           # quick checks + both audits + every integration test + browser journeys
 ./scripts/verify-local.sh focused BASE   # conservative affected lanes; not full validation
 ```
 
 | Mode | What runs | Order |
 | --- | --- | --- |
 | quick (default) | `ci-checks.sh` backend, frontend and python lanes | Concurrent. Frontend streams; backend and Python output is buffered and printed at the end with a per-lane status line. Each lane stops at its own first failure; any failed lane fails the run. |
-| `full` | Renderer check, backend lane, `cargo audit`, every integration test (`ci-shards.py prepare`, then `run-lanes` with `ci-plan.py --full`), frontend lane, `pnpm audit --json`, python lane | Sequential; stops at the first failure. Requires Docker, `cargo-audit` and `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` (absolute regular non-symlink executable, checked before anything runs). Creates and reports a PDF evidence directory if `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` is unset. |
+| `full` | Renderer check, backend lane, `cargo audit`, every integration test (`ci-shards.py prepare`, then `run-lanes` with `ci-plan.py --full`), frontend lane, `pnpm audit --json`, python lane, screen appearance checks, browser journeys and browser speed checks (`e2e-local.sh`) | Sequential; stops at the first failure. Requires Docker, free ports 55200, 18100 and 15200, `cargo-audit` and `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` (absolute regular non-symlink executable, checked before anything runs). Creates and reports a PDF evidence directory if `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` is unset. |
 | `focused BASE` | `ci-plan.py --base BASE`, then selected backend/frontend lanes, the python lane, and the selected integration tests (`run-lanes`) | Compares BASE with staged/unstaged tracked work and non-ignored untracked files. A full plan runs `full` instead. |
 
 Rules:
 
 - A focused pass omits dependency audits and is not full validation. An empty comparison runs only Python checks; it is not evidence that the application passes.
 - Report the base, selected lanes, omitted checks, failures and source identity honestly. Never describe a local result as a GitHub run.
-- No mode starts the manual runtime or reads `backend/.env`.
+- No mode starts the manual runtime or reads `backend/.env`. `full` starts only the journeys' own disposable runtime ([Browser journeys](#browser-journeys)).
 - Git hooks: enable once per clone with `git config core.hooksPath .githooks`. The pre-commit hook formats, lints and type-checks staged frontend files; the pre-push hook runs normal verification. Skip with `--no-verify` or `VP_GIT_HOOKS=0`.
 - The pre-commit hook runs `vp staged --no-stash --fail-on-changes` because every worktree shares one git stash. When a fix rewrites a staged file the commit stops: review the change, stage it and commit again. The repository keeps its own `core.hooksPath`, so the Vite+ hook dispatcher (`vp hooks enable`) is not used.
 - Task cache: quick and focused runs set `KAWAVE_TASK_CACHE=1`, so the frontend lint and test steps run as the `cached:lint` and `cached:test` Vite Task tasks in `frontend/vite.config.ts`. A passing step whose tracked files, arguments and environment are unchanged replays its output instead of running. `full` and CI never use the cache. Run everything with `KAWAVE_TASK_CACHE=0 ./scripts/verify-local.sh`, inspect a replay with `pnpm exec vp run --last-details`, and clear the cache with `pnpm exec vp cache clean` in `frontend/`.
@@ -281,7 +284,7 @@ pnpm exec vp test --changed               # tests touched by uncommitted changes
 | Lane | Commands |
 | --- | --- |
 | backend (`backend/`) | `cargo fmt --all -- --check`; `cargo clippy --locked --all-targets -- -D warnings`; `cargo test --locked` |
-| frontend (`frontend/`) | `pnpm install --frozen-lockfile`; `pnpm run typecheck`; `pnpm run lint` (or `vp run cached:lint`); `pnpm run design:lint`; `pnpm exec vp fmt --check`; tests (or `vp run cached:test`); `pnpm run build` |
+| frontend (`frontend/`) | `pnpm install --frozen-lockfile`; `pnpm run typecheck`; `pnpm run lint` (or `vp run cached:lint`); `pnpm run design:lint`; `pnpm exec vp fmt --check`; tests (or `vp run cached:test`); `pnpm run build`; `pnpm run size:check` |
 | python | `python3 -m unittest discover -s scripts/tests -v` |
 | security | `cargo audit`; `pnpm audit --json` |
 
@@ -289,7 +292,7 @@ Frontend details:
 
 - `vp test --run` runs every test file in one parallel pool. Large workflows are split into separate files (the Sell suite is `src/features/sell/sell-workspace.*.test.tsx` with shared mocks in `sell-workspace.test-mocks.tsx` and helpers in `sell-workspace.test-support.tsx`), so no file holds the run back.
 - `src/test/setup.ts` turns off user-event's typing delay (`delay: null`). Tests must wait for the state they act on: wait for a control to be enabled before clicking it (user-event silently skips disabled controls), use `findBy` for content that loads, and render signed-in screens with the role they need.
-- Parallel files share one Node process, so `src/test/setup.ts` keeps `BroadcastChannel` delivery within each test file. Async queries wait up to 10 s and tests up to 30 s.
+- Parallel files share one Node process, so `src/test/setup.ts` keeps `BroadcastChannel` delivery within each test file. Async queries wait up to 10 s and tests up to 30 s. A test worker is replaced once it passes 400 MB (`vmMemoryLimit`); without that limit the workers grow until the machine swaps and single tests freeze past their timeout.
 - `typecheck` runs `tsc --noEmit` on the app and node configs; `build` runs `tsc -b && vp build`. Keep both; neither substitutes for the other. `build` writes `frontend/dist/` and does not deploy. Both always run: TypeScript 7's native `tsc` reads files the task cache cannot see, so a cached `tsc` result could hide a new type error.
 - `lint` runs Vite+ Oxlint with the official `@shadcn/lint` rules and `--max-warnings=0`. Installed `src/components/ui/` primitives own their styling, so restyle/arbitrary-value/dynamic-class rules are off there. The vendored kloq calendar has its own narrow override and is left out of formatting ([Vendored kloq calendar](#vendored-kloq-calendar)). The unknown-class allowlist in `vite.config.ts` lists exact selectors only. Catalog label and invoice print keep one-line exceptions for dynamic `@page` rules.
 - `design:lint` validates root `DESIGN.md` with Google's `@google/design.md` linter (errors fail, warnings report), then `qa/check-design-tokens.ts` compares documented light/dark colours and base radius with `src/index.css`. Keep them aligned and check the UI in a browser; linters do not prove layout, keyboard use, dark mode or RTL.
@@ -299,6 +302,67 @@ Backend integration tests:
 - `cargo test` runs unit tests without a database. Ignored tests need Docker; each owns a `khanect-live-test-pg-*` container on a random loopback port with no shared volumes, cleaned up by caller-owned guards. Never treat the name prefix alone as permission to remove another run's container.
 - Run one ignored test: `cd backend && cargo test <name> -- --ignored --test-threads=1`. Keep local Docker suites serialized.
 - Paging regressions (`live_tests_device_paging`, `live_tests_sales_work_paging`, `live_tests_warranty_claim_paging`, `live_tests_warranty_snapshot_paging`, `live_tests_document_paging`) insert 200+ synthetic rows to check older-record search and page boundaries. Their timings are diagnostics. Profile real data with browser Performance and `EXPLAIN (ANALYZE, BUFFERS)` before adding indexes or virtualization.
+
+### Randomised money and stock tests
+
+These tests draw their inputs from a seed instead of a hand-picked list, and check rules that must hold for every input.
+
+- `backend/src/property_tests.rs` needs no database and runs with `cargo test`: thousands of random amounts through money text, rounding, line totals, percents and the moving-average stock cost, at 0, 2 and 3 decimal currencies. Stock value is never lost, made up or left on an empty shelf.
+- `backend/src/live_tests_random_shop_day.rs` is an ignored Docker test. Each seed gets its own database and posts 70 random steps: purchases, sales, customer and supplier returns, payments, stock corrections and cancellations, some of them deliberately wrong. After every step every journal balances, the stock account equals the stock value, what customers owe and suppliers are owed matches the ledger, the shelf holds the expected quantity and never less than zero. A refused action changes nothing, a replayed key adds nothing, and cancelling an untouched sale or purchase must go through.
+- A failure names its seed and step. Replay it with `KAWAVE_RANDOM_SEED=<seed> cargo test a_random_shop_day -- --ignored --test-threads=1`; the same variable replays the maths tests. `backend/src/test_random.rs` holds the generator; a new randomised test uses it and adds no dependency.
+- Not covered yet (TEST-6): devices with serial numbers, transfers between locations, discounts and promotions, deposits and credit notes, cash drawer sessions, and several lines on one document.
+
+### Upgrade tests
+
+A shop that has traded for months must come through a release with its records untouched. These tests upgrade a saved older shop instead of an empty database.
+
+- `backend/fixtures/upgrade/shop-NNNN.sql` is a fictional shop as the release at business migration `NNNN` left it: the sample parties and catalog, five purchases, five sales, one receipt, one open and one closed period, the owner `sandbox_owner` and the control tables. It is a plain `pg_dump` and is never edited.
+- `backend/src/live_tests_upgrade.rs` is an ignored Docker test. For each saved shop it restores the file, checks that no migration the shop already applied was edited or deleted, and upgrades it the way API startup does (control migrations, business migrations, seed). Every saved row of every table must be unchanged, the trial balance, stock on hand and value, document numbers and states and party balances must be the same, and a second upgrade must change nothing at all. Then the saved owner signs in, the registers list the saved records, a saved invoice opens, and a new cash sale posts with the books still balanced.
+- An upgrade that is meant to rewrite saved rows names the table and the reason in `ALLOWED_CHANGES` in that file; a listed table that no longer changes fails the test.
+- **A release that adds a migration adds a saved shop.** Run `scripts/make-upgrade-shop.sh <production commit>` before the release (it builds that commit in a temporary directory and uses ports 55200 and 18100), add the new file to `SAVED_SHOPS`, and keep the older saved shops.
+- Not covered yet (TEST-7): real shop data, a managed business upgraded with `khanect-migrate-business`, the Console's own records, and the backup and restore steps of a manual release.
+
+### Speed checks
+
+A shop that has traded for years must stay quick. These checks run against a large fictional shop and fail on a large slow-down; they do not measure small changes.
+
+- **The large shop** (`backend/fixtures/large-shop/`): about three years of a busy shop, with 5,000 items, 3,000 customers and suppliers, 20,000 devices with identifiers, 50,000 sales and 10,000 purchases with their lines, ledger entries and stock history. `base.sql` adds the parties and catalog, `models.json` posts eight model documents through the real API, and `grow.sql` copies those posted documents inside the database, so every copy balances the way its model did. It needs an empty database, because the shop is back-dated three years.
+- **Server** (`backend/src/live_tests_large_shop.rs`, an ignored Docker test in the integration lanes): signs in as the owner and times the lists and searches for sales, purchases, items, devices, customers and stock history, the reports, and posting one new sale and one new purchase. Each call has a time limit. Lists and posting also run on a shop fifty times smaller, and the large shop may not take much longer than the small one. Run it alone with `cargo test --lib live_tests_large_shop -- --ignored --test-threads=1 --nocapture`; it prints every time.
+- **Browser** (`frontend/e2e/speed/*.speed.ts`): after the journeys, `e2e-local.sh` gives the runtime a second empty database, loads the large shop into it with `scripts/load_large_shop.py`, and times Sell, Items, Customers, Documents and Stock from opening to showing records, plus one search on each register for a record that is not on the first page. Desktop and phone size. `./scripts/e2e-local.sh --serve --large` keeps that runtime up; run the checks from `frontend/` with `E2E_SPEED=1`.
+- **Start-up size** (`frontend/qa/check-startup-size.ts`, `pnpm run size:check` after a build, part of the frontend lane): fails when the compressed start-up scripts or stylesheet pass their limits. A limit sits about a fifth above the size when it was set; a change that passes one on purpose raises it in the same change and says why.
+- Reads that are already slow on the large shop keep a looser limit marked `known_slow` (server) or `KNOWN_SLOW_SEARCH_LIMIT` (browser) and are listed in PERF-4; tighten the limit when one is fixed.
+- Not covered yet (TEST-8): real shop data, many people working at once, a slow network or a slow phone, and small slow-downs. The limits suit a developer laptop.
+
+### Screen appearance checks
+
+A change to a shared style or component can move or recolour a screen nobody opened. These checks compare each screen with a saved picture and fail when they differ.
+
+- **What is pictured** (`frontend/e2e/looks/screens.looks.ts`): Home, the sale sheet, every main screen and Settings page in `e2e/support/screens.ts`, one customer, one brand and one invoice record, and the signed-out pages. Each in four looks: light and dark, at desktop and phone size. The picture is the part of the screen visible on opening, in English.
+- **The pictures** live in `frontend/e2e/looks/pictures/<desktop|phone>/<light|dark>/` and are committed. They were taken with Chrome on macOS and only match there, so these checks run on a developer Mac, not in CI.
+- **When they run:** `e2e-local.sh` runs them first, on the sample shop exactly as loaded, because a journey that posts a sale would change the pictures. They are skipped when Playwright arguments narrow the run. Against a `--serve` runtime that no journey has posted into, run them from `frontend/` with `E2E_LOOKS=1`.
+- **Keeping them steady** (`e2e/support/steady.ts`): the browser's clock is pinned to 15 January 2026 and every date in the API's answers is moved by the same number of days, so the shop loaded today always shows the same dates. A check fails if today's real date still shows on a pictured screen. Devices and Stock history rows that the server orders by record id (ids differ in every fresh shop) are put in item-code order on their way to the screen. Animations are off, the pointer is parked, and the list of signed-in sessions on Settings → Security is covered because every sign-in adds a line. Up to 60 differing pixels are allowed.
+- **An intended design change** fails these checks until the pictures are refreshed: run `./scripts/e2e-local.sh --update-looks`, look at every changed picture in the git diff, and commit them with the change. Never refresh pictures to make an unexplained difference go away; a failure leaves the expected, actual and difference pictures under `frontend/node_modules/.e2e/results/`.
+- **A new screen** added to `e2e/support/screens.ts` is pictured automatically; its first pictures come from `--update-looks`.
+- Not covered yet (TEST-9): Arabic, hover and focus states, open menus and dialogs, content below the first screenful, an item's and a device's record, the Calendar, the Console, printed documents, other browsers and CI.
+
+### Browser journeys
+
+`frontend/e2e/` holds whole-journey tests: Playwright drives the system Chrome through the built frontend, the real API and a throwaway PostgreSQL. They catch what component tests cannot, such as a screen that fails to open, a posting that does not reach its register, or a server error behind a calm screen.
+
+```sh
+./scripts/e2e-local.sh                          # build, start, load sample data, run every journey, clean up
+./scripts/e2e-local.sh -- journeys/03-counter-sale.journey.ts --project desktop
+./scripts/e2e-local.sh --serve                  # keep the runtime up while writing a journey (Ctrl+C stops it)
+```
+
+- The script owns database port 55200, API 18100 and frontend 15200, refuses to start when one is taken, and stops only what it started (by process ID and container ID). It uses an empty dotenv, a generated owner password kept in a temporary file, and sample data with `--transactions`. `playwright.config.ts` refuses any other address, so journeys cannot run against the dev servers or production.
+- Chrome comes from `KHANECT_DOCUMENT_RENDERER_EXECUTABLE`, else the default macOS Chrome path. No Playwright browser download is needed.
+- Files are named `*.journey.ts` so the unit-test runner ignores them; `typecheck`, `lint` and `vp fmt` cover them. Import `test` and `expect` from `e2e/support/journey.ts`: its `pageProblems` fixture fails any journey that sees an uncaught page error, a console error or a 5xx response.
+- Projects: `setup` signs in once and saves the session under git-ignored `e2e/.auth/`; `desktop` (1440×900) runs everything; `phone` (Pixel 7) runs only journeys tagged `@phone`, which read and move around. Documents are posted once, on desktop. One worker, no retries: journeys share one shop and post real documents into it, so each makes its own names with `journeyTag()` and never relies on a count another journey changes.
+- Covered: every main screen opens, add a customer, counter sale for cash, purchase on account into stock, customer payment, quote draft, invoice on account, trial balance in balance, open and close a period, add a location and send a transfer, sign out.
+- Accessibility (`journeys/10-accessibility.journey.ts`, `e2e/support/accessibility.ts`): axe checks Home, every main screen, every Settings page, the Calendar, the sale sheet, a customer's record and the signed-out pages against the WCAG 2.2 AA rules a machine can test (names, roles, contrast, labels, landmarks, language), in three looks: English light (also on the phone), English dark and Arabic light. It also checks the page direction follows the language. It cannot judge wording, reading order by ear or keyboard comfort. A finding left on purpose is one narrow, explained line in `KNOWN_EXCEPTIONS` in that file; anything else fails. A new screen is added to `e2e/support/screens.ts`, which the screens journey shares.
+- A failure leaves a trace, screenshot and `error-context.md` under `frontend/node_modules/.e2e/results/`. With `--serve`, the `E2E_*` variables are written to git-ignored `frontend/e2e/.runtime-env`.
+- `verify-local.sh full` runs the [screen appearance checks](#screen-appearance-checks), then the journeys, then the browser [speed checks](#speed-checks). CI does not run them yet (TEST-5).
 
 ### CI workflow
 

@@ -8,14 +8,16 @@ import type { OperationalReportKind } from "@/lib/types"
 import { REPORT_PERIODS, type ReportPeriodPreset } from "./report-period"
 
 /**
- * `/reports` search params: the report tab, a period preset or exact
- * dates, the location and the Money owed side. Defaults (Sales by item,
- * All dates, all locations, Customers owe you) stay out of the URL. A
+ * `/reports` search params: the report, a period preset or exact dates and
+ * the search. Defaults (Sales by item, All dates) stay out of the URL. A
  * preset stays relative, so a shared "Last 7 days" link means the last
- * seven days on the day it is opened.
+ * seven days on the day it is opened. `location` and `balance` are older
+ * links: the page moves them into the open view's filters and drops them.
  */
 export type ReportSearch = {
   kind?: OperationalReportKind
+  /** Narrows the rows loaded so far (reports have no server search). */
+  q?: string
   period?: Exclude<ReportPeriodPreset, "all">
   /** Inclusive shop business dates, `YYYY-MM-DD`; they replace a preset. */
   from?: string
@@ -57,6 +59,7 @@ export function validateReportSearch(
       from || to ? undefined : optionalSearchChoice(search.period, PRESETS),
     from,
     to,
+    q: optionalSearchText(search.q),
     location: optionalSearchText(search.location),
     balance: optionalSearchChoice(search.balance, ["payable"] as const),
   }

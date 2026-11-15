@@ -31,15 +31,12 @@ import {
   RecordFieldSection,
   RecordSections,
 } from "@/components/record-profile"
-import { RecordsTable } from "@/components/records-table"
 import {
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { StatusDot } from "@/components/register-cells"
-import type { StatusTone } from "@/lib/status-tones"
 import { SettlementFields } from "@/components/settlement-fields"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -110,10 +107,9 @@ import {
   GENERIC_FAILURE_MESSAGE,
   UNCERTAIN_OUTCOME_MESSAGE,
 } from "@/lib/plain-messages"
-import { formatShop, formatBusinessDate } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
-import { staffLabel } from "@/lib/staff-labels"
 import { sessionRuntime } from "@/lib/session-runtime"
 import {
   buildSettlements,
@@ -137,6 +133,7 @@ import { useTransactionDate } from "@/lib/use-transaction-date"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
 
 import { ExpenseCategoryFields } from "./expense-category-fields"
+import { DueQueueTable, SourcesTable, TillsTable } from "./money-tables"
 import {
   closedTillSummary,
   differenceKind,
@@ -144,8 +141,6 @@ import {
   noteCountsInvalid,
   noteTotal,
   plainAvailability,
-  plainDirection,
-  plainMethod,
 } from "./cash-shift"
 import { CashShiftSuccess, CloseTillBody } from "./cash-shift-flow"
 import { CreditApplyForm } from "./credit-apply-form"
@@ -173,17 +168,6 @@ function isCategoryAccount(account: Account) {
     EXPENSE_ACCOUNT_GROUPS.includes(account.report_group) &&
     !account.is_control
   )
-}
-
-/** The due queue's status as a dot and a word. */
-const DUE_STATUS: Record<
-  "overdue" | "due_today" | "upcoming" | "unavailable",
-  { label: string; tone: StatusTone }
-> = {
-  overdue: { label: "Overdue", tone: "destructive" },
-  due_today: { label: "Due today", tone: "warning" },
-  upcoming: { label: "Upcoming", tone: "muted" },
-  unavailable: { label: "Unavailable", tone: "muted" },
 }
 
 type TillCommand =
@@ -1159,49 +1143,7 @@ export function MoneyWorkspace({
           onRetry={() => void sessions.refetch()}
           isRetrying={sessions.isFetching}
         >
-          <RecordsTable
-            fit={false}
-            rows={visibleCashSessions}
-            emptyTitle="No tills yet"
-            emptyDescription="Open the till to start taking cash."
-            columns={[
-              {
-                id: "status",
-                header: "Status",
-                kind: "status",
-                cell: (row) => (
-                  <StatusDot tone={row.status === "open" ? "success" : "muted"}>
-                    {staffLabel(row.status)}
-                  </StatusDot>
-                ),
-              },
-              {
-                id: "open",
-                header: "Start cash",
-                cell: (row) => <MoneyText value={row.opening_cash} />,
-              },
-              {
-                id: "exp",
-                header: "Should be",
-                cell: (row) =>
-                  row.expected_cash ? (
-                    <MoneyText value={row.expected_cash} />
-                  ) : (
-                    "—"
-                  ),
-              },
-              {
-                id: "var",
-                header: "Difference",
-                cell: (row) =>
-                  row.variance_amount ? (
-                    <MoneyText value={row.variance_amount} />
-                  ) : (
-                    "—"
-                  ),
-              },
-            ]}
-          />
+          <TillsTable rows={visibleCashSessions} />
         </QueryGate>
       </RecordFieldSection>
     ) : null
@@ -1671,52 +1613,7 @@ export function MoneyWorkspace({
           onRetry={() => void dues.refetch()}
           isRetrying={dues.isFetching}
         >
-          <RecordsTable
-            fit={false}
-            rows={(dues.data ?? []).map((row) => ({
-              ...row,
-              id: row.document_id,
-            }))}
-            emptyTitle="Nothing due"
-            rowLink={(row) => ({
-              to: "/documents/$documentId" as const,
-              params: { documentId: row.document_id },
-            })}
-            rowLinkColumn={{
-              header: "Document",
-              label: (row) => row.doc_number,
-            }}
-            columns={[
-              {
-                id: "open",
-                header: "Still owed",
-                width: "money",
-                numeric: true,
-                cell: (row) => <MoneyText value={row.open_amount} />,
-              },
-              {
-                id: "party",
-                header: dueKind === "receivable" ? "Customer" : "Supplier",
-                cell: (row) => row.party_name,
-              },
-              {
-                id: "status",
-                header: "Status",
-                kind: "status",
-                cell: (row) => {
-                  const due =
-                    DUE_STATUS[row.due_status] ?? DUE_STATUS.unavailable
-                  return <StatusDot tone={due.tone}>{due.label}</StatusDot>
-                },
-              },
-              {
-                id: "due",
-                header: "Due",
-                cell: (row) =>
-                  row.due_on ? formatBusinessDate(row.due_on) : "Unavailable",
-              },
-            ]}
-          />
+          <DueQueueTable rows={dues.data ?? []} kind={dueKind} />
         </QueryGate>
       </section>
     )
@@ -2363,39 +2260,10 @@ function TillReconciliation({
           <SectionTitle level={4} size="sm" className="mb-2">
             Records in this till
           </SectionTitle>
-          <RecordsTable
-            fit={false}
-            rows={reconciliation.sources.map((row, index) => ({
-              ...row,
-              id: `${row.document_id}-${row.method}-${row.direction}-${index}`,
-            }))}
-            rowLink={(row) => ({
-              to: "/documents/$documentId" as const,
-              params: { documentId: row.document_id },
-            })}
-            rowLinkColumn={{
-              header: "Document",
-              label: (row) => row.doc_number,
-            }}
-            columns={[
-              {
-                id: "method",
-                header: "Method",
-                cell: (row) => plainMethod(row.method),
-              },
-              {
-                id: "direction",
-                header: "Direction",
-                cell: (row) => plainDirection(row.direction),
-              },
-              {
-                id: "amount",
-                header: "Amount",
-                numeric: true,
-                width: "money",
-                cell: (row) => <MoneyText value={row.amount} />,
-              },
-            ]}
+          <SourcesTable
+            label="Records in this till"
+            rows={reconciliation.sources}
+            withMethod
           />
         </div>
       ) : null}
@@ -2404,34 +2272,10 @@ function TillReconciliation({
           <SectionTitle level={4} size="sm" className="mb-2">
             Card payments, whole shop
           </SectionTitle>
-          <RecordsTable
-            fit={false}
-            rows={reconciliation.card_sources.map((row, index) => ({
-              ...row,
-              id: `${row.document_id}-${row.direction}-${index}`,
-            }))}
-            rowLink={(row) => ({
-              to: "/documents/$documentId" as const,
-              params: { documentId: row.document_id },
-            })}
-            rowLinkColumn={{
-              header: "Document",
-              label: (row) => row.doc_number,
-            }}
-            columns={[
-              {
-                id: "direction",
-                header: "Direction",
-                cell: (row) => plainDirection(row.direction),
-              },
-              {
-                id: "amount",
-                header: "Amount",
-                numeric: true,
-                width: "money",
-                cell: (row) => <MoneyText value={row.amount} />,
-              },
-            ]}
+          <SourcesTable
+            label="Card payments, whole shop"
+            rows={reconciliation.card_sources}
+            withMethod={false}
           />
         </div>
       ) : null}

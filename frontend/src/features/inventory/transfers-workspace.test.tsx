@@ -181,6 +181,9 @@ async function fillDraft(
   await user.type(screen.getByLabelText("Quantity 1"), quantity)
 }
 
+/** The register row's Open button; the draft goes from Current location to Branch counter. */
+const OPEN_ROW = /^Open Current location → Branch counter/
+
 describe("TransfersWorkspace", () => {
   it("cashiers see a restriction without calling the API", async () => {
     authMock.user = { id: "u3", username: "till", role: "cashier" }
@@ -222,9 +225,8 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", { name: "New transfer" })
-    )
+    // The register's own New (the toolbar's) opens New transfer.
+    await user.click(await screen.findByRole("button", { name: "New" }))
     await user.click(await screen.findByRole("combobox", { name: /From/ }))
     expect(
       await screen.findByRole("option", { name: /User warehouse/ })
@@ -232,7 +234,7 @@ describe("TransfersWorkspace", () => {
     expect(screen.queryByRole("option", { name: /In transit/ })).toBeNull()
   })
 
-  it("disables New transfer with its reason while there is one location", async () => {
+  it("leaves New out with its reason while there is one location", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -257,9 +259,10 @@ describe("TransfersWorkspace", () => {
     })
     const manage = screen.getByRole("link", { name: "Manage locations" })
     expect(manage).toHaveAttribute("href", "/settings?section=locations")
-    const create = screen.getByRole("button", { name: "New transfer" })
-    expect(create).toBeDisabled()
-    expect(create).toHaveAttribute("aria-describedby", reason.id)
+    expect(reason).toBeInTheDocument()
+    // The shell has no disabled New, so New is left out until a second
+    // location exists.
+    expect(screen.queryByRole("button", { name: "New" })).toBeNull()
   })
 
   it("opens New transfer from ?create=true and clears the parameter", async () => {
@@ -317,9 +320,11 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    expect(await screen.findByText("restock")).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: OPEN_ROW })
+    ).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: /^Open transfer/ }))
+    await user.click(screen.getByRole("button", { name: OPEN_ROW }))
     expect(
       await screen.findByText(
         "Sending takes every item, in full, out of the From location. It stays on its way until it is received."
@@ -374,10 +379,10 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", { name: /^Open transfer/ })
-    )
-    const sheet = await screen.findByRole("dialog", { name: /→/ })
+    await user.click(await screen.findByRole("button", { name: OPEN_ROW }))
+    const sheet = await screen.findByRole("complementary", {
+      name: /transfer page/,
+    })
     // The section is named once, by the sheet.
     expect(
       within(sheet).getAllByRole("heading", { name: "Items" })
@@ -454,9 +459,7 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     const { router, queryClient } = renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", { name: /^Open transfer/ })
-    )
+    await user.click(await screen.findByRole("button", { name: OPEN_ROW }))
     await user.type(
       await screen.findByLabelText("Quantity to move for Cable"),
       "1"
@@ -473,12 +476,12 @@ describe("TransfersWorkspace", () => {
       await screen.findByText("Transfer action failed")
     ).toBeInTheDocument()
     expect(screen.getByLabelText("Quantity to move for Cable")).toBeDisabled()
-    // The unconfirmed movement holds its sheet open and every other
-    // transfer closed until the identical retry settles it.
-    expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
+    // The unconfirmed movement holds its peek open until the identical
+    // retry settles it: Close does nothing meanwhile.
+    await user.click(screen.getByRole("button", { name: "Close" }))
     expect(
-      screen.getByRole("button", { name: /^Open transfer/, hidden: true })
-    ).toBeDisabled()
+      screen.getByRole("complementary", { name: /transfer page/ })
+    ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Receive" })).toBeDisabled()
     expect(
       screen.getByRole("button", { name: "Send the rest back" })
@@ -549,9 +552,8 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     const { router } = renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", { name: "New transfer" })
-    )
+    // The register's own New (the toolbar's) opens New transfer.
+    await user.click(await screen.findByRole("button", { name: "New" }))
     await fillDraft(user, "2")
     await user.click(screen.getByRole("button", { name: "Save transfer" }))
     await screen.findByText("Not saved")
@@ -581,9 +583,8 @@ describe("TransfersWorkspace", () => {
     )
     // A new draft after success is a new operation with a fresh key.
     await user.click(await screen.findByRole("button", { name: "Close" }))
-    await user.click(
-      await screen.findByRole("button", { name: "New transfer" })
-    )
+    // The register's own New (the toolbar's) opens New transfer.
+    await user.click(await screen.findByRole("button", { name: "New" }))
     await fillDraft(user, "2")
     await user.click(screen.getByRole("button", { name: "Save transfer" }))
     await waitFor(() => expect(attempts).toHaveLength(4))
@@ -628,9 +629,7 @@ describe("TransfersWorkspace", () => {
     const user = userEvent.setup()
     const { queryClient } = renderWorkspace()
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
-    await user.click(
-      await screen.findByRole("button", { name: /^Open transfer/ })
-    )
+    await user.click(await screen.findByRole("button", { name: OPEN_ROW }))
     await waitFor(() => expect(deviceReads).toBe(1))
     expect(
       await screen.findByText(/Cable · 490154203237518/)
@@ -666,7 +665,7 @@ describe("TransfersWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
     const openIt = async () =>
-      user.click(await screen.findByRole("button", { name: /^Open transfer/ }))
+      user.click(await screen.findByRole("button", { name: OPEN_ROW }))
     await openIt()
     await user.type(
       await screen.findByLabelText("Quantity to move for Cable"),
@@ -715,9 +714,8 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", { name: "New transfer" })
-    )
+    // The register's own New (the toolbar's) opens New transfer.
+    await user.click(await screen.findByRole("button", { name: "New" }))
     const sheet = await screen.findByRole("dialog", { name: "New transfer" })
     // Nothing entered: Save names every missing field and posts nothing.
     await user.click(
@@ -772,9 +770,7 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", { name: /^Open transfer/ })
-    )
+    await user.click(await screen.findByRole("button", { name: OPEN_ROW }))
     expect(
       await screen.findByText("Draft discarded. No stock was moved.")
     ).toBeInTheDocument()
@@ -841,9 +837,7 @@ describe("TransfersWorkspace", () => {
       )
       const user = userEvent.setup()
       renderWorkspace()
-      await user.click(
-        await screen.findByRole("button", { name: /^Open transfer/ })
-      )
+      await user.click(await screen.findByRole("button", { name: OPEN_ROW }))
       const quantity = await screen.findByLabelText(
         "Quantity to move for Cable"
       )
@@ -905,9 +899,7 @@ describe("TransfersWorkspace", () => {
     )
     const user = userEvent.setup()
     renderWorkspace()
-    await user.click(
-      await screen.findByRole("button", { name: /^Open transfer/ })
-    )
+    await user.click(await screen.findByRole("button", { name: OPEN_ROW }))
     expect(
       await screen.findByText(/from the other location/)
     ).toBeInTheDocument()
@@ -934,12 +926,10 @@ describe("TransfersWorkspace", () => {
     try {
       const user = userEvent.setup()
       renderWorkspace()
-      await user.click(
-        await screen.findByRole("button", { name: /^Open transfer/ })
-      )
+      await user.click(await screen.findByRole("button", { name: OPEN_ROW }))
       const page = await screen.findByRole("region", { name: "Transfer" })
       expect(screen.queryByRole("dialog")).toBeNull()
-      expect(screen.queryByRole("table", { name: "Transfers" })).toBeNull()
+      expect(screen.queryByRole("table", { name: "All transfers" })).toBeNull()
       expect(
         await within(page).findByRole("heading", { level: 1 })
       ).toBeInTheDocument()
@@ -953,12 +943,6 @@ describe("TransfersWorkspace", () => {
       expect(
         await screen.findByRole("button", { name: "Send transfer" })
       ).toBeInTheDocument()
-
-      await user.click(within(page).getByRole("button", { name: "Back" }))
-      expect(
-        await screen.findByRole("table", { name: "Transfers" })
-      ).toBeInTheDocument()
-      expect(screen.queryByRole("region", { name: "Transfer" })).toBeNull()
     } finally {
       window.localStorage.removeItem("kawave.transfers.sheet-layout")
     }

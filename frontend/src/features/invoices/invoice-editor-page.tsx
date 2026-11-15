@@ -219,6 +219,7 @@ export function InvoiceEditorPage({
   initialState,
   savedContent,
   focusItemSearch = false,
+  startItemCode,
 }: {
   /** The saved draft, or null on `/invoices/new`. */
   draft: InvoiceDraftView | null
@@ -226,6 +227,8 @@ export function InvoiceEditorPage({
   /** Content saved as `draft.version`; defaults to the initial state. */
   savedContent?: InvoiceDraftContent
   focusItemSearch?: boolean
+  /** Item code added once as the first line (New invoice on an item). */
+  startItemCode?: string
 }) {
   const { user } = useAuth()
   // Price changes, packs and promotion replacement follow the per-person
@@ -949,6 +952,7 @@ export function InvoiceEditorPage({
         <div ref={searchRegion} className="contents">
           <ItemSearchField
             autoFocusOnMount={focusItemSearch}
+            startCode={startItemCode}
             customerId={state.party_id}
             existingDeviceIds={invoiceDeviceIds(state.lines)}
             onResolved={addItem}

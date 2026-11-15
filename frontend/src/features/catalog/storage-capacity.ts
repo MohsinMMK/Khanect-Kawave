@@ -1,9 +1,11 @@
 /**
  * Storage sizes for device items. Staff choose from the usual sizes instead
- * of typing them; the value keeps the item-name format the catalog already
- * stores ("256 GB", "1 TB"), so item names stay "256 GB · Black" and item
- * codes "IP16-256-BLC". An older item with another size (say "6 GB") keeps
- * it as one more choice, so editing it never loses its value.
+ * of typing them; the value is the size's text ("256 GB", "1 TB"). Item names
+ * put the color first and the sizes last, the way a label reads: "Black ·
+ * 12/256 GB" (owner decision, 12 Nov 2026); item codes stay "IP16-256-BLC".
+ * Names saved before then put the size first ("256 GB · Black") and are still
+ * read. An older item with another size (say "6 GB") keeps it as one more
+ * choice, so editing it never loses its value.
  */
 
 type StorageUnit = "GB" | "TB"
@@ -123,23 +125,69 @@ export function memoryOptions(
     .map((value) => ({ value, label: value }))
 }
 
-/** The size part of a device item's name: "12 GB + 256 GB", "256 GB" or "16 GB RAM". */
+/**
+ * The size part of a device item's name, short as a label prints it:
+ * "12/256 GB" (memory/storage), "16 GB/1 TB", "256 GB" or "16 GB RAM".
+ */
 export function capacityText(memory: string, storage: string): string {
   const ram = parseStorage(memory)
   const size = parseStorage(storage)
-  if (ram && size) return `${storageText(ram)} + ${storageText(size)}`
+  if (ram && size)
+    return size.unit === "GB"
+      ? `${ram.amount}/${size.amount} GB`
+      : `${storageText(ram)}/${storageText(size)}`
   if (ram) return `${storageText(ram)} RAM`
   return size ? storageText(size) : ""
 }
 
+/** A device item's name: its color, then its sizes ("Black · 12/256 GB"). */
+export function deviceItemName(
+  color: string,
+  memory: string,
+  storage: string
+): string {
+  return [color.trim(), capacityText(memory, storage)]
+    .filter(Boolean)
+    .join(" · ")
+}
+
+const SHORT_BOTH =
+  /^(\d+(?:\.\d+)?)(?:\s*GB)?\s*\/\s*(\d+(?:\.\d+)?)\s*(GB|TB)$/i
+const LONG_BOTH = /^(\d+(?:\.\d+)?)\s*GB\s*\+\s*(\d+(?:\.\d+)?)\s*(GB|TB)$/i
+const RAM_ONLY = /^(\d+(?:\.\d+)?)\s*GB\s+RAM$/i
+
+/** One size part ("12/256 GB", "12 GB + 256 GB", "256 GB", "16 GB RAM"). */
+function parseCapacity(
+  text: string
+): { memory: string; storage: string } | null {
+  const both = SHORT_BOTH.exec(text) ?? LONG_BOTH.exec(text)
+  if (both && Number(both[1]) > 0 && Number(both[2]) > 0) {
+    const unit = both[3].toUpperCase() === "TB" ? "TB" : "GB"
+    return { memory: `${both[1]} GB`, storage: `${both[2]} ${unit}` }
+  }
+  const ram = RAM_ONLY.exec(text)
+  if (ram && Number(ram[1]) > 0) return { memory: `${ram[1]} GB`, storage: "" }
+  const size = parseStorage(text)
+  return size ? { memory: "", storage: storageText(size) } : null
+}
+
 /**
- * An item name that starts with memory and storage ("12 GB + 256 GB ·
- * Black"), storage alone ("256 GB · Black") or memory alone ("16 GB RAM")
- * → those sizes and the rest; null when the name starts with no size.
+ * A device item name → its memory, storage and the rest (the color), from
+ * the current form ("Black · 12/256 GB") or the older size-first one ("12 GB
+ * + 256 GB · Black", "256 GB · Black", "16 GB RAM"); null when the name has
+ * no size.
  */
 export function splitCapacityName(
   name: string
 ): { memory: string; storage: string; rest: string } | null {
+  const parts = name
+    .trim()
+    .split("·")
+    .map((part) => part.trim())
+  const last = parseCapacity(parts.at(-1) ?? "")
+  if (last) return { ...last, rest: parts.slice(0, -1).join(" · ") }
+  const first = parts.length > 1 ? parseCapacity(parts[0]) : null
+  if (first) return { ...first, rest: parts.slice(1).join(" · ") }
   const both = MEMORY_STORAGE_NAME.exec(name.trim())
   if (both && Number(both[1]) > 0 && Number(both[2]) > 0) {
     const unit = both[3].toUpperCase() === "TB" ? "TB" : "GB"

@@ -1,27 +1,21 @@
 import { useEffect, useState } from "react"
 import type { UseQueryResult } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { FileDollarIcon } from "@hugeicons/core-free-icons"
 
-import { IconTile } from "@/components/icon-tile"
-import {
-  RecordPage,
-  RecordPageDetails,
-  RecordPageIdentity,
-  StaleRecordAlert,
-} from "@/components/record-page"
+import { RecordPage, StaleRecordAlert } from "@/components/record-page"
 import { useRecordPageBack } from "@/components/record-page-model"
 import { useSheetLayout } from "@/components/record-sheet-model"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { DatabasePageBody } from "@/components/ui/database"
 import type { SalesWorkItem } from "@/lib/types"
+
+import { quoteRowOf } from "./quote-database"
 import { kindLabel } from "./quote-lines"
+import { QuoteActionsMenu, QuoteRecordBody } from "./quote-peek"
 import { QuoteRecordDialogs } from "./quote-record-dialogs"
 import { QuoteAlerts, QuoteDetails, QuoteSections } from "./quote-record-parts"
 import { QUOTE_LAYOUT_STORAGE_KEY } from "./quote-views"
-import { QuoteActionChips, QuoteHeaderActions } from "./quote-side-panel"
-import { salesWorkPartyName } from "./quotes-filters"
 import { useQuoteRecordActions } from "./use-quote-record-actions"
 
 /** Actions that move the record on, so the last one's banner is spent. */
@@ -35,12 +29,13 @@ const CLEARS_DONE = [
 
 /**
  * A saved (non-draft) quotation, sales order or held sale on its full page
- * (`/quotes/<id>`), the Full page layout of its sheet, laid out like the
- * customer's (`RecordPage`): the name, the one-tap actions and every detail
- * in the left column; Preview, Items and Activity as tabs on the right.
- * Back returns to where the page was opened from, or to the register when
- * the page was opened directly; it waits while a change is being saved.
- * Choosing Drawer goes back to the register with the sheet open.
+ * (`/quotes/<id>`), the Full page layout of its peek, laid out like the
+ * customer's: the database page (number, one-tap actions, properties and
+ * every detail) on the left; Preview, Items and Activity as tabs on the
+ * right. Back returns to where the page was opened from, or to the
+ * register when the page was opened directly; it waits while a change is
+ * being saved. Choosing Drawer goes back to the register with the peek
+ * open.
  */
 export function QuotePage({
   work,
@@ -82,6 +77,8 @@ export function QuotePage({
   const goBack = useRecordPageBack(() => {
     void navigate({ to: "/quotes" })
   })
+  const row = quoteRowOf(work, quote, undefined)
+  const noun = kindLabel(work.kind).toLocaleLowerCase()
 
   return (
     <>
@@ -93,9 +90,10 @@ export function QuotePage({
         }}
         backDisabled={actions.transition.pending}
         headerActions={
-          <QuoteHeaderActions
+          <QuoteActionsMenu
+            place="page"
             workId={work.id}
-            row={undefined}
+            row={row}
             work={work}
             actions={actions}
             layout="page"
@@ -120,61 +118,50 @@ export function QuotePage({
           />
         }
       >
-        <RecordPageIdentity
-          leading={
-            <IconTile size="hero">
-              <HugeiconsIcon icon={FileDollarIcon} aria-hidden="true" />
-            </IconTile>
-          }
-          title={work.work_number}
-          description={<bdi dir="auto">{salesWorkPartyName(work)}</bdi>}
-        >
-          <QuoteActionChips
+        <DatabasePageBody>
+          <h1 className="sr-only">{work.work_number}</h1>
+          <QuoteRecordBody
             workId={work.id}
-            row={undefined}
+            row={row}
             work={work}
             actions={actions}
-            rows
-          />
-        </RecordPageIdentity>
-        <RecordPageDetails>
-          {done && doneMatchesStatus && done !== dismissedDone ? (
-            <Alert>
-              <AlertTitle>
-                {done === "issued" ? "Quote sent" : "Order accepted"}
-              </AlertTitle>
-              <AlertDescription>
-                <span className="flex flex-wrap items-center gap-2">
-                  <Link
-                    to="/quotes/new"
-                    className={buttonVariants({
-                      variant: "outline",
-                      size: "sm",
-                    })}
-                  >
-                    New quote
-                  </Link>
-                  {onClearDone ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={clearSuccess}
+            stale={<StaleRecordAlert query={query} noun={noun} />}
+            chipRows
+          >
+            {done && doneMatchesStatus && done !== dismissedDone ? (
+              <Alert>
+                <AlertTitle>
+                  {done === "issued" ? "Quote sent" : "Order accepted"}
+                </AlertTitle>
+                <AlertDescription>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Link
+                      to="/quotes/new"
+                      className={buttonVariants({
+                        variant: "outline",
+                        size: "sm",
+                      })}
                     >
-                      Dismiss
-                    </Button>
-                  ) : null}
-                </span>
-              </AlertDescription>
-            </Alert>
-          ) : null}
-          <StaleRecordAlert
-            query={query}
-            noun={kindLabel(work.kind).toLocaleLowerCase()}
-          />
-          <QuoteAlerts work={work} actions={actions} />
-          <QuoteDetails row={undefined} work={work} actions={actions} />
-        </RecordPageDetails>
+                      New quote
+                    </Link>
+                    {onClearDone ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={clearSuccess}
+                      >
+                        Dismiss
+                      </Button>
+                    ) : null}
+                  </span>
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            <QuoteAlerts work={work} actions={actions} />
+            <QuoteDetails row={undefined} work={work} actions={actions} />
+          </QuoteRecordBody>
+        </DatabasePageBody>
       </RecordPage>
       <QuoteRecordDialogs work={work} actions={actions} />
     </>

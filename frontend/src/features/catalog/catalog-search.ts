@@ -12,11 +12,11 @@ export type CatalogRecords = {
 
 /**
  * The register on screen: the view tab, the search text and the filters.
- * Defaults (Products, no search, every brand, category and status) stay
- * out of the URL.
+ * Defaults (the Catalog tree, no search, every brand, category and
+ * status) stay out of the URL; Products is `view=products`.
  */
 export type CatalogFilters = {
-  view?: Exclude<CatalogTab, "products">
+  view?: Exclude<CatalogTab, "catalog">
   q?: string
   /** Brand filter values (managed brand ids or the older brand keys). */
   brands?: string[]
@@ -30,7 +30,13 @@ export type CatalogSearch = CatalogRecords &
     create?: boolean
   }
 
-const URL_VIEWS = ["brands", "categories", "variants", "services"] as const
+const URL_VIEWS = [
+  "products",
+  "brands",
+  "categories",
+  "variants",
+  "services",
+] as const
 const STATUSES = ["active", "archived"] as const
 
 function optionalList(value: unknown): string[] | undefined {
@@ -43,9 +49,16 @@ function optionalList(value: unknown): string[] | undefined {
 export function validateCatalogSearch(
   search: Record<string, unknown>
 ): CatalogSearch {
-  const view = optionalSearchChoice(search.view, URL_VIEWS)
+  const chosen = optionalSearchChoice(search.view, URL_VIEWS)
+  // Before the Catalog tree, no `view` was Products: an old link that
+  // filters by brand or category still opens Products.
+  const oldProductsLink =
+    !chosen &&
+    (optionalList(search.brands) !== undefined ||
+      optionalSearchText(search.category) !== undefined)
+  const view = oldProductsLink ? "products" : chosen
   // Brand and category filter only the Products and Items registers.
-  const filtersProducts = !view || view === "variants"
+  const filtersProducts = view === "products" || view === "variants"
   return {
     create:
       search.create === true || search.create === "true" ? true : undefined,

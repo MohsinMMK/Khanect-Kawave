@@ -1,0 +1,965 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useCallback, useMemo, useRef } from "react"
+
+import { errorMessage } from "@/components/form-utils"
+import {
+  CUSTOM_PROPERTY_FILTERS_MAX,
+  CUSTOM_PROPERTY_TYPES,
+  PROPERTY_TYPE_GROUPS,
+  changeCustomProperty,
+  checkBuiltInField,
+  checkCustomTypeChange,
+  BUILT_IN_TYPES,
+  builtInType,
+  fetchCustomProperties,
+  searchCustomPeople,
+  searchCustomRecords,
+  setCustomValue,
+  type CustomBackLinks,
+  type CustomProperty,
+  type CustomPropertyFilter,
+  type CustomPropertySet,
+  type CustomPropertyType,
+  type CustomPropertySort,
+  type CustomPropertyValue,
+  type CustomRecordKind,
+} from "@/lib/custom-properties"
+import { useAuth } from "@/lib/auth"
+import { keys } from "@/lib/query-keys"
+import { toast } from "@/lib/toast"
+
+import { activeRule } from "./database-engine"
+import type { RecordLink } from "./database-links-model"
+import {
+  columnType,
+  viewSorts,
+  type DatabaseColumn,
+  type DatabaseEdit,
+  type DatabaseEditStart,
+  type DatabaseGroup,
+  type DatabaseOption,
+  type DatabasePanelAction,
+  type DatabaseRetype,
+  type DatabaseRule,
+  type DatabaseView,
+} from "./database-model"
+import { BuiltInPropertyPanel } from "./database-built-in-property"
+import { CustomPropertyEditor } from "./database-custom-property-editor"
+import { propertyWrite, retypePatch } from "./database-custom-property-write"
+import { PROPERTY_TYPES, propertyColumn } from "./database-property"
+
+/*
+ * Properties a shop adds itself (DESIGN.md "Database views"): one hook
+ * gives a register and its record page the shop's own columns after the
+ * built-in ones, "New property" for their add menus, and the form that
+ * adds, renames or removes a property. Each is built from its shared
+ * property type, so it shows, edits and checks like every other column.
+ * A linked record property also shows on the records it links to, as a
+ * column that only reads: the link changes from the side it was added on.
+ * A person property names the shop's staff; an ID numbers every record by
+ * itself and only shows. Choices carry their colour (a status choice also
+ * its group); a custom column sorts, filters and (a select or status)
+ * groups a board like a built-in one, and a server-paged register
+ * sends what the server can apply (`customRulesToQuery`, `customSortOf`).
+ */
+
+const CUSTOM_PREFIX = "custom-"
+
+/** A custom column's id, kept apart from the built-in columns' ids. */
+export function customColumnId(propertyId: string) {
+  return `${CUSTOM_PREFIX}${propertyId}`
+}
+
+/** The property a custom column shows, or null for any other column. */
+export function customPropertyIdOf(columnId: string): string | null {
+  return columnId.startsWith(CUSTOM_PREFIX)
+    ? columnId.slice(CUSTOM_PREFIX.length)
+    : null
+}
+
+/** A back-link column's id: the property seen from the linked side. */
+export function backLinkColumnId(propertyId: string) {
+  return `backlink-${propertyId}`
+}
+
+/** What each kind of record is called, plural. */
+const KIND_NOUNS: Record<CustomRecordKind, string> = {
+  customer: "customers",
+  supplier: "suppliers",
+  catalog_item: "catalog items",
+  catalog_product: "catalog models",
+  catalog_brand: "brands",
+  catalog_category: "categories",
+  catalog_service: "services",
+  device: "devices",
+}
+
+/** The types whose values are choices the shop names. */
+const CHOICE_TYPES: ReadonlySet<CustomPropertyType> = new Set([
+  "select",
+  "multi_select",
+  "status",
+])
+
+/** Change type's list: every type a shop's property may have, by group. */
+const RETYPE_OPTIONS: DatabaseRetype["options"] = PROPERTY_TYPE_GROUPS.flatMap(
+  (group) =>
+    group.types.map((value) => ({
+      value,
+      label: PROPERTY_TYPES[value].label,
+      icon: PROPERTY_TYPES[value].icon,
+      group: group.label,
+    }))
+)
+
+const BUILT_IN_RETYPE_OPTIONS = RETYPE_OPTIONS.filter((option) =>
+  BUILT_IN_TYPES.some((type) => type === option.value)
+)
+
+/**
+ * The shop's own properties for one kind of record. `columns` is the
+ * built-in columns with the shop's after them; `groups` is a board
+ * grouping per select property, for a page that offers them; `addNew` is
+ * New property's panel, there when the viewer may add one. Editing a
+ * property is a panel in its column's menu (`edit`), never a dialog.
+ */
+export function useCustomProperties<R>({
+  kind,
+  noun,
+  columns: base,
+  rowId,
+  canWrite,
+  editable,
+  enabled = true,
+  addLabel = "New property",
+}: {
+  kind: CustomRecordKind
+  /** What a record is, plural, for the form's words: "customers". */
+  noun: string
+  columns: readonly DatabaseColumn<R>[]
+  /** The record's id the values are kept under. */
+  rowId: (row: R) => string
+  /** The viewer may change this kind of record. */
+  canWrite: boolean
+  /** Whether this row's values may change now, such as not when archived. */
+  editable?: (row: R) => boolean
+  /** False holds the read (a register that is not shown); true by default. */
+  enabled?: boolean
+  /**
+   * The add action's words: "New brand property" where one register shows
+   * two kinds of record; "New property" by default.
+   */
+  addLabel?: string
+}): {
+  columns: readonly DatabaseColumn<R>[]
+  groups: readonly DatabaseGroup<R>[]
+  addNew?: DatabasePanelAction
+} {
+  const queryClient = useQueryClient()
+  const queryKey = keys.customProperties(kind)
+  const { data } = useQuery({
+    queryKey,
+    queryFn: () => fetchCustomProperties(kind),
+    enabled,
+  })
+  // Adding, changing and removing a property is the owner's (the server's
+  // business configure capability) on a page where they may change the
+  // records; setting values follows `canWrite`.
+  const { user } = useAuth()
+  const canDefine = canWrite && user?.role === "owner"
+
+  /** The newest write started for each cell, so an older answer yields. */
+  const latestWrite = useRef(new Map<string, number>())
+  /** The last write sent for each cell; the next one waits for it. */
+  const writeQueue = useRef(new Map<string, Promise<void>>())
+
+  /*
+   * One record's value, shown at once and then saved. Writes to one cell
+   * run one at a time, in the order they were made (a per-cell queue);
+   * a write's answer only lands in the cache while no later write to that
+   * cell has started, so a slow earlier answer never puts back a stale
+   * value. A refused write puts back what was there before it, unless a
+   * later write has replaced it, and reads the server's copy again.
+   */
+  const writeValue = useCallback(
+    async (
+      propertyId: string,
+      recordId: string,
+      value: CustomPropertyValue | null,
+      /** The linked records' names, so their chips show at once. */
+      names?: Record<string, string>
+    ) => {
+      const cell = `${propertyId}:${recordId}`
+      const seq = (latestWrite.current.get(cell) ?? 0) + 1
+      latestWrite.current.set(cell, seq)
+      const isLatest = () => latestWrite.current.get(cell) === seq
+      const key = keys.customProperties(kind)
+      // Each write to this cell waits for the one before it to settle.
+      const before = writeQueue.current.get(cell) ?? Promise.resolve()
+      const request = before
+        .catch(() => undefined)
+        .then(() => setCustomValue(propertyId, recordId, value))
+      const settled = request.then(
+        () => undefined,
+        () => undefined
+      )
+      writeQueue.current.set(cell, settled)
+      void settled.then(() => {
+        if (writeQueue.current.get(cell) === settled)
+          writeQueue.current.delete(cell)
+      })
+      // Shown at once; an older read in flight must not put it back.
+      await queryClient.cancelQueries({ queryKey: key })
+      const previous =
+        queryClient.getQueryData<CustomPropertySet>(key)?.values[recordId]?.[
+          propertyId
+        ]
+      queryClient.setQueryData<CustomPropertySet>(key, (set) =>
+        set
+          ? {
+              ...withValue(set, propertyId, recordId, value),
+              records: names ? { ...set.records, ...names } : set.records,
+            }
+          : set
+      )
+      try {
+        const saved = await request
+        if (isLatest())
+          queryClient.setQueryData<CustomPropertySet>(key, (set) =>
+            set ? withValue(set, propertyId, recordId, saved.value) : set
+          )
+        return saved
+      } catch (error) {
+        if (isLatest()) {
+          queryClient.setQueryData<CustomPropertySet>(key, (set) =>
+            set ? withValue(set, propertyId, recordId, previous ?? null) : set
+          )
+          void queryClient.invalidateQueries({ queryKey: key })
+        }
+        throw error
+      }
+    },
+    [kind, queryClient]
+  )
+
+  const save = useCallback(
+    async (propertyId: string, recordId: string, next: CustomPropertyValue) => {
+      await writeValue(propertyId, recordId, next)
+    },
+    [writeValue]
+  )
+
+  const savePeople = useCallback(
+    async (
+      property: CustomProperty,
+      recordId: string,
+      next: { id: string; label: string }[]
+    ) => {
+      await writeValue(
+        property.id,
+        recordId,
+        next.map((person) => person.id),
+        Object.fromEntries(next.map((person) => [person.id, person.label]))
+      )
+    },
+    [writeValue]
+  )
+
+  const saveLinks = useCallback(
+    async (property: CustomProperty, recordId: string, next: RecordLink[]) => {
+      await writeValue(
+        property.id,
+        recordId,
+        next.map((link) => link.id),
+        Object.fromEntries(next.map((link) => [link.id, link.label]))
+      )
+      // The linked records show the link back: read their side again.
+      if (property.target_kind)
+        void queryClient.invalidateQueries({
+          queryKey: keys.customProperties(property.target_kind),
+        })
+    },
+    [queryClient, writeValue]
+  )
+
+  /*
+   * Change type from a column's menu, like Notion's. A change that keeps
+   * every value happens at once; one that would clear values, or needs
+   * more (a linked record's kind, a choice list to fill), answers with
+   * where Edit property should open, which the menu opens in its place.
+   */
+  const retype = useCallback(
+    async (
+      property: CustomProperty,
+      type: CustomPropertyType
+    ): Promise<DatabaseEditStart | void> => {
+      if (type === "relation") return { type }
+      try {
+        const check = await checkCustomTypeChange(property.id, {
+          property_type: type,
+        })
+        if (check.unfit > 0) return { type, check }
+        const changed = await changeCustomProperty(property.id, {
+          ...propertyWrite(property),
+          ...retypePatch(property, type),
+        })
+        await queryClient.invalidateQueries({ queryKey })
+        toast.success(`${property.name} is now ${PROPERTY_TYPES[type].label}.`)
+        // Nothing to choose from yet: open it to add the choices.
+        if (CHOICE_TYPES.has(type) && !changed.options.length) return {}
+      } catch (error) {
+        toast.error(errorMessage(error))
+        void queryClient.invalidateQueries({ queryKey })
+      }
+    },
+    [queryClient, queryKey]
+  )
+
+  /** Renames the property itself, for every record, from a menu's name. */
+  const rename = useCallback(
+    async (property: CustomProperty, name: string) => {
+      try {
+        await changeCustomProperty(property.id, {
+          ...propertyWrite(property),
+          name,
+        })
+      } catch (error) {
+        toast.error(errorMessage(error))
+      } finally {
+        void queryClient.invalidateQueries({ queryKey })
+      }
+    },
+    [queryClient, queryKey]
+  )
+
+  /*
+   * A built-in column of this kind (`copy`) offers Edit property and
+   * Change type too. Its field feeds documents and the books, so a new
+   * type makes a property of the shop's own from its values, which takes
+   * the column's place (database-built-in-property.tsx).
+   */
+  const builtInColumn = useCallback(
+    (column: DatabaseColumn<R>, ids: () => readonly string[]) => {
+      const copy = column.copy
+      if (!copy || copy.kind !== kind || column.retype || column.edit)
+        return column
+      const current = builtInType(column.propertyType)
+      const key = keys.customProperties(kind)
+      const edit: DatabaseEdit = {
+        label: "Edit property",
+        panel: ({ start, onClose, onBack, onReplace }) => (
+          <BuiltInPropertyPanel
+            kind={kind}
+            field={copy.field}
+            name={column.label}
+            current={current}
+            noun={noun}
+            start={start}
+            onClose={onClose}
+            onBack={onBack}
+            onCreated={async (propertyId) => {
+              await queryClient.invalidateQueries({ queryKey: key })
+              onReplace?.(column.id, customColumnId(propertyId), [
+                ...ids(),
+                customColumnId(propertyId),
+              ])
+            }}
+          />
+        ),
+      }
+      const retype: DatabaseRetype = {
+        current: current ?? "",
+        options: BUILT_IN_RETYPE_OPTIONS,
+        // Always asks first: the column becomes the shop's own property.
+        onSelect: async (value) => {
+          const type = builtInType(value)
+          if (!type || type === current) return
+          try {
+            const check = await checkBuiltInField({
+              record_kind: kind,
+              field: copy.field,
+              property_type: type,
+            })
+            return { type, check }
+          } catch (error) {
+            toast.error(errorMessage(error))
+          }
+        },
+      }
+      return { ...column, edit, retype }
+    },
+    [kind, noun, queryClient]
+  )
+
+  const properties = data?.properties ?? NO_PROPERTIES
+  const panelOf = useCallback(
+    (propertyId: string | null) =>
+      ({
+        start,
+        onClose,
+        onBack,
+      }: {
+        start?: DatabaseEditStart
+        onClose: () => void
+        onBack?: () => void
+      }) => (
+        <CustomPropertyEditor
+          kind={kind}
+          noun={noun}
+          propertyId={propertyId}
+          properties={properties}
+          start={start}
+          onClose={onClose}
+          onBack={onBack}
+          onChanged={() => queryClient.invalidateQueries({ queryKey })}
+        />
+      ),
+    [kind, noun, properties, queryClient, queryKey]
+  )
+
+  const columns = useMemo(() => {
+    // Every column on the page, in order, once worked out below: where a
+    // built-in column's new property takes its place in the views.
+    let ids: readonly string[] = []
+    const builtIns = canDefine
+      ? base.map((column) => builtInColumn(column, () => ids))
+      : base
+    if (!data?.properties.length && !data?.back_links.length) {
+      ids = builtIns.map((column) => column.id)
+      return builtIns
+    }
+    const valueOf = (row: R, property: CustomProperty) =>
+      data.values[rowId(row)]?.[property.id]
+    const editOf = (property: CustomProperty): DatabaseEdit | undefined =>
+      canDefine
+        ? { label: "Edit property", panel: panelOf(property.id) }
+        : undefined
+    const renameOf = (property: CustomProperty) =>
+      canDefine
+        ? (name: string) => {
+            if (name !== property.name) void rename(property, name)
+          }
+        : undefined
+    const retypeOf = (property: CustomProperty): DatabaseRetype | undefined =>
+      canDefine
+        ? {
+            current: property.property_type,
+            options: RETYPE_OPTIONS,
+            onSelect: (value) => {
+              const type = CUSTOM_PROPERTY_TYPES.find(
+                (known) => known === value
+              )
+              return type ? retype(property, type) : undefined
+            },
+          }
+        : undefined
+    const custom = data.properties.map((property) => {
+      const target = property.target_kind
+      if (property.property_type === "relation" && target)
+        return propertyColumn<R>({
+          type: "relation",
+          id: customColumnId(property.id),
+          label: property.name,
+          editable,
+          edit: editOf(property),
+          rename: renameOf(property),
+          retype: retypeOf(property),
+          read: (row) => linksOf(valueOf(row, property), target, data.records),
+          search: canWrite
+            ? async (text) =>
+                (await searchCustomRecords(target, text)).map((record) => ({
+                  kind: target,
+                  ...record,
+                }))
+            : undefined,
+          save: canWrite
+            ? (row, next) => saveLinks(property, rowId(row), next)
+            : undefined,
+        })
+      if (property.property_type === "person")
+        return propertyColumn<R>({
+          type: "person",
+          id: customColumnId(property.id),
+          label: property.name,
+          editable,
+          edit: editOf(property),
+          rename: renameOf(property),
+          retype: retypeOf(property),
+          read: (row) => peopleOf(valueOf(row, property), data.records),
+          search: canWrite ? searchCustomPeople : undefined,
+          save: canWrite
+            ? (row, next) => savePeople(property, rowId(row), next)
+            : undefined,
+        })
+      return customColumn<R>({
+        property,
+        read: (row) => valueOf(row, property),
+        save: canWrite
+          ? (row, next) => save(property.id, rowId(row), next)
+          : undefined,
+        editable,
+        edit: editOf(property),
+        rename: renameOf(property),
+        retype: retypeOf(property),
+      })
+    })
+    const backLinks = data.back_links.map((back) =>
+      backLinkColumn<R>(back, rowId, data.records)
+    )
+    const all = [...builtIns, ...custom, ...backLinks]
+    ids = all.map((column) => column.id)
+    return all
+  }, [
+    base,
+    builtInColumn,
+    data,
+    rowId,
+    canWrite,
+    canDefine,
+    editable,
+    save,
+    saveLinks,
+    savePeople,
+    retype,
+    rename,
+    panelOf,
+  ])
+
+  // A select or status property groups a board; moving a card sets its
+  // choice.
+  const groups = useMemo<DatabaseGroup<R>[]>(() => {
+    if (!data?.properties.length) return NO_GROUPS
+    return data.properties
+      .filter(
+        (property) =>
+          property.property_type === "select" ||
+          property.property_type === "status"
+      )
+      .map((property) => ({
+        id: customColumnId(property.id),
+        label: property.name,
+        icon: PROPERTY_TYPES[property.property_type].icon,
+        options: [
+          ...toned(property),
+          { value: "", label: `No ${property.name.toLowerCase()}` },
+        ],
+        of: (row: R) => {
+          const value = data.values[rowId(row)]?.[property.id]
+          return typeof value === "string" &&
+            property.options.some((option) => option.id === value)
+            ? value
+            : ""
+        },
+        move: canWrite
+          ? (row: R, to: string) => {
+              if (editable && !editable(row))
+                return Promise.reject(
+                  new Error(`This record's ${property.name} cannot change now.`)
+                )
+              return save(property.id, rowId(row), to)
+            }
+          : undefined,
+        locked: `Only people who may change ${noun} can move them`,
+      }))
+  }, [data, rowId, canWrite, editable, save, noun])
+
+  const addNew = useMemo<DatabasePanelAction | undefined>(
+    () => (canDefine ? { label: addLabel, panel: panelOf(null) } : undefined),
+    [canDefine, addLabel, panelOf]
+  )
+
+  return { columns, groups, addNew }
+}
+
+const NO_GROUPS: never[] = []
+const NO_PROPERTIES: never[] = []
+
+/** A property's choices as database options, each in its colour. */
+function toned(property: CustomProperty): DatabaseOption[] {
+  return property.options.map((option) => ({
+    value: option.id,
+    label: option.label,
+    // The server sends every choice with its colour (secondary for those
+    // saved before colours existed).
+    tone: option.color,
+  }))
+}
+
+/*
+ * What a server-paged register sends for the shop's own columns. The
+ * server takes `cp_filter` (every filter must hold, at most ten) and one
+ * `cp_sort` ahead of the list's own order (docs/api.md "Custom
+ * properties"). A rule it cannot apply stays on the loaded rows, which
+ * the toolbar says.
+ */
+
+const FIGURE = /^-?\d+(\.\d+)?$/
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+
+function ruleList(value: DatabaseRule["value"]): string[] {
+  if (Array.isArray(value)) return value.map(String)
+  return value === null || value === undefined || value === ""
+    ? []
+    : [String(value)]
+}
+
+/**
+ * The server filters for one working rule on a custom column, or null when
+ * the server cannot apply it (an Or rule, a "not" rule, several choices of
+ * a select, a relation, which rules read by name, not by id).
+ */
+export function customRuleFilters<R>(
+  rule: DatabaseRule,
+  column: DatabaseColumn<R>
+): CustomPropertyFilter[] | null {
+  const propertyId = customPropertyIdOf(column.id)
+  if (!propertyId || rule.or) return null
+  const op = rule.op
+  if (op === "empty" || op === "not_empty") return [{ propertyId, op }]
+  const values = ruleList(rule.value)
+  const one = values.length === 1 ? values[0] : null
+  switch (columnType(column)) {
+    case "text":
+    case "phone":
+    case "email":
+    case "url":
+      return (op === "contains" || op === "is") && one !== null
+        ? [{ propertyId, op, value: one }]
+        : null
+    case "number":
+    case "money":
+      return (op === "eq" ||
+        op === "lt" ||
+        op === "lte" ||
+        op === "gt" ||
+        op === "gte") &&
+        one !== null &&
+        FIGURE.test(one.trim())
+        ? [{ propertyId, op, value: one.trim() }]
+        : null
+    case "date":
+      if (one === null || !DAY.test(one)) return null
+      if (op === "is") return [{ propertyId, op: "eq", value: one }]
+      return op === "before" ||
+        op === "after" ||
+        op === "on_or_before" ||
+        op === "on_or_after"
+        ? [{ propertyId, op, value: one }]
+        : null
+    case "select":
+      return op === "any_of" && one !== null
+        ? [{ propertyId, op: "is", value: one }]
+        : null
+    case "tags":
+      if (op === "contains_any" && one !== null)
+        return [{ propertyId, op: "has", value: one }]
+      return op === "contains_all" && values.length
+        ? values.map((value) => ({ propertyId, op: "has" as const, value }))
+        : null
+    case "checkbox":
+      if (op === "checked") return [{ propertyId, op: "is", value: true }]
+      if (op === "unchecked") return [{ propertyId, op: "is", value: false }]
+      return null
+    default:
+      return null
+  }
+}
+
+/**
+ * The `cp_filter` list for a view's rules on custom columns, and the
+ * custom rules the server cannot apply (they stay on the loaded rows).
+ * Rules on other columns are the page's own to send.
+ */
+export function customRulesToQuery<R>(
+  rules: readonly DatabaseRule[],
+  columns: readonly DatabaseColumn<R>[]
+): { filters: CustomPropertyFilter[]; unsupported: DatabaseRule[] } {
+  const filters: CustomPropertyFilter[] = []
+  const unsupported: DatabaseRule[] = []
+  for (const rule of rules) {
+    const found = activeRule(rule, columns)
+    if (!found || !customPropertyIdOf(found.column.id)) continue
+    const sent = customRuleFilters(rule, found.column)
+    if (sent && filters.length + sent.length <= CUSTOM_PROPERTY_FILTERS_MAX)
+      filters.push(...sent)
+    else unsupported.push(rule)
+  }
+  return { filters, unsupported }
+}
+
+/**
+ * The `cp_sort` for a view whose first sort key is a sortable custom
+ * column; null otherwise (the list's own sort then leads).
+ */
+export function customSortOf<R>(
+  view: DatabaseView,
+  columns: readonly DatabaseColumn<R>[]
+): CustomPropertySort | null {
+  const first = viewSorts(view)[0]
+  if (!first) return null
+  const propertyId = customPropertyIdOf(first.column)
+  const column = columns.find((item) => item.id === first.column)
+  if (!propertyId || !column?.sortable) return null
+  return { propertyId, direction: first.dir }
+}
+
+/**
+ * The columns for one view of a server-paged register, with
+ * `serverFilter` on each column whose every working rule the server can
+ * apply (`serves`; `customRuleFilters` for the shop's own columns), so
+ * `splitRules` sends those and leaves the rest on the loaded rows. A
+ * column that is a later sort key stays in the browser, since the server
+ * sorts by one key only and `clientSortKeys` skips served columns, and
+ * the custom filters stop at the server's ten. Returns `columns` itself when nothing changes.
+ */
+export function serverRuleColumns<R>(
+  columns: readonly DatabaseColumn<R>[],
+  view: DatabaseView,
+  serves: (rule: DatabaseRule, column: DatabaseColumn<R>) => boolean
+): readonly DatabaseColumn<R>[] {
+  const byColumn = new Map<string, DatabaseRule[]>()
+  for (const rule of view.rules ?? []) {
+    if (!activeRule(rule, columns)) continue
+    byColumn.set(rule.column, [...(byColumn.get(rule.column) ?? []), rule])
+  }
+  const laterSorts = new Set(
+    viewSorts(view)
+      .slice(1)
+      .map((sort) => sort.column)
+  )
+  let customFilters = 0
+  let changed = false
+  const next = columns.map((column) => {
+    const rules = byColumn.get(column.id)
+    let server = false
+    if (rules?.length) {
+      if (customPropertyIdOf(column.id)) {
+        const sent = rules.map((rule) => customRuleFilters(rule, column))
+        const count = sent.reduce((sum, list) => sum + (list?.length ?? 0), 0)
+        server =
+          !laterSorts.has(column.id) &&
+          sent.every((list) => list !== null) &&
+          customFilters + count <= CUSTOM_PROPERTY_FILTERS_MAX
+        if (server) customFilters += count
+      } else {
+        server =
+          !laterSorts.has(column.id) &&
+          rules.every((rule) => !rule.or && serves(rule, column))
+      }
+    }
+    if (Boolean(column.serverFilter) === server) return column
+    changed = true
+    return { ...column, serverFilter: server }
+  })
+  return changed ? next : columns
+}
+
+/**
+ * Board lanes for the shop's select properties on a server-paged
+ * register: each lane asks the server for its choice (`is`) or for no
+ * choice (`empty`), beside the view's own filters, so each counts all its
+ * records. A view already at the server's ten filters has no room for
+ * a lane's, so its lanes are left out.
+ */
+export function customLanes<
+  R,
+  Q extends { cpFilters: readonly CustomPropertyFilter[] },
+>(
+  groups: readonly DatabaseGroup<R>[]
+): Record<string, (query: Q, option: DatabaseOption) => Q | null> {
+  const lanes: Record<string, (query: Q, option: DatabaseOption) => Q | null> =
+    {}
+  for (const group of groups) {
+    const propertyId = customPropertyIdOf(group.id)
+    if (!propertyId) continue
+    lanes[group.id] = (query, option) => {
+      if (query.cpFilters.length >= CUSTOM_PROPERTY_FILTERS_MAX) return null
+      const filter: CustomPropertyFilter = option.value
+        ? { propertyId, op: "is", value: option.value }
+        : { propertyId, op: "empty" }
+      return { ...query, cpFilters: [...query.cpFilters, filter] }
+    }
+  }
+  return lanes
+}
+
+/** The set with one record's value replaced, or dropped when cleared. */
+function withValue(
+  set: CustomPropertySet,
+  propertyId: string,
+  recordId: string,
+  value: CustomPropertyValue | null
+): CustomPropertySet {
+  const { [propertyId]: _old, ...rest } = set.values[recordId] ?? {}
+  return {
+    ...set,
+    values: {
+      ...set.values,
+      [recordId]: value === null ? rest : { ...rest, [propertyId]: value },
+    },
+  }
+}
+
+/** The records a linked record value names; one since removed is left out. */
+function linksOf(
+  value: CustomPropertyValue | readonly string[] | undefined,
+  kind: CustomRecordKind,
+  records: Record<string, string>
+): RecordLink[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((id) => {
+    const label = records[id]
+    return label === undefined ? [] : [{ kind, id, label }]
+  })
+}
+
+/** The people a person value names; one no longer known is left out. */
+function peopleOf(
+  value: CustomPropertyValue | undefined,
+  records: Record<string, string>
+): { id: string; label: string }[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((id) => {
+    const label = records[id]
+    return label === undefined ? [] : [{ id, label }]
+  })
+}
+
+/** The most decimals a custom money value keeps, as the server allows. */
+const MONEY_DECIMALS = 3
+
+/** What the server refuses in a custom amount beyond its shape. */
+function moneyProblem(next: string): string | null {
+  if (!next) return null
+  const decimals = next.split(".")[1]?.length ?? 0
+  return next.startsWith("-") || decimals > MONEY_DECIMALS
+    ? "Enter an amount, such as 25.50."
+    : null
+}
+
+/**
+ * A linked record property seen from the records it links to: the records
+ * that link here, as chips that open them. It only reads.
+ */
+function backLinkColumn<R>(
+  back: CustomBackLinks,
+  rowId: (row: R) => string,
+  records: Record<string, string>
+): DatabaseColumn<R> {
+  const from = back.property.record_kind
+  return propertyColumn<R>({
+    type: "relation",
+    id: backLinkColumnId(back.property.id),
+    label: `${back.property.name} (${KIND_NOUNS[from]})`,
+    hint: `Shows the ${KIND_NOUNS[from]} that link here. Change the link on the ${KIND_NOUNS[from]}.`,
+    read: (row) => linksOf(back.links[rowId(row)], from, records),
+  })
+}
+
+/** One custom property as a column of its shared type. */
+function customColumn<R>({
+  property,
+  read,
+  save,
+  editable,
+  edit,
+  rename,
+  retype,
+}: {
+  property: CustomProperty
+  read: (row: R) => CustomPropertyValue | undefined
+  save?: (row: R, next: CustomPropertyValue) => Promise<unknown>
+  editable?: (row: R) => boolean
+  edit?: DatabaseEdit
+  rename?: (name: string) => void
+  retype?: DatabaseRetype
+}): DatabaseColumn<R> {
+  const common = {
+    id: customColumnId(property.id),
+    label: property.name,
+    editable,
+    edit,
+    rename,
+    retype,
+    // The server sorts every type but several choices and links.
+    sortable: true,
+  }
+  const text = (row: R) => {
+    const value = read(row)
+    return typeof value === "string" ? value : ""
+  }
+  const options = toned(property)
+  switch (property.property_type) {
+    case "select":
+    case "status":
+      return {
+        ...propertyColumn<R>({
+          ...common,
+          type: "select",
+          // A status is a choice in a group, with its own icon.
+          icon: PROPERTY_TYPES[property.property_type].icon,
+          read: text,
+          // The cell offers None to clear the choice.
+          options: [{ value: "", label: "None" }, ...options],
+          save,
+        }),
+        // Rules, sort and grouping read the real choices only.
+        options,
+      }
+    case "multi_select":
+      return propertyColumn<R>({
+        ...common,
+        sortable: false,
+        type: "multi_select",
+        read: (row) => {
+          const value = read(row)
+          return Array.isArray(value) ? value : []
+        },
+        options,
+        save,
+      })
+    case "checkbox":
+      return propertyColumn<R>({
+        ...common,
+        type: "checkbox",
+        read: (row) => read(row) === true,
+        save,
+      })
+    case "date":
+      return propertyColumn<R>({ ...common, type: "date", read: text, save })
+    case "number":
+      return propertyColumn<R>({ ...common, type: "number", read: text, save })
+    case "money":
+      return propertyColumn<R>({
+        ...common,
+        type: "money",
+        read: text,
+        check: (_row, next) => moneyProblem(next),
+        save,
+      })
+    case "unique_id":
+      return propertyColumn<R>({
+        ...common,
+        type: "unique_id",
+        read: text,
+        prefix: property.id_prefix,
+      })
+    // People and linked records are built by the hook, which knows the
+    // names; this plain column only stands in.
+    case "person":
+    case "relation":
+      return propertyColumn<R>({
+        ...common,
+        sortable: false,
+        type: "text",
+        read: text,
+      })
+    default:
+      return propertyColumn<R>({
+        ...common,
+        type: property.property_type,
+        read: text,
+        save,
+      })
+  }
+}

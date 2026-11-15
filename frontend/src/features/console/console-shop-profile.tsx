@@ -18,8 +18,6 @@ import {
   RecordSection,
   RecordSections,
 } from "@/components/record-profile"
-import { StatusDot } from "@/components/register-cells"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
@@ -41,20 +39,15 @@ import {
 import {
   approvedViaLabel,
   businessTypeLabel,
-  formatConsoleDate,
   formatConsoleDateTime,
-  lastActiveWhen,
-  ownerWithEmail,
   taxStatusLabel,
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
-import { STANDING_KEY, STANDING_TONE, shopStanding } from "./console-register"
 import { useConsoleEnded } from "./console-session"
 import { ShopLimits } from "./console-shop-limits"
 import { ShopNotes } from "./console-shop-notes"
 import { ShopPeople } from "./console-shop-people"
-import { useNow } from "./use-now"
 
 /** Shown once the server says the Console session has ended. */
 export function ConsoleSessionEnded() {
@@ -83,31 +76,10 @@ export function ConsoleSessionEnded() {
 }
 
 /**
- * Where a shop stands, as registers and profiles show it: a dot and a word,
- * and the Internal tag on the owner's own test shop.
+ * The shop's kind icon in its muted tile, sized for a table row or the
+ * peek's and the full page's large name.
  */
-export function ShopStatus({ shop }: { shop: ConsoleShop }) {
-  const { t } = useConsoleWords()
-  const standing = shopStanding(shop)
-  const status = (
-    <StatusDot tone={STANDING_TONE[standing]}>
-      {t(STANDING_KEY[standing])}
-    </StatusDot>
-  )
-  if (!shop.internal) return status
-  return (
-    <span className="inline-flex min-w-0 flex-wrap items-center gap-2">
-      {status}
-      <Badge variant="outline">{t("console.badge.internal")}</Badge>
-    </span>
-  )
-}
-
-/**
- * The shop's kind icon in its muted tile, sized for a table row, a sheet
- * header or the full page.
- */
-export function ShopTile({ size }: { size: "row" | "header" | "hero" }) {
+export function ShopTile({ size }: { size: "row" | "hero" }) {
   if (size === "hero")
     return (
       <IconTile size="hero">
@@ -115,12 +87,8 @@ export function ShopTile({ size }: { size: "row" | "header" | "hero" }) {
       </IconTile>
     )
   return (
-    <IconTile size={size === "row" ? "xs" : "drawer"}>
-      <HugeiconsIcon
-        icon={Store01Icon}
-        aria-hidden="true"
-        className={size === "row" ? "size-4" : "size-5"}
-      />
+    <IconTile size="xs">
+      <HugeiconsIcon icon={Store01Icon} aria-hidden="true" className="size-4" />
     </IconTile>
   )
 }
@@ -145,10 +113,9 @@ export function ShopDetails({
   failed?: boolean
 }) {
   const words = useConsoleWords()
-  const now = useNow()
   return (
     <RecordSections>
-      <ShopFacts shop={shop} now={now} words={words} />
+      <ShopFacts shop={shop} words={words} />
       {failed ? null : setup === undefined ? (
         <LoadingBlock label={words.t("console.detail.loading")} />
       ) : (
@@ -159,9 +126,10 @@ export function ShopDetails({
 }
 
 /**
- * One shop's tabs: Details (`details`, the `ShopDetails`), Users, Plan and
- * Notes in the sheet; Users, Plan and Notes on the full page, which shows
- * the details in its left column. Users and Plan wait while the shop's
+ * One shop's tabs: Details (`details`, the `ShopDetails`: what the
+ * register has no column for), Users, Plan and Notes in the side peek;
+ * Users, Plan and Notes on the full page, which shows the details in its
+ * left column under the properties. Users and Plan wait while the shop's
  * detail loads.
  */
 export function ShopSections({
@@ -256,101 +224,79 @@ export function ShopSections({
   )
 }
 
+/**
+ * What the register's columns do not show: how the shop was approved,
+ * declined, asked, suspended or closed, its last records download, a failed
+ * creation and the setup reminder. The owner, users, created, finished and
+ * last-active facts are the properties above.
+ */
 function ShopFacts({
   shop,
-  now,
   words,
 }: {
   shop: ConsoleShop
-  now: number
   words: ConsoleWords
 }) {
   const { t, language } = words
-  return (
-    <RecordSection title={t("console.detail.shop")}>
-      <RecordRow label={t("console.detail.owner")}>
-        {ownerWithEmail(shop)}
+  const rows = [
+    shop.access_status === "approved" ? (
+      <RecordRow key="approved" label={t("console.detail.approvedFact")}>
+        {`${
+          shop.approved_at
+            ? formatConsoleDateTime(shop.approved_at, language)
+            : t("console.detail.yes")
+        }${shop.approved_via ? ` · ${approvedViaLabel(shop.approved_via, t)}` : ""}`}
       </RecordRow>
-      <RecordRow label={t("console.detail.users")}>
-        {t("console.detail.usersActive", {
-          active: shop.members_active,
-          total: shop.members_total,
-        })}
+    ) : null,
+    shop.declined_at ? (
+      <RecordRow key="declined" label={t("console.detail.declined")}>
+        {`${formatConsoleDateTime(shop.declined_at, language)}${
+          shop.decline_reason ? ` · ${shop.decline_reason}` : ""
+        }`}
       </RecordRow>
-      <RecordRow label={t("console.detail.created")}>
-        {formatConsoleDate(shop.created_at, language)}
+    ) : null,
+    shop.rerequest_count > 0 ? (
+      <RecordRow key="again" label={t("console.detail.askedAgain")}>
+        {t("console.detail.yes")}
       </RecordRow>
-      <RecordRow label={t("console.detail.finishedSetup")}>
-        {shop.setup_finished ? (
-          shop.requested_at ? (
-            formatConsoleDateTime(shop.requested_at, language)
-          ) : (
-            t("console.detail.yes")
-          )
-        ) : (
-          <NotAdded>{t("console.detail.notYet")}</NotAdded>
-        )}
+    ) : null,
+    shop.info_requested_at ? (
+      <RecordRow key="asked" label={t("console.detail.askedForDetails")}>
+        {formatConsoleDateTime(shop.info_requested_at, language)}
       </RecordRow>
-      {shop.access_status === "approved" ? (
-        <RecordRow label={t("console.detail.approvedFact")}>
-          {`${
-            shop.approved_at
-              ? formatConsoleDateTime(shop.approved_at, language)
-              : t("console.detail.yes")
-          }${shop.approved_via ? ` · ${approvedViaLabel(shop.approved_via, t)}` : ""}`}
-        </RecordRow>
-      ) : null}
-      {shop.declined_at ? (
-        <RecordRow label={t("console.detail.declined")}>
-          {`${formatConsoleDateTime(shop.declined_at, language)}${
-            shop.decline_reason ? ` · ${shop.decline_reason}` : ""
-          }`}
-        </RecordRow>
-      ) : null}
-      {shop.rerequest_count > 0 ? (
-        <RecordRow label={t("console.detail.askedAgain")}>
-          {t("console.detail.yes")}
-        </RecordRow>
-      ) : null}
-      {shop.info_requested_at ? (
-        <RecordRow label={t("console.detail.askedForDetails")}>
-          {formatConsoleDateTime(shop.info_requested_at, language)}
-        </RecordRow>
-      ) : null}
-      {shop.suspended_at ? (
-        <RecordRow label={t("console.detail.suspended")}>
-          {`${formatConsoleDateTime(shop.suspended_at, language)}${
-            shop.suspended_reason ? ` · ${shop.suspended_reason}` : ""
-          }`}
-        </RecordRow>
-      ) : null}
-      {shop.closed_at ? (
-        <RecordRow label={t("console.detail.closed")}>
-          {formatConsoleDateTime(shop.closed_at, language)}
-        </RecordRow>
-      ) : null}
-      {shop.last_export_at ? (
-        <RecordRow label={t("console.detail.lastExport")}>
-          {formatConsoleDateTime(shop.last_export_at, language)}
-        </RecordRow>
-      ) : null}
-      {shop.status === "failed" && shop.last_error ? (
-        <RecordRow label={t("console.detail.creationError")}>
-          <bdi dir="ltr" className="min-w-0 font-mono break-all">
-            {shop.last_error}
-          </bdi>
-        </RecordRow>
-      ) : null}
-      {shop.setup_nudged_at ? (
-        <RecordRow label={t("console.detail.setupReminder")}>
-          {formatConsoleDateTime(shop.setup_nudged_at, language)}
-        </RecordRow>
-      ) : null}
-      <RecordRow label={t("console.detail.lastActive")}>
-        {lastActiveWhen(shop.last_seen_at, now, words)}
+    ) : null,
+    shop.suspended_at ? (
+      <RecordRow key="suspended" label={t("console.detail.suspended")}>
+        {`${formatConsoleDateTime(shop.suspended_at, language)}${
+          shop.suspended_reason ? ` · ${shop.suspended_reason}` : ""
+        }`}
       </RecordRow>
-    </RecordSection>
-  )
+    ) : null,
+    shop.closed_at ? (
+      <RecordRow key="closed" label={t("console.detail.closed")}>
+        {formatConsoleDateTime(shop.closed_at, language)}
+      </RecordRow>
+    ) : null,
+    shop.last_export_at ? (
+      <RecordRow key="export" label={t("console.detail.lastExport")}>
+        {formatConsoleDateTime(shop.last_export_at, language)}
+      </RecordRow>
+    ) : null,
+    shop.status === "failed" && shop.last_error ? (
+      <RecordRow key="error" label={t("console.detail.creationError")}>
+        <bdi dir="ltr" className="min-w-0 font-mono break-all">
+          {shop.last_error}
+        </bdi>
+      </RecordRow>
+    ) : null,
+    shop.setup_nudged_at ? (
+      <RecordRow key="reminder" label={t("console.detail.setupReminder")}>
+        {formatConsoleDateTime(shop.setup_nudged_at, language)}
+      </RecordRow>
+    ) : null,
+  ].filter((row) => row !== null)
+  if (rows.length === 0) return null
+  return <RecordSection title={t("console.detail.shop")}>{rows}</RecordSection>
 }
 
 function SetupDetails({

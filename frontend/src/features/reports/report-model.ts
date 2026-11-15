@@ -7,19 +7,26 @@ import {
   ShoppingBag01Icon,
   ShoppingCart01Icon,
 } from "@hugeicons/core-free-icons"
+import type { IconSvgElement } from "@hugeicons/react"
 
-import type { RegisterColumnOption } from "@/components/register-display-menu"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import type { OperationalReportKind, OperationalReportRow } from "@/lib/types"
 
-/** Each report kind is a view tab on the Reports page. */
-export const REPORT_VIEWS: readonly (RegisterViewDefinition<OperationalReportKind> & {
+/** One report a person may open from the Reports page. */
+export type ReportKindDefinition = {
+  value: OperationalReportKind
+  label: string
+  description: string
+  icon: IconSvgElement
+  /** Only books roles may open it. */
   booksOnly?: boolean
-  /** What one row is, for the total line ("Total: 12 sale lines"). */
+  /** What one row is, for the empty state ("No sale lines yet"). */
   unit: string
   /** The money column the total line adds up, when there is one. */
   total?: keyof OperationalReportRow
-})[] = [
+}
+
+/** Each report kind, in the order the Report menu lists them. */
+export const REPORT_VIEWS: readonly ReportKindDefinition[] = [
   {
     value: "sales",
     label: "Sales by item",
@@ -77,83 +84,14 @@ export const REPORT_VIEWS: readonly (RegisterViewDefinition<OperationalReportKin
   },
 ]
 
-export const REPORT_TABS_STORAGE_KEY = "kawave.reports.view-tabs"
-export const REPORT_COLUMNS_STORAGE_KEY = "kawave.reports.hidden-columns"
-export const REPORT_COLUMN_ORDER_STORAGE_KEY = "kawave.reports.column-order"
-
 export function reportView(kind: OperationalReportKind) {
   return REPORT_VIEWS.find((view) => view.value === kind) ?? REPORT_VIEWS[0]
 }
 
-/**
- * Every report's columns in their default order. Ids carry the report
- * (`sales.item`), so one stored set of hidden columns and one stored order
- * serve all reports. The first column of each report names the row and
- * cannot be hidden.
- */
-const REPORT_COLUMN_SPECS: Record<
-  OperationalReportKind,
-  readonly (RegisterColumnOption<string> & { booksOnly?: boolean })[]
-> = {
-  sales: [
-    { id: "sales.item", label: "Item" },
-    { id: "sales.category", label: "Category" },
-    { id: "sales.location", label: "Location" },
-    { id: "sales.quantity", label: "Quantity" },
-    { id: "sales.net", label: "Net sales" },
-    { id: "sales.margin", label: "Margin", booksOnly: true },
-  ],
-  purchases: [
-    { id: "purchases.item", label: "Item" },
-    { id: "purchases.supplier", label: "Supplier" },
-    { id: "purchases.location", label: "Location" },
-    { id: "purchases.quantity", label: "Quantity" },
-    { id: "purchases.value", label: "Purchase value" },
-  ],
-  returns: [
-    { id: "returns.item", label: "Item" },
-    { id: "returns.kind", label: "Return" },
-    { id: "returns.location", label: "Location" },
-    { id: "returns.quantity", label: "Quantity" },
-    { id: "returns.net", label: "Net return" },
-  ],
-  dues: [
-    { id: "dues.party", label: "Customer or supplier" },
-    { id: "dues.status", label: "Status" },
-    { id: "dues.due", label: "Due" },
-    { id: "dues.open", label: "Still owed" },
-  ],
-  shifts: [
-    { id: "shifts.staff", label: "Staff member" },
-    { id: "shifts.status", label: "Status" },
-    { id: "shifts.opening", label: "Start cash" },
-    { id: "shifts.expected", label: "Should be" },
-    { id: "shifts.variance", label: "Difference" },
-  ],
-  audit: [
-    { id: "audit.action", label: "What changed" },
-    { id: "audit.actor", label: "Who" },
-    { id: "audit.entity", label: "Record" },
-    { id: "audit.occurred", label: "When" },
-  ],
-  stock_age: [
-    { id: "stock_age.item", label: "Device" },
-    { id: "stock_age.location", label: "Location" },
-    { id: "stock_age.age", label: "Age" },
-    { id: "stock_age.expiry", label: "Expiry" },
-    { id: "stock_age.cost", label: "Current cost", booksOnly: true },
-  ],
+/** Each report keeps its own saved views in this browser. */
+export function reportViewsStorageKey(kind: OperationalReportKind) {
+  return `kawave.reports.${kind}.views.v1`
 }
 
-export const REPORT_COLUMN_IDS: readonly string[] = Object.values(
-  REPORT_COLUMN_SPECS
-).flatMap((specs) => specs.map((spec) => spec.id))
-
-export const OPTIONAL_REPORT_COLUMN_IDS: readonly string[] = Object.values(
-  REPORT_COLUMN_SPECS
-).flatMap((specs) => specs.slice(1).map((spec) => spec.id))
-
-/** The columns one report shows this viewer, before hiding and order. */
-export function reportColumnSpecs(kind: OperationalReportKind, books: boolean) {
-  return REPORT_COLUMN_SPECS[kind].filter((spec) => books || !spec.booksOnly)
-}
+/** How many rows one "Load more" fetches. */
+export const REPORT_PAGE_SIZE = 50

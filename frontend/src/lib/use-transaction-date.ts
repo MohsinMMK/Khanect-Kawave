@@ -166,7 +166,7 @@ export function useTransactionDate(
     canPost: !workflow || retry || state.valid,
     error: readiness.error || periods.error,
     isPending: Boolean(workflow) && (readiness.isPending || periods.isPending),
-    reviewDate: draft.date || "Today (Qatar time)",
+    reviewDate: draft.date || "Today (shop time)",
     dirty: Boolean(draft.date || draft.reason),
   }
 }

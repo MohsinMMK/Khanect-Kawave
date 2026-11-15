@@ -76,7 +76,11 @@ export function PartyProfileButton({
           />
         }
       >
-        <PartyAvatar party={party} size={size} />
+        {/* The picture or initials are decoration; the button's name says
+            whose profile it opens. */}
+        <span aria-hidden="true" className="contents">
+          <PartyAvatar party={party} size={size} />
+        </span>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80">
         <PopoverHeader>

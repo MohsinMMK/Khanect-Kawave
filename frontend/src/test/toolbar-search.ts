@@ -9,8 +9,13 @@ export async function openToolbarSearch(
   user: UserEvent,
   name: string
 ): Promise<HTMLInputElement> {
-  const open = screen.queryByRole("textbox", { name })
+  const field = () =>
+    screen.queryByRole("textbox", { name }) ??
+    screen.queryByRole("searchbox", { name })
+  const open = field()
   if (open) return open as HTMLInputElement
   await user.click(await screen.findByRole("button", { name }))
-  return screen.getByRole("textbox", { name }) as HTMLInputElement
+  const opened = field()
+  if (!opened) throw new Error(`No search field named "${name}" opened`)
+  return opened as HTMLInputElement
 }

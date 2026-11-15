@@ -1,10 +1,18 @@
 import { useMemo, useState } from "react"
+import {
+  Calendar03Icon,
+  Invoice01Icon,
+  Money03Icon,
+  Tag01Icon,
+} from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
+import { Link } from "@tanstack/react-router"
 
 import { MoneyText } from "@/components/money-text"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"
-import { RecordsTable } from "@/components/records-table"
+import { DatabaseReadCell } from "@/components/database/database-cells"
+import { DatabaseInlineTable } from "@/components/database/database-inline-table"
+import type { DatabaseColumn } from "@/components/database/database-model"
 import { DropdownMenuGroup } from "@/components/ui/dropdown-menu"
 import { MoreActionItems } from "@/components/workspace-toolbar"
 import { useRegisterDownload } from "@/hooks/use-register-download"
@@ -75,6 +83,110 @@ const STATEMENT_EXPORT_COLUMNS: ExportColumn<PartyStatementLine>[] = [
   { header: "Still owed", value: (row) => numberCell(row.open_amount) },
 ]
 
+function statementRowId(row: PartyStatementLine) {
+  return `${row.document_id}:${row.entry_kind}`
+}
+
+/** The statement's lines as a read-only table: the document opens by its link. */
+const STATEMENT_COLUMNS: DatabaseColumn<PartyStatementLine>[] = [
+  {
+    id: "document",
+    label: "Document",
+    icon: Invoice01Icon,
+    width: 200,
+    title: true,
+    sortable: true,
+    value: (row) => row.doc_number,
+    cell: (row, wrapped) => (
+      <DatabaseReadCell wrapped={wrapped}>
+        <span className="flex min-w-0 flex-col">
+          <Link
+            to="/documents/$documentId"
+            params={{ documentId: row.document_id }}
+            className={buttonVariants({
+              variant: "link",
+              size: "text-link",
+            })}
+          >
+            <bdi>{row.doc_number}</bdi>
+          </Link>
+        </span>
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "date",
+    label: "Date",
+    icon: Calendar03Icon,
+    width: 160,
+    sortable: true,
+    value: (row) => row.posted_at,
+    cell: (row, wrapped) => (
+      <DatabaseReadCell wrapped={wrapped}>
+        <bdi dir="ltr">{formatPostedOn(row.posted_at)}</bdi>
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "type",
+    label: "Type",
+    icon: Tag01Icon,
+    width: 160,
+    sortable: true,
+    value: (row) => staffLabel(row.doc_type),
+    cell: (row, wrapped) => (
+      <DatabaseReadCell wrapped={wrapped}>
+        {staffLabel(row.doc_type)}
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "kind",
+    label: "Kind",
+    icon: Tag01Icon,
+    width: 160,
+    sortable: true,
+    value: (row) => statementKindLabel(row.entry_kind),
+    cell: (row, wrapped) => (
+      <DatabaseReadCell wrapped={wrapped}>
+        {statementKindLabel(row.entry_kind)}
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "amount",
+    label: "Amount",
+    icon: Money03Icon,
+    width: 140,
+    numeric: true,
+    money: true,
+    locked: true,
+    sortable: true,
+    value: (row) => Number(row.amount),
+    cell: (row) => (
+      <DatabaseReadCell numeric>
+        <MoneyText value={row.amount} />
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "still-owed",
+    label: "Still owed",
+    icon: Money03Icon,
+    width: 140,
+    numeric: true,
+    money: true,
+    locked: true,
+    sortable: true,
+    value: (row) => Number(row.open_amount),
+    cell: (row) => (
+      <DatabaseReadCell numeric>
+        <MoneyText value={row.open_amount} />
+      </DatabaseReadCell>
+    ),
+  },
+]
+
 function PartyStatementSection({
   kind,
   title,
@@ -94,7 +206,6 @@ function PartyStatementSection({
   onQueryChange: (value: string) => void
   headingLevel?: 2 | 3
 }) {
-  const navigate = useNavigate()
   const tokens = useMemo(() => tokenizeStatementQuery(query), [query])
   const visibleRows = useMemo(
     () => rows.filter((row) => matchesStatementRow(row, tokens)),
@@ -147,68 +258,14 @@ function PartyStatementSection({
             <bdi>{countLabel}</bdi>
           </p>
           {visibleRows.length ? (
-            <RecordsTable
-              fit={false}
-              caption={title}
-              rows={visibleRows.map((row) => ({
-                ...row,
-                id: `${row.document_id}:${row.entry_kind}`,
-              }))}
-              onRowClick={(row) =>
-                void navigate({
-                  to: "/documents/$documentId",
-                  params: { documentId: row.document_id },
-                })
-              }
-              columns={[
-                {
-                  id: "document",
-                  header: "Document",
-                  wrap: true,
-                  cell: (row) => (
-                    <>
-                      <Link
-                        to="/documents/$documentId"
-                        params={{ documentId: row.document_id }}
-                        className={buttonVariants({
-                          variant: "link",
-                          size: "text-link",
-                        })}
-                      >
-                        <bdi>{row.doc_number}</bdi>
-                      </Link>
-                      <span className="mt-0.5 block text-xs text-foreground/60">
-                        <bdi dir="ltr">{formatPostedOn(row.posted_at)}</bdi>
-                      </span>
-                    </>
-                  ),
-                },
-                {
-                  id: "type",
-                  header: "Type",
-                  wrap: true,
-                  cell: (row) => (
-                    <>
-                      <span>{staffLabel(row.doc_type)}</span>
-                      <span className="mt-0.5 block text-xs text-foreground/60">
-                        {statementKindLabel(row.entry_kind)}
-                      </span>
-                    </>
-                  ),
-                },
-                {
-                  id: "amount",
-                  header: "Amount",
-                  numeric: true,
-                  cell: (row) => <MoneyText value={row.amount} />,
-                },
-                {
-                  id: "still-owed",
-                  header: "Still owed",
-                  numeric: true,
-                  cell: (row) => <MoneyText value={row.open_amount} />,
-                },
-              ]}
+            <DatabaseInlineTable
+              label={title}
+              storageKey="kawave.party-statement.views.v1"
+              columns={STATEMENT_COLUMNS}
+              rows={visibleRows}
+              rowId={statementRowId}
+              rowLabel={(row) => row.doc_number}
+              empty="No matching documents."
             />
           ) : (
             <Empty variant="compact">

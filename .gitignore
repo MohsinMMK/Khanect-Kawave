@@ -25,6 +25,8 @@ logs/
 # Test / coverage
 coverage/
 frontend/coverage/
+frontend/e2e/.auth/
+frontend/e2e/.runtime-env
 
 # Vite+ / tooling caches
 frontend/.vite/

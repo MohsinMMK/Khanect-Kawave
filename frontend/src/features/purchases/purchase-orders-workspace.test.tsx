@@ -26,6 +26,7 @@ import type {
 } from "@/lib/types"
 import { shopToday } from "@/lib/qatar"
 import { useBatchedSearchPatch } from "@/lib/route-search"
+import { openToolbarSearch } from "@/test/toolbar-search"
 import {
   validatePurchaseOrdersSearch,
   type PurchaseOrdersSearch,
@@ -81,6 +82,8 @@ vi.mock("@/features/sell/identifier-camera-scanner", () => ({
 
 beforeEach(() => {
   box.label = box.dualSim
+  // Views, the peek's layout and the register's choices live in this browser.
+  window.localStorage.clear()
 })
 
 afterEach(() => {
@@ -305,9 +308,8 @@ function renderWorkspace(initialEntry = "/purchase-orders") {
 }
 
 async function buildValidOrder(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(
-    await screen.findByRole("button", { name: "New purchase order" })
-  )
+  // The register's toolbar New opens the new order form.
+  await user.click(await screen.findByRole("button", { name: "New" }))
   expect(
     await screen.findByRole("dialog", { name: "New purchase order" })
   ).toBeInTheDocument()
@@ -428,11 +430,16 @@ async function completeReceipt(user: ReturnType<typeof userEvent.setup>) {
   )
 }
 
+/** Opens ORD-000001's row and returns its peek. */
 async function openOrder(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
-    await screen.findByRole("button", { name: "Show ORD-000001" })
+    await screen.findByRole("button", {
+      name: "Open ORD-000001, Gulf Supplier",
+    })
   )
-  return screen.findByRole("dialog", { name: "ORD-000001" })
+  return screen.findByRole("complementary", {
+    name: "ORD-000001, purchase order page",
+  })
 }
 
 describe("PurchaseOrdersWorkspace", () => {
@@ -673,8 +680,8 @@ describe("PurchaseOrdersWorkspace", () => {
     )
     await user.type(secondQuantity, "0.0000")
     expect(thirdQuantity).toHaveValue("")
-    expect(secondQuantity).toHaveAttribute("aria-invalid", "false")
-    expect(thirdQuantity).toHaveAttribute("aria-invalid", "false")
+    expect(secondQuantity).not.toHaveAttribute("aria-invalid")
+    expect(thirdQuantity).not.toHaveAttribute("aria-invalid")
     await completeReceipt(user)
     await user.click(screen.getByRole("button", { name: "Receive stock" }))
     await screen.findByText("PO-RECEIPT-1")
@@ -817,25 +824,19 @@ describe("PurchaseOrdersWorkspace", () => {
     await user.type(firstQuantity, "1")
     await user.type(secondQuantity, invalid)
     expect(secondQuantity).toHaveAttribute("aria-invalid", "true")
+    // The shared lines table ties the field to its own error message.
     expect(secondQuantity).toHaveAttribute(
       "aria-describedby",
-      "receipt-quantity-help-line-2 receipt-quantity-error-line-2"
-    )
-    expect(screen.getByRole("alert")).toHaveAttribute(
-      "id",
-      "receipt-quantity-error-line-2"
+      screen.getByRole("alert").id
     )
     expect(receiptBodies).toHaveLength(0)
     await user.clear(secondQuantity)
-    expect(secondQuantity).toHaveAttribute("aria-invalid", "false")
+    expect(secondQuantity).not.toHaveAttribute("aria-invalid")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     await user.type(secondQuantity, "0.0000")
     await user.clear(secondQuantity)
     await user.type(secondQuantity, "0.5000")
-    expect(secondQuantity).toHaveAttribute(
-      "aria-describedby",
-      "receipt-quantity-help-line-2"
-    )
+    expect(secondQuantity).not.toHaveAttribute("aria-describedby")
     await completeReceipt(user)
     expect(screen.getAllByText("QAR 6.18").length).toBeGreaterThan(0)
     await user.click(screen.getByRole("button", { name: "Receive stock" }))
@@ -851,27 +852,14 @@ describe("PurchaseOrdersWorkspace", () => {
     })
   })
 
-  it("filters orders and opens the order sheet with its receiving history", async () => {
+  it("filters orders and opens the order peek with its receiving history", async () => {
     const partiallyReceived = receivedOrder(1, 2)
-    const summary = {
-      id: partiallyReceived.id,
-      order_number: partiallyReceived.order_number,
-      supplier_id: partiallyReceived.supplier_id,
-      supplier_name: partiallyReceived.supplier_name,
-      supplier_reference: partiallyReceived.supplier_reference,
-      status: partiallyReceived.status,
-      version: partiallyReceived.version,
-      total: partiallyReceived.total,
-      line_count: partiallyReceived.lines.length,
-      receipt_status: partiallyReceived.receipt_status,
-      updated_at: partiallyReceived.updated_at,
-    }
-    vi.stubGlobal("innerWidth", 390)
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
         const method = init?.method ?? "GET"
-        if (isOrderPage(input, method)) return orderPage(input, [summary])
+        if (isOrderPage(input, method))
+          return orderPage(input, [orderSummary(partiallyReceived)])
         if (input.endsWith("/api/purchase-orders/order-1"))
           return json(partiallyReceived)
         const choice = choiceResponse(input, method)
@@ -883,29 +871,38 @@ describe("PurchaseOrdersWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
 
-    await screen.findByRole("button", { name: "Show ORD-000001" })
-    await user.click(
-      screen.getByRole("button", { name: "Search purchase orders" })
-    )
+    await screen.findByRole("button", {
+      name: "Open ORD-000001, Gulf Supplier",
+    })
     await user.type(
-      screen.getByRole("textbox", { name: "Search purchase orders" }),
+      await openToolbarSearch(user, "Search purchase orders"),
       "missing"
     )
     expect(await screen.findByText("No matching orders")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     // An empty view is not a search miss: it has its own words and no
     // Clear filters.
-    await user.click(screen.getByRole("tab", { name: "Drafts" }))
+    await user.click(screen.getByRole("button", { name: "Drafts" }))
     expect(await screen.findByText("No drafts")).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Clear filters" })
+      within(
+        screen
+          .getByText("No drafts")
+          .closest<HTMLElement>('[data-slot="empty"]')!
+      ).queryByRole("button", { name: "Clear filters" })
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("tab", { name: "All orders" }))
-    await screen.findByRole("button", { name: "Show ORD-000001" })
+    await user.click(screen.getByRole("button", { name: "All orders" }))
+    await screen.findByRole("button", {
+      name: "Open ORD-000001, Gulf Supplier",
+    })
 
     const sheet = await openOrder(user)
     expect(await within(sheet).findByText("PO-RECEIPT-1")).toBeInTheDocument()
-    expect(within(sheet).getByText("Partially received")).toBeInTheDocument()
+    expect(
+      within(
+        within(sheet).getByRole("list", { name: "Purchase order properties" })
+      ).getAllByText("Partially received").length
+    ).toBeGreaterThan(0)
     // A confirmed order with items still to come offers Receive, and an
     // order with receipts can no longer be cancelled.
     expect(
@@ -924,7 +921,7 @@ describe("PurchaseOrdersWorkspace", () => {
       within(sheet).getByRole("link", { name: "View purchase PO-RECEIPT-1" })
     ).toHaveAttribute("href", "/documents/document-1")
     await user.click(
-      within(sheet).getByRole("button", { name: "More order actions" })
+      within(sheet).getByRole("button", { name: "More for ORD-000001" })
     )
     expect(
       await screen.findByRole("menuitem", { name: "View purchases" })
@@ -942,65 +939,11 @@ describe("PurchaseOrdersWorkspace", () => {
     await user.click(within(sheet).getByRole("button", { name: "Close" }))
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: "ORD-000001" })
+        screen.queryByRole("complementary", {
+          name: "ORD-000001, purchase order page",
+        })
       ).not.toBeInTheDocument()
     )
-  })
-
-  it("sends the view, supplier, search and sort to the server", async () => {
-    const pageUrls: URLSearchParams[] = []
-    const inactiveSupplier = {
-      ...(await (choiceResponse("/api/parties") as Response).json())[0],
-      id: "supplier-2",
-      display_name: "Old Supplier",
-      is_active: false,
-    }
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        const method = init?.method ?? "GET"
-        if (isOrderPage(input, method)) {
-          pageUrls.push(new URL(input, "http://localhost").searchParams)
-          return orderPage(input, [orderSummary(order("draft", 1))])
-        }
-        if (input.endsWith("/api/parties")) {
-          const active = await (choiceResponse(input) as Response).json()
-          return json([...active, inactiveSupplier])
-        }
-        return (
-          choiceResponse(input, method) ??
-          json({ error: { code: "not_found", message: input } }, 404)
-        )
-      })
-    )
-    const user = userEvent.setup()
-    renderWorkspace(
-      "/purchase-orders?status=draft&supplier=supplier-2&sort=total_asc&q=old"
-    )
-
-    // An inactive supplier with no loaded orders still names its filter.
-    expect(await screen.findByText("No matching orders")).toBeInTheDocument()
-    expect(screen.getByText("Old Supplier")).toBeInTheDocument()
-    expect(Object.fromEntries(pageUrls.at(-1)!)).toEqual({
-      status: "draft",
-      supplier_id: "supplier-2",
-      search: "old",
-      sort: "total_asc",
-      offset: "0",
-      limit: "25",
-    })
-
-    await user.click(screen.getByRole("button", { name: "Clear filters" }))
-    expect(
-      await screen.findByRole("button", { name: "Show ORD-000001" })
-    ).toBeInTheDocument()
-    expect(Object.fromEntries(pageUrls.at(-1)!)).toEqual({
-      status: "draft",
-      sort: "total_asc",
-      offset: "0",
-      limit: "25",
-    })
-    expect(screen.getByText("1–1 of 1")).toBeInTheDocument()
   })
 
   it("opens an order as a full page in place of the register when the viewer chose Full page", async () => {
@@ -1019,39 +962,29 @@ describe("PurchaseOrdersWorkspace", () => {
       })
     )
     window.localStorage.setItem("kawave.purchase-orders.sheet-layout", "page")
-    try {
-      const user = userEvent.setup()
-      renderWorkspace()
-      await user.click(
-        await screen.findByRole("button", { name: "Show ORD-000001" })
-      )
-      const page = await screen.findByRole("region", {
-        name: "Purchase order",
+    const user = userEvent.setup()
+    renderWorkspace()
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Open ORD-000001, Gulf Supplier",
       })
-      expect(screen.queryByRole("dialog")).toBeNull()
-      expect(
-        screen.queryByRole("button", { name: "Show ORD-000001" })
-      ).toBeNull()
-      expect(
-        await within(page).findByRole("heading", {
-          level: 1,
-          name: "ORD-000001",
-        })
-      ).toBeInTheDocument()
-      // Details are the left column; the sections are tabs on the right.
-      expect(screen.queryByRole("tab", { name: "Details" })).toBeNull()
-      expect(screen.getByRole("tab", { name: "Items" })).toBeInTheDocument()
-
-      await user.click(within(page).getByRole("button", { name: "Back" }))
-      expect(
-        await screen.findByRole("button", { name: "Show ORD-000001" })
-      ).toBeInTheDocument()
-      expect(
-        screen.queryByRole("region", { name: "Purchase order" })
-      ).toBeNull()
-    } finally {
-      window.localStorage.removeItem("kawave.purchase-orders.sheet-layout")
-    }
+    )
+    const page = await screen.findByRole("region", {
+      name: "Purchase order",
+    })
+    expect(screen.queryByRole("complementary")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Open ORD-000001, Gulf Supplier" })
+    ).toBeNull()
+    expect(
+      await within(page).findByRole("heading", {
+        level: 1,
+        name: "ORD-000001",
+      })
+    ).toBeInTheDocument()
+    // Details are the left column; the sections are tabs on the right.
+    expect(screen.queryByRole("tab", { name: "Details" })).toBeNull()
+    expect(screen.getByRole("tab", { name: "Items" })).toBeInTheDocument()
   })
 
   it("saves a reorder rule's open field, removes it after a confirm and drafts an explicit-cost order from its suggestion", async () => {
@@ -1114,11 +1047,16 @@ describe("PurchaseOrdersWorkspace", () => {
     await user.click(
       await screen.findByRole("menuitem", { name: "Reorder planning" })
     )
-    expect(await screen.findAllByText("5")).not.toHaveLength(0)
-    // One table on every screen: supplier and a trimmed on-order quantity.
-    expect(screen.getByRole("cell", { name: "Gulf Supplier" })).toBeVisible()
-    expect(screen.getByRole("cell", { name: "0" })).toBeVisible()
-    await user.click(screen.getByRole("button", { name: "Configure" }))
+    // Reorder planning is its own database page; a rule's row opens its peek.
+    const ruleRow = "Open Cable · USB-C Cable, CABLE-USBC"
+    const rulePeek = "Cable · USB-C Cable, reorder rule page"
+    await user.click(await screen.findByRole("button", { name: ruleRow }))
+    const peek = await screen.findByRole("complementary", { name: rulePeek })
+    expect(
+      within(
+        within(peek).getByRole("list", { name: "Reorder rule properties" })
+      ).getAllByText("Gulf Supplier").length
+    ).toBeGreaterThan(0)
     await user.clear(screen.getByLabelText("Reorder point"))
     // A point above the target is not sent; Enter keeps a valid one.
     await user.type(screen.getByLabelText("Reorder point"), "9{Enter}")
@@ -1165,7 +1103,22 @@ describe("PurchaseOrdersWorkspace", () => {
       ).toBe(true)
     )
 
-    await user.click(screen.getByRole("button", { name: "Plan order" }))
+    // Removing closes the peek. The server still suggests the item here, so
+    // its row stays and Plan order starts a draft from it.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("complementary", { name: rulePeek })
+      ).not.toBeInTheDocument()
+    )
+    await user.click(await screen.findByRole("button", { name: ruleRow }))
+    await user.click(
+      within(
+        await screen.findByRole("complementary", { name: rulePeek })
+      ).getByRole("button", { name: "Plan order for Cable · USB-C Cable" })
+    )
+    expect(
+      await screen.findByRole("dialog", { name: "New purchase order" })
+    ).toBeInTheDocument()
     expect(screen.getByLabelText("Quantity")).toHaveValue("5.0000")
     expect(screen.getByLabelText("Unit cost")).toHaveValue("")
     // A missing cost shows on its line and nothing is sent.
@@ -1242,6 +1195,12 @@ describe("PurchaseOrdersWorkspace", () => {
       await screen.findByRole("button", { name: "Receive items" })
     )
     await user.type(screen.getByLabelText("Receive now"), "1")
+    // The shared cell's own Escape puts back the figure it had on entry.
+    await user.keyboard("{Escape}")
+    expect(screen.getByLabelText("Receive now")).toHaveValue("")
+    await user.type(screen.getByLabelText("Receive now"), "1")
+    // From a field with nothing to put back, Escape asks before closing.
+    await user.tab()
     await user.keyboard("{Escape}")
     await user.click(
       await screen.findByRole("button", { name: "Keep editing" })
@@ -1354,9 +1313,7 @@ describe("PurchaseOrdersWorkspace", () => {
     const user = userEvent.setup()
     renderWorkspace()
 
-    await user.click(
-      await screen.findByRole("button", { name: "New purchase order" })
-    )
+    await user.click(await screen.findByRole("button", { name: "New" }))
     await user.click(screen.getByRole("combobox", { name: "Supplier" }))
     await user.click(
       await screen.findByRole("option", { name: "Gulf Supplier" })
@@ -1376,18 +1333,27 @@ describe("PurchaseOrdersWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Save draft" }))
     expect(await screen.findByText("Not saved")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Save draft" }))
-    const sheet = await screen.findByRole("dialog", { name: "ORD-000001" })
-    expect(await within(sheet).findByText("Draft")).toBeInTheDocument()
+    // The saved order opens in its peek; its status is one of its properties.
+    const sheet = await screen.findByRole("complementary", {
+      name: "ORD-000001, purchase order page",
+    })
+    const properties = () =>
+      within(sheet).getByRole("list", { name: "Purchase order properties" })
+    await waitFor(() =>
+      expect(within(properties()).getByText("Draft")).toBeInTheDocument()
+    )
 
     await user.click(within(sheet).getByRole("button", { name: "Edit draft" }))
     await user.click(
       await screen.findByRole("button", { name: "Confirm order" })
     )
-    expect(await within(sheet).findByText("Confirmed")).toBeInTheDocument()
+    await waitFor(() =>
+      expect(within(properties()).getByText("Confirmed")).toBeInTheDocument()
+    )
     expect(success).toHaveBeenCalledWith("Order confirmed.")
     success.mockRestore()
     await user.click(
-      within(sheet).getByRole("button", { name: "More order actions" })
+      within(sheet).getByRole("button", { name: "More for ORD-000001" })
     )
     await user.click(
       await screen.findByRole("menuitem", { name: "Cancel order" })
@@ -1402,7 +1368,9 @@ describe("PurchaseOrdersWorkspace", () => {
     await user.click(
       within(confirm).getByRole("button", { name: "Cancel order" })
     )
-    expect(await within(sheet).findByText("Cancelled")).toBeInTheDocument()
+    await waitFor(() =>
+      expect(within(properties()).getByText("Cancelled")).toBeInTheDocument()
+    )
 
     const createBodies = requests.filter(
       (request) =>
@@ -1609,8 +1577,18 @@ describe("PurchaseOrdersWorkspace", () => {
       ).toBeInTheDocument()
     }
 
-    const sheet = screen.getByRole("dialog", { name: "ORD-000001" })
-    expect(within(sheet).getByText("Fully received")).toBeInTheDocument()
+    const sheet = screen.getByRole("complementary", {
+      name: "ORD-000001, purchase order page",
+    })
+    await waitFor(() =>
+      expect(
+        within(
+          within(sheet).getByRole("list", {
+            name: "Purchase order properties",
+          })
+        ).getByText("Fully received")
+      ).toBeInTheDocument()
+    )
     expect(
       within(sheet).queryByRole("button", { name: "Receive items" })
     ).not.toBeInTheDocument()

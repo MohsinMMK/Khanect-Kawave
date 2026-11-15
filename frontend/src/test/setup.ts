@@ -114,4 +114,6 @@ Object.defineProperty(globalThis, "BroadcastChannel", {
 
 afterEach(() => {
   cleanup()
+  // Registers keep their open view tab per browser tab; start each test fresh.
+  window.sessionStorage.clear()
 })

@@ -4,8 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { toast } from "@/lib/toast"
 
+import { DatabaseStatusChip } from "@/components/database/database-cells"
 import { ErrorAlert, LoadingBlock } from "@/components/query-state"
-import { StatusDot } from "@/components/register-cells"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
@@ -212,7 +212,9 @@ function NoteRow({
         </p>
         <span className="flex min-w-0 flex-wrap items-center gap-2 text-muted-foreground">
           {note.pinned ? (
-            <StatusDot tone="primary">{t("console.notes.pinned")}</StatusDot>
+            <DatabaseStatusChip tone="primary">
+              {t("console.notes.pinned")}
+            </DatabaseStatusChip>
           ) : null}
           <bdi className="min-w-0 break-words">
             {t("console.notes.byOn", {

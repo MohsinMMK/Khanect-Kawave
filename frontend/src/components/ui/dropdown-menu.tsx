@@ -4,7 +4,24 @@ import * as React from "react"
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { cn } from "cn"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { ArrowRight01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
+import {
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons"
+
+/*
+ * Menus inside menus drill in place (DESIGN.md "Drill-down menus", after the
+ * ReUI Cascader's drill mode): a row that holds more choices opens on a press,
+ * never on hover, as a page laid exactly over its menu, titled with the row's
+ * name and led by a back row. Back, the left arrow or Escape returns one level.
+ */
+
+/** The popup element of the nearest menu, which a page inside it covers. */
+const MenuPopupContext = React.createContext<HTMLElement | null>(null)
+
+type SubmenuPage = { close: () => void; title: string }
+const SubmenuPageContext = React.createContext<SubmenuPage | null>(null)
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
   return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />
@@ -24,13 +41,14 @@ function DropdownMenuContent({
   side = "bottom",
   sideOffset = 4,
   width = "anchor",
+  anchor,
   className,
   children,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
+    "align" | "alignOffset" | "side" | "sideOffset" | "anchor"
   > & {
     /**
      * `anchor`: at least as wide as its trigger. `auto`: as wide as its
@@ -40,10 +58,16 @@ function DropdownMenuContent({
      */
     width?: "anchor" | "auto" | "content"
   }) {
+  const [popup, setPopup] = React.useState<HTMLElement | null>(null)
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
         className="z-50"
+        anchor={anchor}
+        // A page sits exactly over its menu, so it never flips away.
+        collisionAvoidance={
+          anchor === undefined ? undefined : { side: "none", align: "shift" }
+        }
         align={align}
         alignOffset={alignOffset}
         side={side}
@@ -60,7 +84,10 @@ function DropdownMenuContent({
         */}
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
+          ref={setPopup}
           className={cn(
+            // While one of its pages is open, the page covers it.
+            "has-[[data-slot=dropdown-menu-sub-trigger][data-popup-open]]:invisible",
             "relative flex max-w-[min(22rem,var(--available-width))] origin-(--transform-origin) animate-none! rounded-lg border bg-popover shadow-lg/5 transition-none outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] focus:outline-none dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
             width === "anchor" && "min-w-[max(var(--anchor-width),8rem)]",
             width === "auto" && "min-w-32",
@@ -73,7 +100,9 @@ function DropdownMenuContent({
             data-slot="dropdown-menu-viewport"
             className="no-scrollbar max-h-(--available-height) w-full overflow-x-hidden overflow-y-auto p-1"
           >
-            {children}
+            <MenuPopupContext.Provider value={popup}>
+              {children}
+            </MenuPopupContext.Provider>
           </div>
         </MenuPrimitive.Popup>
       </MenuPrimitive.Positioner>
@@ -129,8 +158,47 @@ function DropdownMenuItem({
   )
 }
 
-function DropdownMenuSub({ ...props }: MenuPrimitive.SubmenuRoot.Props) {
-  return <MenuPrimitive.SubmenuRoot data-slot="dropdown-menu-sub" {...props} />
+function DropdownMenuSub({
+  open: openProp,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: MenuPrimitive.SubmenuRoot.Props) {
+  const [openState, setOpenState] = React.useState(defaultOpen)
+  const open = openProp ?? openState
+  const [title, setTitle] = React.useState("")
+  const page = React.useMemo<SubmenuPage>(
+    () => ({ close: () => setOpenState(false), title }),
+    [title]
+  )
+  return (
+    <SubmenuPageContext.Provider value={page}>
+      <MenuPrimitive.SubmenuRoot
+        data-slot="dropdown-menu-sub"
+        open={open}
+        onOpenChange={(next, details) => {
+          if (next) setTitle(rowName(details.event?.target))
+          setOpenState(next)
+          onOpenChange?.(next, details)
+        }}
+        {...props}
+      />
+    </SubmenuPageContext.Provider>
+  )
+}
+
+/** The page title: the opening row's words, without its muted value. */
+function rowName(target: EventTarget | null | undefined): string {
+  const row =
+    target instanceof Element
+      ? target.closest("[data-slot=dropdown-menu-sub-trigger]")
+      : null
+  if (!row) return ""
+  const copy = row.cloneNode(true) as Element
+  copy
+    .querySelectorAll("[data-slot=dropdown-menu-sub-trigger-value]")
+    .forEach((value) => value.remove())
+  return copy.textContent?.trim() ?? ""
 }
 
 function DropdownMenuSubTrigger({
@@ -151,8 +219,10 @@ function DropdownMenuSubTrigger({
     <MenuPrimitive.SubmenuTrigger
       data-slot="dropdown-menu-sub-trigger"
       data-inset={inset}
+      // Opens on a press only: a page replaces the menu, so hover cannot.
+      openOnHover={false}
       className={cn(
-        "flex cursor-default items-center gap-2 rounded-sm px-2 py-1 text-sm text-foreground outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-inset:ps-8 data-popup-open:bg-accent data-popup-open:text-accent-foreground max-md:min-h-9 md:min-h-7 data-open:bg-accent data-open:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-64 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&>svg:not(:last-child)]:-mx-0.5",
+        "flex cursor-default items-center gap-2 rounded-sm px-2 py-1 text-sm text-foreground outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-inset:ps-8 max-md:min-h-9 md:min-h-7 data-disabled:pointer-events-none data-disabled:opacity-64 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&>svg:not(:last-child)]:-mx-0.5",
         className
       )}
       {...props}
@@ -178,24 +248,62 @@ function DropdownMenuSubTrigger({
   )
 }
 
+/**
+ * The page a submenu row opens: laid over its menu at the same place and at
+ * least its width, titled with the row's name (or `title`) on a back row.
+ */
 function DropdownMenuSubContent({
-  align = "start",
-  alignOffset = -5,
-  side = "inline-end",
-  sideOffset = 0,
-  width = "auto",
+  title,
+  children,
   ...props
-}: React.ComponentProps<typeof DropdownMenuContent>) {
+}: Omit<
+  React.ComponentProps<typeof DropdownMenuContent>,
+  "anchor" | "side" | "sideOffset" | "align" | "alignOffset" | "width"
+> & {
+  title?: React.ReactNode
+}) {
+  const menu = React.useContext(MenuPopupContext)
+  const page = React.useContext(SubmenuPageContext)
+  // The menu under the page is hidden, so focus moves onto the page.
+  const focusOnOpen = React.useCallback((row: HTMLElement | null) => {
+    row?.focus({ preventScroll: true })
+  }, [])
   return (
     <DropdownMenuContent
       data-slot="dropdown-menu-sub-content"
-      width={width}
-      align={align}
-      alignOffset={alignOffset}
-      side={side}
-      sideOffset={sideOffset}
+      anchor={menu}
+      side="bottom"
+      align="start"
+      sideOffset={({ anchor }) => -anchor.height}
+      width="anchor"
       {...props}
-    />
+      onKeyDown={(event) => {
+        props.onKeyDown?.(event)
+        // Escape steps back one page; the menu's own Escape would close all.
+        if (event.key !== "Escape" || event.defaultPrevented) return
+        event.preventDefault()
+        event.stopPropagation()
+        page?.close()
+      }}
+    >
+      <MenuPrimitive.Item
+        data-slot="dropdown-menu-page-back"
+        ref={focusOnOpen}
+        closeOnClick={false}
+        onClick={page?.close}
+        className="flex cursor-default items-center gap-2 rounded-sm px-2 py-1 text-sm font-medium text-foreground outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground max-md:min-h-9 md:min-h-7 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0"
+      >
+        <HugeiconsIcon
+          icon={ArrowLeft01Icon}
+          strokeWidth={2}
+          className="-ms-0.5 text-muted-foreground rtl:rotate-180"
+        />
+        <span className="sr-only">Back from</span>{" "}
+        <span className="truncate">{title ?? page?.title}</span>
+      </MenuPrimitive.Item>
+      <DropdownMenuSeparator />
+      {children}
+    </DropdownMenuContent>
   )
 }
 

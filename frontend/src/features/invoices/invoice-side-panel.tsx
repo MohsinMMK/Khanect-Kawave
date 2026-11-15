@@ -1,10 +1,9 @@
 import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Link, useLocation, useNavigate } from "@tanstack/react-router"
+import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Activity01Icon,
-  ArrowTurnBackwardIcon,
   FullScreenIcon,
   Invoice01Icon,
   Link01Icon,
@@ -17,17 +16,10 @@ import {
   ViewIcon,
 } from "@hugeicons/core-free-icons"
 
-import { FormSheet } from "@/components/form-sheet"
-import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
-import { useLeaveGuard } from "@/hooks/use-leave-guard"
 import { DatePickerField } from "@/components/date-picker-field"
-import { IconTile } from "@/components/icon-tile"
-import { MoneyText } from "@/components/money-text"
 import { LoadingBlock, QueryGate } from "@/components/query-state"
 import { RecordPageTabs } from "@/components/record-page"
-import { useOpenRecordPage } from "@/components/record-page-model"
 import {
-  NotAdded,
   RECORD_ROW_VALUE,
   RecordOpenRow,
   RecordRow,
@@ -37,16 +29,10 @@ import {
 import {
   ActionChipLabel,
   RecordActionChips,
-  SheetLayoutMenu,
-  SheetMoreMenu,
   ShowOnCalendarItem,
+  type RecordActionDefinition,
 } from "@/components/record-sheet-parts"
-import {
-  ACTION_PICKER_WORDS,
-  type SheetLayout,
-  type SheetLayoutChoice,
-} from "@/components/record-sheet-model"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
+import { ACTION_PICKER_WORDS } from "@/components/record-sheet-model"
 import { Button } from "@/components/ui/button"
 import { CompactEmpty } from "@/components/compact-empty"
 import {
@@ -60,6 +46,7 @@ import { AfterSalesPanel } from "@/features/documents/after-sales-panel"
 import { CreditNotesPanel } from "@/features/documents/credit-notes-panel"
 import { CustomerInvoice } from "@/features/documents/customer-invoice"
 import { DeliveryHistory } from "@/features/documents/delivery-history"
+import { DocumentLinesTable } from "@/features/documents/document-lines-table"
 import { documentDeliveryOn } from "@/features/documents/document-delivery-on"
 import {
   creditNotesQueryKey,
@@ -73,17 +60,12 @@ import { ReverseDocumentSheet } from "@/features/documents/reverse-document-shee
 import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { ActivityTimeline } from "@/features/sales-documents/activity-timeline"
 import { customerContactFacts } from "@/features/sales-documents/customer-contact"
-import {
-  DocumentStatusDot,
-  PaymentStatusDot,
-} from "@/features/sales-documents/document-status-dots"
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { DocumentActionMenuGroups } from "@/features/sales-documents/record-sheet-menu"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import {
-  fetchDocument,
   fetchFulfillments,
   fetchInvoiceActivity,
   fetchInvoiceDateWindow,
@@ -93,7 +75,6 @@ import { useAuth } from "@/lib/auth"
 import { listCreditNotes } from "@/lib/credit-notes"
 import type { DocumentActionGroup } from "@/lib/document-actions"
 import { fetchDocumentBalances } from "@/lib/document-balances"
-import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
 import { moneyEqual } from "@/lib/money"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
@@ -123,12 +104,8 @@ import {
 import { invoiceActivityQueryKey } from "./invoice-followup-keys"
 import { viewCustomerLink } from "./invoice-links"
 import {
-  correctionChanged,
-  registerPartyName,
-  useCorrection,
   usePanelDocument,
   usePanelPayment,
-  usePanelUi,
   usePrintSetup,
   type Correction,
   type InvoiceSection,
@@ -153,7 +130,7 @@ type PanelActionSubject = Pick<
 
 type InvoiceAction = "payment" | "email" | "remind" | "share"
 
-const INVOICE_ACTIONS: readonly RegisterViewDefinition<InvoiceAction>[] = [
+const INVOICE_ACTIONS: readonly RecordActionDefinition<InvoiceAction>[] = [
   {
     value: "payment",
     label: "Payment",
@@ -193,179 +170,6 @@ const SHARE_ONLY_DEFAULT_ACTIONS: readonly InvoiceAction[] =
   SHARE_ONLY_INVOICE_ACTIONS.map((action) => action.value)
 
 const ACTIONS_STORAGE_KEY = "kawave.invoices.sheet-actions"
-
-/**
- * One invoice or return as a record sheet over the register
- * (`invoice=<id>`), like a customer's: a side sheet on tablets and desktops,
- * a tall drawer on phones. Choosing Full page opens the invoice's own page
- * (`/documents/<id>`, `invoice-page.tsx`) instead. The header carries the
- * follow-up actions as chips (Payment, Email, Remind, Share link) and a
- * More menu with the invoice's other actions; Details, Preview, Items and
- * Activity are tabs, and Print / PDF sits in the footer. Take payment and
- * Cancel invoice open their own sheet over the panel. The owner edits the
- * customer, dates, reference and notes of an untouched posted invoice by
- * clicking them; the footer then saves or cancels the edit.
- */
-export function InvoiceSidePanel({
-  documentId,
-  row,
-  sheetLayout,
-  onStartReturn,
-  onClose,
-}: {
-  documentId: string | undefined
-  /** The register row when it is loaded: shows at once, before the fetch. */
-  row: DocumentSummary | undefined
-  /** The register's Drawer or Full page choice. */
-  sheetLayout: SheetLayoutChoice
-  /** Opens the return sheet for the invoice; null when returns are not allowed. */
-  onStartReturn: ((documentId: string) => void) | null
-  onClose: () => void
-}) {
-  const open = Boolean(documentId)
-  // The closing sheet keeps the last invoice on screen, so it never flashes
-  // empty. Each opening, and each other invoice, is a new visit, so an edit
-  // left unsaved when the panel closed never comes back.
-  const [last, setLast] = useState({ documentId, row, open, visit: 0 })
-  if (
-    open !== last.open ||
-    (documentId && (documentId !== last.documentId || row !== last.row))
-  ) {
-    const newVisit =
-      Boolean(documentId) && (!last.open || documentId !== last.documentId)
-    setLast({
-      documentId: documentId ?? last.documentId,
-      row: documentId ? row : last.row,
-      open,
-      visit: newVisit ? last.visit + 1 : last.visit,
-    })
-  }
-  const shownId = documentId ?? last.documentId
-  const shownRow = documentId ? row : last.row
-  const navigate = useNavigate()
-  // The Full page choice opens the record's own page instead of the sheet.
-  const openPage = sheetLayout.fullPage ? documentId : undefined
-  useOpenRecordPage(openPage, {
-    leaveRegister: () =>
-      void navigate({
-        from: "/invoices/",
-        to: "/invoices",
-        search: (previous) => ({ ...previous, invoice: undefined }),
-        replace: true,
-      }),
-    openPage: (id) =>
-      void navigate({
-        to: "/documents/$documentId",
-        params: { documentId: id },
-      }),
-  })
-  // An opened link shows the number once the document loads.
-  const document = useQuery({
-    queryKey: keys.document(shownId ?? ""),
-    queryFn: () => fetchDocument(shownId ?? ""),
-    enabled: Boolean(shownId) && !openPage,
-  })
-  const number = shownRow?.doc_number ?? document.data?.doc_number
-  const docType = shownRow?.doc_type ?? document.data?.doc_type
-  const correction = useCorrection(shownId, last.visit)
-  const panel = usePanelUi(shownId, last.visit)
-  // A saved correction can change the customer, so the loaded document's
-  // name wins over the register row's.
-  const customerName =
-    document.data?.render_document?.customer?.name ??
-    (shownRow ? registerPartyName(shownRow) : undefined)
-  const shown = shownId && !openPage ? shownId : undefined
-  // Leaving the page with the owner's edit unsaved asks first, as the full
-  // page does; opening another row or closing stays with the sheet's prompt.
-  const pathname = useLocation({ select: (location) => location.pathname })
-  const leaveGuard = useLeaveGuard({
-    when: Boolean(shown) && correctionChanged(correction, document.data),
-    allows: (next) => next === pathname,
-  })
-  return (
-    <>
-      <FormSheet
-        open={open && !openPage}
-        onOpenChange={(next) => {
-          if (!next) onClose()
-        }}
-        title={number ?? (docType === "sale_return" ? "Return" : "Invoice")}
-        headerLayout="record"
-        descriptionFit="yield"
-        titleLeading={
-          <IconTile size="drawer">
-            <HugeiconsIcon
-              icon={
-                docType === "sale_return"
-                  ? ArrowTurnBackwardIcon
-                  : Invoice01Icon
-              }
-              aria-hidden="true"
-            />
-          </IconTile>
-        }
-        description={customerName}
-        headerRow={
-          shown ? (
-            <InvoiceActionChips
-              documentId={shown}
-              row={shownRow}
-              onOpen={(dialog) => panel.update({ dialog })}
-            />
-          ) : undefined
-        }
-        headerActions={
-          shown ? (
-            <InvoiceHeaderActions
-              documentId={shown}
-              row={shownRow}
-              panel={panel}
-              onStartReturn={onStartReturn}
-              layout={sheetLayout.layout}
-              showLayout={sheetLayout.showMenu}
-              onLayoutChange={sheetLayout.setLayout}
-            />
-          ) : null
-        }
-        size="profile"
-        contentSizing="fill"
-        mobileDrawerSize="tall"
-        mobileClosePlacement="header"
-        footerDensity="band"
-        dirty={correctionChanged(correction, document.data)}
-        onDiscard={correction.cancel}
-        footer={
-          shown && (correction.draft || docType === "sale") ? (
-            <InvoiceFooter
-              documentId={shown}
-              row={shownRow}
-              correction={correction}
-            />
-          ) : null
-        }
-      >
-        {shown ? (
-          <>
-            <InvoiceSections
-              documentId={shown}
-              row={shownRow}
-              correction={correction}
-              panel={panel}
-              layout="sheet"
-            />
-            <InvoiceDialogs
-              documentId={shown}
-              row={shownRow}
-              dialog={open ? panel.ui.dialog : null}
-              onClose={() => panel.update({ dialog: null })}
-            />
-          </>
-        ) : null}
-      </FormSheet>
-      <LeaveGuardDialog guard={leaveGuard} />
-    </>
-  )
-}
 
 /**
  * The invoice date picker, bounded by the records around the sale. When the
@@ -479,27 +283,26 @@ function returnActions(subject: PanelActionSubject): DocumentActionGroup[] {
 }
 
 /**
- * Header controls beside the close button (or, on the full page, Back): the
- * Drawer or Full page switch and More. An invoice's More menu holds its
- * other actions; a return's links its original invoice and customer. The
- * full page leaves out Open page, being that page.
+ * The invoice's or return's More items, shared by the sheet, the database
+ * peek and the full page: open its page (`openPage`), copy its link, show
+ * its day on the calendar, then the document's own actions with the same
+ * reasons. `duplicate` comes from a component that stays mounted, so a
+ * duplicate still opens its draft once the menu has closed.
  */
-export function InvoiceHeaderActions({
+export function InvoiceMoreItems({
   documentId,
   row,
   panel,
+  duplicate,
   onStartReturn,
-  layout,
-  showLayout,
-  onLayoutChange,
+  openPage,
 }: {
   documentId: string
   row: DocumentSummary | undefined
   panel: PanelUiControl
+  duplicate: ReturnType<typeof useDuplicateInvoiceDraft>
   onStartReturn: ((documentId: string) => void) | null
-  layout: SheetLayout
-  showLayout: boolean
-  onLayoutChange: (layout: SheetLayout) => void
+  openPage: boolean
 }) {
   const document = usePanelDocument(documentId)
   const view = document.data
@@ -507,47 +310,37 @@ export function InvoiceHeaderActions({
   const subject = panelSubject(row, view)
   const sale = (row?.doc_type ?? view?.doc_type) !== "sale_return"
   const dated = row ?? view
-  // Kept outside the menu, so a duplicate still opens its draft once the
-  // menu has closed.
-  const duplicate = useDuplicateInvoiceDraft()
   return (
     <>
-      {showLayout ? (
-        <SheetLayoutMenu layout={layout} onLayoutChange={onLayoutChange} />
-      ) : null}
-      <SheetMoreMenu
-        label={sale ? "More invoice actions" : "More return actions"}
-      >
-        <DropdownMenuGroup>
-          {layout === "page" ? null : (
-            <DropdownMenuItem
-              render={
-                <Link to="/documents/$documentId" params={{ documentId }} />
-              }
-            >
-              <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
-              {sale ? "Open invoice page" : "Open return page"}
-            </DropdownMenuItem>
-          )}
+      <DropdownMenuGroup>
+        {openPage ? (
           <DropdownMenuItem
-            onClick={() => void copyRecordLink(`/documents/${documentId}`)}
+            render={
+              <Link to="/documents/$documentId" params={{ documentId }} />
+            }
           >
-            <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
-            Copy link
+            <HugeiconsIcon icon={FullScreenIcon} aria-hidden="true" />
+            {sale ? "Open invoice page" : "Open return page"}
           </DropdownMenuItem>
-          <ShowOnCalendarItem day={dated ? registerBusinessDay(dated) : null} />
-        </DropdownMenuGroup>
-        {view?.doc_type === "sale" ? (
-          <SaleMenuGroups
-            view={view}
-            panel={panel}
-            duplicate={duplicate}
-            onStartReturn={onStartReturn}
-          />
-        ) : subject && !sale ? (
-          <DocumentActionMenuGroups groups={returnActions(subject)} />
         ) : null}
-      </SheetMoreMenu>
+        <DropdownMenuItem
+          onClick={() => void copyRecordLink(`/documents/${documentId}`)}
+        >
+          <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
+          Copy link
+        </DropdownMenuItem>
+        <ShowOnCalendarItem day={dated ? registerBusinessDay(dated) : null} />
+      </DropdownMenuGroup>
+      {view?.doc_type === "sale" ? (
+        <SaleMenuGroups
+          view={view}
+          panel={panel}
+          duplicate={duplicate}
+          onStartReturn={onStartReturn}
+        />
+      ) : subject && !sale ? (
+        <DocumentActionMenuGroups groups={returnActions(subject)} />
+      ) : null}
     </>
   )
 }
@@ -935,11 +728,8 @@ export function InvoiceDetails({
   const render = view?.render_document
   const sale = (row?.doc_type ?? view?.doc_type) === "sale"
   const reversed = invoiceIsReversed(view, null, row)
-  const total = row?.total ?? render?.amounts.total
   // A saved correction can change these, so the loaded document wins over
   // the register row, which stands in until it loads.
-  const customer =
-    render?.customer?.name ?? row?.party_name ?? "Walk-in customer"
   const date = render?.transaction_date ?? row?.transaction_date ?? undefined
   const access = correctionAccess({
     user,
@@ -966,136 +756,127 @@ export function InvoiceDetails({
     if (view) correction.change(view, field, patch)
   }
 
+  const customerSection =
+    (fields && access.customer) ||
+    access.customerLocked ||
+    (!customerMoved && customerContactFacts(render?.customer).length > 0)
+  if (!fields && !reference && !notes && !customerSection)
+    return <CompactEmpty kind="nothing-yet">Nothing more to show.</CompactEmpty>
   return (
     <RecordSections>
-      <RecordSection title={sale ? "Invoice" : "Return"}>
-        <RecordRow label="Total">
-          {total ? <MoneyText value={total} /> : <NotAdded>—</NotAdded>}
-        </RecordRow>
-        <RecordRow label="Status">
-          <span className="flex flex-wrap items-center gap-3">
-            <DocumentStatusDot state={reversed ? "reversed" : "posted"} />
-            {sale ? <PaymentStatusDot state={payment.state} /> : null}
-          </span>
-        </RecordRow>
-        {sale ? (
-          <RecordRow label="Still owed">
-            {payment.outstanding === null ? (
-              "—"
-            ) : (
-              <MoneyText value={payment.outstanding} />
-            )}
-          </RecordRow>
-        ) : null}
-        {fields && access.date ? (
-          <RecordOpenRow label="Date" half={sale && access.due}>
-            <InvoiceDateEdit
-              documentId={documentId}
-              value={fields.invoice_date}
-              moved={touched.has("date")}
-              onChange={(value) =>
-                change("date", (current, edited) =>
-                  moveInvoiceDate(current, value, edited.has("due"))
-                )
-              }
-            />
-          </RecordOpenRow>
-        ) : (
-          <RecordRow label="Date">{formatBusinessDate(date ?? null)}</RecordRow>
-        )}
-        {sale && fields && access.due ? (
-          <RecordOpenRow label="Due" half>
-            <DatePickerField
-              id={`${documentId}-due`}
-              label="Due date"
-              labelHidden
-              value={fields.due_on ?? ""}
-              clearable={false}
-              minDate={fields.invoice_date ?? date ?? undefined}
-              onChange={(value) => {
-                if (value) change("due", () => ({ due_on: value }))
-              }}
-            />
-          </RecordOpenRow>
-        ) : sale ? (
-          <RecordRow label="Due">{formatBusinessDate(payment.dueOn)}</RecordRow>
-        ) : null}
-        {fields ? (
-          <RecordOpenRow label="Reference" htmlFor={`${documentId}-reference`}>
-            <Input
-              id={`${documentId}-reference`}
-              value={fields.customer_reference}
-              maxLength={CUSTOMER_REFERENCE_MAX_LENGTH}
-              autoComplete="off"
-              dir="auto"
-              onChange={(event) =>
-                change("reference", () => ({
-                  customer_reference: singleLine(event.target.value),
-                }))
-              }
-            />
-          </RecordOpenRow>
-        ) : reference ? (
-          <RecordRow label="Reference">
-            <bdi dir="auto">{reference}</bdi>
-          </RecordRow>
-        ) : null}
-        {fields ? (
-          <RecordOpenRow label="Notes" htmlFor={`${documentId}-notes`}>
-            <Textarea
-              id={`${documentId}-notes`}
-              value={fields.customer_notes}
-              maxLength={CUSTOMER_NOTES_MAX_LENGTH}
-              dir="auto"
-              onChange={(event) =>
-                change("notes", () => ({ customer_notes: event.target.value }))
-              }
-            />
-          </RecordOpenRow>
-        ) : notes ? (
-          <RecordRow label="Notes">{notes}</RecordRow>
-        ) : null}
-      </RecordSection>
+      {/* Total, status, dates and the customer already show once as the
+          page's properties; only what the owner can correct, and what the
+          properties do not carry, is here. */}
+      {fields || reference || notes ? (
+        <RecordSection title={sale ? "Invoice" : "Return"}>
+          {fields && access.date ? (
+            <RecordOpenRow label="Date" half={sale && access.due}>
+              <InvoiceDateEdit
+                documentId={documentId}
+                value={fields.invoice_date}
+                moved={touched.has("date")}
+                onChange={(value) =>
+                  change("date", (current, edited) =>
+                    moveInvoiceDate(current, value, edited.has("due"))
+                  )
+                }
+              />
+            </RecordOpenRow>
+          ) : null}
+          {sale && fields && access.due ? (
+            <RecordOpenRow label="Due" half>
+              <DatePickerField
+                id={`${documentId}-due`}
+                label="Due date"
+                labelHidden
+                value={fields.due_on ?? ""}
+                clearable={false}
+                minDate={fields.invoice_date ?? date ?? undefined}
+                onChange={(value) => {
+                  if (value) change("due", () => ({ due_on: value }))
+                }}
+              />
+            </RecordOpenRow>
+          ) : null}
+          {fields ? (
+            <RecordOpenRow
+              label="Reference"
+              htmlFor={`${documentId}-reference`}
+            >
+              <Input
+                id={`${documentId}-reference`}
+                value={fields.customer_reference}
+                maxLength={CUSTOMER_REFERENCE_MAX_LENGTH}
+                autoComplete="off"
+                dir="auto"
+                onChange={(event) =>
+                  change("reference", () => ({
+                    customer_reference: singleLine(event.target.value),
+                  }))
+                }
+              />
+            </RecordOpenRow>
+          ) : reference ? (
+            <RecordRow label="Reference">
+              <bdi dir="auto">{reference}</bdi>
+            </RecordRow>
+          ) : null}
+          {fields ? (
+            <RecordOpenRow label="Notes" htmlFor={`${documentId}-notes`}>
+              <Textarea
+                id={`${documentId}-notes`}
+                value={fields.customer_notes}
+                maxLength={CUSTOMER_NOTES_MAX_LENGTH}
+                dir="auto"
+                onChange={(event) =>
+                  change("notes", () => ({
+                    customer_notes: event.target.value,
+                  }))
+                }
+              />
+            </RecordOpenRow>
+          ) : notes ? (
+            <RecordRow label="Notes">{notes}</RecordRow>
+          ) : null}
+        </RecordSection>
+      ) : null}
 
-      <RecordSection title="Customer">
-        {fields && access.customer ? (
-          <RecordOpenRow label="Customer">
-            <CustomerCombobox
-              labelHidden
-              clearable={false}
-              value={fields.party_id}
-              onChange={(partyId) => {
-                // An invoice with a customer keeps one; walk-in is not offered.
-                if (partyId) change("customer", () => ({ party_id: partyId }))
-              }}
-              parties={parties.data ?? []}
-              disabled={parties.isPending}
-              canAdd={can(user, "party_write")}
-            />
-          </RecordOpenRow>
-        ) : (
-          <RecordRow label="Customer">
-            {access.customerLocked ? (
-              <span className="flex flex-col gap-1">
-                <bdi dir="auto">{customer}</bdi>
-                <span className="text-xs text-muted-foreground">
-                  {access.customerLocked}
-                </span>
+      {(fields && access.customer) ||
+      access.customerLocked ||
+      (!customerMoved && customerContactFacts(render?.customer).length > 0) ? (
+        <RecordSection title="Customer">
+          {fields && access.customer ? (
+            <RecordOpenRow label="Customer">
+              <CustomerCombobox
+                labelHidden
+                clearable={false}
+                value={fields.party_id}
+                onChange={(partyId) => {
+                  // An invoice with a customer keeps one; walk-in is not offered.
+                  if (partyId) change("customer", () => ({ party_id: partyId }))
+                }}
+                parties={parties.data ?? []}
+                disabled={parties.isPending}
+                canAdd={can(user, "party_write")}
+              />
+            </RecordOpenRow>
+          ) : access.customerLocked ? (
+            <RecordRow label="Customer">
+              <span className="text-xs text-muted-foreground">
+                {access.customerLocked}
               </span>
-            ) : (
-              <bdi dir="auto">{customer}</bdi>
-            )}
-          </RecordRow>
-        )}
-        {/* The printed contact belongs to the saved customer, not a new pick. */}
-        {customerMoved
-          ? null
-          : customerContactFacts(render?.customer).map((fact) => (
-              <RecordRow key={fact.key} label={fact.label}>
-                <span dir={fact.ltr ? "ltr" : "auto"}>{fact.value}</span>
-              </RecordRow>
-            ))}
-      </RecordSection>
+            </RecordRow>
+          ) : null}
+          {/* The printed contact belongs to the saved customer, not a new pick. */}
+          {customerMoved
+            ? null
+            : customerContactFacts(render?.customer).map((fact) => (
+                <RecordRow key={fact.key} label={fact.label}>
+                  <span dir={fact.ltr ? "ltr" : "auto"}>{fact.value}</span>
+                </RecordRow>
+              ))}
+        </RecordSection>
+      ) : null}
     </RecordSections>
   )
 }
@@ -1206,7 +987,12 @@ export function InvoiceSections({
         <TabsContent value="items" className={content}>
           {gate(
             (loaded) => (
-              <PanelLines document={loaded} />
+              // No Unit cost: staff may turn this record to the customer.
+              <DocumentLinesTable
+                document={loaded}
+                cost={false}
+                storageKey="kawave.invoices.lines.views.v1"
+              />
             ),
             "The items could not be loaded. Check the connection and try again."
           )}
@@ -1285,42 +1071,6 @@ function InlinePaper({
       template={template}
       headingLevel={2}
     />
-  )
-}
-
-function PanelLines({ document }: { document: DocumentView }) {
-  return document.lines.length ? (
-    <ul className="flex min-w-0 flex-col divide-y divide-border">
-      {document.lines.map((line) => {
-        const [title, ...details] = lineIdentityLines(line)
-        return (
-          <li
-            key={line.line_no}
-            className="flex min-w-0 items-start justify-between gap-3 py-3 text-sm"
-          >
-            <span className="flex min-w-0 flex-col gap-1">
-              <bdi className="font-medium break-words">
-                {title ?? line.memo ?? "Item"}
-              </bdi>
-              {details[0] ? (
-                <bdi className="truncate text-xs text-muted-foreground">
-                  {details[0]}
-                </bdi>
-              ) : null}
-              <span className="text-xs text-muted-foreground">
-                <bdi dir="ltr">{lineQuantityLabel(line)}</bdi> ×{" "}
-                <MoneyText value={line.unit_price} />
-              </span>
-            </span>
-            <span className="shrink-0 tabular-nums">
-              <MoneyText value={line.line_amount} />
-            </span>
-          </li>
-        )
-      })}
-    </ul>
-  ) : (
-    <CompactEmpty kind="nothing-yet">No item lines.</CompactEmpty>
   )
 }
 

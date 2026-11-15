@@ -1,33 +1,116 @@
-import { pageSearchPatch } from "@/lib/route-search"
-import { shopToday } from "@/lib/qatar"
-import { useEffect, useRef, useState } from "react"
-import { ShoppingBag01Icon } from "@hugeicons/core-free-icons"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
+import {
+  ShoppingBag01Icon,
+  ShoppingBasket01Icon,
+} from "@hugeicons/core-free-icons"
 
-import { PermissionAlert } from "@/components/query-state"
-import { useSheetLayout } from "@/components/record-sheet-model"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
+import { DatabaseRegisterPage } from "@/components/database/database-register-page"
+import type { DatabaseView } from "@/components/database/database-model"
+import { passesServerRules } from "@/components/database/database-server-rules"
 import { fetchDocumentPage, fetchParties } from "@/lib/api"
-import { collectRegisterRows } from "@/lib/export-table"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
+import { shopToday } from "@/lib/qatar"
+import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
-import { useRegisterPage, useTablePageSize } from "@/lib/register-state"
 import { isBooksRole } from "@/lib/roles"
-import { PurchaseBillRegister } from "./purchase-bill-browser"
-import { purchaseView, type PurchasesSearch } from "./purchase-bill-search"
+import type { DocumentListRow } from "@/lib/types"
+
 import {
-  PURCHASE_LAYOUT_STORAGE_KEY,
-  PurchaseBillSheet,
-} from "./purchase-bill-sheet"
+  DEFAULT_PURCHASE_BILL_VIEWS,
+  PURCHASE_BILL_VIEWS_STORAGE_KEY,
+  purchaseBillColumns,
+  purchaseBillDownloadName,
+  purchaseBillExportColumns,
+  purchaseBillFace,
+  purchaseBillFilters,
+  purchaseBillGroups,
+  purchaseBillIsReturns,
+  purchaseBillMuted,
+  purchaseBillQueryOf,
+  purchaseBillRowLabel,
+  type PurchaseBillQuery,
+} from "./purchase-bill-database"
+import { PurchaseBillPeek } from "./purchase-bill-peek"
+import { PURCHASE_LAYOUT_STORAGE_KEY } from "./purchase-bill-model"
+import { isPurchaseBill, type PurchasesSearch } from "./purchase-bill-search"
 import { NewPurchaseSheet } from "./purchase-new-sheet"
 import { SupplierReturnSheet } from "./purchase-return-sheet"
+import { PURCHASE_BILL_LINES_DETAIL } from "./purchase-row-detail-config"
+
+const billId = (row: DocumentListRow) => row.id
+
+/** Today's Qatar date bounds the Date filter each time a view is asked. */
+const queryOf = (view: DatabaseView, search: string) =>
+  purchaseBillQueryOf(view, search, shopToday())
+
+const queryKey = (query: PurchaseBillQuery, limit: number) =>
+  keys.documentPages(JSON.stringify({ ...query, limit }))
 
 /**
- * `/purchases`: the purchase register. Search, filters and sort live in the
- * URL (see `validatePurchasesSearch`); `bill` opens a saved purchase or
- * return in its record sheet, and `create` opens a new purchase. Recording
- * a purchase or a supplier return stays in its task sheet.
+ * One page of purchases or returns. The server already filters by scope;
+ * the check keeps any other document out of the register and its download.
+ */
+async function fetchPage(
+  query: PurchaseBillQuery,
+  offset: number,
+  limit: number,
+  signal?: AbortSignal
+) {
+  const page = await fetchDocumentPage({ ...query, offset, limit }, signal)
+  return {
+    ...page,
+    rows: page.rows.filter((row) =>
+      query.scope === "purchase_return"
+        ? row.doc_type === "purchase_return"
+        : isPurchaseBill(row.doc_type) &&
+          (query.scope === "purchases" || row.doc_type === query.scope)
+    ),
+  }
+}
+
+function purchasesEmptyWords({
+  searched,
+  view,
+}: {
+  searched: boolean
+  view: DatabaseView
+}) {
+  const returns = purchaseBillIsReturns(view)
+  const filtered =
+    searched ||
+    Boolean(view.filters.date?.length) ||
+    (!returns && Boolean(view.filters.type?.length))
+  if (filtered)
+    return {
+      title: returns ? "No matching returns" : "No matching purchases",
+      description:
+        "Try another purchase number, supplier, IMEI or serial number, type or date.",
+      filtered,
+    }
+  return returns
+    ? {
+        title: "No returns yet",
+        description: "Start a return from a saved purchase.",
+        filtered,
+      }
+    : {
+        title: "No purchases yet",
+        description:
+          "Your first purchase from a supplier or customer will appear here.",
+        filtered,
+      }
+}
+
+/**
+ * `/purchases`: the purchase register on the shared database page
+ * (`DatabaseRegisterPage`, definition in `purchase-bill-database.tsx`).
+ * `bill` opens a saved purchase or return in its peek, `create` opens a
+ * new purchase and `returnFor` starts a supplier return from a purchase's
+ * full page. Saved purchases only show in the register: they change by
+ * cancelling or returning from the record.
  */
 export function PurchasesWorkspace({
   search,
@@ -39,44 +122,43 @@ export function PurchasesWorkspace({
   const { user } = useAuth()
   // Reading purchases follows the role; recording purchases and supplier
   // returns follows the per-person permission.
-  const canWrite = user ? isBooksRole(user.role) : false
+  const canRead = user ? isBooksRole(user.role) : false
   const canRecord = can(user, "purchase_record")
+  const navigate = useNavigate()
   const [activeTask, setActiveTask] = useState<"new" | "return" | null>(null)
-  const sheetLayout = useSheetLayout(PURCHASE_LAYOUT_STORAGE_KEY, {
-    onPhones: true,
-  })
-  // Today's Qatar date bounds the date range on each render.
-  const params = purchaseRegisterParams(search, shopToday())
-  const billSize = useTablePageSize("kawave.purchases.page-size")
-  const documentPages = useRegisterPage({
-    queryKey: keys.documentPages(JSON.stringify(params)),
-    enabled: canWrite,
-    page: search.page ?? 1,
-    onPageChange: (page) => onSearchChange(pageSearchPatch(page)),
-    size: billSize,
-    label: "Purchase pages",
-    fetchPage: (offset, limit, signal) =>
-      fetchDocumentPage({ ...params, offset, limit }, signal),
-  })
   const [returnOriginId, setReturnOriginId] = useState("")
   const [openedForms, setOpenedForms] = useState({
     newPurchase: false,
     supplierReturn: false,
   })
-  // The URL writer changes identity each render; the create effect reads
-  // the latest one.
+  const startPurchase = () => {
+    setOpenedForms((current) => ({ ...current, newPurchase: true }))
+    setActiveTask("new")
+  }
+  const startReturn = (id: string) => {
+    setReturnOriginId(id)
+    setOpenedForms((current) => ({ ...current, supplierReturn: true }))
+    setActiveTask("return")
+  }
+
+  // The URL writer changes identity each render; the effects read the
+  // latest one.
   const searchChangeRef = useRef(onSearchChange)
   useEffect(() => {
     searchChangeRef.current = onSearchChange
   })
+  // `create` (the section menu's New) opens the new purchase task sheet,
+  // which is not the record, so the page handles it here.
   const createRequested = search.create === true
   useEffect(() => {
-    if (!createRequested || !canRecord) return
+    if (!createRequested) return
     let active = true
     queueMicrotask(() => {
       if (!active) return
-      setOpenedForms((current) => ({ ...current, newPurchase: true }))
-      setActiveTask("new")
+      if (canRecord) {
+        setOpenedForms((current) => ({ ...current, newPurchase: true }))
+        setActiveTask("new")
+      }
       searchChangeRef.current({ create: undefined })
     })
     return () => {
@@ -99,77 +181,141 @@ export function PurchasesWorkspace({
       active = false
     }
   }, [returnRequested])
-  // Register rows carry their party's name; only the record sheet looks a
-  // party up, for a purchase opened from its link.
+
+  // Register rows carry their party's name; only a purchase opened from its
+  // link looks its party up.
   const parties = useQuery({
     queryKey: keys.parties,
     queryFn: fetchParties,
-    enabled: canWrite && Boolean(search.bill),
+    enabled: canRead && Boolean(search.bill),
   })
 
-  if (!canWrite) {
-    return (
-      <div className="flex flex-col gap-6">
-        <WorkspaceToolbar
-          titleBand
-          title="Purchases"
-          titleIcon={ShoppingBag01Icon}
-        />
-        <PermissionAlert action="view purchases" />
-      </div>
-    )
-  }
-
-  const shownRow = search.bill
-    ? documentPages.rows.find((document) => document.id === search.bill)
-    : undefined
+  const columns = useMemo(() => purchaseBillColumns(), [])
+  const filters = useMemo(() => purchaseBillFilters(), [])
+  const groups = useMemo(() => purchaseBillGroups(), [])
+  // Download keeps "Saved at" and the IMEI or serial numbers recorded at
+  // posting, which the table does not show.
+  const exportColumns = useMemo(
+    () => purchaseBillExportColumns(formatQatarPostedOn),
+    []
+  )
 
   return (
-    <div className="purchase-browser flex min-w-0 flex-col gap-6">
-      <PurchaseBillRegister
-        register={{ ...documentPages, area: billSize.area }}
-        search={search}
-        onSearchChange={onSearchChange}
-        onNew={
-          canRecord
-            ? () => {
-                setOpenedForms((current) => ({
-                  ...current,
-                  newPurchase: true,
-                }))
-                setActiveTask("new")
-              }
-            : undefined
-        }
-        loadAll={(limit) =>
-          collectRegisterRows(
-            (offset, pageSize) =>
-              fetchDocumentPage({ ...params, offset, limit: pageSize }),
-            limit
-          )
-        }
-      />
-      <PurchaseBillSheet
-        billId={search.bill}
-        row={shownRow}
-        parties={parties.data ?? []}
-        sheetLayout={sheetLayout}
-        onClose={() => onSearchChange({ bill: undefined })}
-        onOpenBill={(id) => onSearchChange({ bill: id })}
-        onReturn={
-          canRecord
-            ? (id) => {
-                setReturnOriginId(id)
-                setOpenedForms((current) => ({
-                  ...current,
-                  supplierReturn: true,
-                }))
-                setActiveTask("return")
-                onSearchChange({ bill: undefined })
-              }
-            : undefined
-        }
-      />
+    <DatabaseRegisterPage
+      definition={{
+        title: "Purchases",
+        icon: ShoppingBag01Icon,
+        moreLabel: "More purchase actions",
+        noun: ["purchase", "purchases"],
+        label: purchaseBillDownloadName,
+        views: {
+          storageKey: PURCHASE_BILL_VIEWS_STORAGE_KEY,
+          defaults: DEFAULT_PURCHASE_BILL_VIEWS,
+          firstGroup: "status",
+        },
+        columns,
+        exportColumns: () => exportColumns,
+        filters,
+        groups,
+        rowId: billId,
+        detail: PURCHASE_BILL_LINES_DETAIL,
+        rowLabel: purchaseBillRowLabel,
+        face: purchaseBillFace,
+        rowMuted: purchaseBillMuted,
+        // Type and Date rules the query cannot say still hold on its rows.
+        rowInView: (row, view) => passesServerRules(row, view, columns),
+        // Saved purchases keep the server's date order.
+        reorderable: false,
+        search: {
+          label: "Search purchase, supplier, IMEI or serial",
+          placeholder: "Search purchase, supplier, product or IMEI",
+        },
+        source: { kind: "paged", queryOf, queryKey, fetchPage },
+        empty: { icon: ShoppingBag01Icon, words: purchasesEmptyWords },
+        loadError: {
+          title: "Purchases could not be loaded",
+          recovery: "Check the connection and try again.",
+        },
+      }}
+      // `create` is handled above: New purchase is a task sheet.
+      url={{
+        search: { ...search, create: undefined },
+        onChange: onSearchChange,
+      }}
+      access={{ allowed: canRead, action: "view purchases" }}
+      legacy={[
+        {
+          // A record's Back to returns, and older links.
+          when: (current) => current.view === "returns",
+          view: purchaseBillIsReturns,
+          drop: { view: undefined },
+        },
+        {
+          // Older links kept type, date, sort and page in the URL; a view
+          // keeps them in this browser now. Type and date carry over as the
+          // view's filters (their URL values are the filter values).
+          when: (current) =>
+            Boolean(
+              current.type || current.date || current.sort || current.page
+            ),
+          filters: (current) => ({
+            ...(current.type ? { type: [current.type] } : {}),
+            ...(current.date ? { date: [current.date] } : {}),
+          }),
+          drop: {
+            type: undefined,
+            date: undefined,
+            sort: undefined,
+            page: undefined,
+          },
+        },
+      ]}
+      record={{
+        key: "bill",
+        layoutStorageKey: PURCHASE_LAYOUT_STORAGE_KEY,
+        fullPage: {
+          open: (row) =>
+            void navigate({
+              to: "/documents/$documentId",
+              params: { documentId: row.id },
+            }),
+        },
+        render: (slot) => (
+          <PurchaseBillPeek
+            billId={slot.id}
+            row={slot.row}
+            parties={parties.data ?? []}
+            sheetLayout={slot.sheetLayout}
+            ids={slot.ids}
+            onSwitch={slot.onSwitch}
+            onOpenBill={(id) => onSearchChange({ bill: id })}
+            onReturn={
+              canRecord
+                ? (id) => {
+                    startReturn(id)
+                    onSearchChange({ bill: undefined })
+                  }
+                : undefined
+            }
+            onClose={slot.onClose}
+          />
+        ),
+      }}
+      newRecord={{
+        allowed: canRecord,
+        label: "New purchase",
+        start: startPurchase,
+        inLanes: false,
+        saved: "Purchase saved.",
+      }}
+      moreActions={[
+        {
+          label: "Purchase orders",
+          icon: ShoppingBasket01Icon,
+          render: <Link to="/purchase-orders" />,
+        },
+      ]}
+    >
       {/* Drafts stay mounted after the first open, so closing a sheet
           returns to the register without losing entered lines. */}
       {openedForms.newPurchase ? (
@@ -207,30 +353,6 @@ export function PurchasesWorkspace({
           }}
         />
       ) : null}
-    </div>
+    </DatabaseRegisterPage>
   )
-}
-
-/**
- * The server query behind the register and its download: the view or type,
- * the search, the date range ending on the shop's today, and the order.
- */
-function purchaseRegisterParams(search: PurchasesSearch, today: string) {
-  const range = search.date ?? "all"
-  const firstDate = new Date(`${today}T12:00:00Z`)
-  firstDate.setUTCDate(
-    firstDate.getUTCDate() -
-      (range === "last-7" ? 6 : range === "last-30" ? 29 : 0)
-  )
-  return {
-    scope:
-      purchaseView(search) === "returns"
-        ? ("purchase_return" as const)
-        : (search.type ?? ("purchases" as const)),
-    search: search.q?.trim() ?? "",
-    date_from:
-      range === "all" ? undefined : firstDate.toISOString().slice(0, 10),
-    date_to: range === "all" ? undefined : today,
-    oldest_first: search.sort === "oldest",
-  }
 }

@@ -6,11 +6,13 @@ import {
   Activity01Icon,
   ArrowTurnBackwardIcon,
   Book02Icon,
+  BookOpen01Icon,
   File01Icon,
   Invoice01Icon,
   Link01Icon,
   MoneyReceive01Icon,
   MoneySend01Icon,
+  Note01Icon,
   PackageIcon,
   PrinterIcon,
   UndoIcon,
@@ -22,7 +24,6 @@ import { CopyableId } from "@/components/copyable-id"
 import { DocumentDetail } from "@/components/document-detail"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
-import { StatusDot } from "@/components/register-cells"
 import {
   NotAdded,
   RecordRow,
@@ -30,9 +31,15 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import {
+  DatabaseReadCell,
+  OptionChip,
+} from "@/components/database/database-cells"
+import { DatabaseInlineTable } from "@/components/database/database-inline-table"
+import type { DatabaseColumn } from "@/components/database/database-model"
+import { DatabasePageTitle } from "@/components/database/database-page"
+import { databaseTone } from "@/components/database/database-status"
+import {
   RecordPage,
-  RecordPageDetails,
-  RecordPageIdentity,
   RecordPageTabs,
   StaleRecordAlert,
 } from "@/components/record-page"
@@ -45,26 +52,15 @@ import {
 import {
   ActionChipLabel,
   RecordActionChips,
-  SheetLayoutMenu,
-  SheetMoreMenu,
   ShowOnCalendarItem,
+  type RecordActionDefinition,
 } from "@/components/record-sheet-parts"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { CompactEmpty } from "@/components/compact-empty"
+import { DatabasePageBody } from "@/components/ui/database"
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu"
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   INVOICE_LAYOUT_STORAGE_KEY,
@@ -74,18 +70,19 @@ import { viewCustomerLink } from "@/features/invoices/invoice-links"
 import { registerBusinessDay } from "@/features/invoices/invoice-register"
 import { PrintSettingsNotice } from "@/features/invoices/print-settings-notice"
 import { statusTone } from "@/lib/status-tones"
+import { RecordActionsMenu } from "@/features/sales-documents/record-actions-menu"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { fetchDocument, fetchParty } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { isCancelledDocument } from "@/lib/document-status"
-import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
-import { moneyEqual, sumMoney } from "@/lib/money"
+import { formatMoney, moneyEqual, sumMoney } from "@/lib/money"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import { documentDateFacts } from "@/lib/render-document-dates"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DocumentView } from "@/lib/types"
 import { DocumentDeliveryPanel } from "./document-delivery-panel"
+import { DocumentLinesTable } from "./document-lines-table"
 import { LiveBalances } from "./live-balances"
 import { ReverseDocumentSheet } from "./reverse-document-sheet"
 
@@ -93,8 +90,8 @@ import { ReverseDocumentSheet } from "./reverse-document-sheet"
  * The full page (`/documents/<id>`) of a saved record that has no page of
  * its own: a sale return, a credit note, a payment, deposit or advance, an
  * expense, a cash movement or an opening balance. Laid out like the
- * customer's (`RecordPage`): the number, the one-tap actions and every
- * detail on the left; Items, Activity (PDF, email and balances) and the
+ * customer's (`RecordPage`): a database page (the number, read only, the
+ * one-tap actions and every detail) on the left; Items, Activity (PDF, email and balances) and the
  * accounting entries as tabs on the right. Print prints the saved record.
  * Invoices and purchases open on their own pages instead.
  */
@@ -212,7 +209,7 @@ function settlementLabel(method: string): string {
 
 type DocumentAction = "print" | "original" | "party"
 
-const DOCUMENT_ACTIONS: readonly RegisterViewDefinition<DocumentAction>[] = [
+const DOCUMENT_ACTIONS: readonly RecordActionDefinition<DocumentAction>[] = [
   {
     value: "print",
     label: "Print",
@@ -329,74 +326,72 @@ export function DocumentRecordPage({ document }: { document: DocumentView }) {
     }
   }
 
+  // Only a return has a drawer (the invoice peek); `view=returns` opens
+  // the register's Returns view.
   const headerActions = (
-    <>
-      {isReturn && sheetLayout.showMenu ? (
-        <SheetLayoutMenu
-          layout="page"
-          onLayoutChange={(layout) => {
-            sheetLayout.setLayout(layout)
-            if (layout === "drawer")
-              void navigate({
-                to: "/invoices",
-                search: { view: "returns", invoice: document.id },
-                replace: true,
-              })
-          }}
-        />
+    <RecordActionsMenu
+      label={`More for ${document.doc_number}`}
+      place="page"
+      layout="page"
+      showLayout={isReturn && sheetLayout.showMenu}
+      onLayoutChange={(layout) => {
+        sheetLayout.setLayout(layout)
+        if (layout === "drawer")
+          void navigate({
+            to: "/invoices",
+            search: { view: "returns", invoice: document.id },
+            replace: true,
+          })
+      }}
+    >
+      <DropdownMenuGroup>
+        <DropdownMenuItem
+          onClick={() => void copyRecordLink(`/documents/${document.id}`)}
+        >
+          <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
+          Copy link
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => window.print()}>
+          <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
+          Print
+        </DropdownMenuItem>
+        <ShowOnCalendarItem day={registerBusinessDay(document)} />
+      </DropdownMenuGroup>
+      {original || document.party_id ? (
+        <DropdownMenuGroup>
+          {original ? (
+            <DropdownMenuItem
+              render={
+                <Link
+                  to="/documents/$documentId"
+                  params={{ documentId: original }}
+                />
+              }
+            >
+              <HugeiconsIcon icon={Invoice01Icon} aria-hidden="true" />
+              {`View ${originalWord}`}
+            </DropdownMenuItem>
+          ) : null}
+          {document.party_id ? (
+            <DropdownMenuItem render={partyLink(side, document.party_id)}>
+              <HugeiconsIcon icon={UserIcon} aria-hidden="true" />
+              {`Open ${PARTY_WORDS[side].toLowerCase()}`}
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
       ) : null}
-      <SheetMoreMenu
-        label={isReturn ? "More return actions" : "More document actions"}
-      >
+      {canUndo ? (
         <DropdownMenuGroup>
           <DropdownMenuItem
-            onClick={() => void copyRecordLink(`/documents/${document.id}`)}
+            variant="destructive"
+            onClick={() => setUndoOpen(true)}
           >
-            <HugeiconsIcon icon={Link01Icon} aria-hidden="true" />
-            Copy link
+            <HugeiconsIcon icon={UndoIcon} aria-hidden="true" />
+            Undo
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => window.print()}>
-            <HugeiconsIcon icon={PrinterIcon} aria-hidden="true" />
-            Print
-          </DropdownMenuItem>
-          <ShowOnCalendarItem day={registerBusinessDay(document)} />
         </DropdownMenuGroup>
-        {original || document.party_id ? (
-          <DropdownMenuGroup>
-            {original ? (
-              <DropdownMenuItem
-                render={
-                  <Link
-                    to="/documents/$documentId"
-                    params={{ documentId: original }}
-                  />
-                }
-              >
-                <HugeiconsIcon icon={Invoice01Icon} aria-hidden="true" />
-                {`View ${originalWord}`}
-              </DropdownMenuItem>
-            ) : null}
-            {document.party_id ? (
-              <DropdownMenuItem render={partyLink(side, document.party_id)}>
-                <HugeiconsIcon icon={UserIcon} aria-hidden="true" />
-                {`Open ${PARTY_WORDS[side].toLowerCase()}`}
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuGroup>
-        ) : null}
-        {canUndo ? (
-          <DropdownMenuGroup>
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => setUndoOpen(true)}
-            >
-              <HugeiconsIcon icon={UndoIcon} aria-hidden="true" />
-              Undo
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-        ) : null}
-      </SheetMoreMenu>
-    </>
+      ) : null}
+    </RecordActionsMenu>
   )
 
   return (
@@ -418,41 +413,45 @@ export function DocumentRecordPage({ document }: { document: DocumentView }) {
             />
           }
         >
-          <RecordPageIdentity
-            leading={
-              <IconTile size="hero">
-                <HugeiconsIcon icon={icon} aria-hidden="true" />
-              </IconTile>
-            }
-            title={document.doc_number}
-            description={
-              partyName ? <bdi dir="auto">{partyName}</bdi> : undefined
-            }
-          >
-            <RecordActionChips
-              label={isReturn ? "Return actions" : "Document actions"}
-              actions={DOCUMENT_ACTIONS}
-              defaults={DEFAULT_DOCUMENT_ACTIONS}
-              storageKey={ACTIONS_STORAGE_KEY}
-              words={ACTION_PICKER_WORDS}
-              chip={chip}
-              rows
-            />
-          </RecordPageIdentity>
-          <RecordPageDetails>
-            <PrintSettingsNotice settings={print.settings} />
-            <StaleRecordAlert query={query} noun={label.toLowerCase()} />
-            <DocumentFacts
-              document={document}
-              title={label}
-              side={side}
-              partyName={partyName}
-              originalWord={originalWord}
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <CopyableId value={document.id} label="Support reference" />
+          <DatabasePageBody>
+            <h1 className="sr-only">{document.doc_number}</h1>
+            <div className="flex min-w-0 flex-col gap-6">
+              <StaleRecordAlert query={query} noun={label.toLowerCase()} />
+              <div className="flex flex-col gap-4">
+                <DatabasePageTitle
+                  leading={
+                    <IconTile size="hero">
+                      <HugeiconsIcon icon={icon} aria-hidden="true" />
+                    </IconTile>
+                  }
+                  value={document.doc_number}
+                  label={`${label} number`}
+                />
+                <div className="ps-6">
+                  <RecordActionChips
+                    label={isReturn ? "Return actions" : "Document actions"}
+                    actions={DOCUMENT_ACTIONS}
+                    defaults={DEFAULT_DOCUMENT_ACTIONS}
+                    storageKey={ACTIONS_STORAGE_KEY}
+                    words={ACTION_PICKER_WORDS}
+                    chip={chip}
+                    rows
+                  />
+                </div>
+              </div>
+              <PrintSettingsNotice settings={print.settings} />
+              <DocumentFacts
+                document={document}
+                title={label}
+                side={side}
+                partyName={partyName}
+                originalWord={originalWord}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <CopyableId value={document.id} label="Support reference" />
+              </div>
             </div>
-          </RecordPageDetails>
+          </DatabasePageBody>
         </RecordPage>
       </div>
       {/* What Print prints: the saved record, as the customer sees it. */}
@@ -520,9 +519,13 @@ function DocumentFacts({
           )}
         </RecordRow>
         <RecordRow label="Status">
-          <StatusDot tone={statusTone("bill", status)}>
-            {staffLabel(status)}
-          </StatusDot>
+          <OptionChip
+            option={{
+              value: status,
+              label: staffLabel(status),
+              tone: databaseTone(statusTone("bill", status)),
+            }}
+          />
         </RecordRow>
         <RecordRow label="Date">
           <bdi>{dates.transactionDate}</bdi>
@@ -664,7 +667,8 @@ function DocumentSections({
       <RecordPageTabs layout="page" list={list}>
         {showItems ? (
           <TabsContent value="items" className="mt-0">
-            <DocumentLines document={document} />
+            {/* The full record names each line's kind, as its paper copy does. */}
+            <DocumentLinesTable document={document} kind />
           </TabsContent>
         ) : null}
         {showActivity ? (
@@ -700,48 +704,71 @@ function DocumentSections({
   )
 }
 
-/** Each line with its quantity, price and amount. */
-function DocumentLines({ document }: { document: DocumentView }) {
-  if (!document.lines.length)
-    return <CompactEmpty kind="nothing-yet">No item lines.</CompactEmpty>
-  return (
-    <ul className="flex min-w-0 flex-col divide-y divide-border">
-      {document.lines.map((line) => {
-        const [title, ...details] = lineIdentityLines(line)
-        return (
-          <li
-            key={line.line_no}
-            className="flex min-w-0 items-start justify-between gap-3 py-3 text-sm"
-          >
-            <span className="flex min-w-0 flex-col gap-1">
-              <bdi className="font-medium break-words">
-                {title ?? (line.memo || staffLabel(line.line_kind))}
-              </bdi>
-              {details[0] ? (
-                <bdi className="truncate text-xs text-muted-foreground">
-                  {details[0]}
-                </bdi>
-              ) : null}
-              <span className="text-xs text-muted-foreground">
-                <bdi dir="ltr">{lineQuantityLabel(line)}</bdi> ×{" "}
-                <MoneyText value={line.unit_price} />
-                {line.unit_cost ? (
-                  <>
-                    {" · Cost "}
-                    <MoneyText value={line.unit_cost} />
-                  </>
-                ) : null}
-              </span>
-            </span>
-            <span className="shrink-0 tabular-nums">
-              <MoneyText value={line.line_amount} />
-            </span>
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
+type DocumentJournalLine = DocumentView["journal_lines"][number]
+
+const ENTRY_COLUMNS: DatabaseColumn<DocumentJournalLine>[] = [
+  {
+    id: "account",
+    type: "text",
+    label: "Account",
+    icon: BookOpen01Icon,
+    width: 200,
+    title: true,
+    sortable: true,
+    value: (line) => line.account_id,
+    cell: (line) => <DatabaseReadCell>{line.account_id}</DatabaseReadCell>,
+  },
+  {
+    id: "debit",
+    type: "money",
+    label: "Debit",
+    icon: MoneyReceive01Icon,
+    width: 130,
+    numeric: true,
+    money: true,
+    locked: true,
+    sortable: true,
+    format: (value) => formatMoney(String(value)),
+    value: (line) => Number(line.debit),
+    cell: (line) => (
+      <DatabaseReadCell numeric>
+        <MoneyText value={line.debit} />
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "credit",
+    type: "money",
+    label: "Credit",
+    icon: MoneySend01Icon,
+    width: 130,
+    numeric: true,
+    money: true,
+    locked: true,
+    sortable: true,
+    format: (value) => formatMoney(String(value)),
+    value: (line) => Number(line.credit),
+    cell: (line) => (
+      <DatabaseReadCell numeric>
+        <MoneyText value={line.credit} />
+      </DatabaseReadCell>
+    ),
+  },
+  {
+    id: "memo",
+    type: "text",
+    label: "Memo",
+    icon: Note01Icon,
+    width: 220,
+    sortable: true,
+    value: (line) => staffLabel(line.memo),
+    cell: (line, wrapped) => (
+      <DatabaseReadCell wrapped={wrapped}>
+        {staffLabel(line.memo)}
+      </DatabaseReadCell>
+    ),
+  },
+]
 
 /** Staff only: how the record changed the books. */
 function DocumentEntries({ document }: { document: DocumentView }) {
@@ -750,37 +777,16 @@ function DocumentEntries({ document }: { document: DocumentView }) {
       <p className="text-sm text-muted-foreground">
         Staff only. How this record changed the books.
       </p>
-      <Table grid scrollHint>
-        <TableCaption className="sr-only">Accounting entries</TableCaption>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Account</TableHead>
-            <TableHead variant="records" numeric>
-              Debit
-            </TableHead>
-            <TableHead variant="records" numeric>
-              Credit
-            </TableHead>
-            <TableHead>Memo</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {document.journal_lines.map((line) => (
-            <TableRow key={line.line_no}>
-              <TableCell className="max-w-[10rem]">
-                <span className="block truncate">{line.account_id}</span>
-              </TableCell>
-              <TableCell variant="records" numeric>
-                <MoneyText value={line.debit} />
-              </TableCell>
-              <TableCell variant="records" numeric>
-                <MoneyText value={line.credit} />
-              </TableCell>
-              <TableCell>{staffLabel(line.memo)}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <DatabaseInlineTable
+        label="Accounting entries"
+        storageKey="kawave.documents.entries.views.v1"
+        columns={ENTRY_COLUMNS}
+        rows={document.journal_lines}
+        rowId={(line) => String(line.line_no)}
+        rowLabel={(line) => `Entry ${line.line_no}`}
+        empty="No entries."
+        stackOnPhones
+      />
     </div>
   )
 }

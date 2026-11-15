@@ -130,6 +130,8 @@ const variants = [
 ]
 
 function catalogResponse(url: string) {
+  if (url.includes("/api/custom-properties?"))
+    return json({ properties: [], values: {}, records: {}, back_links: [] })
   if (url.endsWith("/images")) return json([])
   if (url.includes("/api/products")) return json(products)
   if (url.includes("/api/variants")) return json(variants)
@@ -173,8 +175,10 @@ function DevicesHarness({
   )
 }
 
-const rowName = /Show Apple iPhone 15 128GB Black, IMEI 111111111111111/
+const rowName = /Open Apple iPhone 15 128GB Black, IMEI 111111111111111/
 const sheetName = "Apple iPhone 15 128GB Black"
+const peekName = `${sheetName}, device page`
+const moreName = `More for ${sheetName}`
 
 describe("DevicesWorkspace", () => {
   it("copies a saved IMEI exactly without exposing cashier costs", async () => {
@@ -204,7 +208,7 @@ describe("DevicesWorkspace", () => {
     write.mockRestore()
   })
 
-  it("opens a device's details on its catalog item's photo, brand and model", async () => {
+  it("opens a device's details on its catalog item's photo and name", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string) => {
@@ -239,12 +243,8 @@ describe("DevicesWorkspace", () => {
     const photo = await screen.findByRole("img", { name: sheetName })
     expect(photo).toHaveAttribute("src", "/api/variants/var-1/images/img-1")
     const hero = photo.closest("[data-slot=record-photo-hero]") as HTMLElement
-    expect(hero).toHaveTextContent("AppleiPhone 15128GB Black")
-    await waitFor(() =>
-      expect(
-        hero.querySelector("[data-slot=record-photo-hero-brand] img")
-      ).toHaveAttribute("src", "/api/brands/brand-apple/logo")
-    )
+    // Two lines beside the small photo: the product, then this item.
+    expect(hero).toHaveTextContent("iPhone 15")
     // Photos are changed from the catalog item, not the device.
     expect(
       within(hero).queryByRole("button", { name: /photo/i })
@@ -299,7 +299,9 @@ describe("DevicesWorkspace", () => {
     const user = userEvent.setup()
     const { queryClient } = renderPage(<DevicesHarness />)
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
-    await user.click(await screen.findByRole("button", { name: "More" }))
+    await user.click(
+      await screen.findByRole("button", { name: "More device actions" })
+    )
     expect(
       await screen.findByRole("menuitem", { name: "Purchases" })
     ).toHaveAttribute("href", "/purchases")
@@ -309,7 +311,9 @@ describe("DevicesWorkspace", () => {
     await user.click(
       screen.getByRole("menuitem", { name: "Search by serial number" })
     )
-    await user.click(screen.getByRole("button", { name: "More" }))
+    await user.click(
+      screen.getByRole("button", { name: "More device actions" })
+    )
     await user.click(
       await screen.findByRole("menuitem", { name: "Search by IMEI" })
     )
@@ -349,7 +353,7 @@ describe("DevicesWorkspace", () => {
     await waitFor(() =>
       expect(
         invalidate.mock.calls.map(([filters]) => filters?.queryKey)
-      ).toContainEqual(keys.devicePages("imei|||"))
+      ).toContainEqual(keys.devicePages("imei|||").slice(0, -1))
     )
   })
 
@@ -375,7 +379,9 @@ describe("DevicesWorkspace", () => {
     auth.role = "cashier"
     renderPage(<DevicesHarness />)
     await user.click(await screen.findByRole("button", { name: rowName }))
-    const cashierSheet = await screen.findByRole("dialog", { name: sheetName })
+    const cashierSheet = await screen.findByRole("complementary", {
+      name: peekName,
+    })
     expect(
       await within(cashierSheet).findByText("111111111111111")
     ).toBeInTheDocument()
@@ -393,12 +399,14 @@ describe("DevicesWorkspace", () => {
 
     auth.role = "owner"
     renderPage(<DevicesHarness />)
-    const table = await screen.findByRole("table")
+    await screen.findByRole("button", { name: rowName })
+    const table = screen.getByRole("table")
     expect(within(table).getByText("Cost")).toBeInTheDocument()
     expect(within(table).getAllByText("QAR 100.00")).toHaveLength(1)
     await user.click(screen.getByRole("button", { name: rowName }))
-    const sheet = await screen.findByRole("dialog", { name: sheetName })
-    expect(within(sheet).getByText("Current cost")).toBeInTheDocument()
+    const sheet = await screen.findByRole("complementary", { name: peekName })
+    // The Cost property, then what it cost when bought in Details.
+    expect(within(sheet).getByText("Acquisition")).toBeInTheDocument()
     expect(within(sheet).getAllByText("QAR 100.00")).toHaveLength(2)
   })
 
@@ -443,17 +451,17 @@ describe("DevicesWorkspace", () => {
 
     expect(
       await screen.findByRole("button", {
-        name: "Show Apple iPhone 15 128GB Black, IMEI 111111111111111 / IMEI 222222222222222",
+        name: "Open Apple iPhone 15 128GB Black, IMEI 111111111111111 / IMEI 222222222222222",
       })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", {
-        name: "Show Apple iPhone 15 128GB Black, IMEI 333333333333333",
+        name: "Open Apple iPhone 15 128GB Black, IMEI 333333333333333",
       })
     ).toBeInTheDocument()
     expect(
       screen.getAllByRole("button", {
-        name: /Show Apple iPhone 15 128GB Black/,
+        name: /Open Apple iPhone 15 128GB Black/,
       })
     ).toHaveLength(2)
   })
@@ -499,41 +507,41 @@ describe("DevicesWorkspace", () => {
     expect(
       await screen.findByRole("button", { name: rowName })
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("tab", { name: /Sold/ }))
-    // The view is not a filter: an empty Sold view is simply empty.
+    // A saved view asks the server for its status; the URL keeps no view.
+    await user.click(screen.getByRole("button", { name: "Sold" }))
     expect(
       await screen.findByRole("heading", { name: "No devices" })
     ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Clear filters" })
-    ).not.toBeInTheDocument()
-    expect(searches.at(-1)).toMatchObject({ status: "sold" })
     expect(fetchCalls.some((url) => url.includes("status=sold"))).toBe(true)
-    await user.click(screen.getByRole("tab", { name: /All devices/ }))
+    expect(searches.some((search) => "status" in search)).toBe(false)
+    await user.click(screen.getByRole("button", { name: "All devices" }))
     expect(
       await screen.findByRole("button", { name: rowName })
     ).toBeInTheDocument()
-    expect(searches.at(-1)?.status).toBeUndefined()
 
-    await user.type(
-      await openToolbarSearch(user, "Search by IMEI or serial number"),
-      "999999999999999"
+    const field = await openToolbarSearch(
+      user,
+      "Search by IMEI or serial number"
     )
+    await user.type(field, "999999999999999")
     expect(await screen.findByText("No matching devices")).toBeInTheDocument()
     // The search settles into the URL before it looks anything up.
     expect(searches.at(-1)).toMatchObject({ q: "999999999999999" })
     expect(fetchCalls.filter((url) => /[?&]imei=/.test(url))).toEqual([
       expect.stringContaining("imei=999999999999999"),
     ])
-    await user.click(screen.getByRole("button", { name: "Clear search" }))
+    await user.clear(field)
     expect(
       await screen.findByRole("button", { name: rowName })
     ).toBeInTheDocument()
 
-    // Search by (IMEI / Serial) lives in the header's Filters popover.
-    await user.click(screen.getByRole("button", { name: /^Filters/ }))
-    await screen.findByRole("dialog", { name: "Filters" })
-    await user.click(screen.getByRole("button", { name: "Serial" }))
+    // Searching serial numbers instead of IMEIs lives in More.
+    await user.click(
+      screen.getByRole("button", { name: "More device actions" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Search by serial number" })
+    )
     await user.type(
       await openToolbarSearch(user, "Search by IMEI or serial number"),
       "SERIAL-ONE"
@@ -611,7 +619,7 @@ describe("DevicesWorkspace", () => {
     const user = userEvent.setup()
     renderPage(<DevicesHarness initial={{ device: "dev-1" }} />)
 
-    const sheet = await screen.findByRole("dialog", { name: sheetName })
+    const sheet = await screen.findByRole("complementary", { name: peekName })
     const actions = await within(sheet).findByRole("navigation", {
       name: "Device actions",
     })
@@ -634,9 +642,7 @@ describe("DevicesWorkspace", () => {
       ).toBeNull()
     )
 
-    await user.click(
-      within(sheet).getByRole("button", { name: "More device actions" })
-    )
+    await user.click(within(sheet).getByRole("button", { name: moreName }))
     expect(
       await screen.findByRole("menuitem", {
         name: "Correct IMEI or serial number",
@@ -664,9 +670,7 @@ describe("DevicesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderPage(<DevicePage deviceId="dev-1" />)
-    await user.click(
-      await screen.findByRole("button", { name: "More device actions" })
-    )
+    await user.click(await screen.findByRole("button", { name: moreName }))
     expect(
       await screen.findByRole("menuitem", {
         name: "Correct IMEI or serial number",
@@ -697,9 +701,11 @@ describe("DevicesWorkspace", () => {
     expect(
       screen.queryByRole("navigation", { name: "Device actions" })
     ).toBeNull()
-    // The IMEI is one of the device's details, not a page of its own.
+    // The register's columns are the page's properties; every number to
+    // copy is one of the device's details.
+    const properties = screen.getByRole("list", { name: "Device properties" })
+    expect(within(properties).getByText("Item code")).toBeInTheDocument()
     const details = screen.getByRole("region", { name: "Device details" })
-    expect(within(details).getByText("Item code")).toBeInTheDocument()
     expect(within(details).getByText("IMEI")).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Warranty" })).toHaveAttribute(
       "aria-selected",
@@ -754,9 +760,7 @@ describe("DevicesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderPage(<DevicePage deviceId="dev-1" />)
-    await user.click(
-      await screen.findByRole("button", { name: "More device actions" })
-    )
+    await user.click(await screen.findByRole("button", { name: moreName }))
     await user.click(
       await screen.findByRole("menuitem", {
         name: "Correct IMEI or serial number",
@@ -766,7 +770,7 @@ describe("DevicesWorkspace", () => {
     expect(await screen.findByLabelText("New value")).toHaveValue(
       "111111111111111"
     )
-    await user.click(await screen.findByLabelText("IMEI or serial number"))
+    await user.click(await screen.findByLabelText("Number"))
     await user.click(
       await screen.findByRole("option", { name: /IMEI 111111111111111/ })
     )
@@ -791,9 +795,7 @@ describe("DevicesWorkspace", () => {
         })
       ).getByRole("button", { name: "Discard" })
     )
-    await user.click(
-      await screen.findByRole("button", { name: "More device actions" })
-    )
+    await user.click(await screen.findByRole("button", { name: moreName }))
     await user.click(
       await screen.findByRole("menuitem", {
         name: "Correct IMEI or serial number",
@@ -815,9 +817,7 @@ describe("DevicesWorkspace", () => {
     expect(JSON.stringify(posted[1])).not.toContain("111111111111111")
 
     // Opening it again starts from the current value, not the last draft.
-    await user.click(
-      await screen.findByRole("button", { name: "More device actions" })
-    )
+    await user.click(await screen.findByRole("button", { name: moreName }))
     await user.click(
       await screen.findByRole("menuitem", {
         name: "Correct IMEI or serial number",
@@ -907,9 +907,7 @@ describe("DevicesWorkspace", () => {
     )
     const user = userEvent.setup()
     renderPage(<DevicePage deviceId="dev-1" />)
-    await user.click(
-      await screen.findByRole("button", { name: "More device actions" })
-    )
+    await user.click(await screen.findByRole("button", { name: moreName }))
     await user.click(await screen.findByRole("menuitem", { name: "Write off" }))
     await user.click(await screen.findByLabelText("Accounting period"))
     await user.click(await screen.findByRole("option", { name: /Open month/ }))

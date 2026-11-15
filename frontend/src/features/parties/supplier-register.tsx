@@ -1,191 +1,110 @@
-import { pageSearchPatch } from "@/lib/route-search"
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react"
+import { useCallback, useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import {
-  Archive02Icon,
-  DeliveryTruck01Icon,
-  LayoutTable01Icon,
-  LeftToRightListBulletIcon,
-  Building03Icon,
-} from "@hugeicons/core-free-icons"
-import { toast } from "@/lib/toast"
+import { DeliveryTruck01Icon } from "@hugeicons/core-free-icons"
 
-import { RegisterContent } from "@/components/register-content"
-import { FilterChoice } from "@/components/filter-fields"
-import { useSheetLayout } from "@/components/record-sheet-model"
-import type { RecordListFacts } from "@/components/record-list-model"
 import {
-  type RecordsTableColumn,
-  type RecordsTableColumnMenu,
-} from "@/components/records-table"
-import { announceHiddenColumn } from "@/components/records-table-notices"
+  customLanes,
+  serverRuleColumns,
+  useCustomProperties,
+} from "@/components/database/database-custom-properties"
+import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import {
-  RegisterDisplayMenu,
-  type RegisterColumnOption,
-  type RegisterSortOption,
-} from "@/components/register-display-menu"
-import {
-  RegisterViewTabs,
-  type RegisterViewDefinition,
-} from "@/components/register-view-tabs"
-import { RegisterRecords } from "@/components/register-records"
-import { FieldGroup } from "@/components/ui/field"
-import { Tabs } from "@/components/ui/tabs"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/components/register-empty"
+  viewRules,
+  type DatabaseRowDetail,
+  type DatabaseView,
+} from "@/components/database/database-model"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
-import {
-  useRegisterTabs,
-  useStoredColumnOrder,
-  useStoredHiddenColumns,
-} from "@/lib/register-preferences"
 import { isBooksRole } from "@/lib/roles"
 import type { Party } from "@/lib/types"
-import { useUrlSearchText } from "@/lib/use-url-search-text"
+import { keepFirstByKey, servedColumnsKey } from "@/lib/utils"
 
+import { PARTY_SEARCH_PLACEHOLDER } from "./party-database"
 import { PartyImportSheet } from "./party-import-sheet"
+import type { PartyFieldEdit } from "./party-request"
 import {
-  collectSupplierRows,
-  type SupplierRegisterQuery,
-  useSupplierRegisterPage,
-} from "./supplier-register-query"
-import { useRegisterDownload } from "@/hooks/use-register-download"
-import { exportColumnsFromTable } from "@/lib/export-table"
-import {
-  PARTY_SEARCH_PLACEHOLDER,
-  partyListFacts,
-  partyRegisterColumns,
-} from "./party-register-columns"
-import {
-  ENTITY_OPTIONS,
-  entityTypeLabel,
   SUPPLIER_LAYOUT_STORAGE_KEY,
-  termsLabel,
+  savePartyField,
 } from "./party-sheet-model"
-import { SupplierSideSheet } from "./supplier-side-sheet"
 import {
-  type SupplierView,
-  SUPPLIER_TYPES,
-  type SupplierSortKey,
-  type SupplierSort,
-  DEFAULT_SUPPLIER_SORT,
-  type SuppliersSearch,
-} from "./supplier-search"
-import { splitSort, useTablePageSize } from "@/lib/register-state"
+  DEFAULT_SUPPLIER_VIEWS,
+  SUPPLIER_VIEWS_STORAGE_KEY,
+  supplierColumns,
+  supplierFace,
+  supplierFilters,
+  supplierGroups,
+  supplierQueryOf,
+  supplierRuleServed,
+} from "./supplier-database"
+import {
+  SUPPLIER_BOARD_PAGE_SIZE,
+  fetchSupplierPage,
+  supplierRegisterKey,
+  type SupplierRegisterQuery,
+} from "./supplier-register-query"
+import type { SuppliersSearch } from "./supplier-search"
+import { SupplierSideSheet } from "./supplier-side-sheet"
+import { SupplierDocumentsDetail } from "./party-row-details"
 
-/* ------------------------------------------------------------------------ */
-/* Views, sort and columns                                                   */
-/* ------------------------------------------------------------------------ */
+const supplierId = (row: Party) => row.id
+/** A supplier row unfolds to the supplier's documents. */
+const SUPPLIER_DOCUMENTS_DETAIL: DatabaseRowDetail<Party> = {
+  noun: ["document", "documents"],
+  render: (row) => <SupplierDocumentsDetail partyId={row.id} />,
+}
+const supplierName = (row: Party) => row.display_name
+const supplierInactive = (row: Party) => !row.is_active
+const supplierActive = (row: Party) => row.is_active
+const archivedView = (view: DatabaseView) =>
+  view.filters.status?.[0] === "archived"
 
-const SUPPLIER_VIEWS: readonly RegisterViewDefinition<SupplierView>[] = [
-  {
-    value: "table",
-    label: "Table",
-    description: "Every active supplier in a table",
-    icon: LayoutTable01Icon,
-  },
-  {
-    value: "list",
-    label: "List",
-    description: "Every active supplier in short rows",
-    icon: LeftToRightListBulletIcon,
-  },
-  {
-    value: "archived",
-    label: "Archived",
-    description: "Suppliers taken off the lists",
-    icon: Archive02Icon,
-  },
-]
+/** The Status board's lanes: each loads active or archived suppliers. */
+function statusLane(query: SupplierRegisterQuery, archived: boolean) {
+  return query.statusChosen && query.archived !== archived
+    ? null
+    : { ...query, archived, statusChosen: true }
+}
 
-const DEFAULT_SUPPLIER_TABS: readonly SupplierView[] = [
-  "table",
-  "list",
-  "archived",
-]
-
-const SUPPLIER_SORT_OPTIONS: readonly RegisterSortOption<SupplierSortKey>[] = [
-  {
-    key: "name",
-    label: "Name",
-    directions: ["A to Z", "Z to A"],
-    initial: "asc",
-  },
-  {
-    key: "added",
-    label: "Added",
-    directions: ["Oldest first", "Newest first"],
-    initial: "desc",
-  },
-]
-
-const SUPPLIER_COLUMN_IDS = [
-  "name",
-  "type",
-  "phone",
-  "email",
-  "legal",
-  "contact",
-  "role",
-  "contactPhone",
-  "contactEmail",
-  "location",
-  "address",
-  "about",
-  "terms",
-  "added",
-] as const
-
-type SupplierColumn = (typeof SUPPLIER_COLUMN_IDS)[number]
-type OptionalSupplierColumn = Exclude<SupplierColumn, "name">
-
-const OPTIONAL_SUPPLIER_COLUMNS: readonly RegisterColumnOption<OptionalSupplierColumn>[] =
-  [
-    { id: "type", label: "Type" },
-    { id: "phone", label: "Mobile" },
-    { id: "email", label: "Email" },
-    { id: "legal", label: "Legal name" },
-    { id: "contact", label: "Contact person" },
-    { id: "role", label: "Job title" },
-    { id: "contactPhone", label: "Contact mobile" },
-    { id: "contactEmail", label: "Contact email" },
-    { id: "location", label: "Location" },
-    { id: "address", label: "Address" },
-    { id: "about", label: "About" },
-    { id: "terms", label: "Pay within" },
-    { id: "added", label: "Added" },
-  ]
-
-const OPTIONAL_SUPPLIER_COLUMN_IDS = OPTIONAL_SUPPLIER_COLUMNS.map(
-  (column) => column.id
-)
-
-const DEFAULT_HIDDEN_SUPPLIER_COLUMNS: readonly OptionalSupplierColumn[] = []
-
-const TABS_STORAGE_KEY = "kawave.suppliers.tabs.v2"
-const COLUMNS_STORAGE_KEY = "kawave.suppliers.hidden-columns"
-const COLUMN_ORDER_STORAGE_KEY = "kawave.suppliers.column-order"
-const PAGE_SIZE_STORAGE_KEY = "kawave.suppliers.page-size"
-
-/* ------------------------------------------------------------------------ */
-/* Page                                                                      */
-/* ------------------------------------------------------------------------ */
+function suppliersEmptyWords({
+  searched,
+  view,
+}: {
+  searched: boolean
+  view: DatabaseView
+}) {
+  const archived = archivedView(view)
+  const filtered =
+    searched || Boolean(view.filters.type?.length) || viewRules(view).length > 0
+  if (filtered)
+    return {
+      title: archived
+        ? "No matching archived suppliers"
+        : "No matching suppliers",
+      description: "Try another name, contact, phone, email or type.",
+      filtered,
+    }
+  return archived
+    ? {
+        title: "No archived suppliers",
+        description: "Archived suppliers appear here.",
+        filtered,
+      }
+    : {
+        title: "No suppliers yet",
+        description: "Add the companies and people you buy stock from.",
+        filtered,
+      }
+}
 
 /**
- * `/suppliers`: the supplier register, laid out like Customers: List and
- * Archived views, search, a type filter, sort and columns, and a supplier
- * sheet over the list (`supplier=<id>`) that also holds the add form. The
- * server filters, orders and pages the list; it has no money columns.
+ * `/suppliers`: the supplier register on the shared database page
+ * (`DatabaseRegisterPage`). The server does the search, the filters and
+ * rules it supports (built-in and the shop's own properties) and the first
+ * sort key; other rules and later keys order the loaded rows, marked
+ * "loaded rows only". Names and contact details edit in place; the URL
+ * keeps the search, the open supplier and the add request.
  */
 export function SuppliersPage({
   search,
@@ -197,317 +116,168 @@ export function SuppliersPage({
 }) {
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
-  // Adding follows the per-person contacts permission (import stays with
-  // the books roles).
+  // Adding and changing follow the per-person contacts permission (import
+  // stays with the books roles).
   const canAdd = can(user, "party_write")
   const canImport = books && canAdd
   const queryClient = useQueryClient()
-  const view: SupplierView = search.view ?? "table"
-  const archived = view === "archived"
-  const tabs = useRegisterTabs(
-    TABS_STORAGE_KEY,
-    SUPPLIER_VIEWS,
-    DEFAULT_SUPPLIER_TABS
-  )
-  const columnsState = useStoredHiddenColumns(
-    COLUMNS_STORAGE_KEY,
-    OPTIONAL_SUPPLIER_COLUMN_IDS,
-    DEFAULT_HIDDEN_SUPPLIER_COLUMNS
-  )
-  const columnOrder = useStoredColumnOrder(
-    COLUMN_ORDER_STORAGE_KEY,
-    SUPPLIER_COLUMN_IDS
-  )
-  const [importOpen, setImportOpen] = useState(false)
-  // Add supplier opens the supplier sheet on its add form. A saved supplier
-  // is shown from its id at once, while the address catches up, so the
-  // sheet turns into the profile without closing.
-  const [adding, setAdding] = useState(false)
-  const [addedId, setAddedId] = useState<string | null>(null)
-  if (addedId && search.supplier === addedId) setAddedId(null)
-  // The section menu's Add supplier arrives as `create`: open the add form
-  // and drop it from the URL. The URL writer changes identity each render.
-  const searchChangeRef = useRef(onSearchChange)
-  useEffect(() => {
-    searchChangeRef.current = onSearchChange
-  })
-  const createRequested = canAdd && search.create === true
-  useEffect(() => {
-    if (!createRequested) return
-    let active = true
-    queueMicrotask(() => {
-      if (!active) return
-      setAddedId(null)
-      setAdding(true)
-      searchChangeRef.current({ create: undefined, supplier: undefined })
-    })
-    return () => {
-      active = false
-    }
-  }, [createRequested])
-  const [text, setText] = useUrlSearchText(search.q ?? "", (q) =>
-    onSearchChange({ q })
-  )
-  const sort = search.sort ?? DEFAULT_SUPPLIER_SORT
-  const { key: sortKey, direction } = splitSort(sort)
-  const query: SupplierRegisterQuery = {
-    archived,
-    settledSearch: (search.q ?? "").trim(),
-    type: search.type,
-    sort,
-  }
-  const filtered = Boolean(query.settledSearch || search.type)
-
-  // The register row the list handed over, so the sheet shows it at once.
-  const [openedRow, setOpenedRow] = useState<Party>()
-  const sheetRow =
-    openedRow && openedRow.id === search.supplier ? openedRow : undefined
-  // With the Full page layout a row opens the supplier's page as a new
-  // step, so Back returns to this register as it was left.
   const navigate = useNavigate()
-  const sheetLayout = useSheetLayout(SUPPLIER_LAYOUT_STORAGE_KEY, {
-    onPhones: true,
+  const [importOpen, setImportOpen] = useState(false)
+
+  const save = useCallback(
+    (row: Party, edit: PartyFieldEdit) =>
+      savePartyField(queryClient, row, edit, "supplier"),
+    [queryClient]
+  )
+  const builtIn = useMemo(
+    () => supplierColumns({ canEdit: canAdd, save, books }),
+    [canAdd, save, books]
+  )
+  // The shop's own properties follow the built-in columns.
+  const custom = useCustomProperties({
+    kind: "supplier",
+    noun: "suppliers",
+    columns: builtIn,
+    rowId: supplierId,
+    canWrite: canAdd,
+    editable: supplierActive,
   })
-  const { fullPage } = sheetLayout
-  const openRow = useCallback(
-    (row: Party) => {
-      if (fullPage) {
-        void navigate({
-          to: "/suppliers/$supplierId",
-          params: { supplierId: row.id },
-        })
-        return
-      }
-      setOpenedRow(row)
-      onSearchChange({ supplier: row.id })
-    },
-    [fullPage, navigate, onSearchChange]
+  const columns = custom.columns
+  // Each view's columns, with `serverFilter` on those whose rules the
+  // server applies; kept per set of served columns so they stay stable.
+  const viewColumns = useMemo(() => {
+    const keep = keepFirstByKey<typeof columns>(servedColumnsKey)
+    return (view: DatabaseView) =>
+      keep(serverRuleColumns(columns, view, supplierRuleServed))
+  }, [columns])
+  const byView = useCallback(
+    (view: DatabaseView) => ({ columns: viewColumns(view) }),
+    [viewColumns]
   )
-
-  function openView(next: SupplierView) {
-    onSearchChange({
-      view: next === "table" ? undefined : next,
-      page: undefined,
-    })
-  }
-
-  function setSort(next: SupplierSort) {
-    onSearchChange({ sort: next === DEFAULT_SUPPLIER_SORT ? undefined : next })
-  }
-
-  function clearFilters() {
-    setText("")
-    onSearchChange({ q: undefined, type: undefined })
-  }
-
-  function openAdd() {
-    setAddedId(null)
-    setAdding(true)
-    if (search.supplier) onSearchChange({ supplier: undefined })
-  }
-
-  const chips = search.type
-    ? [
-        {
-          key: "type",
-          kind: "Type",
-          label: entityTypeLabel(search.type),
-          clearLabel: "Clear type filter",
-          onClear: () => onSearchChange({ type: undefined }),
-        },
-      ]
-    : []
-
-  const { hidden, toggle: toggleColumn } = columnsState
-  const { order, move: moveColumn } = columnOrder
-  // Payment terms are a books setting, so only the books roles see them.
-  const shownIds = useMemo(
-    () =>
-      order.filter(
-        (id) =>
-          !hidden.includes(id as OptionalSupplierColumn) &&
-          (books || id !== "terms")
-      ),
-    [order, hidden, books]
+  const filters = useMemo(() => supplierFilters(), [])
+  const groups = useMemo(
+    () => [...supplierGroups({ canEdit: canAdd, save }), ...custom.groups],
+    [canAdd, save, custom.groups]
   )
-  const listFacts = useMemo(
+  const lanes = useMemo(
     () => ({
-      ...partyListFacts<Party>("supplier", openRow),
-      value: books ? supplierColumns(openRow).terms : undefined,
+      ...customLanes<Party, SupplierRegisterQuery>(custom.groups),
+      type: (
+        query: SupplierRegisterQuery,
+        option: { value: string }
+      ): SupplierRegisterQuery | null =>
+        !query.type || query.type === option.value
+          ? {
+              ...query,
+              type: option.value === "company" ? "company" : "person",
+            }
+          : null,
+      status: (query: SupplierRegisterQuery, option: { value: string }) =>
+        statusLane(query, option.value === "archived"),
     }),
-    [openRow, books]
+    [custom.groups]
   )
-  const columns = useMemo(() => {
-    const byId = supplierColumns(openRow)
-    return shownIds.map((id) => byId[id])
-  }, [openRow, shownIds])
-  const columnOptions = useMemo(
-    () =>
-      OPTIONAL_SUPPLIER_COLUMNS.filter(
-        (column) => books || column.id !== "terms"
-      ),
-    [books]
-  )
-  const exportColumns = useMemo(
-    () => exportColumnsFromTable(columns),
-    [columns]
-  )
-  const download = useRegisterDownload({
-    name: archived ? "Archived suppliers" : "Suppliers",
-    columns: exportColumns,
-    load: (limit) => collectSupplierRows(query, limit),
-  })
-  const columnMenu: RecordsTableColumnMenu = {
-    onSort: (key, next) =>
-      setSort(
-        next
-          ? (`${key as SupplierSortKey}_${next}` as SupplierSort)
-          : DEFAULT_SUPPLIER_SORT
-      ),
-    onMove: (id, offset) => moveColumn(id as SupplierColumn, offset, shownIds),
-    onHide: (id) => {
-      const column = id as OptionalSupplierColumn
-      toggleColumn(column, false)
-      announceHiddenColumn(
-        OPTIONAL_SUPPLIER_COLUMNS.find((item) => item.id === column)?.label ??
-          "Column",
-        () => toggleColumn(column, true)
-      )
-    },
-  }
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <Tabs
-        value={view}
-        onValueChange={(value) => openView(value as SupplierView)}
-      >
-        <WorkspaceToolbar
-          title="Suppliers"
-          titleIcon={DeliveryTruck01Icon}
-          viewRow
-          view={
-            <RegisterViewTabs
-              label="Supplier views"
-              views={SUPPLIER_VIEWS}
-              tabs={tabs.tabs}
-              active={view}
-              onOpen={openView}
-              onAdd={tabs.add}
-              onRemove={tabs.remove}
-            />
-          }
-          search={{
-            id: "supplier-search",
-            label: "Search suppliers",
-            placeholder: PARTY_SEARCH_PLACEHOLDER,
-            shortPlaceholder: "Search",
-            value: text,
-            onValueChange: setText,
-          }}
-          actions={
-            <RegisterDisplayMenu<SupplierSortKey, OptionalSupplierColumn>
-              sortKey={sortKey}
-              direction={direction}
-              options={SUPPLIER_SORT_OPTIONS}
-              onSortChange={(key, next) =>
-                setSort(`${key}_${next}` as SupplierSort)
-              }
-              columns={view === "list" ? undefined : columnOptions}
-              layouts={archived}
-              hiddenColumns={hidden}
-              onToggleColumn={toggleColumn}
-            />
-          }
-          filters={{
-            appliedCount: search.type ? 1 : 0,
-            onClear: () => onSearchChange({ type: undefined }),
-            children: (
-              <FieldGroup>
-                <FilterChoice
-                  id="supplier-type-filter"
-                  icon={Building03Icon}
-                  label="Type"
-                  anyLabel="Any type"
-                  value={search.type ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({
-                      type: SUPPLIER_TYPES.find((type) => type === value),
-                    })
-                  }
-                  options={ENTITY_OPTIONS}
-                />
-              </FieldGroup>
-            ),
-          }}
-          chips={chips}
-          moreLabel="More supplier actions"
-          moreActions={[
-            download,
-            ...(canImport
-              ? [
-                  {
-                    label: "Import CSV or Excel",
-                    onSelect: () => setImportOpen(true),
-                  },
-                ]
-              : []),
-          ]}
-          primaryAction={
-            canAdd
-              ? { label: "Add supplier", shortLabel: "Add", onClick: openAdd }
-              : null
-          }
-        />
-        <RegisterContent
-          layout={
-            view === "list" ? "list" : view === "table" ? "table" : undefined
-          }
-          aria-label={archived ? "Archived suppliers" : "Suppliers"}
-          data-view={view}
-        >
-          <SupplierList
-            listFacts={listFacts}
-            query={query}
-            page={search.page ?? 1}
-            onPageChange={(page) => onSearchChange(pageSearchPatch(page))}
-            columns={columns}
-            empty={
-              <SuppliersEmpty
-                archived={archived}
-                filtered={filtered}
-                onClearFilters={clearFilters}
-              />
-            }
-            selectedId={search.supplier}
-            onOpen={openRow}
-            columnMenu={columnMenu}
+    <DatabaseRegisterPage
+      definition={{
+        title: "Suppliers",
+        icon: DeliveryTruck01Icon,
+        moreLabel: "More supplier actions",
+        noun: ["supplier", "suppliers"],
+        label: (view) =>
+          archivedView(view) ? "Archived suppliers" : "Suppliers",
+        views: {
+          storageKey: SUPPLIER_VIEWS_STORAGE_KEY,
+          defaults: DEFAULT_SUPPLIER_VIEWS,
+          firstGroup: "type",
+        },
+        columns,
+        byView,
+        addProperty: custom.addNew,
+        filters,
+        groups,
+        rowId: supplierId,
+        detail: SUPPLIER_DOCUMENTS_DETAIL,
+        rowLabel: supplierName,
+        face: supplierFace,
+        rowMuted: supplierInactive,
+        search: {
+          label: "Search suppliers",
+          placeholder: PARTY_SEARCH_PLACEHOLDER,
+        },
+        source: {
+          kind: "paged",
+          queryOf: (view, settled) =>
+            supplierQueryOf(view, settled, viewColumns(view)),
+          queryKey: supplierRegisterKey,
+          fetchPage: fetchSupplierPage,
+          lanes,
+          lanePageSize: SUPPLIER_BOARD_PAGE_SIZE,
+        },
+        empty: {
+          icon: DeliveryTruck01Icon,
+          words: suppliersEmptyWords,
+          // Clear filters keeps the Active or Archived choice.
+          keepFilters: (view): Record<string, string[]> =>
+            view.filters.status ? { status: view.filters.status } : {},
+        },
+        loadError: {
+          title: "Suppliers could not be loaded",
+          recovery: "Check the connection and try again.",
+        },
+      }}
+      url={{ search, onChange: onSearchChange }}
+      legacy={[
+        {
+          // A record's Back to archived suppliers.
+          when: (current) => current.view === "archived",
+          view: archivedView,
+          drop: { view: undefined },
+        },
+      ]}
+      record={{
+        key: "supplier",
+        layoutStorageKey: SUPPLIER_LAYOUT_STORAGE_KEY,
+        // Full page opens the supplier's page as a new step, so Back
+        // returns to this register as it was left.
+        fullPage: {
+          open: (row) =>
+            void navigate({
+              to: "/suppliers/$supplierId",
+              params: { supplierId: row.id },
+            }),
+        },
+        render: (slot) => (
+          <SupplierSideSheet
+            partyId={slot.id}
+            row={slot.row}
+            sheetLayout={slot.sheetLayout}
+            ids={slot.ids}
+            onSwitch={slot.onSwitch}
+            onClose={slot.onClose}
+            adding={slot.adding}
+            onAdded={slot.onAdded}
           />
-        </RegisterContent>
-      </Tabs>
-      <SupplierSideSheet
-        partyId={search.supplier ?? addedId ?? undefined}
-        row={sheetRow}
-        sheetLayout={sheetLayout}
-        onClose={() => {
-          setAdding(false)
-          setAddedId(null)
-          onSearchChange({ supplier: undefined })
-        }}
-        adding={canAdd && adding}
-        onAdded={(partyId) => {
-          setAdding(false)
-          setAddedId(partyId)
-          setText("")
-          onSearchChange({
-            view: undefined,
-            q: undefined,
-            type: undefined,
-            supplier: partyId,
-          })
-          toast.success("Supplier saved.")
-        }}
-      />
+        ),
+      }}
+      newRecord={{
+        allowed: canAdd,
+        label: "New supplier",
+        hiddenIn: archivedView,
+        saved: "Supplier saved.",
+      }}
+      moreActions={
+        canImport
+          ? [
+              {
+                label: "Import CSV or Excel",
+                onSelect: () => setImportOpen(true),
+              },
+            ]
+          : []
+      }
+    >
       {canImport ? (
         <PartyImportSheet
           open={importOpen}
@@ -517,97 +287,6 @@ export function SuppliersPage({
           }}
         />
       ) : null}
-    </div>
+    </DatabaseRegisterPage>
   )
-}
-
-function SupplierList({
-  query,
-  page,
-  onPageChange,
-  columns,
-  empty,
-  selectedId,
-  onOpen,
-  columnMenu,
-  listFacts,
-}: {
-  query: SupplierRegisterQuery
-  page: number
-  onPageChange: (page: number) => void
-  columns: RecordsTableColumn<Party>[]
-  empty: ReactNode
-  selectedId: string | undefined
-  onOpen: (row: Party) => void
-  columnMenu: RecordsTableColumnMenu
-  listFacts: RecordListFacts<Party>
-}) {
-  const size = useTablePageSize(PAGE_SIZE_STORAGE_KEY)
-  const register = useSupplierRegisterPage(query, { page, onPageChange, size })
-  return (
-    <RegisterRecords
-      register={register}
-      columns={columns}
-      caption={query.archived ? "Archived suppliers" : "Suppliers"}
-      empty={empty}
-      selectedId={selectedId}
-      onOpen={onOpen}
-      sort={splitSort(query.sort)}
-      columnMenu={columnMenu}
-      listFacts={listFacts}
-      recovery="Suppliers could not be loaded. Check the connection and try again."
-    />
-  )
-}
-
-function SuppliersEmpty({
-  archived,
-  filtered,
-  onClearFilters,
-}: {
-  archived: boolean
-  filtered: boolean
-  onClearFilters: () => void
-}) {
-  const title = filtered
-    ? archived
-      ? "No matching archived suppliers"
-      : "No matching suppliers"
-    : archived
-      ? "No archived suppliers"
-      : "No suppliers yet"
-  const description = filtered
-    ? "Try another name, contact, phone, email or type."
-    : archived
-      ? "Archived suppliers appear here."
-      : "Add the companies and people you buy stock from."
-  // Add supplier stays the header's one primary action (DESIGN layout).
-  return (
-    <RegisterEmpty
-      icon={DeliveryTruck01Icon}
-      title={title}
-      description={description}
-      filtered={filtered}
-      onClearFilters={onClearFilters}
-    />
-  )
-}
-
-/** Every List column by id; the viewer's order and hidden set pick from it. */
-function supplierColumns(
-  onOpen: (row: Party) => void
-): Record<SupplierColumn, RecordsTableColumn<Party>> {
-  const shared = partyRegisterColumns<Party>("supplier", onOpen)
-  return {
-    ...shared,
-    terms: {
-      id: "terms",
-      header: "Pay within",
-      hideable: true,
-      cell: (row) => {
-        const days = row.effective_supplier_payment_terms_days
-        return days === null || days === undefined ? "—" : termsLabel(days)
-      },
-    },
-  }
 }

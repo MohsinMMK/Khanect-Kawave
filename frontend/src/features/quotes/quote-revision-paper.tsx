@@ -53,7 +53,7 @@ export function QuoteRevisionPaper({ quote }: { quote: QuoteRevision }) {
         customerName={snapshot.customer?.display_name ?? "Walk-in customer"}
       >
         <PaperMetaFact
-          label="Valid until (Qatar time)"
+          label="Valid until"
           value={formatShop(quote.expires_at)}
           note={`Version ${quote.revision_number} · ${snapshot.tax_label}`}
         />

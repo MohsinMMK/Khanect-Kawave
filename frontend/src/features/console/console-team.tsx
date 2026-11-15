@@ -1,22 +1,35 @@
 import {
+  CheckmarkCircle02Icon,
+  Clock01Icon,
+  LockPasswordIcon,
+  Mail01Icon,
   UserBlock01Icon,
   UserCheck01Icon,
   UserEdit01Icon,
   UserGroupIcon,
+  UserIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useMemo, useState } from "react"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
-import { ErrorAlert, LoadingBlock } from "@/components/query-state"
-import { SheetMoreMenu } from "@/components/record-sheet-parts"
 import {
-  RecordsTable,
-  type RecordsTableColumn,
-} from "@/components/records-table"
-import { StatusDot } from "@/components/register-cells"
+  DatabaseReadCell,
+  DatabaseTextCell,
+  OptionChip,
+} from "@/components/database/database-cells"
+import type { DatabaseFace } from "@/components/database/database-layouts"
+import {
+  makeView,
+  type DatabaseColumn,
+  type DatabaseGroup,
+  type DatabaseOption,
+  type DatabaseView,
+} from "@/components/database/database-model"
+import { IconTile } from "@/components/icon-tile"
+import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import {
   DropdownMenuGroup,
@@ -29,8 +42,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import type { MessageKey } from "@/lib/i18n/i18n"
+import type { MessageKey, Translate } from "@/lib/i18n/i18n"
 import { characterCount, hasControlCharacter } from "@/lib/profile-api"
 import type { StatusTone } from "@/lib/status-tones"
 
@@ -52,8 +64,15 @@ import {
   formatRelativeTime,
   operatorRoleLabel,
   useConsoleWords,
+  type ConsoleWords,
 } from "./console-format"
-import { useConsoleDownload } from "./use-console-download"
+import {
+  toneOption,
+  toneOptions,
+  type ConsoleFilter,
+} from "./console-database-model"
+import { ConsoleList } from "./console-list"
+import { ConsoleChipButton, ConsoleChips } from "./console-peek"
 import { useConsoleEnded } from "./console-session"
 import {
   ConsoleActionDialog,
@@ -61,8 +80,6 @@ import {
   type ConsoleActionWords,
 } from "./console-action"
 import { useNow } from "./use-now"
-import { TablePager } from "@/components/table-pager"
-import { useTablePaging } from "@/lib/register-state"
 
 /** Matches `parse_name` in `auth/console/operators.rs`. */
 const NAME_MAX_CHARS = 120
@@ -80,22 +97,226 @@ const STATUS_TONE = {
   disabled: "muted",
 } as const satisfies Record<ConsoleTeamMember["status"], StatusTone>
 
+const STATUSES = ["pending", "active", "disabled"] as const
+
 const ROLE_HINT_KEYS = {
   super_admin: "console.team.roleHint.super_admin",
   support: "console.team.roleHint.support",
   viewer: "console.team.roleHint.viewer",
 } as const satisfies Record<ConsoleRole, MessageKey>
 
-type MemberRow = ConsoleTeamMember & { id: string }
+const TEAM_VIEWS_STORAGE_KEY = "kawave.console.team.views.v1"
+
 type Chosen =
   | { kind: "invite" }
   | { kind: "role" | "disable" | "enable"; member: ConsoleTeamMember }
 
+function statusOptions(t: Translate): DatabaseOption[] {
+  return toneOptions(STATUSES, (status) => t(STATUS_KEYS[status]), STATUS_TONE)
+}
+
+function defaultTeamViews(t: Translate): readonly DatabaseView[] {
+  return [
+    makeView({ id: "all", name: t("console.team.caption"), layout: "table" }),
+    makeView({
+      id: "board",
+      name: t("console.team.status"),
+      layout: "board",
+      group: "status",
+      hidden: ["email", "status"],
+    }),
+  ]
+}
+
+function teamFilters(t: Translate): ConsoleFilter<ConsoleTeamMember>[] {
+  return [
+    {
+      id: "role",
+      label: t("console.team.role"),
+      icon: UserEdit01Icon,
+      multiple: true,
+      options: CONSOLE_ROLES.map((role) => ({
+        value: role,
+        label: operatorRoleLabel(role, t),
+      })),
+      matches: (member, chosen) => chosen.includes(member.role),
+    },
+    {
+      id: "status",
+      label: t("console.team.status"),
+      icon: CheckmarkCircle02Icon,
+      multiple: true,
+      options: statusOptions(t),
+      matches: (member, chosen) => chosen.includes(member.status),
+    },
+  ]
+}
+
+function teamGroups(t: Translate): DatabaseGroup<ConsoleTeamMember>[] {
+  return [
+    {
+      id: "status",
+      label: t("console.team.status"),
+      icon: CheckmarkCircle02Icon,
+      options: statusOptions(t),
+      of: (member) => member.status,
+      locked: "An account is turned off or on through its actions",
+    },
+  ]
+}
+
+function memberTile() {
+  return (
+    <IconTile size="xs">
+      <HugeiconsIcon icon={UserIcon} aria-hidden="true" className="size-4" />
+    </IconTile>
+  )
+}
+
+function teamFace(member: ConsoleTeamMember): DatabaseFace {
+  return {
+    title: member.display_name,
+    leading: memberTile(),
+    subtitle: <bdi>{member.email}</bdi>,
+    muted: member.status === "disabled",
+  }
+}
+
+/** Every Team column; an account changes only through the ⋯ menu's actions. */
+function teamColumns(
+  words: ConsoleWords,
+  now: number,
+  operatorId: string
+): DatabaseColumn<ConsoleTeamMember>[] {
+  const { t } = words
+  const statusOption = (member: ConsoleTeamMember) =>
+    toneOption(member.status, (status) => t(STATUS_KEYS[status]), STATUS_TONE)
+  const signedIn = (member: ConsoleTeamMember) =>
+    member.last_sign_in_at
+      ? formatRelativeTime(member.last_sign_in_at, now, words)
+      : t("console.team.neverSignedIn")
+  return [
+    {
+      id: "name",
+      type: "text",
+      label: t("console.team.person"),
+      icon: UserIcon,
+      width: 240,
+      title: true,
+      sortable: true,
+      value: (member) => member.display_name,
+      cell: (member, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
+          {memberTile()}
+          <DatabaseTextCell
+            title
+            value={member.display_name}
+            label={t("console.team.person")}
+            wrapped={wrapped}
+          />
+          {member.operator_id === operatorId ? (
+            <Badge variant="secondary">{t("console.team.you")}</Badge>
+          ) : null}
+        </span>
+      ),
+    },
+    {
+      id: "email",
+      type: "email",
+      label: t("console.team.email"),
+      icon: Mail01Icon,
+      width: 240,
+      sortable: true,
+      value: (member) => member.email,
+      cell: (member, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          <bdi dir="ltr">{member.email}</bdi>
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "role",
+      type: "select",
+      options: CONSOLE_ROLES.map((role) => ({
+        value: role,
+        label: operatorRoleLabel(role, t),
+      })),
+      label: t("console.team.role"),
+      icon: UserEdit01Icon,
+      width: 160,
+      sortable: true,
+      filter: "role",
+      value: (member) => operatorRoleLabel(member.role, t),
+      cell: (member, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          {operatorRoleLabel(member.role, t)}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "status",
+      type: "status",
+      options: statusOptions(t),
+      label: t("console.team.status"),
+      icon: CheckmarkCircle02Icon,
+      width: 150,
+      filter: "status",
+      group: "status",
+      value: (member) => t(STATUS_KEYS[member.status]),
+      preview: (member) => <OptionChip option={statusOption(member)} />,
+      cell: (member, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          <OptionChip option={statusOption(member)} />
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "authenticator",
+      type: "select",
+      label: t("console.team.authenticator"),
+      icon: LockPasswordIcon,
+      width: 170,
+      value: (member) =>
+        t(
+          member.has_authenticator
+            ? "console.team.authenticatorOn"
+            : "console.team.authenticatorOff"
+        ),
+      cell: (member, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          {t(
+            member.has_authenticator
+              ? "console.team.authenticatorOn"
+              : "console.team.authenticatorOff"
+          )}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "signedIn",
+      type: "date",
+      label: t("console.team.lastSignIn"),
+      icon: Clock01Icon,
+      width: 170,
+      sortable: true,
+      value: (member) => member.last_sign_in_at,
+      preview: signedIn,
+      cell: (member, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          {signedIn(member)}
+        </DatabaseReadCell>
+      ),
+    },
+  ]
+}
+
 /**
  * Console › Team: everyone with a Console account, their role, whether
- * their authenticator is set and when they last signed in. A Super admin
- * invites people, changes roles and turns accounts off or on, never their
- * own; the last active Super admin stays.
+ * their authenticator is set and when they last signed in, as a shared
+ * database register (DESIGN.md "Database views"). A Super admin invites
+ * people (New) and, from a member's side peek or its ⋯ menu, changes roles
+ * and turns accounts off or on, never their own; the last active Super
+ * admin stays. Every cell only shows; each change asks why.
  */
 export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
   const words = useConsoleWords()
@@ -114,86 +335,57 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
     if (gone) ended()
   }, [ended, gone])
 
-  const rows: MemberRow[] = (team.data?.members ?? []).map((member) => ({
-    ...member,
-    id: member.operator_id,
-  }))
-  const paging = useTablePaging({
-    rows,
-    storageKey: "kawave.console.team",
-  })
-  const { area: pagingArea } = paging
-  const columns: RecordsTableColumn<MemberRow>[] = [
-    {
-      id: "name",
-      header: t("console.team.person"),
-      width: "identity",
-      exportValue: (member) => `${member.display_name} (${member.email})`,
-      cell: (member) => (
-        <span className="flex min-w-0 flex-col">
-          <span className="flex min-w-0 items-center gap-2">
-            <bdi className="truncate">{member.display_name}</bdi>
-            {member.operator_id === operator.operator_id ? (
-              <Badge variant="secondary">{t("console.team.you")}</Badge>
-            ) : null}
-          </span>
-          <span className="truncate text-xs text-muted-foreground">
-            <bdi>{member.email}</bdi>
-          </span>
-        </span>
-      ),
-    },
-    {
-      id: "role",
-      header: t("console.team.role"),
-      cell: (member) => operatorRoleLabel(member.role, t),
-    },
-    {
-      id: "status",
-      header: t("console.team.status"),
-      kind: "status",
-      cell: (member) => (
-        <StatusDot tone={STATUS_TONE[member.status]}>
-          {t(STATUS_KEYS[member.status])}
-        </StatusDot>
-      ),
-    },
-    {
-      id: "authenticator",
-      header: t("console.team.authenticator"),
-      cell: (member) =>
-        t(
-          member.has_authenticator
-            ? "console.team.authenticatorOn"
-            : "console.team.authenticatorOff"
-        ),
-    },
-    {
-      id: "signedIn",
-      header: t("console.team.lastSignIn"),
-      cell: (member) =>
-        member.last_sign_in_at
-          ? formatRelativeTime(member.last_sign_in_at, now, words)
-          : t("console.team.neverSignedIn"),
-    },
-  ]
-
-  const download = useConsoleDownload({ name: "Console team", columns, rows })
+  const defaults = useMemo(() => defaultTeamViews(t), [t])
+  const columns = useMemo(
+    () => teamColumns(words, now, operator.operator_id),
+    [words, now, operator.operator_id]
+  )
+  const filters = useMemo(() => teamFilters(t), [t])
+  const groups = useMemo(() => teamGroups(t), [t])
+  const rows = useMemo(() => team.data?.members ?? [], [team.data])
+  const canAct = (member: ConsoleTeamMember) =>
+    canChange && member.operator_id !== operator.operator_id
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceToolbar
-        titleBand
+      <ConsoleList<ConsoleTeamMember>
+        label="Console team"
         title={t("console.nav.team")}
         titleIcon={UserGroupIcon}
+        noun={["member", "members"]}
+        storageKey={TEAM_VIEWS_STORAGE_KEY}
+        defaults={defaults}
+        firstGroup="status"
+        columns={columns}
+        filters={filters}
+        groups={groups}
+        rows={rows}
+        rowId={(member) => member.operator_id}
+        rowLabel={(member) => `${member.display_name}, ${member.email}`}
+        face={teamFace}
+        rowMuted={(member) => member.status === "disabled"}
+        searchText={(member) =>
+          `${member.display_name} ${member.email} ${operatorRoleLabel(member.role, t)}`
+        }
+        state={
+          team.isPending || gone ? (
+            <LoadingBlock label={t("console.team.loading")} />
+          ) : team.isError ? (
+            <ErrorAlert
+              error={team.error}
+              title={t("console.team.loadFailed")}
+              onRetry={() => void team.refetch()}
+              isRetrying={team.isFetching}
+            />
+          ) : undefined
+        }
+        emptyIcon={UserGroupIcon}
+        emptyTitle={t("console.team.caption")}
         moreLabel={t("console.team.more")}
-        moreActions={[
-          download,
-          {
-            label: t("console.team.refresh"),
-            onSelect: () => void team.refetch(),
-          },
-        ]}
+        refresh={{
+          label: t("console.team.refresh"),
+          onSelect: () => void team.refetch(),
+        }}
         primaryAction={
           canChange
             ? {
@@ -204,80 +396,85 @@ export function ConsoleTeam({ operator }: { operator: ConsoleOperator }) {
               }
             : null
         }
+        peek={{
+          noun: "member",
+          label: (member) =>
+            `${member.display_name}, ${t("console.team.caption")}`,
+          title: (member) => member.display_name,
+          titleLabel: t("console.team.person"),
+          propertiesLabel: t("console.team.caption"),
+          leading: memberTile(),
+          chips: (member) =>
+            canAct(member) ? (
+              <ConsoleChips
+                label={t("console.team.menu", { name: member.display_name })}
+              >
+                <ConsoleChipButton
+                  icon={UserEdit01Icon}
+                  label={t("console.team.role.action")}
+                  onClick={() => setChosen({ kind: "role", member })}
+                />
+                <ConsoleChipButton
+                  icon={
+                    member.status === "disabled"
+                      ? UserCheck01Icon
+                      : UserBlock01Icon
+                  }
+                  label={t(
+                    member.status === "disabled"
+                      ? "console.team.enable.action"
+                      : "console.team.disable.action"
+                  )}
+                  onClick={() =>
+                    setChosen({
+                      kind: member.status === "disabled" ? "enable" : "disable",
+                      member,
+                    })
+                  }
+                />
+              </ConsoleChips>
+            ) : undefined,
+          menuLabel: (member) =>
+            t("console.team.menu", { name: member.display_name }),
+          menu: (member) =>
+            canAct(member) ? (
+              <>
+                <DropdownMenuGroup>
+                  <DropdownMenuItem
+                    onClick={() => setChosen({ kind: "role", member })}
+                  >
+                    <HugeiconsIcon icon={UserEdit01Icon} aria-hidden="true" />
+                    {t("console.team.role.action")}
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+                <DropdownMenuGroup>
+                  {member.status === "disabled" ? (
+                    <DropdownMenuItem
+                      onClick={() => setChosen({ kind: "enable", member })}
+                    >
+                      <HugeiconsIcon
+                        icon={UserCheck01Icon}
+                        aria-hidden="true"
+                      />
+                      {t("console.team.enable.action")}
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => setChosen({ kind: "disable", member })}
+                    >
+                      <HugeiconsIcon
+                        icon={UserBlock01Icon}
+                        aria-hidden="true"
+                      />
+                      {t("console.team.disable.action")}
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuGroup>
+              </>
+            ) : undefined,
+        }}
       />
-      {team.isPending || gone ? (
-        <LoadingBlock label={t("console.team.loading")} />
-      ) : team.isError ? (
-        <ErrorAlert
-          error={team.error}
-          title={t("console.team.loadFailed")}
-          onRetry={() => void team.refetch()}
-          isRetrying={team.isFetching}
-        />
-      ) : (
-        <div ref={pagingArea} className="flex flex-col">
-          <RecordsTable
-            density="register"
-            rows={paging.rows}
-            columns={columns}
-            caption={t("console.team.caption")}
-            pinFirstColumn
-            rowActions={
-              canChange
-                ? (member) =>
-                    member.operator_id === operator.operator_id ? null : (
-                      <SheetMoreMenu
-                        label={t("console.team.menu", {
-                          name: member.display_name,
-                        })}
-                      >
-                        <DropdownMenuGroup>
-                          <DropdownMenuItem
-                            onClick={() => setChosen({ kind: "role", member })}
-                          >
-                            <HugeiconsIcon
-                              icon={UserEdit01Icon}
-                              aria-hidden="true"
-                            />
-                            {t("console.team.role.action")}
-                          </DropdownMenuItem>
-                        </DropdownMenuGroup>
-                        <DropdownMenuGroup>
-                          {member.status === "disabled" ? (
-                            <DropdownMenuItem
-                              onClick={() =>
-                                setChosen({ kind: "enable", member })
-                              }
-                            >
-                              <HugeiconsIcon
-                                icon={UserCheck01Icon}
-                                aria-hidden="true"
-                              />
-                              {t("console.team.enable.action")}
-                            </DropdownMenuItem>
-                          ) : (
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onClick={() =>
-                                setChosen({ kind: "disable", member })
-                              }
-                            >
-                              <HugeiconsIcon
-                                icon={UserBlock01Icon}
-                                aria-hidden="true"
-                              />
-                              {t("console.team.disable.action")}
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuGroup>
-                      </SheetMoreMenu>
-                    )
-                : undefined
-            }
-            pager={<TablePager {...paging.pager} />}
-          />
-        </div>
-      )}
       <InviteDialog
         open={chosen?.kind === "invite"}
         onClose={() => setChosen(null)}

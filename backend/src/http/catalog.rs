@@ -61,6 +61,15 @@ fn catalog_write(user: &AuthUser) -> Result<(), AppError> {
     user.require_capability(Capability::CatalogWrite)
 }
 
+/// Only the owner sets or changes an item's reference cost (owner decision,
+/// 12 Nov 2026); everyone who sells may see it.
+fn reference_cost_write(user: &AuthUser, present: bool) -> Result<(), AppError> {
+    if present && user.role != Role::Owner {
+        return Err(AppError::forbidden());
+    }
+    Ok(())
+}
+
 pub async fn list_variant_suppliers(
     State(state): State<AppState>,
     user: AuthUser,
@@ -319,6 +328,7 @@ pub async fn create_variant(
 ) -> Result<(StatusCode, Json<Variant>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
+    reference_cost_write(&user, body.reference_cost.is_some())?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
@@ -498,6 +508,7 @@ pub async fn update_variant(
 ) -> Result<Json<Variant>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     catalog_write(&user)?;
+    reference_cost_write(&user, body.reference_cost.is_some())?;
     let pool = &__tenant_pool;
     Ok(Json(
         update_variant_record(pool, &user.id, &id, body).await?,

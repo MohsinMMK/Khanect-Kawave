@@ -6,6 +6,10 @@ import {
   apiTextResponse,
   ApiRequestError,
 } from "@/lib/http"
+import {
+  appendCustomPropertyQuery,
+  type CustomPropertyQuery,
+} from "@/lib/custom-properties"
 import { stepUpBody, type StepUpProof } from "@/lib/google-sign-in"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import type {
@@ -70,6 +74,8 @@ import type {
   LotRegisterPage,
   ItemPricing,
   InventoryLocation,
+  LabelPrinter,
+  LabelPrinterWrite,
   LedgerLine,
   Party,
   PartyEntityType,
@@ -890,6 +896,36 @@ export function patchInventoryLocation(
   )
 }
 
+export function fetchLabelPrinters() {
+  return apiRequest<LabelPrinter[]>("GET", "/api/label-printers")
+}
+
+/** One key per new printer: a retry returns the printer already added. */
+export function createLabelPrinter(
+  body: LabelPrinterWrite & { idempotency_key: string }
+) {
+  return apiRequest<LabelPrinter>("POST", "/api/label-printers", { body })
+}
+
+export function replaceLabelPrinter(
+  id: string,
+  body: LabelPrinterWrite & { expected_version: number }
+) {
+  return apiRequest<LabelPrinter>(
+    "PUT",
+    `/api/label-printers/${encodeURIComponent(id)}`,
+    { body }
+  )
+}
+
+export function removeLabelPrinter(id: string, expectedVersion: number) {
+  return apiRequest<void>(
+    "DELETE",
+    `/api/label-printers/${encodeURIComponent(id)}`,
+    { body: { expected_version: expectedVersion } }
+  )
+}
+
 export function fetchAccounts() {
   return apiRequest<Account[]>("GET", "/api/accounts")
 }
@@ -938,14 +974,23 @@ export function fetchParty(id: string) {
   return apiRequest<Party>("GET", `/api/parties/${id}`)
 }
 
-function registerParams(filters: object): URLSearchParams {
+/**
+ * A register's query: each set filter (a list joined by commas), then the
+ * shop's own property filters and sort.
+ */
+function registerParams(
+  filters: object & CustomPropertyQuery
+): URLSearchParams {
+  const { cp_filters, cp_sort, ...own } = filters
   const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(filters)) {
+  for (const [key, value] of Object.entries(own)) {
     if (value === undefined) continue
-    const text = Array.isArray(value) ? value.join(",") : String(value)
+    const text = Array.isArray(value)
+      ? value.join(",")
+      : String(value as string | number | boolean)
     if (text !== "") params.set(key, text)
   }
-  return params
+  return appendCustomPropertyQuery(params, cp_filters, cp_sort)
 }
 
 /** One page of the Customers register, filtered and ordered by the server. */
@@ -961,7 +1006,7 @@ export function fetchCustomerRegister(
     sort?: CustomerSort
     offset?: number
     limit?: number
-  },
+  } & CustomPropertyQuery,
   signal?: AbortSignal
 ) {
   return apiRequest<CustomerRegisterPage>(
@@ -982,7 +1027,7 @@ export function fetchSupplierRegister(
     sort?: SupplierSort
     offset?: number
     limit?: number
-  },
+  } & CustomPropertyQuery,
   signal?: AbortSignal
 ) {
   return apiRequest<SupplierRegisterPage>(
@@ -1382,6 +1427,8 @@ export function createVariant(
     required_identifier_kind?: string | null
     base_unit_id?: string | null
     trim_id?: string | null
+    /** Owner only; the API refuses it from anyone else. */
+    reference_cost?: string | null
     is_active?: boolean
   }
 ) {
@@ -1402,6 +1449,8 @@ export function updateVariant(
     required_identifier_kind?: string | null
     base_unit_id?: string | null
     trim_id?: string | null
+    /** Owner only; the API refuses it from anyone else. */
+    reference_cost?: string | null
     is_active?: boolean
   }
 ) {
@@ -1615,7 +1664,9 @@ export function fetchDocumentPage(
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(filters)) {
     if (value === undefined) continue
-    const text = Array.isArray(value) ? value.join(",") : String(value)
+    const text = Array.isArray(value)
+      ? value.join(",")
+      : String(value as string | number | boolean)
     if (text !== "") params.set(key, text)
   }
   return apiRequest<DocumentPage>("GET", `/api/documents/page?${params}`, {
@@ -2012,16 +2063,23 @@ export function fetchDevices(params?: DeviceListFilter, signal?: AbortSignal) {
   )
 }
 
+/**
+ * One page of devices after a cursor. The pages follow the device id, so
+ * the endpoint takes the shop's property filters (`cp_filters`) but never
+ * a property sort.
+ */
 export function fetchDevicePage(
   params: DeviceListFilter & {
     cursor?: string | null
     limit?: number
+    cp_filters?: CustomPropertyQuery["cp_filters"]
   },
   signal?: AbortSignal
 ) {
   const search = deviceListSearch(params)
   if (params.cursor) search.set("cursor", params.cursor)
   if (params.limit) search.set("limit", String(params.limit))
+  appendCustomPropertyQuery(search, params.cp_filters)
   const query = search.toString()
   return apiRequest<DevicePage>(
     "GET",

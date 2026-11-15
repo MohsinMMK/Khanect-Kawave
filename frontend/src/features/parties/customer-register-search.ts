@@ -1,34 +1,10 @@
 /**
- * URL search contract for the Customers register (`/customers`). Defaults
- * (List view, every balance and type, every group, A to Z, no open sheet)
- * stay out of the URL.
+ * URL search contract for the Customers register (`/customers`). The
+ * register's views keep their own filters, sort and layout in this browser
+ * (customer-database.tsx); the URL holds only the search, the customer in
+ * the side sheet and two one-shot requests.
  */
-import {
-  optionalSearchChoice,
-  optionalSearchList,
-  optionalSearchPage,
-  optionalSearchText,
-  searchList,
-  searchListValue,
-} from "@/lib/route-search"
-import { sortValues } from "@/lib/register-state"
-import type {
-  CustomerBalance,
-  CustomerSort,
-  CustomerSortKey,
-  PartyEntityType,
-} from "@/lib/types"
-
-/**
- * Register views that appear in the URL. The default List view is omitted;
- * a new view adds its value here, an entry in `CUSTOMER_VIEWS`
- * (customer-register-views.ts) and a branch in the view switch of
- * `CustomersPage` (customers-page.tsx), which renders `CustomerBoard` or
- * `CustomerList`.
- */
-const CUSTOMER_URL_VIEWS = ["list", "board", "archived"] as const
-type CustomerUrlView = (typeof CUSTOMER_URL_VIEWS)[number]
-export type CustomerView = "table" | CustomerUrlView
+import { optionalSearchText } from "@/lib/route-search"
 
 /**
  * Server balance filter (`balance` on `/api/parties/customers`). Overdue owes
@@ -43,80 +19,24 @@ export const CUSTOMER_BALANCES = ["overdue", "owing", "settled"] as const
  */
 export const CUSTOMER_TYPES = ["person", "company"] as const
 
-const CUSTOMER_SORT_KEYS: readonly CustomerSortKey[] = [
-  "name",
-  "owed",
-  "activity",
-  "added",
-]
-/** A to Z: the server default, kept out of the URL. */
-export const DEFAULT_CUSTOMER_SORT: CustomerSort = "name_asc"
-
 export type CustomersSearch = {
-  view?: CustomerUrlView
+  /** Opens the Archived view (a record's Back); the page drops it once open. */
+  view?: "archived"
   q?: string
-  /** Comma list of balances in `CUSTOMER_BALANCES` order. */
-  balance?: string
-  type?: PartyEntityType
-  /** Customer group id. */
-  group?: string
-  sort?: CustomerSort
-  /** The List page from 2; page 1 stays out of the URL. */
-  page?: number
   /** Shows this customer in the side sheet. */
   customer?: string
   /** Opens the add form; the page drops it once open. */
   create?: boolean
 }
 
-/** Every order the register knows: exactly `<key>_<asc|desc>`. */
-const CUSTOMER_SORTS: readonly CustomerSort[] = sortValues(CUSTOMER_SORT_KEYS)
-
-function parseSort(value: unknown): CustomerSort | undefined {
-  const sort = optionalSearchChoice(value, CUSTOMER_SORTS)
-  return sort === DEFAULT_CUSTOMER_SORT ? undefined : sort
-}
-
 export function validateCustomersSearch(
   search: Record<string, unknown>
 ): CustomersSearch {
   return {
-    view: optionalSearchChoice(search.view, CUSTOMER_URL_VIEWS),
+    view: search.view === "archived" ? "archived" : undefined,
     q: optionalSearchText(search.q),
-    balance: optionalSearchList(search.balance, CUSTOMER_BALANCES),
-    type: optionalSearchChoice(search.type, CUSTOMER_TYPES),
-    group: optionalSearchText(search.group),
-    sort: parseSort(search.sort),
-    page: optionalSearchPage(search.page),
     customer: optionalSearchText(search.customer),
     create:
       search.create === true || search.create === "true" ? true : undefined,
   }
-}
-
-export function customerView(search: CustomersSearch): CustomerView {
-  return search.view ?? "table"
-}
-
-/** The chosen balances, in display order; empty means all. */
-export function customerBalanceFilters(
-  search: Pick<CustomersSearch, "balance">
-): CustomerBalance[] {
-  return searchList(search.balance, CUSTOMER_BALANCES)
-}
-
-/** Canonical URL value for chosen balances; undefined for all. */
-export function balanceSearchValue(
-  states: readonly CustomerBalance[]
-): string | undefined {
-  return searchListValue(states, CUSTOMER_BALANCES)
-}
-
-export function customerSort(search: Pick<CustomersSearch, "sort">) {
-  return search.sort ?? DEFAULT_CUSTOMER_SORT
-}
-
-/** The order a newly chosen key starts in: names A to Z, figures largest or newest first. */
-export function initialCustomerDirection(key: CustomerSortKey): "asc" | "desc" {
-  return key === "name" ? "asc" : "desc"
 }

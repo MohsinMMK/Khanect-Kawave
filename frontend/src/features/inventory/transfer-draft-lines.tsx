@@ -1,21 +1,21 @@
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Delete02Icon } from "@hugeicons/core-free-icons"
+import {
+  HashtagIcon,
+  PackageIcon,
+  SmartPhone01Icon,
+} from "@hugeicons/core-free-icons"
 
-import { AppSelect } from "@/components/app-select"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+  DatabasePickerCell,
+  DatabaseQuantityCell,
+  DatabaseReadCell,
+} from "@/components/database/database-cells"
+import { DatabaseLinesTable } from "@/components/database/database-lines-table"
+import { moveLine } from "@/components/database/database-lines-model"
+import type { DatabaseColumn } from "@/components/database/database-model"
 import {
+  lineQuantityValue,
   useVariantTitle,
-  variantOptionLabel,
+  variantPickerOptions,
 } from "@/features/purchases/use-variant-title"
 import { deviceStatusLabel } from "@/lib/staff-labels"
 import type { DeviceView, Variant } from "@/lib/types"
@@ -32,9 +32,9 @@ export type TransferDeviceChoices = ReadonlyMap<
 >
 
 /**
- * New transfer's lines as one editable table: item, device (for items
- * tracked one by one, picked from the From location) and quantity. Below
- * 42rem each line folds into the shared line-item grid.
+ * New transfer's lines on the shared lines table: item, quantity and
+ * device (for items tracked one by one, picked from the From location).
+ * The sheet owns the lines; this only lays them out.
  */
 export function TransferDraftLinesTable({
   lines,
@@ -44,7 +44,9 @@ export function TransferDraftLinesTable({
   itemsDisabled,
   problems,
   onChange,
+  onAdd,
   onRemove,
+  onReorder,
 }: {
   lines: readonly TransferDraftLine[]
   variants: readonly Variant[]
@@ -56,166 +58,140 @@ export function TransferDraftLinesTable({
   /** A shown problem per line, keyed by `local_id`. */
   problems: ReadonlyMap<string, string>
   onChange: (localId: string, patch: Partial<TransferDraftLine>) => void
+  onAdd: () => void
   onRemove: (localId: string) => void
+  onReorder: (lines: TransferDraftLine[]) => void
 }) {
   const itemTitle = useVariantTitle()
-  const itemOptions = variants
-    .filter((variant) => variant.is_active)
-    .map((variant) => ({
-      value: variant.id,
-      label: variantOptionLabel(itemTitle(variant), variant),
-    }))
+  const items = variantPickerOptions(
+    variants.filter((variant) => variant.is_active),
+    itemTitle
+  )
+  const place = new Map(lines.map((line, index) => [line.local_id, index + 1]))
+  const serializedIds = new Set(
+    variants
+      .filter((variant) => variant.tracking_mode === "serialized")
+      .map((variant) => variant.id)
+  )
+
+  const columns: DatabaseColumn<TransferDraftLine>[] = [
+    {
+      id: "item",
+      label: "Item",
+      icon: PackageIcon,
+      width: 300,
+      title: true,
+      // Lines being entered keep the document's order: no rules or sorts.
+      type: "text",
+      noRules: true,
+      value: (line) => items.labelOf(line.variant_id),
+      cell: (line) => (
+        <DatabasePickerCell
+          id={`transfer-variant-${line.local_id}`}
+          title
+          label={`Item ${place.get(line.local_id)}`}
+          value={line.variant_id}
+          options={items.options}
+          placeholder="Choose item"
+          empty="No matching item"
+          disabled={itemsDisabled}
+          onChange={(value) =>
+            onChange(line.local_id, { variant_id: value, device_id: "" })
+          }
+        />
+      ),
+    },
+    {
+      id: "quantity",
+      label: "Quantity",
+      // Where the line's required figure is entered: never hidden.
+      locked: true,
+      icon: HashtagIcon,
+      width: 120,
+      type: "quantity",
+      noRules: true,
+      numeric: true,
+      value: (line) => lineQuantityValue(line.quantity),
+      cell: (line) => (
+        <DatabaseQuantityCell
+          id={`transfer-quantity-${line.local_id}`}
+          label={`Quantity ${place.get(line.local_id)}`}
+          value={line.quantity}
+          onChange={(quantity) => onChange(line.local_id, { quantity })}
+        />
+      ),
+    },
+    {
+      id: "device",
+      label: "Device",
+      // Where the line's required figure is entered: never hidden.
+      locked: true,
+      icon: SmartPhone01Icon,
+      width: 280,
+      type: "identifier",
+      noRules: true,
+      value: (line) => line.device_id || null,
+      cell: (line) => {
+        if (!serializedIds.has(line.variant_id)) {
+          return <DatabaseReadCell>{null}</DatabaseReadCell>
+        }
+        const choices = deviceChoices.get(line.variant_id)
+        const deviceOptions = (choices?.devices ?? [])
+          .filter(
+            (device) =>
+              device.variant_id === line.variant_id &&
+              device.location_id === sourceId
+          )
+          .map((device) => ({
+            value: device.id,
+            label: `${device.identifiers.map((identifier) => identifier.value).join(" · ") || "No IMEI or serial number"} · ${deviceStatusLabel(device.status)}`,
+          }))
+        return (
+          <div className="flex min-w-0 flex-1 flex-col">
+            <DatabasePickerCell
+              id={`transfer-device-${line.local_id}`}
+              label={`Device ${place.get(line.local_id)}`}
+              value={line.device_id}
+              options={deviceOptions}
+              placeholder={
+                !sourceId
+                  ? "Choose From"
+                  : choices && !deviceOptions.length
+                    ? "None at this location"
+                    : "Choose device"
+              }
+              empty="No matching device"
+              disabled={!choices || !sourceId}
+              onChange={(value) =>
+                onChange(line.local_id, { device_id: value })
+              }
+            />
+            {choices && !choices.complete ? (
+              <p className="px-2 pb-2 text-xs text-muted-foreground">
+                Only the first {choices.devices.length} devices here are listed.
+              </p>
+            ) : null}
+          </div>
+        )
+      },
+    },
+  ]
+
   return (
-    <div data-slot="transfer-lines" className="@container min-w-0">
-      <Table grid>
-        <caption className="sr-only">Transfer lines</caption>
-        <TableHeader className="@max-2xl:sr-only">
-          <TableRow>
-            <TableHead>Item</TableHead>
-            <TableHead>Quantity</TableHead>
-            <TableHead>Device</TableHead>
-            <TableHead>
-              <span className="sr-only">Actions</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {lines.map((line, index) => {
-            const variant = variants.find(
-              (candidate) => candidate.id === line.variant_id
-            )
-            const serialized = variant?.tracking_mode === "serialized"
-            const problem = problems.get(line.local_id)
-            const errorId = `transfer-line-${line.local_id}-error`
-            const choices = deviceChoices.get(line.variant_id)
-            const deviceOptions = (choices?.devices ?? [])
-              .filter(
-                (device) =>
-                  device.variant_id === line.variant_id &&
-                  device.location_id === sourceId
-              )
-              .map((device) => ({
-                value: device.id,
-                label: `${device.identifiers.map((identifier) => identifier.value).join(" · ") || "No IMEI or serial number"} · ${deviceStatusLabel(device.status)}`,
-              }))
-            return (
-              <TableRow
-                key={line.local_id}
-                variant="line-item"
-                aria-invalid={problem ? true : undefined}
-              >
-                <TableCell variant="line-item-identity">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <Label
-                      htmlFor={`transfer-variant-${line.local_id}`}
-                      className="sr-only"
-                    >
-                      Item {index + 1}
-                    </Label>
-                    <AppSelect
-                      id={`transfer-variant-${line.local_id}`}
-                      value={line.variant_id}
-                      onChange={(value) =>
-                        onChange(line.local_id, {
-                          variant_id: value,
-                          device_id: "",
-                        })
-                      }
-                      placeholder="Choose item"
-                      options={itemOptions}
-                      disabled={itemsDisabled}
-                      aria-invalid={problem ? true : undefined}
-                      aria-describedby={problem ? errorId : undefined}
-                    />
-                    {problem ? (
-                      <p
-                        id={errorId}
-                        role="alert"
-                        className="text-sm text-destructive"
-                      >
-                        {problem}
-                      </p>
-                    ) : null}
-                  </div>
-                </TableCell>
-                <TableCell variant="line-item-quantity">
-                  <Label
-                    htmlFor={`transfer-quantity-${line.local_id}`}
-                    variant="line-item"
-                  >
-                    Quantity<span className="sr-only"> {index + 1}</span>
-                  </Label>
-                  <Input
-                    id={`transfer-quantity-${line.local_id}`}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={line.quantity}
-                    aria-invalid={problem ? true : undefined}
-                    onChange={(event) =>
-                      onChange(line.local_id, {
-                        quantity: event.target.value,
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell variant="line-item-unit">
-                  <Label
-                    htmlFor={`transfer-device-${line.local_id}`}
-                    variant="line-item"
-                  >
-                    Device<span className="sr-only"> {index + 1}</span>
-                  </Label>
-                  {serialized ? (
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <AppSelect
-                        id={`transfer-device-${line.local_id}`}
-                        value={line.device_id}
-                        placeholder={
-                          !sourceId
-                            ? "Choose From"
-                            : choices && !deviceOptions.length
-                              ? "None at this location"
-                              : "Choose device"
-                        }
-                        disabled={!choices || !sourceId}
-                        options={deviceOptions}
-                        onChange={(value) =>
-                          onChange(line.local_id, { device_id: value })
-                        }
-                      />
-                      {choices && !choices.complete ? (
-                        <p className="text-xs text-muted-foreground">
-                          Only the first {choices.devices.length} devices here
-                          are listed.
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <output
-                      id={`transfer-device-${line.local_id}`}
-                      className="text-muted-foreground"
-                    >
-                      —
-                    </output>
-                  )}
-                </TableCell>
-                <TableCell variant="line-item-action">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Remove item ${index + 1}`}
-                    disabled={lines.length < 2}
-                    onClick={() => onRemove(line.local_id)}
-                  >
-                    <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            )
-          })}
-        </TableBody>
-      </Table>
-    </div>
+    <DatabaseLinesTable
+      label="Transfer lines"
+      storageKey="transfer-draft-lines"
+      columns={columns}
+      rows={lines}
+      rowId={(line) => line.local_id}
+      rowLabel={(_line, index) => `item ${index + 1}`}
+      errors={(line) => ({ item: problems.get(line.local_id) })}
+      onAdd={onAdd}
+      onRemove={onRemove}
+      canRemove={() => lines.length > 1}
+      onMove={(id, to) =>
+        onReorder(moveLine(lines, (line) => line.local_id, id, to))
+      }
+    />
   )
 }

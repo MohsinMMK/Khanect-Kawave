@@ -9,7 +9,6 @@ import {
   AlertTitle,
 } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Frame, FramePanel } from "@/components/ui/frame"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiRequestError, serverRefusalReason } from "@/lib/http"
 import { useT } from "@/lib/i18n/i18n"
@@ -28,51 +27,6 @@ export function LoadingBlock({ label }: { label?: string }) {
       <Skeleton className="h-10 w-full max-w-xl" />
       <Skeleton className="h-24 w-full" />
     </div>
-  )
-}
-
-/** Rows the register's loading frame draws; the panel clips what is not needed. */
-const REGISTER_SKELETON_ROWS = 14
-
-/**
- * A register's loading state: the frame its table will sit in (coss's Frame
- * and a flush panel) with the heading row and rows drawn as Skeletons, so the
- * page keeps its shape while the first rows arrive.
- */
-export function RegisterLoading({ label }: { label?: string }) {
-  const t = useT()
-  return (
-    <Frame
-      data-slot="register-loading"
-      aria-busy="true"
-      aria-label={label ?? t("shell.state.loading")}
-      className="min-h-0 min-w-0 flex-1"
-    >
-      <FramePanel
-        variant="flush"
-        className="flex min-h-40 min-w-0 flex-1 flex-col overflow-hidden"
-      >
-        {Array.from({ length: REGISTER_SKELETON_ROWS + 1 }, (_, index) => (
-          <div
-            key={index}
-            className="flex h-11 shrink-0 items-center gap-4 border-b px-3 last:border-b-0"
-          >
-            {index === 0 ? null : <Skeleton className="size-6 shrink-0" />}
-            <Skeleton className={index === 0 ? "h-3 w-20" : "h-4 w-40"} />
-            <Skeleton
-              className={
-                index === 0
-                  ? "h-3 w-16 max-md:hidden"
-                  : "h-4 w-28 max-md:hidden"
-              }
-            />
-            <Skeleton
-              className={index === 0 ? "ms-auto h-3 w-14" : "ms-auto h-4 w-16"}
-            />
-          </div>
-        ))}
-      </FramePanel>
-    </Frame>
   )
 }
 
@@ -189,7 +143,6 @@ export function QueryGate({
   isRetrying = false,
   errorTitle,
   recovery,
-  loading = "block",
 }: {
   isPending: boolean
   error: unknown
@@ -198,12 +151,8 @@ export function QueryGate({
   isRetrying?: boolean
   errorTitle?: string
   recovery?: string
-  /** `table`: the loading state of a register (see `RegisterLoading`). */
-  loading?: "block" | "table"
 }) {
-  if (isPending) {
-    return loading === "table" ? <RegisterLoading /> : <LoadingBlock />
-  }
+  if (isPending) return <LoadingBlock />
   if (error) {
     return (
       <ErrorAlert

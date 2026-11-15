@@ -1,5 +1,5 @@
 import { RecordPanel } from "@/components/ui/record-panel"
-import { useEffect, useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
@@ -8,17 +8,15 @@ import { DatePickerField } from "@/components/date-picker-field"
 import { AppSelect } from "@/components/app-select"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
-import { RecordsTable } from "@/components/records-table"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-import { StatusDot } from "@/components/register-cells"
-import { staffLabel } from "@/lib/staff-labels"
 import { Button } from "@/components/ui/button"
 import { CompactEmpty } from "@/components/compact-empty"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Table, TableCell, TableFooter, TableRow } from "@/components/ui/table"
+import { DatabaseLinesTotals } from "@/components/database/database-lines-table"
+import { DatabaseStatementPage } from "@/components/database/database-statement-page"
 import {
   fetchAp,
   fetchApCsv,
@@ -34,8 +32,6 @@ import {
   fetchTrialBalance,
   fetchTrialBalanceCsv,
 } from "@/lib/api"
-import { useRegisterDownload } from "@/hooks/use-register-download"
-import type { WorkspaceToolbarMoreAction } from "@/components/workspace-toolbar"
 import type { ExportColumn } from "@/lib/export-table"
 import { keys } from "@/lib/query-keys"
 import { moneyEqual } from "@/lib/money"
@@ -50,135 +46,29 @@ import {
   isTrialBalance,
   type ReportKind,
 } from "./accounting-model"
+import {
+  reportSearchPatch,
+  reportUsesAsOf,
+  reportUsesNameSearch,
+  reportUsesRange,
+  searchReport,
+  searchScope,
+  type ReportScope,
+} from "./accounting-search"
 import { InvalidReport, StatementTable } from "./accounting-ui"
+import { ACCOUNTING_PAGE, type AccountingSearch } from "./accounting-views"
 import {
   accountingReportSheet,
   reportCellText,
   reportCellValue,
   type ReportCell,
 } from "./accounting-report-export"
-import { TablePager } from "@/components/table-pager"
-import { useTablePaging } from "@/lib/register-state"
-
-type PartyBalanceRow = {
-  id: string
-  display_name: string
-  entry_kind: string
-  open_amount: string
-}
-
-/** Open receivables or payables as a fitted register with numbered pages. */
-function PartyBalancesTable({
-  rows,
-  searched,
-  report,
-  resetKey,
-}: {
-  rows: PartyBalanceRow[]
-  searched: boolean
-  report: "receivables" | "payables"
-  resetKey: string
-}) {
-  const paging = useTablePaging({
-    rows,
-    storageKey: "kawave.accounting.party-balances",
-    resetKey,
-  })
-  const { area: pagingArea } = paging
-  return (
-    <div ref={pagingArea} className="flex flex-col">
-      <RecordsTable
-        density="register"
-        columnFit
-        rows={paging.rows}
-        pager={<TablePager {...paging.pager} />}
-        emptyTitle={
-          searched ? "No matching customers or suppliers" : "Nothing open"
-        }
-        emptyDescription={
-          searched
-            ? "Try a different name."
-            : `No open ${report === "receivables" ? "receivables" : "payables"}.`
-        }
-        columns={[
-          {
-            id: "name",
-            header: "Customer or supplier",
-            cell: (row) => row.display_name,
-          },
-          {
-            id: "kind",
-            header: "Entry",
-            cell: (row) => row.entry_kind,
-          },
-          {
-            id: "open",
-            header: "Open",
-            numeric: true,
-            cell: (row) => <MoneyText value={row.open_amount} />,
-          },
-        ]}
-      />
-    </div>
-  )
-}
-
-type LedgerRow = {
-  id: string
-  /** The business date, not the UTC instant it was recorded. */
-  transaction_date: string
-  debit: string
-  credit: string
-  memo: string
-}
-
-/** One account's general ledger entries as a fitted register with numbered pages. */
-function LedgerTable({
-  rows,
-  resetKey,
-}: {
-  rows: LedgerRow[]
-  resetKey: string
-}) {
-  const paging = useTablePaging({
-    rows,
-    storageKey: "kawave.accounting.ledger",
-    resetKey,
-  })
-  const { area: pagingArea } = paging
-  return (
-    <div ref={pagingArea} className="flex flex-col">
-      <RecordsTable
-        density="register"
-        columnFit
-        rows={paging.rows}
-        pager={<TablePager {...paging.pager} />}
-        emptyTitle="No entries"
-        emptyDescription="No entries match this account and date range."
-        columns={[
-          {
-            id: "at",
-            header: "Date",
-            cell: (row) => formatBusinessDate(row.transaction_date),
-          },
-          {
-            id: "debit",
-            header: "Debit",
-            numeric: true,
-            cell: (row) => <MoneyText value={row.debit} />,
-          },
-          {
-            id: "credit",
-            header: "Credit",
-            numeric: true,
-            cell: (row) => <MoneyText value={row.credit} />,
-          },
-          { id: "memo", header: "Memo", cell: (row) => row.memo || "—" },
-        ]}
-      />
-    </div>
-  )
-}
+import {
+  LedgerTable,
+  PartyBalancesTable,
+  ValuedAccessoriesTable,
+  ValuedDevicesTable,
+} from "./report-tables"
 
 /** The server's CSV for a report; the general ledger has none. */
 function fetchReportCsv(
@@ -201,32 +91,61 @@ function fetchReportCsv(
   }
 }
 
+/**
+ * Accounting's Reports: a statement page (`DatabaseStatementPage`) under the
+ * Accounting title band, with the report and its dates in the scope row and
+ * Download first in More. The report, its applied dates, the ledger account
+ * and the party search live in the URL (`accounting-search.ts`), so a report
+ * link opens the same statement, Back returns to the last one and a reload
+ * keeps it. Picking a report, Apply and opening an account's ledger add a
+ * history entry; typing a party search replaces it.
+ */
 export function ReportsPanel({
-  initialReport = "trial_balance",
-  onDownloadAction,
+  search = {},
+  onSearchChange = () => {},
+  onSearchPush,
+  titleBand,
 }: {
-  initialReport?: ReportKind
-  /**
-   * Hands the Download row to the page's More menu (the page owns the
-   * toolbar); `null` when the panel goes away.
-   */
-  onDownloadAction?: (action: WorkspaceToolbarMoreAction | null) => void
+  search?: AccountingSearch
+  /** Replaces the URL's report keys (the party search as it is typed). */
+  onSearchChange?: (patch: Partial<AccountingSearch>) => void
+  /** Adds a history entry (another report, applied dates); replaces without it. */
+  onSearchPush?: (patch: Partial<AccountingSearch>) => void
+  /** The Accounting register switch, as the other sections show it. */
+  titleBand?: { view?: ReactNode; actions?: ReactNode }
 } = {}) {
-  const [report, setReport] = useState<ReportKind>(initialReport)
-  const [draftAsOf, setDraftAsOf] = useState("")
-  const [draftFrom, setDraftFrom] = useState("")
-  const [draftTo, setDraftTo] = useState("")
-  const [draftAccountId, setDraftAccountId] = useState("")
-  const [appliedAsOf, setAppliedAsOf] = useState("")
-  const [appliedFrom, setAppliedFrom] = useState("")
-  const [appliedTo, setAppliedTo] = useState("")
-  const [appliedAccountId, setAppliedAccountId] = useState("")
-  const [partySearch, setPartySearch] = useState("")
+  const pushSearch = onSearchPush ?? onSearchChange
+  const report = searchReport(search)
+  const applied = searchScope(search)
+  const appliedAsOf = applied.asOf
+  const appliedFrom = applied.from
+  const appliedTo = applied.to
+  const appliedAccountId = applied.ledger
+  const partySearch = search.q ?? ""
+
+  // The fields start from the applied scope and start over when it changes
+  // (Apply, another report, Back), so they never show a stale draft.
+  const appliedKey = [
+    report,
+    appliedAsOf,
+    appliedFrom,
+    appliedTo,
+    appliedAccountId,
+  ].join("|")
+  const [draft, setDraft] = useState({ key: appliedKey, ...applied })
+  const current =
+    draft.key === appliedKey ? draft : { key: appliedKey, ...applied }
+  const updateDraft = (patch: Partial<ReportScope>) =>
+    setDraft({ ...current, ...patch })
+  const draftAsOf = current.asOf
+  const draftFrom = current.from
+  const draftTo = current.to
+  const draftAccountId = current.ledger
 
   const selectedReport =
     REPORTS.find((option) => option.value === report) ?? REPORTS[0]
-  const usesAsOf = report === "trial_balance" || report === "balance_sheet"
-  const usesRange = report === "profit_loss" || report === "general_ledger"
+  const usesAsOf = reportUsesAsOf(report)
+  const usesRange = reportUsesRange(report)
   const dateRangeInvalid = Boolean(
     usesRange && draftFrom && draftTo && draftFrom > draftTo
   )
@@ -286,10 +205,8 @@ export function ReportsPanel({
     })
   )
   // The server's CSV has no party search, so a searched list is built here.
-  const searched =
-    (report === "receivables" || report === "payables") &&
-    partySearch.trim() !== ""
-  const download = useRegisterDownload({
+  const searched = reportUsesNameSearch(report) && partySearch.trim() !== ""
+  const download = {
     name: selectedReport.label,
     columns: sheetColumns,
     rows: sheet?.rows ?? [],
@@ -305,24 +222,22 @@ export function ReportsPanel({
             truncated: false,
           }),
     disabled: !sheet,
-  })
-  useEffect(() => {
-    onDownloadAction?.(download)
-    return () => onDownloadAction?.(null)
-  }, [download, onDownloadAction])
+  }
 
   function applyScope() {
     if (dateRangeInvalid) return
-    setAppliedAsOf(draftAsOf)
-    setAppliedFrom(draftFrom)
-    setAppliedTo(draftTo)
-    setAppliedAccountId(draftAccountId)
+    pushSearch(reportSearchPatch(report, current))
   }
 
+  /** A statement row's account opens its ledger over the same dates. */
   function openGeneralLedger(accountId: string) {
-    setDraftAccountId(accountId)
-    setAppliedAccountId(accountId)
-    setReport("general_ledger")
+    pushSearch(
+      reportSearchPatch("general_ledger", {
+        from: appliedFrom,
+        to: appliedTo,
+        ledger: accountId,
+      })
+    )
   }
 
   function renderReport() {
@@ -340,21 +255,20 @@ export function ReportsPanel({
             rows={data.accounts}
             onOpenLedger={openGeneralLedger}
           />
-          <Table grid>
-            <TableFooter>
-              <TableRow>
-                <TableCell>
-                  <span className="font-medium">Total</span>
-                </TableCell>
-                <TableCell variant="numeric">
-                  <MoneyText value={data.total_debit} />
-                </TableCell>
-                <TableCell variant="numeric">
-                  <MoneyText value={data.total_credit} />
-                </TableCell>
-              </TableRow>
-            </TableFooter>
-          </Table>
+          <DatabaseLinesTotals
+            rows={[
+              {
+                label: "Total debit",
+                value: <MoneyText value={data.total_debit} />,
+                strong: true,
+              },
+              {
+                label: "Total credit",
+                value: <MoneyText value={data.total_credit} />,
+                strong: true,
+              },
+            ]}
+          />
           <Badge
             variant={
               moneyEqual(data.total_debit, data.total_credit)
@@ -506,76 +420,13 @@ export function ReportsPanel({
             <SectionTitle level={3} size="sm" className="mb-2">
               Devices
             </SectionTitle>
-            <RecordsTable
-              fit={false}
-              density="register"
-              columnFit
-              rows={data.devices.map((row) => ({ ...row, id: row.device_id }))}
-              emptyTitle="No valued devices"
-              emptyDescription="Only stock you have now is included."
-              columns={[
-                {
-                  id: "status",
-                  header: "Status",
-                  kind: "status",
-                  cell: (row) => (
-                    <StatusDot tone="muted">{staffLabel(row.status)}</StatusDot>
-                  ),
-                },
-                {
-                  id: "location",
-                  header: "Location",
-                  cell: (row) => row.location_code,
-                },
-                {
-                  id: "cost",
-                  header: "Current cost",
-                  numeric: true,
-                  cell: (row) => <MoneyText value={row.current_cost} />,
-                },
-              ]}
-            />
+            <ValuedDevicesTable rows={data.devices} />
           </section>
           <section>
             <SectionTitle level={3} size="sm" className="mb-2">
               Accessories
             </SectionTitle>
-            <RecordsTable
-              fit={false}
-              density="register"
-              columnFit
-              rows={data.accessories.map((row) => ({
-                ...row,
-                id: row.variant_id,
-              }))}
-              emptyTitle="No valued accessories"
-              emptyDescription="Accessories in stock are valued at their average cost."
-              columns={[
-                { id: "sku", header: "Item code", cell: (row) => row.sku },
-                {
-                  id: "location",
-                  header: "Location",
-                  cell: (row) => row.location_code,
-                },
-                {
-                  id: "qty",
-                  header: "Quantity",
-                  cell: (row) => {
-                    const stock = `${row.quantity}${row.base_unit_symbol ? ` ${row.base_unit_symbol}` : ""}`
-                    return row.transaction_quantity_equivalent &&
-                      row.active_pack_symbol
-                      ? `${row.transaction_quantity_equivalent} ${row.active_pack_symbol} → ${stock}`
-                      : stock
-                  },
-                },
-                {
-                  id: "value",
-                  header: "Value",
-                  numeric: true,
-                  cell: (row) => <MoneyText value={row.value} />,
-                },
-              ]}
-            />
+            <ValuedAccessoriesTable rows={data.accessories} />
           </section>
           <div className="flex items-center justify-between border-y-2 py-3 text-lg font-medium lg:col-span-2">
             <span>Total stock value</span>
@@ -587,9 +438,11 @@ export function ReportsPanel({
 
     if (report === "receivables" || report === "payables") {
       if (!isPartyBalances(data)) return <InvalidReport onRetry={retry} />
-      const search = partySearch.trim().toLocaleLowerCase()
+      const nameSearch = partySearch.trim().toLocaleLowerCase()
       const rows = data
-        .filter((row) => row.display_name.toLocaleLowerCase().includes(search))
+        .filter((row) =>
+          row.display_name.toLocaleLowerCase().includes(nameSearch)
+        )
         .map((row) => ({ ...row, id: row.party_id }))
       return (
         <>
@@ -602,14 +455,16 @@ export function ReportsPanel({
               type="search"
               placeholder="Name"
               value={partySearch}
-              onChange={(event) => setPartySearch(event.target.value)}
+              onChange={(event) =>
+                onSearchChange({ q: event.target.value || undefined })
+              }
             />
           </Field>
           <PartyBalancesTable
             rows={rows}
-            searched={Boolean(search)}
+            searched={Boolean(nameSearch)}
             report={report}
-            resetKey={`${report}|${search}`}
+            resetKey={`${report}|${nameSearch}`}
           />
         </>
       )
@@ -639,82 +494,88 @@ export function ReportsPanel({
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <div
-        role="group"
-        aria-label="Report filters"
-        className="flex min-w-0 flex-wrap items-end gap-3"
-      >
-        <p id="report-description" className="sr-only">
-          {selectedReport.description}
-        </p>
-        <Field className="w-full sm:w-72">
-          <FieldLabel htmlFor="report-kind">Report</FieldLabel>
-          <AppSelect
-            id="report-kind"
-            value={report}
-            onChange={(value) => {
-              setReport(value as ReportKind)
-              setPartySearch("")
-            }}
-            placeholder="Choose report"
-            options={REPORTS.map(({ value, label }) => ({ value, label }))}
-            aria-describedby="report-description"
-          />
-        </Field>
-        {usesAsOf ? (
-          <DatePickerField
-            id="report-as-of"
-            label="As of"
-            value={draftAsOf}
-            onChange={setDraftAsOf}
-            className="min-w-0 flex-1 sm:w-44 sm:flex-none"
-          />
-        ) : null}
-        {usesRange ? (
-          <>
+    <DatabaseStatementPage
+      title={ACCOUNTING_PAGE.title}
+      icon={ACCOUNTING_PAGE.icon}
+      moreLabel={ACCOUNTING_PAGE.moreLabel}
+      download={download}
+      titleBand={titleBand}
+      scopeLabel="Report filters"
+      scope={
+        <>
+          <p id="report-description" className="sr-only">
+            {selectedReport.description}
+          </p>
+          <Field className="w-full sm:w-72">
+            <FieldLabel htmlFor="report-kind">Report</FieldLabel>
+            <AppSelect
+              id="report-kind"
+              value={report}
+              onChange={(value) => {
+                const next = value as ReportKind
+                if (next !== report)
+                  pushSearch(reportSearchPatch(next, applied))
+              }}
+              placeholder="Choose report"
+              options={REPORTS.map(({ value, label }) => ({ value, label }))}
+              aria-describedby="report-description"
+            />
+          </Field>
+          {usesAsOf ? (
             <DatePickerField
-              id="report-from"
-              label="From"
-              value={draftFrom}
-              onChange={setDraftFrom}
-              aria-invalid={dateRangeInvalid}
-              className="w-[calc(50%-0.375rem)] sm:w-44"
+              id="report-as-of"
+              label="As of"
+              value={draftAsOf}
+              onChange={(asOf) => updateDraft({ asOf })}
+              className="min-w-0 flex-1 sm:w-44 sm:flex-none"
             />
-            <DatePickerField
-              id="report-to"
-              label="To"
-              value={draftTo}
-              onChange={setDraftTo}
-              aria-invalid={dateRangeInvalid}
-              className="w-[calc(50%-0.375rem)] sm:w-44"
-            />
-          </>
-        ) : null}
-        {report === "general_ledger" ? (
-          <div className="w-full sm:w-72">
-            <AccountField
-              id="gl-acc"
-              label="General ledger account"
-              value={draftAccountId}
-              onChange={setDraftAccountId}
-            />
-          </div>
-        ) : null}
-        {usesAsOf || usesRange ? (
-          <Button
-            type="button"
-            className={usesAsOf ? "shrink-0" : "ms-auto sm:ms-0"}
-            onClick={applyScope}
-            disabled={
-              dateRangeInvalid ||
-              (report === "general_ledger" && !draftAccountId)
-            }
-          >
-            Apply
-          </Button>
-        ) : null}
-      </div>
+          ) : null}
+          {usesRange ? (
+            <>
+              <DatePickerField
+                id="report-from"
+                label="From"
+                value={draftFrom}
+                onChange={(from) => updateDraft({ from })}
+                aria-invalid={dateRangeInvalid}
+                className="w-[calc(50%-0.375rem)] sm:w-44"
+              />
+              <DatePickerField
+                id="report-to"
+                label="To"
+                value={draftTo}
+                onChange={(to) => updateDraft({ to })}
+                aria-invalid={dateRangeInvalid}
+                className="w-[calc(50%-0.375rem)] sm:w-44"
+              />
+            </>
+          ) : null}
+          {report === "general_ledger" ? (
+            <div className="w-full sm:w-72">
+              <AccountField
+                id="gl-acc"
+                label="General ledger account"
+                value={draftAccountId}
+                onChange={(ledger) => updateDraft({ ledger })}
+              />
+            </div>
+          ) : null}
+          {usesAsOf || usesRange ? (
+            <Button
+              type="button"
+              className={usesAsOf ? "shrink-0" : "ms-auto sm:ms-0"}
+              onClick={applyScope}
+              disabled={
+                dateRangeInvalid ||
+                (report === "general_ledger" && !draftAccountId)
+              }
+            >
+              Apply
+            </Button>
+          ) : null}
+        </>
+      }
+    >
       {dateRangeInvalid ? (
         <p role="alert" className="text-sm text-destructive">
           From date must be on or before To date.
@@ -756,6 +617,6 @@ export function ReportsPanel({
           )}
         </div>
       </section>
-    </div>
+    </DatabaseStatementPage>
   )
 }

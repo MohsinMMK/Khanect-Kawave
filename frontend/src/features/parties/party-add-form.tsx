@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react"
+import { Fragment, useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Building03Icon,
@@ -7,6 +7,11 @@ import {
 } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
+import {
+  DatabaseNewProperties,
+  DatabaseNewProperty,
+  DatabaseNewTitle,
+} from "@/components/database/database-new-record"
 import { errorMessage } from "@/components/form-utils"
 import { PhoneNumberInput } from "@/components/phone-number-input"
 import {
@@ -17,6 +22,10 @@ import {
 import { ChoiceTiles, type ChoiceTile } from "@/components/record-sheet-parts"
 import { SettingsFieldPair } from "@/components/settings-rows"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import {
+  DatabaseCellInput,
+  DatabasePropertyValue,
+} from "@/components/ui/database"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -73,22 +82,26 @@ const WORDS: Record<
   PartyKind,
   {
     noun: string
+    label: string
     title: string
     otherRole: string
   }
 > = {
   customer: {
     noun: "customer",
+    label: "Customer",
     title: "Add customer",
     otherRole: "Also a supplier",
   },
   supplier: {
     noun: "supplier",
+    label: "Supplier",
     title: "Add supplier",
     otherRole: "Also a customer",
   },
   both: {
     noun: "customer",
+    label: "Customer",
     title: "Add trade-in customer",
     otherRole: "",
   },
@@ -113,6 +126,7 @@ export function usePartyAdd({
   initialName = "",
   existingParties,
   onCreated,
+  onPage = false,
 }: {
   kind: PartyKind
   /** The sheet is open on the add form. */
@@ -127,15 +141,17 @@ export function usePartyAdd({
   existingParties?: readonly ExistingParty[]
   /** The new (or reused) record's id. */
   onCreated: (partyId: string) => void | Promise<void>
+  /**
+   * The form is a property page in the register's peek
+   * (`DatabaseNewRecord`): the type starts chosen, as in a sale.
+   */
+  onPage?: boolean
 }) {
   const queryClient = useQueryClient()
   const words = WORDS[kind]
   const idPrefix = `new-${kind === "supplier" ? "supplier" : "customer"}`
-  const startType: PartyEntityType | null = origin
-    ? kind === "supplier"
-      ? "company"
-      : "person"
-    : null
+  const startType: PartyEntityType | null =
+    origin || onPage ? (kind === "supplier" ? "company" : "person") : null
   const nameRef = useRef<HTMLInputElement>(null)
   const [type, setType] = useState<PartyEntityType | null>(startType)
   const [values, setValues] = useState<PartyAddValues>({
@@ -195,8 +211,13 @@ export function usePartyAdd({
     addRole.reset()
   }
 
+  /**
+   * The new record's profile is already in the cache, so it shows at once;
+   * the lists and pickers refresh behind it instead of holding it up. A
+   * failure of `onCreated` still fails the save and shows its message.
+   */
   async function finish(partyId: string) {
-    await refreshPartyViews(queryClient)
+    void refreshPartyViews(queryClient).catch(() => undefined)
     await onCreated(partyId)
     reset()
   }
@@ -348,6 +369,37 @@ export function usePartyAdd({
       </Collapsible>
     ) : null
 
+  // A possible duplicate and a failed save, under the fields.
+  const notes = (
+    <>
+      <PossibleMatches
+        idPrefix={idPrefix}
+        kind={kind}
+        matches={matches}
+        pending={pending}
+        usingId={using?.id}
+        confirmedDistinct={confirmedDistinct}
+        onConfirmedDistinctChange={setConfirmedDistinct}
+        onUse={async (party) => {
+          setUsing(party)
+          if (hasKind(party, kind)) await finish(party.id)
+          else addRole.mutate(party)
+        }}
+      />
+      {submitted && matches.length > 0 && !confirmedDistinct ? (
+        <p role="alert" className="text-sm text-destructive">
+          Use the existing record, or tick that this is a different one.
+        </p>
+      ) : null}
+      {failure ? (
+        <Alert variant="destructive">
+          <AlertTitle>Not saved</AlertTitle>
+          <AlertDescription>{errorMessage(failure)}</AlertDescription>
+        </Alert>
+      ) : null}
+    </>
+  )
+
   const body =
     type === null ? (
       <ChoiceTiles label="Type" choices={typeChoices} onChoose={setType} />
@@ -408,31 +460,7 @@ export function usePartyAdd({
           </RecordFieldSection>
         ) : null}
         {moreDetails}
-        <PossibleMatches
-          idPrefix={idPrefix}
-          kind={kind}
-          matches={matches}
-          pending={pending}
-          usingId={using?.id}
-          confirmedDistinct={confirmedDistinct}
-          onConfirmedDistinctChange={setConfirmedDistinct}
-          onUse={async (party) => {
-            setUsing(party)
-            if (hasKind(party, kind)) await finish(party.id)
-            else addRole.mutate(party)
-          }}
-        />
-        {submitted && matches.length > 0 && !confirmedDistinct ? (
-          <p role="alert" className="text-sm text-destructive">
-            Use the existing record, or tick that this is a different one.
-          </p>
-        ) : null}
-        {failure ? (
-          <Alert variant="destructive">
-            <AlertTitle>Not saved</AlertTitle>
-            <AlertDescription>{errorMessage(failure)}</AlertDescription>
-          </Alert>
-        ) : null}
+        {notes}
       </RecordSections>
     )
 
@@ -441,24 +469,146 @@ export function usePartyAdd({
       values[field].trim() !== (field === "name" ? initialName.trim() : "")
   )
 
+  const dirty =
+    typed || alsoOtherRole || (startType !== null && type !== startType)
+  const icon =
+    type === null ? UserAdd01Icon : company ? Building03Icon : UserIcon
+  const saveWords = create.isPending
+    ? "Saving…"
+    : origin
+      ? "Save and select"
+      : `Save ${words.noun}`
+
+  // The property page (`onPage`): the large name, then one line per field.
+  const pageField = (
+    field: keyof PartyAddValues,
+    props: {
+      label: string
+      kind?: "text" | "email" | "phone"
+      problem?: string
+    }
+  ) => {
+    const id = `${idPrefix}-${field}`
+    const problem = shownProblem(props.problem)
+    const fieldProps = {
+      id,
+      disabled: pending,
+      "aria-invalid": problem ? true : undefined,
+      "aria-describedby": problem ? `${id}-error` : undefined,
+    }
+    return (
+      <DatabaseNewProperty label={props.label} htmlFor={id} problem={problem}>
+        {props.kind === "phone" ? (
+          <PhoneNumberInput
+            {...fieldProps}
+            value={values[field]}
+            maxLength={28}
+            onChange={(value) => update(field, value)}
+          />
+        ) : (
+          <DatabasePropertyValue>
+            <DatabaseCellInput
+              {...fieldProps}
+              type={props.kind === "email" ? "email" : "text"}
+              dir={props.kind === "email" ? "ltr" : "auto"}
+              maxLength={props.kind === "email" ? 254 : 200}
+              placeholder="Empty"
+              value={values[field]}
+              onChange={(event) => update(field, event.target.value)}
+            />
+          </DatabasePropertyValue>
+        )}
+      </DatabaseNewProperty>
+    )
+  }
+  const pageFormId = `${idPrefix}-page`
+  const page = {
+    formId: pageFormId,
+    title: (
+      <DatabaseNewTitle
+        id={`${idPrefix}-name`}
+        icon={icon}
+        label="Name"
+        placeholder={company ? "Company name" : `${words.label} name`}
+        inputRef={nameRef}
+        value={values.name}
+        onChange={(next) => update("name", next)}
+        problem={shownProblem(problems.name)}
+        disabled={pending}
+      />
+    ),
+    properties: (
+      <Fragment key={round}>
+        <DatabaseNewProperties label={`${words.label} details`}>
+          <DatabaseNewProperty label="Type" htmlFor={`${idPrefix}-type`}>
+            <AppSelect
+              id={`${idPrefix}-type`}
+              value={type ?? "person"}
+              disabled={pending}
+              onChange={(next) =>
+                setType(next === "company" ? "company" : "person")
+              }
+              placeholder="Type"
+              options={[
+                { value: "person", label: "Person" },
+                { value: "company", label: "Company" },
+              ]}
+            />
+          </DatabaseNewProperty>
+          {pageField("phone", {
+            label: "Mobile",
+            kind: "phone",
+            problem: problems.phone,
+          })}
+          {pageField("email", {
+            label: "Email",
+            kind: "email",
+            problem: problems.email,
+          })}
+          {company ? (
+            <>
+              {pageField("contactName", { label: "Contact person" })}
+              {pageField("contactRole", { label: "Job title" })}
+              {pageField("contactPhone", {
+                label: "Contact mobile",
+                kind: "phone",
+                problem: problems.contactPhone,
+              })}
+              {pageField("contactEmail", {
+                label: "Contact email",
+                kind: "email",
+                problem: problems.contactEmail,
+              })}
+            </>
+          ) : null}
+        </DatabaseNewProperties>
+        <div className="flex flex-col gap-3 ps-6">{notes}</div>
+      </Fragment>
+    ),
+    save: (
+      <Button type="submit" form={pageFormId} disabled={pending}>
+        {saveWords}
+      </Button>
+    ),
+    onSubmit: submit,
+    dirty,
+  }
+
   return {
     /** The header icon, where the new record's picture will go. */
-    icon: type === null ? UserAdd01Icon : company ? Building03Icon : UserIcon,
+    icon,
+    /** The add form as a property page in the peek (`DatabaseNewRecord`). */
+    page,
     /** The RecordAddSheet settings for the add form. */
     sheet: {
       title: words.title,
-      dirty:
-        typed || alsoOtherRole || (startType !== null && type !== startType),
+      dirty,
       pending,
       form: { onSubmit: submit, noValidate: true },
       footer:
         type === null ? null : (
           <Button type="submit" disabled={pending}>
-            {create.isPending
-              ? "Saving…"
-              : origin
-                ? "Save and select"
-                : `Save ${words.noun}`}
+            {saveWords}
           </Button>
         ),
     },

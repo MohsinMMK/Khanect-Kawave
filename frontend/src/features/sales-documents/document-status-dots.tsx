@@ -1,4 +1,4 @@
-import { StatusDot } from "@/components/register-cells"
+import { DatabaseStatusChip } from "@/components/database/database-cells"
 import type { StatusTone } from "@/lib/status-tones"
 import {
   documentStatusPresentation,
@@ -26,9 +26,9 @@ function PresentationDot({
   presentation: StatusPresentation
 }) {
   return (
-    <StatusDot tone={DOT_TONES[presentation.variant]}>
+    <DatabaseStatusChip tone={DOT_TONES[presentation.variant]}>
       {presentation.label}
-    </StatusDot>
+    </DatabaseStatusChip>
   )
 }
 

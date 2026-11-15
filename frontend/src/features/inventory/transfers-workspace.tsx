@@ -1,10 +1,5 @@
-import { RegisterContent } from "@/components/register-content"
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
-import { FilterChoice } from "@/components/filter-fields"
-import { useEffect, useRef, useState } from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
-import { useRegisterDownload } from "@/hooks/use-register-download"
-import { exportColumnsFromTable } from "@/lib/export-table"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   DeliveryReturn01Icon,
   Location01Icon,
@@ -13,37 +8,19 @@ import { toast } from "@/lib/toast"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { RegisterEmpty } from "@/components/register-empty"
-import {
-  Empty,
-  EmptyContent,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty"
-import { RegisterDisplayMenu } from "@/components/register-display-menu"
-import { RegisterViewTabs } from "@/components/register-view-tabs"
-import { Tabs } from "@/components/ui/tabs"
-import { useRegisterTabs } from "@/lib/register-preferences"
+import { DatabaseRegisterPage } from "@/components/database/database-register-page"
+import type { DatabaseLegacyLink } from "@/components/database/use-database-register-page"
 import { errorMessage } from "@/components/form-utils"
-import { PermissionAlert, QueryGate } from "@/components/query-state"
-import { useInPlaceRecordPage } from "@/components/record-page-model"
-import {
-  useRecordAddMode,
-  useSheetLayout,
-} from "@/components/record-sheet-model"
-import { RecordsTable } from "@/components/records-table"
+import { useRecordAddMode } from "@/components/record-sheet-model"
+import { DiscardChangesDialog } from "@/components/leave-guard-dialog"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { FieldGroup } from "@/components/ui/field"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import {
   cancelTransfer,
   createTransfer,
   dispatchTransfer,
-  fetchInventoryLocations,
   fetchTransfer,
   fetchTransfers,
   fetchVariants,
@@ -54,54 +31,51 @@ import {
 import { isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
-import type { InventoryTransfer } from "@/lib/types"
+import type { InventoryTransfer, TransferSummary } from "@/lib/types"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
-import { locationLabel } from "@/lib/location-label"
-import {
-  pageOfRows,
-  readSort,
-  useRegisterColumns,
-  useTablePagingState,
-} from "@/lib/register-state"
 import { useDeviceLabels } from "@/lib/use-device-labels"
-import { useUrlSearchText } from "@/lib/use-url-search-text"
 import { Link, useNavigate } from "@tanstack/react-router"
-import {
-  matchesSearch,
-  sortRows,
-  useInventorySearch,
-} from "./inventory-register"
+import { type TransferSearch, useInventorySearch } from "./inventory-search"
 import { useVariantTitle } from "@/features/purchases/use-variant-title"
+import { useInventoryLocations } from "./inventory-locations"
 import { TransferDraftSheet } from "./transfer-draft-sheet"
 import type { CreateTransferCommand } from "./transfer-draft-model"
 import {
+  DEFAULT_TRANSFER_VIEWS,
+  TRANSFER_VIEWS_STORAGE_KEY,
+  transferColumns,
+  transferFace,
+  transferFilters,
+  transferGroups,
+  transferInView,
+  transferRowLabel,
+  transferSearchText,
+} from "./transfer-database"
+import {
   TRANSFER_LAYOUT_STORAGE_KEY,
-  TransferDetails,
   TransferItems,
   TransferSheet,
 } from "./transfer-sheet"
-import { transferColumns } from "./transfer-register-columns"
-import {
-  DEFAULT_TRANSFER_SORT,
-  DEFAULT_TRANSFER_TABS,
-  OPTIONAL_TRANSFER_COLUMNS,
-  TRANSFER_COLUMN_IDS,
-  TRANSFER_SORT_KEYS,
-  TRANSFER_SORT_OPTIONS,
-  TRANSFER_TABS_STORAGE_KEY,
-  TRANSFER_VIEWS,
-  inTransferView,
-  transferRoute,
-  type OptionalTransferColumn,
-  type TransferColumn,
-  type TransferSearch,
-  type TransferSortKey,
-  type TransferView,
-} from "./transfer-register-model"
-import { TablePager } from "@/components/table-pager"
 
-const SECOND_LOCATION_REASON_ID = "transfer-second-location"
 const SECOND_LOCATION_REASON = "Add a second location to move stock."
+
+const transferRowId = (row: TransferSummary) => row.id
+
+/**
+ * Older links carry the tab, location and sort: the Open or Done tab and
+ * the location open once, and all three leave the URL.
+ */
+const TRANSFER_LEGACY_LINKS: readonly DatabaseLegacyLink<TransferSearch>[] = [
+  {
+    when: (search) => Boolean(search.view || search.location || search.sort),
+    view: (view, search) =>
+      (search.view === "open" || search.view === "done") &&
+      view.id === search.view,
+    filters: (search): Record<string, string[]> =>
+      search.location ? { location: [search.location] } : {},
+    drop: { view: undefined, location: undefined, sort: undefined },
+  },
+]
 
 type MovementCommand = {
   transferId: string
@@ -133,43 +107,14 @@ export function TransfersWorkspace({
     routeSearch,
     onRouteSearchChange
   )
-  const transferLayout = useSheetLayout(TRANSFER_LAYOUT_STORAGE_KEY, {
-    onPhones: true,
-  })
-  const transferPage = useInPlaceRecordPage(search.transfer)
   // The open transfer's sheet follows `transfer=<id>`.
   const selectedId = search.transfer ?? null
   const setSelectedId = (id: string | null) =>
     onSearchChange({ transfer: id ?? undefined })
   // A closing sheet keeps showing its transfer until it has slid away.
   const { viewId: shownId } = useRecordAddMode({ recordId: search.transfer })
-  const view: TransferView = search.view ?? "all"
-  const tabs = useRegisterTabs(
-    TRANSFER_TABS_STORAGE_KEY,
-    TRANSFER_VIEWS,
-    DEFAULT_TRANSFER_TABS
-  )
-  const [searchText, setSearchText] = useUrlSearchText(search.q ?? "", (q) =>
-    onSearchChange({ q })
-  )
-  const sort = readSort(search.sort, TRANSFER_SORT_KEYS, DEFAULT_TRANSFER_SORT)
-  const setSort = (key: TransferSortKey, direction: "asc" | "desc") => {
-    const next = `${key}_${direction}` as const
-    onSearchChange({ sort: next === DEFAULT_TRANSFER_SORT ? undefined : next })
-  }
-  const registerColumns = useRegisterColumns<
-    TransferColumn,
-    OptionalTransferColumn
-  >({
-    storageKey: "kawave.transfers",
-    ids: TRANSFER_COLUMN_IDS,
-    optional: OPTIONAL_TRANSFER_COLUMNS,
-    onSort: (key, direction) => {
-      if (direction) setSort(key as TransferSortKey, direction)
-      else onSearchChange({ sort: undefined })
-    },
-  })
   const [draftOpen, setDraftOpen] = useState(false)
+  const [confirmClose, setConfirmClose] = useState(false)
   const navigate = useNavigate({ from: "/transfers" })
   // The phone dock's New transfer arrives as ?create=true.
   useEffect(() => {
@@ -246,11 +191,14 @@ export function TransfersWorkspace({
     queryFn: fetchTransfers,
     enabled: canUse,
   })
-  const locations = useQuery({
-    queryKey: keys.inventoryLocations,
-    queryFn: fetchInventoryLocations,
-    enabled: canUse,
-  })
+  const locations = useInventoryLocations(canUse)
+  const { name: locationName, options: locationOptions, selectable } = locations
+  const columns = useMemo(() => transferColumns(locationName), [locationName])
+  const filters = useMemo(
+    () => transferFilters(locationOptions),
+    [locationOptions]
+  )
+  const groups = useMemo(() => transferGroups(), [])
   // Item and device names are only read by an open transfer's lines.
   const variants = useQuery({
     queryKey: keys.variants,
@@ -470,112 +418,34 @@ export function TransfersWorkspace({
     movement.isPending ||
     movementUncertain
 
-  const pagingState = useTablePagingState({
-    storageKey: "kawave.transfers",
-    resetKey: `${view}|${searchText}|${search.location ?? ""}`,
-  })
-  // Declared before the permission check; the rows and columns it reads
-  // exist by the time a download is chosen.
-  const download = useRegisterDownload({
-    name: "Transfers",
-    columns: () => exportColumnsFromTable(columns),
-    rows: () => rows,
-    disabled: (list.data ?? []).length === 0,
-  })
-  if (!canUse) {
-    return (
-      <div className="flex min-w-0 flex-col gap-6">
-        <WorkspaceToolbar
-          titleBand
-          title="Transfers"
-          titleIcon={DeliveryReturn01Icon}
-        />
-        <PermissionAlert action="view transfers" />
-      </div>
-    )
-  }
+  const allRows = list.data ?? []
 
-  const locationName = (id: string) => {
-    const found = (locations.data ?? []).find((location) => location.id === id)
-    return found ? locationLabel(found) : "Unknown location"
-  }
   const itemName = (variantId: string) => {
     const variant = variants.data?.find((item) => item.id === variantId)
     if (variant) return itemTitle(variant)
     return variants.isPending ? "Item" : "Unknown item"
   }
-  const selectable = (locations.data ?? []).filter(
-    (location) => location.id !== "loc_transit"
-  )
   // A transfer needs two real locations; until then, point to Settings.
   const needsSecondLocation =
-    locations.isSuccess &&
+    locations.query.isSuccess &&
     selectable.filter((location) => location.is_active).length < 2
   const transfer = detail.data
-  const openTransfer = (id: string) => {
-    if (postingLocked) return
-    if (transferLayout.fullPage && onSearchPush) {
-      transferPage.opened(id)
-      onSearchPush({ transfer: id })
-    } else setSelectedId(id)
-    setLegQty({})
-    clearLossEntry()
-    setActionError(null)
-  }
-  const openView = (next: TransferView) =>
-    onSearchChange({ view: next === "all" ? undefined : next })
-  const allRows = list.data ?? []
-  const filteredRows = allRows.filter(
-    (row) =>
-      inTransferView(view, row.status) &&
-      (!search.location ||
-        row.source_location_id === search.location ||
-        row.dest_location_id === search.location) &&
-      matchesSearch(searchText, [
-        locationName(row.source_location_id),
-        locationName(row.dest_location_id),
-        row.note,
-      ])
-  )
-  const rows = sortRows(filteredRows, sort.direction, (row) =>
-    sort.key === "created"
-      ? row.created_at
-      : sort.key === "sent"
-        ? row.dispatched_at
-        : transferRoute(row, locationName)
-  )
-  const paging = pageOfRows(rows, pagingState)
-  const { area: pagingArea } = paging
-  const columnsById = transferColumns({
-    locationName,
-    onOpen: (row) => openTransfer(row.id),
-    openDisabled: postingLocked,
-  })
-  const columns = registerColumns.shownIds.map((id) => columnsById[id])
-  const filtered = Boolean(searchText.trim() || search.location)
-  const clearFilters = () => {
-    setSearchText("")
-    onSearchChange({ q: undefined, location: undefined })
-  }
-  const locationOptions = selectable.map((location) => ({
-    value: location.id,
-    label: locationLabel(location),
-  }))
-  const chips = search.location
-    ? [
-        {
-          key: "location",
-          kind: "Location",
-          label: locationName(search.location),
-          clearLabel: "Clear location filter",
-          onClear: () => onSearchChange({ location: undefined }),
-        },
-      ]
-    : []
-  const shownSummary = allRows.find((row) => row.id === shownId)
-  const sheetRoute = transfer ?? shownSummary
   const sheetOpen = selectedId !== null
-  const pageOpen = transferLayout.fullPage && sheetOpen
+  // Opening or switching to another transfer clears what was typed for the
+  // last one. While a movement posts or its outcome is unknown, another
+  // transfer cannot open; closing still works.
+  const guardTransfer =
+    (write: (patch: Partial<TransferSearch>) => void) =>
+    (patch: Partial<TransferSearch>) => {
+      const next = patch.transfer
+      if (next !== undefined && next !== search.transfer) {
+        if (postingLocked) return
+        setLegQty({})
+        clearLossEntry()
+        setActionError(null)
+      }
+      write(patch)
+    }
 
   // Send, receive, return, loss and discard errors show beside the open
   // transfer (in its sheet), or on the page when no transfer is open.
@@ -612,7 +482,7 @@ export function TransfersWorkspace({
   )
 
   const closeTransfer = () => setSelectedId(null)
-  // Typed quantities or a loss entry make closing the drawer ask first; an
+  // Typed quantities or a loss entry make closing the peek ask first; an
   // unconfirmed movement is held by the lock instead.
   const transferDirty =
     !postingLocked &&
@@ -622,186 +492,51 @@ export function TransfersWorkspace({
       lossReason !== "loss" ||
       lossNote.trim()
     )
-  const transferSheet = (
-    <TransferSheet
-      open={sheetOpen}
-      onClose={closeTransfer}
-      title={sheetRoute ? transferRoute(sheetRoute, locationName) : "Transfer"}
-      locked={postingLocked}
-      alerts={sheetOpen ? actionAlerts : null}
-      shown={shownId !== undefined}
-      detail={detail}
-      details={
-        transfer ? (
-          <TransferDetails transfer={transfer} locationName={locationName} />
-        ) : null
-      }
-      items={
-        transfer ? (
-          <TransferItems
-            transfer={transfer}
-            itemName={itemName}
-            deviceName={deviceName}
-            canManage={canManage}
-            canWriteOff={user?.role === "owner"}
-            locked={postingLocked}
-            quantities={legQty}
-            onQuantityChange={(lineId, value) =>
-              setLegQty((current) => ({ ...current, [lineId]: value }))
-            }
-            sending={dispatch.isPending}
-            onSend={() => dispatch.mutate(transfer)}
-            discarding={cancel.isPending}
-            onDiscard={() => cancel.mutate(transfer)}
-            onReceive={() => submitMovement("receive", transfer)}
-            onReturn={() => submitMovement("return", transfer)}
-            loss={{
-              period: lossPeriod,
-              reason: lossReason,
-              note: lossNote,
-              onPeriodChange: setLossPeriod,
-              onReasonChange: setLossReason,
-              onNoteChange: setLossNote,
-            }}
-            writingOff={movement.isPending}
-            onWriteOff={() => submitMovement("loss", transfer)}
-          />
-        ) : null
-      }
-      sheetLayout={transferLayout}
-      presentation={pageOpen ? "page" : "drawer"}
-      onBack={() => transferPage.back(closeTransfer)}
-      dirty={transferDirty}
-      onDiscard={() => {
-        setLegQty({})
-        clearLossEntry()
-      }}
-    />
-  )
+  const requestClose = () => {
+    if (transferDirty) setConfirmClose(true)
+    else closeTransfer()
+  }
 
   return (
-    <>
-      {pageOpen ? transferSheet : null}
-      <Tabs
-        hidden={pageOpen}
-        value={view}
-        onValueChange={(value) => openView(value as TransferView)}
-        className="min-w-0"
-      >
-        <WorkspaceToolbar
-          title="Transfers"
-          titleIcon={DeliveryReturn01Icon}
-          viewRow
-          view={
-            <RegisterViewTabs
-              label="Transfer views"
-              views={TRANSFER_VIEWS}
-              tabs={tabs.tabs}
-              active={view}
-              onOpen={openView}
-              onAdd={tabs.add}
-              onRemove={tabs.remove}
-            />
-          }
-          search={{
-            id: "transfer-search",
-            label: "Search transfers",
-            placeholder: "Find location or note",
-            shortPlaceholder: "Search",
-            value: searchText,
-            onValueChange: setSearchText,
-          }}
-          actions={
-            <RegisterDisplayMenu<TransferSortKey, OptionalTransferColumn>
-              sortKey={sort.key}
-              direction={sort.direction}
-              options={TRANSFER_SORT_OPTIONS}
-              onSortChange={setSort}
-              columns={OPTIONAL_TRANSFER_COLUMNS}
-              hiddenColumns={registerColumns.hidden}
-              onToggleColumn={registerColumns.toggle}
-            />
-          }
-          filters={{
-            appliedCount: search.location ? 1 : 0,
-            onClear: () => onSearchChange({ location: undefined }),
-            children: (
-              <FieldGroup>
-                <FilterChoice
-                  id="transfer-location-filter"
-                  icon={Location01Icon}
-                  label="Location"
-                  anyLabel="Any location"
-                  value={search.location ?? ""}
-                  onChange={(value) =>
-                    onSearchChange({ location: value || undefined })
-                  }
-                  options={locationOptions}
-                />
-              </FieldGroup>
-            ),
-          }}
-          chips={chips}
-          moreLabel="More transfer actions"
-          moreActions={[
-            download,
-            {
-              label: "Manage locations",
-              icon: Location01Icon,
-              render: <Link to="/settings" search={{ section: "locations" }} />,
-            },
-          ]}
-          primaryAction={
-            canManage && locations.isSuccess
-              ? {
-                  label: "New transfer",
-                  shortLabel: "New",
-                  onClick: () => setDraftOpen(true),
-                  disabled: needsSecondLocation,
-                  // The reason renders once the list has loaded.
-                  describedBy:
-                    needsSecondLocation && list.isSuccess
-                      ? SECOND_LOCATION_REASON_ID
-                      : undefined,
-                }
-              : null
-          }
-        />
-        <RegisterContent ref={pagingArea} aria-label="Transfers">
-          {sheetOpen ? null : actionAlerts}
-          {needsSecondLocation && allRows.length > 0 ? (
-            <p
-              id={SECOND_LOCATION_REASON_ID}
-              className="text-sm text-muted-foreground"
-            >
-              {SECOND_LOCATION_REASON}
-            </p>
-          ) : null}
-          <QueryGate
-            isPending={list.isPending}
-            error={list.error}
-            onRetry={() => list.refetch()}
-            isRetrying={list.isFetching}
-            errorTitle="Could not load transfers"
-          >
-            {needsSecondLocation && allRows.length === 0 ? (
-              <Empty variant="page" kind="nothing-yet">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <HugeiconsIcon
-                      icon={DeliveryReturn01Icon}
-                      aria-hidden="true"
-                    />
-                  </EmptyMedia>
-                  <EmptyTitle
-                    id={SECOND_LOCATION_REASON_ID}
-                    role="heading"
-                    aria-level={2}
-                  >
-                    {SECOND_LOCATION_REASON}
-                  </EmptyTitle>
-                </EmptyHeader>
-                <EmptyContent>
+    <DatabaseRegisterPage
+      definition={{
+        title: "Transfers",
+        icon: DeliveryReturn01Icon,
+        moreLabel: "More transfer actions",
+        noun: ["transfer", "transfers"],
+        views: {
+          storageKey: TRANSFER_VIEWS_STORAGE_KEY,
+          defaults: DEFAULT_TRANSFER_VIEWS,
+          firstGroup: "status",
+        },
+        columns,
+        filters,
+        groups,
+        rowId: transferRowId,
+        rowLabel: (row) => transferRowLabel(row, locationName),
+        face: (row) => transferFace(row, locationName),
+        rowMuted: (row) => row.status === "cancelled",
+        search: {
+          label: "Search transfers",
+          placeholder: "Find location or note",
+        },
+        source: {
+          kind: "client",
+          rows: list.data,
+          status: list,
+          // The API sends newest first; the engine sorts, filters and searches.
+          match: transferInView,
+          searchText: (row) => transferSearchText(row, locationName),
+        },
+        empty: {
+          icon: DeliveryReturn01Icon,
+          // A view's own filters are the view; the search narrows it.
+          words: ({ searched, view }) => {
+            if (needsSecondLocation && allRows.length === 0)
+              return {
+                title: SECOND_LOCATION_REASON,
+                filtered: false,
+                action: (
                   <Link
                     to="/settings"
                     search={{ section: "locations" }}
@@ -809,55 +544,138 @@ export function TransfersWorkspace({
                   >
                     Manage locations
                   </Link>
-                </EmptyContent>
-              </Empty>
-            ) : rows.length === 0 ? (
-              <RegisterEmpty
-                icon={DeliveryReturn01Icon}
-                title={
-                  allRows.length === 0
-                    ? "No transfers yet"
-                    : filtered
-                      ? "No matching transfers"
-                      : view === "open"
-                        ? "No open transfers"
-                        : "No finished transfers yet"
+                ),
+              }
+            const statusFilter = view.filters.status ?? []
+            if (allRows.length === 0)
+              return {
+                title: "No transfers yet",
+                description: "Draft a transfer between two active locations.",
+                filtered: false,
+              }
+            if (searched)
+              return {
+                title: "No matching transfers",
+                description: "Try another location or note.",
+                filtered: true,
+              }
+            return statusFilter.includes("draft")
+              ? {
+                  title: "No open transfers",
+                  description: "Drafts and transfers on their way appear here.",
+                  filtered: false,
                 }
-                description={
-                  allRows.length === 0
-                    ? "Draft a transfer between two active locations."
-                    : filtered
-                      ? "Try another location or note."
-                      : view === "open"
-                        ? "Drafts and transfers on their way appear here."
-                        : "Received and discarded transfers appear here."
-                }
-                filtered={allRows.length > 0 && filtered}
-                onClearFilters={clearFilters}
-              />
-            ) : (
-              <RecordsTable
-                density="register"
-                rows={paging.rows}
-                columns={columns}
-                caption="Transfers"
-                onRowClick={(row) => openTransfer(row.id)}
-                selectedRowId={selectedId ?? undefined}
-                sort={sort}
-                columnMenu={registerColumns.menu}
-                columnFit
-                pinFirstColumn
-                pager={<TablePager {...paging.pager} />}
-              />
-            )}
-          </QueryGate>
-        </RegisterContent>
-      </Tabs>
+              : statusFilter.length > 0
+                ? {
+                    title: "No finished transfers yet",
+                    description:
+                      "Received and discarded transfers appear here.",
+                    filtered: false,
+                  }
+                : {
+                    title: "No transfers here",
+                    description: "Transfers matching this view appear here.",
+                    filtered: false,
+                  }
+          },
+        },
+        loadError: {
+          title: "Could not load transfers",
+          recovery: "Check the connection and try again.",
+        },
+      }}
+      // The create flag is handled above, so it opens the draft sheet.
+      url={{
+        search: { ...search, create: undefined },
+        onChange: guardTransfer(onSearchChange),
+        onPush: onSearchPush ? guardTransfer(onSearchPush) : undefined,
+      }}
+      access={{ allowed: canUse, action: "view transfers" }}
+      legacy={TRANSFER_LEGACY_LINKS}
+      record={{
+        key: "transfer",
+        layoutStorageKey: TRANSFER_LAYOUT_STORAGE_KEY,
+        fullPage: "in-place",
+        render: (slot) => (
+          <TransferSheet
+            transferId={slot.id}
+            row={slot.row ?? allRows.find((row) => row.id === slot.id)}
+            locationName={locationName}
+            onClose={requestClose}
+            locked={postingLocked}
+            alerts={sheetOpen ? actionAlerts : null}
+            detail={detail}
+            items={
+              transfer ? (
+                <TransferItems
+                  transfer={transfer}
+                  itemName={itemName}
+                  deviceName={deviceName}
+                  canManage={canManage}
+                  canWriteOff={user?.role === "owner"}
+                  locked={postingLocked}
+                  quantities={legQty}
+                  onQuantityChange={(lineId, value) =>
+                    setLegQty((current) => ({ ...current, [lineId]: value }))
+                  }
+                  sending={dispatch.isPending}
+                  onSend={() => dispatch.mutate(transfer)}
+                  discarding={cancel.isPending}
+                  onDiscard={() => cancel.mutate(transfer)}
+                  onReceive={() => submitMovement("receive", transfer)}
+                  onReturn={() => submitMovement("return", transfer)}
+                  loss={{
+                    period: lossPeriod,
+                    reason: lossReason,
+                    note: lossNote,
+                    onPeriodChange: setLossPeriod,
+                    onReasonChange: setLossReason,
+                    onNoteChange: setLossNote,
+                  }}
+                  writingOff={movement.isPending}
+                  onWriteOff={() => submitMovement("loss", transfer)}
+                />
+              ) : null
+            }
+            sheetLayout={slot.sheetLayout}
+            presentation={slot.presentation}
+            // Typed quantities or a loss entry ask before the page goes.
+            onBack={() =>
+              transferDirty ? setConfirmClose(true) : slot.onBack()
+            }
+            ids={slot.ids}
+            onSwitch={slot.onSwitch}
+          />
+        ),
+      }}
+      newRecord={{
+        // A transfer needs two active locations; until then New is left
+        // out and the reason shows instead.
+        allowed: canManage && locations.query.isSuccess && !needsSecondLocation,
+        label: "New transfer",
+        start: () => setDraftOpen(true),
+        inLanes: false,
+        saved: "Transfer saved.",
+      }}
+      moreActions={[
+        {
+          label: "Manage locations",
+          icon: Location01Icon,
+          render: <Link to="/settings" search={{ section: "locations" }} />,
+        },
+      ]}
+    >
+      {sheetOpen ? null : actionAlerts}
+      {needsSecondLocation && allRows.length > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {SECOND_LOCATION_REASON}
+        </p>
+      ) : null}
       {canManage ? (
         <TransferDraftSheet
           // A ?create=true open waits for locations, so a one-location shop
           // never sees the sheet flash open and vanish.
-          open={draftOpen && locations.isSuccess && !needsSecondLocation}
+          open={draftOpen && locations.query.isSuccess && !needsSecondLocation}
           onOpenChange={(next) => {
             setDraftOpen(next)
             if (!next) setDraftError(null)
@@ -870,7 +688,17 @@ export function TransfersWorkspace({
           onSave={submitDraft}
         />
       ) : null}
-      {pageOpen ? null : transferSheet}
-    </>
+      <DiscardChangesDialog
+        open={confirmClose}
+        description="The quantities or loss details you typed are not saved. Closing now discards them."
+        onKeepEditing={() => setConfirmClose(false)}
+        onDiscard={() => {
+          setConfirmClose(false)
+          setLegQty({})
+          clearLossEntry()
+          closeTransfer()
+        }}
+      />
+    </DatabaseRegisterPage>
   )
 }

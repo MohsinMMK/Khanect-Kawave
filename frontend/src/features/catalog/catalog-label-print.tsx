@@ -4,10 +4,12 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import JsBarcode from "jsbarcode"
 import {
   useCallback,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type Ref,
 } from "react"
@@ -36,26 +38,39 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RecordPanel } from "@/components/ui/record-panel"
+import {
+  formatMm,
+  LABEL_ROLL_LIMITS,
+  labelPrinterName,
+  rollRowWidth,
+} from "@/lib/label-printers"
 import { formatMoney } from "@/lib/money"
-import type { Product, Variant } from "@/lib/types"
+import { sessionRuntime } from "@/lib/session-runtime"
+import type { LabelPrinter, Product, Variant } from "@/lib/types"
 
 import {
   CSS_PIXELS_PER_MM,
   DEFAULT_DIMENSIONS,
-  LABEL_HORIZONTAL_PADDING_MM,
+  MAX_BARCODE_MODULE_MM,
   MIN_BARCODE_MODULE_CSS_PIXELS,
+  STRIP_BARCODE_WIDTH_MM,
+  STRIP_LABEL_MAX_HEIGHT_MM,
+  barcodeAreaWidth,
   isCode128Printable,
   type LabelDimensions,
 } from "./label-barcode"
 
 import "./catalog-label-print.css"
 
-type LabelLayout = "sheet" | "single"
+/** A sheet grid, or a roll printed one row of labels per page. */
+type LabelLayout = "sheet" | "roll"
 
 type LabelTemplate = {
   value: string
   label: string
   dimensions: LabelDimensions
+  /** A saved printer roll prints as a roll; `columns` is labels across. */
+  layout?: LabelLayout
 }
 
 type LabelIdentity = {
@@ -71,6 +86,7 @@ type LabelIdentity = {
 type LabelDimensionStyle = CSSProperties & {
   "--catalog-label-width": string
   "--catalog-label-height": string
+  "--catalog-label-barcode-column": string
 }
 
 type PreviewFrameStyle = CSSProperties & {
@@ -99,6 +115,7 @@ const LABEL_TEMPLATES: LabelTemplate[] = [
     dimensions: { width: 100, height: 50, gap: 3, columns: 2 },
   },
 ]
+const STANDARD_TEMPLATE = LABEL_TEMPLATES[1]
 
 type LabelFitError = "barcode-density" | "content" | null
 type LabelFitResult = {
@@ -108,13 +125,56 @@ type LabelFitResult = {
   itemName: string | null
 }
 
+/** Label sizes follow the saved-roll limits, so every saved roll prints. */
 const PRINT_LIMITS = {
   quantity: { min: 1, max: 100 },
-  width: { min: 25, max: 120 },
-  height: { min: 20, max: 80 },
-  gap: { min: 0, max: 20 },
+  width: LABEL_ROLL_LIMITS.width,
+  height: LABEL_ROLL_LIMITS.height,
+  gap: LABEL_ROLL_LIMITS.gap,
   columns: { min: 1, max: 6 },
+  across: LABEL_ROLL_LIMITS.across,
+  /** The widest row a roll printer takes, gaps included. */
+  rollRow: LABEL_ROLL_LIMITS.row,
 } as const
+
+const LABEL_SIZE_STORAGE_KEY = "kawave.catalog-label-size"
+
+/** The size chosen last on this browser, when storage can be read. */
+function readRememberedSize(): string | null {
+  try {
+    return window.localStorage.getItem(LABEL_SIZE_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+function rememberSize(value: string) {
+  try {
+    window.localStorage.setItem(LABEL_SIZE_STORAGE_KEY, value)
+  } catch {
+    // Without storage the dialog starts from the first choice next time.
+  }
+}
+
+/** Each roll of the shop's printers, as a label size choice. */
+function printerRollTemplates(printers: LabelPrinter[]): LabelTemplate[] {
+  return printers.flatMap((printer) =>
+    printer.rolls.map((roll) => {
+      const size = `${formatMm(roll.width_mm)} × ${formatMm(roll.height_mm)} mm`
+      return {
+        value: `roll:${printer.id}:${roll.width_mm}x${roll.height_mm}x${roll.gap_mm}x${roll.across}`,
+        label: `${labelPrinterName(printer)} · ${size}${roll.across > 1 ? `, ${roll.across} across` : ""}`,
+        dimensions: {
+          width: roll.width_mm,
+          height: roll.height_mm,
+          gap: roll.gap_mm,
+          columns: roll.across,
+        },
+        layout: "roll" as const,
+      }
+    })
+  )
+}
 
 function integerError(
   value: string,
@@ -158,6 +218,12 @@ function BarcodeSvg({ value }: { value: string }) {
       background: "#ffffff",
       lineColor: "#000000",
     })
+    // JsBarcode draws two units per module. The bars stretch to the label's
+    // width (not its height), up to a module width that keeps quiet zones.
+    const modules =
+      Number.parseFloat(barcodeRef.current.getAttribute("width") ?? "") / 2
+    barcodeRef.current.style.maxWidth =
+      modules > 0 ? `${modules * MAX_BARCODE_MODULE_MM}mm` : ""
   }, [value])
 
   return (
@@ -166,8 +232,28 @@ function BarcodeSvg({ value }: { value: string }) {
       role="img"
       aria-label={`Barcode ${value}`}
       className="catalog-label-barcode"
+      preserveAspectRatio="none"
     />
   )
+}
+
+/**
+ * Labels this tall or shorter (common 50 × 30 and 32 × 25 rolls, jewellery
+ * tags, DYMO and Brother DK sizes) use the compact layout: no shop name line,
+ * smaller type, and the item code and price share a line when they fit.
+ * With a barcode, the variant joins the name line too.
+ */
+const COMPACT_LABEL_MAX_HEIGHT_MM = 30
+
+function currentShopName(): string {
+  return (
+    sessionRuntime.getSnapshot().user?.current_business?.display_name ?? ""
+  ).trim()
+}
+
+/** The signed-in shop's name, which heads every full-size label. */
+function useShopName(): string {
+  return useSyncExternalStore(sessionRuntime.subscribe, currentShopName)
 }
 
 function ProductLabel({
@@ -188,37 +274,75 @@ function ProductLabel({
   const style: LabelDimensionStyle = {
     "--catalog-label-width": `${dimensions.width}mm`,
     "--catalog-label-height": `${dimensions.height}mm`,
+    "--catalog-label-barcode-column": `${STRIP_BARCODE_WIDTH_MM}mm`,
   }
   const showsBarcode = includeBarcode && Boolean(identity.barcode)
   // A shop barcode is the item code, and its printed digits already show it.
   const showsItemCode = !(showsBarcode && identity.barcode === identity.sku)
+  const compact = dimensions.height <= COMPACT_LABEL_MAX_HEIGHT_MM
+  const strip = showsBarcode && dimensions.height <= STRIP_LABEL_MAX_HEIGHT_MM
+  // The shop's name heads the label; without one (an older session), the brand.
+  const heading = useShopName() || identity.brand || "Unbranded"
+  // A short label with a barcode has no room for a variant line of its own.
+  const variantInline = compact && showsBarcode && Boolean(identity.variantName)
+  const price =
+    includePrice && identity.price ? (
+      <p className="catalog-product-label-price" data-label-fit>
+        <bdi dir="ltr">{formatMoney(identity.price)}</bdi>
+      </p>
+    ) : null
+  const itemCode = showsItemCode ? (
+    <p className="catalog-product-label-sku" dir="auto" data-label-fit>
+      {compact ? null : "Item code "}
+      <bdi>{identity.sku}</bdi>
+    </p>
+  ) : null
 
   return (
     <article
       ref={labelRef}
       className={`catalog-product-label${className ? ` ${className}` : ""}`}
+      data-density={compact ? "compact" : undefined}
+      data-shape={strip ? "strip" : undefined}
       style={style}
     >
       <div className="catalog-product-label-copy" data-label-fit>
-        <p className="catalog-product-label-brand" dir="auto" data-label-fit>
-          {identity.brand || "Unbranded"}
-        </p>
+        {compact ? null : (
+          <p className="catalog-product-label-brand" dir="auto" data-label-fit>
+            {heading}
+          </p>
+        )}
         <h3 dir="auto" data-label-fit>
           {identity.productName}
+          {variantInline ? (
+            <span className="catalog-product-label-variant">
+              {"\u00a0· "}
+              {identity.variantName}
+            </span>
+          ) : null}
         </h3>
-        <p className="catalog-product-label-variant" dir="auto" data-label-fit>
-          {identity.variantName}
-        </p>
-        {includePrice && identity.price ? (
-          <p className="catalog-product-label-price" data-label-fit>
-            <bdi dir="ltr">{formatMoney(identity.price)}</bdi>
+        {variantInline ? null : (
+          <p
+            className="catalog-product-label-variant"
+            dir="auto"
+            data-label-fit
+          >
+            {identity.variantName}
           </p>
-        ) : null}
-        {showsItemCode ? (
-          <p className="catalog-product-label-sku" dir="auto" data-label-fit>
-            Item code <bdi>{identity.sku}</bdi>
-          </p>
-        ) : null}
+        )}
+        {compact ? (
+          price || itemCode ? (
+            <div className="catalog-product-label-meta" data-label-fit>
+              {itemCode}
+              {price}
+            </div>
+          ) : null
+        ) : (
+          <>
+            {price}
+            {itemCode}
+          </>
+        )}
       </div>
       {showsBarcode && identity.barcode ? (
         <div className="catalog-product-label-code">
@@ -233,21 +357,95 @@ function ProductLabel({
 }
 
 /**
- * One label at its printed 60 × 40 mm size, for flows that show what will be
- * printed before the item exists. Printing still goes through
- * CatalogLabelPrint, which checks fit and scale.
+ * One label at its printed size, for flows that show what will be printed
+ * before the item exists. The size list is the print sheet's: the shop's
+ * printer rolls, then the ready-made sizes, starting from the size chosen
+ * last. Printing still goes through CatalogLabelPrint, which checks fit and
+ * scale.
  */
-export function CatalogLabelSample(identity: LabelIdentity) {
+export function CatalogLabelSample({
+  labelPrinters,
+  ...identity
+}: LabelIdentity & { labelPrinters?: LabelPrinter[] }) {
+  const sizeId = useId()
+  const sizes = [
+    ...printerRollTemplates(labelPrinters ?? []),
+    ...LABEL_TEMPLATES,
+  ]
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [remembered] = useState(readRememberedSize)
+  const size =
+    sizes.find((item) => item.value === (chosen ?? remembered)) ??
+    (labelPrinters?.length ? sizes[0] : undefined) ??
+    STANDARD_TEMPLATE
+  const includeBarcode = Boolean(
+    identity.barcode && isCode128Printable(identity.barcode)
+  )
+  const labelRef = useRef<HTMLElement>(null)
+  const [fit, setFit] = useState<{ key: string; error: LabelFitError }>({
+    key: "",
+    error: null,
+  })
+  const { width, height } = size.dimensions
+  const fitKey = [width, height, ...Object.values(identity)].join("|")
+  // The print sheet refuses a label that doesn't fit, so say so here first.
+  useLayoutEffect(() => {
+    const measure = () => {
+      const label = labelRef.current
+      if (!label) return
+      setFit({
+        key: fitKey,
+        error: labelFitError(
+          label,
+          includeBarcode,
+          barcodeAreaWidth({ width, height })
+        ),
+      })
+    }
+    let frame = window.requestAnimationFrame(measure)
+    void document.fonts?.ready.then(() => {
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(measure)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [fitKey, includeBarcode, width, height])
+  const fitError = fit.key === fitKey ? fit.error : null
+  const sizeText = `${width} × ${height} mm`
   return (
-    <div className="catalog-label-sample" aria-hidden="true">
-      <ProductLabel
-        identity={identity}
-        includeBarcode={Boolean(
-          identity.barcode && isCode128Printable(identity.barcode)
-        )}
-        includePrice
-        dimensions={DEFAULT_DIMENSIONS}
-      />
+    <div className="flex min-w-0 flex-col gap-3">
+      <Field>
+        <FieldLabel htmlFor={sizeId}>Label size</FieldLabel>
+        <AppSelect
+          id={sizeId}
+          value={size.value}
+          placeholder="Label size"
+          onChange={(next) => {
+            setChosen(next)
+            // The print sheet opens at the size seen here.
+            rememberSize(next)
+          }}
+          options={sizes.map((item) => ({
+            value: item.value,
+            label: item.label,
+          }))}
+        />
+      </Field>
+      <div className="catalog-label-sample" aria-hidden="true">
+        <ProductLabel
+          identity={identity}
+          includeBarcode={includeBarcode}
+          includePrice
+          dimensions={size.dimensions}
+          labelRef={labelRef}
+        />
+      </div>
+      {fitError ? (
+        <FieldError aria-live="polite">
+          {fitError === "barcode-density"
+            ? `The barcode would be too narrow to scan on a ${sizeText} label. Choose a wider size.`
+            : `The name or price is cut off on a ${sizeText} label. Choose a bigger size, or print it without the price.`}
+        </FieldError>
+      ) : null}
     </div>
   )
 }
@@ -356,6 +554,7 @@ export function CatalogLabelPrint({
   initialVariantId = "",
   initialQuantity = 1,
   items,
+  labelPrinters,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -370,6 +569,11 @@ export function CatalogLabelPrint({
    * everything a purchase received. Replaces the single item choice.
    */
   items?: LabelPrintItem[]
+  /**
+   * The shop's label printers; their rolls are the first size choices.
+   * Undefined while they load, or when they could not load.
+   */
+  labelPrinters?: LabelPrinter[]
 }) {
   const productsById = useMemo(
     () => new Map(products.map((product) => [product.id, product])),
@@ -435,24 +639,73 @@ export function CatalogLabelPrint({
     setIncludePrice(Boolean(nextVariant?.base_selling_price))
   }
 
+  const rollTemplates = useMemo(
+    () => printerRollTemplates(labelPrinters ?? []),
+    [labelPrinters]
+  )
+  const sizeTemplates = [...rollTemplates, ...LABEL_TEMPLATES]
+  const isRollTemplate = template.startsWith("roll:")
+
+  function applyTemplate(selectedTemplate: LabelTemplate) {
+    setTemplate(selectedTemplate.value)
+    setWidth(String(selectedTemplate.dimensions.width))
+    setHeight(String(selectedTemplate.dimensions.height))
+    setGap(String(selectedTemplate.dimensions.gap))
+    if (selectedTemplate.layout) {
+      setLayout(selectedTemplate.layout)
+      setColumns(String(selectedTemplate.dimensions.columns))
+    } else {
+      // A ready-made size on a roll prints one label across.
+      setColumns(
+        String(layout === "roll" ? 1 : selectedTemplate.dimensions.columns)
+      )
+    }
+  }
+
+  // The size chosen last on this browser, or the shop's first printer roll,
+  // once the printers are known. Choosing a size first keeps that choice.
+  const [sizeSettled, setSizeSettled] = useState(false)
+  const [rememberedSize] = useState(readRememberedSize)
+  if (!sizeSettled) {
+    const remembered = sizeTemplates.find(
+      (item) => item.value === rememberedSize
+    )
+    const printersKnown = labelPrinters !== undefined
+    const initial = remembered ?? (printersKnown ? rollTemplates[0] : undefined)
+    if (initial) {
+      setSizeSettled(true)
+      applyTemplate(initial)
+    } else if (printersKnown) {
+      setSizeSettled(true)
+    }
+  }
+
   function selectTemplate(nextTemplate: string) {
+    setSizeSettled(true)
     if (nextTemplate === "custom") {
       setTemplate(nextTemplate)
       return
     }
-    const selectedTemplate = LABEL_TEMPLATES.find(
+    const selectedTemplate = sizeTemplates.find(
       (item) => item.value === nextTemplate
     )
     if (!selectedTemplate) return
-    setTemplate(nextTemplate)
-    setWidth(String(selectedTemplate.dimensions.width))
-    setHeight(String(selectedTemplate.dimensions.height))
-    setGap(String(selectedTemplate.dimensions.gap))
-    setColumns(String(selectedTemplate.dimensions.columns))
+    rememberSize(nextTemplate)
+    applyTemplate(selectedTemplate)
   }
 
   function markCustomTemplate() {
+    setSizeSettled(true)
     setTemplate("custom")
+  }
+
+  function selectLayout(nextLayout: LabelLayout) {
+    if (nextLayout === layout) return
+    setLayout(nextLayout)
+    // A saved roll is a roll layout; a sheet of it is a custom size.
+    if (isRollTemplate) markCustomTemplate()
+    // A sheet's columns rarely fit a roll's print head.
+    if (nextLayout === "roll") setColumns("1")
   }
 
   const batchRows = batchLines.flatMap((line) => {
@@ -516,7 +769,10 @@ export function CatalogLabelPrint({
   const widthError = decimalError(width, "Label width", PRINT_LIMITS.width)
   const heightError = decimalError(height, "Label height", PRINT_LIMITS.height)
   const gapError = decimalError(gap, "Label gap", PRINT_LIMITS.gap)
-  const columnsError = integerError(columns, "Columns", PRINT_LIMITS.columns)
+  const columnsError =
+    layout === "roll"
+      ? integerError(columns, "Labels across", PRINT_LIMITS.across)
+      : integerError(columns, "Columns", PRINT_LIMITS.columns)
   const unprintableBarcodes = includeBarcode
     ? printLines.filter(
         (line) =>
@@ -532,11 +788,21 @@ export function CatalogLabelPrint({
   const previewBarcodeBlocked = Boolean(
     includeBarcode && identity?.barcode && !isCode128Printable(identity.barcode)
   )
+  const rollRow =
+    layout === "roll" && !widthError && !gapError && !columnsError
+      ? rollRowWidth({
+          width_mm: Number(width),
+          height_mm: Number(height),
+          gap_mm: Number(gap),
+          across: Number(columns),
+        })
+      : 0
+  const rollRowError =
+    rollRow > PRINT_LIMITS.rollRow
+      ? `A row of ${columns} labels is ${formatMm(rollRow)} mm wide. A roll prints at most ${PRINT_LIMITS.rollRow} mm.`
+      : null
   const dimensionError =
-    widthError ||
-    heightError ||
-    gapError ||
-    (layout === "sheet" ? columnsError : null)
+    widthError || heightError || gapError || columnsError || rollRowError
   const validationError = quantityError || dimensionError || barcodeError
 
   const labelWidth = Number(width) || DEFAULT_DIMENSIONS.width
@@ -581,10 +847,33 @@ export function CatalogLabelPrint({
     "--catalog-label-gap": `${dimensions.gap}mm`,
     "--catalog-label-columns": dimensions.columns,
   } as CSSProperties
+  // A roll's page is one row of labels: across × width plus the gaps.
   const pageRule =
-    layout === "single"
-      ? `@page { size: ${dimensions.width}mm ${dimensions.height}mm; margin: 0; }`
+    layout === "roll"
+      ? `@page { size: ${formatMm(
+          dimensions.width * dimensions.columns +
+            dimensions.gap * (dimensions.columns - 1)
+        )}mm ${dimensions.height}mm; margin: 0; }`
       : "@page { size: auto; margin: 4mm; }"
+  const printLabelsInOrder = printLines.flatMap((line) =>
+    Array.from({ length: line.count }, (_, index) => ({
+      key: `${line.variantId}-${index}`,
+      identity: line.identity,
+    }))
+  )
+  const printRows =
+    layout === "roll"
+      ? Array.from(
+          {
+            length: Math.ceil(printLabelsInOrder.length / dimensions.columns),
+          },
+          (_, row) =>
+            printLabelsInOrder.slice(
+              row * dimensions.columns,
+              (row + 1) * dimensions.columns
+            )
+        )
+      : []
 
   const updatePreviewScale = useCallback(() => {
     const canvas = previewCanvasRef.current
@@ -630,10 +919,10 @@ export function CatalogLabelPrint({
         : []
     if (labels.length === 0) return
 
-    const availableBarcodeWidth =
-      Math.max(0, labelWidth - LABEL_HORIZONTAL_PADDING_MM) *
-        CSS_PIXELS_PER_MM -
-      2
+    const availableBarcodeWidth = barcodeAreaWidth({
+      width: labelWidth,
+      height: labelHeight,
+    })
     const failure = labels
       .map(({ label, name }) => ({
         name,
@@ -645,7 +934,7 @@ export function CatalogLabelPrint({
       error: failure?.error ?? null,
       itemName: failure?.name ?? null,
     })
-  }, [batch, canMeasureFit, labelWidth, fitKey, includeBarcode])
+  }, [batch, canMeasureFit, labelWidth, labelHeight, fitKey, includeBarcode])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -695,12 +984,13 @@ export function CatalogLabelPrint({
         : "The barcode would be too narrow to scan at this width. Make the label wider or turn off Include stored barcode."
       : fitError === "content"
         ? fitItemName
-          ? `The name, price or item code of ${fitItemName} does not fit at this label size. Increase the label width or height, or leave the price off.`
-          : "The product name, price or item code does not fit at this label size. Increase the label width or height, or leave the price off."
+          ? `The name, price or item code of ${fitItemName} does not fit at this label size. Increase the label width or height, or leave the price${includeBarcode ? " or barcode" : ""} off.`
+          : `The product name, price or item code does not fit at this label size. Increase the label width or height, or leave the price${includeBarcode ? " or barcode" : ""} off.`
         : null
 
   async function printLabels() {
     if (!canPrint) return
+    if (template !== "custom") rememberSize(template)
     await document.fonts?.ready
     window.print()
   }
@@ -712,10 +1002,10 @@ export function CatalogLabelPrint({
         id="catalog-label-layout"
         value={layout}
         placeholder="Sheet grid"
-        onChange={(value) => setLayout(value === "single" ? "single" : "sheet")}
+        onChange={(value) => selectLayout(value === "roll" ? "roll" : "sheet")}
         options={[
           { value: "sheet", label: "Sheet grid" },
-          { value: "single", label: "One label per page" },
+          { value: "roll", label: "Label roll" },
         ]}
       />
     </Field>
@@ -844,7 +1134,7 @@ export function CatalogLabelPrint({
                   placeholder="Custom size"
                   onChange={selectTemplate}
                   options={[
-                    ...LABEL_TEMPLATES.map((item) => ({
+                    ...sizeTemplates.map((item) => ({
                       value: item.value,
                       label: item.label,
                     })),
@@ -852,9 +1142,9 @@ export function CatalogLabelPrint({
                   ]}
                 />
                 <FieldDescription>
-                  Ready-made sizes: 25 × 20 mm, 60 × 40 mm and 100 × 50 mm. A
-                  custom size prints exactly as entered, within the limits
-                  shown.
+                  {rollTemplates.length > 0
+                    ? "Your printers' rolls come first. A custom size prints exactly as entered."
+                    : "Add your label printer and its rolls in Settings → Printer and scanner to pick them here."}
                 </FieldDescription>
               </Field>
 
@@ -902,18 +1192,15 @@ export function CatalogLabelPrint({
                     }}
                   />
                 </Field>
-                <Field
-                  data-invalid={layout === "sheet" && Boolean(columnsError)}
-                >
+                <Field data-invalid={Boolean(columnsError || rollRowError)}>
                   <FieldLabel htmlFor="catalog-label-columns">
-                    Columns
+                    {layout === "roll" ? "Across" : "Columns"}
                   </FieldLabel>
                   <Input
                     id="catalog-label-columns"
                     inputMode="numeric"
                     value={columns}
-                    aria-invalid={layout === "sheet" && Boolean(columnsError)}
-                    disabled={layout === "single"}
+                    aria-invalid={Boolean(columnsError || rollRowError)}
                     onChange={(event) => {
                       markCustomTemplate()
                       setColumns(event.target.value)
@@ -1133,17 +1420,32 @@ export function CatalogLabelPrint({
                 aria-hidden="true"
                 inert
               >
-                {printLines.flatMap((line) =>
-                  Array.from({ length: line.count }, (_, index) => (
-                    <ProductLabel
-                      key={`${line.variantId}-${index}`}
-                      identity={line.identity}
-                      includeBarcode={includeBarcode}
-                      includePrice={includePrice}
-                      dimensions={dimensions}
-                    />
-                  ))
-                )}
+                {layout === "roll"
+                  ? printRows.map((row) => (
+                      <div
+                        key={row[0]?.key}
+                        className="catalog-label-print-row"
+                      >
+                        {row.map((label) => (
+                          <ProductLabel
+                            key={label.key}
+                            identity={label.identity}
+                            includeBarcode={includeBarcode}
+                            includePrice={includePrice}
+                            dimensions={dimensions}
+                          />
+                        ))}
+                      </div>
+                    ))
+                  : printLabelsInOrder.map((label) => (
+                      <ProductLabel
+                        key={label.key}
+                        identity={label.identity}
+                        includeBarcode={includeBarcode}
+                        includePrice={includePrice}
+                        dimensions={dimensions}
+                      />
+                    ))}
               </div>
             </>,
             document.body

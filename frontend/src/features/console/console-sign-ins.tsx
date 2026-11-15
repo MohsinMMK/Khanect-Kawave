@@ -1,20 +1,31 @@
-import { UserLock01Icon } from "@hugeicons/core-free-icons"
+import {
+  Clock01Icon,
+  Logout01Icon,
+  LockPasswordIcon,
+  Mail01Icon,
+  Store01Icon,
+  UserGroupIcon,
+  UserLock01Icon,
+} from "@hugeicons/core-free-icons"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useId, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { toast } from "@/lib/toast"
 
-import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
-  RecordsTable,
-  type RecordsTableColumn,
-} from "@/components/records-table"
-import { TextCell } from "@/components/register-cells"
-import { TablePager } from "@/components/table-pager"
+  DatabaseReadCell,
+  DatabaseTextCell,
+} from "@/components/database/database-cells"
+import type { DatabaseFace } from "@/components/database/database-layouts"
+import {
+  makeView,
+  type DatabaseColumn,
+  type DatabaseView,
+} from "@/components/database/database-model"
+import { ErrorAlert, LoadingBlock } from "@/components/query-state"
+import { IconTile } from "@/components/icon-tile"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { SectionTitle } from "@/components/workspace-heading"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
-import { useTablePaging } from "@/lib/register-state"
+import { HugeiconsIcon } from "@hugeicons/react"
 
 import {
   consoleGone,
@@ -30,7 +41,10 @@ import {
   formatConsoleDateTime,
   formatConsoleNumber,
   useConsoleWords,
+  type ConsoleWords,
 } from "./console-format"
+import { ConsoleList } from "./console-list"
+import { ConsoleChipButton, ConsoleChips } from "./console-peek"
 import { useConsoleEnded } from "./console-session"
 import { ConsoleActionDialog } from "./console-action"
 import { SHOP_ACTION_WORDS, type ConsoleActionWords } from "./shop-action-words"
@@ -45,8 +59,8 @@ const UNLOCK_WORDS: ConsoleActionWords = {
   failed: "console.person.failed",
 }
 
-type LockedRow = ConsoleLockedPerson & { id: string }
-type SignedInRow = ConsoleSignedInShop & { id: string }
+const LOCKED_VIEWS_STORAGE_KEY = "kawave.console.sign-ins.locked.views.v1"
+const SIGNED_IN_VIEWS_STORAGE_KEY = "kawave.console.sign-ins.signed-in.views.v1"
 
 function lockedName(person: ConsoleLockedPerson): string {
   return person.display_name || person.email
@@ -60,13 +74,172 @@ function lockedUntil(person: ConsoleLockedPerson): string | null {
   return ends.sort().at(-1) ?? null
 }
 
+function tile(icon: typeof Store01Icon) {
+  return (
+    <IconTile size="xs">
+      <HugeiconsIcon icon={icon} aria-hidden="true" className="size-4" />
+    </IconTile>
+  )
+}
+
+function lockedColumns(
+  { t, language }: ConsoleWords,
+  timeZone: string
+): DatabaseColumn<ConsoleLockedPerson>[] {
+  const until = (person: ConsoleLockedPerson) => {
+    const end = lockedUntil(person)
+    return end ? formatConsoleDateTime(end, language, timeZone) : ""
+  }
+  return [
+    {
+      id: "person",
+      type: "text",
+      label: t("console.signIns.person"),
+      icon: UserLock01Icon,
+      width: 220,
+      title: true,
+      sortable: true,
+      value: lockedName,
+      cell: (person, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
+          {tile(UserLock01Icon)}
+          <DatabaseTextCell
+            title
+            value={lockedName(person)}
+            label={t("console.signIns.person")}
+            wrapped={wrapped}
+          />
+        </span>
+      ),
+    },
+    {
+      id: "email",
+      type: "email",
+      label: t("console.team.email"),
+      icon: Mail01Icon,
+      width: 240,
+      value: (person) => (person.display_name ? person.email : ""),
+      cell: (person, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          <bdi dir="ltr">{person.display_name ? person.email : ""}</bdi>
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "shops",
+      type: "tags",
+      filterValue: (person: ConsoleLockedPerson) => person.shops,
+      label: t("console.signIns.shops"),
+      icon: Store01Icon,
+      width: 240,
+      value: (person) => person.shops.join(", "),
+      cell: (person, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          <bdi>{person.shops.join(", ")}</bdi>
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "until",
+      type: "date",
+      label: t("console.signIns.until"),
+      icon: Clock01Icon,
+      width: 190,
+      sortable: true,
+      value: lockedUntil,
+      preview: until,
+      cell: (person, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>{until(person)}</DatabaseReadCell>
+      ),
+    },
+  ]
+}
+
+function signedInColumns({
+  t,
+  language,
+}: ConsoleWords): DatabaseColumn<ConsoleSignedInShop>[] {
+  return [
+    {
+      id: "shop",
+      type: "text",
+      label: t("console.signIns.shop"),
+      icon: Store01Icon,
+      width: 240,
+      title: true,
+      sortable: true,
+      value: (shop) => shop.shop_name,
+      cell: (shop, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
+          {tile(Store01Icon)}
+          <DatabaseTextCell
+            title
+            value={shop.shop_name}
+            label={t("console.signIns.shop")}
+            wrapped={wrapped}
+          />
+          {shop.internal ? (
+            <Badge variant="secondary">{t("console.signIns.internal")}</Badge>
+          ) : null}
+        </span>
+      ),
+    },
+    {
+      id: "people",
+      type: "number",
+      label: t("console.signIns.people"),
+      icon: UserGroupIcon,
+      width: 130,
+      numeric: true,
+      sortable: true,
+      value: (shop) => shop.people,
+      preview: (shop) => formatConsoleNumber(shop.people, language),
+      cell: (shop) => (
+        <DatabaseReadCell numeric>
+          {formatConsoleNumber(shop.people, language)}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "sessions",
+      type: "number",
+      label: t("console.signIns.sessions"),
+      icon: LockPasswordIcon,
+      width: 130,
+      numeric: true,
+      sortable: true,
+      value: (shop) => shop.sessions,
+      preview: (shop) => formatConsoleNumber(shop.sessions, language),
+      cell: (shop) => (
+        <DatabaseReadCell numeric>
+          {formatConsoleNumber(shop.sessions, language)}
+        </DatabaseReadCell>
+      ),
+    },
+  ]
+}
+
+const lockedFace = (person: ConsoleLockedPerson): DatabaseFace => ({
+  title: lockedName(person),
+  leading: tile(UserLock01Icon),
+  subtitle: person.display_name ? <bdi>{person.email}</bdi> : undefined,
+})
+
+const signedInFace = (shop: ConsoleSignedInShop): DatabaseFace => ({
+  title: shop.shop_name,
+  leading: tile(Store01Icon),
+})
+
 /**
  * Console › Sign-ins: wrong Console sign-ins today, the shop people locked
  * out (unlock clears both locks) and the shops with someone signed in now
- * (sign everyone out; the owners are emailed).
+ * (sign everyone out; the owners are emailed). Both lists are shared
+ * database registers (DESIGN.md "Database views") that open a side peek;
+ * Unlock and Sign everyone out are its chips and ask why.
  */
 export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
-  const { t, language } = useConsoleWords()
+  const words = useConsoleWords()
+  const { t, language } = words
   const ended = useConsoleEnded()
   const queryClient = useQueryClient()
   const watch = useQuery({
@@ -81,25 +254,11 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
   }, [ended, gone])
   const [unlocking, setUnlocking] = useState<ConsoleLockedPerson | null>(null)
   const [signingOut, setSigningOut] = useState<ConsoleSignedInShop | null>(null)
-  const lockedId = useId()
-  const signedInId = useId()
-  // Both lists grow with the shops, so they page like every Console register.
-  const lockedPaging = useTablePaging({
-    rows: (watch.data?.locked ?? []).map((person) => ({
-      ...person,
-      id: person.identity_id,
-    })),
-    storageKey: "kawave.console.sign-ins.locked",
-  })
-  const { area: lockedArea } = lockedPaging
-  const signedInPaging = useTablePaging({
-    rows: (watch.data?.signed_in ?? []).map((shop) => ({
-      ...shop,
-      id: shop.business_id,
-    })),
-    storageKey: "kawave.console.sign-ins.signed-in",
-  })
-  const { area: signedInArea } = signedInPaging
+  // One peek at a time across the two lists.
+  const [peek, setPeek] = useState<{
+    list: "locked" | "signedIn"
+    id: string
+  } | null>(null)
 
   async function reread() {
     await Promise.all([
@@ -108,112 +267,38 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
     ])
   }
 
-  const lockedColumns: RecordsTableColumn<LockedRow>[] = [
-    {
-      id: "person",
-      header: t("console.signIns.person"),
-      width: "identity",
-      cell: (person) => (
-        <span className="flex min-w-0 flex-col">
-          <TextCell value={lockedName(person)} />
-          {person.display_name ? (
-            <span className="truncate text-xs text-muted-foreground">
-              <bdi>{person.email}</bdi>
-            </span>
-          ) : null}
-        </span>
-      ),
-    },
-    {
-      id: "shops",
-      header: t("console.signIns.shops"),
-      cell: (person) => <TextCell value={person.shops.join(", ")} />,
-    },
-    {
-      id: "until",
-      header: t("console.signIns.until"),
-      cell: (person) => {
-        const until = lockedUntil(person)
-        return until ? (
-          <span className="whitespace-nowrap tabular-nums">
-            {formatConsoleDateTime(until, language, operator.time_zone)}
-          </span>
-        ) : (
-          "—"
-        )
-      },
-    },
-    {
-      id: "unlock",
-      header: t("console.signIns.unlock"),
-      kind: "actions",
-      cell: (person) => (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-label={t("console.signIns.unlockFor", {
-            name: lockedName(person),
-          })}
-          onClick={(event) => {
-            event.stopPropagation()
-            setUnlocking(person)
-          }}
-        >
-          {t("console.signIns.unlock")}
-        </Button>
-      ),
-    },
-  ]
-
-  const signedInColumns: RecordsTableColumn<SignedInRow>[] = [
-    {
-      id: "shop",
-      header: t("console.signIns.shop"),
-      width: "identity",
-      cell: (shop) => (
-        <span className="flex min-w-0 items-center gap-2">
-          <TextCell value={shop.shop_name} />
-          {shop.internal ? (
-            <Badge variant="secondary">{t("console.signIns.internal")}</Badge>
-          ) : null}
-        </span>
-      ),
-    },
-    {
-      id: "people",
-      header: t("console.signIns.people"),
-      numeric: true,
-      cell: (shop) => formatConsoleNumber(shop.people, language),
-    },
-    {
-      id: "sessions",
-      header: t("console.signIns.sessions"),
-      numeric: true,
-      cell: (shop) => formatConsoleNumber(shop.sessions, language),
-    },
-    {
-      id: "signOut",
-      header: t("console.signIns.signOut"),
-      kind: "actions",
-      cell: (shop) => (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-label={t("console.signIns.signOutFor", { name: shop.shop_name })}
-          onClick={(event) => {
-            event.stopPropagation()
-            setSigningOut(shop)
-          }}
-        >
-          {t("console.signIns.signOut")}
-        </Button>
-      ),
-    },
-  ]
+  const lockedDefaults = useMemo<readonly DatabaseView[]>(
+    () => [
+      makeView({
+        id: "all",
+        name: t("console.signIns.locked"),
+        layout: "table",
+        sort: { column: "until", dir: "desc" },
+      }),
+    ],
+    [t]
+  )
+  const signedInDefaults = useMemo<readonly DatabaseView[]>(
+    () => [
+      makeView({
+        id: "all",
+        name: t("console.signIns.signedIn"),
+        layout: "table",
+      }),
+    ],
+    [t]
+  )
+  const lockedCols = useMemo(
+    () => lockedColumns(words, operator.time_zone),
+    [words, operator.time_zone]
+  )
+  const signedInCols = useMemo(() => signedInColumns(words), [words])
 
   const signOutWords = SHOP_ACTION_WORDS.signOutAll
+  const refresh = {
+    label: t("console.signIns.refresh"),
+    onSelect: () => void watch.refetch(),
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -222,12 +307,7 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
         title={t("console.nav.signIns")}
         titleIcon={UserLock01Icon}
         moreLabel={t("console.signIns.more")}
-        moreActions={[
-          {
-            label: t("console.signIns.refresh"),
-            onSelect: () => void watch.refetch(),
-          },
-        ]}
+        moreActions={[refresh]}
       />
       {watch.isPending || gone ? (
         <LoadingBlock label={t("console.signIns.loading")} />
@@ -253,56 +333,88 @@ export function ConsoleSignIns({ operator }: { operator: ConsoleOperator }) {
               {formatConsoleNumber(watch.data.console_failed_day, language)}
             </p>
           </div>
-          <section
-            aria-labelledby={lockedId}
-            className="flex min-w-0 flex-col gap-3"
-          >
-            <SectionTitle id={lockedId} size="sm">
-              {t("console.signIns.locked")}
-            </SectionTitle>
-            {watch.data.locked.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {t("console.signIns.locked.none")}
-              </p>
-            ) : (
-              <div ref={lockedArea} className="flex flex-col">
-                <RecordsTable
-                  fit={false}
-                  density="register"
-                  rows={lockedPaging.rows}
-                  columns={lockedColumns}
-                  caption={t("console.signIns.locked.caption")}
-                  pinFirstColumn
-                  pager={<TablePager {...lockedPaging.pager} />}
-                />
-              </div>
-            )}
-          </section>
-          <section
-            aria-labelledby={signedInId}
-            className="flex min-w-0 flex-col gap-3"
-          >
-            <SectionTitle id={signedInId} size="sm">
-              {t("console.signIns.signedIn")}
-            </SectionTitle>
-            {watch.data.signed_in.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {t("console.signIns.signedIn.none")}
-              </p>
-            ) : (
-              <div ref={signedInArea} className="flex flex-col">
-                <RecordsTable
-                  fit={false}
-                  density="register"
-                  rows={signedInPaging.rows}
-                  columns={signedInColumns}
-                  caption={t("console.signIns.signedIn.caption")}
-                  pinFirstColumn
-                  pager={<TablePager {...signedInPaging.pager} />}
-                />
-              </div>
-            )}
-          </section>
+          <ConsoleList<ConsoleLockedPerson>
+            section
+            label="Console locked out"
+            title={t("console.signIns.locked")}
+            titleIcon={UserLock01Icon}
+            noun={["person", "people"]}
+            storageKey={LOCKED_VIEWS_STORAGE_KEY}
+            defaults={lockedDefaults}
+            columns={lockedCols}
+            rows={watch.data.locked}
+            peekId={peek?.list === "locked" ? peek.id : null}
+            onPeekChange={(id) => setPeek(id ? { list: "locked", id } : null)}
+            rowId={(person) => person.identity_id}
+            rowLabel={(person) => `${lockedName(person)}, ${person.email}`}
+            face={lockedFace}
+            searchText={(person) =>
+              `${person.display_name} ${person.email} ${person.shops.join(" ")}`
+            }
+            emptyIcon={UserLock01Icon}
+            emptyTitle={t("console.signIns.locked.none")}
+            peek={{
+              noun: "person",
+              label: (person) =>
+                `${lockedName(person)}, ${t("console.signIns.locked.caption")}`,
+              title: lockedName,
+              titleLabel: t("console.signIns.person"),
+              propertiesLabel: t("console.signIns.locked.caption"),
+              leading: tile(UserLock01Icon),
+              chips: (person) => (
+                <ConsoleChips label={t("console.signIns.locked")}>
+                  <ConsoleChipButton
+                    icon={LockPasswordIcon}
+                    label={t("console.signIns.unlock")}
+                    accessibleLabel={t("console.signIns.unlockFor", {
+                      name: lockedName(person),
+                    })}
+                    onClick={() => setUnlocking(person)}
+                  />
+                </ConsoleChips>
+              ),
+            }}
+          />
+          <ConsoleList<ConsoleSignedInShop>
+            section
+            label="Console signed in"
+            title={t("console.signIns.signedIn")}
+            titleIcon={UserLock01Icon}
+            noun={["shop", "shops"]}
+            storageKey={SIGNED_IN_VIEWS_STORAGE_KEY}
+            defaults={signedInDefaults}
+            columns={signedInCols}
+            rows={watch.data.signed_in}
+            peekId={peek?.list === "signedIn" ? peek.id : null}
+            onPeekChange={(id) => setPeek(id ? { list: "signedIn", id } : null)}
+            rowId={(shop) => shop.business_id}
+            rowLabel={(shop) => shop.shop_name}
+            face={signedInFace}
+            searchText={(shop) => shop.shop_name}
+            emptyIcon={Store01Icon}
+            emptyTitle={t("console.signIns.signedIn.none")}
+            peek={{
+              noun: "shop",
+              label: (shop) =>
+                `${shop.shop_name}, ${t("console.signIns.signedIn.caption")}`,
+              title: (shop) => shop.shop_name,
+              titleLabel: t("console.signIns.shop"),
+              propertiesLabel: t("console.signIns.signedIn.caption"),
+              leading: tile(Store01Icon),
+              chips: (shop) => (
+                <ConsoleChips label={t("console.signIns.signedIn")}>
+                  <ConsoleChipButton
+                    icon={Logout01Icon}
+                    label={t("console.signIns.signOut")}
+                    accessibleLabel={t("console.signIns.signOutFor", {
+                      name: shop.shop_name,
+                    })}
+                    onClick={() => setSigningOut(shop)}
+                  />
+                </ConsoleChips>
+              ),
+            }}
+          />
         </>
       )}
       <ConsoleActionDialog

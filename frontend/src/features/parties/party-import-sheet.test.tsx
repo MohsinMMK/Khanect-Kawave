@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 import { PartyImportSheet } from "./party-import-sheet"
@@ -51,6 +51,11 @@ describe("party import workflow", () => {
     expect(
       await screen.findByText("1 customer or supplier ready to import.")
     ).toBeInTheDocument()
+    const previewTable = screen.getByRole("table", { name: "Import preview" })
+    expect(
+      within(previewTable).getByText("Sample customer")
+    ).toBeInTheDocument()
+    expect(within(previewTable).getByText("Customer")).toBeInTheDocument()
     expect(commit).not.toHaveBeenCalled()
     await user.click(
       screen.getByRole("button", { name: "Import customers and suppliers" })

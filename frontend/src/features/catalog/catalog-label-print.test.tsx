@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import type { Product, Variant } from "@/lib/types"
+import { sessionRuntime } from "@/lib/session-runtime"
+import type { LabelPrinter, Product, Variant } from "@/lib/types"
 
-import { CatalogLabelPrint } from "./catalog-label-print"
+import { CatalogLabelPrint, CatalogLabelSample } from "./catalog-label-print"
 
 const product: Product = {
   id: "product-1",
@@ -48,7 +49,10 @@ async function waitForPrintReady(dialog: HTMLElement) {
   )
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  window.localStorage.clear()
+})
 
 describe("CatalogLabelPrint", () => {
   it("preserves a leading-zero barcode, bounds the quantity and prints the selected quantity and layout", async () => {
@@ -124,17 +128,46 @@ describe("CatalogLabelPrint", () => {
     expect(printRoot).toHaveTextContent("0012345678906")
 
     await user.click(within(dialog).getByRole("combobox", { name: "Layout" }))
-    await user.click(
-      await screen.findByRole("option", { name: "One label per page" })
-    )
+    await user.click(await screen.findByRole("option", { name: "Label roll" }))
     expect(document.querySelector(".catalog-label-print-root")).toHaveAttribute(
       "data-layout",
-      "single"
+      "roll"
     )
+    // A roll starts one label across; its page is one row.
+    const across = within(dialog).getByLabelText("Across")
+    expect(across).toHaveValue("1")
     expect(printRoot?.previousElementSibling?.textContent).toBe(
       "@page { size: 50mm 30mm; margin: 0; }"
     )
-    expect(within(dialog).getByLabelText("Columns")).toBeDisabled()
+    expect(
+      printRoot?.querySelectorAll(".catalog-label-print-row")
+    ).toHaveLength(3)
+
+    // A row wider than a roll printer prints is refused.
+    await user.clear(across)
+    await user.type(across, "3")
+    expect(
+      within(dialog).getByText(
+        "A row of 3 labels is 156 mm wide. A roll prints at most 120 mm."
+      )
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: /Print/ })).toBeDisabled()
+
+    await user.clear(across)
+    await user.type(across, "2")
+    await waitForPrintReady(dialog)
+    const rollRoot = document.querySelector(".catalog-label-print-root")
+    expect(rollRoot?.previousElementSibling?.textContent).toBe(
+      "@page { size: 103mm 30mm; margin: 0; }"
+    )
+    const rows = rollRoot?.querySelectorAll(".catalog-label-print-row")
+    expect(rows).toHaveLength(2)
+    expect(rows?.[0]?.querySelectorAll(".catalog-product-label")).toHaveLength(
+      2
+    )
+    expect(rows?.[1]?.querySelectorAll(".catalog-product-label")).toHaveLength(
+      1
+    )
 
     await user.click(
       within(dialog).getByRole("button", { name: "Print 3 labels" })
@@ -250,7 +283,7 @@ describe("CatalogLabelPrint", () => {
     const clippedDialog = screen.getByRole("dialog", { name: "Print labels" })
     expect(
       await within(clippedDialog).findByText(
-        `The name, price or item code of ${product.name} · Clear does not fit at this label size. Increase the label width or height, or leave the price off.`
+        `The name, price or item code of ${product.name} · Clear does not fit at this label size. Increase the label width or height, or leave the price or barcode off.`
       )
     ).toBeInTheDocument()
     expect(
@@ -496,6 +529,188 @@ describe("CatalogLabelPrint", () => {
     ).toHaveTextContent("Custom size")
   })
 
+  it("heads each label with the shop's name, and the brand without one", async () => {
+    act(() =>
+      sessionRuntime.adopt(
+        {
+          id: "u1",
+          username: "owner",
+          role: "owner",
+          current_business: { business_id: "shop-1", display_name: "MOBITRON" },
+        },
+        true
+      )
+    )
+    try {
+      render(
+        <CatalogLabelPrint
+          open
+          onOpenChange={() => undefined}
+          products={[product]}
+          variants={[variant({ base_selling_price: "45.00" })]}
+        />
+      )
+      await selectVariant(`${product.name} · Black · CASE-BLK`)
+      const dialog = screen.getByRole("dialog", {
+        name: "Product label preview",
+      })
+      await waitForPrintReady(dialog)
+      const heading = () =>
+        dialog.querySelector(".catalog-product-label-brand")?.textContent
+      expect(heading()).toBe("MOBITRON")
+
+      act(() => sessionRuntime.adopt(null, true))
+      expect(heading()).toBe(product.brand)
+    } finally {
+      act(() => sessionRuntime.adopt(null, true))
+    }
+  })
+
+  it("prints short labels compactly: no brand, item code and price on one line", async () => {
+    const selectedVariant = variant({ base_selling_price: "80.00" })
+    render(
+      <CatalogLabelPrint
+        open
+        onOpenChange={() => undefined}
+        products={[product]}
+        variants={[selectedVariant]}
+      />
+    )
+    const user = await selectVariant(
+      `${product.name} · ${selectedVariant.name} · ${selectedVariant.sku}`
+    )
+    const dialog = screen.getByRole("dialog", {
+      name: "Product label preview",
+    })
+    const label = () =>
+      document.querySelector<HTMLElement>(
+        ".catalog-label-print-root .catalog-product-label"
+      )
+
+    await waitForPrintReady(dialog)
+    expect(label()).not.toHaveAttribute("data-density")
+    expect(label()).toHaveTextContent("Khanect Gear")
+
+    await user.clear(within(dialog).getByLabelText("Width mm"))
+    await user.type(within(dialog).getByLabelText("Width mm"), "51")
+    await user.clear(within(dialog).getByLabelText("Height mm"))
+    await user.type(within(dialog).getByLabelText("Height mm"), "19")
+
+    await waitForPrintReady(dialog)
+    await waitFor(() =>
+      expect(label()).toHaveAttribute("data-density", "compact")
+    )
+    const compact = label() as HTMLElement
+    expect(compact).not.toHaveTextContent("Khanect Gear")
+    expect(compact).not.toHaveTextContent("Item code")
+    // With a barcode, the variant shares the name line.
+    expect(compact.querySelector("h3")).toHaveTextContent(
+      `${product.name} · Black`
+    )
+    const meta = compact.querySelector(".catalog-product-label-meta")
+    expect(meta).toHaveTextContent("CASE-BLK")
+    expect(meta).toHaveTextContent("80.00")
+    expect(compact).not.toHaveAttribute("data-shape")
+
+    // A 13 mm strip puts the barcode beside the copy.
+    await user.clear(within(dialog).getByLabelText("Height mm"))
+    await user.type(within(dialog).getByLabelText("Height mm"), "13")
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          ".catalog-label-preview-physical .catalog-product-label"
+        )
+      ).toHaveAttribute("data-shape", "strip")
+    )
+    await user.clear(within(dialog).getByLabelText("Height mm"))
+    await user.type(within(dialog).getByLabelText("Height mm"), "19")
+    await waitForPrintReady(dialog)
+
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: "Include stored barcode" })
+    )
+    await waitForPrintReady(dialog)
+    await waitFor(() =>
+      expect(
+        label()?.querySelector("p.catalog-product-label-variant")
+      ).toHaveTextContent("Black")
+    )
+    expect(label()?.querySelector("h3")).toHaveTextContent(
+      new RegExp(`^${product.name}$`)
+    )
+  })
+
+  it("offers the shop's printer rolls first, prints them as a roll and remembers the choice", async () => {
+    const selectedVariant = variant({ barcode: null })
+    const printers: LabelPrinter[] = [
+      {
+        id: "printer-1",
+        brand: "Xprinter",
+        model: "XP-420B",
+        print_width_mm: 108,
+        rolls: [
+          { width_mm: 40, height_mm: 30, gap_mm: 2, across: 1 },
+          { width_mm: 32, height_mm: 25, gap_mm: 2, across: 3 },
+        ],
+        version: 1,
+        created_at: "2026-11-12T08:00:00Z",
+        updated_at: "2026-11-12T08:00:00Z",
+      },
+    ]
+    const { unmount } = render(
+      <CatalogLabelPrint
+        open
+        onOpenChange={() => undefined}
+        products={[product]}
+        variants={[selectedVariant]}
+        labelPrinters={printers}
+      />
+    )
+    const user = await selectVariant(
+      `${product.name} · ${selectedVariant.name} · ${selectedVariant.sku}`
+    )
+    const dialog = screen.getByRole("dialog", {
+      name: "Product label preview",
+    })
+
+    // With nothing remembered, the first roll is the size.
+    expect(
+      within(dialog).getByRole("combobox", { name: "Label size" })
+    ).toHaveTextContent("Xprinter XP-420B · 40 × 30 mm")
+    expect(within(dialog).getByLabelText("Across")).toHaveValue("1")
+
+    await user.click(
+      within(dialog).getByRole("combobox", { name: "Label size" })
+    )
+    const options = await screen.findAllByRole("option")
+    expect(options[0]).toHaveTextContent("Xprinter XP-420B · 40 × 30 mm")
+    await user.click(
+      screen.getByRole("option", {
+        name: "Xprinter XP-420B · 32 × 25 mm, 3 across",
+      })
+    )
+    expect(within(dialog).getByLabelText("Width mm")).toHaveValue("32")
+    expect(within(dialog).getByLabelText("Height mm")).toHaveValue("25")
+    expect(within(dialog).getByLabelText("Gap mm")).toHaveValue("2")
+    expect(within(dialog).getByLabelText("Across")).toHaveValue("3")
+    unmount()
+
+    // The next time, the chosen roll is the size again.
+    render(
+      <CatalogLabelPrint
+        open
+        onOpenChange={() => undefined}
+        products={[product]}
+        variants={[selectedVariant]}
+        labelPrinters={printers}
+      />
+    )
+    expect(
+      screen.getByRole("combobox", { name: "Label size" })
+    ).toHaveTextContent("Xprinter XP-420B · 32 × 25 mm, 3 across")
+    expect(screen.getByLabelText("Across")).toHaveValue("3")
+  })
+
   it("blocks an over-compressed barcode at minimum width and restores printing at maximum width", async () => {
     const selectedVariant = variant({ barcode: "0012345678906" })
     render(
@@ -529,5 +744,37 @@ describe("CatalogLabelPrint", () => {
     await user.type(width, "120")
     await waitForPrintReady(dialog)
     expect(document.querySelector(".catalog-label-print-root")).not.toBeNull()
+  })
+
+  it("previews Add item's label at a chosen size", async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <CatalogLabelSample
+        productName="Galaxy A55 5G"
+        brand="Samsung"
+        variantName="Black · 12/256 GB"
+        sku="GA55-256-BLC"
+        barcode="GA55-256-BLC"
+        price="1299.00"
+      />
+    )
+    const size = screen.getByRole("combobox", { name: "Label size" })
+    expect(size).toHaveTextContent("Standard — 60 × 40 mm")
+    const sample = () =>
+      container.querySelector<HTMLElement>(
+        ".catalog-label-sample [style*='--catalog-label-width']"
+      )
+    expect(sample()?.style.getPropertyValue("--catalog-label-width")).toBe(
+      "60mm"
+    )
+
+    await user.click(size)
+    await user.click(
+      await screen.findByRole("option", { name: "Wide — 100 × 50 mm" })
+    )
+    expect(size).toHaveTextContent("Wide — 100 × 50 mm")
+    expect(sample()?.style.getPropertyValue("--catalog-label-width")).toBe(
+      "100mm"
+    )
   })
 })

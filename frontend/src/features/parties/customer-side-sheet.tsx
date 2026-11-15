@@ -1,10 +1,12 @@
 import {
+  useCallback,
   useContext,
+  useMemo,
   useState,
   type ComponentProps,
   type ReactNode,
 } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
@@ -15,6 +17,12 @@ import {
   Wallet01Icon,
 } from "@hugeicons/core-free-icons"
 
+import { useCustomProperties } from "@/components/database/database-custom-properties"
+import {
+  DatabasePeekOver,
+  DatabaseProperties,
+} from "@/components/database/database-page"
+import { useDatabaseViews } from "@/components/database/use-database-views"
 import { InlineField } from "@/components/inline-field"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert } from "@/components/query-state"
@@ -23,16 +31,19 @@ import {
   ACTION_CHIP_CLASS,
   DRAWER_ONLY_LAYOUT,
 } from "@/components/record-sheet-model"
-import { ActionChipLabel } from "@/components/record-sheet-parts"
-import { type RegisterViewDefinition } from "@/components/register-view-tabs"
+import {
+  ActionChipLabel,
+  type RecordActionDefinition,
+} from "@/components/record-sheet-parts"
 import { Button } from "@/components/ui/button"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { TabsTrigger } from "@/components/ui/tabs"
-import { InvoiceSidePanel } from "@/features/invoices/invoice-side-panel"
+import { InvoicePeek } from "@/features/invoices/invoice-peek"
 import { formatBusinessDate } from "@/lib/qatar"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
-import { QuoteSidePanel } from "@/features/quotes/quote-side-panel"
+import { QuotePeek } from "@/features/quotes/quote-peek"
 import { newQuoteLink } from "@/features/quotes/quote-links"
+import { useRegisterRow } from "@/features/sales-documents/use-register-row"
 import { NewSaleContext } from "@/features/sell/use-new-sale"
 import { fetchCustomerGroups, fetchCustomerRegister } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
@@ -43,16 +54,24 @@ import type {
   CustomerRegisterRow,
   DocumentSummary,
   Party,
+  PartyActivityPage,
   SalesWorkSummary,
 } from "@/lib/types"
+import {
+  CUSTOMER_VIEWS_STORAGE_KEY,
+  DEFAULT_CUSTOMER_VIEWS,
+  customerColumns,
+} from "./customer-database"
 import { CustomerDocuments } from "./customer-documents"
 import { MAX_PAYMENT_TERMS_DAYS, parseTermsDays } from "@/lib/payment-terms"
 import { PartyNotes } from "./customer-notes"
 import { usePartyDetailFields } from "./party-detail-fields"
 import { PartySideSheet } from "./party-record"
+import type { PartyFieldEdit } from "./party-request"
 import { PartyActionChips } from "./party-sheet-fields"
 import {
   PARTY_CONTACT_ACTIONS,
+  savePartyField,
   termsLabel,
   usePartyFieldSave,
   type PartyContactAction,
@@ -68,7 +87,7 @@ import {
 type CustomerAction = "sale" | "invoice" | "quote" | PartyContactAction
 
 /** The header's one-tap actions, in chip and + Action picker order. */
-const CUSTOMER_ACTIONS: readonly RegisterViewDefinition<CustomerAction>[] = [
+const CUSTOMER_ACTIONS: readonly RecordActionDefinition<CustomerAction>[] = [
   {
     value: "sale",
     label: "Sale",
@@ -90,25 +109,32 @@ const CUSTOMER_ACTIONS: readonly RegisterViewDefinition<CustomerAction>[] = [
   ...PARTY_CONTACT_ACTIONS,
 ]
 
+/** The rows of one cached page of the customer's documents. */
+function partyActivityRows(
+  page: PartyActivityPage
+): readonly DocumentSummary[] {
+  return page.rows
+}
+
 /** A document opened over the sheet, so the customer stays where it was. */
 type OpenDocument =
   | { kind: "invoice"; row: DocumentSummary }
   | { kind: "quote"; row: SalesWorkSummary }
 
 /**
- * Customer profile beside the register (`customer=<id>`), laid out like a
- * CRM contact (`PartySideSheet`): the one-tap actions (sell, invoice,
- * quote, call, WhatsApp, email) under the name, then the Details, Notes,
- * Documents, Balance and Account tabs. Every detail is edited in place with
- * a click. With `adding` and no customer yet, the same sheet holds the add
- * form.
+ * Customer page in the side peek beside the register (`customer=<id>`,
+ * `PartySideSheet`): the one-tap actions (sell, invoice, quote, call,
+ * WhatsApp, email) under the name, the register's columns as properties,
+ * then the Notes, Documents, Balance and Account tabs. Every property is
+ * edited in place with a click. With `adding` and no customer yet, a sheet
+ * holds the add form.
  */
 export function CustomerSideSheet({
   row,
   ...props
 }: Omit<
   ComponentProps<typeof PartySideSheet>,
-  "kind" | "row" | "chips" | "sections"
+  "kind" | "row" | "chips" | "properties" | "sections"
 > & {
   /** The register row when it is loaded: shows at once, before the fetch. */
   row: CustomerRegisterRow | undefined
@@ -118,13 +144,14 @@ export function CustomerSideSheet({
       {...props}
       kind="customer"
       row={row}
-      chips={(party) => <CustomerActionChips party={party} />}
+      chips={(party) => <CustomerActionChips party={party} rows />}
+      properties={(party) => <CustomerProperties party={party} row={row} />}
       sections={(party) => (
         <CustomerSections
           key={party.id}
           party={party}
           row={row}
-          layout="sheet"
+          layout="peek"
         />
       )}
     />
@@ -132,26 +159,15 @@ export function CustomerSideSheet({
 }
 
 /**
- * The customer's section tabs (`PartySectionTabs`) and the documents opened
- * from them.
+ * The register figures for one customer: what is owed, overdue and when
+ * last seen. The opened row shows at once; the fetch keeps it current. The
+ * properties and the Balance tab share this one query.
  */
-export function CustomerSections({
-  party,
-  row,
-  layout,
-}: {
-  party: Party
-  /** The register row, when the sheet was opened from one. */
-  row?: CustomerRegisterRow
-  layout: "sheet" | "page"
-}) {
-  const { user } = useAuth()
-  const books = user ? isBooksRole(user.role) : false
-  const canEdit = can(user, "party_write")
-  const [openDocument, setOpenDocument] = useState<OpenDocument | null>(null)
-  // The register figures for this customer: what is owed, overdue and when
-  // last seen. The opened row shows at once; the fetch keeps it current.
-  const summary = useQuery({
+function useCustomerFigures(
+  party: Party,
+  row: CustomerRegisterRow | undefined
+) {
+  return useQuery({
     queryKey: keys.customerRegister(
       JSON.stringify({ id: party.id, active: party.is_active })
     ),
@@ -169,6 +185,129 @@ export function CustomerSections({
       : undefined,
     enabled: party.is_customer,
   })
+}
+
+const customerId = (row: CustomerRegisterRow) => row.id
+const customerActive = (row: CustomerRegisterRow) => row.is_active
+
+/** Columns the server works out; they wait for the customer's figures. */
+const FIGURE_COLUMNS = new Set(["balance", "owed", "overdue", "activity"])
+
+/**
+ * The Customers register's columns as the peek's properties
+ * (`DatabaseProperties`), in the open view's order and names: hiding,
+ * renaming or moving one here changes the table too.
+ */
+export function CustomerProperties({
+  party,
+  row,
+}: {
+  party: Party
+  /** The register row, when the peek was opened from one. */
+  row?: CustomerRegisterRow
+}) {
+  const { user } = useAuth()
+  const books = user ? isBooksRole(user.role) : false
+  const canEdit = can(user, "party_write")
+  const queryClient = useQueryClient()
+  const views = useDatabaseViews(
+    CUSTOMER_VIEWS_STORAGE_KEY,
+    DEFAULT_CUSTOMER_VIEWS,
+    "balance"
+  )
+  const groups = useQuery({
+    queryKey: keys.customerGroups,
+    queryFn: fetchCustomerGroups,
+    enabled: books,
+  })
+  const ownGroup = party.customer_group_id
+  const groupOptions = useMemo(
+    () =>
+      books
+        ? (groups.data ?? [])
+            .filter((group) => group.is_active || group.id === ownGroup)
+            .map((group) => ({ value: group.id, label: group.name }))
+        : null,
+    [books, groups.data, ownGroup]
+  )
+  const save = useCallback(
+    (target: CustomerRegisterRow, edit: PartyFieldEdit) =>
+      savePartyField(queryClient, target, edit, "customer"),
+    [queryClient]
+  )
+  const builtIn = useMemo(
+    () => customerColumns({ canEdit, groupOptions, save }),
+    [canEdit, groupOptions, save]
+  )
+  const custom = useCustomProperties({
+    kind: "customer",
+    noun: "customers",
+    columns: builtIn,
+    rowId: customerId,
+    canWrite: canEdit,
+    editable: customerActive,
+  })
+  const columns = custom.columns
+  const figures = useCustomerFigures(party, row).data?.rows[0]
+  // The fetched customer is the newest; the figures add the money. Until
+  // they load, the money properties wait rather than read as nothing owed.
+  const shown: CustomerRegisterRow = figures
+    ? { ...figures, ...party }
+    : {
+        ...party,
+        owed: "0",
+        overdue_amount: "0",
+        balance: "settled",
+        last_activity_on: null,
+      }
+  return (
+    <>
+      <DatabaseProperties
+        row={shown}
+        columns={
+          figures
+            ? columns
+            : columns.filter((column) => !FIGURE_COLUMNS.has(column.id))
+        }
+        views={views}
+        label="Customer properties"
+        idPrefix={`customer-${party.id}`}
+        addNew={custom.addNew}
+      />
+    </>
+  )
+}
+
+/**
+ * The customer's section tabs (`PartySectionTabs`) and the documents opened
+ * from them.
+ */
+export function CustomerSections({
+  party,
+  row,
+  layout,
+}: {
+  party: Party
+  /** The register row, when the sheet was opened from one. */
+  row?: CustomerRegisterRow
+  /** Under the peek's properties, or beside them on the full page. */
+  layout: "peek" | "page"
+}) {
+  const { user } = useAuth()
+  const books = user ? isBooksRole(user.role) : false
+  const canEdit = can(user, "party_write")
+  const [openDocument, setOpenDocument] = useState<OpenDocument | null>(null)
+  // The opened invoice's latest row from the Documents pages, so a payment
+  // taken in the peek shows once the posting refresh reloads them; the
+  // copy taken on click stands in until then.
+  const openInvoiceId =
+    openDocument?.kind === "invoice" ? openDocument.row.id : undefined
+  const liveInvoiceRow = useRegisterRow(
+    keys.partyDocumentPages(party.id),
+    openInvoiceId,
+    partyActivityRows
+  )
+  const summary = useCustomerFigures(party, row)
   const figures = summary.data?.rows[0]
   const tabs = (
     <PartySectionTabs
@@ -231,23 +370,29 @@ export function CustomerSections({
     <>
       {tabs}
       {/* Documents open over the customer, so closing one comes back here. */}
-      <InvoiceSidePanel
-        documentId={
-          openDocument?.kind === "invoice" ? openDocument.row.id : undefined
-        }
-        row={openDocument?.kind === "invoice" ? openDocument.row : undefined}
-        onStartReturn={null}
-        sheetLayout={DRAWER_ONLY_LAYOUT}
-        onClose={() => setOpenDocument(null)}
-      />
-      <QuoteSidePanel
-        workId={
-          openDocument?.kind === "quote" ? openDocument.row.id : undefined
-        }
-        row={openDocument?.kind === "quote" ? openDocument.row : undefined}
-        sheetLayout={DRAWER_ONLY_LAYOUT}
-        onClose={() => setOpenDocument(null)}
-      />
+      <DatabasePeekOver open={openDocument !== null}>
+        <InvoicePeek
+          documentId={
+            openDocument?.kind === "invoice" ? openDocument.row.id : undefined
+          }
+          row={
+            openDocument?.kind === "invoice"
+              ? (liveInvoiceRow ?? openDocument.row)
+              : undefined
+          }
+          onStartReturn={null}
+          sheetLayout={DRAWER_ONLY_LAYOUT}
+          onClose={() => setOpenDocument(null)}
+        />
+        <QuotePeek
+          workId={
+            openDocument?.kind === "quote" ? openDocument.row.id : undefined
+          }
+          row={openDocument?.kind === "quote" ? openDocument.row : undefined}
+          sheetLayout={DRAWER_ONLY_LAYOUT}
+          onClose={() => setOpenDocument(null)}
+        />
+      </DatabasePeekOver>
     </>
   )
 }

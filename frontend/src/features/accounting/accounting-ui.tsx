@@ -1,17 +1,13 @@
-import { MoneyText } from "@/components/money-text"
+import { BookOpen01Icon } from "@hugeicons/core-free-icons"
+
+import { DatabaseReadCell } from "@/components/database/database-cells"
+import type { DatabaseColumn } from "@/components/database/database-model"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { CompactEmpty } from "@/components/compact-empty"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import type { AccountBalance } from "@/lib/types"
+import { amountColumn } from "./report-amount-column"
+import { StatementDatabaseTable } from "./report-database-table"
 
 export function InvalidReport({ onRetry }: { onRetry: () => void }) {
   return (
@@ -30,6 +26,45 @@ export function InvalidReport({ onRetry }: { onRetry: () => void }) {
   )
 }
 
+/** A statement's account column: the name opens its general ledger. */
+function statementColumns(
+  onOpenLedger: (accountId: string) => void
+): DatabaseColumn<AccountBalance>[] {
+  return [
+    {
+      id: "account",
+      label: "Account",
+      icon: BookOpen01Icon,
+      width: 280,
+      title: true,
+      sortable: true,
+      value: (row) => row.name,
+      cell: (row, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          <Button
+            type="button"
+            variant="link"
+            size="text-link"
+            className="justify-start text-start whitespace-normal"
+            onClick={() => onOpenLedger(row.account_id)}
+            aria-label={`Open ${row.name} in general ledger`}
+          >
+            {row.name}
+          </Button>{" "}
+          <span className="text-xs text-muted-foreground">{row.code}</span>
+        </DatabaseReadCell>
+      ),
+    },
+    amountColumn("debit", "Debit", (row: AccountBalance) => row.debit),
+    amountColumn("credit", "Credit", (row: AccountBalance) => row.credit),
+  ]
+}
+
+/**
+ * One statement section's account balances, read only and in the fixed
+ * shape: accounts keep the report's order and Account, Debit, Credit stay
+ * in that order for everyone.
+ */
 export function StatementTable({
   title,
   rows,
@@ -40,50 +75,19 @@ export function StatementTable({
   onOpenLedger: (accountId: string) => void
 }) {
   return (
-    <section className="border-t pt-4 first:border-t-0 first:pt-0">
-      <SectionTitle level={3} size="sm" className="mb-2">
+    <section className="flex flex-col gap-2 border-t pt-4 first:border-t-0 first:pt-0">
+      <SectionTitle level={3} size="sm">
         {title}
       </SectionTitle>
-      {rows.length === 0 ? (
-        <CompactEmpty kind="nothing-yet">No balances yet.</CompactEmpty>
-      ) : (
-        <Table grid>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Account</TableHead>
-              <TableHead className="w-28 text-end">Debit</TableHead>
-              <TableHead className="w-28 text-end">Credit</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.account_id}>
-                <TableCell>
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="text-link"
-                    className="max-w-72 justify-start text-start whitespace-normal"
-                    onClick={() => onOpenLedger(row.account_id)}
-                    aria-label={`Open ${row.name} in general ledger`}
-                  >
-                    {row.name}
-                  </Button>
-                  <span className="block text-xs text-muted-foreground">
-                    {row.code}
-                  </span>
-                </TableCell>
-                <TableCell variant="numeric">
-                  <MoneyText value={row.debit} />
-                </TableCell>
-                <TableCell variant="numeric">
-                  <MoneyText value={row.credit} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+      <StatementDatabaseTable
+        label={`${title} balances`}
+        storageKey={`kawave.accounting.statement.${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.v1`}
+        columns={statementColumns(onOpenLedger)}
+        rows={rows}
+        rowId={(row) => row.account_id}
+        rowLabel={(row) => `${row.code} ${row.name}`}
+        empty="No balances yet."
+      />
     </section>
   )
 }

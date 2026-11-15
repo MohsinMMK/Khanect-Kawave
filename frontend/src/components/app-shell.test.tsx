@@ -968,7 +968,7 @@ describe("AppShell desktop collapse", () => {
     const user = userEvent.setup()
     const { history } = renderShell({ role: "owner", username: "testowner" })
     const account = await screen.findByRole("button", {
-      name: "Account menu for testowner",
+      name: /^Account menu for testowner,/,
     })
     // The account row sits in the panel, not on the rail.
     expect(document.getElementById("sidebar-panel")).toContainElement(account)
@@ -1037,7 +1037,7 @@ describe("AppShell desktop collapse", () => {
     // account menu has no Console row and the shell reads no Console count.
     // A managed person is named by their saved name, not their sign-in.
     await user.click(
-      await screen.findByRole("button", { name: "Account menu for Owner" })
+      await screen.findByRole("button", { name: /^Account menu for Owner,/ })
     )
     const menu = await screen.findByRole("menu")
     expect(
@@ -1064,7 +1064,7 @@ describe("AppShell desktop collapse", () => {
     ).toBeInTheDocument()
     expect(document.documentElement.lang).toBe("ar")
     expect(
-      screen.getByRole("button", { name: "قائمة حساب till" })
+      screen.getByRole("button", { name: /^قائمة حساب till,/ })
     ).toBeInTheDocument()
 
     const sidebar = document.querySelector('[data-slot="sidebar"]')
@@ -1681,7 +1681,7 @@ describe("AppShell unauth layout", () => {
     const user = userEvent.setup()
     await screen.findByRole("button", { name: "Money sidebar control" })
     await user.click(
-      screen.getByRole("button", { name: "Account menu for owner" })
+      screen.getByRole("button", { name: /^Account menu for owner,/ })
     )
     await user.click(await screen.findByRole("menuitem", { name: "Sign out" }))
 
@@ -1772,7 +1772,7 @@ describe("AppShell authenticated chrome", () => {
 
     await user.click(toggle)
     const trigger = screen.getByRole("button", {
-      name: `Account menu for ${LONGEST_USERNAME}`,
+      name: new RegExp(`^Account menu for ${LONGEST_USERNAME},`),
     })
     await user.click(trigger)
     const menu = await screen.findByRole("menu")

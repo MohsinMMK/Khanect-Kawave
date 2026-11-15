@@ -1,53 +1,72 @@
-import { useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Location01Icon,
+  MoreHorizontalIcon,
   PackageAddIcon,
   Settings01Icon,
   Tag01Icon,
 } from "@hugeicons/core-free-icons"
 
-import { FormSheet } from "@/components/form-sheet"
-import { QueryGate } from "@/components/query-state"
+import { DatabaseStatusChip } from "@/components/database/database-cells"
+import {
+  DatabasePageTitle,
+  DatabasePeek,
+  DatabaseProperties,
+} from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
+import type { DatabaseViews } from "@/components/database/use-database-views"
 import { IconTile } from "@/components/icon-tile"
+import { QueryGate } from "@/components/query-state"
+import { RecordPage, RecordPageSection } from "@/components/record-page"
 import {
   NotAdded,
   RecordRow,
   RecordSection,
   RecordSections,
 } from "@/components/record-profile"
+import type {
+  SheetLayout,
+  SheetLayoutChoice,
+} from "@/components/record-sheet-model"
 import {
-  RecordPage,
-  RecordPageDetails,
-  RecordPageIdentity,
-  RecordPageSection,
-} from "@/components/record-page"
-import type { SheetLayoutChoice } from "@/components/record-sheet-model"
-import { SheetLayoutMenu, SheetMoreMenu } from "@/components/record-sheet-parts"
-import { StatusDot } from "@/components/register-cells"
+  SheetLayoutMenu,
+  SheetLayoutMenuItems,
+} from "@/components/record-sheet-parts"
+import { Button } from "@/components/ui/button"
+import { DatabaseBarButton, DatabasePageBody } from "@/components/ui/database"
 import {
+  DropdownMenu,
+  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { formatBusinessDate, formatShop } from "@/lib/qatar"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { addQuantity, displayQuantity } from "@/lib/money"
 import type { LotRegisterRow } from "@/lib/types"
-import { lotItemName, lotPlaceName, lotStatus } from "./lot-register-model"
+
+import { lotColumns } from "./lot-database"
+import { lotPlaceName } from "./lot-register-model"
 import { UnbatchedStock } from "./lot-unbatched-stock"
 
 export const LOT_LAYOUT_STORAGE_KEY = "kawave.lots.sheet-layout"
 
 /**
- * One batch over the register (`batch=<id>`): batch number in the header,
- * its item, expiry, status and supplier, how much each location holds, and
- * the item's stock not in any batch. Batches change through stock posting;
- * More opens the item's batch tasks. With `presentation="page"` (the viewer
- * chose Full page) the batch fills the page in place of the register:
- * details on the left, stock on the right. A linked batch outside the
- * loaded pages opens on `batchId` while `lookup` fetches it, and says so when
- * it fails or the batch no longer exists.
+ * One batch over the register (`batch=<id>`): the shared database peek
+ * (DESIGN.md "Database views"), with the batch number as its name, the
+ * register's columns as properties and how much each location holds, then
+ * the item's stock not in any batch. Batches change through stock posting,
+ * so nothing here edits; its ⋯ menu opens the item's batch tasks. With
+ * `presentation="page"` (the viewer chose Full page) the batch fills the
+ * page in place of the register: the page on the left, stock on the
+ * right. A linked batch outside the loaded pages opens on `batchId` while
+ * `lookup` fetches it, and says so when it fails or the batch no longer
+ * exists.
  */
 export function LotSheet({
+  views,
   row,
   batchId,
   lookup,
@@ -56,9 +75,13 @@ export function LotSheet({
   sheetLayout,
   presentation = "drawer",
   onBack,
+  ids,
+  onSwitch,
 }: {
+  /** The register's views: the page lists the open view's properties. */
+  views: DatabaseViews
   row: LotRegisterRow | undefined
-  /** The batch in the URL; opens the sheet before its row has loaded. */
+  /** The batch in the URL; opens the peek before its row has loaded. */
   batchId?: string
   /** The single-batch lookup for a batch outside the loaded pages. */
   lookup?: { isLoading: boolean; error: unknown; onRetry: () => void }
@@ -70,74 +93,17 @@ export function LotSheet({
   presentation?: "drawer" | "page"
   /** The full page's Back; closes the batch when left out. */
   onBack?: () => void
+  /** The rows the register's view shows, for previous and next. */
+  ids?: readonly string[]
+  onSwitch?: (batchId: string) => void
 }) {
-  const open = Boolean(row ?? batchId)
-  // A closing sheet keeps what it showed until it has slid away.
+  // A closing peek keeps what it showed until it has slid away.
   const [shown, setShown] = useState(row)
   if (row && row !== shown) setShown(row)
   const view = row ?? shown
-  const status = view ? lotStatus(view.status) : undefined
   const page = presentation === "page"
-  // Every location, whatever the register's location filter, so the total
-  // always matches the list below it.
-  const total = view
-    ? view.locations.reduce(
-        (sum, place) => addQuantity(sum, place.quantity),
-        "0"
-      )
-    : "0"
-  const details =
-    view && status ? (
-      <RecordSection title="Details">
-        <RecordRow label="Batch number">
-          <bdi>{view.supplier_lot_code}</bdi>
-        </RecordRow>
-        <RecordRow label="Item">{lotItemName(view)}</RecordRow>
-        <RecordRow label="Item code">
-          {view.sku ? <bdi dir="ltr">{view.sku}</bdi> : <NotAdded />}
-        </RecordRow>
-        <RecordRow label="Expiry">
-          {view.expiry_date ? (
-            formatBusinessDate(view.expiry_date)
-          ) : (
-            <NotAdded>No expiry date</NotAdded>
-          )}
-        </RecordRow>
-        <RecordRow label="Status">
-          <StatusDot tone={status.tone}>{status.label}</StatusDot>
-        </RecordRow>
-        <RecordRow label="Supplier">
-          {view.supplier_name || <NotAdded />}
-        </RecordRow>
-        <RecordRow label="Quantity">
-          <bdi dir="ltr">{displayQuantity(total)}</bdi>
-        </RecordRow>
-        <RecordRow label="Received">{formatShop(view.created_at)}</RecordRow>
-      </RecordSection>
-    ) : null
-  const stock = view ? (
-    <>
-      <RecordSection title="Stock by location">
-        {view.locations.length === 0 ? (
-          <RecordRow label="Locations">
-            <NotAdded>No stock left</NotAdded>
-          </RecordRow>
-        ) : (
-          view.locations.map((place) => (
-            <RecordRow key={place.location_id} label={lotPlaceName(place)}>
-              <span className="flex min-w-0 flex-wrap items-center gap-3">
-                <bdi dir="ltr">{displayQuantity(place.quantity)}</bdi>
-                {place.in_transit ? (
-                  <StatusDot tone="primary">On its way</StatusDot>
-                ) : null}
-              </span>
-            </RecordRow>
-          ))
-        )}
-      </RecordSection>
-      <UnbatchedStock variantId={view.variant_id} />
-    </>
-  ) : null
+  const exit = useDatabasePeekExit(Boolean(batchId) && !page)
+
   // Shown in place of the batch while it loads, fails or is missing.
   const missing = (
     <QueryGate
@@ -151,102 +117,253 @@ export function LotSheet({
       </p>
     </QueryGate>
   )
-  const headerActions = (
-    <>
-      {sheetLayout.showMenu ? (
-        <SheetLayoutMenu
-          layout={page ? "page" : "drawer"}
-          onLayoutChange={sheetLayout.setLayout}
-        />
-      ) : null}
-      {view && onTask ? (
-        <SheetMoreMenu label="More batch actions">
-          <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => onTask("assign", view.variant_id)}>
-              <HugeiconsIcon icon={PackageAddIcon} aria-hidden="true" />
-              Assign old stock
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => onTask("settings", view.variant_id)}
-            >
-              <HugeiconsIcon icon={Settings01Icon} aria-hidden="true" />
-              Batch settings
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-        </SheetMoreMenu>
-      ) : null}
-    </>
-  )
+  const actions = view ? (
+    <LotActionsMenu
+      place={page ? "page" : "peek"}
+      row={view}
+      layout={page ? "page" : sheetLayout.layout}
+      showLayout={sheetLayout.showMenu}
+      onLayoutChange={sheetLayout.setLayout}
+      onTask={onTask}
+    />
+  ) : undefined
 
   if (page)
     return (
       <RecordPage
         label="Batch"
         onBack={onBack ?? onClose}
-        headerActions={headerActions}
+        headerActions={actions}
         aside={
           view ? (
             <RecordPageSection icon={Location01Icon} label="Stock">
-              <RecordSections>{stock}</RecordSections>
+              <RecordSections>
+                <LotStock row={view} />
+              </RecordSections>
             </RecordPageSection>
           ) : undefined
         }
       >
-        {view ? (
-          <>
-            <RecordPageIdentity
-              leading={
-                <IconTile size="hero">
-                  <HugeiconsIcon icon={Tag01Icon} aria-hidden="true" />
-                </IconTile>
-              }
-              title={<bdi>{view.supplier_lot_code}</bdi>}
-              description={lotItemName(view)}
-            />
-            <RecordPageDetails>
-              <RecordSections>{details}</RecordSections>
-            </RecordPageDetails>
-          </>
-        ) : (
-          <div className="px-4 py-6 sm:px-6">{missing}</div>
-        )}
+        <DatabasePageBody>
+          {view ? (
+            <>
+              {/* The page title names the batch; the heading is for screen
+                  readers. */}
+              <h1 className="sr-only">
+                <bdi>{view.supplier_lot_code}</bdi>
+              </h1>
+              <LotPage views={views} key={view.id} row={view} />
+            </>
+          ) : (
+            missing
+          )}
+        </DatabasePageBody>
       </RecordPage>
     )
 
+  if (!exit.shown || !batchId) return null
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={view?.supplier_lot_code ?? "Batch"}
-      headerLayout="record"
-      descriptionFit="yield"
-      titleLeading={
-        <IconTile size="drawer">
-          <HugeiconsIcon
-            icon={Tag01Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      description={view ? lotItemName(view) : undefined}
-      headerActions={headerActions}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      footer={null}
+    <DatabasePeek
+      label={`${view?.supplier_lot_code ?? "Batch"}, batch page`}
+      noun="batch"
+      ids={ids}
+      currentId={batchId}
+      onSwitch={onSwitch}
+      onClose={onClose}
+      closing={exit.closing}
+      actions={actions}
     >
       {view ? (
-        <RecordSections>
-          {details}
-          {stock}
-        </RecordSections>
+        <LotPage
+          views={views}
+          key={view.id}
+          row={view}
+          sections={<LotStock row={view} />}
+        />
       ) : (
         missing
       )}
-    </FormSheet>
+    </DatabasePeek>
+  )
+}
+
+/**
+ * The batch's page, like a Notion database page: its tile and number (read
+ * only: the supplier set it), the register's columns as properties, then
+ * the stock. The peek shows it whole; the full page shows the stock beside
+ * the page.
+ */
+function LotPage({
+  views,
+  row,
+  sections,
+}: {
+  /** The register's views: the page lists the open view's properties. */
+  views: DatabaseViews
+  row: LotRegisterRow
+  /** Left out on the full page, which shows them beside the page. */
+  sections?: ReactNode
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-col gap-4">
+        <DatabasePageTitle
+          leading={
+            <IconTile size="hero">
+              <HugeiconsIcon icon={Tag01Icon} aria-hidden="true" />
+            </IconTile>
+          }
+          value={row.supplier_lot_code}
+          label="Batch number"
+        />
+        <LotProperties views={views} row={row} />
+      </div>
+      {sections ? <RecordSections>{sections}</RecordSections> : null}
+    </div>
+  )
+}
+
+/**
+ * The register's columns as the page's properties, in the open view's
+ * order and names: hiding, renaming or moving one here changes the table
+ * too. Every value only shows.
+ */
+function LotProperties({
+  row,
+  views,
+}: {
+  row: LotRegisterRow
+  views: DatabaseViews
+}) {
+  const columns = useMemo(() => lotColumns(), [])
+  return (
+    <DatabaseProperties
+      row={row}
+      columns={columns}
+      views={views}
+      label="Batch properties"
+      idPrefix={`lot-${row.id}`}
+    />
+  )
+}
+
+/** Stock per location, and the item's stock not in any batch. */
+function LotStock({ row }: { row: LotRegisterRow }) {
+  // Every location, whatever the register's location filter, so the total
+  // always matches the list below it.
+  const total = row.locations.reduce(
+    (sum, place) => addQuantity(sum, place.quantity),
+    "0"
+  )
+  return (
+    <>
+      <RecordSection title="Stock by location">
+        {row.locations.length === 0 ? (
+          <RecordRow label="Locations">
+            <NotAdded>No stock left</NotAdded>
+          </RecordRow>
+        ) : (
+          <>
+            {row.locations.map((place) => (
+              <RecordRow key={place.location_id} label={lotPlaceName(place)}>
+                <span className="flex min-w-0 flex-wrap items-center gap-3">
+                  <bdi dir="ltr">{displayQuantity(place.quantity)}</bdi>
+                  {place.in_transit ? (
+                    <DatabaseStatusChip tone="primary">
+                      On its way
+                    </DatabaseStatusChip>
+                  ) : null}
+                </span>
+              </RecordRow>
+            ))}
+            <RecordRow label="Total">
+              <bdi dir="ltr">{displayQuantity(total)}</bdi>
+            </RecordRow>
+          </>
+        )}
+      </RecordSection>
+      <UnbatchedStock variantId={row.variant_id} />
+    </>
+  )
+}
+
+/**
+ * The ⋯ menu of a batch's page, the same in the side peek and on the full
+ * page: how the batch opens (Drawer or Full page), then the item's batch
+ * tasks for those who may change stock records.
+ */
+function LotActionsMenu({
+  row,
+  place,
+  layout,
+  showLayout,
+  onLayoutChange,
+  onTask,
+}: {
+  row: LotRegisterRow
+  /** The peek's band or the full page's header. */
+  place: "peek" | "page"
+  layout: SheetLayout
+  showLayout: boolean
+  onLayoutChange: (layout: SheetLayout) => void
+  onTask?: (kind: "settings" | "assign", variantId: string) => void
+}) {
+  const isMobile = useIsMobile()
+  const layoutInMenu = showLayout && (place === "peek" || isMobile)
+  const label = `More for batch ${row.supplier_lot_code}`
+  const layoutButton =
+    place === "page" && showLayout && !isMobile ? (
+      <SheetLayoutMenu layout={layout} onLayoutChange={onLayoutChange} />
+    ) : null
+  if (!layoutInMenu && !onTask) return layoutButton
+  return (
+    <>
+      {layoutButton}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            place === "peek" ? (
+              <DatabaseBarButton aria-label={label} />
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={label}
+              />
+            )
+          }
+        >
+          <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          {layoutInMenu ? (
+            <>
+              <SheetLayoutMenuItems
+                layout={layout}
+                onLayoutChange={onLayoutChange}
+              />
+              {onTask ? <DropdownMenuSeparator /> : null}
+            </>
+          ) : null}
+          {onTask ? (
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                onClick={() => onTask("assign", row.variant_id)}
+              >
+                <HugeiconsIcon icon={PackageAddIcon} aria-hidden="true" />
+                Assign old stock
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => onTask("settings", row.variant_id)}
+              >
+                <HugeiconsIcon icon={Settings01Icon} aria-hidden="true" />
+                Batch settings
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   )
 }

@@ -124,7 +124,9 @@ export function SidebarShopMenu({
             render={
               <SidebarMenuButton
                 size="account"
-                aria-label={t("shell.shopMenu", { shop: name })}
+                // The name read out carries the words shown, so voice control
+                // can find the button by them.
+                aria-label={`${t("shell.shopMenu", { shop: name })}, ${t(ROLE_LABELS[role])}`}
               />
             }
           >
@@ -132,7 +134,7 @@ export function SidebarShopMenu({
             <span className="flex min-w-0 flex-1 flex-col text-start leading-tight group-data-[collapsible=icon]:hidden">
               <span dir="auto" className="truncate font-medium">
                 {name}
-              </span>
+              </span>{" "}
               <span className="truncate text-xs text-sidebar-foreground">
                 {t(ROLE_LABELS[role])}
               </span>

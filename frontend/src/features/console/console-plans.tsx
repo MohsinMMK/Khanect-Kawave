@@ -1,14 +1,24 @@
-import { Layers01Icon } from "@hugeicons/core-free-icons"
+import {
+  Layers01Icon,
+  PencilEdit02Icon,
+  Store01Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useMemo, useState } from "react"
 import { toast } from "@/lib/toast"
 
-import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import {
-  RecordsTable,
-  type RecordsTableColumn,
-} from "@/components/records-table"
-import { TextCell } from "@/components/register-cells"
+  DatabaseReadCell,
+  DatabaseTextCell,
+} from "@/components/database/database-cells"
+import type { DatabaseFace } from "@/components/database/database-layouts"
+import {
+  makeView,
+  type DatabaseColumn,
+} from "@/components/database/database-model"
+import { IconTile } from "@/components/icon-tile"
+import { ErrorAlert, LoadingBlock } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import {
   Field,
@@ -20,7 +30,6 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import type { MessageKey } from "@/lib/i18n/i18n"
 import { characterCount, hasControlCharacter } from "@/lib/profile-api"
 
@@ -46,12 +55,11 @@ import {
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
-import { useConsoleDownload } from "./use-console-download"
+import { ConsoleList } from "./console-list"
+import { ConsoleChipButton, ConsoleChips } from "./console-peek"
 import { useConsoleEnded } from "./console-session"
 import { useRefreshPlans } from "./console-shop-hooks"
 import { ConsoleActionSheet, type ConsoleActionWords } from "./console-action"
-import { TablePager } from "@/components/table-pager"
-import { useTablePaging } from "@/lib/register-state"
 
 const PLAN_NAME_MAX_CHARS = 60
 const LIMIT_MAX = 100_000
@@ -71,13 +79,95 @@ const FEATURE_LABEL_KEYS = {
   document_email: "console.plans.feature.document_email",
 } as const satisfies Record<ConsolePlanFeature, MessageKey>
 
-type PlanRow = ConsolePlan & { id: string }
 type Editing = { kind: "create" } | { kind: "edit"; plan: ConsolePlan }
+
+const PLANS_VIEWS_STORAGE_KEY = "kawave.console.plans.views.v1"
+
+function planTile() {
+  return (
+    <IconTile size="xs">
+      <HugeiconsIcon
+        icon={Layers01Icon}
+        aria-hidden="true"
+        className="size-4"
+      />
+    </IconTile>
+  )
+}
+
+/** Every Plans column; a plan changes only in its edit sheet, which asks why. */
+function planColumns(words: ConsoleWords): DatabaseColumn<ConsolePlan>[] {
+  const { t, language } = words
+  return [
+    {
+      id: "name",
+      type: "text",
+      label: t("console.plans.plan"),
+      icon: Layers01Icon,
+      width: 220,
+      title: true,
+      sortable: true,
+      value: (plan) => plan.name,
+      cell: (plan, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
+          {planTile()}
+          <DatabaseTextCell
+            title
+            value={plan.name}
+            label={t("console.plans.plan")}
+            wrapped={wrapped}
+          />
+          {plan.is_default ? (
+            <Badge variant="secondary">{t("console.plans.default")}</Badge>
+          ) : null}
+        </span>
+      ),
+    },
+    ...CONSOLE_LIMITS.map((limit): DatabaseColumn<ConsolePlan> => {
+      const field = CONSOLE_LIMIT_FIELDS[limit]
+      return {
+        id: limit,
+        type: "number",
+        label: t(LIMIT_LABEL_KEYS[limit]),
+        icon: Layers01Icon,
+        width: 140,
+        numeric: true,
+        sortable: true,
+        value: (plan) => plan[field],
+        preview: (plan) => limitText(plan[field], words),
+        cell: (plan) => (
+          <DatabaseReadCell numeric>
+            {limitText(plan[field], words)}
+          </DatabaseReadCell>
+        ),
+      }
+    }),
+    {
+      id: "shops",
+      type: "number",
+      label: t("console.plans.shops"),
+      icon: Store01Icon,
+      width: 130,
+      numeric: true,
+      sortable: true,
+      value: (plan) => plan.shop_count,
+      preview: (plan) => formatConsoleNumber(plan.shop_count, language),
+      cell: (plan) => (
+        <DatabaseReadCell numeric>
+          {formatConsoleNumber(plan.shop_count, language)}
+        </DatabaseReadCell>
+      ),
+    },
+  ]
+}
 
 /**
  * Console › Plans: what each plan allows a shop, and how many shops are on
- * it. A plan sets limits, never charges; an empty limit is no limit. Only a
- * super admin adds or changes plans; everyone else reads them.
+ * it, as a shared database register (DESIGN.md "Database views"). A plan
+ * sets limits, never charges; an empty limit is no limit. A plan opens in
+ * the side peek; only a super admin adds or changes plans, through New and
+ * the peek's Edit plan, which open the plan sheet and ask why. Everyone
+ * else reads them.
  */
 export function ConsolePlans({ operator }: { operator: ConsoleOperator }) {
   const words = useConsoleWords()
@@ -95,59 +185,58 @@ export function ConsolePlans({ operator }: { operator: ConsoleOperator }) {
     if (gone) ended()
   }, [ended, gone])
 
-  const rows: PlanRow[] = (plans.data?.plans ?? []).map((plan) => ({
-    ...plan,
-    id: plan.plan_id,
-  }))
-  const paging = useTablePaging({
-    rows,
-    storageKey: "kawave.console.plans",
-  })
-  const { area: pagingArea } = paging
-  const columns: RecordsTableColumn<PlanRow>[] = [
-    {
-      id: "name",
-      header: t("console.plans.plan"),
-      width: "identity",
-      cell: (plan) => (
-        <span className="flex min-w-0 items-center gap-2">
-          <TextCell value={plan.name} />
-          {plan.is_default ? (
-            <Badge variant="secondary">{t("console.plans.default")}</Badge>
-          ) : null}
-        </span>
-      ),
-    },
-    ...CONSOLE_LIMITS.map((limit): RecordsTableColumn<PlanRow> => ({
-      id: limit,
-      header: t(LIMIT_LABEL_KEYS[limit]),
-      numeric: true,
-      cell: (plan) => limitText(plan[CONSOLE_LIMIT_FIELDS[limit]], words),
-    })),
-    {
-      id: "shops",
-      header: t("console.plans.shops"),
-      numeric: true,
-      cell: (plan) => plan.shop_count,
-    },
-  ]
-
-  const download = useConsoleDownload({ name: "Console plans", columns, rows })
+  const defaults = useMemo(
+    () => [
+      makeView({
+        id: "all",
+        name: t("console.plans.caption"),
+        layout: "table",
+        hidden: ["accountants", "cashiers", "locations", "products"],
+      }),
+    ],
+    [t]
+  )
+  const columns = useMemo(() => planColumns(words), [words])
+  const rows = useMemo(() => plans.data?.plans ?? [], [plans.data])
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <WorkspaceToolbar
-        titleBand
+      <ConsoleList<ConsolePlan>
+        label="Console plans"
         title={t("console.nav.plans")}
         titleIcon={Layers01Icon}
+        noun={["plan", "plans"]}
+        storageKey={PLANS_VIEWS_STORAGE_KEY}
+        defaults={defaults}
+        columns={columns}
+        rows={rows}
+        rowId={(plan) => plan.plan_id}
+        rowLabel={(plan) => plan.name}
+        face={(plan): DatabaseFace => ({
+          title: plan.name,
+          leading: planTile(),
+          subtitle: plan.is_default ? t("console.plans.default") : undefined,
+        })}
+        searchText={(plan) => plan.name}
+        state={
+          plans.isPending || gone ? (
+            <LoadingBlock label={t("console.plans.loading")} />
+          ) : plans.isError ? (
+            <ErrorAlert
+              error={plans.error}
+              title={t("console.plans.loadFailed")}
+              onRetry={() => void plans.refetch()}
+              isRetrying={plans.isFetching}
+            />
+          ) : undefined
+        }
+        emptyIcon={Layers01Icon}
+        emptyTitle={t("console.plans.caption")}
         moreLabel={t("console.plans.more")}
-        moreActions={[
-          download,
-          {
-            label: t("console.plans.refresh"),
-            onSelect: () => void plans.refetch(),
-          },
-        ]}
+        refresh={{
+          label: t("console.plans.refresh"),
+          onSelect: () => void plans.refetch(),
+        }}
         primaryAction={
           canChange
             ? {
@@ -158,33 +247,25 @@ export function ConsolePlans({ operator }: { operator: ConsoleOperator }) {
               }
             : null
         }
+        peek={{
+          noun: "plan",
+          label: (plan) => `${plan.name}, ${t("console.plans.caption")}`,
+          title: (plan) => plan.name,
+          titleLabel: t("console.plans.plan"),
+          propertiesLabel: t("console.plans.caption"),
+          leading: planTile(),
+          chips: (plan) =>
+            canChange ? (
+              <ConsoleChips label={t("console.plans.caption")}>
+                <ConsoleChipButton
+                  icon={PencilEdit02Icon}
+                  label={t("console.plans.edit.title", { name: plan.name })}
+                  onClick={() => setEditing({ kind: "edit", plan })}
+                />
+              </ConsoleChips>
+            ) : undefined,
+        }}
       />
-      {plans.isPending || gone ? (
-        <LoadingBlock label={t("console.plans.loading")} />
-      ) : plans.isError ? (
-        <ErrorAlert
-          error={plans.error}
-          title={t("console.plans.loadFailed")}
-          onRetry={() => void plans.refetch()}
-          isRetrying={plans.isFetching}
-        />
-      ) : (
-        <div ref={pagingArea} className="flex flex-col">
-          <RecordsTable
-            density="register"
-            rows={paging.rows}
-            columns={columns}
-            caption={t("console.plans.caption")}
-            onRowClick={
-              canChange
-                ? (plan) => setEditing({ kind: "edit", plan })
-                : undefined
-            }
-            pinFirstColumn
-            pager={<TablePager {...paging.pager} />}
-          />
-        </div>
-      )}
       <PlanDialog editing={editing} onClose={() => setEditing(null)} />
     </div>
   )

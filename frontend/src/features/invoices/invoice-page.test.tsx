@@ -273,7 +273,7 @@ afterEach(() => {
 
 async function openActions(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
-    await screen.findByRole("button", { name: "More invoice actions" })
+    await screen.findByRole("button", { name: "More for SI-TEST-42" })
   )
   return screen.findByRole("menu")
 }
@@ -316,8 +316,9 @@ describe("InvoicePage", () => {
         }),
       }),
     })
-    expect(await screen.findByText("Overdue")).toBeInTheDocument()
-    expect(await screen.findByText("QAR 40.00")).toBeInTheDocument()
+    // The Payment and Still owed properties repeat the details' status.
+    expect(await screen.findAllByText("Overdue")).not.toHaveLength(0)
+    expect(await screen.findAllByText("QAR 40.00")).not.toHaveLength(0)
     cleanup()
 
     // Without live balances there is no payment badge at all.
@@ -362,7 +363,7 @@ describe("InvoicePage", () => {
         ],
       },
     })
-    await screen.findByText("Unpaid")
+    await screen.findAllByText("Unpaid")
     await openActivity(user)
     await waitFor(() =>
       expect(screen.getByText("No credit notes yet.")).toBeVisible()
@@ -437,7 +438,8 @@ describe("InvoicePage", () => {
       document: sale({ status: "reversed" }),
       fulfillment: { ...startingWorkspace, sale_status: "reversed" },
     })
-    expect(await screen.findByText("Cancelled")).toBeInTheDocument()
+    // Status and Payment properties both say so, beside the details.
+    expect(await screen.findAllByText("Cancelled")).not.toHaveLength(0)
     for (const label of ["Paid", "Partly paid", "Unpaid", "Overdue"])
       expect(screen.queryByText(label)).not.toBeInTheDocument()
   })
@@ -447,7 +449,8 @@ describe("InvoicePage", () => {
     stubApi([receivable("100.00")])
     const user = userEvent.setup()
     show({ document: sale({ status: "posted", reversed: true }) })
-    expect(await screen.findByText("Cancelled")).toBeInTheDocument()
+    // Status and Payment properties both say so, beside the details.
+    expect(await screen.findAllByText("Cancelled")).not.toHaveLength(0)
     for (const label of ["Paid", "Partly paid", "Unpaid", "Overdue"])
       expect(screen.queryByText(label)).not.toBeInTheDocument()
     await openActivity(user)
@@ -481,7 +484,7 @@ describe("InvoicePage", () => {
     // A failed activity load keeps the page and retries in place.
     await openActivity(user)
     expect(await screen.findByText("Activity unavailable")).toBeInTheDocument()
-    expect(screen.getByText("Unpaid")).toBeInTheDocument()
+    expect(screen.getAllByText("Unpaid")).not.toHaveLength(0)
     await user.click(screen.getByRole("button", { name: "Try again" }))
     const section = (
       await screen.findByRole("heading", { level: 2, name: "Activity" })
@@ -526,7 +529,7 @@ describe("InvoicePage", () => {
     stubApi([receivable("40.00")])
     const user = userEvent.setup()
     show()
-    await screen.findByText("Partly paid")
+    await screen.findAllByText("Partly paid")
     let menu = await openActions(user)
     await user.click(
       within(menu).getByRole("menuitem", { name: "Send reminder" })

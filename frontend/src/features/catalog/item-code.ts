@@ -1,8 +1,7 @@
 /**
- * Suggested item codes for new items. The code doubles as the shop barcode
- * (Code 128), so it stays short enough to scan on a 60 mm label: uppercase
- * A–Z, 0–9 and dashes, at most 15 characters (16 letters already
- * overflow the label's minimum bar width).
+ * Suggested item codes for new items: readable, uppercase A–Z, 0–9 and
+ * dashes, at most 15 characters. The shop barcode is a separate short number
+ * (`nextShopBarcode`), so the item code never has to fit under the bars.
  */
 
 const MAX_SUGGESTED_LENGTH = 15
@@ -107,4 +106,28 @@ export function uniqueItemCode(code: string, taken: Iterable<string>): string {
     if (!used.has(candidate.toLocaleLowerCase())) return candidate
   }
   return code
+}
+
+/** The first shop barcode and the digit count every shop barcode keeps. */
+const FIRST_SHOP_BARCODE = 100001
+const SHOP_BARCODE_PATTERN = /^\d{6,7}$/
+
+/**
+ * The next shop barcode: a 6-digit number one above the highest shop number
+ * in use, from 100001. Code 128 packs two digits per bar group, so it scans on
+ * every saved roll down to 32 mm wide. Box barcodes of other lengths are
+ * ignored; a number already taken in any form is skipped. The database
+ * refuses a duplicate if two people save at once.
+ */
+export function nextShopBarcode(taken: Iterable<string>): string {
+  const used = new Set(taken)
+  let highest = FIRST_SHOP_BARCODE - 1
+  for (const value of used) {
+    if (!SHOP_BARCODE_PATTERN.test(value)) continue
+    const number = Number(value)
+    if (number > highest) highest = number
+  }
+  let next = highest + 1
+  while (used.has(String(next))) next += 1
+  return String(next)
 }

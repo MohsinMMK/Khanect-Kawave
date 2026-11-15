@@ -1,36 +1,24 @@
-import {
-  optionalSearchChoice,
-  optionalSearchDate,
-  optionalSearchPage,
-  optionalSearchText,
-} from "@/lib/route-search"
-import type { RegisterRecordStatus } from "@/lib/api-registers"
+import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 
 /**
- * `/trade-ins` search params. The register shows with its view, search,
- * filters and sort; `new` opens the add form in the trade-in sheet and
- * `trade` a saved trade-in. `create` (sidebar, command palette) becomes
- * `new`. Defaults stay out of the URL.
+ * `/trade-ins` search params. The register's views, filters and sort live
+ * in its saved views (this browser), so the URL keeps only the search,
+ * the open trade-in (`trade`) and the add form (`new`); `create` (sidebar,
+ * command palette) becomes `new`. Older links that asked for the Cancelled
+ * tab (`view=cancelled` or `status=cancelled`) open the Cancelled view
+ * once and leave the URL; their other filters, sort and page are dropped.
  */
-
-export type TradeInView = "table" | "list" | "cancelled"
 
 export type TradeInsSearch = {
   create?: boolean
   new?: boolean
-  /** `list` or `cancelled`; the Table view stays out of the URL. */
-  view?: Exclude<TradeInView, "table">
   q?: string
-  status?: RegisterRecordStatus
-  /** Inclusive Qatar business dates, `YYYY-MM-DD`. */
-  from?: string
-  to?: string
-  /** `<key>_<asc|desc>`. */
-  sort?: string
-  /** The register page from 2; page 1 stays out of the URL. */
-  page?: number
-  /** Opens that trade-in's sheet. */
+  /** Opens that trade-in's peek, or its full page. */
   trade?: string
+  /** Legacy: an older link's Cancelled tab, read once. */
+  view?: "cancelled"
+  /** Legacy: an older link's Status filter, read once. */
+  status?: "posted" | "cancelled"
 }
 
 function optionalFlag(value: unknown): true | undefined {
@@ -43,13 +31,9 @@ export function validateTradeInsSearch(
   return {
     create: optionalFlag(search.create),
     new: optionalFlag(search.new),
-    view: optionalSearchChoice(search.view, ["cancelled"]),
     q: optionalSearchText(search.q),
-    status: optionalSearchChoice(search.status, ["posted", "cancelled"]),
-    from: optionalSearchDate(search.from),
-    to: optionalSearchDate(search.to),
-    sort: optionalSearchText(search.sort),
-    page: optionalSearchPage(search.page),
     trade: optionalSearchText(search.trade),
+    view: optionalSearchChoice(search.view, ["cancelled"]),
+    status: optionalSearchChoice(search.status, ["posted", "cancelled"]),
   }
 }

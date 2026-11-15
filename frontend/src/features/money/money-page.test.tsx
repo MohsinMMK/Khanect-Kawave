@@ -176,8 +176,11 @@ afterEach(() => {
   sessionRuntime.adopt(null, true)
 })
 
+const OPEN_PAYMENT = "Open RCT-0001, Maya Stores"
+const OPEN_EXPENSE = "Open EXP-0001, Rent"
+
 describe("MoneyPage", () => {
-  it("opens on Payments with one primary task, every other task under More, and closes the payment sheet back to the register", async () => {
+  it("opens on Payments as a database with one primary task, every other task under More, and closes the payment sheet back to the register", async () => {
     installViewport(1440)
     installFetch()
     const user = userEvent.setup()
@@ -191,9 +194,21 @@ describe("MoneyPage", () => {
       "true"
     )
     expect(screen.queryByRole("tab", { name: /Actions/ })).toBeNull()
+    // The register is the shared database: its views as tabs, Money in and
+    // Money out among them, the open view as a table.
     expect(
-      await screen.findAllByRole("button", { name: "Show payment RCT-0001" })
-    ).not.toHaveLength(0)
+      await screen.findByRole("button", { name: "All payments" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Money in" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Money out" })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("table", { name: "All payments" })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: OPEN_PAYMENT })
+    ).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "More money actions" }))
     const menu = await screen.findByRole("menu")
@@ -212,7 +227,8 @@ describe("MoneyPage", () => {
     ).toBeNull()
     await user.keyboard("{Escape}")
 
-    await user.click(screen.getByRole("button", { name: "Take payment" }))
+    // The database's New starts the register's one primary task.
+    await user.click(screen.getByRole("button", { name: "New" }))
     await waitFor(() =>
       expect(currentSearch(router).task).toBe("customer-payment")
     )
@@ -233,32 +249,43 @@ describe("MoneyPage", () => {
     )
   })
 
-  it("asks for money in on the Money in view and opens a payment in its record sheet", async () => {
+  it("asks for money in from an old Money in link and opens a payment in the side peek", async () => {
     installViewport(1440)
     const urls = installFetch()
     const user = userEvent.setup()
     const router = renderMoneyPage("/money?view=received")
 
-    const open = await screen.findAllByRole("button", {
-      name: "Show payment RCT-0001",
+    const open = await screen.findByRole("button", { name: OPEN_PAYMENT })
+    // The old link opened the Money in view once and left the URL.
+    await waitFor(() => expect(currentSearch(router).view).toBeUndefined())
+    await waitFor(() => {
+      const register = urls.filter((url) => url.includes("/api/payments?"))
+      expect(register.at(-1)).toContain("direction=in")
+      expect(register.at(-1)).toContain("sort=date_desc")
     })
-    const register = urls.find((url) => url.includes("/api/payments?"))
-    expect(register).toContain("direction=in")
-    expect(register).toContain("sort=date_desc")
-    await user.click(open[0])
+    await user.click(open)
 
     await waitFor(() => expect(currentSearch(router).payment).toBe("pay-1"))
-    const sheet = await screen.findByRole("dialog")
+    const peek = await screen.findByRole("complementary", {
+      name: "RCT-0001, payment page",
+    })
+    // A saved payment's number only shows.
+    const title = within(peek).getByRole("textbox", {
+      name: "Payment number",
+    })
+    expect(title).toHaveValue("RCT-0001")
+    expect(title).toHaveAttribute("readonly")
     expect(
-      within(sheet).getByRole("heading", { name: "RCT-0001" })
+      within(peek).getByRole("list", { name: "Payment properties" })
     ).toBeInTheDocument()
-    expect(within(sheet).getByText("Maya Stores")).toBeInTheDocument()
     expect(
-      within(sheet).getByRole("link", { name: "Open INV-0007" })
+      within(peek).getAllByRole("link", { name: "Open INV-0007" })[0]
     ).toHaveAttribute("href", "/documents/inv-7")
+    await user.click(within(peek).getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(currentSearch(router).payment).toBeUndefined())
   })
 
-  it("moves Go to till into the till task in the URL and opens the expense task from the expenses header", async () => {
+  it("moves Go to till into the till task in the URL and opens the expense task from the expenses register", async () => {
     installViewport(1440)
     installFetch()
     const user = userEvent.setup()
@@ -268,12 +295,15 @@ describe("MoneyPage", () => {
     await waitFor(() => expect(currentSearch(router).task).toBe("cash-shift"))
     cleanup()
 
-    // Expenses list and open the existing expense task from the header.
+    // Expenses are a database too; Record expense is its New.
     installFetch()
     const expenses = renderMoneyPage("/money?view=expenses")
 
-    await screen.findAllByRole("button", { name: "Show expense EXP-0001" })
-    await user.click(screen.getByRole("button", { name: "Record expense" }))
+    expect(
+      await screen.findByRole("button", { name: "All expenses" })
+    ).toBeInTheDocument()
+    await screen.findByRole("button", { name: OPEN_EXPENSE })
+    await user.click(screen.getByRole("button", { name: "New" }))
 
     await waitFor(() => expect(currentSearch(expenses).task).toBe("expense"))
     expect(currentSearch(expenses).view).toBe("expenses")

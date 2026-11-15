@@ -7,10 +7,17 @@ import {
   Settings02Icon,
 } from "@hugeicons/core-free-icons"
 
-import { FormSheet } from "@/components/form-sheet"
+import {
+  DatabasePageTitle,
+  DatabasePeek,
+  DatabaseProperties,
+} from "@/components/database/database-page"
+import { useDatabasePeekExit } from "@/components/database/use-database-peek-exit"
+import type { DatabaseViews } from "@/components/database/use-database-views"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
+import { RecordPage, RecordPageSection } from "@/components/record-page"
 import {
   NotAdded,
   RecordRow,
@@ -18,35 +25,32 @@ import {
   RecordSections,
 } from "@/components/record-profile"
 import {
-  RecordPage,
-  RecordPageDetails,
-  RecordPageIdentity,
-  RecordPageSection,
-} from "@/components/record-page"
-import {
   ActionChipLabel,
   RecordActionChips,
-  SheetLayoutMenu,
+  type RecordActionDefinition,
 } from "@/components/record-sheet-parts"
 import {
   ACTION_CHIP_CLASS,
   ACTION_PICKER_WORDS,
   type SheetLayoutChoice,
 } from "@/components/record-sheet-model"
-import type { RegisterViewDefinition } from "@/components/register-view-tabs"
+import { DatabasePageBody } from "@/components/ui/database"
 import type { AdjustmentSummary } from "@/lib/types"
+
+import { adjustmentColumns } from "./adjustment-database"
+import { InventoryLayoutMenu } from "./inventory-layout-menu"
 import { stockReasonName } from "./stock-reasons"
 
 /**
- * The Stock corrections register's record sheet. A saved
- * correction has no detail endpoint, so the sheet shows the register row
- * (reason, location, lines, value, note) and opens its saved document. A
- * link to a correction the list does not hold says so.
+ * The Stock corrections register's record page. A saved correction has no
+ * detail endpoint, so the page shows the register row (reason, location,
+ * lines, value, note) and opens its saved document. A link to a correction
+ * the list does not hold says so.
  */
 
 type AdjustmentAction = "document"
 
-const ADJUSTMENT_ACTIONS: readonly RegisterViewDefinition<AdjustmentAction>[] =
+const ADJUSTMENT_ACTIONS: readonly RecordActionDefinition<AdjustmentAction>[] =
   [
     {
       value: "document",
@@ -60,14 +64,16 @@ const ACTIONS_STORAGE_KEY = "kawave.adjustments.sheet-actions"
 export const ADJUSTMENT_LAYOUT_STORAGE_KEY = "kawave.adjustments.sheet-layout"
 
 /**
- * One saved stock correction over the register (`adjustment=<id>`): reason
- * in the header, Document as its one action, and the saved facts. A saved
- * correction never changes, so nothing here edits. With
+ * One saved stock correction over the register (`adjustment=<id>`): the
+ * shared database peek (DESIGN.md "Database views") with the reason as its
+ * name, the Document chip, the register's columns as properties and the
+ * lines. A saved correction never changes, so nothing here edits. With
  * `presentation="page"` (the viewer chose Full page) it fills the page in
- * place of the register: reason, location and note on the left, the lines
+ * place of the register: reason, chip and properties on the left, the lines
  * and their value on the right.
  */
 export function AdjustmentSheet({
+  views,
   adjustmentId,
   row,
   list,
@@ -76,7 +82,11 @@ export function AdjustmentSheet({
   sheetLayout,
   presentation = "drawer",
   onBack,
+  ids,
+  onSwitch,
 }: {
+  /** The register's views: the page lists the open view's properties. */
+  views: DatabaseViews
   /** The open correction (`adjustment=<id>`). */
   adjustmentId: string | undefined
   /** Its register row, once the list holds it. */
@@ -94,44 +104,28 @@ export function AdjustmentSheet({
   presentation?: "drawer" | "page"
   /** The full page's Back; closes the correction when left out. */
   onBack?: () => void
+  /** The rows the register's view shows, for previous and next. */
+  ids?: readonly string[]
+  onSwitch?: (adjustmentId: string) => void
 }) {
-  const open = Boolean(adjustmentId)
-  // A closing sheet keeps what it showed until it has slid away.
+  // A closing peek keeps what it showed until it has slid away.
   const [shown, setShown] = useState(row)
   if (row && row !== shown) setShown(row)
   // An open correction the list lacks shows the missing state, never the
   // last one shown.
   const view = row ?? (adjustmentId ? undefined : shown)
   const page = presentation === "page"
+  const exit = useDatabasePeekExit(Boolean(adjustmentId) && !page)
   const title = view ? stockReasonName(view.reason_code) : "Stock correction"
-  const chips = (rows: boolean) =>
-    view?.document_id ? (
-      <RecordActionChips
-        label="Stock correction actions"
-        actions={ADJUSTMENT_ACTIONS}
-        defaults={DEFAULT_ADJUSTMENT_ACTIONS}
-        storageKey={ACTIONS_STORAGE_KEY}
-        words={ACTION_PICKER_WORDS}
-        rows={rows}
-        chip={() => (
-          <Link
-            to="/documents/$documentId"
-            params={{ documentId: view.document_id }}
-            className={ACTION_CHIP_CLASS}
-            aria-label="Open saved document"
-          >
-            <ActionChipLabel icon={File01Icon} label="Document" />
-          </Link>
-        )}
-      />
-    ) : undefined
-  const headerActions =
-    view && sheetLayout.showMenu ? (
-      <SheetLayoutMenu
-        layout={page ? "page" : "drawer"}
-        onLayoutChange={sheetLayout.setLayout}
-      />
-    ) : undefined
+  const actions = view ? (
+    <InventoryLayoutMenu
+      label={`More for ${title}`}
+      place={page ? "page" : "peek"}
+      layout={page ? "page" : sheetLayout.layout}
+      showLayout={sheetLayout.showMenu}
+      onLayoutChange={sheetLayout.setLayout}
+    />
+  ) : undefined
 
   const missing = (
     <QueryGate
@@ -151,7 +145,7 @@ export function AdjustmentSheet({
       <RecordPage
         label="Stock correction"
         onBack={onBack ?? onClose}
-        headerActions={headerActions}
+        headerActions={actions}
         aside={
           view ? (
             <RecordPageSection icon={ListViewIcon} label="Lines">
@@ -162,85 +156,139 @@ export function AdjustmentSheet({
           ) : undefined
         }
       >
-        {view ? (
-          <>
-            <RecordPageIdentity
-              leading={
-                <IconTile size="hero">
-                  <HugeiconsIcon icon={Settings02Icon} aria-hidden="true" />
-                </IconTile>
-              }
-              title={title}
-              description="Stock correction"
-            >
-              {chips(true)}
-            </RecordPageIdentity>
-            <RecordPageDetails>
-              <RecordSections>
-                <AdjustmentDetails row={view} locationName={locationName} />
-              </RecordSections>
-            </RecordPageDetails>
-          </>
-        ) : (
-          <div className="px-4 py-6 sm:px-6">{missing}</div>
-        )}
+        <DatabasePageBody>
+          {view ? (
+            <>
+              {/* The page title names the correction; the heading is for
+                  screen readers. */}
+              <h1 className="sr-only">{title}</h1>
+              <AdjustmentPage
+                views={views}
+                key={view.id}
+                row={view}
+                locationName={locationName}
+                chipRows
+              />
+            </>
+          ) : (
+            missing
+          )}
+        </DatabasePageBody>
       </RecordPage>
     )
 
+  if (!exit.shown || !adjustmentId) return null
   return (
-    <FormSheet
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={title}
-      headerLayout="record"
-      descriptionFit="yield"
-      titleLeading={
-        <IconTile size="drawer">
-          <HugeiconsIcon
-            icon={Settings02Icon}
-            aria-hidden="true"
-            className="size-5"
-          />
-        </IconTile>
-      }
-      description="Stock correction"
-      headerRow={chips(false)}
-      size="profile"
-      contentSizing="fill"
-      mobileDrawerSize="tall"
-      mobileClosePlacement="header"
-      headerActions={headerActions}
-      footer={null}
+    <DatabasePeek
+      label={`${title}, stock correction page`}
+      noun="stock correction"
+      ids={ids}
+      currentId={adjustmentId}
+      onSwitch={onSwitch}
+      onClose={onClose}
+      closing={exit.closing}
+      actions={actions}
     >
       {view ? (
-        <RecordSections>
-          <AdjustmentDetails row={view} locationName={locationName} />
-          <AdjustmentLines row={view} />
-        </RecordSections>
+        <AdjustmentPage
+          views={views}
+          key={view.id}
+          row={view}
+          locationName={locationName}
+        />
       ) : (
         missing
       )}
-    </FormSheet>
+    </DatabasePeek>
   )
 }
 
-function AdjustmentDetails({
+/**
+ * The correction's page, like a Notion database page: its tile and reason
+ * (read only: a saved correction does not change), the Document chip, the
+ * register's columns as properties (lines and value among them). The
+ * full page lists the lines beside it.
+ */
+function AdjustmentPage({
+  views,
+  row,
+  locationName,
+  chipRows = false,
+}: {
+  /** The register's views: the page lists the open view's properties. */
+  views: DatabaseViews
+  row: AdjustmentSummary
+  locationName: (id: string) => string
+  /** The full page's chips wrap in rows. */
+  chipRows?: boolean
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-col gap-4">
+        <DatabasePageTitle
+          leading={
+            <IconTile size="hero">
+              <HugeiconsIcon icon={Settings02Icon} aria-hidden="true" />
+            </IconTile>
+          }
+          value={stockReasonName(row.reason_code)}
+          label="Reason"
+        />
+        {row.document_id ? (
+          <div className="ps-6">
+            <RecordActionChips
+              label="Stock correction actions"
+              actions={ADJUSTMENT_ACTIONS}
+              defaults={DEFAULT_ADJUSTMENT_ACTIONS}
+              storageKey={ACTIONS_STORAGE_KEY}
+              words={ACTION_PICKER_WORDS}
+              rows={chipRows}
+              chip={() => (
+                <Link
+                  to="/documents/$documentId"
+                  params={{ documentId: row.document_id }}
+                  className={ACTION_CHIP_CLASS}
+                  aria-label="Open saved document"
+                >
+                  <ActionChipLabel icon={File01Icon} label="Document" />
+                </Link>
+              )}
+            />
+          </div>
+        ) : null}
+        <AdjustmentProperties
+          views={views}
+          row={row}
+          locationName={locationName}
+        />
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The register's columns as the page's properties, in the open view's
+ * order and names: hiding, renaming or moving one here changes the table
+ * too. Every value only shows.
+ */
+function AdjustmentProperties({
+  views,
   row,
   locationName,
 }: {
+  /** The register's views: the page lists the open view's properties. */
+  views: DatabaseViews
   row: AdjustmentSummary
   locationName: (id: string) => string
 }) {
   return (
-    <RecordSection title="Details">
-      <RecordRow label="Reason">{stockReasonName(row.reason_code)}</RecordRow>
-      <RecordRow label="Location">{locationName(row.location_id)}</RecordRow>
-      <RecordRow label="Note">
-        {row.note.trim() ? row.note : <NotAdded />}
-      </RecordRow>
-    </RecordSection>
+    <DatabaseProperties
+      row={row}
+      columns={adjustmentColumns({ locationName })}
+      views={views}
+      label="Stock correction properties"
+      idPrefix={`adjustment-${row.id}`}
+    />
   )
 }
 

@@ -187,7 +187,8 @@ describe("cashier cash attribution to the shop till", () => {
     const status = await screen.findByRole("status")
     const table = await screen.findByRole("table")
     const rows = within(table).getAllByRole("row")
-    expect(rows).toHaveLength(2)
+    // The header, the one closed session and the Calculate footer.
+    expect(rows).toHaveLength(3)
     expect(rows[1]).toHaveTextContent("Closed")
     expect(within(rows[1]).getAllByText("QAR 75.00")[0]).toBeVisible()
     expect(within(table).queryByText("QAR 200.00")).not.toBeInTheDocument()

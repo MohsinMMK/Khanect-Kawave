@@ -2,6 +2,8 @@ import { useId, useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Cancel01Icon,
+  CheckmarkCircle02Icon,
+  Clock01Icon,
   CrownIcon,
   Key01Icon,
   Logout01Icon,
@@ -13,12 +15,21 @@ import {
   UserBlock01Icon,
   UserCheck01Icon,
   UserEdit01Icon,
+  UserIcon,
   UserRemove01Icon,
 } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
-import { StatusDot } from "@/components/register-cells"
+import {
+  DatabaseReadCell,
+  DatabaseStatusChip,
+} from "@/components/database/database-cells"
+import { DatabaseInlineTable } from "@/components/database/database-inline-table"
+import type {
+  DatabaseColumn,
+  DatabaseOption,
+} from "@/components/database/database-model"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -41,7 +52,7 @@ import {
   permissionOverrides,
   type PermissionSnapshot,
 } from "@/features/settings/team-access"
-import type { MessageKey } from "@/lib/i18n/i18n"
+import type { MessageKey, Translate } from "@/lib/i18n/i18n"
 import { PERMISSIONS, type PermissionKey } from "@/lib/permissions"
 import type { StatusTone } from "@/lib/status-tones"
 
@@ -67,6 +78,7 @@ import {
   useConsoleWords,
   type ConsoleWords,
 } from "./console-format"
+import { toneOptions } from "./console-database-model"
 import { useRefreshShops } from "./console-shop-hooks"
 import { ConsoleActionDialog, type ConsoleActionWords } from "./console-action"
 import { useNow } from "./use-now"
@@ -235,17 +247,32 @@ function personName(member: ConsoleMember): string {
   return member.display_name || member.email
 }
 
+/** A shop member's status as the Status column's choices. */
+function memberStatusOptions(t: Translate): DatabaseOption[] {
+  return toneOptions(
+    Object.keys(MEMBER_TONE) as ConsoleMember["status"][],
+    (status) => memberStatusLabel(status, t),
+    MEMBER_TONE
+  )
+}
+
 const MEMBER_TONE: Record<ConsoleMember["status"], StatusTone> = {
   active: "success",
   suspended: "destructive",
   revoked: "muted",
 }
 
+/** Where this browser keeps the shop's people and invitation tables. */
+const PEOPLE_STORAGE_KEY = "kawave.console.shop-people.v1"
+const INVITATIONS_STORAGE_KEY = "kawave.console.shop-invitations.v1"
+
 /**
  * The shop's people, each with the Console's actions in a More menu: their
  * place in this shop (role, permissions, owner, remove) and their account
  * everywhere (sign-in help, sessions, suspension, email). Pending
- * invitations follow, with Resend and Cancel. Every action asks why.
+ * invitations follow, with Resend and Cancel. Every action asks why. Both
+ * are read-only tables on the shared database (each table's frame is the
+ * named region); the More menu sits in the name cell.
  */
 export function ShopPeople({
   businessId,
@@ -266,87 +293,46 @@ export function ShopPeople({
     (invitation) => invitation.status === "pending"
   )
   const title = t("console.detail.users")
+  const memberColumns = personColumns({
+    words,
+    now,
+    onChoose: (kind, member) => setChosen({ kind, member }),
+  })
+  const pendingColumns = invitationColumns({
+    words,
+    onChoose: (kind, invitation) => setChosen({ kind, invitation }),
+  })
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <section aria-label={title} className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-1">
         <SectionTitle size="sm" level={3}>
           {title}
         </SectionTitle>
-        {members.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {t("console.detail.noUsers")}
-          </p>
-        ) : (
-          <ul className="flex min-w-0 flex-col divide-y divide-border text-sm">
-            {members.map((member) => (
-              <PersonRow
-                key={member.identity_id}
-                member={member}
-                now={now}
-                words={words}
-                onChoose={(kind) => setChosen({ kind, member })}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
+        <DatabaseInlineTable
+          label={title}
+          storageKey={PEOPLE_STORAGE_KEY}
+          columns={memberColumns}
+          rows={members}
+          rowId={(member) => member.identity_id}
+          rowLabel={personName}
+          empty={t("console.detail.noUsers")}
+        />
+      </div>
       {pending.length > 0 ? (
-        <section
-          aria-label={t("console.invitation.title")}
-          className="flex min-w-0 flex-col gap-1"
-        >
+        <div className="flex min-w-0 flex-col gap-1">
           <SectionTitle size="sm" level={3}>
             {t("console.invitation.title")}
           </SectionTitle>
-          <ul className="flex min-w-0 flex-col divide-y divide-border text-sm">
-            {pending.map((invitation) => (
-              <li
-                key={invitation.invitation_id}
-                className="flex min-w-0 items-start gap-2 py-2"
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <bdi dir="ltr" className="min-w-0 break-all text-foreground">
-                    {invitation.email}
-                  </bdi>
-                  <span className="text-muted-foreground">
-                    {memberRoleLabel(invitation.role, t)} ·{" "}
-                    {t("console.invitation.expires", {
-                      date: formatConsoleDate(
-                        invitation.expires_at,
-                        words.language
-                      ),
-                    })}
-                  </span>
-                </div>
-                <SheetMoreMenu
-                  label={t("console.invitation.menu", {
-                    email: invitation.email,
-                  })}
-                >
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem
-                      onClick={() =>
-                        setChosen({ kind: "resendInvitation", invitation })
-                      }
-                    >
-                      <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
-                      {t("console.invitation.resend.action")}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={() =>
-                        setChosen({ kind: "revokeInvitation", invitation })
-                      }
-                    >
-                      <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
-                      {t("console.invitation.revoke.action")}
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                </SheetMoreMenu>
-              </li>
-            ))}
-          </ul>
-        </section>
+          <DatabaseInlineTable
+            label={t("console.invitation.title")}
+            storageKey={INVITATIONS_STORAGE_KEY}
+            columns={pendingColumns}
+            rows={pending}
+            rowId={(invitation) => invitation.invitation_id}
+            rowLabel={(invitation) => invitation.email}
+            empty={null}
+          />
+        </div>
       ) : null}
       <PersonActionFlow
         businessId={businessId}
@@ -359,137 +345,306 @@ export function ShopPeople({
   )
 }
 
-function PersonRow({
-  member,
+/**
+ * The people table's columns: the person with their More menu, email,
+ * role, status (with the account's suspended, setup and locked marks) and
+ * when they joined and were last active. Every cell only shows.
+ */
+function personColumns({
+  words,
   now,
+  onChoose,
+}: {
+  words: ConsoleWords
+  now: number
+  onChoose: (kind: PersonActionKind, member: ConsoleMember) => void
+}): DatabaseColumn<ConsoleMember>[] {
+  const { t, language } = words
+  const seen = (member: ConsoleMember) =>
+    `${t("console.detail.joined", {
+      date: formatConsoleDate(member.joined_at, language),
+    })} · ${lastActiveLabel(member.last_seen_at, now, words)}`
+  return [
+    {
+      id: "name",
+      type: "text",
+      label: t("console.team.person"),
+      icon: UserIcon,
+      width: 240,
+      title: true,
+      value: personName,
+      cell: (member, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
+          <DatabaseReadCell wrapped={wrapped}>
+            <bdi className="min-w-0 truncate">{personName(member)}</bdi>
+          </DatabaseReadCell>
+          <PersonMenu
+            member={member}
+            words={words}
+            onChoose={(kind) => onChoose(kind, member)}
+          />
+        </span>
+      ),
+    },
+    {
+      id: "email",
+      type: "email",
+      label: t("console.team.email"),
+      icon: Mail01Icon,
+      width: 240,
+      value: (member) => member.email,
+      cell: (member, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          <bdi dir="ltr">{member.email}</bdi>
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "role",
+      type: "select",
+      label: t("console.team.role"),
+      icon: UserEdit01Icon,
+      width: 140,
+      value: (member) => memberRoleLabel(member.role, t),
+      cell: (member, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          {memberRoleLabel(member.role, t)}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "status",
+      type: "status",
+      options: memberStatusOptions(t),
+      label: t("console.team.status"),
+      icon: CheckmarkCircle02Icon,
+      width: 220,
+      value: (member) => memberStatusLabel(member.status, t),
+      cell: (member, wrapped) => {
+        const locked = member.sign_in_locked || member.two_factor_locked
+        return (
+          <DatabaseReadCell wrapped={wrapped}>
+            <span className="flex min-w-0 items-center gap-1">
+              <DatabaseStatusChip tone={MEMBER_TONE[member.status]}>
+                {memberStatusLabel(member.status, t)}
+              </DatabaseStatusChip>
+              {member.account_active ? null : (
+                <Badge variant="outline">
+                  {t("console.person.badge.suspended")}
+                </Badge>
+              )}
+              {member.setup_pending ? (
+                <Badge variant="outline">
+                  {t("console.person.badge.setup")}
+                </Badge>
+              ) : null}
+              {locked ? (
+                <Badge variant="outline">
+                  {t("console.person.badge.locked")}
+                </Badge>
+              ) : null}
+            </span>
+          </DatabaseReadCell>
+        )
+      },
+    },
+    {
+      id: "lastActive",
+      type: "date",
+      label: t("console.detail.lastActive"),
+      icon: Clock01Icon,
+      width: 300,
+      value: (member) => member.last_seen_at,
+      cell: (member, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>{seen(member)}</DatabaseReadCell>
+      ),
+    },
+  ]
+}
+
+/**
+ * The invitations table's columns: the email with its More menu (Resend,
+ * Cancel), the role it gives, and when it expires.
+ */
+function invitationColumns({
+  words,
+  onChoose,
+}: {
+  words: ConsoleWords
+  onChoose: (kind: InvitationActionKind, invitation: ConsoleInvitation) => void
+}): DatabaseColumn<ConsoleInvitation>[] {
+  const { t, language } = words
+  const expires = (invitation: ConsoleInvitation) =>
+    t("console.invitation.expires", {
+      date: formatConsoleDate(invitation.expires_at, language),
+    })
+  return [
+    {
+      id: "email",
+      type: "email",
+      label: t("console.team.email"),
+      icon: Mail01Icon,
+      width: 280,
+      title: true,
+      value: (invitation) => invitation.email,
+      cell: (invitation, wrapped) => (
+        <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
+          <DatabaseReadCell wrapped={wrapped}>
+            <bdi dir="ltr" className="min-w-0 truncate">
+              {invitation.email}
+            </bdi>
+          </DatabaseReadCell>
+          <SheetMoreMenu
+            label={t("console.invitation.menu", { email: invitation.email })}
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                onClick={() => onChoose("resendInvitation", invitation)}
+              >
+                <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
+                {t("console.invitation.resend.action")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => onChoose("revokeInvitation", invitation)}
+              >
+                <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+                {t("console.invitation.revoke.action")}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </SheetMoreMenu>
+        </span>
+      ),
+    },
+    {
+      id: "role",
+      type: "select",
+      label: t("console.team.role"),
+      icon: UserEdit01Icon,
+      width: 140,
+      value: (invitation) => memberRoleLabel(invitation.role, t),
+      cell: (invitation, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          {memberRoleLabel(invitation.role, t)}
+        </DatabaseReadCell>
+      ),
+    },
+    {
+      id: "expires",
+      type: "date",
+      label: t("console.team.status"),
+      icon: Clock01Icon,
+      width: 200,
+      value: (invitation) => invitation.expires_at,
+      cell: (invitation, wrapped) => (
+        <DatabaseReadCell wrapped={wrapped}>
+          {expires(invitation)}
+        </DatabaseReadCell>
+      ),
+    },
+  ]
+}
+
+/** One person's Console actions, in the More menu of their name cell. */
+function PersonMenu({
+  member,
   words,
   onChoose,
 }: {
   member: ConsoleMember
-  now: number
   words: ConsoleWords
   onChoose: (kind: PersonActionKind) => void
 }) {
-  const { t, language } = words
+  const { t } = words
   const name = personName(member)
   const inShop = member.status === "active"
   const locked = member.sign_in_locked || member.two_factor_locked
   return (
-    <li className="flex min-w-0 items-start gap-2 py-2">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="flex min-w-0 flex-wrap items-center gap-2">
-          <bdi className="min-w-0 break-words text-foreground">{name}</bdi>
-          <StatusDot tone={MEMBER_TONE[member.status]}>
-            {memberStatusLabel(member.status, t)}
-          </StatusDot>
-          {member.account_active ? null : (
-            <Badge variant="outline">
-              {t("console.person.badge.suspended")}
-            </Badge>
-          )}
-          {member.setup_pending ? (
-            <Badge variant="outline">{t("console.person.badge.setup")}</Badge>
-          ) : null}
-          {locked ? (
-            <Badge variant="outline">{t("console.person.badge.locked")}</Badge>
-          ) : null}
-        </span>
-        <span className="min-w-0 break-words text-muted-foreground">
-          {member.email} · {memberRoleLabel(member.role, t)}
-        </span>
-        <span className="text-muted-foreground">
-          {t("console.detail.joined", {
-            date: formatConsoleDate(member.joined_at, language),
-          })}{" "}
-          · {lastActiveLabel(member.last_seen_at, now, words)}
-        </span>
-      </div>
-      <SheetMoreMenu label={t("console.person.menu", { name })}>
-        {inShop ? (
-          <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => onChoose("changeRole")}>
-              <HugeiconsIcon icon={UserEdit01Icon} aria-hidden="true" />
-              {t("console.person.changeRole.action")}
-            </DropdownMenuItem>
-            {member.role !== "admin" && member.permissions ? (
-              <DropdownMenuItem onClick={() => onChoose("permissions")}>
-                <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
-                {t("console.person.permissions.action")}
-              </DropdownMenuItem>
-            ) : null}
-            {member.role !== "admin" ? (
-              <DropdownMenuItem onClick={() => onChoose("makeOwner")}>
-                <HugeiconsIcon icon={CrownIcon} aria-hidden="true" />
-                {t("console.person.makeOwner.action")}
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuGroup>
-        ) : null}
+    <SheetMoreMenu label={t("console.person.menu", { name })}>
+      {inShop ? (
         <DropdownMenuGroup>
-          {member.setup_pending ? (
-            <DropdownMenuItem onClick={() => onChoose("resendSetup")}>
-              <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
-              {t("console.person.resendSetup.action")}
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem onClick={() => onChoose("resetPassword")}>
-              <HugeiconsIcon icon={Key01Icon} aria-hidden="true" />
-              {t("console.person.resetPassword.action")}
-            </DropdownMenuItem>
-          )}
-          {locked ? (
-            <DropdownMenuItem onClick={() => onChoose("unlock")}>
-              <HugeiconsIcon icon={SquareUnlock02Icon} aria-hidden="true" />
-              {t("console.person.unlock.action")}
-            </DropdownMenuItem>
-          ) : null}
-          {member.sessions_open > 0 ? (
-            <DropdownMenuItem onClick={() => onChoose("signOut")}>
-              <HugeiconsIcon icon={Logout01Icon} aria-hidden="true" />
-              {t("console.person.signOut.action")}
-            </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem onClick={() => onChoose("changeEmail")}>
-            <HugeiconsIcon icon={Mail01Icon} aria-hidden="true" />
-            {t("console.person.changeEmail.action")}
+          <DropdownMenuItem onClick={() => onChoose("changeRole")}>
+            <HugeiconsIcon icon={UserEdit01Icon} aria-hidden="true" />
+            {t("console.person.changeRole.action")}
           </DropdownMenuItem>
-        </DropdownMenuGroup>
-        <DropdownMenuGroup>
-          {member.two_factor_on ? (
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => onChoose("resetAuthenticator")}
-            >
-              <HugeiconsIcon icon={TwoFactorAccessIcon} aria-hidden="true" />
-              {t("console.person.resetAuthenticator.action")}
+          {member.role !== "admin" && member.permissions ? (
+            <DropdownMenuItem onClick={() => onChoose("permissions")}>
+              <HugeiconsIcon icon={Shield01Icon} aria-hidden="true" />
+              {t("console.person.permissions.action")}
             </DropdownMenuItem>
           ) : null}
-          {member.account_active ? (
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => onChoose("suspendAccount")}
-            >
-              <HugeiconsIcon icon={UserBlock01Icon} aria-hidden="true" />
-              {t("console.person.suspendAccount.action")}
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem onClick={() => onChoose("reactivateAccount")}>
-              <HugeiconsIcon icon={UserCheck01Icon} aria-hidden="true" />
-              {t("console.person.reactivateAccount.action")}
-            </DropdownMenuItem>
-          )}
-          {member.status !== "revoked" ? (
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => onChoose("remove")}
-            >
-              <HugeiconsIcon icon={UserRemove01Icon} aria-hidden="true" />
-              {t("console.person.remove.action")}
+          {member.role !== "admin" ? (
+            <DropdownMenuItem onClick={() => onChoose("makeOwner")}>
+              <HugeiconsIcon icon={CrownIcon} aria-hidden="true" />
+              {t("console.person.makeOwner.action")}
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuGroup>
-      </SheetMoreMenu>
-    </li>
+      ) : null}
+      <DropdownMenuGroup>
+        {member.setup_pending ? (
+          <DropdownMenuItem onClick={() => onChoose("resendSetup")}>
+            <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
+            {t("console.person.resendSetup.action")}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onClick={() => onChoose("resetPassword")}>
+            <HugeiconsIcon icon={Key01Icon} aria-hidden="true" />
+            {t("console.person.resetPassword.action")}
+          </DropdownMenuItem>
+        )}
+        {locked ? (
+          <DropdownMenuItem onClick={() => onChoose("unlock")}>
+            <HugeiconsIcon icon={SquareUnlock02Icon} aria-hidden="true" />
+            {t("console.person.unlock.action")}
+          </DropdownMenuItem>
+        ) : null}
+        {member.sessions_open > 0 ? (
+          <DropdownMenuItem onClick={() => onChoose("signOut")}>
+            <HugeiconsIcon icon={Logout01Icon} aria-hidden="true" />
+            {t("console.person.signOut.action")}
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem onClick={() => onChoose("changeEmail")}>
+          <HugeiconsIcon icon={Mail01Icon} aria-hidden="true" />
+          {t("console.person.changeEmail.action")}
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+      <DropdownMenuGroup>
+        {member.two_factor_on ? (
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => onChoose("resetAuthenticator")}
+          >
+            <HugeiconsIcon icon={TwoFactorAccessIcon} aria-hidden="true" />
+            {t("console.person.resetAuthenticator.action")}
+          </DropdownMenuItem>
+        ) : null}
+        {member.account_active ? (
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => onChoose("suspendAccount")}
+          >
+            <HugeiconsIcon icon={UserBlock01Icon} aria-hidden="true" />
+            {t("console.person.suspendAccount.action")}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onClick={() => onChoose("reactivateAccount")}>
+            <HugeiconsIcon icon={UserCheck01Icon} aria-hidden="true" />
+            {t("console.person.reactivateAccount.action")}
+          </DropdownMenuItem>
+        )}
+        {member.status !== "revoked" ? (
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => onChoose("remove")}
+          >
+            <HugeiconsIcon icon={UserRemove01Icon} aria-hidden="true" />
+            {t("console.person.remove.action")}
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuGroup>
+    </SheetMoreMenu>
   )
 }
 

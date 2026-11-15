@@ -87,17 +87,17 @@ describe("DateTimePickerField", () => {
     const user = userEvent.setup()
     render(
       <fieldset disabled>
-        <label htmlFor="expires">Link expires (Qatar time)</label>
+        <label htmlFor="expires">Link expires (shop time)</label>
         <DateTimePickerField
           id="expires"
-          label="Link expires (Qatar time)"
+          label="Link expires (shop time)"
           externalLabel
           value=""
           onChange={onChange}
         />
       </fieldset>
     )
-    const trigger = screen.getByLabelText("Link expires (Qatar time)")
+    const trigger = screen.getByLabelText("Link expires (shop time)")
     expect(trigger).toBeDisabled()
     await user.click(trigger)
     expect(screen.queryByRole("grid")).not.toBeInTheDocument()

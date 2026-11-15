@@ -1,6 +1,8 @@
 /**
  * URL search contract for the Warranties page (`/warranties`). Defaults
- * (Claim notes, no search, every status, nothing open) stay out of the URL.
+ * (Claim notes, no search, nothing open) stay out of the URL. Each
+ * register's status filters are its saved views now; an older link's
+ * `status` is still read once and opens the matching view.
  */
 import { optionalSearchChoice, optionalSearchText } from "@/lib/route-search"
 
@@ -10,7 +12,7 @@ import {
   type WarrantyTab,
 } from "./warranty-shared-model"
 
-/** Views that appear in the URL; Claim notes is the default and is left out. */
+/** Registers that appear in the URL; Claim notes is the default and is left out. */
 const WARRANTY_URL_TABS = ["devices", "policies"] as const
 type WarrantyUrlTab = (typeof WARRANTY_URL_TABS)[number]
 
@@ -22,16 +24,21 @@ const POLICY_STATUSES: { value: string; label: string }[] = [
 export type WarrantySearch = {
   tab?: WarrantyUrlTab
   q?: string
-  /** A status of the open view; each view has its own list. */
+  /**
+   * An older link's status filter: opens the register's view for that
+   * status once, then leaves the URL.
+   */
   status?: string
-  /** Shows this claim note in the record sheet. */
+  /** Shows this claim note in the side peek or its full page. */
   claim?: string
-  /** Shows this device warranty in the record sheet. */
+  /** Shows this device warranty in the side peek or its full page. */
   warranty?: string
+  /** Shows these warranty terms in the side peek. */
+  term?: string
 }
 
-/** The status choices of a view, in filter order. */
-export function warrantyStatusOptions(
+/** The status choices of a register, in filter order. */
+function warrantyStatusOptions(
   tab: WarrantyTab
 ): readonly { value: string; label: string }[] {
   if (tab === "devices") return WARRANTY_SNAPSHOT_STATUSES
@@ -46,6 +53,7 @@ export function warrantyTab(search: WarrantySearch): WarrantyTab {
 export function validateWarrantySearch(
   search: Record<string, unknown>
 ): WarrantySearch {
+  // Older links also asked for `tab=claims`; Claim notes is the default.
   const tab = optionalSearchChoice(search.tab, WARRANTY_URL_TABS)
   return {
     tab,
@@ -56,5 +64,6 @@ export function validateWarrantySearch(
     ),
     claim: optionalSearchText(search.claim),
     warranty: optionalSearchText(search.warranty),
+    term: optionalSearchText(search.term),
   }
 }

@@ -1,5 +1,5 @@
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
+use crate::domain::custom_properties::{RecordKind, custom_query_from_raw};
 use crate::domain::customer_register::{
     CustomerBalance, CustomerRegisterFilter, CustomerRegisterPage, CustomerSort,
     SupplierRegisterFilter, SupplierRegisterPage, SupplierSort, list_customer_register_page,
@@ -75,6 +76,7 @@ pub async fn customer_register(
     State(state): State<AppState>,
     user: AuthUser,
     Query(query): Query<CustomerRegisterQuery>,
+    RawQuery(raw_query): RawQuery,
 ) -> Result<Json<CustomerRegisterPage>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
@@ -96,6 +98,8 @@ pub async fn customer_register(
         .transpose()?
         .unwrap_or_default();
     let pool = &__tenant_pool;
+    // `cp_filter` (repeatable) and `cp_sort` by the shop's customer properties.
+    let custom = custom_query_from_raw(pool, RecordKind::Customer, raw_query.as_deref()).await?;
     let mut page = list_customer_register_page(
         pool,
         &CustomerRegisterFilter {
@@ -111,6 +115,7 @@ pub async fn customer_register(
                 .as_deref()
                 .filter(|value| !value.is_empty()),
             party_id: query.id.as_deref().filter(|value| !value.is_empty()),
+            custom: &custom,
             sort,
             offset: query.offset.unwrap_or(0),
             limit: query.limit.unwrap_or(50),
@@ -148,6 +153,7 @@ pub async fn supplier_register(
     State(state): State<AppState>,
     user: AuthUser,
     Query(query): Query<SupplierRegisterQuery>,
+    RawQuery(raw_query): RawQuery,
 ) -> Result<Json<SupplierRegisterPage>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
@@ -163,6 +169,8 @@ pub async fn supplier_register(
         .transpose()?
         .unwrap_or_default();
     let pool = &__tenant_pool;
+    // `cp_filter` (repeatable) and `cp_sort` by the shop's supplier properties.
+    let custom = custom_query_from_raw(pool, RecordKind::Supplier, raw_query.as_deref()).await?;
     let mut page = list_supplier_register_page(
         pool,
         &SupplierRegisterFilter {
@@ -173,6 +181,7 @@ pub async fn supplier_register(
                 .as_deref()
                 .filter(|value| !value.is_empty()),
             party_id: query.id.as_deref().filter(|value| !value.is_empty()),
+            custom: &custom,
             sort,
             offset: query.offset.unwrap_or(0),
             limit: query.limit.unwrap_or(50),

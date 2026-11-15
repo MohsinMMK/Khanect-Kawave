@@ -4,6 +4,8 @@ import {
   addMoney,
   addQuantity,
   allocateRemainingReceiptValue,
+  averageMoney,
+  compareMoney,
   displayQuantity,
   formatCount,
   formatMoney,
@@ -11,6 +13,7 @@ import {
   isWholeQuantity,
   moneyAtLeast,
   moneyEqual,
+  moneyOf,
   moneyPositive,
   multiplyMoneyByQuantity,
   parsePercent,
@@ -166,5 +169,43 @@ describe("displayQuantity", () => {
       ["invalid", "invalid"],
     ])
       expect(displayQuantity(raw)).toBe(expected)
+  })
+})
+
+describe("footer money helpers", () => {
+  afterEach(() => setShopLocation(null))
+
+  it("averages exactly, rounding half away from zero", () => {
+    expect(averageMoney([])).toBeNull()
+    expect(averageMoney(["0.10", "0.20", "0.05"])).toBe("0.12")
+    expect(averageMoney(["0.01", "0.02"])).toBe("0.02")
+    expect(averageMoney(["-0.01", "-0.02"])).toBe("-0.02")
+  })
+
+  it("compares amounts by value", () => {
+    expect(compareMoney("10.00", "9.99")).toBe(1)
+    expect(compareMoney("-1.00", "0.00")).toBe(-1)
+    expect(compareMoney("2.50", "2.50")).toBe(0)
+  })
+
+  it("reads a cell's raw value as an amount", () => {
+    expect(moneyOf("12.5")).toBe("12.50")
+    expect(moneyOf(" 3.00 ")).toBe("3.00")
+    expect(moneyOf(0.2)).toBe("0.20")
+    expect(moneyOf(null)).toBeNull()
+    expect(moneyOf("")).toBeNull()
+    expect(moneyOf("n/a")).toBeNull()
+    expect(moneyOf(Number.NaN)).toBeNull()
+  })
+
+  it("keeps a Kuwaiti shop's three decimals", () => {
+    setShopLocation({
+      country_code: "KW",
+      time_zone: "Asia/Kuwait",
+      base_currency: "KWD",
+      money_scale: 3,
+    })
+    expect(moneyOf(1.25)).toBe("1.250")
+    expect(averageMoney(["1.000", "2.001"])).toBe("1.501")
   })
 })

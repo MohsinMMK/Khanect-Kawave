@@ -119,7 +119,9 @@ it("re-reads retired Me through real logout, auth query and login guard without 
     const initialEpoch = sessionRuntime.getSnapshot().epoch
     deferMe = true
     await user.click(
-      await screen.findByRole("button", { name: "Account menu for gate_staff" })
+      await screen.findByRole("button", {
+        name: /^Account menu for gate_staff,/,
+      })
     )
     await user.click(await screen.findByRole("menuitem", { name: "Sign out" }))
     await waitFor(() => expect(retiredReads).toHaveLength(1))
@@ -240,7 +242,7 @@ it("shows signed-out visitors the landing page at / inside one main landmark", a
 it("keeps signed-in staff on Home at / with the staff shell", async () => {
   renderStartRoute("/", json(staff))
   expect(
-    await screen.findByRole("button", { name: "Account menu for gate_staff" })
+    await screen.findByRole("button", { name: /^Account menu for gate_staff,/ })
   ).toBeInTheDocument()
   expect(
     screen.queryByRole("heading", {

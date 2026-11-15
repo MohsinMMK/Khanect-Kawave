@@ -24,7 +24,7 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { TradeInsPage } from "./trade-ins-page"
-import { tradeInNote } from "./trade-in-register"
+import { tradeInNote } from "./trade-in-database"
 import { validateTradeInsSearch, type TradeInsSearch } from "./trade-in-search"
 import { roleCapabilities } from "@/test/permission-fixtures"
 
@@ -300,8 +300,16 @@ function region(name: string) {
   return within(screen.getByRole("region", { name }))
 }
 
+/** The register row's Open button; its name is the row's label. */
+const OPEN_ROW = "Open TI-0001, Ahmed Hassan"
+
+/** The side peek of a trade-in, named after its number. */
+function peekName(number: string) {
+  return `${number}, trade-in page`
+}
+
 async function openAddForm(user: User) {
-  await screen.findAllByRole("button", { name: "Show trade-in TI-0001" })
+  await screen.findByRole("button", { name: OPEN_ROW })
   await user.click(screen.getByRole("button", { name: "New trade-in" }))
   return screen.findByRole("dialog", { name: "New trade-in" })
 }
@@ -351,46 +359,90 @@ describe("tradeInNote", () => {
 })
 
 describe("TradeInsPage", () => {
-  it("lists trade-ins, opens the purchase and sale from the sheet and asks for cancelled ones", async () => {
+  it("lists trade-ins as a database, opens the purchase and sale from the peek and asks for cancelled ones", async () => {
     const urls = installFetch()
     const user = userEvent.setup()
     const router = renderTradeIns()
 
+    // The register is the shared database: its views as tabs, the open
+    // view as a table.
     expect(
-      await screen.findByRole("tablist", { name: "Trade-in views" })
+      await screen.findByRole("button", { name: "All trade-ins" })
     ).toBeInTheDocument()
-    const open = await screen.findAllByRole("button", {
-      name: "Show trade-in TI-0001",
-    })
+    expect(
+      screen.getByRole("button", { name: "Cancelled" })
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole("table", { name: "All trade-ins" })
+    ).toBeInTheDocument()
+    const open = await screen.findByRole("button", { name: OPEN_ROW })
     expect(urls.find((url) => url.includes("/api/trade-ins?"))).toContain(
       "sort=date_desc"
     )
-    await user.click(open[0])
+    await user.click(open)
 
     await waitFor(() =>
       expect((router.state.location.search as TradeInsSearch).trade).toBe(
         "ti-1"
       )
     )
-    const sheet = await screen.findByRole("dialog")
+    const peek = await screen.findByRole("complementary", {
+      name: peekName("TI-0001"),
+    })
+    // A saved trade-in's number only shows.
+    const title = within(peek).getByRole("textbox", {
+      name: "Trade-in number",
+    })
+    expect(title).toHaveValue("TI-0001")
+    expect(title).toHaveAttribute("readonly")
     expect(
-      within(sheet).getByRole("heading", { name: "TI-0001" })
-    ).toBeInTheDocument()
-    expect(
-      within(sheet).getAllByRole("link", { name: "Open purchase PUR-0003" })[0]
+      within(peek).getAllByRole("link", { name: "Open purchase PUR-0003" })[0]
     ).toHaveAttribute("href", "/documents/pur-3")
     expect(
-      within(sheet).getAllByRole("link", { name: "Open sale INV-0009" })[0]
+      within(peek).getAllByRole("link", { name: "Open sale INV-0009" })[0]
     ).toHaveAttribute("href", "/documents/inv-9")
+    // The register's columns are the page's properties.
+    expect(
+      within(peek).getByRole("list", { name: "Trade-in properties" })
+    ).toBeInTheDocument()
+    await user.click(within(peek).getByRole("button", { name: "Close" }))
+    await waitFor(() =>
+      expect(
+        (router.state.location.search as TradeInsSearch).trade
+      ).toBeUndefined()
+    )
 
     // The Cancelled view asks the server for cancelled trade-ins.
+    await user.click(screen.getByRole("button", { name: "Cancelled" }))
+    await waitFor(() =>
+      expect(
+        urls.some(
+          (url) =>
+            url.includes("/api/trade-ins?") && url.includes("status=cancelled")
+        )
+      ).toBe(true)
+    )
+
+    // An older link's Cancelled tab opens the Cancelled view once and
+    // leaves the URL.
     cleanup()
+    window.localStorage.clear()
     const cancelledUrls = installFetch()
-    renderTradeIns("/trade-ins?view=cancelled")
-    await screen.findAllByRole("button", { name: "Show trade-in TI-0001" })
-    expect(
-      cancelledUrls.find((url) => url.includes("/api/trade-ins?"))
-    ).toContain("status=cancelled")
+    const linked = renderTradeIns("/trade-ins?view=cancelled")
+    await screen.findByRole("button", { name: OPEN_ROW })
+    await waitFor(() =>
+      expect(
+        cancelledUrls.some(
+          (url) =>
+            url.includes("/api/trade-ins?") && url.includes("status=cancelled")
+        )
+      ).toBe(true)
+    )
+    await waitFor(() =>
+      expect(
+        (linked.state.location.search as TradeInsSearch).view
+      ).toBeUndefined()
+    )
   })
 
   it("says a linked trade-in the shop does not have was not found, with nothing to try again", async () => {
@@ -409,7 +461,9 @@ describe("TradeInsPage", () => {
     )
     renderTradeIns("/trade-ins?trade=ti-missing")
 
-    const sheet = await screen.findByRole("dialog")
+    const sheet = await screen.findByRole("complementary", {
+      name: peekName("Trade-in"),
+    })
     expect(
       await within(sheet).findByText("Trade-in not found")
     ).toBeInTheDocument()
@@ -498,7 +552,7 @@ describe("TradeInsPage", () => {
     } as typeof authState.user
     renderTradeIns("/trade-ins?new=true")
 
-    await screen.findAllByRole("button", { name: "Show trade-in TI-0001" })
+    await screen.findByRole("button", { name: OPEN_ROW })
     expect(
       screen.queryByRole("button", { name: "New trade-in" })
     ).not.toBeInTheDocument()
@@ -652,8 +706,9 @@ describe("New trade-in sheet", () => {
       },
     })
     expect(toasts.success).toHaveBeenCalledWith("Trade-in saved.")
-    const profile = await screen.findByRole("dialog", {
-      name: "TI-0001",
+    // The saved trade-in opens in the peek, loaded from its sale's id.
+    const profile = await screen.findByRole("complementary", {
+      name: peekName("TI-0001"),
     })
     expect(
       within(profile).getAllByRole("link", { name: "Open sale INV-0009" })[0]

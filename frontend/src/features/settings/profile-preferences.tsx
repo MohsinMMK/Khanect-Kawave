@@ -8,16 +8,19 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import type { AppearancePreferences } from "@/lib/appearance"
 import { useAppearance } from "@/lib/appearance-context"
+import { zoneLabel } from "@/lib/countries"
 import { LANGUAGE_OPTIONS, useT } from "@/lib/i18n/i18n"
 import { formatShop } from "@/lib/qatar"
+import { shopTimeZone } from "@/lib/shop-location"
 
-/** A fixed moment for the examples: 14 Oct 2026, 2:05 pm in Qatar. */
+/** A fixed moment for the examples: 14 Oct 2026, 11:05 UTC. */
 const EXAMPLE_INSTANT = "2026-10-14T11:05:00Z"
 
 /**
  * Settings › Profile › Preferences: how dates, times and words read on this
  * device. Every choice applies at once and is kept in this browser; the
- * shop's records and Qatar business dates never change.
+ * shop's records and business dates never change. The time zone is the
+ * shop's, shown read-only.
  */
 export function ProfilePreferences() {
   const t = useT()
@@ -41,11 +44,7 @@ export function ProfilePreferences() {
           htmlFor="preferences-time-zone"
         >
           {(control) => (
-            <Input
-              {...control}
-              readOnly
-              value={t("settings.preferences.timeZoneValue")}
-            />
+            <Input {...control} readOnly value={zoneLabel(shopTimeZone())} />
           )}
         </SettingsRow>
         <SettingsRow
