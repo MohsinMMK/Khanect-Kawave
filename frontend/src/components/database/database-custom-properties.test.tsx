@@ -1101,6 +1101,16 @@ describe("useCustomProperties", () => {
     await user.click(
       await screen.findByRole("button", { name: "Favourites: Charger" })
     )
+    // A saved link refreshes every property list; the server has it now.
+    api.fetchCustomProperties.mockResolvedValue({
+      properties: [favourites],
+      values: { c1: { p1: ["v1", "v2"] } },
+      records: { v1: "Charger", v2: "Cable" },
+      back_links: [],
+      system_links: [],
+      stamps: {},
+      labels: {},
+    })
     await user.click(await screen.findByRole("button", { name: "Cable" }))
     await waitFor(() =>
       expect(api.setCustomValue).toHaveBeenCalledWith("p1", "c1", ["v1", "v2"])

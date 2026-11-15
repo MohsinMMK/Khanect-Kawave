@@ -251,10 +251,19 @@ export function useCustomProperties<R>({
       )
       try {
         const saved = await request
-        if (isLatest())
+        if (isLatest()) {
           queryClient.setQueryData<CustomPropertySet>(key, (set) =>
             set ? withValue(set, propertyId, recordId, saved.value) : set
           )
+          // Lookups, rollups and edited stamps are worked out by the
+          // server, here and in kinds that read through this one.
+          void queryClient.invalidateQueries({
+            queryKey: keys.allCustomProperties,
+          })
+        }
+        void queryClient.invalidateQueries({
+          queryKey: keys.recordActivity(kind, recordId),
+        })
         return saved
       } catch (error) {
         if (isLatest()) {
@@ -472,10 +481,15 @@ export function useCustomProperties<R>({
           start={start}
           onClose={onClose}
           onBack={onBack}
-          onChanged={() => queryClient.invalidateQueries({ queryKey })}
+          onChanged={() =>
+            // A linked record property shows on its target kind's side too.
+            queryClient.invalidateQueries({
+              queryKey: keys.allCustomProperties,
+            })
+          }
         />
       ),
-    [kind, noun, properties, systemLinks, queryClient, queryKey]
+    [kind, noun, properties, systemLinks, queryClient]
   )
 
   const columns = useMemo(() => {

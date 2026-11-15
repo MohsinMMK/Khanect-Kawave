@@ -65,13 +65,13 @@ const CHANNEL_LABELS: Record<QuoteLinkChannel, string> = {
 }
 
 function shareRecovery(error: unknown, uncertain: boolean) {
+  if (error instanceof ApiRequestError && error.status === 503)
+    return "Share links are not set up for this shop yet."
   if (uncertain)
     return "We couldn't confirm the link was made. Try again — it won't make a second link."
   if (!(error instanceof ApiRequestError)) return undefined
   if (error.status === 409)
     return "The quote changed. Close this, reload the quote and share again."
-  if (error.status === 503)
-    return "Share links are not set up for this shop yet."
   return undefined
 }
 
@@ -99,6 +99,8 @@ export function QuoteShareDialog({
   const client = useQueryClient()
   const [created, setCreated] = useState<QuoteShareResult | null>(null)
   const [revoking, setRevoking] = useState<QuoteLink | null>(null)
+  /** Set when Share is pressed after the quote's valid-until date. */
+  const [expired, setExpired] = useState(false)
   const links = useQuery({
     queryKey: quoteLinksKey(work.id),
     queryFn: ({ signal }) => listQuoteLinks(work.id, signal),
@@ -119,18 +121,33 @@ export function QuoteShareDialog({
       }),
   })
   const busy = share.frozen || revoke.isPending
+  /*
+   * Only a request in flight holds the dialog open. A share that could not
+   * be confirmed keeps its command (Try again repeats it with the same key),
+   * but closing is always possible.
+   */
+  const sending = share.pending || revoke.isPending
 
   async function refreshLinks() {
     await client.invalidateQueries({ queryKey: quoteLinksKey(work.id) })
   }
 
-  async function createLink(channel: QuoteShare["channel"]) {
+  /** `version` is the quote's own after a revoke, newer than `quote`'s. */
+  async function createLink(
+    channel: QuoteShare["channel"],
+    version = quote.version
+  ) {
     if (share.needsReview) share.reviewed()
+    // The server refuses a link for an expired quote; say why instead.
+    if (!share.uncertain && Date.parse(quote.expires_at) <= Date.now()) {
+      setExpired(true)
+      return
+    }
     const result = share.uncertain
       ? await share.retry()
       : await share.run({
           idempotency_key: newIdempotencyKey("quote-share"),
-          expected_version: quote.version,
+          expected_version: version,
           snapshot_hash: quote.snapshot_hash,
           channel,
           expires_at: quote.expires_at,
@@ -142,22 +159,25 @@ export function QuoteShareDialog({
     await onChanged()
   }
 
+  /** The quote's new version once revoked, or null when it was not. */
   async function revokeLink(link: QuoteLink) {
+    let version: number
     try {
-      await revoke.mutateAsync(link)
+      version = (await revoke.mutateAsync(link)).version
     } catch {
-      return false
+      return null
     }
     if (created?.id === link.id) setCreated(null)
     toast.success("Link revoked. It stops working immediately.")
     await Promise.all([refreshLinks(), onChanged()])
-    return true
+    return version
   }
 
   function close() {
-    if (busy) return
+    if (sending) return
     // The address lives only in this dialog: closing forgets it.
     setCreated(null)
+    setExpired(false)
     if (share.needsReview) share.reviewed()
     revoke.reset()
     onOpenChange(false)
@@ -256,7 +276,8 @@ export function QuoteShareDialog({
                   onClick={async () => {
                     const channel =
                       created.channel === "email" ? "link" : created.channel
-                    if (await revokeLink(created)) await createLink(channel)
+                    const version = await revokeLink(created)
+                    if (version !== null) await createLink(channel, version)
                   }}
                 >
                   Revoke and share again
@@ -265,6 +286,14 @@ export function QuoteShareDialog({
             </Alert>
           ) : (
             <div className="flex flex-col gap-3">
+              {expired ? (
+                <Alert variant="warning">
+                  <AlertTitle>This quote has expired</AlertTitle>
+                  <AlertDescription>
+                    Revise it with a new valid-until date, then share it.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
               {share.error ? (
                 <ErrorAlert
                   error={share.error}
@@ -359,7 +388,7 @@ export function QuoteShareDialog({
             )}
           </section>
           <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={close}>
+            <Button variant="outline" disabled={sending} onClick={close}>
               Done
             </Button>
           </DialogFooter>

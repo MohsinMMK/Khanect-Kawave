@@ -804,8 +804,10 @@ describe("Quote record page", () => {
         created_at: "2026-10-01T09:00:00Z",
       }
       let links: unknown[] = [emailed]
+      // Still valid: the dialog refuses to share an expired quote.
+      const valid = { ...revision(), expires_at: "2099-10-30T20:00:00Z" }
       const { posts } = stubRecord(plannedSale(), (url, init) => {
-        if (url.endsWith("/quote-revision")) return json(revision())
+        if (url.endsWith("/quote-revision")) return json(valid)
         if (url.includes("/deliveries")) return json([])
         if (url.endsWith("/quote-links")) return json(links)
         if (url.endsWith("/share-links") && init?.method === "POST") {
@@ -858,7 +860,7 @@ describe("Quote record page", () => {
         expected_version: 5,
         snapshot_hash: "a".repeat(64),
         channel: "whatsapp",
-        expires_at: "2026-10-30T20:00:00Z",
+        expires_at: "2099-10-30T20:00:00Z",
       })
       expect(
         within(dialog).getByRole("link", { name: /Share on WhatsApp/ })

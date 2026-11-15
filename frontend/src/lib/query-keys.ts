@@ -56,9 +56,16 @@ export const keys = {
   /** A record kind's custom properties with every record's values. */
   customProperties: (kind: CustomRecordKind) =>
     businessQueryKey(["custom-properties", kind] as const),
+  /** Prefix of every kind's custom properties, for lookups across kinds. */
+  get allCustomProperties() {
+    return businessQueryKey(["custom-properties"] as const)
+  },
   /** One record's history, newest first. */
   recordActivity: (kind: CustomRecordKind, id: string) =>
     businessQueryKey(["record-activity", kind, id] as const),
+  /** The link picker's search for one property. */
+  recordLinkSearch: (propertyId: string, text: string) =>
+    businessQueryKey(["record-links", propertyId, text] as const),
   get inventoryLocations() {
     return businessQueryKey(["inventory", "locations"] as const)
   },

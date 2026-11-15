@@ -83,7 +83,11 @@ pub async fn record_activity(
         .fetch_all(pool)
         .await?;
     // A value edit on a property hidden from the role is left out whole.
-    let hidden = crate::domain::custom_properties::hidden_property_ids(pool, role).await?;
+    let mut hidden = crate::domain::custom_properties::hidden_property_ids(pool, role).await?;
+    if role == Role::Cashier {
+        // Nor does a cashier see links to purchases or purchase orders.
+        hidden.extend(crate::domain::custom_properties::purchasing_link_property_ids(pool).await?);
+    }
     let mut activity = Vec::with_capacity(rows.len());
     for row in rows {
         let action: String = row.try_get("action")?;

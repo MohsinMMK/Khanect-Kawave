@@ -58,6 +58,10 @@ export function RecordHistoryList({ kind, id }: RecordHistorySource) {
   const { data, error, isPending } = useQuery({
     queryKey: keys.recordActivity(kind, id),
     queryFn: () => fetchRecordActivity(kind, id),
+    // Any edit, built-in or the shop's own, adds to it: read it each time
+    // it opens.
+    staleTime: 0,
+    refetchOnMount: "always",
   })
   if (isPending)
     return (

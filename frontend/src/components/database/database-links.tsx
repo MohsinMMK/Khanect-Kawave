@@ -12,6 +12,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { keys } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
@@ -198,7 +199,7 @@ function LinksPicker({
   const [text, setText] = useState("")
   const needle = text.trim()
   const { data: found, isPending } = useQuery({
-    queryKey: ["record-links", id, needle],
+    queryKey: keys.recordLinkSearch(id, needle),
     queryFn: () => search(needle),
     placeholderData: keepPreviousData,
     staleTime: 30_000,

@@ -61,13 +61,13 @@ import {
 type CreateCommand = { idempotency_key: string; expires_in_days: number }
 
 function createRecovery(error: unknown, uncertain: boolean) {
+  if (error instanceof ApiRequestError && error.status === 503)
+    return "Share links are not set up for this shop yet."
   if (uncertain)
     return "We couldn't confirm the link was made. Try again — it won't make a second link."
   if (!(error instanceof ApiRequestError)) return undefined
   if (error.code === "share_link_not_eligible")
     return "Drafts and cancelled invoices can't be shared. Reload the invoice to check."
-  if (error.status === 503)
-    return "Share links are not set up for this shop yet."
   return undefined
 }
 
@@ -111,6 +111,12 @@ export function ShareLinkDialog({
       revokeInvoiceShareLink(document.id, link.id),
   })
   const busy = create.frozen || revoke.isPending
+  /*
+   * Only a request in flight holds the dialog open. A link that could not
+   * be confirmed keeps its command (Try again repeats it with the same key),
+   * but closing is always possible.
+   */
+  const sending = create.pending || revoke.isPending
 
   async function refreshFacts() {
     await Promise.all([
@@ -149,7 +155,7 @@ export function ShareLinkDialog({
   }
 
   function close() {
-    if (busy) return
+    if (sending) return
     // The address lives only in this dialog: closing forgets it.
     setCreated(null)
     if (create.needsReview) create.reviewed()
@@ -376,7 +382,7 @@ export function ShareLinkDialog({
             )}
           </section>
           <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={close}>
+            <Button variant="outline" disabled={sending} onClick={close}>
               Done
             </Button>
           </DialogFooter>

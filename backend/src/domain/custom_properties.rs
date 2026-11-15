@@ -2628,6 +2628,16 @@ pub async fn hidden_property_ids(pool: &PgPool, role: Role) -> Result<Vec<String
     .await?)
 }
 
+/// Linked record properties that point to purchases or purchase orders, of
+/// every kind, archived ones included: a cashier never sees them.
+pub async fn purchasing_link_property_ids(pool: &PgPool) -> Result<Vec<String>, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM custom_properties WHERE target_kind IN ('purchase', 'purchase_order')",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
 /// One property's place in a new order, with the version the caller read.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -3336,6 +3346,12 @@ pub async fn set_custom_value(
     }
     let linked = property.property_type == PropertyType::Relation;
     let before: Option<Value> = if linked {
+        // A record with no links yet has no rows to lock, so two first saves
+        // would both insert: take turns on the record's links instead.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("custom_property_links:{property_id}:{record_id}"))
+            .execute(&mut *tx)
+            .await?;
         record_links(&mut tx, property_id, record_id).await?
     } else {
         sqlx::query_scalar(

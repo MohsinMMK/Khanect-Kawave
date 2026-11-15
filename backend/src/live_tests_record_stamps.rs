@@ -225,6 +225,38 @@ async fn records_carry_who_made_and_last_edited_them_and_their_history() {
     assert!(text.contains("party.update"));
     assert!(!text.contains("customer_credit_limit"), "{text}");
 
+    // Nor does a cashier's history show a link to a purchase bill.
+    let response = write(
+        router.clone(),
+        Method::POST,
+        "/api/custom-properties",
+        serde_json::json!({"record_kind": "customer", "name": "Last bill", "property_type": "relation",
+                           "target_kind": "purchase", "idempotency_key": "stamp-bill-1"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let bill_link_id = json_body(response).await["id"].as_str().unwrap().to_owned();
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload, occurred_at)
+         VALUES ('stamp-bill-link', $1, 'custom_property.set_value', 'custom_property', $2,
+                 jsonb_build_object('record_kind', 'customer', 'record_id', $3::text,
+                                    'before', NULL, 'after', jsonb_build_array('bill-secret')),
+                 now() + interval '2 hours')",
+    )
+    .bind(&owner_id)
+    .bind(&bill_link_id)
+    .bind(&customer_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let path = format!("/api/records/customer/{customer_id}/activity");
+    let owner_text = get_json(router.clone(), &path, &owner).await.to_string();
+    assert!(owner_text.contains("bill-secret"), "{owner_text}");
+    let cashier_text = get_json(router.clone(), &path, &cashier).await.to_string();
+    assert!(!cashier_text.contains("bill-secret"), "{cashier_text}");
+    assert!(!cashier_text.contains("Last bill"), "{cashier_text}");
+
     // A record that is not one of the kind is not found.
     let response = get_authed(
         router.clone(),
