@@ -42,14 +42,19 @@ vi.mock("@/lib/custom-properties", async (original) => ({
   ...api,
 }))
 
-// The owner defines properties; setting values follows `canWrite`.
+// People with `schema_manage` define properties; setting values follows
+// `canWrite`.
+const signedIn = vi.hoisted(() => ({
+  user: { id: "u1", username: "owner", role: "owner" } as {
+    id: string
+    username: string
+    role: string
+    capabilities?: string[]
+  },
+}))
 vi.mock("@/lib/auth", () => ({
   useOptionalAuthUser: () => null,
-  useAuth: () => ({
-    user: { id: "u1", username: "owner", role: "owner" },
-    isLoading: false,
-    isError: false,
-  }),
+  useAuth: () => ({ user: signedIn.user, isLoading: false, isError: false }),
 }))
 
 afterEach(cleanup)
@@ -169,6 +174,7 @@ function show(
 
 beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset()
+  signedIn.user = { id: "u1", username: "owner", role: "owner" }
 })
 
 describe("useCustomProperties", () => {
@@ -199,6 +205,27 @@ describe("useCustomProperties", () => {
     expect(await screen.findByText("Gold")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "New property" })).toBeNull()
     expect(screen.queryByRole("button", { name: /Edit property/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull()
+  })
+
+  it("lets an accountant define properties until schema_manage is turned off", async () => {
+    signedIn.user = {
+      id: "u2",
+      username: "books",
+      role: "accountant",
+      capabilities: ["party_write", "schema_manage"],
+    }
+    show({ properties: [property({})], values: { c1: { p1: "Gold" } } })
+    expect(
+      await screen.findByRole("button", { name: "New property" })
+    ).toBeTruthy()
+    cleanup()
+
+    signedIn.user = { ...signedIn.user, capabilities: ["party_write"] }
+    show({ properties: [property({})], values: { c1: { p1: "Gold" } } })
+    // Values stay editable; the property itself is not.
+    expect(await screen.findByDisplayValue("Gold")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "New property" })).toBeNull()
     expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull()
   })
 

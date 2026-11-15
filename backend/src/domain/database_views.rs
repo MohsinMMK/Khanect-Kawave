@@ -1,7 +1,7 @@
 //! Saved database views (migrations 0103 and 0104): the views a person keeps
-//! on a register follow them to any device, and the owner can share views
-//! with the whole shop. A set is the whole ordered list of views for one
-//! register, with a version. A save names the version it replaces (`null`
+//! on a register follow them to any device, and people with `schema_manage`
+//! can share views with the whole shop. A set is the whole ordered list of
+//! views for one register, with a version. A save names the version it replaces (`null`
 //! for a set not saved yet); a save over any other version is refused, so
 //! one device never silently overwrites another's change. The server checks
 //! each view's id, name and layout and keeps the rest of a view as the
@@ -33,7 +33,7 @@ const VIEW_LAYOUTS: [&str; 4] = ["table", "list", "board", "gallery"];
 pub enum ViewScope {
     /// The person's own views, seen by them alone.
     Personal,
-    /// The views the owner shares with everyone in the shop.
+    /// The views shared with everyone in the shop.
     Shared,
 }
 

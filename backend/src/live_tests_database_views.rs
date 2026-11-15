@@ -235,6 +235,89 @@ async fn views_are_each_persons_own_and_the_owner_shares_with_the_shop() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn an_accountant_shares_views_until_the_owner_turns_schema_manage_off() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "schema_owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    let owner = login(router.clone(), "schema_owner", "correct-horse-battery").await;
+    let created = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            "/api/users",
+            json!({"username": "schema_books", "password": "view-books-12", "role": "accountant"}),
+            Some(&owner),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let accountant = login(router.clone(), "schema_books", "view-books-12").await;
+
+    // An accountant has schema_manage by default, so shares views.
+    assert_eq!(
+        sets(router.clone(), &accountant).await["can_share"],
+        json!(true)
+    );
+    let shop_views = json!([{"id": "shop-1", "name": "Big spenders", "layout": "table"}]);
+    assert_eq!(
+        save(
+            router.clone(),
+            "shared",
+            shop_views.clone(),
+            None,
+            &accountant
+        )
+        .await,
+        (StatusCode::OK, json!({"version": 1}))
+    );
+
+    // Once the owner turns it off, shared views are read only for them.
+    let accountant_id: String =
+        sqlx::query_scalar("SELECT id FROM users WHERE username = 'schema_books'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let turned_off = send(
+        router.clone(),
+        json_request(
+            Method::PUT,
+            &format!("/api/business/staff/{accountant_id}/permissions"),
+            json!({
+                "overrides": {"schema_manage": false},
+                "expected_permissions_version": 1,
+                "current_password": "correct-horse-battery",
+            }),
+            Some(&owner),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(turned_off.status(), StatusCode::OK);
+    let seen = sets(router.clone(), &accountant).await;
+    assert_eq!(seen["can_share"], json!(false));
+    assert_eq!(seen["shared"][REGISTER]["views"], shop_views);
+    assert_eq!(
+        save(router.clone(), "shared", json!([]), Some(1), &accountant)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    // Their own views stay theirs to change.
+    assert_eq!(
+        save(router.clone(), "personal", shop_views, None, &accountant)
+            .await
+            .0,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
 async fn a_stale_view_save_is_refused_instead_of_overwriting_another_device() {
     let _guard = LIVE_DB.lock().await;
     let postgres = OwnedTestPostgres::spawn();

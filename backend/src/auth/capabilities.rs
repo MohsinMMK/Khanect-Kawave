@@ -33,6 +33,9 @@ pub enum Capability {
     CatalogWrite,
     StockManage,
     PartyWrite,
+    /// Add, change and remove a register's fields and save shared views
+    /// (owner decision 15 Nov 2026).
+    SchemaManage,
 }
 
 /// One stored per-person adjustment, already parsed. Rows with unknown keys
@@ -41,7 +44,7 @@ pub enum Capability {
 pub type PermissionOverride = (Capability, bool);
 
 impl Capability {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::SalesDocumentRead,
         Self::SalesDocumentWrite,
         Self::SalesDocumentIssue,
@@ -62,11 +65,12 @@ impl Capability {
         Self::CatalogWrite,
         Self::StockManage,
         Self::PartyWrite,
+        Self::SchemaManage,
     ];
 
     /// Per-person permissions in the order the owner sees them. Every other
     /// capability is fixed by role.
-    pub const PERSONAL: [Self; 12] = [
+    pub const PERSONAL: [Self; 13] = [
         Self::PriceOverride,
         Self::Backdate,
         Self::SaleReturn,
@@ -79,6 +83,7 @@ impl Capability {
         Self::CatalogWrite,
         Self::StockManage,
         Self::PartyWrite,
+        Self::SchemaManage,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -103,6 +108,7 @@ impl Capability {
             Self::CatalogWrite => "catalog_write",
             Self::StockManage => "stock_manage",
             Self::PartyWrite => "party_write",
+            Self::SchemaManage => "schema_manage",
         }
     }
 
@@ -131,7 +137,8 @@ impl Capability {
             | Self::DocumentReverse
             | Self::PurchaseRecord
             | Self::CatalogWrite
-            | Self::StockManage => role != Role::Cashier,
+            | Self::StockManage
+            | Self::SchemaManage => role != Role::Cashier,
             Self::MemberManage | Self::BusinessConfigure | Self::CreditOverride => {
                 role == Role::Owner
             }
@@ -226,6 +233,7 @@ mod tests {
             (Capability::CatalogWrite, true, true, false),
             (Capability::StockManage, true, true, false),
             (Capability::PartyWrite, true, true, true),
+            (Capability::SchemaManage, true, true, false),
         ];
         assert_eq!(table.len(), Capability::PERSONAL.len());
         for (key, owner, accountant, cashier) in table {
@@ -303,6 +311,7 @@ mod tests {
             Capability::SupplierPaymentRecord,
             Capability::CatalogWrite,
             Capability::StockManage,
+            Capability::SchemaManage,
             Capability::FinancialExport,
             Capability::MemberManage,
             Capability::CreditOverride,
@@ -339,7 +348,7 @@ mod tests {
     #[test]
     fn permission_views_report_effective_default_and_adjustable() {
         let views = permission_views(Role::Cashier, &[(Capability::PriceOverride, true)]);
-        assert_eq!(views.len(), 12);
+        assert_eq!(views.len(), 13);
         assert_eq!(
             views[0],
             PermissionView {

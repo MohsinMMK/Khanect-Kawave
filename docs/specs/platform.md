@@ -28,6 +28,7 @@ Canonical membership roles are `admin`, `accountant`, `cashier`. `admin` maps to
 | `customer_payment_record` (customer payments, deposits and deposit refunds) | yes | yes | yes | accountant, cashier off |
 | `delivery_request` (email documents, reminders, share links) | yes | yes | yes | accountant, cashier off |
 | `party_write` (add and edit customers and suppliers) | yes | yes | yes | accountant, cashier off |
+| `schema_manage` (add, change and remove a table's fields; save views shared with the shop; owner decision 15 Nov 2026) | yes | yes | no | accountant off |
 | `correction_issue` (credit notes) | yes | yes | no | accountant off |
 | `document_reverse` (reverse saved documents) | yes | yes | no | accountant off |
 | `purchase_record` (purchases, supplier returns, purchase orders, trade-ins) | yes | yes | no | accountant off |

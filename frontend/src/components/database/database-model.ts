@@ -21,7 +21,7 @@ import { DATABASE_TYPES } from "./database-types"
  * views"): saved views with their own layout, filters, sort, group,
  * hidden, widths, frozen and wrapped columns, plus the calculations under
  * each column. Pages describe their columns, filters and groups; the views
- * are saved on the server per person, or shared by the owner (see
+ * are saved on the server per person, or shared with the shop (see
  * `useDatabaseViews`).
  */
 

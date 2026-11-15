@@ -714,10 +714,10 @@ function ViewMenuContent<R>({
           </DropdownMenuLabel>
         </DropdownMenuGroup>
       ) : views.locked ? (
-        // The owner's view: its name is not this person's to change.
+        // A view shared with the shop: its name is not this person's to change.
         <DropdownMenuGroup>
           <DropdownMenuLabel>
-            <bdi>{view.name}</bdi>: shared by the owner. Changes you make here
+            <bdi>{view.name}</bdi>: shared with the shop. Changes you make here
             are not kept.
           </DropdownMenuLabel>
         </DropdownMenuGroup>

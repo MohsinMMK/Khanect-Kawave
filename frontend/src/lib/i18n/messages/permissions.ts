@@ -4,6 +4,7 @@ export const permissionsEn = {
   "permissions.group.payments": "Payments",
   "permissions.group.stock": "Purchases and stock",
   "permissions.group.contacts": "Customers and suppliers",
+  "permissions.group.tables": "Tables",
 
   "permissions.price_override.label": "Change item prices on a sale",
   "permissions.price_override.description":
@@ -44,6 +45,9 @@ export const permissionsEn = {
   "permissions.party_write.label": "Add and edit customers and suppliers",
   "permissions.party_write.description":
     "Add customers and suppliers and change their details.",
+  "permissions.schema_manage.label": "Change table fields and shared views",
+  "permissions.schema_manage.description":
+    "Add, rename and remove fields, change their type, and save views for everyone.",
 } satisfies Record<string, string>
 
 export const permissionsAr: Record<keyof typeof permissionsEn, string> = {
@@ -51,6 +55,7 @@ export const permissionsAr: Record<keyof typeof permissionsEn, string> = {
   "permissions.group.payments": "الدفعات",
   "permissions.group.stock": "المشتريات والمخزون",
   "permissions.group.contacts": "العملاء والموردون",
+  "permissions.group.tables": "الجداول",
 
   "permissions.price_override.label": "تغيير أسعار الأصناف أثناء البيع",
   "permissions.price_override.description":
@@ -91,4 +96,7 @@ export const permissionsAr: Record<keyof typeof permissionsEn, string> = {
     "إجراء جرد المخزون ونقل المخزون من موقع إلى آخر.",
   "permissions.party_write.label": "إضافة العملاء والموردين وتعديلهم",
   "permissions.party_write.description": "إضافة عملاء وموردين وتغيير تفاصيلهم.",
+  "permissions.schema_manage.label": "تغيير حقول الجداول والعروض المشتركة",
+  "permissions.schema_manage.description":
+    "إضافة الحقول وإعادة تسميتها وحذفها وتغيير نوعها، وحفظ عروض للجميع.",
 }

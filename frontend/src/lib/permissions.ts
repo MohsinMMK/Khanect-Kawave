@@ -23,11 +23,17 @@ export const PERMISSION_KEYS = [
   "catalog_write",
   "stock_manage",
   "party_write",
+  "schema_manage",
 ] as const
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number]
 
-export type PermissionGroup = "sales" | "payments" | "stock" | "contacts"
+export type PermissionGroup =
+  | "sales"
+  | "payments"
+  | "stock"
+  | "contacts"
+  | "tables"
 
 /** Roles whose permissions the owner can adjust person by person. */
 export type AdjustableRole = Exclude<Role, "owner">
@@ -49,6 +55,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   "payments",
   "stock",
   "contacts",
+  "tables",
 ]
 
 export const PERMISSION_GROUP_LABELS: Readonly<
@@ -58,6 +65,7 @@ export const PERMISSION_GROUP_LABELS: Readonly<
   payments: "permissions.group.payments",
   stock: "permissions.group.stock",
   contacts: "permissions.group.contacts",
+  tables: "permissions.group.tables",
 }
 
 function permission(
@@ -82,6 +90,8 @@ function permission(
  * price changes and earlier dates, which the owner may turn on; returns,
  * customer payments, sending documents and customer and supplier edits are
  * on by default and may be turned off; the rest stay off for cashiers.
+ * Changing a table's fields and shared views (owner decision, 15 Nov 2026)
+ * is never a cashier's.
  */
 export const PERMISSIONS: readonly PermissionDefinition[] = [
   permission("price_override", "sales", false, true),
@@ -96,6 +106,7 @@ export const PERMISSIONS: readonly PermissionDefinition[] = [
   permission("catalog_write", "stock", false, false),
   permission("stock_manage", "stock", false, false),
   permission("party_write", "contacts", true, true),
+  permission("schema_manage", "tables", false, false),
 ]
 
 const BY_KEY: ReadonlyMap<PermissionKey, PermissionDefinition> = new Map(

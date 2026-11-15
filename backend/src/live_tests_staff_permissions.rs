@@ -160,7 +160,7 @@ async fn legacy_owner_grants_and_restricts_staff_permissions() {
     };
     let owner_row = row(&owner_id);
     assert_eq!(owner_row["permissions_version"], 1);
-    assert_eq!(owner_row["permissions"].as_array().unwrap().len(), 12);
+    assert_eq!(owner_row["permissions"].as_array().unwrap().len(), 13);
     assert!(
         owner_row["permissions"]
             .as_array()

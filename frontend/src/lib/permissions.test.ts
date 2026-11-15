@@ -21,8 +21,8 @@ const CASHIER_DEFAULTS: PermissionKey[] = [
 ]
 
 describe("permissions", () => {
-  it("lists the twelve permissions once each", () => {
-    expect(PERMISSION_KEYS).toHaveLength(12)
+  it("lists the thirteen permissions once each", () => {
+    expect(PERMISSION_KEYS).toHaveLength(13)
     expect(PERMISSIONS.map((definition) => definition.key).sort()).toEqual(
       [...PERMISSION_KEYS].sort()
     )

@@ -2,7 +2,7 @@
 //! models, brands, services and devices, and each record's value for them.
 //! Everyone who reads the records reads them. Adding, changing, reordering
 //! and removing a property changes the shop's setup, so it needs
-//! `business_configure`; setting a record's value needs the right to change
+//! `schema_manage`; setting a record's value needs the right to change
 //! that kind of record.
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -99,7 +99,7 @@ pub async fn type_check(
     Json(body): Json<CustomTypeCheck>,
 ) -> Result<Json<CustomTypeCheckResult>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::BusinessConfigure)?;
+    user.require_capability(Capability::SchemaManage)?;
     Ok(Json(check_type_change(&pool, &id, body).await?))
 }
 
@@ -111,7 +111,7 @@ pub async fn field_check(
     Json(body): Json<BuiltInFieldCheck>,
 ) -> Result<Json<CustomTypeCheckResult>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::BusinessConfigure)?;
+    user.require_capability(Capability::SchemaManage)?;
     Ok(Json(check_built_in_field(&pool, body).await?))
 }
 
@@ -123,7 +123,7 @@ pub async fn from_field(
     Json(body): Json<BuiltInFieldCopy>,
 ) -> Result<(StatusCode, Json<CustomPropertyChanged>), AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::BusinessConfigure)?;
+    user.require_capability(Capability::SchemaManage)?;
     Ok((
         StatusCode::CREATED,
         Json(copy_built_in_field(&pool, &user.id, body).await?),
@@ -136,7 +136,7 @@ pub async fn create(
     Json(body): Json<CustomPropertyCreate>,
 ) -> Result<(StatusCode, Json<CustomProperty>), AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::BusinessConfigure)?;
+    user.require_capability(Capability::SchemaManage)?;
     Ok((
         StatusCode::CREATED,
         Json(create_custom_property(&pool, &user.id, body).await?),
@@ -150,7 +150,7 @@ pub async fn change(
     Json(body): Json<CustomPropertyChange>,
 ) -> Result<Json<CustomPropertyChanged>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::BusinessConfigure)?;
+    user.require_capability(Capability::SchemaManage)?;
     Ok(Json(
         change_custom_property(&pool, &user.id, &id, body).await?,
     ))
@@ -164,7 +164,7 @@ pub async fn reorder(
     Json(body): Json<CustomPropertyOrder>,
 ) -> Result<Json<Vec<CustomProperty>>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::BusinessConfigure)?;
+    user.require_capability(Capability::SchemaManage)?;
     Ok(Json(
         reorder_custom_properties(&pool, &user.id, body).await?,
     ))
@@ -177,7 +177,7 @@ pub async fn remove(
     Json(body): Json<CustomPropertyRemove>,
 ) -> Result<Json<CustomPropertyRemoved>, AppError> {
     let pool = user.tenant_pool(&state)?;
-    user.require_capability(Capability::BusinessConfigure)?;
+    user.require_capability(Capability::SchemaManage)?;
     Ok(Json(
         remove_custom_property(&pool, &user.id, &id, body).await?,
     ))

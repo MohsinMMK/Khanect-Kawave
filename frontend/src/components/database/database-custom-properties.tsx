@@ -25,6 +25,7 @@ import {
   type CustomRecordKind,
 } from "@/lib/custom-properties"
 import { useAuth } from "@/lib/auth"
+import { can } from "@/lib/permissions"
 import { phoneProblem } from "@/lib/phone-number"
 import { keys } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
@@ -163,11 +164,11 @@ export function useCustomProperties<R>({
     queryFn: () => fetchCustomProperties(kind),
     enabled,
   })
-  // Adding, changing and removing a property is the owner's (the server's
-  // business configure capability) on a page where they may change the
-  // records; setting values follows `canWrite`.
+  // Adding, changing and removing a property needs `schema_manage` (the
+  // owner, and an accountant unless turned off) on a page where they may
+  // change the records; setting values follows `canWrite`.
   const { user } = useAuth()
-  const canDefine = canWrite && user?.role === "owner"
+  const canDefine = canWrite && can(user, "schema_manage")
 
   /** The newest write started for each cell, so an older answer yields. */
   const latestWrite = useRef(new Map<string, number>())

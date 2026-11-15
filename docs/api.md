@@ -125,7 +125,7 @@ Roles and effective capabilities are enforced on the server. `GET /api/auth/me` 
 | `sales_document_read`, `sales_document_write`, `sales_document_issue`, `document_export` | Y | Y | Y | no |
 | `customer_payment_record`, `delivery_request`, `sale_return`, `party_write` | Y | Y | Y | off for accountant or cashier |
 | `price_override`, `backdate` | Y | Y | N | off for accountant; on for cashier |
-| `supplier_payment_record`, `correction_issue`, `document_reverse`, `purchase_record`, `catalog_write`, `stock_manage` | Y | Y | N | off for accountant |
+| `supplier_payment_record`, `correction_issue`, `document_reverse`, `purchase_record`, `catalog_write`, `stock_manage`, `schema_manage` | Y | Y | N | off for accountant |
 | `financial_export` | Y | Y | N | no |
 | `member_manage`, `business_configure`, `credit_override` | Y | N | N | no |
 
@@ -464,7 +464,7 @@ Support inbox:
 
 The owner adjusts what one person may do on top of their role (owner decision 12 Oct 2026; rules in the [platform spec](specs/platform.md#roles-and-capabilities)). One route serves managed and legacy businesses.
 
-`permissions` (team members, legacy user rows, and the PUT response) lists the twelve per-person keys in this order: `price_override`, `backdate`, `sale_return`, `customer_payment_record`, `delivery_request`, `correction_issue`, `document_reverse`, `purchase_record`, `supplier_payment_record`, `catalog_write`, `stock_manage`, `party_write`:
+`permissions` (team members, legacy user rows, and the PUT response) lists the thirteen per-person keys in this order: `price_override`, `backdate`, `sale_return`, `customer_payment_record`, `delivery_request`, `correction_issue`, `document_reverse`, `purchase_record`, `supplier_payment_record`, `catalog_write`, `stock_manage`, `party_write`, `schema_manage`:
 
 ```json
 { "key": "price_override", "allowed": true, "default": false, "adjustable": true }
@@ -741,7 +741,7 @@ The shop's label printers and the rolls loaded in each, offered as sizes in Prin
 
 ### Custom properties
 
-Properties a shop adds itself to its customers, suppliers, catalog items (`catalog_item`, a variant), models (`catalog_product`), brands (`catalog_brand`), categories (`catalog_category`), services (`catalog_service`) and devices (`device`), shown as extra columns and record properties. Reads are staff (owner, accountant, cashier). Defining a property (create, change, reorder, remove) is shop setup and needs `business_configure` (the owner by default), checked before the property is looked up, so anyone else gets `403` even for a missing one. Setting a record's value needs the record kind's own permission: `party_write` for `customer` and `supplier`, `catalog_write` for `catalog_item`, `catalog_product`, `catalog_brand`, `catalog_category` and `catalog_service`, `stock_manage` for `device`. A removed property is archived, not deleted (migration 0104): it leaves every list, its name is free again, and its definition stays for the audit trail.
+Properties a shop adds itself to its customers, suppliers, catalog items (`catalog_item`, a variant), models (`catalog_product`), brands (`catalog_brand`), categories (`catalog_category`), services (`catalog_service`) and devices (`device`), shown as extra columns and record properties. Reads are staff (owner, accountant, cashier). Defining a property (create, change, reorder, remove, and turning a built-in column into one) needs `schema_manage` (the owner, and an accountant unless the owner turned it off), checked before the property is looked up, so anyone else gets `403` even for a missing one. Setting a record's value needs the record kind's own permission: `party_write` for `customer` and `supplier`, `catalog_write` for `catalog_item`, `catalog_product`, `catalog_brand`, `catalog_category` and `catalog_service`, `stock_manage` for `device`. A removed property is archived, not deleted (migration 0104): it leaves every list, its name is free again, and its definition stays for the audit trail.
 
 | Method | Route | Notes |
 | --- | --- | --- |
@@ -776,8 +776,8 @@ A register's saved views (see [DESIGN.md](../DESIGN.md#database-views)). A set i
 
 | Method | Route | Notes |
 | --- | --- | --- |
-| GET | `/api/database-views` | `{personal: {register: {views: View[], version}}, shared: {register: {views: View[], version}}, can_share}`: the caller's own sets and the shop's shared sets by register, each with its version, and whether the caller may change shared sets (the owner) |
-| PUT | `/api/database-views` | `{register, scope, views, expected_version}` → `200` `{version}`. `scope` is `personal` or `shared`; `shared` needs the owner, else `403`. Replaces the whole set. `expected_version` is the version the caller last read, or `null` when it read no set; the first save makes version 1 and each later save adds one. Any other version (another device saved or forgot the set since) is `409` "These views changed on another device. Reload to see them." and changes nothing; the check and the write are one statement. An empty list forgets the set and answers `{version: 0}` (with `null`, only when no set exists). `register` is the page's view key (`kawave.customers.views.v1`): lower-case letters, digits, `.`, `_`, `:` and `-`, at most 120 characters. At most 30 views and 256 KB, counted as the serialized JSON of the `views` array; each view needs a unique `id` (1–64 characters), a `name` (1–60, not blank) and a `layout` of `table`, `list`, `board` or `gallery`; the rest of a view (filters, sorts, columns) is kept as sent and applied by the screens, not the server. Anything else is `400` |
+| GET | `/api/database-views` | `{personal: {register: {views: View[], version}}, shared: {register: {views: View[], version}}, can_share}`: the caller's own sets and the shop's shared sets by register, each with its version, and whether the caller may change shared sets (`schema_manage`) |
+| PUT | `/api/database-views` | `{register, scope, views, expected_version}` → `200` `{version}`. `scope` is `personal` or `shared`; `shared` needs `schema_manage`, else `403`. Replaces the whole set. `expected_version` is the version the caller last read, or `null` when it read no set; the first save makes version 1 and each later save adds one. Any other version (another device saved or forgot the set since) is `409` "These views changed on another device. Reload to see them." and changes nothing; the check and the write are one statement. An empty list forgets the set and answers `{version: 0}` (with `null`, only when no set exists). `register` is the page's view key (`kawave.customers.views.v1`): lower-case letters, digits, `.`, `_`, `:` and `-`, at most 120 characters. At most 30 views and 256 KB, counted as the serialized JSON of the `views` array; each view needs a unique `id` (1–64 characters), a `name` (1–60, not blank) and a `layout` of `table`, `list`, `board` or `gallery`; the rest of a view (filters, sorts, columns) is kept as sent and applied by the screens, not the server. Anything else is `400` |
 
 Views hold screen arrangement only and are not audited.
 
