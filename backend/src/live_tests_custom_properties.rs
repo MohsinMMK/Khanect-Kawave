@@ -1915,3 +1915,323 @@ async fn the_owner_hides_a_property_from_a_role_or_makes_it_read_only() {
     let seen = properties(router.clone(), "customer", &cashier).await;
     assert_eq!(seen["properties"].as_array().unwrap().len(), 2);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn lookups_and_rollups_read_linked_records_and_posted_totals() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    bootstrap_owner(&pool, "lr_owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO accounting_periods(id,name,starts_on,ends_on,status)
+             VALUES('lr-period','Rollups','1900-01-01','2200-12-31','open');
+         INSERT INTO parties(id,display_name,is_customer,is_supplier,is_active)
+             VALUES('lr-customer','Mariam',TRUE,FALSE,TRUE),
+                   ('lr-quiet','Hamad',TRUE,FALSE,TRUE);
+         INSERT INTO services(id,name,is_active,base_selling_price)
+             VALUES('lr-fit','Screen fit',TRUE,100.00),
+                   ('lr-battery','Battery swap',TRUE,60.00);",
+    )
+    .execute(&pool)
+    .await
+    .expect("rollup fixture");
+    let owner = login(router.clone(), "lr_owner", "correct-horse-battery").await;
+    for (name, role) in [("lr_books", "accountant"), ("lr_till", "cashier")] {
+        let created = write(
+            router.clone(),
+            Method::POST,
+            "/api/users",
+            serde_json::json!({"username": name, "password": format!("{name}-pass-1"), "role": role}),
+            &owner,
+        )
+        .await;
+        assert_eq!(created.status(), StatusCode::CREATED);
+    }
+    let accountant = login(router.clone(), "lr_books", "lr_books-pass-1").await;
+    let cashier = login(router.clone(), "lr_till", "lr_till-pass-1").await;
+
+    for (key, service, price) in [
+        ("lr-sale-1", "lr-fit", "100.00"),
+        ("lr-sale-2", "lr-battery", "60.00"),
+    ] {
+        let response = write(
+            router.clone(),
+            Method::POST,
+            "/api/sales",
+            serde_json::json!({
+                "idempotency_key": key, "period_id": "lr-period", "party_id": "lr-customer",
+                "lines": [{"kind": "service", "service_id": service, "unit_price": price}],
+                "settlements": [{"method": "cash", "amount": price}],
+            }),
+            &owner,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+    }
+
+    let owner_ref = &owner;
+    let create = |body: serde_json::Value| {
+        write(
+            router.clone(),
+            Method::POST,
+            "/api/custom-properties",
+            body,
+            owner_ref,
+        )
+    };
+    let response = create(serde_json::json!({
+        "record_kind": "catalog_service", "name": "Hours", "property_type": "number",
+        "idempotency_key": "lr-hours"
+    }))
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let hours = json_body(response).await["id"].as_str().unwrap().to_owned();
+    let response = create(serde_json::json!({
+        "record_kind": "customer", "name": "Services used", "property_type": "relation",
+        "target_kind": "catalog_service", "idempotency_key": "lr-used"
+    }))
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let used = json_body(response).await["id"].as_str().unwrap().to_owned();
+    for (path, value) in [
+        (format!("{hours}/values/lr-fit"), serde_json::json!("2")),
+        (
+            format!("{hours}/values/lr-battery"),
+            serde_json::json!("3.5"),
+        ),
+        (
+            format!("{used}/values/lr-customer"),
+            serde_json::json!(["lr-battery", "lr-fit"]),
+        ),
+    ] {
+        let response = write(
+            router.clone(),
+            Method::PUT,
+            &format!("/api/custom-properties/{path}"),
+            serde_json::json!({"value": value}),
+            &owner,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    // A source that does not hold together is refused.
+    for (key, body) in [
+        (
+            "lr-bad-1",
+            serde_json::json!({"property_type": "rollup", "source": {"via": {"property": used}, "aggregate": "sum"}}),
+        ),
+        (
+            "lr-bad-2",
+            serde_json::json!({"property_type": "lookup", "source": {"via": {"property": used}, "field": {"built_in": "name"}, "aggregate": "count"}}),
+        ),
+        (
+            "lr-bad-3",
+            serde_json::json!({"property_type": "rollup", "source": {"via": {"property": used}, "field": {"built_in": "total"}, "aggregate": "sum"}}),
+        ),
+        (
+            "lr-bad-4",
+            serde_json::json!({"property_type": "lookup", "source": {"via": {"system": "bills"}, "field": {"built_in": "name"}}}),
+        ),
+        ("lr-bad-5", serde_json::json!({"property_type": "lookup"})),
+        (
+            "lr-bad-6",
+            serde_json::json!({"property_type": "text", "source": {"via": {"property": used}}}),
+        ),
+        (
+            "lr-bad-7",
+            serde_json::json!({"property_type": "lookup", "source": {"via": {"property": hours}, "field": {"built_in": "name"}}}),
+        ),
+    ] {
+        let mut body = body;
+        body["record_kind"] = serde_json::json!("customer");
+        body["name"] = serde_json::json!(key);
+        body["idempotency_key"] = serde_json::json!(key);
+        let response = create(body).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{key}");
+    }
+
+    let mut ids = std::collections::HashMap::new();
+    for (name, property_type, source) in [
+        (
+            "Service names",
+            "lookup",
+            serde_json::json!({"via": {"property": used}, "field": {"built_in": "name"}}),
+        ),
+        (
+            "Service hours",
+            "lookup",
+            serde_json::json!({"via": {"property": used}, "field": {"property": hours}}),
+        ),
+        (
+            "Total hours",
+            "rollup",
+            serde_json::json!({"via": {"property": used}, "field": {"property": hours}, "aggregate": "sum"}),
+        ),
+        (
+            "Services",
+            "rollup",
+            serde_json::json!({"via": {"property": used}, "aggregate": "count"}),
+        ),
+        (
+            "Spent",
+            "rollup",
+            serde_json::json!({"via": {"system": "invoices"}, "field": {"built_in": "total"}, "aggregate": "sum", "money": false}),
+        ),
+    ] {
+        let response = create(serde_json::json!({
+            "record_kind": "customer", "name": name, "property_type": property_type,
+            "source": source, "idempotency_key": format!("lr-{name}")
+        }))
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED, "{name}");
+        let property = json_body(response).await;
+        ids.insert(name, property["id"].as_str().unwrap().to_owned());
+        if name == "Spent" {
+            // The server works out where the links lead and that it is money.
+            assert_eq!(property["source"]["target_kind"], "sale");
+            assert_eq!(property["source"]["money"], true);
+        }
+        if name == "Total hours" {
+            assert_eq!(property["source"]["target_kind"], "catalog_service");
+            assert_eq!(property["source"]["money"], false);
+        }
+    }
+
+    // Values are worked out on read, in link order, and never stored.
+    let set = properties(router.clone(), "customer", &owner).await;
+    let value =
+        |set: &serde_json::Value, name: &str| set["values"]["lr-customer"][&ids[name]].clone();
+    assert_eq!(
+        value(&set, "Service names"),
+        serde_json::json!(["Battery swap", "Screen fit"])
+    );
+    assert_eq!(
+        value(&set, "Service hours"),
+        serde_json::json!(["3.5", "2"])
+    );
+    assert_eq!(value(&set, "Total hours"), "5.5");
+    assert_eq!(value(&set, "Services"), "2");
+    assert_eq!(value(&set, "Spent"), "160");
+    assert!(set["values"]["lr-quiet"].get(&ids["Spent"]).is_none());
+    let stored: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM custom_property_values v JOIN custom_properties p
+           ON p.id = v.property_id WHERE p.property_type IN ('lookup', 'rollup')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, 0);
+
+    // A cashier sees what it links to, but no posted totals.
+    let seen = properties(router.clone(), "customer", &cashier).await;
+    let names: Vec<&str> = seen["properties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|property| property["name"].as_str().unwrap())
+        .collect();
+    assert!(
+        names.contains(&"Total hours") && !names.contains(&"Spent"),
+        "{names:?}"
+    );
+    assert!(seen["values"]["lr-customer"].get(&ids["Spent"]).is_none());
+    assert_eq!(value(&seen, "Total hours"), "5.5");
+
+    // Hiding the field it reads from hides the rollup too.
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("/api/custom-properties/{hours}/access"),
+        serde_json::json!({"access": {"accountant": "hidden", "cashier": "edit"}, "expected_version": 1}),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let seen = properties(router.clone(), "customer", &accountant).await;
+    let text = seen.to_string();
+    assert!(
+        !text.contains("Total hours") && !text.contains("Service hours"),
+        "{text}"
+    );
+    assert_eq!(value(&seen, "Spent"), "160");
+    assert_eq!(value(&seen, "Services"), "2");
+
+    // Nobody types into it, and it keeps its type.
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!(
+            "/api/custom-properties/{}/values/lr-customer",
+            ids["Services"]
+        ),
+        serde_json::json!({"value": "9"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("/api/custom-properties/{}", ids["Services"]),
+        serde_json::json!({"expected_version": 1, "name": "Services", "property_type": "number"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    // What it reads through or from can't change type or go while it reads.
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("/api/custom-properties/{used}"),
+        serde_json::json!({"expected_version": 1, "name": "Services used", "property_type": "text"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = write(
+        router.clone(),
+        Method::DELETE,
+        &format!("/api/custom-properties/{hours}"),
+        serde_json::json!({"expected_version": 2}),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        json_body(response).await["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Total hours")
+    );
+    // A list can't be filtered or sorted by it.
+    let response = get_authed(
+        router.clone(),
+        &format!(
+            "/api/parties/customers?status=active&cp_sort={}:desc",
+            ids["Spent"]
+        ),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    // Changing where it reads from is checked again.
+    let response = write(
+        router.clone(),
+        Method::PUT,
+        &format!("/api/custom-properties/{}", ids["Total hours"]),
+        serde_json::json!({
+            "expected_version": 1, "name": "Total hours",
+            "source": {"via": {"property": used}, "field": {"property": hours}, "aggregate": "max"}
+        }),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let set = properties(router.clone(), "customer", &owner).await;
+    assert_eq!(value(&set, "Total hours"), "3.5");
+}

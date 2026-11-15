@@ -27,9 +27,11 @@ import {
   CUSTOM_OPTION_COLORS,
   CUSTOM_PROPERTY_TYPES,
   CUSTOM_STATUS_GROUPS,
+  RETYPE_TYPES,
   changeCustomProperty,
   checkCustomTypeChange,
   createCustomProperty,
+  isComputedType,
   removeCustomProperty,
   reorderCustomProperties,
   setCustomPropertyAccess,
@@ -43,6 +45,7 @@ import {
   type FieldAccess,
   type CustomStatusGroup,
   type CustomTypeCheck,
+  type PropertySourceWrite,
 } from "@/lib/custom-properties"
 import { useAuth } from "@/lib/auth"
 import { ApiRequestError } from "@/lib/http"
@@ -57,6 +60,11 @@ import {
   retypePatch,
 } from "./database-custom-property-write"
 import { PROPERTY_TYPES } from "./database-property"
+import { PropertySourcePanel } from "./database-property-source"
+import {
+  useSourceLabels,
+  type SourceLink,
+} from "./database-property-source-model"
 import {
   PanelChoiceButton,
   PanelHeader,
@@ -121,6 +129,12 @@ type Step =
   | { step: "remove" }
   /** Who may see and change it: the owner's choice. */
   | { step: "access" }
+  /** Where a lookup or rollup reads from, from its first page or a later one. */
+  | {
+      step: "source"
+      type: "lookup" | "rollup"
+      startAt?: "via" | "aggregate" | "field"
+    }
 
 /** What a role may do with a property, in the shop's words. */
 const ACCESS_CHOICES: { value: FieldAccess; label: string }[] = [
@@ -193,10 +207,13 @@ export function CustomPropertyEditor({
   onChanged,
   onClose,
   onBack,
+  systemLinks = NO_LINKS,
 }: {
   kind: CustomRecordKind
   /** What a record is, plural, for the warnings: "customers". */
   noun: string
+  /** The kind's built-in links, which a lookup or rollup may read through. */
+  systemLinks?: readonly SourceLink[]
   /** The property to edit, or null to add one. */
   propertyId: string | null
   /** Every property of the kind, as last read. */
@@ -349,7 +366,11 @@ export function CustomPropertyEditor({
     })
   }
 
-  function create(type: CustomPropertyType, target?: CustomRecordKind) {
+  function create(
+    type: CustomPropertyType,
+    target?: CustomRecordKind,
+    source?: PropertySourceWrite
+  ) {
     void run(async () => {
       const created = await createCustomProperty({
         record_kind: kind,
@@ -357,6 +378,7 @@ export function CustomPropertyEditor({
           newName.trim() || freeName(PROPERTY_TYPES[type].label, properties),
         property_type: type,
         target_kind: target,
+        source,
         idempotency_key: createKey.key,
       })
       // The next property added here is a new request.
@@ -394,6 +416,21 @@ export function CustomPropertyEditor({
       </div>
     )
 
+  if (step.step === "source" && !property)
+    return (
+      <PropertySourcePanel
+        type={step.type}
+        properties={properties}
+        links={systemLinks}
+        disabled={pending}
+        busy={busy}
+        problem={problem}
+        onChoose={(source) => create(step.type, undefined, source)}
+        onBack={() => setStep({ step: "new" })}
+        onClose={onClose}
+      />
+    )
+
   if (step.step === "new" || !property) {
     return (
       <div className="flex flex-col">
@@ -416,7 +453,11 @@ export function CustomPropertyEditor({
         <PropertyTypePicker
           disabled={pending}
           onChoose={(type) =>
-            type === "relation" ? setStep({ step: "target" }) : create(type)
+            type === "relation"
+              ? setStep({ step: "target" })
+              : type === "lookup" || type === "rollup"
+                ? setStep({ step: "source", type })
+                : create(type)
           }
         />
         {problem ? <PanelProblem>{problem}</PanelProblem> : null}
@@ -434,6 +475,8 @@ export function CustomPropertyEditor({
         />
         <PropertyTypePicker
           current={property.property_type}
+          // A lookup or rollup keeps its type, and nothing becomes one.
+          types={RETYPE_TYPES}
           disabled={pending}
           onChoose={(type) => {
             if (type === "relation") setStep({ step: "target" })
@@ -443,6 +486,25 @@ export function CustomPropertyEditor({
         />
         {problem ? <PanelProblem>{problem}</PanelProblem> : null}
       </div>
+    )
+
+  if (step.step === "source")
+    return (
+      <PropertySourcePanel
+        type={step.type}
+        properties={properties}
+        links={systemLinks}
+        current={property.source}
+        startAt={step.startAt}
+        disabled={pending}
+        busy={busy}
+        problem={problem}
+        onChoose={(source) =>
+          void change({ source }).then(() => setStep({ step: "main" }))
+        }
+        onBack={() => setStep({ step: "main" })}
+        onClose={onClose}
+      />
     )
 
   const linked = property.property_type === "relation"
@@ -627,6 +689,7 @@ export function CustomPropertyEditor({
     )
 
   const type = PROPERTY_TYPES[property.property_type]
+  const computed = isComputedType(property.property_type)
   const target = TARGETS.find((item) => item.value === property.target_kind)
   return (
     <div className="flex flex-col">
@@ -640,12 +703,30 @@ export function CustomPropertyEditor({
       />
       <PanelRow
         icon={type.icon}
-        step
+        step={!computed}
+        // A lookup or rollup keeps its type (owner decision 4).
+        disabled={computed}
         value={type.label}
         onClick={() => setStep({ step: "type" })}
       >
         Type
       </PanelRow>
+      {property.property_type === "lookup" ||
+      property.property_type === "rollup" ? (
+        <SourceRows
+          type={property.property_type}
+          property={property}
+          properties={properties}
+          links={systemLinks}
+          onOpen={(startAt) =>
+            setStep({
+              step: "source",
+              type: property.property_type as "lookup" | "rollup",
+              startAt,
+            })
+          }
+        />
+      ) : null}
       {property.property_type === "relation" ? (
         <PanelRow
           icon={PROPERTY_TYPES.relation.icon}
@@ -699,6 +780,60 @@ export function CustomPropertyEditor({
       </PanelRow>
       {problem ? <PanelProblem>{problem}</PanelProblem> : null}
     </div>
+  )
+}
+
+const NO_LINKS: readonly SourceLink[] = []
+
+/**
+ * Where a lookup or rollup reads from, as Edit property's rows: its links,
+ * then what it shows or how it calculates. Each opens the source panel on
+ * its own page.
+ */
+function SourceRows({
+  type,
+  property,
+  properties,
+  links,
+  onOpen,
+}: {
+  type: "lookup" | "rollup"
+  property: CustomProperty
+  properties: readonly CustomProperty[]
+  links: readonly SourceLink[]
+  onOpen: (startAt: "via" | "aggregate" | "field") => void
+}) {
+  const labels = useSourceLabels(type, property.source, properties, links)
+  return (
+    <>
+      <PanelRow
+        icon={PROPERTY_TYPES.relation.icon}
+        step
+        value={labels.via ? <bdi>{labels.via}</bdi> : undefined}
+        onClick={() => onOpen("via")}
+      >
+        Linked records
+      </PanelRow>
+      {type === "lookup" ? (
+        <PanelRow
+          icon={PROPERTY_TYPES.lookup.icon}
+          step
+          value={labels.field ? <bdi>{labels.field}</bdi> : undefined}
+          onClick={() => onOpen("field")}
+        >
+          Property
+        </PanelRow>
+      ) : (
+        <PanelRow
+          icon={PROPERTY_TYPES.rollup.icon}
+          step
+          value={labels.calculate ? <bdi>{labels.calculate}</bdi> : undefined}
+          onClick={() => onOpen("aggregate")}
+        >
+          Calculate
+        </PanelRow>
+      )}
+    </>
   )
 }
 

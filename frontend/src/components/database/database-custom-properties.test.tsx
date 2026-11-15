@@ -129,6 +129,8 @@ function Harness({ canWrite }: { canWrite: boolean }) {
           key={column.id}
           data-testid={column.id}
           data-lock={column.valueLock}
+          data-type-lock={column.typeLock}
+          data-sortable={column.sortable ? "yes" : "no"}
         >
           <span>{column.label}</span>
           {column.cell(ROW, false)}
@@ -208,6 +210,146 @@ beforeEach(() => {
 })
 
 describe("useCustomProperties", () => {
+  it("shows a lookup's and a rollup's values read only, unsorted, their type locked", async () => {
+    show({
+      properties: [
+        property({
+          id: "p1",
+          name: "Services used",
+          property_type: "lookup",
+          source: {
+            via: { property: "rel" },
+            field: { built_in: "name" },
+            target_kind: "catalog_service",
+            money: false,
+          },
+        }),
+        property({
+          id: "p2",
+          name: "Spent",
+          property_type: "rollup",
+          source: {
+            via: { system: "invoices" },
+            field: { built_in: "total" },
+            aggregate: "sum",
+            target_kind: "sale",
+            money: true,
+          },
+        }),
+      ],
+      values: { c1: { p1: ["Battery swap", "Screen fit"], p2: "160" } },
+    })
+    const lookup = await screen.findByTestId("custom-p1")
+    expect(lookup.textContent).toContain("Battery swap, Screen fit")
+    const rollup = screen.getByTestId("custom-p2")
+    expect(rollup.textContent).toMatch(/160/)
+    // Nothing to type into, and Change type offers no type.
+    expect(within(lookup).queryByRole("textbox")).toBeNull()
+    expect(within(rollup).queryByRole("textbox")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Change Spent to/ })).toBeNull()
+    for (const column of [lookup, rollup]) {
+      expect(column.dataset.sortable).toBe("no")
+      expect(column.dataset.typeLock).toMatch(/keeps its type/)
+    }
+  })
+
+  it("never offers a lookup or rollup as another property's new type", async () => {
+    show({ properties: [property({})], values: {} })
+    expect(
+      await screen.findByRole("button", { name: "Change Tier to Number" })
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole("button", { name: /Change Tier to Lookup/ })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Change Tier to Rollup/ })
+    ).toBeNull()
+  })
+
+  it("adds a rollup through its links, calculation and property", async () => {
+    const user = userEvent.setup()
+    const hours = property({
+      id: "h1",
+      record_kind: "catalog_service",
+      name: "Hours",
+      property_type: "number",
+    })
+    api.fetchCustomProperties.mockImplementation(async (kind: string) =>
+      kind === "catalog_service"
+        ? {
+            properties: [hours],
+            values: {},
+            records: {},
+            back_links: [],
+            system_links: [],
+            stamps: {},
+            labels: {},
+          }
+        : {
+            properties: [
+              property({
+                id: "rel",
+                name: "Services used",
+                property_type: "relation",
+                target_kind: "catalog_service",
+              }),
+            ],
+            values: {},
+            records: {},
+            back_links: [],
+            system_links: [
+              {
+                key: "invoices",
+                label: "Invoices",
+                target_kind: "sale",
+                links: {},
+              },
+            ],
+            stamps: {},
+            labels: {},
+          }
+    )
+    api.createCustomProperty.mockResolvedValue(
+      property({ id: "new", name: "Rollup", property_type: "rollup" })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <Harness canWrite />
+      </QueryClientProvider>
+    )
+    await user.click(
+      await screen.findByRole("button", { name: "New property" })
+    )
+    const panel = screen.getByRole("region", { name: "Panel" })
+    await user.click(within(panel).getByRole("button", { name: /Rollup/ }))
+    // The kind's own links first, then its built-in ones.
+    expect(within(panel).getByRole("button", { name: /Invoices/ })).toBeTruthy()
+    await user.click(
+      within(panel).getByRole("button", { name: /Services used/ })
+    )
+    await user.click(within(panel).getByRole("button", { name: "Sum" }))
+    // Only numbers and amounts sum; services keep no total.
+    expect(within(panel).queryByRole("button", { name: /Total/ })).toBeNull()
+    await user.click(
+      await within(panel).findByRole("button", { name: /Hours/ })
+    )
+    await waitFor(() =>
+      expect(api.createCustomProperty).toHaveBeenCalledWith(
+        expect.objectContaining({
+          property_type: "rollup",
+          source: {
+            via: { property: "rel" },
+            field: { property: "h1" },
+            aggregate: "sum",
+          },
+        })
+      )
+    )
+  })
+
   it("shows each property as a column of its type with the record's value", async () => {
     show({
       properties: [
@@ -1080,6 +1222,44 @@ describe("custom property queries", () => {
       ...patch,
     }
   }
+
+  it("never sends a lookup's or rollup's rules to the server", () => {
+    const SPENT: DatabaseColumn<Item> = {
+      ...NOTE,
+      id: "custom-p3",
+      label: "Spent",
+      type: "money",
+      sortable: false,
+      propertyType: "rollup",
+    }
+    const SEEN: DatabaseColumn<Item> = {
+      ...NOTE,
+      id: "custom-p4",
+      label: "Services",
+      type: "relation",
+      sortable: false,
+      propertyType: "lookup",
+    }
+    const query = customRulesToQuery(
+      [
+        { id: "r1", column: "custom-p3", op: "gt", value: "100" },
+        { id: "r2", column: "custom-p3", op: "empty", value: null },
+        { id: "r3", column: "custom-p4", op: "not_empty", value: null },
+      ],
+      [...COLUMNS, SPENT, SEEN]
+    )
+    expect(query.filters).toEqual([])
+    expect(query.unsupported.map((rule) => rule.id)).toEqual(["r1", "r2", "r3"])
+    expect(
+      customSortOf(
+        view({
+          sort: { column: "custom-p3", dir: "desc" },
+          sorts: [{ column: "custom-p3", dir: "desc" }],
+        }),
+        [...COLUMNS, SPENT]
+      )
+    ).toBeNull()
+  })
 
   it("sends the rules the server can apply and keeps the rest", () => {
     const query = customRulesToQuery(

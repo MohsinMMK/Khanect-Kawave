@@ -325,6 +325,48 @@ describe("propertyColumn", () => {
     expect(column.type).toBe("number")
   })
 
+  it("shows a lookup's values as words that filter as a list", () => {
+    const column = propertyColumn<Row>({
+      type: "lookup",
+      id: "services",
+      label: "Services",
+      read: () => ["Battery swap", "Screen fit"],
+    })
+    render(<>{column.cell(ROW, false)}</>)
+    expect(screen.getByText("Battery swap, Screen fit")).toBeTruthy()
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(column.type).toBe("relation")
+    expect(column.filterValue?.(ROW)).toEqual(["Battery swap", "Screen fit"])
+  })
+
+  it("shows a rollup as a figure, an amount when it adds money", () => {
+    const count = propertyColumn<Row>({
+      type: "rollup",
+      id: "visits",
+      label: "Visits",
+      read: () => "3",
+    })
+    const spent = propertyColumn<Row>({
+      type: "rollup",
+      id: "spent",
+      label: "Spent",
+      read: () => "160",
+      money: true,
+    })
+    render(
+      <>
+        {count.cell(ROW, false)}
+        {spent.cell(ROW, false)}
+      </>
+    )
+    expect(screen.getByText("3")).toBeTruthy()
+    expect(screen.getByText(/160/)).toBeTruthy()
+    expect(spent.format?.(160)).toMatch(/160/)
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(count.type).toBe("number")
+    expect(spent.type).toBe("money")
+  })
+
   it("names people as plain chips and adds one found by name", async () => {
     const user = userEvent.setup()
     const save = vi.fn()

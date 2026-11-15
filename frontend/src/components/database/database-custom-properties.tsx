@@ -4,14 +4,15 @@ import { useCallback, useMemo, useRef } from "react"
 import { errorMessage } from "@/components/form-utils"
 import {
   CUSTOM_PROPERTY_FILTERS_MAX,
-  CUSTOM_PROPERTY_TYPES,
   PROPERTY_TYPE_GROUPS,
+  RETYPE_TYPES,
   changeCustomProperty,
   checkBuiltInField,
   checkCustomTypeChange,
   BUILT_IN_TYPES,
   builtInType,
   fetchCustomProperties,
+  isComputedType,
   searchCustomPeople,
   searchCustomRecords,
   setBuiltInLabel,
@@ -118,16 +119,25 @@ const CHOICE_TYPES: ReadonlySet<CustomPropertyType> = new Set([
   "status",
 ])
 
-/** Change type's list: every type a shop's property may have, by group. */
+/**
+ * Change type's list: every type a shop's property may change to, by
+ * group; never a lookup or rollup, which keep the type they were made with.
+ */
 const RETYPE_OPTIONS: DatabaseRetype["options"] = PROPERTY_TYPE_GROUPS.flatMap(
   (group) =>
-    group.types.map((value) => ({
-      value,
-      label: PROPERTY_TYPES[value].label,
-      icon: PROPERTY_TYPES[value].icon,
-      group: group.label,
-    }))
+    group.types
+      .filter((value) => RETYPE_TYPES.includes(value))
+      .map((value) => ({
+        value,
+        label: PROPERTY_TYPES[value].label,
+        icon: PROPERTY_TYPES[value].icon,
+        group: group.label,
+      }))
 )
+
+/** Why a lookup's or rollup's type stays (owner decision 4). */
+export const COMPUTED_TYPE_LOCK =
+  "A lookup or rollup keeps its type. Add a new property for another type."
 
 const BUILT_IN_RETYPE_OPTIONS = RETYPE_OPTIONS.filter((option) =>
   BUILT_IN_TYPES.some((type) => type === option.value)
@@ -441,6 +451,7 @@ export function useCustomProperties<R>({
   )
 
   const properties = data?.properties ?? NO_PROPERTIES
+  const systemLinks = data?.system_links ?? NO_SYSTEM_LINKS
   const panelOf = useCallback(
     (propertyId: string | null) =>
       ({
@@ -457,13 +468,14 @@ export function useCustomProperties<R>({
           noun={noun}
           propertyId={propertyId}
           properties={properties}
+          systemLinks={systemLinks}
           start={start}
           onClose={onClose}
           onBack={onBack}
           onChanged={() => queryClient.invalidateQueries({ queryKey })}
         />
       ),
-    [kind, noun, properties, queryClient, queryKey]
+    [kind, noun, properties, systemLinks, queryClient, queryKey]
   )
 
   const columns = useMemo(() => {
@@ -529,14 +541,12 @@ export function useCustomProperties<R>({
           }
         : undefined
     const retypeOf = (property: CustomProperty): DatabaseRetype | undefined =>
-      defines(property)
+      defines(property) && !isComputedType(property.property_type)
         ? {
             current: property.property_type,
             options: RETYPE_OPTIONS,
             onSelect: (value) => {
-              const type = CUSTOM_PROPERTY_TYPES.find(
-                (known) => known === value
-              )
+              const type = RETYPE_TYPES.find((known) => known === value)
               return type ? retype(property, type) : undefined
             },
           }
@@ -584,6 +594,10 @@ export function useCustomProperties<R>({
       return customColumn<R>({
         property,
         read: (row) => valueOf(row, property),
+        typeLock:
+          defines(property) && isComputedType(property.property_type)
+            ? COMPUTED_TYPE_LOCK
+            : undefined,
         save: writes(property)
           ? (row, next) => save(property.id, rowId(row), next)
           : undefined,
@@ -682,6 +696,8 @@ const VIEW_ONLY = "Only the owner can change this"
 const NO_PROPERTIES: never[] = []
 const NO_STAMPS: never[] = []
 const NO_LABELS: Record<string, string> = {}
+const NO_VALUES: readonly string[] = []
+const NO_SYSTEM_LINKS: CustomSystemLinks[] = []
 
 /** A stamp column's id: `created_at`, `created_by`, `edited_at`, `edited_by`. */
 export function stampColumnId(field: keyof RecordStamp) {
@@ -767,14 +783,18 @@ function ruleList(value: DatabaseRule["value"]): string[] {
 /**
  * The server filters for one working rule on a custom column, or null when
  * the server cannot apply it (an Or rule, a "not" rule, several choices of
- * a select, a relation, which rules read by name, not by id).
+ * a select, a relation, which rules read by name, not by id, a lookup or a
+ * rollup).
  */
 export function customRuleFilters<R>(
   rule: DatabaseRule,
   column: DatabaseColumn<R>
 ): CustomPropertyFilter[] | null {
   const propertyId = customPropertyIdOf(column.id)
-  if (!propertyId || rule.or) return null
+  // A lookup's or rollup's values are worked out on every read, so the
+  // server neither filters nor sorts by them; the rule stays on the
+  // loaded rows.
+  if (!propertyId || rule.or || isComputedType(column.propertyType)) return null
   const op = rule.op
   if (op === "empty" || op === "not_empty") return [{ propertyId, op }]
   const values = ruleList(rule.value)
@@ -1096,6 +1116,7 @@ function customColumn<R>({
   edit,
   rename,
   retype,
+  typeLock,
 }: {
   property: CustomProperty
   read: (row: R) => CustomPropertyValue | undefined
@@ -1105,6 +1126,8 @@ function customColumn<R>({
   edit?: DatabaseEdit
   rename?: (name: string) => void
   retype?: DatabaseRetype
+  /** Why Change type shows disabled (a lookup or rollup). */
+  typeLock?: string
 }): DatabaseColumn<R> {
   const common = {
     id: customColumnId(property.id),
@@ -1185,6 +1208,33 @@ function customColumn<R>({
         read: text,
         prefix: property.id_prefix,
       })
+    // Worked out from linked records on every read: they only show, and
+    // the server neither sorts nor filters by them.
+    case "lookup":
+      return {
+        ...propertyColumn<R>({
+          ...common,
+          sortable: false,
+          type: "lookup",
+          read: (row) => {
+            const value = read(row)
+            return Array.isArray(value) ? value : NO_VALUES
+          },
+          money: property.source?.money === true,
+        }),
+        ...(typeLock ? { typeLock } : {}),
+      }
+    case "rollup":
+      return {
+        ...propertyColumn<R>({
+          ...common,
+          sortable: false,
+          type: "rollup",
+          read: text,
+          money: property.source?.money === true,
+        }),
+        ...(typeLock ? { typeLock } : {}),
+      }
     // People and linked records are built by the hook, which knows the
     // names; this plain column only stands in.
     case "person":

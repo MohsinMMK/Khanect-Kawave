@@ -26,9 +26,11 @@ pub struct SystemRelation {
     pub key: &'static str,
     pub label: &'static str,
     pub target_kind: RecordKind,
-    /// `(record_id, target_id, linked_at)` for every link, where `linked_at` orders a
-    /// record's links newest first.
+    /// Each record's newest `$1` links, as [`ranked!`] keeps them.
     links_sql: &'static str,
+    /// Every link, newest first within a record, for lookups and rollups
+    /// (`property_lookups`), which read them all.
+    all_links_sql: &'static str,
 }
 
 /// One built-in link column's links: for each record, the linked records,
@@ -62,203 +64,194 @@ macro_rules! ranked {
     };
 }
 
+/// A link query, `(record_id, target_id, linked_at)` for every link, kept
+/// whole and ordered newest first within each record.
+macro_rules! every {
+    ($links:literal) => {
+        concat!(
+            "SELECT record_id, target_id FROM (",
+            $links,
+            ") link
+             ORDER BY record_id, linked_at DESC, target_id"
+        )
+    };
+}
+
+/// One built-in link from its query: the newest links for the column, and
+/// every link for lookups and rollups.
+macro_rules! relation {
+    ($key:literal, $label:literal, $target:expr, $links:literal) => {
+        SystemRelation {
+            key: $key,
+            label: $label,
+            target_kind: $target,
+            links_sql: ranked!($links),
+            all_links_sql: every!($links),
+        }
+    };
+}
+
 /// The built-in links each kind shows, in column order.
 pub fn system_relations(kind: RecordKind) -> &'static [SystemRelation] {
     match kind {
         RecordKind::Customer => &[
-            SystemRelation {
-                key: "invoices",
-                label: "Invoices",
-                target_kind: RecordKind::Sale,
-                links_sql: ranked!(
-                    "SELECT party_id AS record_id, id AS target_id, created_at AS linked_at
+            relation!(
+                "invoices",
+                "Invoices",
+                RecordKind::Sale,
+                "SELECT party_id AS record_id, id AS target_id, created_at AS linked_at
                             FROM documents
                             WHERE doc_type = 'sale' AND party_id IS NOT NULL"
-                ),
-            },
-            SystemRelation {
-                key: "sale_returns",
-                label: "Returns",
-                target_kind: RecordKind::Sale,
-                links_sql: ranked!(
-                    "SELECT party_id AS record_id, id AS target_id, created_at AS linked_at
+            ),
+            relation!(
+                "sale_returns",
+                "Returns",
+                RecordKind::Sale,
+                "SELECT party_id AS record_id, id AS target_id, created_at AS linked_at
                             FROM documents
                             WHERE doc_type = 'sale_return' AND party_id IS NOT NULL"
-                ),
-            },
-            SystemRelation {
-                key: "quotes",
-                label: "Quotes",
-                target_kind: RecordKind::Quote,
-                links_sql: ranked!(
-                    "SELECT party_id AS record_id, id AS target_id, created_at AS linked_at
+            ),
+            relation!(
+                "quotes",
+                "Quotes",
+                RecordKind::Quote,
+                "SELECT party_id AS record_id, id AS target_id, created_at AS linked_at
                             FROM sales_work_items
                             WHERE kind IN ('quotation', 'sales_order') AND party_id IS NOT NULL"
-                ),
-            },
+            ),
         ],
         RecordKind::Supplier => &[
-            SystemRelation {
-                key: "bills",
-                label: "Bills",
-                target_kind: RecordKind::Purchase,
-                links_sql: ranked!(
-                    "SELECT party_id AS record_id, id AS target_id, created_at AS linked_at
+            relation!(
+                "bills",
+                "Bills",
+                RecordKind::Purchase,
+                "SELECT party_id AS record_id, id AS target_id, created_at AS linked_at
                             FROM documents
                             WHERE doc_type = 'supplier_purchase' AND party_id IS NOT NULL"
-                ),
-            },
-            SystemRelation {
-                key: "purchase_orders",
-                label: "Purchase orders",
-                target_kind: RecordKind::PurchaseOrder,
-                links_sql: ranked!(
-                    "SELECT supplier_id AS record_id, id AS target_id, created_at AS linked_at
+            ),
+            relation!(
+                "purchase_orders",
+                "Purchase orders",
+                RecordKind::PurchaseOrder,
+                "SELECT supplier_id AS record_id, id AS target_id, created_at AS linked_at
                      FROM purchase_orders"
-                ),
-            },
-            SystemRelation {
-                key: "items_supplied",
-                label: "Items supplied",
-                target_kind: RecordKind::CatalogItem,
-                links_sql: ranked!(
-                    "SELECT preferred_supplier_id AS record_id, variant_id AS target_id,
+            ),
+            relation!(
+                "items_supplied",
+                "Items supplied",
+                RecordKind::CatalogItem,
+                "SELECT preferred_supplier_id AS record_id, variant_id AS target_id,
                                    updated_at AS linked_at
                             FROM variant_reorder_policies
                             WHERE preferred_supplier_id IS NOT NULL"
-                ),
-            },
+            ),
         ],
-        RecordKind::CatalogItem => &[SystemRelation {
-            key: "devices",
-            label: "Devices",
-            target_kind: RecordKind::Device,
-            links_sql: ranked!(
-                "SELECT variant_id AS record_id, id AS target_id, created_at AS linked_at
+        RecordKind::CatalogItem => &[relation!(
+            "devices",
+            "Devices",
+            RecordKind::Device,
+            "SELECT variant_id AS record_id, id AS target_id, created_at AS linked_at
                         FROM devices"
-            ),
-        }],
-        RecordKind::CatalogProduct => &[SystemRelation {
-            key: "items",
-            label: "Items",
-            target_kind: RecordKind::CatalogItem,
-            links_sql: ranked!(
-                "SELECT product_id AS record_id, id AS target_id, created_at AS linked_at
+        )],
+        RecordKind::CatalogProduct => &[relation!(
+            "items",
+            "Items",
+            RecordKind::CatalogItem,
+            "SELECT product_id AS record_id, id AS target_id, created_at AS linked_at
                         FROM variants"
-            ),
-        }],
-        RecordKind::CatalogBrand => &[SystemRelation {
-            key: "models",
-            label: "Models",
-            target_kind: RecordKind::CatalogProduct,
-            links_sql: ranked!(
-                "SELECT brand_id AS record_id, id AS target_id, created_at AS linked_at
+        )],
+        RecordKind::CatalogBrand => &[relation!(
+            "models",
+            "Models",
+            RecordKind::CatalogProduct,
+            "SELECT brand_id AS record_id, id AS target_id, created_at AS linked_at
                         FROM products
                         WHERE brand_id IS NOT NULL"
-            ),
-        }],
-        RecordKind::CatalogCategory => &[SystemRelation {
-            key: "models",
-            label: "Models",
-            target_kind: RecordKind::CatalogProduct,
-            links_sql: ranked!(
-                "SELECT category_id AS record_id, id AS target_id, created_at AS linked_at
+        )],
+        RecordKind::CatalogCategory => &[relation!(
+            "models",
+            "Models",
+            RecordKind::CatalogProduct,
+            "SELECT category_id AS record_id, id AS target_id, created_at AS linked_at
                         FROM products
                         WHERE category_id IS NOT NULL"
-            ),
-        }],
+        )],
         RecordKind::Sale => &[
-            SystemRelation {
-                key: "quote",
-                label: "Quote",
-                target_kind: RecordKind::Quote,
-                links_sql: ranked!(
-                    "SELECT sale_document_id AS record_id, work_item_id AS target_id,
+            relation!(
+                "quote",
+                "Quote",
+                RecordKind::Quote,
+                "SELECT sale_document_id AS record_id, work_item_id AS target_id,
                                    created_at AS linked_at
                             FROM sales_work_fulfillments"
-                ),
-            },
-            SystemRelation {
-                key: "sale_returns",
-                label: "Returns",
-                target_kind: RecordKind::Sale,
-                links_sql: ranked!(
-                    "SELECT originating_document_id AS record_id, id AS target_id,
+            ),
+            relation!(
+                "sale_returns",
+                "Returns",
+                RecordKind::Sale,
+                "SELECT originating_document_id AS record_id, id AS target_id,
                                    created_at AS linked_at
                             FROM documents
                             WHERE doc_type = 'sale_return'
                               AND originating_document_id IS NOT NULL"
-                ),
-            },
-            SystemRelation {
-                key: "returned_sale",
-                label: "Return of",
-                target_kind: RecordKind::Sale,
-                links_sql: ranked!(
-                    "SELECT id AS record_id, originating_document_id AS target_id,
+            ),
+            relation!(
+                "returned_sale",
+                "Return of",
+                RecordKind::Sale,
+                "SELECT id AS record_id, originating_document_id AS target_id,
                                    created_at AS linked_at
                             FROM documents
                             WHERE doc_type = 'sale_return'
                               AND originating_document_id IS NOT NULL"
-                ),
-            },
+            ),
         ],
         RecordKind::Purchase => &[
-            SystemRelation {
-                key: "purchase_order",
-                label: "Purchase order",
-                target_kind: RecordKind::PurchaseOrder,
-                links_sql: ranked!(
-                    "SELECT purchase_document_id AS record_id,
+            relation!(
+                "purchase_order",
+                "Purchase order",
+                RecordKind::PurchaseOrder,
+                "SELECT purchase_document_id AS record_id,
                                    purchase_order_id AS target_id, created_at AS linked_at
                             FROM purchase_order_receipts"
-                ),
-            },
-            SystemRelation {
-                key: "purchase_returns",
-                label: "Returns",
-                target_kind: RecordKind::Purchase,
-                links_sql: ranked!(
-                    "SELECT originating_document_id AS record_id, id AS target_id,
+            ),
+            relation!(
+                "purchase_returns",
+                "Returns",
+                RecordKind::Purchase,
+                "SELECT originating_document_id AS record_id, id AS target_id,
                                    created_at AS linked_at
                             FROM documents
                             WHERE doc_type = 'purchase_return'
                               AND originating_document_id IS NOT NULL"
-                ),
-            },
-            SystemRelation {
-                key: "returned_purchase",
-                label: "Return of",
-                target_kind: RecordKind::Purchase,
-                links_sql: ranked!(
-                    "SELECT id AS record_id, originating_document_id AS target_id,
+            ),
+            relation!(
+                "returned_purchase",
+                "Return of",
+                RecordKind::Purchase,
+                "SELECT id AS record_id, originating_document_id AS target_id,
                                    created_at AS linked_at
                             FROM documents
                             WHERE doc_type = 'purchase_return'
                               AND originating_document_id IS NOT NULL"
-                ),
-            },
+            ),
         ],
-        RecordKind::Quote => &[SystemRelation {
-            key: "invoices",
-            label: "Invoices",
-            target_kind: RecordKind::Sale,
-            links_sql: ranked!(
-                "SELECT work_item_id AS record_id, sale_document_id AS target_id,
+        RecordKind::Quote => &[relation!(
+            "invoices",
+            "Invoices",
+            RecordKind::Sale,
+            "SELECT work_item_id AS record_id, sale_document_id AS target_id,
                                created_at AS linked_at
                         FROM sales_work_fulfillments"
-            ),
-        }],
-        RecordKind::PurchaseOrder => &[SystemRelation {
-            key: "bills",
-            label: "Bills",
-            target_kind: RecordKind::Purchase,
-            links_sql: ranked!(
-                "SELECT purchase_order_id AS record_id,
+        )],
+        RecordKind::PurchaseOrder => &[relation!(
+            "bills",
+            "Bills",
+            RecordKind::Purchase,
+            "SELECT purchase_order_id AS record_id,
                                purchase_document_id AS target_id, created_at AS linked_at
                         FROM purchase_order_receipts"
-            ),
-        }],
+        )],
         RecordKind::CatalogService | RecordKind::Device => &[],
     }
 }
@@ -290,6 +283,29 @@ pub async fn load_system_links(
         });
     }
     Ok(all)
+}
+
+/// One built-in link of a kind, found by its key.
+pub fn system_relation(kind: RecordKind, key: &str) -> Option<&'static SystemRelation> {
+    system_relations(kind)
+        .iter()
+        .find(|relation| relation.key == key)
+}
+
+/// Every record's links through one built-in link, newest first, with no
+/// limit: what a lookup or rollup reads through.
+pub async fn load_all_links(
+    pool: &PgPool,
+    relation: &SystemRelation,
+) -> Result<BTreeMap<String, Vec<String>>, AppError> {
+    let mut links: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for row in sqlx::query(relation.all_links_sql).fetch_all(pool).await? {
+        links
+            .entry(row.try_get("record_id")?)
+            .or_default()
+            .push(row.try_get("target_id")?);
+    }
+    Ok(links)
 }
 
 #[cfg(test)]
@@ -343,6 +359,12 @@ mod tests {
                 assert!(
                     relation.links_sql.contains("WHERE place <= $1"),
                     "{} on {} is not kept to the newest links",
+                    relation.key,
+                    kind.as_str()
+                );
+                assert!(
+                    !relation.all_links_sql.contains("$1"),
+                    "{} on {} limits every link",
                     relation.key,
                     kind.as_str()
                 );

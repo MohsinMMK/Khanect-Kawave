@@ -19,6 +19,9 @@ use serde_json::Value;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::auth::extract::Role;
+use crate::domain::property_lookups::{
+    PropertySource, check_source, computed_values, require_no_readers,
+};
 use crate::domain::system_relations::{SystemLinks, load_system_links};
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -38,7 +41,7 @@ const RECORD_SEARCH_LIMIT: i64 = 20;
 macro_rules! property_select {
     () => {
         "SELECT id, record_kind, name, property_type, options, target_kind, id_prefix,
-                position, version, created_at, updated_at,
+                source, position, version, created_at, updated_at,
                 COALESCE((
                     SELECT jsonb_object_agg(rule.role, rule.access)
                     FROM custom_property_access rule
@@ -46,6 +49,12 @@ macro_rules! property_select {
                 ), '{}'::jsonb) AS access
          FROM custom_properties"
     };
+}
+
+/// A lookup or rollup keeps its type, and nothing else becomes one: its
+/// values are worked out, so none would carry over.
+fn computed_type_fixed() -> AppError {
+    AppError::validation("A lookup or rollup keeps its type. Add a new property for another type.")
 }
 
 /// A choice the request names is not among the property's options.
@@ -63,7 +72,7 @@ const ID_PREFIX_MAX_CHARS: usize = 10;
 /// At most this many people in one record's value.
 pub const CUSTOM_PEOPLE_MAX: usize = 20;
 /// The most decimals any shop currency uses.
-const MONEY_MAX_DECIMALS: u32 = 3;
+pub(crate) const MONEY_MAX_DECIMALS: u32 = 3;
 
 /// SQL that holds when a record (`$record_id`, an SQL column such as
 /// `p.id`) meets every custom property filter. `$ids`, `$ops` and
@@ -267,7 +276,7 @@ impl RecordKind {
         matches!(self, Self::Purchase | Self::PurchaseOrder)
     }
 
-    fn parse(value: &str) -> Result<Self, AppError> {
+    pub(crate) fn parse(value: &str) -> Result<Self, AppError> {
         match value {
             "customer" => Ok(Self::Customer),
             "supplier" => Ok(Self::Supplier),
@@ -287,7 +296,7 @@ impl RecordKind {
 
     /// Every record of this kind with one of these ids, with the name the
     /// screens show for it (archived records included).
-    fn names_sql(self) -> &'static str {
+    pub(crate) fn names_sql(self) -> &'static str {
         match self {
             Self::Customer => {
                 "SELECT id, display_name FROM parties WHERE id = ANY($1) AND is_customer"
@@ -628,6 +637,11 @@ pub enum PropertyType {
     Person,
     /// A number given to each record by itself, after the property's prefix.
     UniqueId,
+    /// A field of each linked record, worked out on every read
+    /// (`property_lookups`).
+    Lookup,
+    /// The linked records counted or summed up, worked out on every read.
+    Rollup,
 }
 
 impl PropertyType {
@@ -647,10 +661,12 @@ impl PropertyType {
             Self::Status => "status",
             Self::Person => "person",
             Self::UniqueId => "unique_id",
+            Self::Lookup => "lookup",
+            Self::Rollup => "rollup",
         }
     }
 
-    fn parse(value: &str) -> Result<Self, AppError> {
+    pub(crate) fn parse(value: &str) -> Result<Self, AppError> {
         serde_json::from_value(Value::String(value.to_owned())).map_err(|_| AppError::internal())
     }
 
@@ -661,6 +677,12 @@ impl PropertyType {
     /// A value of this type is one option id.
     fn is_single_option(self) -> bool {
         matches!(self, Self::Select | Self::Status)
+    }
+
+    /// A lookup or rollup: its values are worked out from linked records,
+    /// never typed or stored.
+    pub fn is_computed(self) -> bool {
+        matches!(self, Self::Lookup | Self::Rollup)
     }
 }
 
@@ -734,6 +756,9 @@ pub struct CustomProperty {
     pub target_kind: Option<RecordKind>,
     /// What an ID property's numbers start with, such as `CUS`.
     pub id_prefix: Option<String>,
+    /// Where a lookup or rollup reads from; no other property has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<PropertySource>,
     pub position: i32,
     pub version: i32,
     pub created_at: DateTime<Utc>,
@@ -949,6 +974,9 @@ pub struct CustomPropertyCreate {
     /// What an ID property's numbers start with; none for no prefix.
     #[serde(default)]
     pub id_prefix: Option<String>,
+    /// Where a lookup or rollup reads from.
+    #[serde(default)]
+    pub source: Option<PropertySource>,
     /// One key per new property, reused on retry: the same key with the same
     /// request returns the property already added.
     #[serde(default)]
@@ -991,6 +1019,9 @@ pub struct CustomPropertyChange {
     /// An ID property's prefix; none or blank for no prefix.
     #[serde(default)]
     pub id_prefix: Option<String>,
+    /// A lookup's or rollup's new source; none keeps it.
+    #[serde(default)]
+    pub source: Option<PropertySource>,
 }
 
 /// A type the screen would change a property to, for `check_type_change`.
@@ -1211,6 +1242,11 @@ pub fn check_value(
     options: &[PropertyOption],
     value: &Value,
 ) -> Result<Option<Value>, AppError> {
+    if property_type.is_computed() {
+        return Err(AppError::validation(
+            "This value is worked out from linked records.",
+        ));
+    }
     if value.is_null() {
         return Ok(None);
     }
@@ -1358,6 +1394,7 @@ pub fn check_value(
             }
             (!kept.is_empty()).then_some(Value::Array(kept))
         }
+        PropertyType::Lookup | PropertyType::Rollup => unreachable!("refused above"),
     };
     Ok(stored)
 }
@@ -1428,6 +1465,19 @@ pub async fn list_custom_properties(
             .entry(row.try_get("record_id")?)
             .or_default()
             .insert(row.try_get("property_id")?, row.try_get("value")?);
+    }
+    // Lookups and rollups, worked out now; one reading what the role can't
+    // see is left out.
+    let computed = computed_values(pool, role, &properties).await?;
+    let mut properties = properties;
+    properties.retain(|property| !computed.hidden.contains(&property.id));
+    for (property_id, by_record) in computed.values {
+        for (record_id, value) in by_record {
+            values
+                .entry(record_id)
+                .or_default()
+                .insert(property_id.clone(), value);
+        }
     }
 
     // The ids whose names the screens need, by the kind of record they are.
@@ -1644,10 +1694,24 @@ pub async fn create_custom_property(
     };
     let target_kind = check_target(write.property_type, write.target_kind)?;
     let id_prefix = check_prefix(write.property_type, write.id_prefix.as_deref())?;
-    let hash = create_hash(&write, &name, &options, target_kind, id_prefix.as_deref());
     let mut tx = pool.begin().await?;
     // The properties lock also serializes two tries with the same key.
     lock_properties(&mut tx).await?;
+    let source = check_source(
+        &mut tx,
+        write.record_kind,
+        write.property_type,
+        write.source.as_ref(),
+    )
+    .await?;
+    let hash = create_hash(
+        &write,
+        &name,
+        &options,
+        target_kind,
+        id_prefix.as_deref(),
+        source.as_ref(),
+    );
     let saved: Option<(String, String)> = sqlx::query_as(
         "SELECT id, request_hash FROM custom_properties
          WHERE created_by_user_id = $1 AND idempotency_key = $2",
@@ -1683,8 +1747,8 @@ pub async fn create_custom_property(
         "INSERT INTO custom_properties (
             id, record_kind, name, property_type, options, position,
             created_by_user_id, updated_by_user_id, target_kind,
-            idempotency_key, request_hash, id_prefix
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11)",
+            idempotency_key, request_hash, id_prefix, source
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11, $12)",
     )
     .bind(&id)
     .bind(write.record_kind.as_str())
@@ -1697,6 +1761,7 @@ pub async fn create_custom_property(
     .bind(key)
     .bind(&hash)
     .bind(&id_prefix)
+    .bind(source_json(source.as_ref())?)
     .execute(&mut *tx)
     .await?;
     if write.property_type == PropertyType::UniqueId {
@@ -1733,7 +1798,19 @@ pub async fn change_custom_property(
     let new_type = write.property_type.unwrap_or(before.property_type);
     let id_prefix = check_prefix(new_type, write.id_prefix.as_deref())?;
     name_is_free(&mut tx, before.record_kind, &name, Some(id)).await?;
+    if new_type != before.property_type
+        && (new_type.is_computed() || before.property_type.is_computed())
+    {
+        return Err(computed_type_fixed());
+    }
+    let source = match (&write.source, &before.source) {
+        (Some(_), _) => {
+            check_source(&mut tx, before.record_kind, new_type, write.source.as_ref()).await?
+        }
+        (None, kept) => kept.clone(),
+    };
     if new_type != before.property_type {
+        require_no_readers(&mut tx, id).await?;
         let changed = change_type(
             &mut tx,
             actor_id,
@@ -1761,7 +1838,7 @@ pub async fn change_custom_property(
     let options = check_options(before.property_type, &write.options, &before.options)?;
     sqlx::query(
         "UPDATE custom_properties
-         SET name = $2, options = $3, id_prefix = $5, version = version + 1,
+         SET name = $2, options = $3, id_prefix = $5, source = $6, version = version + 1,
              updated_at = now(), updated_by_user_id = $4
          WHERE id = $1",
     )
@@ -1770,6 +1847,7 @@ pub async fn change_custom_property(
     .bind(options_json(&options)?)
     .bind(actor_id)
     .bind(&id_prefix)
+    .bind(source_json(source.as_ref())?)
     .execute(&mut *tx)
     .await?;
     // A removed choice leaves every record that had it. The values as they
@@ -1955,6 +2033,11 @@ pub async fn check_type_change(
     let mut tx = pool.begin().await?;
     let before = load_property(&mut tx, id).await?;
     before.require_edit(role)?;
+    if check.property_type != before.property_type
+        && (check.property_type.is_computed() || before.property_type.is_computed())
+    {
+        return Err(computed_type_fixed());
+    }
     let values = property_values(&mut tx, id).await?;
     if check.property_type == before.property_type {
         tx.rollback().await?;
@@ -2037,7 +2120,7 @@ const UNTICKED_WORDS: [&str; 5] = ["no", "false", "0", "unchecked", "unticked"];
 /// The parts one value is made of, as shown: each choice's label, linked
 /// record's name or person's name, or the value's text. An ID shows its
 /// prefix unless `raw_number`.
-fn value_parts(
+pub(crate) fn value_parts(
     property: &CustomProperty,
     value: &Value,
     names: &BTreeMap<String, String>,
@@ -2240,6 +2323,39 @@ async fn value_names(
     Ok(rows.into_iter().collect())
 }
 
+/// The names of the staff accounts with these ids.
+pub(crate) async fn staff_names(
+    pool: &PgPool,
+    ids: &[String],
+) -> Result<BTreeMap<String, String>, AppError> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows: Vec<(String, String)> = sqlx::query_as(STAFF_NAMES_SQL)
+        .bind(ids)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// The properties in use with these ids, of any kind.
+pub(crate) async fn live_properties(
+    pool: &PgPool,
+    ids: &[String],
+) -> Result<Vec<CustomProperty>, AppError> {
+    sqlx::query(concat!(
+        property_select!(),
+        "
+         WHERE id = ANY($1) AND archived_at IS NULL",
+    ))
+    .bind(ids)
+    .fetch_all(pool)
+    .await?
+    .iter()
+    .map(map_property)
+    .collect()
+}
+
 /// Each staff account with one of these ids (`$1`), with its name.
 const STAFF_NAMES_SQL: &str = concat!(
     "SELECT u.id, ",
@@ -2389,6 +2505,7 @@ pub async fn remove_custom_property(
     if before.version != write.expected_version {
         return Err(changed_elsewhere());
     }
+    require_no_readers(&mut tx, id).await?;
     sqlx::query(
         "UPDATE custom_properties
          SET archived_at = now(), archived_by_user_id = $2, version = version + 1,
@@ -2888,7 +3005,11 @@ fn build_custom_query(
             }
             PropertyType::Select | PropertyType::Status => "option",
             PropertyType::Checkbox => "checkbox",
-            PropertyType::MultiSelect | PropertyType::Relation | PropertyType::Person => {
+            PropertyType::MultiSelect
+            | PropertyType::Relation
+            | PropertyType::Person
+            | PropertyType::Lookup
+            | PropertyType::Rollup => {
                 return Err(AppError::validation(format!(
                     "The list cannot be sorted by {}.",
                     property.name
@@ -2922,6 +3043,12 @@ fn filter_op(
             property.name
         ))
     };
+    if property.property_type.is_computed() {
+        return Err(AppError::validation(format!(
+            "The list cannot be filtered by {}.",
+            property.name
+        )));
+    }
     match op {
         "empty" => return Ok(("empty", String::new())),
         "not_empty" => return Ok(("not_empty", String::new())),
@@ -2997,6 +3124,7 @@ fn filter_op(
             ("is", "false") => Ok(("unchecked", String::new())),
             _ => Err(unsuited()),
         },
+        PropertyType::Lookup | PropertyType::Rollup => Err(unsuited()),
     }
 }
 
@@ -3121,6 +3249,7 @@ fn create_hash(
     options: &[PropertyOption],
     target_kind: Option<RecordKind>,
     id_prefix: Option<&str>,
+    source: Option<&PropertySource>,
 ) -> String {
     let labels: Vec<&str> = options.iter().map(|option| option.label.as_str()).collect();
     let colors: Vec<&str> = options.iter().map(|option| option.color.as_str()).collect();
@@ -3144,6 +3273,9 @@ fn create_hash(
     }
     if let Some(prefix) = id_prefix {
         payload["id_prefix"] = serde_json::json!(prefix);
+    }
+    if let Some(source) = source {
+        payload["source"] = serde_json::json!(source);
     }
     super::ledger::hash_payload(&payload)
 }
@@ -3294,6 +3426,13 @@ fn changed_elsewhere() -> AppError {
     AppError::conflict("This property was changed on another screen. Reload to see the latest.")
 }
 
+fn source_json(source: Option<&PropertySource>) -> Result<Option<Value>, AppError> {
+    source
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|_| AppError::internal())
+}
+
 fn options_json(options: &[PropertyOption]) -> Result<Value, AppError> {
     serde_json::to_value(options).map_err(|_| AppError::internal())
 }
@@ -3366,6 +3505,7 @@ fn map_property(row: &sqlx::postgres::PgRow) -> Result<CustomProperty, AppError>
     let property_type: String = row.try_get("property_type")?;
     let options: Value = row.try_get("options")?;
     let target_kind: Option<String> = row.try_get("target_kind")?;
+    let source: Option<Value> = row.try_get("source")?;
     Ok(CustomProperty {
         id: row.try_get("id")?,
         record_kind: RecordKind::parse(&record_kind)?,
@@ -3374,6 +3514,10 @@ fn map_property(row: &sqlx::postgres::PgRow) -> Result<CustomProperty, AppError>
         options: serde_json::from_value(options).map_err(|_| AppError::internal())?,
         target_kind: target_kind.as_deref().map(RecordKind::parse).transpose()?,
         id_prefix: row.try_get("id_prefix")?,
+        source: source
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| AppError::internal())?,
         position: row.try_get("position")?,
         version: row.try_get("version")?,
         created_at: row.try_get("created_at")?,
@@ -3506,6 +3650,7 @@ fn text_stand_in(kind: RecordKind, name: &str) -> CustomProperty {
         options: Vec::new(),
         target_kind: None,
         id_prefix: None,
+        source: None,
         position: 0,
         version: 0,
         created_at: now,
@@ -3523,6 +3668,9 @@ fn check_copy_type(property_type: PropertyType) -> Result<(), AppError> {
         return Err(AppError::validation(
             "Choose another type: a built-in column can't become a linked record or an ID.",
         ));
+    }
+    if property_type.is_computed() {
+        return Err(computed_type_fixed());
     }
     Ok(())
 }
@@ -3872,6 +4020,7 @@ mod tests {
             },
             target_kind: (property_type == PropertyType::Relation).then_some(RecordKind::Supplier),
             id_prefix: None,
+            source: None,
             position,
             version: 1,
             access: PropertyAccess::default(),
@@ -4330,6 +4479,26 @@ mod tests {
         assert_eq!(refused("tags", "is", "a"), 400);
         assert_eq!(refused("tick", "is", "yes"), 400);
         assert_eq!(refused("link", "is", "s1"), 400);
+    }
+
+    #[test]
+    fn a_lookup_or_rollup_is_never_filtered_or_sorted() {
+        let properties = [
+            property("seen", PropertyType::Lookup, 0),
+            property("summed", PropertyType::Rollup, 1),
+        ];
+        for id in ["seen", "summed"] {
+            for (op, value) in [("empty", ""), ("not_empty", ""), ("is", "1"), ("gt", "1")] {
+                assert_eq!(
+                    build_custom_query(&properties, &filter(id, op, value))
+                        .unwrap_err()
+                        .status
+                        .as_u16(),
+                    400
+                );
+            }
+            assert!(build_custom_query(&properties, &sort(id, false)).is_err());
+        }
     }
 
     #[test]

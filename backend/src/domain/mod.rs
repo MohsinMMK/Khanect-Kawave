@@ -49,6 +49,7 @@ pub mod pos_held_carts;
 pub mod posting;
 pub mod pricing;
 pub mod promotions;
+pub mod property_lookups;
 pub mod purchase;
 pub mod purchase_orders;
 pub mod readiness;

@@ -45,23 +45,47 @@ export const CUSTOM_PROPERTY_TYPES = [
   "status",
   "person",
   "unique_id",
+  "lookup",
+  "rollup",
 ] as const
 
 export type CustomPropertyType = (typeof CUSTOM_PROPERTY_TYPES)[number]
 
 /**
+ * Types whose values Kawave works out from linked records on every read:
+ * nobody types into them, and no view filters or sorts by them yet.
+ */
+export const COMPUTED_TYPES: readonly CustomPropertyType[] = [
+  "lookup",
+  "rollup",
+]
+
+/** Whether a property's values are worked out from linked records. */
+export function isComputedType(type?: string): boolean {
+  return type === "lookup" || type === "rollup"
+}
+
+/**
+ * The types a property may change to: never to or from a lookup or
+ * rollup, which keep the type they were made with.
+ */
+export const RETYPE_TYPES: readonly CustomPropertyType[] =
+  CUSTOM_PROPERTY_TYPES.filter((type) => !isComputedType(type))
+
+/**
  * The types a built-in column may become: not a linked record or an ID,
- * which the server refuses, nor a person, which no shop field holds.
+ * which the server refuses, nor a person, which no shop field holds, nor a
+ * lookup or rollup.
  */
 export const BUILT_IN_TYPES: readonly CustomPropertyType[] =
-  CUSTOM_PROPERTY_TYPES.filter(
+  RETYPE_TYPES.filter(
     (type) => type !== "relation" && type !== "unique_id" && type !== "person"
   )
 
 /**
  * The type pickers' groups, like Notion's: plain values, the shop's own
- * choices, ways to reach someone, and links and IDs. Every type is in
- * exactly one group.
+ * choices, ways to reach someone, and links, what is read through them
+ * and IDs. Every type is in exactly one group.
  */
 export const PROPERTY_TYPE_GROUPS: readonly {
   id: string
@@ -82,7 +106,7 @@ export const PROPERTY_TYPE_GROUPS: readonly {
   {
     id: "advanced",
     label: "Advanced",
-    types: ["relation", "person", "unique_id"],
+    types: ["relation", "lookup", "rollup", "person", "unique_id"],
   },
 ]
 
@@ -138,6 +162,8 @@ export type CustomProperty = {
   target_kind: CustomRecordKind | null
   /** What an ID property shows before its number, such as "INV"; else absent. */
   id_prefix?: string | null
+  /** Where a lookup or rollup reads from; null for every other type. */
+  source?: PropertySource | null
   position: number
   version: number
   /**
@@ -148,6 +174,35 @@ export type CustomProperty = {
   created_at: string
   updated_at: string
 }
+
+/** The links a lookup or rollup reads through. */
+export type PropertyVia = { property: string } | { system: string }
+
+/** What a lookup shows, or a rollup sums, of each linked record. */
+export type PropertySourceField =
+  | { property: string }
+  | { built_in: "name" | "total" }
+
+/** How a rollup sums up the linked records. */
+export type PropertyAggregate = "count" | "sum" | "average" | "min" | "max"
+
+/**
+ * Where a lookup or rollup reads from (docs/api.md "Lookups and rollups").
+ * The server works out `target_kind` and `money` on every write.
+ */
+export type PropertySource = {
+  via: PropertyVia
+  field?: PropertySourceField
+  aggregate?: PropertyAggregate
+  target_kind?: CustomRecordKind | null
+  money?: boolean
+}
+
+/** A source as a request sends it: the server works out the rest. */
+export type PropertySourceWrite = Pick<
+  PropertySource,
+  "via" | "field" | "aggregate"
+>
 
 /** What a role may do with one of the shop's own properties. */
 export type FieldAccess = "edit" | "read" | "hidden"
@@ -175,7 +230,9 @@ export function accessFor(
 
 /**
  * Text, a figure as text, a date, a choice id, a tick, several choices,
- * the ids of the linked records or people, or an ID's number as text.
+ * the ids of the linked records or people, or an ID's number as text. A
+ * lookup is the linked records' values as text, in link order; a rollup a
+ * figure as text.
  */
 export type CustomPropertyValue = string | boolean | string[]
 
@@ -270,6 +327,8 @@ export function createCustomProperty(body: {
   target_kind?: CustomRecordKind
   /** An ID property's prefix: letters and figures, at most ten. */
   id_prefix?: string
+  /** Where a lookup or rollup reads from; required for those two only. */
+  source?: PropertySourceWrite
   /** One key per new property: a retry returns the property already added. */
   idempotency_key: string
 }) {
@@ -291,6 +350,8 @@ export function changeCustomProperty(
     property_type?: CustomPropertyType
     target_kind?: CustomRecordKind
     id_prefix?: string
+    /** A lookup's or rollup's new source; left out, the source stays. */
+    source?: PropertySourceWrite
   }
 ) {
   return apiRequest<CustomProperty & { values_cleared: number }>(
@@ -513,7 +574,8 @@ export type CustomPropertyFilter = {
 
 /**
  * A sort by one custom property, ahead of the list's own order. Not for
- * multi_select, relation or person properties, nor the devices list.
+ * multi_select, relation, person, lookup or rollup properties, nor the
+ * devices list.
  */
 export type CustomPropertySort = {
   propertyId: string

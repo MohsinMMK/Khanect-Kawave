@@ -11,6 +11,8 @@ import {
   Mail01Icon,
   Money03Icon,
   RulerIcon,
+  SearchList01Icon,
+  SigmaIcon,
   SmartPhone01Icon,
   Tag01Icon,
   TextIcon,
@@ -73,6 +75,8 @@ export const PROPERTY_TYPES = {
   relation: { label: "Linked record", icon: LinkSquare02Icon, width: 180 },
   person: { label: "Person", icon: UserIcon, width: 180 },
   unique_id: { label: "ID", icon: IdIcon, width: 110 },
+  lookup: { label: "Lookup", icon: SearchList01Icon, width: 200 },
+  rollup: { label: "Rollup", icon: SigmaIcon, width: 130 },
 } as const satisfies Record<
   string,
   { label: string; icon: IconSvgElement; width: number }
@@ -85,6 +89,7 @@ const NUMERIC: ReadonlySet<PropertyType> = new Set([
   "number",
   "money",
   "quantity",
+  "rollup",
 ])
 
 type Save<R, V> = (row: R, next: V) => Promise<unknown> | void
@@ -206,6 +211,28 @@ type UniqueId<R> = Common<R> & {
   prefix?: string | null
 }
 
+/**
+ * What a linked record shows through a lookup, one value per linked
+ * record, in link order. Kawave works it out, so it only shows.
+ */
+type Lookup<R> = Common<R> & {
+  type: "lookup"
+  read: (row: R) => readonly string[]
+  /** The values are amounts of money. */
+  money?: boolean
+}
+
+/**
+ * A rollup's count, sum, average, least or most over the linked records,
+ * as stored figures read ("12.50"). Kawave works it out, so it only shows.
+ */
+type Rollup<R> = Common<R> & {
+  type: "rollup"
+  read: (row: R) => string | null | undefined
+  /** The figure is an amount of money. */
+  money?: boolean
+}
+
 export type PropertySpec<R> =
   | TextLike<R>
   | Figure<R>
@@ -217,6 +244,8 @@ export type PropertySpec<R> =
   | Relation<R>
   | Person<R>
   | UniqueId<R>
+  | Lookup<R>
+  | Rollup<R>
 
 const FIGURE = /^-?\d+(\.\d+)?$/
 const WEB_LINK = /^https?:\/\/\S+$/i
@@ -592,20 +621,57 @@ function typeParts<R>(
         ),
       }
     }
+    case "lookup": {
+      const { money } = spec
+      const names = (row: R) =>
+        spec
+          .read(row)
+          .map((value) => (money ? formatMoney(value) : value))
+          .join(", ")
+      return {
+        value: names,
+        preview: (row) => names(row) || null,
+        // Worked out from the linked records, so it only shows.
+        cell: (row, wrapped) => (
+          <DatabaseReadCell wrapped={wrapped}>
+            {names(row) || null}
+          </DatabaseReadCell>
+        ),
+      }
+    }
+    case "rollup": {
+      const type = spec.money ? "money" : "number"
+      const shown = (row: R) => {
+        const value = spec.read(row)
+        return value ? figureShown(type, value) : null
+      }
+      return {
+        value: (row) => figureValue(spec.read(row)),
+        format: spec.money ? (value) => formatMoney(String(value)) : undefined,
+        preview: (row) => (figureValue(spec.read(row)) ? shown(row) : null),
+        // Worked out from the linked records, so it only shows.
+        cell: (row) => (
+          <DatabaseReadCell numeric>{shown(row)}</DatabaseReadCell>
+        ),
+      }
+    }
   }
 }
 
 /**
  * The database engine's type for a property type: Tags are `tags`, people
- * filter by name like linked records, and an ID like a number.
+ * and a lookup's values filter by name like linked records, and an ID or a
+ * rollup like a number.
  */
 export function propertyColumnType(type: PropertyType): DatabaseColumnType {
   switch (type) {
     case "multi_select":
       return "tags"
     case "person":
+    case "lookup":
       return "relation"
     case "unique_id":
+    case "rollup":
       return "number"
     default:
       return type
@@ -636,6 +702,8 @@ function typedParts<R>(
       return {
         filterValue: (row) => spec.read(row).map((person) => person.label),
       }
+    case "lookup":
+      return { filterValue: (row) => [...spec.read(row)] }
     default:
       return {}
   }
@@ -645,17 +713,18 @@ function typedParts<R>(
 export function propertyColumn<R>(spec: PropertySpec<R>): DatabaseColumn<R> {
   const kind = PROPERTY_TYPES[spec.type]
   const parts = typeParts(spec)
+  const moneyRollup = spec.type === "rollup" && spec.money === true
   return {
     id: spec.id,
     label: spec.label,
     icon: spec.icon ?? kind.icon,
     width: spec.width ?? kind.width,
     // The typed rules, sort and grouping of the database engine.
-    type: propertyColumnType(spec.type),
+    type: moneyRollup ? "money" : propertyColumnType(spec.type),
     ...typedParts(spec),
     ...(NUMERIC.has(spec.type) ? { numeric: true } : {}),
     // A money property's footer is worked exactly on decimal strings.
-    ...(spec.type === "money" ? { money: true } : {}),
+    ...(spec.type === "money" || moneyRollup ? { money: true } : {}),
     ...(parts.format ? { format: parts.format } : {}),
     ...(spec.sortable ? { sortable: true } : {}),
     ...(spec.filter ? { filter: spec.filter } : {}),
