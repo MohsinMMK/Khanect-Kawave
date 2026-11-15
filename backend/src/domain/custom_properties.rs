@@ -1690,9 +1690,23 @@ pub async fn custom_property_kind(
     ))
 }
 
+/// A cashier never sets up a lookup or rollup that leads to purchases. The
+/// target is the one worked out from the links read through, not the one
+/// the request names.
+fn refuse_purchasing_source(role: Role, source: Option<&PropertySource>) -> Result<(), AppError> {
+    let leads_to_purchases = source
+        .and_then(|source| source.target_kind)
+        .is_some_and(RecordKind::is_purchasing);
+    if role == Role::Cashier && leads_to_purchases {
+        return Err(AppError::forbidden());
+    }
+    Ok(())
+}
+
 pub async fn create_custom_property(
     pool: &PgPool,
     actor_id: &str,
+    role: Role,
     write: CustomPropertyCreate,
 ) -> Result<CustomProperty, AppError> {
     super::ledger::require_idempotency_key(&write.idempotency_key)?;
@@ -1715,6 +1729,7 @@ pub async fn create_custom_property(
         write.source.as_ref(),
     )
     .await?;
+    refuse_purchasing_source(role, source.as_ref())?;
     let hash = create_hash(
         &write,
         &name,
@@ -1820,6 +1835,7 @@ pub async fn change_custom_property(
         }
         (None, kept) => kept.clone(),
     };
+    refuse_purchasing_source(role, source.as_ref())?;
     if new_type != before.property_type {
         require_no_readers(&mut tx, id).await?;
         let changed = change_type(
@@ -4369,6 +4385,26 @@ mod tests {
             .unwrap(),
             vec![("b".to_owned(), 0), ("a".to_owned(), 1)]
         );
+    }
+
+    #[test]
+    fn a_cashier_is_refused_a_rollup_whose_links_lead_to_purchases() {
+        use super::{PropertySource, refuse_purchasing_source};
+        use crate::domain::property_lookups::Via;
+        let leading_to = |target: RecordKind| PropertySource {
+            via: Via::System("bills".to_owned()),
+            field: None,
+            aggregate: None,
+            target_kind: Some(target),
+            money: false,
+        };
+        let bills = leading_to(RecordKind::Purchase);
+        let invoices = leading_to(RecordKind::Sale);
+        assert!(refuse_purchasing_source(Role::Cashier, Some(&bills)).is_err());
+        assert!(refuse_purchasing_source(Role::Cashier, Some(&invoices)).is_ok());
+        assert!(refuse_purchasing_source(Role::Cashier, None).is_ok());
+        assert!(refuse_purchasing_source(Role::Owner, Some(&bills)).is_ok());
+        assert!(refuse_purchasing_source(Role::Accountant, Some(&bills)).is_ok());
     }
 
     #[test]

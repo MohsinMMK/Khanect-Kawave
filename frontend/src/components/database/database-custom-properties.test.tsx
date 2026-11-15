@@ -1507,6 +1507,20 @@ describe("custom property queries", () => {
     expect(query.unsupported.map((rule) => rule.id)).toEqual(["r2"])
   })
 
+  it("drops choices deleted since the view was saved", () => {
+    const query = customRulesToQuery(
+      [
+        // Gold was deleted: nothing is sent, and the list still loads.
+        { id: "r1", column: "custom-p1", op: "any_of", value: ["gone"] },
+        // One of two picked choices is left, so it is one server filter.
+        { id: "r2", column: "custom-p1", op: "any_of", value: ["gone", "o2"] },
+      ],
+      COLUMNS
+    )
+    expect(query.filters).toEqual([{ propertyId: "p1", op: "is", value: "o2" }])
+    expect(query.unsupported).toEqual([])
+  })
+
   it("sorts on the server only by a first custom key", () => {
     expect(
       customSortOf(

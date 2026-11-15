@@ -883,15 +883,26 @@ export function customRuleFilters<R>(
         ? [{ propertyId, op, value: one }]
         : null
     case "select":
-      return op === "any_of" && one !== null
-        ? [{ propertyId, op: "is", value: one }]
+    case "tags": {
+      // A choice deleted since the view was saved is dropped: the server
+      // refuses a filter naming it, which would fail the whole list.
+      const known = column.options
+        ? values.filter((value) =>
+            column.options?.some((option) => option.value === value)
+          )
+        : values
+      if (values.length && !known.length) return []
+      const only = known.length === 1 ? known[0] : null
+      if (columnType(column) === "select")
+        return op === "any_of" && only !== null
+          ? [{ propertyId, op: "is", value: only }]
+          : null
+      if (op === "contains_any" && only !== null)
+        return [{ propertyId, op: "has", value: only }]
+      return op === "contains_all" && known.length
+        ? known.map((value) => ({ propertyId, op: "has" as const, value }))
         : null
-    case "tags":
-      if (op === "contains_any" && one !== null)
-        return [{ propertyId, op: "has", value: one }]
-      return op === "contains_all" && values.length
-        ? values.map((value) => ({ propertyId, op: "has" as const, value }))
-        : null
+    }
     case "checkbox":
       if (op === "checked") return [{ propertyId, op: "is", value: true }]
       if (op === "unchecked") return [{ propertyId, op: "is", value: false }]

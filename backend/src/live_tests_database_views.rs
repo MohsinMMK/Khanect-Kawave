@@ -593,4 +593,20 @@ async fn shared_purchasing_views_are_not_listed_to_a_cashier() {
     let till_sets = sets(router.clone(), &cashier).await;
     let shared: Vec<&String> = till_sets["shared"].as_object().unwrap().keys().collect();
     assert_eq!(shared, vec![REGISTER]);
+
+    // Nor can the cashier change the views the shop shares on a purchasing
+    // list.
+    let purchases_version = owner_sets["shared"]["kawave.purchases.views.v1"]["version"].clone();
+    let refused = send(
+        router.clone(),
+        json_request(
+            Method::PUT,
+            "/api/database-views",
+            json!({"register": "kawave.purchases.views.v1", "scope": "shared", "views": [], "expected_version": purchases_version}),
+            Some(&cashier),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
 }

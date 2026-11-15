@@ -218,7 +218,7 @@ pub async fn create(
     )?;
     Ok((
         StatusCode::CREATED,
-        Json(create_custom_property(&pool, &user.id, body).await?),
+        Json(create_custom_property(&pool, &user.id, user.role, body).await?),
     ))
 }
 

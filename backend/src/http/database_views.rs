@@ -9,7 +9,8 @@ use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::database_views::{
-    ViewScope, ViewSetSaved, ViewSetWrite, ViewSets, list_view_sets, save_view_set,
+    ViewScope, ViewSetSaved, ViewSetWrite, ViewSets, is_purchasing_register, list_view_sets,
+    save_view_set,
 };
 use crate::error::AppError;
 
@@ -42,7 +43,14 @@ pub async fn save(
     let pool = user.tenant_pool(&state)?;
     match body.scope {
         ViewScope::Personal => user.require_role(&EVERYONE)?,
-        ViewScope::Shared => user.require_capability(Capability::SchemaManage)?,
+        ViewScope::Shared => {
+            user.require_capability(Capability::SchemaManage)?;
+            // A cashier never opens purchasing, so they can't change the
+            // views the shop shares there either.
+            if user.role == Role::Cashier && is_purchasing_register(&body.register) {
+                return Err(AppError::forbidden());
+            }
+        }
     }
     Ok(Json(save_view_set(&pool, &user.id, body).await?))
 }
