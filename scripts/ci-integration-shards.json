@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 403.019,
+      "estimated_seconds": 406.019,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -402,12 +402,16 @@
         {
           "name": "live_tests_record_stamps::migration_108_stamps_records_from_their_existing_history",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_database_views::a_person_keeps_views_on_a_bounded_number_of_lists",
+          "estimated_seconds": 3.0
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 400.485,
+      "estimated_seconds": 403.485,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -1179,7 +1183,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 400.598,
+      "estimated_seconds": 403.598,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1587,6 +1591,10 @@
         },
         {
           "name": "live_tests_record_stamps::built_in_column_names_are_the_shops_and_only_setup_may_change_them",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_database_views::shared_purchasing_views_are_not_listed_to_a_cashier",
           "estimated_seconds": 3.0
         }
       ]
