@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import {
+  accessFor,
   CUSTOM_OPTION_COLORS,
   CUSTOM_PROPERTY_TYPES,
   CUSTOM_STATUS_GROUPS,
@@ -162,6 +163,20 @@ function inOrder(properties: readonly CustomProperty[]) {
   return [...properties].sort((a, b) => a.position - b.position)
 }
 
+/**
+ * Where each property this person may edit sits in `order`. Move up and
+ * Move down step among these only: a property they may only read keeps
+ * its place, and moving one never changes it.
+ */
+function movablePlaces(
+  order: readonly CustomProperty[],
+  role: string | undefined
+) {
+  return order.flatMap((item, index) =>
+    accessFor(item, role) === "edit" ? [{ id: item.id, index }] : []
+  )
+}
+
 /** The choices as the server takes them back, each kept by its id. */
 /** The type's own name, or that name with a number when it is taken. */
 function freeName(base: string, properties: readonly CustomProperty[]) {
@@ -242,9 +257,9 @@ export function CustomPropertyEditor({
   const [refusals, setRefusals] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
-  // What the queued changes build on: the server's last answer here and
-  // the last list read, whichever is newer.
-  const newest = useRef<CustomProperty | null>(null)
+  // What the queued changes build on: the server's last answer here for
+  // each property and the last list read, whichever is newer.
+  const newest = useRef(new Map<string, CustomProperty>())
   const listRef = useRef(properties)
   useEffect(() => {
     listRef.current = properties
@@ -254,9 +269,19 @@ export function CustomPropertyEditor({
   // Only the owner says who may see and change a property.
   const isOwner = user?.role === "owner"
 
+  /**
+   * The server's answer for a property, newer than any list read yet: the
+   * next queued change builds on it, and the panel shows it when it is the
+   * property open here (`shown`).
+   */
+  function remember(changed: CustomProperty, shown = true) {
+    newest.current.set(changed.id, changed)
+    if (shown) setLatest(changed)
+  }
+
   function freshest(propertyId: string) {
     const read = listRef.current.find((item) => item.id === propertyId)
-    const saved = newest.current?.id === propertyId ? newest.current : null
+    const saved = newest.current.get(propertyId) ?? null
     if (!read) return saved
     return saved && saved.version > read.version ? saved : read
   }
@@ -293,8 +318,7 @@ export function CustomPropertyEditor({
       ...propertyWrite(current),
       ...patch,
     })
-    newest.current = changed
-    setLatest(changed)
+    remember(changed)
     await onChanged()
   }
 
@@ -309,8 +333,7 @@ export function CustomPropertyEditor({
         access: { ...current.access, [role]: access },
         expected_version: current.version,
       })
-      newest.current = changed
-      setLatest(changed)
+      remember(changed)
       await onChanged()
     })
   }
@@ -331,17 +354,23 @@ export function CustomPropertyEditor({
     const propertyId = property?.id
     if (!propertyId) return
     void run(async () => {
-      const order = inOrder(listRef.current).map(
-        (item) => freshest(item.id) ?? item
+      const order = inOrder(
+        listRef.current.map((item) => freshest(item.id) ?? item)
       )
-      const place = order.findIndex((item) => item.id === propertyId)
+      const movable = movablePlaces(order, user?.role)
+      const place = movable.findIndex((item) => item.id === propertyId)
       const to = place + step
-      if (place < 0 || to < 0 || to >= order.length) return
-      ;[order[place], order[to]] = [order[to], order[place]]
-      await reorderCustomProperties(
+      if (place < 0 || to < 0 || to >= movable.length) return
+      const from = movable[place].index
+      const into = movable[to].index
+      ;[order[from], order[into]] = [order[into], order[from]]
+      // Every property moved has a new version: the next change here
+      // builds on the answer, not on a list read that may not be in yet.
+      const placed = await reorderCustomProperties(
         kind,
         order.map((item) => ({ id: item.id, expected_version: item.version }))
       )
+      for (const item of placed) remember(item, item.id === propertyId)
       await onChanged()
     })
   }
@@ -383,8 +412,7 @@ export function CustomPropertyEditor({
       })
       // The next property added here is a new request.
       createKey.rotate()
-      newest.current = created
-      setLatest(created)
+      remember(created)
       setId(created.id)
       setStep({ step: "main" })
       await onChanged()
@@ -770,7 +798,12 @@ export function CustomPropertyEditor({
           Who can edit
         </PanelRow>
       ) : null}
-      <Order property={property} properties={properties} onMove={move} />
+      <Order
+        property={property}
+        properties={properties}
+        role={user?.role}
+        onMove={move}
+      />
       <PanelRow
         icon={Delete02Icon}
         destructive
@@ -1286,13 +1319,16 @@ function ChoiceRow({
 function Order({
   property,
   properties,
+  role,
   onMove,
 }: {
   property: CustomProperty
   properties: readonly CustomProperty[]
+  /** The viewer's role: a property they may only read never moves. */
+  role: string | undefined
   onMove: (step: -1 | 1) => void
 }) {
-  const order = inOrder(properties)
+  const order = movablePlaces(inOrder(properties), role)
   const place = order.findIndex((item) => item.id === property.id)
   if (place < 0 || order.length < 2) return null
 

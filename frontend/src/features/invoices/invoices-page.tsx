@@ -3,16 +3,8 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { Calendar03Icon, Invoice01Icon } from "@hugeicons/core-free-icons"
 
-import {
-  customLanes,
-  serverRuleColumns,
-  useCustomProperties,
-} from "@/components/database/database-custom-properties"
-import type {
-  DatabaseColumn,
-  DatabaseRowDetail,
-  DatabaseView,
-} from "@/components/database/database-model"
+import { customLanes } from "@/components/database/database-custom-properties"
+import type { DatabaseRowDetail } from "@/components/database/database-model"
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import type { DatabaseRecordSlot } from "@/components/database/use-database-register-page"
 import { useRegisterRow } from "@/features/sales-documents/use-register-row"
@@ -20,7 +12,6 @@ import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type { DocumentPage, DocumentSummary } from "@/lib/types"
-import { keepFirstByKey, servedColumnsKey } from "@/lib/utils"
 
 import {
   DEFAULT_INVOICE_VIEWS,
@@ -178,41 +169,13 @@ function InvoiceRegister({
     }),
     []
   )
-  // The shop's own properties follow the built-in columns. A posted
-  // invoice's values are set by those who may correct it; they are notes
-  // beside the invoice, never printed or posted.
+  // A posted invoice's own property values are set by those who may
+  // correct it; they are notes beside the invoice, never printed or posted.
   const canLabel = can(user, "correction_issue")
-  const invoiceProperties = useCustomProperties({
-    kind: "sale",
-    columns: scopes.invoices.columns,
-    rowId: invoiceId,
-    canWrite: canLabel,
-  })
-  const returnProperties = useCustomProperties({
-    kind: "sale",
-    columns: scopes.returns.columns,
-    rowId: invoiceId,
-    canWrite: canLabel,
-  })
-  // Each view's columns, with `serverFilter` on the shop's own columns
-  // whose rules the server applies; kept per scope and set of served
-  // columns so they stay stable.
-  const viewColumns = useMemo(() => {
-    type Columns = readonly DatabaseColumn<DocumentSummary>[]
-    const keepInvoices = keepFirstByKey<Columns>(servedColumnsKey)
-    const keepReturns = keepFirstByKey<Columns>(servedColumnsKey)
-    return (view: DatabaseView): Columns =>
-      returnsView(view)
-        ? keepReturns(serverRuleColumns(returnProperties.columns, view))
-        : keepInvoices(serverRuleColumns(invoiceProperties.columns, view))
-  }, [invoiceProperties.columns, returnProperties.columns])
   const filters = useMemo(() => invoiceFilters(), [])
   const groups = useMemo(
-    () => [
-      ...invoiceGroups(canPay ? setPaying : undefined),
-      ...invoiceProperties.groups,
-    ],
-    [canPay, setPaying, invoiceProperties.groups]
+    () => invoiceGroups(canPay ? setPaying : undefined),
+    [canPay, setPaying]
   )
   const fetchPage = useCallback(
     (
@@ -236,12 +199,16 @@ function InvoiceRegister({
         icon: Invoice01Icon,
         moreLabel: "More invoice actions",
         ...scopes.invoices,
-        columns: invoiceProperties.columns,
-        byView: (shown) => ({
-          ...(returnsView(shown) ? scopes.returns : scopes.invoices),
-          columns: viewColumns(shown),
-        }),
-        addProperty: invoiceProperties.addNew,
+        byView: (shown) =>
+          returnsView(shown) ? scopes.returns : scopes.invoices,
+        // The shop's own properties follow the built-in columns of each
+        // scope; Returns views take the returns columns and their groups.
+        customProperties: {
+          kind: "sale",
+          canWrite: canLabel,
+          lanes: customLanes,
+          alternate: { columns: scopes.returns.columns, when: returnsView },
+        },
         label: (shown) => (returnsView(shown) ? "Returns" : "Invoices"),
         views: {
           storageKey: INVOICE_VIEWS_STORAGE_KEY,
@@ -250,8 +217,7 @@ function InvoiceRegister({
         },
         filters,
         // Returns have no payment state.
-        groups: (shown) =>
-          returnsView(shown) ? returnProperties.groups : groups,
+        groups: (shown) => (returnsView(shown) ? [] : groups),
         rowId: invoiceId,
         detail: INVOICE_LINES_DETAIL,
         rowLabel: invoiceRowLabel,
@@ -260,19 +226,16 @@ function InvoiceRegister({
         // The Type view's scope, then the Date and Payment rules exactly.
         rowInView: (row, shown) =>
           invoiceInView(row, shown) && invoicePassesRules(row, shown),
-        source: {
+        source: (columnsOf) => ({
           kind: "paged",
           queryOf: (view, settled) =>
-            invoiceQueryOf(view, settled, viewColumns(view)),
+            invoiceQueryOf(view, settled, columnsOf(view)),
           queryKey: invoicePagesKey,
           fetchPage,
           // Overdue follows the due date and a payment is never undone by
           // moving a card, so only an owed card dropped on Paid does
           // something: it opens Take payment.
           lanes: {
-            ...customLanes<DocumentSummary, InvoiceQuery>(
-              invoiceProperties.groups
-            ),
             payment: (query, option) => {
               const state = paymentStateOf(option.value)
               if (!state) return null
@@ -285,7 +248,7 @@ function InvoiceRegister({
             const state = paymentStateOf(option.value)
             return state ? PAYMENT_LANE_EMPTY[state] : "No invoices"
           },
-        },
+        }),
         empty: {
           icon: Invoice01Icon,
           words: (state) => invoicesEmptyWords(state, nextSteps),

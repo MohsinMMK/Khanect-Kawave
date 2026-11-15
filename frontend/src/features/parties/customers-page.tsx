@@ -3,11 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { UserGroupIcon } from "@hugeicons/core-free-icons"
 
-import {
-  customLanes,
-  serverRuleColumns,
-  useCustomProperties,
-} from "@/components/database/database-custom-properties"
+import { customLanes } from "@/components/database/database-custom-properties"
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import {
   viewRules,
@@ -22,7 +18,6 @@ import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import type { CustomerRegisterRow } from "@/lib/types"
-import { keepFirstByKey, servedColumnsKey } from "@/lib/utils"
 
 import {
   CUSTOMER_VIEWS_STORAGE_KEY,
@@ -136,33 +131,12 @@ export function CustomersPage({
       savePartyField(queryClient, row, edit, "customer"),
     [queryClient]
   )
-  const builtIn = useMemo(
+  const columns = useMemo(
     () => customerColumns({ canEdit: canAdd, groupOptions, save }),
     [canAdd, groupOptions, save]
   )
-  // The shop's own properties follow the built-in columns.
-  const custom = useCustomProperties({
-    kind: "customer",
-    columns: builtIn,
-    rowId: customerId,
-    canWrite: canAdd,
-    editable: customerActive,
-  })
-  const columns = custom.columns
-  // Each view's columns, with `serverFilter` on those whose rules the
-  // server applies; kept per set of served columns so they stay stable.
-  const viewColumns = useMemo(() => {
-    const keep = keepFirstByKey<typeof columns>(servedColumnsKey)
-    return (view: DatabaseView) =>
-      keep(serverRuleColumns(columns, view, customerRuleServed))
-  }, [columns])
-  const byView = useCallback(
-    (view: DatabaseView) => ({ columns: viewColumns(view) }),
-    [viewColumns]
-  )
   const lanes = useMemo(
     () => ({
-      ...customLanes<CustomerRegisterRow, CustomerRegisterQuery>(custom.groups),
       balance: (query: CustomerRegisterQuery, option: { value: string }) =>
         !query.balance.length ||
         query.balance.some((state) => state === option.value)
@@ -183,7 +157,7 @@ export function CustomersPage({
       status: (query: CustomerRegisterQuery, option: { value: string }) =>
         statusLane(query, option.value === "archived"),
     }),
-    [custom.groups]
+    []
   )
   const filters = useCallback(
     (view: DatabaseView) => customerFilters(viewGroupOptions(view)),
@@ -196,9 +170,8 @@ export function CustomersPage({
         groupOptions: viewGroupOptions(view),
         save,
       }),
-      ...custom.groups,
     ],
-    [canAdd, viewGroupOptions, save, custom.groups]
+    [canAdd, viewGroupOptions, save]
   )
 
   return (
@@ -216,8 +189,14 @@ export function CustomersPage({
           firstGroup: "balance",
         },
         columns,
-        byView,
-        addProperty: custom.addNew,
+        // The shop's own properties follow the built-in columns.
+        customProperties: {
+          kind: "customer",
+          canWrite: canAdd,
+          editable: customerActive,
+          serves: customerRuleServed,
+          lanes: customLanes,
+        },
         filters,
         groups,
         rowId: customerId,
@@ -229,19 +208,19 @@ export function CustomersPage({
           label: "Search customers",
           placeholder: PARTY_SEARCH_PLACEHOLDER,
         },
-        source: {
+        source: (columnsOf) => ({
           kind: "paged",
           queryOf: (view, settled) =>
-            customerQueryOf(view, settled, books, viewColumns(view)),
+            customerQueryOf(view, settled, books, columnsOf(view)),
           queryKey: customerRegisterKey,
           fetchPage: fetchCustomerPage,
           lanes,
           lanePageSize: CUSTOMER_BOARD_PAGE_SIZE,
-        },
+        }),
         empty: {
           icon: UserGroupIcon,
-          words: ({ searched, view }) => {
-            const query = customerQueryOf(view, "", books, viewColumns(view))
+          words: ({ searched, view, columns: shown }) => {
+            const query = customerQueryOf(view, "", books, shown)
             const filtered = Boolean(
               searched ||
               query.balance.length ||

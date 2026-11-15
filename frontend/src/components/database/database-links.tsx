@@ -5,8 +5,14 @@ import { useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
 import { DatabaseCellButton } from "@/components/ui/database"
-import { Input } from "@/components/ui/input"
 import {
   Popover,
   PopoverContent,
@@ -17,6 +23,7 @@ import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 
 import { DatabaseReadCell } from "./database-cells"
+import { usePendingSave } from "./use-pending-save"
 import { useOpenRecordLink, type RecordLink } from "./database-links-model"
 
 /*
@@ -137,15 +144,11 @@ export function DatabaseLinksCell({
   /** The search field's name, such as "Find a person"; else a record. */
   find?: string
 }) {
-  const [pending, setPending] = useState<readonly RecordLink[] | null>(null)
+  const [pending, saveNow] = usePendingSave<readonly RecordLink[]>(failed)
   const current = pending ?? links
 
   function save(next: RecordLink[]) {
-    setPending(next)
-    Promise.resolve()
-      .then(() => onSave(next))
-      .catch(failed)
-      .finally(() => setPending(null))
+    saveNow(next, () => onSave(next))
   }
 
   return (
@@ -166,7 +169,12 @@ export function DatabaseLinksCell({
           <span className="text-muted-foreground">Empty</span>
         )}
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={6} className="w-72">
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        variant="compact-menu"
+        className="w-72"
+      >
         <LinksPicker
           id={id}
           links={current}
@@ -208,9 +216,9 @@ function LinksPicker({
     (record) => !links.some((link) => link.id === record.id)
   )
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-1">
       {links.length ? (
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col gap-1 px-2">
           {links.map((link) => (
             <li key={link.id} className="flex min-w-0 items-center gap-1">
               <span className="flex min-w-0 flex-1">
@@ -231,32 +239,38 @@ function LinksPicker({
           ))}
         </ul>
       ) : null}
-      <Input
-        type="search"
-        size="sm"
-        aria-label={find ?? `Find a record to link to ${label}`}
-        placeholder="Search by name"
+      {/*
+       * coss's Command: the arrows step through the records found and
+       * Enter links the highlighted one. The server finds them by name, so
+       * the built-in filter is off and the list shows what it answered.
+       */}
+      <Command
+        items={offered}
+        filter={null}
         value={text}
-        onChange={(event) => setText(event.target.value)}
-      />
-      <ul className="flex max-h-56 flex-col overflow-y-auto">
-        {offered.map((record) => (
-          <li key={record.id}>
-            <button
-              type="button"
-              className="flex min-h-9 w-full min-w-0 items-center rounded-sm px-2 text-start text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset md:min-h-8"
+        onValueChange={(next, details) => {
+          // Linking a record keeps the search as it was typed.
+          if (details.reason !== "item-press") setText(next)
+        }}
+      >
+        <CommandInput
+          dir="auto"
+          aria-label={find ?? `Find a record to link to ${label}`}
+          placeholder="Search by name"
+        />
+        <CommandEmpty>{isPending ? null : "Nothing matches"}</CommandEmpty>
+        <CommandList>
+          {(record: RecordLink) => (
+            <CommandItem
+              key={record.id}
+              value={record}
               onClick={() => onSave([...links, record])}
             >
               <bdi className="truncate">{record.label}</bdi>
-            </button>
-          </li>
-        ))}
-        {!offered.length && !isPending ? (
-          <li className="px-2 py-1.5 text-sm text-muted-foreground">
-            Nothing matches
-          </li>
-        ) : null}
-      </ul>
+            </CommandItem>
+          )}
+        </CommandList>
+      </Command>
     </div>
   )
 }

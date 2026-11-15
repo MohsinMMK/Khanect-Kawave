@@ -48,6 +48,7 @@ import { enterKeptFromPosting } from "@/lib/keep-enter-from-posting"
 import { toast } from "@/lib/toast"
 
 import { DatabaseCellContext } from "./database-lines-model"
+import { usePendingSave } from "./use-pending-save"
 import type { DatabaseOption } from "./database-model"
 import { databaseTone } from "./database-status"
 
@@ -152,7 +153,9 @@ export function DatabaseTextCell({
   /** The text the last save refused, while it is still the draft. */
   const [refused, setRefused] = useState<string | null>(null)
   /** The text being saved, so Enter and then leaving save it once. */
-  const saving = useRef<string | null>(null)
+  /** The text whose save is under way, numbered so a repeat of an older text keeps its own mark. */
+  const saving = useRef<{ text: string; seq: number } | null>(null)
+  const savedCount = useRef(0)
   const locked = readOnly || !onSave
   const note = draft !== null && check ? check(draft.trim()) : null
   const invalid =
@@ -170,8 +173,10 @@ export function DatabaseTextCell({
       setRefused(null)
       return
     }
-    if (saving.current === next) return
-    saving.current = next
+    if (saving.current?.text === next) return
+    savedCount.current += 1
+    const seq = savedCount.current
+    saving.current = { text: next, seq }
     // `then` also catches a save that throws before returning a promise.
     Promise.resolve()
       .then(() => onSave(next))
@@ -182,12 +187,15 @@ export function DatabaseTextCell({
         // The typed text stays, marked as not saved, until it is
         // corrected, saved again or undone with Escape.
         (error: unknown) => {
+          // A newer save's outcome describes the cell, not this one's.
+          if (savedCount.current !== seq) return
           failed(error)
           setRefused(next)
         }
       )
       .finally(() => {
-        saving.current = null
+        // A newer text's save keeps its own mark.
+        if (saving.current?.seq === seq) saving.current = null
       })
   }
 
@@ -271,7 +279,7 @@ export function DatabaseSelectCell({
   readOnly?: boolean
   wrapped?: boolean
 }) {
-  const [pending, setPending] = useState<string | null>(null)
+  const [pending, saveNow] = usePendingSave<string>(failed)
   const current = pending ?? value
   const option = options.find((o) => o.value === current)
   const chip = option && option.value ? <OptionChip option={option} /> : null
@@ -295,12 +303,8 @@ export function DatabaseSelectCell({
         <DropdownMenuRadioGroup
           value={current}
           onValueChange={(next: string) => {
-            if (next === value) return
-            setPending(next)
-            Promise.resolve()
-              .then(() => onSave(next))
-              .catch(failed)
-              .finally(() => setPending(null))
+            if (next === current) return
+            saveNow(next, () => onSave(next))
           }}
         >
           {options.map((choice) => (
@@ -340,7 +344,7 @@ export function DatabaseTagsCell({
   readOnly?: boolean
   wrapped?: boolean
 }) {
-  const [pending, setPending] = useState<readonly string[] | null>(null)
+  const [pending, saveNow] = usePendingSave<readonly string[]>(failed)
   const current = pending ?? value
   const chosen = options.filter((option) => current.includes(option.value))
   const chips = chosen.length ? (
@@ -383,11 +387,7 @@ export function DatabaseTagsCell({
                 .filter((choice) =>
                   choice === option.value ? checked : current.includes(choice)
                 )
-              setPending(next)
-              Promise.resolve()
-                .then(() => onSave(next))
-                .catch(failed)
-                .finally(() => setPending(null))
+              saveNow(next, () => onSave(next))
             }}
           >
             <OptionChip
@@ -412,7 +412,7 @@ export function DatabaseCheckboxCell({
   onSave?: (next: boolean) => Promise<unknown> | void
   readOnly?: boolean
 }) {
-  const [pending, setPending] = useState<boolean | null>(null)
+  const [pending, saveNow] = usePendingSave<boolean>(failed)
   const locked = readOnly || !onSave
   return (
     <DatabaseCellBox>
@@ -422,11 +422,7 @@ export function DatabaseCheckboxCell({
         disabled={locked}
         onCheckedChange={(next: boolean) => {
           if (!onSave) return
-          setPending(next)
-          Promise.resolve()
-            .then(() => onSave(next))
-            .catch(failed)
-            .finally(() => setPending(null))
+          saveNow(next, () => onSave(next))
         }}
       />
     </DatabaseCellBox>
@@ -450,18 +446,14 @@ export function DatabaseDateCell({
   onSave: (next: string) => Promise<unknown> | void
 }) {
   const [open, setOpen] = useState(false)
-  const [pending, setPending] = useState<string | null>(null)
+  const [pending, saveNow] = usePendingSave<string>(failed)
   const current = pending ?? value
   const selected = current ? parseDateOnly(current) : undefined
 
   function save(next: string) {
     setOpen(false)
-    if (next === value) return
-    setPending(next)
-    Promise.resolve()
-      .then(() => onSave(next))
-      .catch(failed)
-      .finally(() => setPending(null))
+    if (next === current) return
+    saveNow(next, () => onSave(next))
   }
 
   // The years the calendar offers, worked out once.
@@ -593,7 +585,9 @@ export function DatabaseNumberCell({
   const [refused, setRefused] = useState<string | null>(null)
   /** The figure when the cell was entered, for Escape. */
   const atFocus = useRef<string | null>(null)
-  const saving = useRef<string | null>(null)
+  /** The text whose save is under way, numbered so a repeat of an older text keeps its own mark. */
+  const saving = useRef<{ text: string; seq: number } | null>(null)
+  const savedCount = useRef(0)
   const locked = readOnly || scope.readOnly || (!onChange && !onSave)
 
   if (locked) {
@@ -617,8 +611,10 @@ export function DatabaseNumberCell({
       setRefused(null)
       return
     }
-    if (saving.current === next) return
-    saving.current = next
+    if (saving.current?.text === next) return
+    savedCount.current += 1
+    const seq = savedCount.current
+    saving.current = { text: next, seq }
     Promise.resolve()
       .then(() => onSave(next))
       .then(
@@ -627,12 +623,15 @@ export function DatabaseNumberCell({
         // The typed text stays, marked as not saved, until it is
         // corrected, saved again or undone with Escape.
         (error: unknown) => {
+          // A newer save's outcome describes the cell, not this one's.
+          if (savedCount.current !== seq) return
           failed(error)
           setRefused(next)
         }
       )
       .finally(() => {
-        saving.current = null
+        // A newer text's save keeps its own mark.
+        if (saving.current?.seq === seq) saving.current = null
       })
   }
 

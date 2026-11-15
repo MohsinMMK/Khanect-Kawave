@@ -65,6 +65,7 @@ import {
   type DatabasePage,
 } from "./use-database-pages"
 import { useDatabaseViews, type DatabaseViews } from "./use-database-views"
+import type { DatabaseRegisterProperties } from "./database-register-properties"
 
 /*
  * The state behind `DatabaseRegisterPage` (see that file for the contract):
@@ -162,6 +163,20 @@ export type DatabaseClientSource<R> = {
   /** Dims the rows while they reload (a changed scope); off by default. */
   loading?: boolean
 }
+
+/** Where a register's rows come from. */
+export type DatabaseRegisterSource<R, Q> =
+  | DatabaseServerSource<R, Q>
+  | DatabaseCursorSource<R, Q>
+  | DatabaseClientSource<R>
+
+/**
+ * A view's columns as the register shows them (`byView`'s, or the
+ * register's own), for a query that reads the view's rules by column.
+ */
+export type DatabaseColumnsOf<R> = (
+  view: DatabaseView
+) => readonly DatabaseColumn<R>[]
 
 /**
  * The page's own Download options: a CSV the server builds, the Console's
@@ -417,10 +432,13 @@ export type DatabaseRegisterDefinition<R, Q = unknown> = {
    */
   narrowRows?: (rows: readonly R[], view: DatabaseView, search: string) => R[]
   search: DatabaseSearchWords
+  /**
+   * A function of `columnsOf` when the query reads a view's rules by its
+   * columns (the shop's own properties, served per view).
+   */
   source:
-    | DatabaseServerSource<R, Q>
-    | DatabaseCursorSource<R, Q>
-    | DatabaseClientSource<R>
+    | DatabaseRegisterSource<R, Q>
+    | ((columnsOf: DatabaseColumnsOf<R>) => DatabaseRegisterSource<R, Q>)
   /** Download's own options (a server CSV, the Console's limit). */
   download?: DatabaseDownloadOptions<R, Q>
   empty: {
@@ -430,6 +448,8 @@ export type DatabaseRegisterDefinition<R, Q = unknown> = {
       view: DatabaseView
       /** A cursor source's first-page `meta`, once it answered. */
       meta?: unknown
+      /** The view's columns (`byView`'s, or the register's own). */
+      columns: readonly DatabaseColumn<R>[]
     }) => DatabaseEmptyWords
     /** What Clear filters keeps of the view's filters; all of them by default. */
     keepFilters?: (
@@ -445,8 +465,13 @@ export type DatabaseRegisterDefinition<R, Q = unknown> = {
   /**
    * Keeps only the rows a view holds (Invoices or Returns), so rows of the
    * view just left never show while the new view's first page loads.
+   * `columns` are the register's own, before the view's (`byView`).
    */
-  rowInView?: (row: R, view: DatabaseView) => boolean
+  rowInView?: (
+    row: R,
+    view: DatabaseView,
+    columns: readonly DatabaseColumn<R>[]
+  ) => boolean
   /**
    * What changes with the view (a register switch between Invoices and
    * Returns): columns, the noun, the search and the load-error words.
@@ -457,7 +482,19 @@ export type DatabaseRegisterDefinition<R, Q = unknown> = {
   byView?: (
     view: DatabaseView
   ) => DatabaseViewDefinition<R> & { title?: string; icon?: IconSvgElement }
+  /**
+   * The shop's own properties of a record kind: `DatabaseRegisterPage`
+   * adds their columns, groups, board lanes and New property, and serves
+   * each view's rules on them (see `database-register-properties.tsx`).
+   */
+  customProperties?: DatabaseRegisterProperties<R, Q>
 }
+
+/** A definition with its source resolved for the active columns. */
+export type DatabaseResolvedDefinition<R, Q> = Omit<
+  DatabaseRegisterDefinition<R, Q>,
+  "source"
+> & { source: DatabaseRegisterSource<R, Q> }
 
 /** The parts of a definition that may follow the active view. */
 export type DatabaseViewDefinition<R> = Partial<{
@@ -585,7 +622,13 @@ export function useDatabaseRegisterPage<
 }: DatabaseRegisterPageOptions<R, Q, S>) {
   const { search, onChange, onPush } = url
   const allowed = access?.allowed ?? true
-  const { source, rowId } = base
+  const { rowId } = base
+  const source =
+    typeof base.source === "function"
+      ? base.source(
+          (shown: DatabaseView) => base.byView?.(shown)?.columns ?? base.columns
+        )
+      : base.source
   // The URL writer and the route's search change identity each render.
   const latest = useRef({
     search,
@@ -615,15 +658,16 @@ export function useDatabaseRegisterPage<
   )
   const view = views.active
   const byView = base.byView?.(view)
-  const merged: DatabaseRegisterDefinition<R, Q> = byView
-    ? { ...base, ...byView }
-    : base
+  const merged: DatabaseResolvedDefinition<R, Q> =
+    byView || source !== base.source
+      ? { ...base, ...byView, source }
+      : (base as DatabaseResolvedDefinition<R, Q>)
   // A page's own column names, kept stable while the words stay.
   const columnLabels = base.columnLabels
   const labelsKey = columnLabels ? JSON.stringify(columnLabels) : ""
   const baseColumns = byView?.columns ?? base.columns
   const columns = labelledColumns(baseColumns, labelsKey)
-  const definition: DatabaseRegisterDefinition<R, Q> =
+  const definition: DatabaseResolvedDefinition<R, Q> =
     columns === baseColumns ? merged : { ...merged, columns }
 
   // Older links: open the view they ask for once, then drop them.
@@ -761,7 +805,7 @@ export function useDatabaseRegisterPage<
   const narrowRows = definition.narrowRows
   const rowInView = definition.rowInView
   const serverRows = rowInView
-    ? paged.rows.filter((row) => rowInView(row, view))
+    ? paged.rows.filter((row) => rowInView(row, view, baseColumns))
     : paged.rows
   // Rules and later sort keys the server does not apply narrow and order
   // only the loaded rows; the toolbar says so while more can load.
@@ -890,6 +934,7 @@ export function useDatabaseRegisterPage<
     searched: Boolean(settledSearch),
     view,
     meta: cursor ? cursorPaged.meta : undefined,
+    columns: baseColumns,
   })
   function clearFilters() {
     setText("")

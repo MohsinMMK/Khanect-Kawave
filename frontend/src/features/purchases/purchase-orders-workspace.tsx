@@ -5,11 +5,7 @@ import { ChartLineData01Icon, Task01Icon } from "@hugeicons/core-free-icons"
 
 import { AppSelect } from "@/components/app-select"
 import { moveLine } from "@/components/database/database-lines-model"
-import {
-  customQueryLanes,
-  serverRuleColumns,
-  useCustomProperties,
-} from "@/components/database/database-custom-properties"
+import { customQueryLanes } from "@/components/database/database-custom-properties"
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import type { DatabaseView } from "@/components/database/database-model"
 import { MoneyText } from "@/components/money-text"
@@ -53,7 +49,6 @@ import { isBooksRole } from "@/lib/roles"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { toast } from "@/lib/toast"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
-import { keepFirstByKey, servedColumnsKey } from "@/lib/utils"
 import type {
   PurchaseOrder,
   PurchaseOrderSummary,
@@ -251,34 +246,15 @@ export function PurchaseOrdersWorkspace({
     enabled: canWrite,
   })
 
-  const builtIn = useMemo(() => purchaseOrderColumns(), [])
-  // The shop's own properties follow the built-in columns; whoever records
-  // purchases sets their values.
-  const custom = useCustomProperties({
-    kind: "purchase_order",
-    columns: builtIn,
-    rowId: orderRowId,
-    canWrite: canRecord,
-    enabled: canWrite,
-  })
-  const columns = custom.columns
-  // Each view's columns, with `serverFilter` on the shop's own columns
-  // whose rules the server applies; kept per set of served columns.
-  const viewColumns = useMemo(() => {
-    const keep = keepFirstByKey<typeof columns>(servedColumnsKey)
-    return (view: DatabaseView) => keep(serverRuleColumns(columns, view))
-  }, [columns])
-  // The status board's lanes and the shop's own select lanes each load
-  // their own orders.
+  const columns = useMemo(() => purchaseOrderColumns(), [])
+  // The status board's lanes each load their own orders (the shop's own
+  // select lanes come with `customProperties`).
   const lanes = useMemo(
     () => ({
-      ...customQueryLanes<PurchaseOrderSummary, PurchaseOrderQuery>(
-        custom.groups
-      ),
       status: (query: PurchaseOrderQuery, option: { value: string }) =>
         purchaseOrderLaneQueryOf(query, option.value),
     }),
-    [custom.groups]
+    []
   )
   const filters = useMemo(
     () =>
@@ -287,10 +263,7 @@ export function PurchaseOrdersWorkspace({
       ),
     [parties.data]
   )
-  const groups = useMemo(
-    () => [...purchaseOrderGroups(), ...custom.groups],
-    [custom.groups]
-  )
+  const groups = useMemo(() => purchaseOrderGroups(), [])
 
   const suppliers = (parties.data ?? []).filter(
     (party) => party.is_supplier && party.is_active
@@ -594,8 +567,14 @@ export function PurchaseOrdersWorkspace({
           firstGroup: "status",
         },
         columns,
-        byView: (view) => ({ columns: viewColumns(view) }),
-        addProperty: custom.addNew,
+        // The shop's own properties follow the built-in columns; whoever
+        // records purchases sets their values.
+        customProperties: {
+          kind: "purchase_order",
+          canWrite: canRecord,
+          enabled: canWrite,
+          lanes: customQueryLanes,
+        },
         filters,
         groups,
         rowId: orderRowId,
@@ -604,21 +583,21 @@ export function PurchaseOrdersWorkspace({
         face: purchaseOrderFace,
         rowMuted: purchaseOrderMuted,
         // A Status rule the query cannot say still holds on the server's rows.
-        rowInView: (row, view) => passesServerRules(row, view, columns),
+        rowInView: (row, view, shown) => passesServerRules(row, view, shown),
         // Orders keep the server's order.
         reorderable: false,
         search: {
           label: "Search purchase orders",
           placeholder: "Find order, supplier or reference",
         },
-        source: {
+        source: (columnsOf) => ({
           kind: "paged",
           queryOf: (view, settled) =>
-            purchaseOrderQueryOf(view, settled, viewColumns(view)),
+            purchaseOrderQueryOf(view, settled, columnsOf(view)),
           queryKey,
           fetchPage,
           lanes,
-        },
+        }),
         empty: {
           icon: Task01Icon,
           words: emptyWords,

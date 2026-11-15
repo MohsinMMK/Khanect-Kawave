@@ -12,11 +12,7 @@ import {
   type DatabaseRowDetail,
   type DatabaseView,
 } from "@/components/database/database-model"
-import {
-  customLanes,
-  serverRuleColumns,
-  useCustomProperties,
-} from "@/components/database/database-custom-properties"
+import { customLanes } from "@/components/database/database-custom-properties"
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import type { DatabaseRecordSlot } from "@/components/database/use-database-register-page"
 import { useDocumentSettingsActionGroup } from "@/features/sales-documents/document-settings-action"
@@ -30,7 +26,6 @@ import type {
   SalesWorkStage,
   SalesWorkSummary,
 } from "@/lib/types"
-import { keepFirstByKey, servedColumnsKey } from "@/lib/utils"
 
 import {
   DEFAULT_QUOTE_VIEWS,
@@ -122,27 +117,9 @@ export function QuotesPage({
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { user } = useAuth()
-  const builtIn = useMemo(() => quoteColumns(), [])
-  // The shop's own properties follow the built-in columns; everyone who
-  // drafts quotes sets their values.
-  const custom = useCustomProperties({
-    kind: "quote",
-    columns: builtIn,
-    rowId: quoteId,
-    canWrite: Boolean(user),
-  })
-  const columns = custom.columns
-  // Each view's columns, with `serverFilter` on the shop's own columns
-  // whose rules the server applies; kept per set of served columns.
-  const viewColumns = useMemo(() => {
-    const keep = keepFirstByKey<typeof columns>(servedColumnsKey)
-    return (view: DatabaseView) => keep(serverRuleColumns(columns, view))
-  }, [columns])
+  const columns = useMemo(() => quoteColumns(), [])
   const filters = useMemo(() => quoteFilters(), [])
-  const groups = useMemo(
-    () => [...quoteGroups(), ...custom.groups],
-    [custom.groups]
-  )
+  const groups = useMemo(() => quoteGroups(), [])
   const fetchPage = useCallback(
     (query: QuoteQuery, offset: number, limit: number, signal?: AbortSignal) =>
       fetchQuotePage(queryClient, query, offset, limit, signal),
@@ -162,8 +139,13 @@ export function QuotesPage({
           firstGroup: "status",
         },
         columns,
-        byView: (view) => ({ columns: viewColumns(view) }),
-        addProperty: custom.addNew,
+        // The shop's own properties follow the built-in columns; everyone
+        // who drafts quotes sets their values.
+        customProperties: {
+          kind: "quote",
+          canWrite: Boolean(user),
+          lanes: customLanes,
+        },
         filters,
         groups,
         rowId: quoteId,
@@ -178,20 +160,19 @@ export function QuotesPage({
           label: "Search quotes",
           placeholder: "Find quote number or customer",
         },
-        source: {
+        source: (columnsOf) => ({
           kind: "paged",
           queryOf: (view, settled) =>
-            quoteQueryOf(view, settled, viewColumns(view)),
+            quoteQueryOf(view, settled, columnsOf(view)),
           queryKey: quotePagesKey,
           fetchPage,
           lanes: {
-            ...customLanes<SalesWorkSummary, QuoteQuery>(custom.groups),
             status: (query, option) =>
               quoteStatusLane(query, option.value as SalesWorkStage),
             type: (query, option) =>
               quoteTypeLane(query, option.value as SalesWorkKind),
           },
-        },
+        }),
         empty: {
           icon: InboxIcon,
           words: quotesEmptyWords,

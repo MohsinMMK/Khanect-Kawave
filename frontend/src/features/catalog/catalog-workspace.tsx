@@ -13,6 +13,7 @@ import { useNavigate } from "@tanstack/react-router"
 
 import { useCustomProperties } from "@/components/database/database-custom-properties"
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
+import { servedColumnsCache } from "@/components/database/database-served-columns"
 import {
   databaseExportColumns,
   viewColumns,
@@ -44,7 +45,6 @@ import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
 import { isBooksRole } from "@/lib/roles"
 import type { Brand, Product } from "@/lib/types"
-import { keepFirstByKey, servedColumnsKey } from "@/lib/utils"
 
 import { type AddItemRequest } from "./add-item-model"
 import { CatalogBaseUnitsSheet } from "./catalog-base-units-sheet"
@@ -846,11 +846,13 @@ export function CatalogWorkspace({
   )
   // Each view's tree columns, with `serverFilter` on the properties the
   // server applies; kept per set of served columns so they stay stable.
-  const treeViewColumns = useMemo(() => {
-    const keep = keepFirstByKey<typeof treeColumns>(servedColumnsKey)
-    return (view: DatabaseView) =>
-      keep(catalogTreeViewColumns(treeColumns, view, treeCustom))
-  }, [treeColumns, treeCustom])
+  const treeViewColumns = useMemo(
+    () =>
+      servedColumnsCache((view: DatabaseView) =>
+        catalogTreeViewColumns(treeColumns, view, treeCustom)
+      ),
+    [treeColumns, treeCustom]
+  )
   const treeAdds: CatalogTreeAdds = {
     newModel: (brand) =>
       requestAdd({

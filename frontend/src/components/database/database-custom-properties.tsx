@@ -199,6 +199,14 @@ export function useCustomProperties<R>({
   const latestWrite = useRef(new Map<string, number>())
   /** The last write sent for each cell; the next one waits for it. */
   const writeQueue = useRef(new Map<string, Promise<void>>())
+  /*
+   * Value writes still under way for this kind, and whether a settled one
+   * asked for the server's copy again. The read waits for the last of
+   * them: a read made while another write is still saving would answer
+   * without it and put that cell's old value back in view.
+   */
+  const writesUnderWay = useRef(0)
+  const readAfterWrites = useRef(false)
 
   /*
    * One record's value, shown at once and then saved. Writes to one cell
@@ -235,43 +243,58 @@ export function useCustomProperties<R>({
         if (writeQueue.current.get(cell) === settled)
           writeQueue.current.delete(cell)
       })
-      // Shown at once; an older read in flight must not put it back.
-      await queryClient.cancelQueries({ queryKey: key })
-      const previous =
-        queryClient.getQueryData<CustomPropertySet>(key)?.values[recordId]?.[
-          propertyId
-        ]
-      queryClient.setQueryData<CustomPropertySet>(key, (set) =>
-        set
-          ? {
-              ...withValue(set, propertyId, recordId, value),
-              records: names ? { ...set.records, ...names } : set.records,
-            }
-          : set
-      )
+      writesUnderWay.current += 1
+      /** Settles this write; the last one under way reads the server's copy. */
+      const settle = (read: boolean) => {
+        writesUnderWay.current -= 1
+        if (read) readAfterWrites.current = true
+        if (writesUnderWay.current > 0 || !readAfterWrites.current) return
+        readAfterWrites.current = false
+        // Lookups, rollups and edited stamps are worked out by the server,
+        // here and in kinds that read through this one.
+        void queryClient.invalidateQueries({
+          queryKey: keys.allCustomProperties,
+        })
+      }
+      let previous: CustomPropertyValue | null | undefined
+      try {
+        // Shown at once; an older read in flight must not put it back.
+        await queryClient.cancelQueries({ queryKey: key })
+        previous =
+          queryClient.getQueryData<CustomPropertySet>(key)?.values[recordId]?.[
+            propertyId
+          ]
+        queryClient.setQueryData<CustomPropertySet>(key, (set) =>
+          set
+            ? {
+                ...withValue(set, propertyId, recordId, value),
+                records: names ? { ...set.records, ...names } : set.records,
+              }
+            : set
+        )
+      } catch {
+        // The early copy is only for show; the save below still settles
+        // this write, so the count of writes under way stays true.
+      }
       try {
         const saved = await request
-        if (isLatest()) {
+        const latest = isLatest()
+        if (latest)
           queryClient.setQueryData<CustomPropertySet>(key, (set) =>
             set ? withValue(set, propertyId, recordId, saved.value) : set
           )
-          // Lookups, rollups and edited stamps are worked out by the
-          // server, here and in kinds that read through this one.
-          void queryClient.invalidateQueries({
-            queryKey: keys.allCustomProperties,
-          })
-        }
+        settle(latest)
         void queryClient.invalidateQueries({
           queryKey: keys.recordActivity(kind, recordId),
         })
         return saved
       } catch (error) {
-        if (isLatest()) {
+        const latest = isLatest()
+        if (latest)
           queryClient.setQueryData<CustomPropertySet>(key, (set) =>
             set ? withValue(set, propertyId, recordId, previous ?? null) : set
           )
-          void queryClient.invalidateQueries({ queryKey: key })
-        }
+        settle(latest)
         throw error
       }
     },

@@ -37,6 +37,14 @@
  * rows; `onOpenRow` opens a row of a register with no record (a draft
  * opens its editor); `source.laneEmpty` words an empty board lane.
  *
+ * The shop's own properties: `customProperties` names the record kind and
+ * who may change it, and the page adds their columns (after the
+ * definition's), their groups and board lanes, New property and each
+ * view's served columns (`database-register-properties.tsx`). A query
+ * that reads the view's rules by column makes `source` a function of
+ * `columnsOf`; `empty.words` and `rowInView` get `columns` too, so the
+ * page holds no glue of its own.
+ *
  * Nesting: `tree` unfolds a row to its real children, to any depth, and
  * `detail` unfolds it to an inner area (an invoice's lines); either may be
  * a function of `{ search, view }`, so a lazy branch's query can hold the
@@ -91,6 +99,7 @@ import {
 } from "./database-layouts"
 import type { DatabaseColumn, DatabaseOption } from "./database-model"
 import { DatabaseRegister } from "./database-register"
+import { WithRegisterProperties } from "./database-register-properties"
 import { DatabaseToolbar } from "./database-toolbar"
 import { useDatabaseCursorPages, useDatabasePages } from "./use-database-pages"
 import {
@@ -116,10 +125,17 @@ export function DatabaseRegisterPage<
   S extends { q?: string; create?: boolean },
 >(props: DatabaseRegisterPageProps<R, Q, S>) {
   // Views kept per key (a report kind): a new key starts that key's views.
+  // The shop's own properties (`customProperties`) complete the definition.
   return (
-    <DatabaseRegisterPageBody
-      key={props.definition.views.storageKey}
-      {...props}
+    <WithRegisterProperties
+      definition={props.definition}
+      render={(definition) => (
+        <DatabaseRegisterPageBody
+          key={definition.views.storageKey}
+          {...props}
+          definition={definition}
+        />
+      )}
     />
   )
 }

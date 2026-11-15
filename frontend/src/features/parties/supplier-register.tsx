@@ -3,11 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { DeliveryTruck01Icon } from "@hugeicons/core-free-icons"
 
-import {
-  customLanes,
-  serverRuleColumns,
-  useCustomProperties,
-} from "@/components/database/database-custom-properties"
+import { customLanes } from "@/components/database/database-custom-properties"
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import {
   viewRules,
@@ -19,7 +15,6 @@ import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import type { Party } from "@/lib/types"
-import { keepFirstByKey, servedColumnsKey } from "@/lib/utils"
 
 import { PARTY_SEARCH_PLACEHOLDER } from "./party-database"
 import { PartyImportSheet } from "./party-import-sheet"
@@ -129,38 +124,17 @@ export function SuppliersPage({
       savePartyField(queryClient, row, edit, "supplier"),
     [queryClient]
   )
-  const builtIn = useMemo(
+  const columns = useMemo(
     () => supplierColumns({ canEdit: canAdd, save, books }),
     [canAdd, save, books]
   )
-  // The shop's own properties follow the built-in columns.
-  const custom = useCustomProperties({
-    kind: "supplier",
-    columns: builtIn,
-    rowId: supplierId,
-    canWrite: canAdd,
-    editable: supplierActive,
-  })
-  const columns = custom.columns
-  // Each view's columns, with `serverFilter` on those whose rules the
-  // server applies; kept per set of served columns so they stay stable.
-  const viewColumns = useMemo(() => {
-    const keep = keepFirstByKey<typeof columns>(servedColumnsKey)
-    return (view: DatabaseView) =>
-      keep(serverRuleColumns(columns, view, supplierRuleServed))
-  }, [columns])
-  const byView = useCallback(
-    (view: DatabaseView) => ({ columns: viewColumns(view) }),
-    [viewColumns]
-  )
   const filters = useMemo(() => supplierFilters(), [])
   const groups = useMemo(
-    () => [...supplierGroups({ canEdit: canAdd, save }), ...custom.groups],
-    [canAdd, save, custom.groups]
+    () => supplierGroups({ canEdit: canAdd, save }),
+    [canAdd, save]
   )
   const lanes = useMemo(
     () => ({
-      ...customLanes<Party, SupplierRegisterQuery>(custom.groups),
       type: (
         query: SupplierRegisterQuery,
         option: { value: string }
@@ -174,7 +148,7 @@ export function SuppliersPage({
       status: (query: SupplierRegisterQuery, option: { value: string }) =>
         statusLane(query, option.value === "archived"),
     }),
-    [custom.groups]
+    []
   )
 
   return (
@@ -192,8 +166,14 @@ export function SuppliersPage({
           firstGroup: "type",
         },
         columns,
-        byView,
-        addProperty: custom.addNew,
+        // The shop's own properties follow the built-in columns.
+        customProperties: {
+          kind: "supplier",
+          canWrite: canAdd,
+          editable: supplierActive,
+          serves: supplierRuleServed,
+          lanes: customLanes,
+        },
         filters,
         groups,
         rowId: supplierId,
@@ -205,15 +185,15 @@ export function SuppliersPage({
           label: "Search suppliers",
           placeholder: PARTY_SEARCH_PLACEHOLDER,
         },
-        source: {
+        source: (columnsOf) => ({
           kind: "paged",
           queryOf: (view, settled) =>
-            supplierQueryOf(view, settled, viewColumns(view)),
+            supplierQueryOf(view, settled, columnsOf(view)),
           queryKey: supplierRegisterKey,
           fetchPage: fetchSupplierPage,
           lanes,
           lanePageSize: SUPPLIER_BOARD_PAGE_SIZE,
-        },
+        }),
         empty: {
           icon: DeliveryTruck01Icon,
           words: suppliersEmptyWords,

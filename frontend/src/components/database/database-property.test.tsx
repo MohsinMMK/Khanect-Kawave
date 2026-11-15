@@ -273,7 +273,7 @@ describe("propertyColumn", () => {
       screen.getByRole("button", { name: "Supplier: Gulf Mobiles" })
     )
     // A record already linked is not offered again.
-    await user.click(await screen.findByRole("button", { name: "Doha Parts" }))
+    await user.click(await screen.findByRole("option", { name: "Doha Parts" }))
     expect(save).toHaveBeenCalledWith(ROW, [
       { kind: "supplier", id: "s1", label: "Gulf Mobiles" },
       { kind: "supplier", id: "s2", label: "Doha Parts" },
@@ -389,7 +389,7 @@ describe("propertyColumn", () => {
     expect(column.preview?.(ROW)).toBe("Sara")
     await user.click(screen.getByRole("button", { name: "Owner: Sara" }))
     expect(screen.getByLabelText("Find a person")).toBeTruthy()
-    await user.click(await screen.findByRole("button", { name: "Omar" }))
+    await user.click(await screen.findByRole("option", { name: "Omar" }))
     expect(save).toHaveBeenCalledWith(ROW, [
       { id: "u1", label: "Sara" },
       { id: "u2", label: "Omar" },

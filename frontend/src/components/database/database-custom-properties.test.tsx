@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -781,6 +782,83 @@ describe("useCustomProperties", () => {
     )
   })
 
+  it("moves again from the server's answer, not an older list read", async () => {
+    const user = userEvent.setup()
+    const first = property({ id: "p1", name: "Tier", position: 0, version: 4 })
+    const second = property({
+      id: "p2",
+      name: "Shelf",
+      position: 1,
+      version: 2,
+    })
+    const third = property({ id: "p3", name: "Aisle", position: 2, version: 1 })
+    // The list read after the first move is still the old one.
+    show({ properties: [first, second, third], values: {} })
+    let answered: () => void = () => undefined
+    const read = new Promise<void>((done) => {
+      answered = done
+    })
+    api.reorderCustomProperties.mockImplementationOnce(async () => {
+      answered()
+      return [
+        first,
+        { ...third, position: 1, version: 2 },
+        { ...second, position: 2, version: 3 },
+      ]
+    })
+    api.reorderCustomProperties.mockResolvedValue([])
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Aisle" })
+    )
+    await user.click(screen.getByRole("button", { name: /Move up/ }))
+    await read
+    await user.click(screen.getByRole("button", { name: /Move up/ }))
+    await waitFor(() =>
+      expect(api.reorderCustomProperties).toHaveBeenCalledTimes(2)
+    )
+    expect(api.reorderCustomProperties).toHaveBeenLastCalledWith("customer", [
+      { id: "p3", expected_version: 2 },
+      { id: "p1", expected_version: 4 },
+      { id: "p2", expected_version: 3 },
+    ])
+  })
+
+  it("moves past a property the viewer may only read, which keeps its place", async () => {
+    const user = userEvent.setup()
+    signedIn.user = {
+      id: "u2",
+      username: "books",
+      role: "accountant",
+      capabilities: ["party_write", "schema_manage"],
+    }
+    const first = property({ id: "p1", name: "Tier", position: 0, version: 1 })
+    const viewOnly = property({
+      id: "p2",
+      name: "Shelf",
+      position: 1,
+      version: 1,
+      access: { accountant: "read", cashier: "read" },
+    })
+    const third = property({ id: "p3", name: "Aisle", position: 2, version: 1 })
+    show({ properties: [first, viewOnly, third], values: {} })
+    api.reorderCustomProperties.mockResolvedValue([third, viewOnly, first])
+    await user.click(
+      await screen.findByRole("button", { name: "Edit property Aisle" })
+    )
+    // Two the viewer may move: the view-only one is not counted.
+    expect(screen.getByRole("button", { name: /Move up/ }).textContent).toMatch(
+      /2 of 2/
+    )
+    await user.click(screen.getByRole("button", { name: /Move up/ }))
+    await waitFor(() =>
+      expect(api.reorderCustomProperties).toHaveBeenCalledWith("customer", [
+        { id: "p3", expected_version: 1 },
+        { id: "p2", expected_version: 1 },
+        { id: "p1", expected_version: 1 },
+      ])
+    )
+  })
+
   it("removes a property only after a second press", async () => {
     const user = userEvent.setup()
     show({ properties: [property({ version: 2 })], values: {} })
@@ -1111,7 +1189,7 @@ describe("useCustomProperties", () => {
       stamps: {},
       labels: {},
     })
-    await user.click(await screen.findByRole("button", { name: "Cable" }))
+    await user.click(await screen.findByRole("option", { name: "Cable" }))
     await waitFor(() =>
       expect(api.setCustomValue).toHaveBeenCalledWith("p1", "c1", ["v1", "v2"])
     )
@@ -1119,6 +1197,98 @@ describe("useCustomProperties", () => {
     expect(
       await screen.findByRole("button", { name: "Favourites: Charger, Cable" })
     ).toBeTruthy()
+  })
+
+  it("steps through the records found with the arrows and links with Enter", async () => {
+    const user = userEvent.setup()
+    show({
+      properties: [
+        property({
+          name: "Favourites",
+          property_type: "relation",
+          target_kind: "catalog_item",
+        }),
+      ],
+      values: { c1: { p1: ["v1"] } },
+      records: { v1: "Charger" },
+    })
+    api.searchCustomRecords.mockResolvedValue([
+      { id: "v1", label: "Charger" },
+      { id: "v2", label: "Cable" },
+      { id: "v3", label: "Case" },
+    ])
+    api.setCustomValue.mockResolvedValue({
+      property_id: "p1",
+      record_id: "c1",
+      value: ["v1", "v3"],
+    })
+    await user.click(
+      await screen.findByRole("button", { name: "Favourites: Charger" })
+    )
+    const search = await screen.findByRole("combobox", {
+      name: "Find a record to link to Favourites",
+    })
+    // The linked record is not offered again; the first found is ready.
+    expect(await screen.findByRole("option", { name: "Cable" })).toBeTruthy()
+    expect(screen.queryByRole("option", { name: "Charger" })).toBeNull()
+    await user.click(search)
+    await user.keyboard("{ArrowDown}")
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("option", { name: "Case" })
+          .hasAttribute("data-highlighted")
+      ).toBe(true)
+    )
+    await user.keyboard("{Enter}")
+    await waitFor(() =>
+      expect(api.setCustomValue).toHaveBeenCalledWith("p1", "c1", ["v1", "v3"])
+    )
+    // Linking keeps the search as it was typed.
+    expect((search as HTMLInputElement).value).toBe("")
+  })
+
+  it("reads the values again once, after the last of several writes", async () => {
+    const user = userEvent.setup()
+    show({
+      properties: [
+        property({ id: "p1", name: "Nickname" }),
+        property({ id: "p2", name: "Shelf" }),
+      ],
+      values: { c1: { p1: "Ash", p2: "Bay" } },
+    })
+    const answers: (() => void)[] = []
+    api.setCustomValue.mockImplementation(
+      (propertyId: string, recordId: string, value: unknown) =>
+        new Promise((resolve) =>
+          answers.push(() =>
+            resolve({ property_id: propertyId, record_id: recordId, value })
+          )
+        )
+    )
+    const nickname = await screen.findByDisplayValue("Ash")
+    await user.clear(nickname)
+    await user.type(nickname, "Ashy{Enter}")
+    const shelf = screen.getByDisplayValue("Bay")
+    await user.clear(shelf)
+    await user.type(shelf, "Top{Enter}")
+    await waitFor(() => expect(answers).toHaveLength(2))
+    expect(api.fetchCustomProperties).toHaveBeenCalledTimes(1)
+
+    // The first write's answer: the other is still saving, so no read yet,
+    // which would put Shelf's old value back in view.
+    await act(async () => answers[0]())
+    await new Promise((settle) => setTimeout(settle, 20))
+    expect(api.fetchCustomProperties).toHaveBeenCalledTimes(1)
+    expect(screen.getByDisplayValue("Top")).toBeTruthy()
+
+    // The last write's answer reads them again, once.
+    await act(async () => answers[1]())
+    await waitFor(() =>
+      expect(api.fetchCustomProperties).toHaveBeenCalledTimes(2)
+    )
+    await new Promise((settle) => setTimeout(settle, 20))
+    expect(api.fetchCustomProperties).toHaveBeenCalledTimes(2)
   })
 
   it("shows the link back on the linked records, to read only", async () => {
