@@ -241,7 +241,6 @@ export function CustomerProperties({
   )
   const custom = useCustomProperties({
     kind: "customer",
-    noun: "customers",
     columns: builtIn,
     rowId: customerId,
     canWrite: canEdit,

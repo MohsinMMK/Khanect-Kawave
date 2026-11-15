@@ -29,6 +29,7 @@ import { keys } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
 
 import { activeRule } from "./database-engine"
+import { RECORD_KINDS } from "./database-kinds"
 import type { RecordLink } from "./database-links-model"
 import {
   columnType,
@@ -125,7 +126,6 @@ const BUILT_IN_RETYPE_OPTIONS = RETYPE_OPTIONS.filter((option) =>
  */
 export function useCustomProperties<R>({
   kind,
-  noun,
   columns: base,
   rowId,
   canWrite,
@@ -134,8 +134,6 @@ export function useCustomProperties<R>({
   addLabel = "New property",
 }: {
   kind: CustomRecordKind
-  /** What a record is, plural, for the form's words: "customers". */
-  noun: string
   columns: readonly DatabaseColumn<R>[]
   /** The record's id the values are kept under. */
   rowId: (row: R) => string
@@ -155,6 +153,8 @@ export function useCustomProperties<R>({
   groups: readonly DatabaseGroup<R>[]
   addNew?: DatabasePanelAction
 } {
+  // What a record is, plural, for the form's words: "customers".
+  const { noun } = RECORD_KINDS[kind]
   const queryClient = useQueryClient()
   const queryKey = keys.customProperties(kind)
   const { data } = useQuery({

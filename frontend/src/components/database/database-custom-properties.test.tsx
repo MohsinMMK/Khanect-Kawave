@@ -82,7 +82,6 @@ function property(patch: Partial<CustomProperty>): CustomProperty {
 function Harness({ canWrite }: { canWrite: boolean }) {
   const custom = useCustomProperties<Row>({
     kind: "customer",
-    noun: "customers",
     columns: NO_COLUMNS,
     rowId,
     canWrite,

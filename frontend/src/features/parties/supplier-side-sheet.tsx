@@ -139,7 +139,6 @@ export function SupplierProperties({ party }: { party: Party }) {
   // The shop's own properties follow the built-in ones, as in the table.
   const custom = useCustomProperties({
     kind: "supplier",
-    noun: "suppliers",
     columns: builtIn,
     rowId: supplierId,
     canWrite: canEdit,

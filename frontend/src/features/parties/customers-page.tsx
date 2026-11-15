@@ -143,7 +143,6 @@ export function CustomersPage({
   // The shop's own properties follow the built-in columns.
   const custom = useCustomProperties({
     kind: "customer",
-    noun: "customers",
     columns: builtIn,
     rowId: customerId,
     canWrite: canAdd,

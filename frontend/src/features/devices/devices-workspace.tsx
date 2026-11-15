@@ -100,7 +100,6 @@ export function DevicesListPage({
   // no sort here.
   const custom = useCustomProperties({
     kind: "device",
-    noun: "devices",
     columns: builtInColumns,
     rowId: deviceId,
     canWrite: canBooks,

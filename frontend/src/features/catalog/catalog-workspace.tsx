@@ -723,7 +723,6 @@ export function CatalogWorkspace({
   // browser; a Products item row has no product properties of its own.
   const customProducts = useCustomProperties({
     kind: "catalog_product",
-    noun: "products",
     columns: builtInProductColumns,
     rowId: (row: CatalogProductRow) =>
       row.kind === "product" ? row.summary.id : "",
@@ -733,7 +732,6 @@ export function CatalogWorkspace({
   const productColumns = customProducts.columns
   const customItems = useCustomProperties({
     kind: "catalog_item",
-    noun: "items",
     columns: builtInItemColumns,
     rowId: catalogItemRowId,
     canWrite,
@@ -745,7 +743,6 @@ export function CatalogWorkspace({
   )
   const customBrands = useCustomProperties({
     kind: "catalog_brand",
-    noun: "brands",
     columns: builtInBrandColumns,
     rowId: catalogBrandRowId,
     canWrite,
@@ -757,7 +754,6 @@ export function CatalogWorkspace({
   )
   const customCategories = useCustomProperties({
     kind: "catalog_category",
-    noun: "categories",
     columns: builtInCategoryColumns,
     rowId: catalogCategoryRowId,
     canWrite,
@@ -769,7 +765,6 @@ export function CatalogWorkspace({
   )
   const customServices = useCustomProperties({
     kind: "catalog_service",
-    noun: "services",
     columns: builtInServiceColumns,
     rowId: catalogServiceRowId,
     canWrite,
@@ -823,7 +818,6 @@ export function CatalogWorkspace({
   // rules and first sort key go to the server (`cp_filter`, `cp_sort`).
   const brandTree = useCustomProperties({
     kind: "catalog_brand",
-    noun: "brands",
     columns: builtInTreeColumns,
     rowId: (row: CatalogTreeRow) => (row.kind === "brand" ? row.brand.id : ""),
     canWrite,
@@ -832,7 +826,6 @@ export function CatalogWorkspace({
   })
   const modelTree = useCustomProperties({
     kind: "catalog_product",
-    noun: "products",
     columns: brandTree.columns,
     rowId: (row: CatalogTreeRow) => (row.kind === "model" ? row.model.id : ""),
     canWrite,

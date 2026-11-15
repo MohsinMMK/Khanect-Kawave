@@ -437,7 +437,6 @@ export function ItemProperties({
   // The shop's own item properties follow the built-in ones.
   const custom = useCustomProperties({
     kind: "catalog_item",
-    noun: "items",
     columns,
     rowId: catalogItemRowId,
     canWrite,

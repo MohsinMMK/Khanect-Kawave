@@ -136,7 +136,6 @@ export function SuppliersPage({
   // The shop's own properties follow the built-in columns.
   const custom = useCustomProperties({
     kind: "supplier",
-    noun: "suppliers",
     columns: builtIn,
     rowId: supplierId,
     canWrite: canAdd,
