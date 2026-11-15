@@ -31,7 +31,8 @@ import {
  * Signed in to a shop, a person's views are kept on the server, so they
  * follow the person to any device, and the views the owner shares show
  * for everyone after the person's own. Every set is read once per
- * sign-in; a change saves the whole set for its register a moment later.
+ * sign-in (a read that fails is tried again, waiting longer each time); a
+ * change saves the whole set for its register a moment later.
  * Each save names the version it replaces: a set changed elsewhere since
  * is refused, the server's copy is read again, and this screen keeps what
  * the person sees, says so, and holds the change until they save it again.
@@ -42,9 +43,12 @@ import {
  * a change made while the views are still being read is made again once
  * they arrive.
  *
- * With no shop session (the Console, a public page), or when the server
- * cannot be reached, the views are kept in this browser under
- * `storageKey` as they were before.
+ * With no shop session (the Console, a public page), or until the server
+ * can be reached, the views are kept in this browser: under `storageKey`
+ * with no session, and for a signed-in person under a key of their own and
+ * their shop's, so nobody else on the browser sees or carries them over. Once a read that failed succeeds, a change made in the
+ * meantime is made again on the server's views, or, for a register the
+ * server has no views for, carried over with this browser's copy.
  *
  * Views this browser kept before they moved to the server are carried
  * over once: sent as the person's own, then cleared from the browser.
@@ -55,7 +59,10 @@ const CALCS = new Set<string>(Object.keys(CALC_LABEL))
 const SAVE_DELAY_MS = 500
 const RETRY_FIRST_MS = 2_000
 const RETRY_MAX_MS = 60_000
-/** Browsers refuse keepalive bodies past about 64 KB in flight. */
+/**
+ * Browsers refuse keepalive requests once their bodies, all in flight
+ * together, pass 64 KB; this leaves room for the request's own headers.
+ */
 const KEEPALIVE_MAX_BYTES = 60 * 1024
 /** Saves that wait for a person and shop not signed in now. */
 const PARKED_KEY = "kawave.views.unsaved.v1"
@@ -91,16 +98,26 @@ type Remote = {
   /** Each set's version as last read or saved; null when there is none. */
   versions: Record<ViewSetScope, Map<string, number | null>>
   canShare: boolean
+  /** Failed reads in a row, for the wait before the next one. */
+  readFailures: number
+  /** The next read after a failed one. */
+  readTimer: ReturnType<typeof setTimeout> | null
 }
 
 const stores = new Map<string, ViewsStore>()
 let remote: Remote | null = null
 let watching: (() => void) | null = null
-/** Changes made while the views were being read, made again after. */
-const loadingEdits = new Map<
+type Edits = Map<
   string,
   { defaults: readonly DatabaseView[]; patches: Patch[] }
->()
+>
+/** Changes made while the views were being read, made again after. */
+const loadingEdits: Edits = new Map()
+/**
+ * Changes made, and kept in this browser, while the read had failed and
+ * waits to be tried again; made again on the server's views once it works.
+ */
+const failedEdits: Edits = new Map()
 
 function sessionScope() {
   const { user, phase } = sessionRuntime.getSnapshot()
@@ -155,39 +172,82 @@ function currentRemote(): Remote {
     shared: {},
     versions: { personal: new Map(), shared: new Map() },
     canShare: false,
+    readFailures: 0,
+    readTimer: null,
   }
   remote = next
+  failedEdits.clear()
+  if (before?.readTimer) clearTimeout(before.readTimer)
   // Changes still waiting belong to who was signed in: kept for them.
   if (before) parkSaves(before)
-  if (scope) {
-    fetchViewSets().then(
-      (sets) => {
-        if (remote !== next) return
-        const personal = readSets(sets?.personal)
-        const shared = readSets(sets?.shared)
-        next.personal = personal.views
-        next.shared = shared.views
-        next.versions = {
-          personal: personal.versions,
-          shared: shared.versions,
-        }
-        next.canShare = sets?.can_share === true
-        next.status = "ready"
-        unparkSaves(next)
-        rebuildStores()
-        replayLoadingEdits()
-      },
-      () => {
-        if (remote !== next) return
-        next.status = "failed"
-        rebuildStores()
-        replayLoadingEdits()
-      }
-    )
-  } else {
-    loadingEdits.clear()
-  }
+  if (scope) readRemote(next)
+  else loadingEdits.clear()
   return next
+}
+
+/**
+ * Reads the person's sets. A read that fails leaves the views in this
+ * browser and is tried again, waiting longer each time, until it works or
+ * someone else signs in.
+ */
+function readRemote(next: Remote) {
+  next.readTimer = null
+  fetchViewSets().then(
+    (sets) => {
+      if (remote !== next) return
+      const personal = readSets(sets?.personal)
+      const shared = readSets(sets?.shared)
+      next.personal = personal.views
+      next.shared = shared.views
+      next.versions = {
+        personal: personal.versions,
+        shared: shared.versions,
+      }
+      next.canShare = sets?.can_share === true
+      next.status = "ready"
+      next.readFailures = 0
+      takeFailedEdits(next)
+      unparkSaves(next)
+      rebuildStores()
+      replayLoadingEdits()
+    },
+    (error: unknown) => {
+      if (remote !== next) return
+      const first = next.status === "loading"
+      next.status = "failed"
+      next.readFailures += 1
+      // Signed out, not allowed or not there: reading again would not help.
+      const settled =
+        error instanceof ApiRequestError &&
+        [401, 403, 404].includes(error.status)
+      if (!settled)
+        next.readTimer = setTimeout(
+          () => readRemote(next),
+          Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (next.readFailures - 1))
+        )
+      if (!first) return
+      rebuildStores()
+      replayLoadingEdits()
+    }
+  )
+}
+
+/**
+ * The changes made while the read had failed. A register the server keeps
+ * views for has them made again on those views (its browser copy is
+ * dropped as it is built); for one it has none for, the browser copy
+ * already holds them and is carried over as it is.
+ */
+function takeFailedEdits(server: Remote) {
+  for (const [storageKey, edit] of failedEdits) {
+    if (!(storageKey in server.personal)) continue
+    const waiting = loadingEdits.get(storageKey)
+    loadingEdits.set(storageKey, {
+      defaults: edit.defaults,
+      patches: [...edit.patches, ...(waiting?.patches ?? [])],
+    })
+  }
+  failedEdits.clear()
 }
 
 function sessionChanged() {
@@ -396,18 +456,30 @@ export function parseViews(value: unknown, shared: boolean): DatabaseView[] {
 
 /* ---- This browser's copies --------------------------------------------- */
 
-function readBrowserViews(storageKey: string): DatabaseView[] {
+/**
+ * Where this browser keeps a register's views for one person and shop, so
+ * two people on one browser never see or carry over each other's. The bare
+ * `storageKey` is for the Console, for no session, and what was kept before
+ * views followed people.
+ */
+function browserKey(storageKey: string, scope: string | null) {
+  return scope && !browserOnly(storageKey)
+    ? `${storageKey}@${scope}`
+    : storageKey
+}
+
+function readBrowserViews(key: string): DatabaseView[] {
   try {
-    const raw = window.localStorage.getItem(storageKey)
+    const raw = window.localStorage.getItem(key)
     return raw ? parseViews(JSON.parse(raw), false) : []
   } catch {
     return []
   }
 }
 
-function clearBrowserViews(storageKey: string) {
+function clearBrowserViews(key: string) {
   try {
-    window.localStorage.removeItem(storageKey)
+    window.localStorage.removeItem(key)
   } catch {
     // Storage can be unavailable (private window); nothing to clear.
   }
@@ -472,11 +544,19 @@ function build(
   let views: DatabaseView[]
   if (server) {
     let own = parseViews(server.personal[storageKey], false)
+    const mine = browserKey(storageKey, server.scope)
     if (storageKey in server.personal) {
       // The server's copy is the person's; an old browser copy is stale.
+      clearBrowserViews(mine)
       clearBrowserViews(storageKey)
     } else {
-      own = readBrowserViews(storageKey)
+      own = readBrowserViews(mine)
+      if (!own.length) {
+        // Kept before views followed people: carried over once, by the
+        // first person to sign in here, and gone for anyone after.
+        own = readBrowserViews(storageKey)
+        clearBrowserViews(storageKey)
+      }
       // Carried over once: sent as the person's own, then cleared here.
       if (own.length) {
         server.personal[storageKey] = own.map(stored)
@@ -491,7 +571,7 @@ function build(
     // Until the person's views arrive, the page's defaults show.
     views = [...defaults]
   } else {
-    const kept = readBrowserViews(storageKey)
+    const kept = readBrowserViews(browserKey(storageKey, currentRemote().scope))
     views = kept.length ? kept : [...defaults]
   }
   return {
@@ -535,6 +615,18 @@ export function viewSetRefusal(views: readonly unknown[]): string | null {
 
 /* ---- Saving ------------------------------------------------------------ */
 
+/** The bytes of one save's request body, as `saveViewSet` sends it. */
+function requestBytes(
+  register: string,
+  scope: ViewSetScope,
+  views: readonly unknown[],
+  expected: number | null
+) {
+  return new TextEncoder().encode(
+    JSON.stringify({ register, scope, views, expected_version: expected })
+  ).length
+}
+
 type Save = {
   remote: Remote
   register: string
@@ -549,9 +641,16 @@ type Save = {
   held: boolean
   /** Failed tries in a row, for the wait before the next one. */
   failures: number
+  /**
+   * The body kept in this browser when the tab was left with a set too
+   * large for keepalive, until the server answers it.
+   */
+  parkedOnLeave: string | null
 }
 
 const saves = new Map<string, Save>()
+/** The keepalive request bodies still in flight, in bytes. */
+let keepaliveBytes = 0
 let lastFailureToast = 0
 let flushOnLeave = false
 
@@ -582,6 +681,7 @@ function scheduleSave(
       dirty: false,
       held: false,
       failures: 0,
+      parkedOnLeave: null,
     }
     saves.set(key, save)
   }
@@ -635,33 +735,65 @@ function send(save: Save, leaving = false) {
   }
   const body = JSON.stringify(views)
   const expected = save.remote.versions[save.scope].get(save.register) ?? null
+  // Leaving, the save goes with keepalive while every keepalive body in
+  // flight fits the browser's limit. One that does not fit is sent as a
+  // plain request, which may not finish once the page is gone, so it is
+  // also kept in this browser and sent on the next visit if it did not.
+  let keepalive = 0
+  if (leaving) {
+    const bytes = requestBytes(save.register, save.scope, views, expected)
+    if (keepaliveBytes + bytes <= KEEPALIVE_MAX_BYTES) {
+      keepalive = bytes
+      keepaliveBytes += bytes
+    } else {
+      parkSave(save)
+      save.parkedOnLeave = body
+    }
+  }
   save.inFlight = true
   save.dirty = false
   let request: Promise<{ version: number }>
   try {
     request = Promise.resolve(
       saveViewSet(save.register, save.scope, views, expected, {
-        keepalive: leaving && body.length <= KEEPALIVE_MAX_BYTES,
+        keepalive: keepalive > 0,
       })
     )
   } catch (error) {
     request = Promise.reject(error)
   }
   request.then(
-    (answer) => saved(save, body, answer),
-    (error: unknown) => refused(save, error)
+    (answer) => {
+      keepaliveBytes -= keepalive
+      saved(save, body, answer)
+    },
+    (error: unknown) => {
+      keepaliveBytes -= keepalive
+      refused(save, body, error)
+    }
   )
 }
 
 function saved(save: Save, body: string, answer: unknown) {
   save.inFlight = false
+  save.parkedOnLeave = null
   const version = versionOf(
     isPlainObject(answer) ? (answer as { version?: unknown }).version : null
   )
   save.remote.versions[save.scope].set(save.register, version)
+  // What is kept in this browser for the set is older than what was just
+  // saved, whatever it holds (a save that failed on the way out, say), so
+  // it is never sent over this one. A save someone else's sign-in already
+  // set aside keeps what was set aside after it.
   if (save.remote.scope)
-    forgetParked(save.remote.scope, save.scope, save.register, body)
-  if (save.carried) clearBrowserViews(save.register)
+    forgetParked(
+      save.remote.scope,
+      save.scope,
+      save.register,
+      saves.get(saveKey(save.scope, save.register)) === save ? undefined : body
+    )
+  if (save.carried)
+    clearBrowserViews(browserKey(save.register, save.remote.scope))
   const key = saveKey(save.scope, save.register)
   if (saves.get(key) !== save) return
   save.failures = 0
@@ -669,11 +801,23 @@ function saved(save: Save, body: string, answer: unknown) {
   else saves.delete(key)
 }
 
-function refused(save: Save, error: unknown) {
+function refused(save: Save, body: string, error: unknown) {
   save.inFlight = false
   const key = saveKey(save.scope, save.register)
   // Already kept for its person and shop when the session changed.
   if (saves.get(key) !== save) return
+  // The server answered a save kept here on leaving: a refused one is held
+  // below, not sent again on the next visit over a newer set.
+  // Kept on a failure of the connection or the server, which is tried again.
+  if (
+    save.parkedOnLeave === body &&
+    save.remote.scope &&
+    error instanceof ApiRequestError &&
+    [400, 403, 409, 413, 422].includes(error.status)
+  ) {
+    save.parkedOnLeave = null
+    forgetParked(save.remote.scope, save.scope, save.register, body)
+  }
   if (error instanceof BusinessScopeChangedError) {
     // The session is changing: send again once it settles, or keep it.
     arm(save, RETRY_FIRST_MS)
@@ -839,17 +983,20 @@ function parkSaves(server: Remote) {
   }
 }
 
-/** A parked set the server now has is no longer waiting. */
+/**
+ * A parked set the server now has is no longer waiting: the one parked as
+ * `body`, or with no `body` whatever is parked for the set.
+ */
 function forgetParked(
   owner: string,
   scope: ViewSetScope,
   register: string,
-  body: string
+  body?: string
 ) {
   const parked = readParked()
   const key = saveKey(scope, register)
   const set = parked[owner]?.[key]
-  if (!set || JSON.stringify(set.views) !== body) return
+  if (!set || (body !== undefined && JSON.stringify(set.views) !== body)) return
   const { [key]: _done, ...rest } = parked[owner]
   const next = { ...parked }
   if (Object.keys(rest).length) next[owner] = rest
@@ -949,7 +1096,7 @@ export function writeViewsStore(
     } else if (browserOnly(storageKey) || currentRemote().status === "failed") {
       try {
         window.localStorage.setItem(
-          storageKey,
+          browserKey(storageKey, currentRemote().scope),
           JSON.stringify(next.views.map(stored))
         )
       } catch {
@@ -957,18 +1104,15 @@ export function writeViewsStore(
       }
     }
   }
-  if (
-    !browserOnly(storageKey) &&
-    remote?.scope &&
-    remote.status === "loading"
-  ) {
+  if (!browserOnly(storageKey) && remote?.scope && remote.status !== "ready") {
     // Shown now and made again once the person's views arrive.
-    const edit = loadingEdits.get(storageKey) ?? {
+    const edits = remote.status === "loading" ? loadingEdits : failedEdits
+    const edit = edits.get(storageKey) ?? {
       defaults: store.defaults,
       patches: [],
     }
     edit.patches.push(patch)
-    loadingEdits.set(storageKey, edit)
+    edits.set(storageKey, edit)
   }
   if (next.activeId !== store.state.activeId)
     writeActiveId(storageKey, next.activeId)
@@ -999,9 +1143,12 @@ function keep(
 /** For tests: forgets every store and what was read from the server. */
 export function resetDatabaseViewsForTests() {
   for (const save of saves.values()) if (save.timer) clearTimeout(save.timer)
+  if (remote?.readTimer) clearTimeout(remote.readTimer)
   saves.clear()
   stores.clear()
   loadingEdits.clear()
+  failedEdits.clear()
+  keepaliveBytes = 0
   remote = null
   parkedMemory = null
   lastFailureToast = 0

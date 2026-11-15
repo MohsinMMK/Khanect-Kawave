@@ -29,6 +29,8 @@ vi.mock("@/lib/database-views", async (original) => ({
 vi.mock("@/lib/toast", () => notices)
 
 const KEY = "kawave.test.views.v1"
+/** This browser's copy for the owner in shop A. */
+const OWNER_COPY = `${KEY}@shop-a:u1`
 const DEFAULTS = [makeView({ id: "all", name: "All", layout: "table" })]
 
 const OWNER = {
@@ -244,13 +246,13 @@ describe("useDatabaseViews", () => {
     act(() => sessionRuntime.adopt(OWNER, true))
     api.fetchViewSets.mockRejectedValue(new Error("offline"))
     window.localStorage.setItem(
-      KEY,
+      OWNER_COPY,
       JSON.stringify([{ id: "old", name: "Old", layout: "table" }])
     )
     const { result } = show()
     await waitFor(() => expect(names(result)).toEqual(["Old"]))
     act(() => result.current.addView("list"))
-    expect(window.localStorage.getItem(KEY)).toContain('"List"')
+    expect(window.localStorage.getItem(OWNER_COPY)).toContain('"List"')
     expect(api.saveViewSet).not.toHaveBeenCalled()
   })
 
@@ -432,6 +434,169 @@ describe("useDatabaseViews", () => {
       null,
       { keepalive: true }
     )
+  })
+
+  it("reads again after a failed first read and makes the change made meanwhile on the server's views", async () => {
+    vi.useFakeTimers()
+    try {
+      act(() => sessionRuntime.adopt(OWNER, true))
+      api.fetchViewSets.mockRejectedValueOnce(new Error("offline"))
+      serverHolds({
+        personal: {
+          [KEY]: set([{ id: "mine", name: "Mine", layout: "table" }], 7),
+        },
+      })
+      const { result } = show()
+      await act(async () => {})
+      expect(api.fetchViewSets).toHaveBeenCalledTimes(1)
+      // Kept in this browser while the server cannot be reached.
+      act(() => result.current.addView("list"))
+      expect(window.localStorage.getItem(OWNER_COPY)).toContain('"List"')
+      await act(async () => vi.advanceTimersByTimeAsync(2_000))
+      expect(api.fetchViewSets).toHaveBeenCalledTimes(2)
+      expect(names(result)).toEqual(["Mine", "List"])
+      // The browser copy gave way to the server's.
+      expect(window.localStorage.getItem(OWNER_COPY)).toBeNull()
+      await act(async () => flushDatabaseViewsForTests())
+      expect(api.saveViewSet).toHaveBeenCalledTimes(1)
+      const [, , views, expected] = api.saveViewSet.mock.calls[0]
+      expect(expected).toBe(7)
+      expect(views.map((view: { name: string }) => view.name)).toEqual([
+        "Mine",
+        "List",
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("carries a change made while the read failed over once when the server has none", async () => {
+    vi.useFakeTimers()
+    try {
+      act(() => sessionRuntime.adopt(OWNER, true))
+      api.fetchViewSets
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockRejectedValueOnce(new Error("offline"))
+      serverHolds({})
+      const { result } = show()
+      await act(async () => {})
+      act(() => result.current.addView("list"))
+      // The second read fails too; the third, after a longer wait, works.
+      await act(async () => vi.advanceTimersByTimeAsync(2_000))
+      expect(api.fetchViewSets).toHaveBeenCalledTimes(2)
+      await act(async () => vi.advanceTimersByTimeAsync(4_000))
+      expect(api.fetchViewSets).toHaveBeenCalledTimes(3)
+      expect(names(result)).toEqual(["All", "List"])
+      await act(async () => flushDatabaseViewsForTests())
+      expect(api.saveViewSet).toHaveBeenCalledTimes(1)
+      const [, , views, expected] = api.saveViewSet.mock.calls[0]
+      expect(expected).toBeNull()
+      // Made once, not again over the carried copy.
+      expect(views.map((view: { name: string }) => view.name)).toEqual([
+        "All",
+        "List",
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("sends a set too large for keepalive plainly on leaving and keeps it here until saved", async () => {
+    act(() => sessionRuntime.adopt(OWNER, true))
+    serverHolds({})
+    const { result } = show()
+    await waitFor(() => expect(api.fetchViewSets).toHaveBeenCalled())
+    await act(async () => {})
+    let answer: (saved: { version: number }) => void = () => {}
+    api.saveViewSet.mockReturnValueOnce(
+      new Promise<{ version: number }>((resolve) => {
+        answer = resolve
+      })
+    )
+    const order = Array.from({ length: 7_000 }, (_, at) => `column-${at}`)
+    act(() => result.current.update({ order }))
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden")
+    try {
+      void act(() => document.dispatchEvent(new Event("visibilitychange")))
+    } finally {
+      visibility.mockRestore()
+    }
+    expect(api.saveViewSet).toHaveBeenCalledTimes(1)
+    expect(api.saveViewSet.mock.calls[0][4]).toEqual({ keepalive: false })
+    // Kept for the next visit in case the page goes before it is saved.
+    expect(window.localStorage.getItem("kawave.views.unsaved.v1")).toContain(
+      "column-6999"
+    )
+    await act(async () => answer({ version: 3 }))
+    expect(window.localStorage.getItem("kawave.views.unsaved.v1")).toBeNull()
+  })
+
+  it("never shows or carries one person's offline views to another on the same browser", async () => {
+    act(() => sessionRuntime.adopt(OWNER, true))
+    api.fetchViewSets.mockRejectedValue(new Error("offline"))
+    const first = show()
+    await act(async () => {})
+    act(() => first.result.current.addView("list"))
+    act(() => first.result.current.rename("Owner's own"))
+    first.unmount()
+    // Someone else signs in on this browser.
+    const CASHIER = {
+      ...OWNER,
+      id: "u2",
+      username: "till",
+      role: "cashier" as const,
+    }
+    act(() => sessionRuntime.adopt(CASHIER, true))
+    // While their own read fails, they see the page's views, not the owner's.
+    const offline = show()
+    await act(async () => {})
+    expect(names(offline.result)).toEqual(["All"])
+    offline.unmount()
+    // Once it works, nothing of the owner's is carried over as theirs.
+    resetDatabaseViewsForTests()
+    serverHolds({})
+    const online = show()
+    await waitFor(() => expect(api.fetchViewSets).toHaveBeenCalled())
+    await act(async () => {})
+    expect(names(online.result)).toEqual(["All"])
+    await act(async () => flushDatabaseViewsForTests())
+    expect(api.saveViewSet).not.toHaveBeenCalled()
+    // The owner's copy is still kept for the owner.
+    expect(window.localStorage.getItem(OWNER_COPY)).toContain("Owner's own")
+  })
+
+  it("drops a set kept from a failed save on leaving once a later save works", async () => {
+    act(() => sessionRuntime.adopt(OWNER, true))
+    serverHolds({})
+    const { result } = show()
+    await waitFor(() => expect(api.fetchViewSets).toHaveBeenCalled())
+    await act(async () => {})
+    api.saveViewSet.mockRejectedValueOnce(
+      new ApiRequestError("Service unavailable.", 503, "service_unavailable")
+    )
+    const order = Array.from({ length: 7_000 }, (_, at) => `column-${at}`)
+    act(() => result.current.update({ order }))
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden")
+    try {
+      void act(() => document.dispatchEvent(new Event("visibilitychange")))
+    } finally {
+      visibility.mockRestore()
+    }
+    await act(async () => {})
+    // The server failed: the set stays kept for the next visit.
+    expect(window.localStorage.getItem("kawave.views.unsaved.v1")).toContain(
+      "column-6999"
+    )
+    // A newer change saves; the older kept set must not come back over it.
+    act(() => result.current.update({ order: ["name"] }))
+    await act(async () => flushDatabaseViewsForTests())
+    expect(api.saveViewSet).toHaveBeenCalledTimes(2)
+    await act(async () => {})
+    expect(window.localStorage.getItem("kawave.views.unsaved.v1")).toBeNull()
   })
 
   it("keeps a waiting change for its person and shop across a switch", async () => {

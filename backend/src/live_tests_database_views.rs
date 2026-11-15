@@ -2,6 +2,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::bootstrap_owner;
+use crate::domain::database_views::VIEW_SETS_MAX_PER_OWNER;
 use crate::test_support::{
     LIVE_DB, OwnedTestPostgres, SessionCookies, cookies_from, get_authed, json_body, json_request,
     send, wait_until_ready,
@@ -54,6 +55,14 @@ async fn save(
     (status, json_body(response).await)
 }
 
+/// The version a successful save answered.
+fn saved_version(answer: (StatusCode, Value)) -> i64 {
+    assert_eq!(answer.0, StatusCode::OK, "{}", answer.1);
+    let version = answer.1["version"].as_i64().unwrap();
+    assert!(version >= 1, "{}", answer.1);
+    version
+}
+
 async fn sets(router: axum::Router, cookies: &SessionCookies) -> Value {
     let response = get_authed(router, "/api/database-views", cookies).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -103,37 +112,44 @@ async fn views_are_each_persons_own_and_the_owner_shares_with_the_shop() {
     assert_eq!(sets(router.clone(), &owner).await["can_share"], json!(true));
 
     // Each person's own views are theirs alone; the rest of a view is kept
-    // as it was sent. A first save names no version and gets version 1.
+    // as it was sent. A first save names no version and gets one.
     let till_views = json!([
         {"id": "all", "name": "All", "layout": "table", "hidden": ["phone"], "widths": {"name": 240}},
         {"id": "owing", "name": "Owing", "layout": "list", "filters": [{"column": "balance"}]}
     ]);
-    assert_eq!(
+    let first = saved_version(
         save(
             router.clone(),
             "personal",
             till_views.clone(),
             None,
-            &cashier
+            &cashier,
         )
         .await,
-        (StatusCode::OK, json!({"version": 1}))
     );
     assert_eq!(
         sets(router.clone(), &cashier).await["personal"][REGISTER],
-        json!({"views": till_views, "version": 1})
+        json!({"views": till_views, "version": first})
     );
     assert_eq!(sets(router.clone(), &owner).await["personal"], json!({}));
 
-    // Saving again over version 1 replaces the whole set.
+    // Saving again over that version replaces the whole set; the version
+    // moves on.
     let fewer = json!([{"id": "all", "name": "Everyone", "layout": "board"}]);
-    assert_eq!(
-        save(router.clone(), "personal", fewer.clone(), Some(1), &cashier).await,
-        (StatusCode::OK, json!({"version": 2}))
+    let second = saved_version(
+        save(
+            router.clone(),
+            "personal",
+            fewer.clone(),
+            Some(first),
+            &cashier,
+        )
+        .await,
     );
+    assert!(second > first);
     assert_eq!(
         sets(router.clone(), &cashier).await["personal"][REGISTER],
-        json!({"views": fewer, "version": 2})
+        json!({"views": fewer, "version": second})
     );
 
     // Only the owner changes the views shared with the shop; everyone
@@ -145,21 +161,26 @@ async fn views_are_each_persons_own_and_the_owner_shares_with_the_shop() {
             .0,
         StatusCode::FORBIDDEN
     );
-    assert_eq!(
-        save(router.clone(), "shared", shop_views.clone(), None, &owner).await,
-        (StatusCode::OK, json!({"version": 1}))
-    );
+    let shared_first =
+        saved_version(save(router.clone(), "shared", shop_views.clone(), None, &owner).await);
     let seen = sets(router.clone(), &cashier).await;
     assert_eq!(seen["shared"][REGISTER]["views"], shop_views);
     assert_eq!(seen["personal"][REGISTER]["views"], fewer);
     let renamed = json!([{"id": "shop-1", "name": "Top customers", "layout": "table"}]);
-    assert_eq!(
-        save(router.clone(), "shared", renamed.clone(), Some(1), &owner).await,
-        (StatusCode::OK, json!({"version": 2}))
+    let shared_second = saved_version(
+        save(
+            router.clone(),
+            "shared",
+            renamed.clone(),
+            Some(shared_first),
+            &owner,
+        )
+        .await,
     );
+    assert!(shared_second > shared_first);
     assert_eq!(
         sets(router.clone(), &owner).await["shared"][REGISTER],
-        json!({"views": renamed, "version": 2})
+        json!({"views": renamed, "version": shared_second})
     );
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM database_view_sets")
         .fetch_one(&pool)
@@ -174,7 +195,7 @@ async fn views_are_each_persons_own_and_the_owner_shares_with_the_shop() {
         json!([{"id": "all", "name": "All", "layout": "calendar"}]),
     ] {
         assert_eq!(
-            save(router.clone(), "personal", bad, Some(2), &cashier)
+            save(router.clone(), "personal", bad, Some(second), &cashier)
                 .await
                 .0,
             StatusCode::BAD_REQUEST
@@ -189,7 +210,7 @@ async fn views_are_each_persons_own_and_the_owner_shares_with_the_shop() {
                 "register": "Not A Key",
                 "scope": "personal",
                 "views": fewer,
-                "expected_version": 2,
+                "expected_version": second,
             }),
             Some(&cashier),
             true,
@@ -199,16 +220,30 @@ async fn views_are_each_persons_own_and_the_owner_shares_with_the_shop() {
     assert_eq!(bad_register.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
         sets(router.clone(), &cashier).await["personal"][REGISTER],
-        json!({"views": fewer, "version": 2})
+        json!({"views": fewer, "version": second})
     );
 
     // An empty list forgets the set and answers version 0.
     assert_eq!(
-        save(router.clone(), "personal", json!([]), Some(2), &cashier).await,
+        save(
+            router.clone(),
+            "personal",
+            json!([]),
+            Some(second),
+            &cashier
+        )
+        .await,
         (StatusCode::OK, json!({"version": 0}))
     );
     assert_eq!(
-        save(router.clone(), "shared", json!([]), Some(2), &owner).await,
+        save(
+            router.clone(),
+            "shared",
+            json!([]),
+            Some(shared_second),
+            &owner
+        )
+        .await,
         (StatusCode::OK, json!({"version": 0}))
     );
     let cleared = sets(router.clone(), &cashier).await;
@@ -264,16 +299,15 @@ async fn an_accountant_shares_views_until_the_owner_turns_schema_manage_off() {
         json!(true)
     );
     let shop_views = json!([{"id": "shop-1", "name": "Big spenders", "layout": "table"}]);
-    assert_eq!(
+    let shared_first = saved_version(
         save(
             router.clone(),
             "shared",
             shop_views.clone(),
             None,
-            &accountant
+            &accountant,
         )
         .await,
-        (StatusCode::OK, json!({"version": 1}))
     );
 
     // Once the owner turns it off, shared views are read only for them.
@@ -302,9 +336,15 @@ async fn an_accountant_shares_views_until_the_owner_turns_schema_manage_off() {
     assert_eq!(seen["can_share"], json!(false));
     assert_eq!(seen["shared"][REGISTER]["views"], shop_views);
     assert_eq!(
-        save(router.clone(), "shared", json!([]), Some(1), &accountant)
-            .await
-            .0,
+        save(
+            router.clone(),
+            "shared",
+            json!([]),
+            Some(shared_first),
+            &accountant
+        )
+        .await
+        .0,
         StatusCode::FORBIDDEN
     );
     // Their own views stay theirs to change.
@@ -328,10 +368,7 @@ async fn a_stale_view_save_is_refused_instead_of_overwriting_another_device() {
 
     // The phone saves first.
     let phone = json!([{"id": "all", "name": "Phone", "layout": "list"}]);
-    assert_eq!(
-        save(router.clone(), "personal", phone.clone(), None, &owner).await,
-        (StatusCode::OK, json!({"version": 1}))
-    );
+    let first = saved_version(save(router.clone(), "personal", phone.clone(), None, &owner).await);
 
     // The laptop still thinks nothing is saved: its first save is refused.
     let laptop = json!([{"id": "all", "name": "Laptop", "layout": "table"}]);
@@ -339,29 +376,35 @@ async fn a_stale_view_save_is_refused_instead_of_overwriting_another_device() {
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"]["message"], json!(CHANGED_ELSEWHERE));
 
-    // The phone saves again (version 2); the laptop's save over version 1
-    // is stale and refused.
+    // The phone saves again; the laptop's save over the first version is
+    // stale and refused.
     let phone_again = json!([{"id": "all", "name": "Phone again", "layout": "list"}]);
-    assert_eq!(
+    let second = saved_version(
         save(
             router.clone(),
             "personal",
             phone_again.clone(),
-            Some(1),
-            &owner
+            Some(first),
+            &owner,
         )
         .await,
-        (StatusCode::OK, json!({"version": 2}))
     );
+    assert!(second > first);
     assert_eq!(
-        save(router.clone(), "personal", laptop.clone(), Some(1), &owner)
-            .await
-            .0,
+        save(
+            router.clone(),
+            "personal",
+            laptop.clone(),
+            Some(first),
+            &owner
+        )
+        .await
+        .0,
         StatusCode::CONFLICT
     );
     // Forgetting with a stale version is refused too.
     assert_eq!(
-        save(router.clone(), "personal", json!([]), Some(1), &owner)
+        save(router.clone(), "personal", json!([]), Some(first), &owner)
             .await
             .0,
         StatusCode::CONFLICT
@@ -375,9 +418,15 @@ async fn a_stale_view_save_is_refused_instead_of_overwriting_another_device() {
     );
     // A shared save naming a version, when nothing is shared yet, is refused.
     assert_eq!(
-        save(router.clone(), "shared", laptop.clone(), Some(1), &owner)
-            .await
-            .0,
+        save(
+            router.clone(),
+            "shared",
+            laptop.clone(),
+            Some(first),
+            &owner
+        )
+        .await
+        .0,
         StatusCode::CONFLICT
     );
     assert_eq!(sets(router.clone(), &owner).await["shared"], json!({}));
@@ -385,12 +434,163 @@ async fn a_stale_view_save_is_refused_instead_of_overwriting_another_device() {
     // The phone's set is untouched by every refused save.
     assert_eq!(
         sets(router.clone(), &owner).await["personal"][REGISTER],
-        json!({"views": phone_again, "version": 2})
+        json!({"views": phone_again, "version": second})
     );
 
     // After reloading, the laptop saves over the version it now knows.
-    assert_eq!(
-        save(router.clone(), "personal", laptop.clone(), Some(2), &owner).await,
-        (StatusCode::OK, json!({"version": 3}))
+    let third = saved_version(
+        save(
+            router.clone(),
+            "personal",
+            laptop.clone(),
+            Some(second),
+            &owner,
+        )
+        .await,
     );
+    assert!(third > second);
+
+    // The laptop forgets the set and the phone saves a new one. The new
+    // set's version starts past every version the forgotten set had, so a
+    // tablet still holding one of them cannot overwrite it.
+    assert_eq!(
+        save(router.clone(), "personal", json!([]), Some(third), &owner).await,
+        (StatusCode::OK, json!({"version": 0}))
+    );
+    let fresh = json!([{"id": "all", "name": "Fresh", "layout": "board"}]);
+    let reborn = saved_version(save(router.clone(), "personal", fresh.clone(), None, &owner).await);
+    assert!(reborn > third);
+    for stale in [first, second, third] {
+        assert_eq!(
+            save(
+                router.clone(),
+                "personal",
+                laptop.clone(),
+                Some(stale),
+                &owner
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
+    }
+    assert_eq!(
+        sets(router.clone(), &owner).await["personal"][REGISTER],
+        json!({"views": fresh, "version": reborn})
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_person_keeps_views_on_a_bounded_number_of_lists() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    let (owner, cashier) = bootstrap_with_cashier(&router, &pool, "cap_owner", "cap_till").await;
+    let cashier_id: String = sqlx::query_scalar("SELECT id FROM users WHERE username = 'cap_till'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    // The cashier already keeps views on as many lists as allowed.
+    sqlx::query(
+        "INSERT INTO database_view_sets (id, register, user_id, views, updated_by_user_id)
+         SELECT 'cap-' || n, 'kawave.cap-' || n || '.views.v1', $1,
+                '[{\"id\": \"all\", \"name\": \"All\", \"layout\": \"table\"}]'::jsonb, $1
+         FROM generate_series(1, $2::bigint) AS n",
+    )
+    .bind(&cashier_id)
+    .bind(VIEW_SETS_MAX_PER_OWNER)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // A new list is refused with the standard error envelope.
+    let views = json!([{"id": "all", "name": "All", "layout": "table"}]);
+    let (status, body) = save(router.clone(), "personal", views.clone(), None, &cashier).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], json!("validation_failed"));
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains(&VIEW_SETS_MAX_PER_OWNER.to_string()),
+        "{body}"
+    );
+
+    // A first save over a list already kept is another device's change
+    // (409), not the limit.
+    let stale = send(
+        router.clone(),
+        json_request(
+            Method::PUT,
+            "/api/database-views",
+            json!({"register": "kawave.cap-2.views.v1", "scope": "personal", "views": views.clone(), "expected_version": null}),
+            Some(&cashier),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(stale.status(), StatusCode::CONFLICT);
+
+    // A list already kept still saves; forgetting one makes room again.
+    let kept = sets(router.clone(), &cashier).await;
+    let one = "kawave.cap-1.views.v1";
+    let version = kept["personal"][one]["version"].as_i64().unwrap();
+    let response = send(
+        router.clone(),
+        json_request(
+            Method::PUT,
+            "/api/database-views",
+            json!({"register": one, "scope": "personal", "views": [], "expected_version": version}),
+            Some(&cashier),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    saved_version(save(router.clone(), "personal", views.clone(), None, &cashier).await);
+
+    // Someone else's lists do not count against them.
+    saved_version(save(router.clone(), "personal", views, None, &owner).await);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn shared_purchasing_views_are_not_listed_to_a_cashier() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    let (owner, cashier) =
+        bootstrap_with_cashier(&router, &pool, "buying_owner", "buying_till").await;
+
+    let views = json!([{"id": "shop-1", "name": "This week", "layout": "table"}]);
+    for register in [
+        REGISTER,
+        "kawave.purchases.views.v1",
+        "kawave.purchase-orders.views.v1",
+    ] {
+        let response = send(
+            router.clone(),
+            json_request(
+                Method::PUT,
+                "/api/database-views",
+                json!({"register": register, "scope": "shared", "views": views, "expected_version": null}),
+                Some(&owner),
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    // The owner sees every shared set; the cashier only those of lists
+    // they can open.
+    let owner_sets = sets(router.clone(), &owner).await;
+    assert_eq!(owner_sets["shared"].as_object().unwrap().len(), 3);
+    let till_sets = sets(router.clone(), &cashier).await;
+    let shared: Vec<&String> = till_sets["shared"].as_object().unwrap().keys().collect();
+    assert_eq!(shared, vec![REGISTER]);
 }

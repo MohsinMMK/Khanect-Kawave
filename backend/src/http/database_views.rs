@@ -22,7 +22,15 @@ pub async fn list(
     let pool = user.tenant_pool(&state)?;
     user.require_role(&EVERYONE)?;
     Ok(Json(
-        list_view_sets(&pool, &user.id, user.can(Capability::SchemaManage)).await?,
+        list_view_sets(
+            &pool,
+            &user.id,
+            user.can(Capability::SchemaManage),
+            // A cashier never opens purchasing, so its shared views are
+            // not listed to them.
+            user.role == Role::Cashier,
+        )
+        .await?,
     ))
 }
 

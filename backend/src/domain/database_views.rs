@@ -3,7 +3,10 @@
 //! can share views with the whole shop. A set is the whole ordered list of
 //! views for one register, with a version. A save names the version it replaces (`null`
 //! for a set not saved yet); a save over any other version is refused, so
-//! one device never silently overwrites another's change. The server checks
+//! one device never silently overwrites another's change. A version is
+//! taken from the server's clock in microseconds (and is always past the
+//! one it replaces), so a set that was forgotten and saved again starts past
+//! every version it had before: a stale save naming one of them is refused. The server checks
 //! each view's id, name and layout and keeps the rest of a view as the
 //! screens sent it: filters and sorts in a view are applied by the screens,
 //! not the server. Descriptive only; nothing financial reads them.
@@ -21,6 +24,20 @@ pub const VIEW_SET_MAX_VIEWS: usize = 30;
 /// At most this many bytes in one saved set, counted as the serialized JSON
 /// of the views array.
 pub const VIEW_SET_MAX_BYTES: usize = 256 * 1024;
+
+/// At most this many sets for one person (and as many shared with the
+/// shop): about three times the registers the screens have, so a person
+/// never meets it, while a script cannot fill the table.
+pub const VIEW_SETS_MAX_PER_OWNER: i64 = 200;
+
+/// Registers of the purchasing workspace (purchases, their returns and
+/// lines, purchase orders, reorder planning). A cashier never reads these
+/// lists, so the views shared on them are not listed to a cashier either.
+const PURCHASING_REGISTER_PREFIXES: [&str; 3] = [
+    "kawave.purchases.",
+    "kawave.purchase-orders.",
+    "kawave.reorder-planning.",
+];
 
 const REGISTER_MAX_CHARS: usize = 120;
 const VIEW_ID_MAX_CHARS: usize = 64;
@@ -70,10 +87,22 @@ pub struct ViewSetSaved {
     pub version: i64,
 }
 
+/// Whether a register belongs to the purchasing workspace, which a cashier
+/// cannot open.
+pub fn is_purchasing_register(register: &str) -> bool {
+    PURCHASING_REGISTER_PREFIXES
+        .iter()
+        .any(|prefix| register.starts_with(prefix))
+}
+
+/// Every set one person sees. `hide_purchasing` (a cashier) leaves out the
+/// shared sets of purchasing registers; a person's own sets are always
+/// theirs.
 pub async fn list_view_sets(
     pool: &PgPool,
     user_id: &str,
     can_share: bool,
+    hide_purchasing: bool,
 ) -> Result<ViewSets, AppError> {
     let rows = sqlx::query(
         "SELECT register, user_id, views, version
@@ -97,6 +126,8 @@ pub async fn list_view_sets(
         };
         if owner.is_some() {
             sets.personal.insert(register, set);
+        } else if hide_purchasing && is_purchasing_register(&register) {
+            continue;
         } else {
             sets.shared.insert(register, set);
         }
@@ -122,19 +153,7 @@ pub async fn save_view_set(
         let found = match write.expected_version {
             // Nothing was saved, so there is nothing to forget, unless
             // another device has saved a set since.
-            None => {
-                let exists: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (
-                        SELECT 1 FROM database_view_sets
-                        WHERE register = $1 AND user_id IS NOT DISTINCT FROM $2
-                     )",
-                )
-                .bind(&write.register)
-                .bind(owner)
-                .fetch_one(pool)
-                .await?;
-                !exists
-            }
+            None => !set_exists(pool, &write.register, owner).await?,
             Some(expected) => {
                 sqlx::query(
                     "DELETE FROM database_view_sets
@@ -157,27 +176,73 @@ pub async fn save_view_set(
     }
     let saved: Option<i64> = match write.expected_version {
         // A first save: refused when a set already exists under either
-        // partial unique index.
+        // partial unique index (409), or when its owner already keeps the
+        // most sets (400). First saves for one owner take a transaction
+        // lock, so saves at once count and insert one after another and
+        // never pass the limit together; the count, whether the set is
+        // there and the insert come from one statement. The version is the
+        // clock in microseconds, so a set forgotten and saved again starts
+        // past any version an older reader of the forgotten set still names.
         None => {
-            sqlx::query_scalar(
-                "INSERT INTO database_view_sets
-                    (id, register, user_id, views, updated_by_user_id, version)
-                 VALUES ($1, $2, $3, $4, $5, 1)
-                 ON CONFLICT DO NOTHING
-                 RETURNING version",
+            let lock_key = match owner {
+                Some(person) => format!("database_view_sets:personal:{person}"),
+                None => "database_view_sets:shared".to_string(),
+            };
+            let mut tx = pool.begin().await?;
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+                .bind(&lock_key)
+                .execute(&mut *tx)
+                .await?;
+            let row = sqlx::query(
+                "WITH held AS (
+                     SELECT count(*) AS sets,
+                            bool_or(register = $2::text) AS present
+                     FROM database_view_sets
+                     WHERE user_id IS NOT DISTINCT FROM $3::text
+                 ),
+                 inserted AS (
+                     INSERT INTO database_view_sets
+                         (id, register, user_id, views, updated_by_user_id, version)
+                     SELECT $1::text, $2::text, $3::text, $4::jsonb, $5::text,
+                            GREATEST(
+                                1,
+                                (extract(epoch FROM clock_timestamp()) * 1000000)::bigint
+                            )
+                     WHERE (SELECT sets FROM held) < $6::bigint
+                     ON CONFLICT DO NOTHING
+                     RETURNING version
+                 )
+                 SELECT (SELECT sets FROM held) AS sets,
+                        COALESCE((SELECT present FROM held), false) AS present,
+                        (SELECT version FROM inserted) AS version",
             )
             .bind(new_id())
             .bind(&write.register)
             .bind(owner)
             .bind(&write.views)
             .bind(user_id)
-            .fetch_optional(pool)
-            .await?
+            .bind(VIEW_SETS_MAX_PER_OWNER)
+            .fetch_one(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            let sets: i64 = row.try_get("sets")?;
+            let present: bool = row.try_get("present")?;
+            let inserted: Option<i64> = row.try_get("version")?;
+            // A set already there is a change from another device (409);
+            // only an owner at the limit with no such set is told so.
+            if inserted.is_none() && !present && sets >= VIEW_SETS_MAX_PER_OWNER {
+                return Err(too_many_sets());
+            }
+            inserted
         }
         Some(expected) => {
             sqlx::query_scalar(
                 "UPDATE database_view_sets
-                 SET views = $3, version = version + 1,
+                 SET views = $3,
+                     version = GREATEST(
+                         version + 1,
+                         (extract(epoch FROM clock_timestamp()) * 1000000)::bigint
+                     ),
                      updated_at = now(), updated_by_user_id = $4
                  WHERE register = $1 AND user_id IS NOT DISTINCT FROM $2
                    AND version = $5
@@ -194,6 +259,25 @@ pub async fn save_view_set(
     };
     let version = saved.ok_or_else(changed_elsewhere)?;
     Ok(ViewSetSaved { version })
+}
+
+async fn set_exists(pool: &PgPool, register: &str, owner: Option<&str>) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM database_view_sets
+            WHERE register = $1 AND user_id IS NOT DISTINCT FROM $2
+         )",
+    )
+    .bind(register)
+    .bind(owner)
+    .fetch_one(pool)
+    .await?)
+}
+
+fn too_many_sets() -> AppError {
+    AppError::validation(format!(
+        "Views are kept on at most {VIEW_SETS_MAX_PER_OWNER} lists. Reset the views of a list you no longer use."
+    ))
 }
 
 fn changed_elsewhere() -> AppError {
@@ -291,6 +375,19 @@ mod tests {
         assert!(validate_register("Kawave.Customers").is_err());
         assert!(validate_register("a b").is_err());
         assert!(validate_register(&"a".repeat(121)).is_err());
+    }
+
+    #[test]
+    fn purchasing_registers_are_named_by_their_workspace() {
+        assert!(is_purchasing_register("kawave.purchases.views.v1"));
+        assert!(is_purchasing_register(
+            "kawave.purchases.bill-lines.views.v1"
+        ));
+        assert!(is_purchasing_register("kawave.purchase-orders.views.v1"));
+        assert!(is_purchasing_register("kawave.reorder-planning.views.v1"));
+        assert!(!is_purchasing_register("kawave.customers.views.v1"));
+        assert!(!is_purchasing_register("kawave.suppliers.views.v1"));
+        assert!(!is_purchasing_register("kawave.purchasesx.views.v1"));
     }
 
     #[test]
