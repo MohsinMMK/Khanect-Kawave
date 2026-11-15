@@ -200,8 +200,12 @@ jobs:
 
   # The optimized build starts with the checks; only packaging waits for them to pass.
   release-build:
-    needs: plan
-    if: needs.plan.outputs.release == 'true'
+    # Waits for the backend checks: two from-scratch Rust compiles at once (clippy and tests beside
+    # the thin-LTO release build) fill the VPS's 8 GB and swap until production stops answering.
+    needs: [plan, backend]
+    if: >-
+      !cancelled() && needs.plan.outputs.release == 'true'
+      && contains(fromJSON('["success", "skipped"]'), needs.backend.result)
     runs-on: [self-hosted, kawave-vps]
     timeout-minutes: 45
     steps:

@@ -368,7 +368,7 @@ A change to a shared style or component can move or recolour a screen nobody ope
 
 `.github/workflows/verify.yml` ("Verify and package main") runs on PRs to `main`, pushes to `main`, `v*` tag pushes, `merge_group` (`checks_requested`) and manual dispatch. There is no workflow-level path filter. Same-ref runs cancel earlier ones.
 
-Jobs: `plan` → `backend`, `frontend`, `python`, `security`, `integration` and, when the plan releases, `release-build` (all independent) → `verify` (always runs) → `release` (packaging only, after `verify`, `frontend` and `release-build`).
+Jobs: `plan` → `backend`, `frontend`, `python`, `security`, `integration` and, when the plan releases, `release-build` (after `backend`, so the VPS never runs two Rust compiles at once) → `verify` (always runs) → `release` (packaging only, after `verify`, `frontend` and `release-build`).
 
 `plan`, `backend`, `verify`, `release-build` and `release` run on the two VPS runners (`runs-on: [self-hosted, kawave-vps]`). `frontend` goes to a Mac runner (`kawave-mac`) while the Mac is online on the tailnet, otherwise to the VPS. While the Mac is online, `integration` goes to the owner's Mac runner (`kawave-mac` with `kawave-docker`), `security` takes any free runner with Rust, Docker and Chrome (`kawave-docker`) and `python` takes any free runner (`self-hosted`); while it is offline they stay on `kawave-vps`, because a sleeping Mac can still look online to GitHub. `plan` writes the four choices as `frontend_runs_on`, `integration_runs_on`, `any_runs_on` and `docker_runs_on`. See [operations](operations.md#ci-runner). At most two VPS jobs run at once; the rest queue.
 
@@ -410,7 +410,7 @@ Any full-fallback path overrides narrow selection; combined narrow changes selec
 
 - Runs only when `verify` succeeded and the plan allows release: `push` or `workflow_dispatch` on `refs/heads/main` or `refs/tags/v*`. PRs and merge groups never package. Manual dispatch on other branches validates fully without packaging.
 - Tags must be ancestors of `origin/main` (`git merge-base --is-ancestor`).
-- `release-build` starts with the checks when the plan releases: it builds `cargo build --locked --release --manifest-path backend/Cargo.toml --bins` and stages the binaries with `package-release.py --stage-binaries` in `~/kawave-ci-handoff/<run id>-release` on the VPS (folders older than two days are removed by the next one).
+- `release-build` starts once `backend` has finished (or was skipped) when the plan releases, because two from-scratch Rust compiles at once fill the VPS's memory and swap until production stops answering: it builds `cargo build --locked --release --manifest-path backend/Cargo.toml --bins` and stages the binaries with `package-release.py --stage-binaries` in `~/kawave-ci-handoff/<run id>-release` on the VPS (folders older than two days are removed by the next one).
 - `release` waits for `verify`, `frontend` and `release-build`, checks the staged binaries' commit and checksums (`--staged-binaries`), reuses the same run's `frontend-dist-<sha>` artifact, packages and uploads `kawave-linux-<sha>` (14-day retention), then removes the handoff. A failed check leaves the compiled binaries unpackaged, so nothing deploys.
 - No workflow step deploys or receives production credentials; the VPS pulls verified artifacts itself. Caches hold toolchain/dependency output only, never dotenv files, credentials, backups or shop data. Deployment is in [operations](operations.md#release-procedure).
 

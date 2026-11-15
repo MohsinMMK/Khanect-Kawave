@@ -270,11 +270,13 @@ class WorkflowContractTests(unittest.TestCase):
         # Plan, backend, verify, the Linux release build and packaging stay on the VPS.
         self.assertEqual(workflow.count("runs-on: [self-hosted, kawave-vps]"), 5)
 
-    def test_release_compiles_alongside_the_checks_and_packages_after_them(self):
+    def test_release_compiles_after_the_backend_checks_and_packages_after_them(self):
         workflow = (ROOT / ".github/workflows/verify.yml").read_text()
         build = workflow[workflow.index("\n  release-build:"):workflow.index("\n  release:")]
         release = workflow[workflow.index("\n  release:"):]
-        self.assertIn("    needs: plan\n", build)
+        # One heavy Rust compile on the VPS at a time: it runs once the backend checks are done.
+        self.assertIn("    needs: [plan, backend]\n", build)
+        self.assertIn("needs.backend.result", build)
         self.assertIn("cargo build --locked --release", build)
         self.assertIn('--stage-binaries "$handoff/$GITHUB_RUN_ID-release"', build)
         self.assertIn("needs: [plan, verify, frontend, release-build]", release)
