@@ -1,0 +1,12 @@
+/* Applied only while a looks picture is taken (screens.looks.ts).
+   macOS's "Show scroll bars: Automatic" gives Chrome classic scrollbars
+   while a mouse is connected and floating ones on a trackpad alone. A
+   classic scrollbar, and the gutter `scrollbar-gutter: stable` keeps for it,
+   takes about 11px, which moved every screen sideways. Without scrollbars
+   every picture is laid out as on a trackpad, whatever is plugged in. */
+*,
+::before,
+::after {
+  scrollbar-width: none !important;
+  scrollbar-gutter: auto !important;
+}

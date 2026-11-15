@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url"
 import type { Locator, Page } from "@playwright/test"
 
 import { useLook } from "../support/accessibility"
@@ -10,6 +11,9 @@ import { expectNoRealDay, pinTheDay } from "../support/steady"
 // and dark, at desktop and phone size. Reading only: nothing here saves or
 // posts. They run on the sample shop before any journey has posted into it.
 const themes = ["light", "dark"] as const
+// Lays every picture out without scrollbars, so a connected mouse cannot
+// move the screen (steady.css).
+const steady = fileURLToPath(new URL("./steady.css", import.meta.url))
 
 function slug(text: string): string {
   return text
@@ -30,6 +34,7 @@ for (const theme of themes) {
     await expectNoRealDay(page)
     await expect(page).toHaveScreenshot([theme, `${name}.png`], {
       mask: covered,
+      stylePath: steady,
     })
   }
 
