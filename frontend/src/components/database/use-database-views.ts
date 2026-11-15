@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react"
 
+import { useOptionalAuthUser } from "@/lib/auth"
 import { VIEW_SET_MAX_VIEWS } from "@/lib/database-views"
 import { toast } from "@/lib/toast"
 
@@ -15,6 +16,7 @@ import {
   type DatabaseLayout,
   type DatabaseView,
 } from "./database-model"
+import { startingViews } from "./database-kinds"
 import {
   clipViewName,
   releaseViewsStore,
@@ -39,10 +41,13 @@ export type DatabaseViews = ReturnType<typeof useDatabaseViews>
 
 export function useDatabaseViews(
   storageKey: string,
-  defaults: readonly DatabaseView[],
+  pageDefaults: readonly DatabaseView[],
   /** The grouping a new board starts with. */
   firstGroup: string | null = null
 ) {
+  // A shop set up empty opens its record registers with the name only.
+  const startsEmpty = !!useOptionalAuthUser()?.current_business?.starts_empty
+  const defaults = startingViews(storageKey, pageDefaults, startsEmpty)
   const subscribe = useCallback(
     (listener: () => void) => {
       const store = viewsStore(storageKey, defaults)
@@ -52,7 +57,8 @@ export function useDatabaseViews(
         releaseViewsStore(storageKey, store)
       }
     },
-    // The defaults are a page's constant, so this stays put.
+    // The defaults are a page's constant (or its one empty start), so this
+    // stays put.
     [storageKey, defaults]
   )
   const { views, activeId, canShare } = useSyncExternalStore(

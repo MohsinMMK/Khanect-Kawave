@@ -30,6 +30,8 @@ export type AuthUser = {
     access_declined?: ShopAccessDeclined | null
     /** Where the shop is; dates, times and amounts follow it (`docs/policies.md`, Shop location). */
     location?: ShopLocation
+    /** Record tables open with only the name column (shops set up from 0107 on). */
+    starts_empty?: boolean
   }
   identity?: {
     kind: "managed" | "legacy"

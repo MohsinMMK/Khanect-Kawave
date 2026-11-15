@@ -89,6 +89,8 @@ pub struct CurrentBusinessMeta {
     /// Where the shop is: dates, times and amounts follow it
     /// (`docs/policies.md`, Shop location).
     pub location: ShopLocation,
+    /// Record tables open with only the name column (0107).
+    pub starts_empty: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -140,6 +142,7 @@ async fn current_business_meta(
         access_pending,
         access_declined,
         location: ShopLocation::from(settings),
+        starts_empty: settings.starts_empty,
     })
 }
 
@@ -296,6 +299,7 @@ async fn legacy_login_response(
             access_pending: false,
             access_declined: None,
             location: ShopLocation::from(&crate::domain::settings::get_settings(pool).await?),
+            starts_empty: false,
         },
         onboarding: OnboardingMeta {
             complete: false,
@@ -462,6 +466,7 @@ async fn me_response(
                     access_pending: false,
                     access_declined: None,
                     location,
+                    starts_empty: false,
                 },
                 onboarding: OnboardingMeta {
                     complete: false,

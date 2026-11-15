@@ -80,6 +80,9 @@ pub struct ShopSettings {
     pub document_paper_default: String,
     pub configuration_version: i32,
     pub onboarding_completed_at: Option<DateTime<Utc>>,
+    /// Record tables open with only the name column (0107): set once at the
+    /// first setup completion; shops set up before keep their columns.
+    pub starts_empty: bool,
     /// Invoices & quotes configuration (0078). UI prefills only; never read
     /// back by issued documents, which freeze what they print at issue.
     pub quote_validity_days: Option<i32>,
@@ -204,7 +207,7 @@ const SETTINGS_SELECT: &str =
     warranty_terms_text, warranty_duration_days, updated_at,
     business_address, business_phone, business_email, document_template_default, document_paper_default,
     business_website, commercial_registration, tax_number,
-    configuration_version, onboarding_completed_at,
+    configuration_version, onboarding_completed_at, starts_empty,
     quote_validity_days, invoice_default_notes, quote_default_terms, payment_details_text,
     receipt_footer_text, return_policy_text, receipt_shows_reference_notes,
     invoice_number_prefix, quote_number_prefix,
@@ -282,6 +285,7 @@ fn map_settings(row: sqlx::postgres::PgRow) -> Result<ShopSettings, AppError> {
         document_paper_default: row.try_get("document_paper_default")?,
         configuration_version: row.try_get("configuration_version")?,
         onboarding_completed_at: row.try_get("onboarding_completed_at")?,
+        starts_empty: row.try_get("starts_empty")?,
         quote_validity_days: row.try_get("quote_validity_days")?,
         invoice_default_notes: row.try_get("invoice_default_notes")?,
         quote_default_terms: row.try_get("quote_default_terms")?,

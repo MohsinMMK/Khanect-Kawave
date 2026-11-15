@@ -6,8 +6,12 @@ import { TextIcon } from "@hugeicons/core-free-icons"
 
 import { CUSTOM_RECORD_KINDS } from "@/lib/custom-properties"
 
-import { RECORD_KINDS, recordKindColumns } from "./database-kinds"
-import type { DatabaseColumn } from "./database-model"
+import {
+  RECORD_KINDS,
+  recordKindColumns,
+  startingViews,
+} from "./database-kinds"
+import { makeView, type DatabaseColumn } from "./database-model"
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const serverSource = readFileSync(
@@ -105,5 +109,39 @@ describe("recordKindColumns", () => {
       undefined,
       "Documents and reports read this field, so it keeps its type.",
     ])
+  })
+})
+
+describe("startingViews", () => {
+  const defaults = [
+    makeView({
+      id: "all",
+      name: "All customers",
+      layout: "table",
+      hidden: ["notes"],
+    }),
+    makeView({ id: "board", name: "Board", layout: "board" }),
+  ]
+  const key = RECORD_KINDS.customer.views
+
+  it("keeps the page's views for a shop set up before the empty start", () => {
+    expect(startingViews(key, defaults, false)).toBe(defaults)
+  })
+
+  it("hides every built-in column but the name in a shop that starts empty", () => {
+    const empty = startingViews(key, defaults, true)
+    for (const view of empty)
+      expect([...view.hidden].sort()).toEqual(
+        [...RECORD_KINDS.customer.builtIn].sort()
+      )
+    expect(empty.map((view) => view.id)).toEqual(["all", "board"])
+    // One list per page views, so every place shares the register's store.
+    expect(startingViews(key, defaults, true)).toBe(empty)
+  })
+
+  it("leaves registers that are not records as the page set them", () => {
+    expect(startingViews("kawave.invoices.views.v1", defaults, true)).toBe(
+      defaults
+    )
   })
 })

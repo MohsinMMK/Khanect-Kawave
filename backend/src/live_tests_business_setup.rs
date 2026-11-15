@@ -54,6 +54,8 @@ async fn configuration_persists_profile_completion_replay_and_me_without_posting
     assert_eq!(saved["settings"]["shop_name"], "Saved Qatar Shop");
     assert_eq!(saved["settings"]["configuration_version"], 2);
     assert!(!saved["settings"]["onboarding_completed_at"].is_null());
+    // A shop set up from 0107 on opens its record tables empty.
+    assert_eq!(saved["settings"]["starts_empty"], true);
     assert_eq!(saved["settings"]["base_currency"], "QAR");
     assert_eq!(saved["settings"]["tax_applied"], false);
     assert_eq!(saved["settings"]["capabilities"]["device_identity"], false);
@@ -119,9 +121,11 @@ async fn configuration_persists_profile_completion_replay_and_me_without_posting
     assert_eq!(me["onboarding"]["complete"], true);
     assert_eq!(me["onboarding"]["managed"], true);
     assert_eq!(me["current_business"]["display_name"], "Saved Qatar Shop");
+    assert_eq!(me["current_business"]["starts_empty"], true);
     let foreign = business_setup::get(&other.actor).await.unwrap();
     assert_eq!(foreign["settings"]["configuration_version"], 1);
     assert!(foreign["settings"]["onboarding_completed_at"].is_null());
+    assert_eq!(foreign["settings"]["starts_empty"], false);
     let postings:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM documents)+(SELECT count(*) FROM journals)+(SELECT count(*) FROM stock_cost_events)").fetch_one(&owner.actor.pool).await.unwrap();
     assert_eq!(postings, 0);
     let count:i64=sqlx::query_scalar("SELECT count(*) FROM kawave_control.membership_commands WHERE business_id=$1 AND operation='configuration.complete'").bind(&biz).fetch_one(&pool).await.unwrap();
@@ -251,6 +255,7 @@ async fn configuration_audit_failure_rolls_back_completion_name_version_and_rece
     assert_eq!(before.shop_name, after.shop_name);
     assert_eq!(after.configuration_version, 1);
     assert!(after.onboarding_completed_at.is_none());
+    assert!(!after.starts_empty);
     let directory: String = sqlx::query_scalar(
         "SELECT display_name FROM kawave_control.businesses WHERE business_id=$1",
     )

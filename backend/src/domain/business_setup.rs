@@ -86,6 +86,12 @@ pub async fn save_with_access(
         if first && !console.allows_country(&settings.country_code) {
             return Err(crate::auth::console::settings::country_closed());
         }
+        // A shop set up from now on starts its record tables empty (0107).
+        if first {
+            sqlx::query("UPDATE shop_settings SET starts_empty=TRUE WHERE id=1")
+                .execute(&mut *tx)
+                .await?;
+        }
         // First completion instant is stable across later configuration saves.
         sqlx::query("UPDATE shop_settings SET onboarding_completed_at=COALESCE(onboarding_completed_at,clock_timestamp()) WHERE id=1")
             .execute(&mut *tx).await?;
