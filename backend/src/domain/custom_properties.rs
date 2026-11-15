@@ -2705,6 +2705,11 @@ fn check_order(
             if property.version != place.expected_version {
                 return Err(order_changed());
             }
+            // A property this role may only view keeps its place: the
+            // order may move others around it, never it.
+            if property.id != at.id {
+                property.require_edit(role)?;
+            }
             property
         } else {
             at
@@ -4363,6 +4368,48 @@ mod tests {
             )
             .unwrap(),
             vec![("b".to_owned(), 0), ("a".to_owned(), 1)]
+        );
+    }
+
+    #[test]
+    fn a_property_a_role_may_only_view_keeps_its_place_when_that_role_reorders() {
+        let mut viewed = property("b", PropertyType::Text, 1);
+        viewed.access.accountant = FieldAccess::Read;
+        let current = [
+            property("a", PropertyType::Text, 0),
+            viewed,
+            property("c", PropertyType::Text, 2),
+        ];
+        // Others may swap around it.
+        assert_eq!(
+            check_order(
+                &current,
+                &[place("c", 1), place("b", 1), place("a", 1)],
+                Role::Accountant
+            )
+            .unwrap(),
+            vec![("c".to_owned(), 0), ("a".to_owned(), 2)]
+        );
+        // Moving it, or moving another into its place, is refused.
+        assert_eq!(
+            check_order(
+                &current,
+                &[place("b", 1), place("a", 1), place("c", 1)],
+                Role::Accountant
+            )
+            .unwrap_err()
+            .status
+            .as_u16(),
+            403
+        );
+        // The owner may move it.
+        assert!(
+            check_order(
+                &current,
+                &[place("b", 1), place("a", 1), place("c", 1)],
+                Role::Owner
+            )
+            .is_ok()
         );
     }
 

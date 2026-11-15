@@ -1,4 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  type QueryClient,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { useCallback, useMemo, useRef } from "react"
 
 import { errorMessage } from "@/components/form-utils"
@@ -78,6 +82,26 @@ import { PROPERTY_TYPES, propertyColumn } from "./database-property"
  */
 
 const CUSTOM_PREFIX = "custom-"
+
+/*
+ * Value writes still under way in one query cache, and whether a settled
+ * one asked for the server's copy again. The read (of every kind, since
+ * lookups and rollups read through others) waits for the last of them: a
+ * read made while another write is still saving, on this page, a second
+ * set on it (invoices and returns) or an open peek, would answer without
+ * it and put that cell's old value back in view.
+ */
+type WritesUnderWay = { underWay: number; readAfter: boolean }
+const WRITES_BY_CACHE = new WeakMap<QueryClient, WritesUnderWay>()
+
+function writesIn(queryClient: QueryClient): WritesUnderWay {
+  let writes = WRITES_BY_CACHE.get(queryClient)
+  if (!writes) {
+    writes = { underWay: 0, readAfter: false }
+    WRITES_BY_CACHE.set(queryClient, writes)
+  }
+  return writes
+}
 
 /** A custom column's id, kept apart from the built-in columns' ids. */
 export function customColumnId(propertyId: string) {
@@ -199,14 +223,8 @@ export function useCustomProperties<R>({
   const latestWrite = useRef(new Map<string, number>())
   /** The last write sent for each cell; the next one waits for it. */
   const writeQueue = useRef(new Map<string, Promise<void>>())
-  /*
-   * Value writes still under way for this kind, and whether a settled one
-   * asked for the server's copy again. The read waits for the last of
-   * them: a read made while another write is still saving would answer
-   * without it and put that cell's old value back in view.
-   */
-  const writesUnderWay = useRef(0)
-  const readAfterWrites = useRef(false)
+  /* Value writes under way in this cache, shared by every page and peek. */
+  const writes = writesIn(queryClient)
 
   /*
    * One record's value, shown at once and then saved. Writes to one cell
@@ -243,13 +261,13 @@ export function useCustomProperties<R>({
         if (writeQueue.current.get(cell) === settled)
           writeQueue.current.delete(cell)
       })
-      writesUnderWay.current += 1
+      writes.underWay += 1
       /** Settles this write; the last one under way reads the server's copy. */
       const settle = (read: boolean) => {
-        writesUnderWay.current -= 1
-        if (read) readAfterWrites.current = true
-        if (writesUnderWay.current > 0 || !readAfterWrites.current) return
-        readAfterWrites.current = false
+        writes.underWay -= 1
+        if (read) writes.readAfter = true
+        if (writes.underWay > 0 || !writes.readAfter) return
+        writes.readAfter = false
         // Lookups, rollups and edited stamps are worked out by the server,
         // here and in kinds that read through this one.
         void queryClient.invalidateQueries({
@@ -298,7 +316,7 @@ export function useCustomProperties<R>({
         throw error
       }
     },
-    [kind, queryClient]
+    [kind, queryClient, writes]
   )
 
   const save = useCallback(

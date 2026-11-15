@@ -184,7 +184,9 @@ function Harness({ canWrite }: { canWrite: boolean }) {
 function show(
   set: Pick<CustomPropertySet, "properties" | "values"> &
     Partial<CustomPropertySet>,
-  canWrite = true
+  canWrite = true,
+  /** Pages on one cache at once, such as a register and its open peek. */
+  copies = 1
 ) {
   api.fetchCustomProperties.mockResolvedValue({
     records: {},
@@ -199,7 +201,9 @@ function show(
   })
   render(
     <QueryClientProvider client={client}>
-      <Harness canWrite={canWrite} />
+      {Array.from({ length: copies }, (_, index) => (
+        <Harness key={index} canWrite={canWrite} />
+      ))}
     </QueryClientProvider>
   )
 }
@@ -1289,6 +1293,50 @@ describe("useCustomProperties", () => {
     )
     await new Promise((settle) => setTimeout(settle, 20))
     expect(api.fetchCustomProperties).toHaveBeenCalledTimes(2)
+  })
+
+  it("waits for writes made on another page of the same cache before reading again", async () => {
+    const user = userEvent.setup()
+    show(
+      {
+        properties: [
+          property({ id: "p1", name: "Nickname" }),
+          property({ id: "p2", name: "Shelf" }),
+        ],
+        values: { c1: { p1: "Ash", p2: "Bay" } },
+      },
+      true,
+      2
+    )
+    const answers: (() => void)[] = []
+    api.setCustomValue.mockImplementation(
+      (propertyId: string, recordId: string, value: unknown) =>
+        new Promise((resolve) =>
+          answers.push(() =>
+            resolve({ property_id: propertyId, record_id: recordId, value })
+          )
+        )
+    )
+    // One write from each page.
+    const [nickname] = await screen.findAllByDisplayValue("Ash")
+    await user.clear(nickname)
+    await user.type(nickname, "Ashy{Enter}")
+    const [, shelf] = screen.getAllByDisplayValue("Bay")
+    await user.clear(shelf)
+    await user.type(shelf, "Top{Enter}")
+    await waitFor(() => expect(answers).toHaveLength(2))
+    const reads = api.fetchCustomProperties.mock.calls.length
+
+    // The first page's answer: the other page's write is still saving.
+    await act(async () => answers[0]())
+    await new Promise((settle) => setTimeout(settle, 20))
+    expect(api.fetchCustomProperties).toHaveBeenCalledTimes(reads)
+
+    // The last answer, from either page, reads them again.
+    await act(async () => answers[1]())
+    await waitFor(() =>
+      expect(api.fetchCustomProperties.mock.calls.length).toBeGreaterThan(reads)
+    )
   })
 
   it("shows the link back on the linked records, to read only", async () => {
