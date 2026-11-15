@@ -1,10 +1,13 @@
-"""Runner choice, persistent Rust build cache and automatic cleanup regressions."""
+"""Runner choice, persistent Rust build cache, VPS compile limits and automatic cleanup regressions."""
 
+import fcntl
 import importlib.util
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -58,8 +61,8 @@ class RustTargetTests(unittest.TestCase):
         self.environ = {"KAWAVE_CI_CACHE": str(self.root / "cache"), "RUNNER_NAME": "khanect vps/1",
                         "GITHUB_ENV": str(self.github_env)}
 
-    def prepare(self, now=NOW):
-        return runner.prepare_rust_target(self.environ, now)
+    def prepare(self, now=NOW, platform="darwin"):
+        return runner.prepare_rust_target(self.environ, now, platform)
 
     def test_cache_is_per_runner_reused_and_exported(self):
         target, reason = self.prepare()
@@ -89,6 +92,69 @@ class RustTargetTests(unittest.TestCase):
     def test_missing_runner_name_is_rejected(self):
         with self.assertRaises(ValueError):
             runner.prepare_rust_target({"KAWAVE_CI_CACHE": str(self.root)}, NOW)
+
+    def test_vps_runs_one_rustc_without_workspace_debug_info(self):
+        target, _ = self.prepare(platform="linux")
+        self.assertEqual(self.github_env.read_text().splitlines(),
+                         [f"CARGO_TARGET_DIR={target}", "CARGO_BUILD_JOBS=1", "CARGO_PROFILE_DEV_DEBUG=none"])
+        # The Mac runners have the memory for cargo's own defaults.
+        self.github_env.unlink()
+        self.prepare(platform="darwin")
+        self.assertEqual(self.github_env.read_text().splitlines(), [f"CARGO_TARGET_DIR={target}"])
+
+
+class CompileLockTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.environ = {"KAWAVE_CI_CACHE": str(self.root / "cache"), "RUNNER_NAME": "khanect-vps-kawave-2",
+                        "GITHUB_JOB": "integration", "GITHUB_RUN_ID": "7"}
+        self.marker = self.root / "compiled"
+
+    def compile_command(self, code=0):
+        return [sys.executable, "-c", f"import pathlib,sys; pathlib.Path({str(self.marker)!r}).touch(); sys.exit({code})"]
+
+    def test_vps_compile_waits_for_the_other_compile_and_keeps_its_exit_code(self):
+        lock_path = self.root / "cache" / runner.COMPILE_LOCK
+        lock_path.parent.mkdir(parents=True)
+        result = {}
+        with open(lock_path, "w", encoding="utf-8") as other:
+            other.write("khanect-vps-kawave backend run 6\n")
+            other.flush()
+            fcntl.flock(other, fcntl.LOCK_EX)
+            worker = threading.Thread(target=lambda: result.setdefault(
+                "code", runner.run_compile(self.environ, self.compile_command(3), "linux")))
+            worker.start()
+            worker.join(0.5)
+            self.assertTrue(worker.is_alive())
+            self.assertFalse(self.marker.exists())
+            fcntl.flock(other, fcntl.LOCK_UN)
+        worker.join(30)
+        self.assertEqual(result["code"], 3)
+        self.assertTrue(self.marker.exists())
+        self.assertEqual(lock_path.read_text(), "khanect-vps-kawave-2 integration run 7\n")
+        # Released on exit: the next compile does not wait.
+        self.marker.unlink()
+        self.assertEqual(runner.run_compile(self.environ, self.compile_command(), "linux"), 0)
+        self.assertTrue(self.marker.exists())
+
+    def test_mac_compiles_without_the_lock(self):
+        self.assertEqual(runner.run_compile(self.environ, self.compile_command(), "darwin"), 0)
+        self.assertTrue(self.marker.exists())
+        self.assertFalse((self.root / "cache").exists())
+
+    def test_cli_runs_the_command_after_the_separator(self):
+        environ = dict(os.environ, **self.environ)
+        script = str(ROOT / "scripts/ci-runner.py")
+        result = subprocess.run([sys.executable, script, "compile", "--", *self.compile_command(4)],
+                                env=environ, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertTrue(self.marker.exists())
+        for arguments in (["compile"], ["compile", "--"], ["sweep", "--", "true"]):
+            result = subprocess.run([sys.executable, script, *arguments], env=environ,
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 2, arguments)
 
 
 class RustHomeTests(unittest.TestCase):
@@ -269,6 +335,20 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("runner.os == 'macOS'", integration)
         # Plan, backend, verify, the Linux release build and packaging stay on the VPS.
         self.assertEqual(workflow.count("runs-on: [self-hosted, kawave-vps]"), 5)
+
+    def test_every_rust_compile_step_takes_the_vps_compile_lock(self):
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+        compile_lock = "python3 scripts/ci-runner.py compile -- "
+        self.assertIn(f"run: {compile_lock}bash scripts/ci-checks.sh backend", workflow)
+        self.assertIn(f"run: nice -n 10 {compile_lock}python3 scripts/ci-shards.py prepare", workflow)
+        self.assertIn(f"run: {compile_lock}cargo build --locked --release", workflow)
+        self.assertEqual(workflow.count(compile_lock), 3)
+        for line in workflow.splitlines():
+            command = line.strip()
+            # cargo-audit's one-time install on a fresh runner is the only other cargo compile.
+            if command.startswith("run:") and any(step in command for step in (
+                    "cargo build", "cargo test", "cargo clippy", "ci-checks.sh backend", "ci-shards.py prepare")):
+                self.assertIn(compile_lock, command)
 
     def test_release_compiles_after_the_backend_checks_and_packages_after_them(self):
         workflow = (ROOT / ".github/workflows/verify.yml").read_text()

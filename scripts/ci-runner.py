@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Self-hosted runner choice, per-runner Rust install and build cache, and automatic cleanup.
+"""Self-hosted runner choice, per-runner Rust install and build cache, VPS compile limits, and
+automatic cleanup.
 
 The same commands run on the two VPS runners and on the optional Mac runners. Runner
 choice and cleanup never fail a job: anything unclear picks the VPS or skips cleanup.
 """
 
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -32,6 +34,14 @@ TARGET_MAX_AGE = 7 * DAY
 TARGET_MAX_BYTES = 15 * 2**30
 # Cache of a runner that stopped taking Rust jobs (renamed or removed runner).
 TARGET_UNUSED_AGE = 14 * DAY
+# The Linux runners are the VPS, which shares 2 CPUs and 8 GB with production and the mobitron runner.
+# One rustc of the khanect_api crate needs about 3 GB; on 15 Nov 2026 two at once, then a third
+# beside them, filled RAM and swap until production stopped answering. On the VPS cargo runs one
+# rustc at a time, our own crates carry no debug info (panics still print file:line), and every
+# compile step takes one machine-wide lock, so the backend checks, the integration build and the
+# release build never compile at the same time.
+VPS_CARGO_ENV = {"CARGO_BUILD_JOBS": "1", "CARGO_PROFILE_DEV_DEBUG": "none"}
+COMPILE_LOCK = "vps-compile.lock"
 SWEEP_INTERVAL = 20 * HOUR
 DIAG_MAX_AGE = 14 * DAY
 DOCKER_UNUSED_FOR = "168h"
@@ -61,6 +71,10 @@ def read_stamp(path):
 
 def write_stamp(path, now):
     path.write_text(f"{now:.0f}\n")
+
+
+def shares_machine_with_production(platform=None):
+    return (sys.platform if platform is None else platform).startswith("linux")
 
 
 def append_github_file(environ, key, line):
@@ -140,8 +154,9 @@ def remove_tree(path, root):
     shutil.rmtree(trash, ignore_errors=True)
 
 
-def prepare_rust_target(environ, now=None):
-    """Per-runner CARGO_TARGET_DIR outside the checkout, which actions/checkout cleans."""
+def prepare_rust_target(environ, now=None, platform=None):
+    """Per-runner CARGO_TARGET_DIR outside the checkout, which actions/checkout cleans, and on the
+    VPS the cargo limits that keep a compile's memory beside production."""
     now = time.time() if now is None else now
     root = cache_root(environ)
     root.mkdir(parents=True, exist_ok=True)
@@ -166,7 +181,36 @@ def prepare_rust_target(environ, now=None):
     write_stamp(target / ".kawave-last-used", now)
     log(f"Rust build cache {target}" + (f" (started fresh: {reason})" if reason else ""))
     append_github_file(environ, "GITHUB_ENV", f"CARGO_TARGET_DIR={target}")
+    if shares_machine_with_production(platform):
+        log("VPS limits: " + ", ".join(f"{key}={value}" for key, value in VPS_CARGO_ENV.items()))
+        for key, value in VPS_CARGO_ENV.items():
+            append_github_file(environ, "GITHUB_ENV", f"{key}={value}")
     return target, reason
+
+
+# Compile lock ----------------------------------------------------------------------------
+
+def run_compile(environ, command, platform=None):
+    """Run a compile step; on the VPS only once no other job there is compiling."""
+    if not shares_machine_with_production(platform):
+        return subprocess.run(command, check=False).returncode
+    root = cache_root(environ)
+    root.mkdir(parents=True, exist_ok=True)
+    holder = f"{environ.get('RUNNER_NAME', '?')} {environ.get('GITHUB_JOB', '?')} run {environ.get('GITHUB_RUN_ID', '?')}"
+    with open(root / COMPILE_LOCK, "a+", encoding="utf-8") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.seek(0)
+            log(f"waiting for the compile on this machine to finish ({lock.read().strip() or 'unknown job'})")
+            started = time.monotonic()
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            log(f"compile lock taken after {time.monotonic() - started:.0f}s")
+        lock.truncate(0)
+        lock.write(holder + "\n")
+        lock.flush()
+        # The lock is released when this process exits, including when the job is cancelled.
+        return subprocess.run(command, check=False).returncode
 
 
 # Rust install ----------------------------------------------------------------------------
@@ -318,9 +362,16 @@ def sweep(environ, now=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["frontend-runner", "rust-home", "rust-target", "sweep"])
+    parser.add_argument("command", choices=["frontend-runner", "rust-home", "rust-target", "compile", "sweep"])
+    parser.add_argument("compile_command", nargs=argparse.REMAINDER,
+                        help="compile: the command to run under the VPS compile lock, after --")
     args = parser.parse_args()
     environ = dict(os.environ)
+    compile_command = args.compile_command[1:] if args.compile_command[:1] == ["--"] else args.compile_command
+    if (args.command == "compile") != bool(compile_command):
+        parser.error("compile takes a command after --, and only compile does")
+    if args.command == "compile":
+        return run_compile(environ, compile_command)
     if args.command == "frontend-runner":
         try:
             frontend_runner(environ)

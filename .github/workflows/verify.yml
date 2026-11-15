@@ -72,7 +72,8 @@ jobs:
       - name: Use this runner's Rust build cache
         run: python3 scripts/ci-runner.py rust-target
       - name: Backend formatting, lint and unit tests
-        run: bash scripts/ci-checks.sh backend
+        # On the VPS: one compile at a time, machine wide (scripts/ci-runner.py compile).
+        run: python3 scripts/ci-runner.py compile -- bash scripts/ci-checks.sh backend
 
   frontend:
     needs: plan
@@ -136,7 +137,8 @@ jobs:
         run: bash scripts/ci-checks.sh security
 
   integration:
-    # Compiles its own tests instead of waiting for the backend checks: the two run side by side.
+    # Compiles its own tests instead of waiting for the backend checks: on the Mac the two run side by
+    # side; on the VPS the compile lock lets only one of them compile at a time.
     needs: plan
     if: needs.plan.outputs.integration == 'true'
     runs-on: ${{ fromJSON(needs.plan.outputs.integration_runs_on) }}
@@ -153,7 +155,8 @@ jobs:
       - name: Compile and validate exhaustive integration inventory
         # Lower priority: this starts with the frontend job (same Mac) and the backend checks
         # (VPS, beside production), whose timing-sensitive tests should win the CPU.
-        run: nice -n 10 python3 scripts/ci-shards.py prepare --artifact-dir "${{ runner.temp }}/kawave-integration"
+        # On the VPS it also waits for any other compile there (scripts/ci-runner.py compile).
+        run: nice -n 10 python3 scripts/ci-runner.py compile -- python3 scripts/ci-shards.py prepare --artifact-dir "${{ runner.temp }}/kawave-integration"
       - name: Run every selected exact integration test in parallel lanes
         # Each lane owns one PostgreSQL container and runs one test at a time; each test gets its own
         # database cloned from a migrated template. Per-job evidence directory: /tmp is shared.
@@ -216,7 +219,7 @@ jobs:
       - name: Use this runner's Rust build cache
         run: python3 scripts/ci-runner.py rust-target
       - name: Compile locked optimized Linux release
-        run: cargo build --locked --release --manifest-path backend/Cargo.toml --bins
+        run: python3 scripts/ci-runner.py compile -- cargo build --locked --release --manifest-path backend/Cargo.toml --bins
       - name: Hand the binaries to the packaging job on this disk
         # Packaging runs on the VPS too, so local disk beats a GitHub artifact round trip. It still
         # verifies the commit and every checksum.
