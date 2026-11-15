@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 397.019,
+      "estimated_seconds": 403.019,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -394,12 +394,20 @@
         {
           "name": "live_tests_custom_properties::catalog_categories_carry_the_shops_own_properties_and_links",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_custom_properties::lookups_and_rollups_read_linked_records_and_posted_totals",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_record_stamps::migration_108_stamps_records_from_their_existing_history",
+          "estimated_seconds": 3.0
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 394.485,
+      "estimated_seconds": 400.485,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -788,12 +796,20 @@
         {
           "name": "live_tests_custom_properties::catalog_built_in_columns_turn_into_the_shops_own_properties",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_custom_properties::built_in_links_read_the_foreign_keys_and_hide_purchasing_from_a_cashier",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_database_views::an_accountant_shares_views_until_the_owner_turns_schema_manage_off",
+          "estimated_seconds": 3.0
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 394.12,
+      "estimated_seconds": 403.12,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -1142,12 +1158,24 @@
         {
           "name": "live_tests_large_shop::large_shop_stays_fast",
           "estimated_seconds": 100.0
+        },
+        {
+          "name": "domain::sales_work::quote_approval::tests::live_tests_quote_approval_shared_view_links",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_custom_properties::the_owner_hides_a_property_from_a_role_or_makes_it_read_only",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_record_stamps::records_carry_who_made_and_last_edited_them_and_their_history",
+          "estimated_seconds": 3.0
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 394.598,
+      "estimated_seconds": 400.598,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1547,6 +1575,14 @@
         },
         {
           "name": "live_tests_custom_properties::status_person_and_id_properties_and_a_type_change_that_asks_first",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_custom_properties::documents_carry_the_shops_own_properties_without_touching_the_books",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_record_stamps::built_in_column_names_are_the_shops_and_only_setup_may_change_them",
           "estimated_seconds": 3.0
         }
       ]
