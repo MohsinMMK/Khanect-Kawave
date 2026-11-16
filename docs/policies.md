@@ -199,7 +199,7 @@ Owner-approved fixes of 3 November 2026:
 - Cancelling or returning a sale voids its warranties (active or expired). Claims already opened stay on record.
 - A phone the shop sold, returned to its supplier or wrote off may be bought or taken in again. It keeps its device record and history: the new intake updates its model, condition, cost and location, adds identifiers it did not have (at most 2 IMEIs and one serial per maker) and voids any warranty still running. Notes are kept.
 - Every identifier entered for one phone must point at the same known phone, or at none. A phone already in stock cannot be taken in again, and one IMEI cannot appear twice in the same purchase.
-- A purchase that took back a phone the shop had before cannot be cancelled; the phone is returned to the supplier or sold instead. An earlier sale or return of that phone cannot be cancelled or returned after it came back.
+- A purchase that took back a phone the shop had before cannot be cancelled; the phone is returned to the supplier or sold instead. When every earlier document that had the phone was cancelled, the shop never had it, so the new purchase cancels like any other. An earlier sale or return of that phone cannot be cancelled or returned after it came back.
 - Opening-balance device intake does not reuse earlier device records yet.
 
 ## Cancelled sales and invoices
