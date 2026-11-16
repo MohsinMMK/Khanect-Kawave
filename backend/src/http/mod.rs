@@ -436,6 +436,7 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/auth/password-set", post(google_auth::password_set))
         .route("/api/pos/bootstrap", get(pos::bootstrap))
         .route("/api/pos/sell-bootstrap", get(pos::sell_bootstrap))
+        .route("/api/pos/sell-variants", get(pos::sell_variants))
         .route("/api/users", get(users::list).post(users::create))
         .route("/api/users/{id}", patch(users::patch))
         .route("/api/settings", get(settings::get).patch(settings::patch))

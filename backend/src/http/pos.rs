@@ -100,6 +100,17 @@ pub async fn sell_bootstrap(
     }))
 }
 
+/// The till's item list alone (the `variants` of the sell bootstrap), so Sell
+/// can refresh it after a catalog change without the rest of the bootstrap.
+pub async fn sell_variants(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<Vec<SellVariant>>, AppError> {
+    user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])?;
+    let pool = user.tenant_pool(&state)?;
+    Ok(Json(list_sell_variants(&pool).await?))
+}
+
 pub async fn transaction_date_readiness(
     State(state): State<AppState>,
     user: AuthUser,

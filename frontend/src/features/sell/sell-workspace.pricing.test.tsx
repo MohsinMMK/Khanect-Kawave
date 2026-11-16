@@ -22,6 +22,8 @@ import {
   registerSellWorkspaceTestHooks,
   removePaymentIfApplied,
   renderSellWorkspace,
+  sellVariant,
+  sellVariantList,
 } from "./sell-workspace.test-support"
 
 vi.mock("@/lib/api", async (importOriginal) =>
@@ -46,8 +48,8 @@ describe("sequential sale", () => {
         return json(foundationDateReadiness("2026-09-15"))
       if (input.endsWith("/api/auth/me"))
         return json({ id: "owner", username: "owner", role: "owner" })
-      if (input.endsWith("/api/variants"))
-        return json([
+      if (input.endsWith("/api/pos/sell-variants"))
+        return sellVariantList([
           {
             id: "case-1",
             product_id: "product-1",
@@ -549,7 +551,7 @@ describe("sequential sale", () => {
     const forms = [
       {
         tab: "Accessory",
-        endpoint: "/api/variants",
+        endpoint: "/api/pos/sell-variants",
         items: [
           {
             id: "accessory-a",
@@ -565,7 +567,7 @@ describe("sequential sale", () => {
             tracking_mode: "quantity",
             is_active: true,
           },
-        ],
+        ].map(sellVariant),
         // Accessories are rows in Find an accessory, picked by item code.
         options: ["A", "B"],
         prices: ["10.00", "20.00"],
@@ -711,8 +713,8 @@ describe("sequential sale", () => {
           return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "owner", username: "owner", role: "owner" })
-        if (input.endsWith("/api/variants")) {
-          return json([
+        if (input.endsWith("/api/pos/sell-variants")) {
+          return sellVariantList([
             {
               id: "accessory",
               sku: "CASE",
@@ -909,8 +911,8 @@ describe("sequential sale", () => {
           return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/auth/me"))
           return json({ id: "cashier", username: "cashier", role: "cashier" })
-        if (input.endsWith("/api/variants")) {
-          return json([
+        if (input.endsWith("/api/pos/sell-variants")) {
+          return sellVariantList([
             {
               id: "cable",
               sku: "CAB-1",
@@ -986,8 +988,8 @@ describe("sequential sale", () => {
             return json(foundationDateReadiness("2026-09-15"))
           if (input.endsWith("/api/auth/me"))
             return json({ id: "owner", username: "owner", role: "owner" })
-          if (input.endsWith("/api/variants")) {
-            return json([
+          if (input.endsWith("/api/pos/sell-variants")) {
+            return sellVariantList([
               {
                 id: "phone-variant",
                 sku: "PHONE",

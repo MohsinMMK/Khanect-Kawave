@@ -103,8 +103,7 @@ import {
   fetchServices,
   fetchSettings,
   fetchVariantUnitProfiles,
-  fetchProducts,
-  fetchVariants,
+  fetchSellVariants,
   fetchWarrantyPolicies,
   resolvePrice,
 } from "@/lib/api"
@@ -144,20 +143,19 @@ import type {
   SellCustomer,
   SellService,
   SellVariant,
-  Variant,
 } from "@/lib/types"
 
 import { SellCart, type CartLine, type ConversionPreview } from "./sell-cart"
 import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
 import {
   ARCHIVED_PRODUCT_ITEM_MESSAGE,
-  archivedProductVariantIds,
   cartDeviceIds,
   resolveLinePrice,
   deviceCartLine,
   deviceLookupCode,
   editAccessoryLine,
   editPricedLine,
+  itemLeftSell,
   EMPTY_BARCODE_MESSAGE,
   EMPTY_IDENTIFIER_MESSAGE,
   lookupSellableDevice,
@@ -290,44 +288,38 @@ export function SellWorkspace({
     queryKey: keys.sellCustomers,
     queryFn: fetchParties,
   })
-  const variants = useQuery<(SellVariant | Variant)[]>({
+  // The till's items carry their product name, brand, type and specs, so
+  // Sell reads no catalog or product list.
+  const variants = useQuery<SellVariant[]>({
     queryKey: keys.sellVariants,
-    queryFn: () => fetchVariants(),
+    queryFn: fetchSellVariants,
   })
-  // Product names only enrich item titles; a failed read leaves item names.
-  const catalogVariants = useQuery({
-    queryKey: keys.variants,
-    queryFn: () => fetchVariants(),
-    enabled: open,
-    staleTime: STALE.reference,
-  })
-  const products = useQuery({
-    queryKey: keys.products,
-    queryFn: fetchProducts,
-    enabled: open,
-    staleTime: STALE.reference,
-  })
-  const itemTitles = useMemo<ReadonlyMap<string, string>>(() => {
-    const productNames = new Map(
-      (products.data ?? []).map((product) => [product.id, product.name])
-    )
-    return new Map(
-      (catalogVariants.data ?? []).map((variant) => [
-        variant.id,
-        variantTitle(variant, productNames),
-      ])
-    )
-  }, [catalogVariants.data, products.data])
-  // Archiving a product takes its items out of Sell: lists leave them out and
-  // a scan or typed IMEI of one is refused.
-  const archivedVariantIds = useMemo(
+  const itemTitles = useMemo<ReadonlyMap<string, string>>(
     () =>
-      archivedProductVariantIds(products.data, [
-        ...(catalogVariants.data ?? []),
-        ...(variants.data ?? []),
-      ]),
-    [products.data, catalogVariants.data, variants.data]
+      new Map(
+        (variants.data ?? []).map((variant) => [
+          variant.id,
+          variantTitle(variant),
+        ])
+      ),
+    [variants.data]
   )
+  // Archiving a product takes its items out of the till's list, so a scan or
+  // typed IMEI of one is refused. The list may predate a new item: a miss
+  // reads it again before refusing.
+  async function scannedItemLeftSell(variantId: string): Promise<boolean> {
+    if (variants.data?.some((variant) => variant.id === variantId)) return false
+    try {
+      const fresh = await queryClient.fetchQuery({
+        queryKey: keys.sellVariants,
+        queryFn: fetchSellVariants,
+        staleTime: 0,
+      })
+      return itemLeftSell(fresh, variantId)
+    } catch {
+      return false
+    }
+  }
   const unitProfiles = useQuery({
     queryKey: keys.catalogUnitProfiles,
     queryFn: fetchVariantUnitProfiles,
@@ -484,48 +476,28 @@ export function SellWorkspace({
         })),
     [parties.data]
   )
-  // Brand and type come from the product; until products load, the finder
-  // still searches names and codes.
-  const accessoryChoices = useMemo<AccessoryChoice[]>(() => {
-    const productIds = new Map(
-      (catalogVariants.data ?? []).map((variant) => [
-        variant.id,
-        variant.product_id,
-      ])
-    )
-    const productsById = new Map(
-      (products.data ?? []).map((product) => [product.id, product])
-    )
-    return (variants.data ?? [])
-      .filter(
-        (variant) =>
-          variant.tracking_mode === "quantity" &&
-          variant.is_active &&
-          !archivedVariantIds.has(variant.id)
-      )
-      .map((variant) => {
-        const product = productsById.get(productIds.get(variant.id) ?? "")
-        return {
+  // Brand, type and specs come with each item from the till's list.
+  const accessoryChoices = useMemo<AccessoryChoice[]>(
+    () =>
+      (variants.data ?? [])
+        .filter(
+          (variant) => variant.tracking_mode === "quantity" && variant.is_active
+        )
+        .map((variant) => ({
           id: variant.id,
           title: itemTitles.get(variant.id) ?? variant.name,
-          brand: product?.brand_name ?? product?.brand ?? "",
-          brandLogo: product?.brand_id
-            ? { id: product.brand_id, hasLogo: Boolean(product.brand_has_logo) }
+          brand: variant.brand_name,
+          brandLogo: variant.brand_id
+            ? { id: variant.brand_id, hasLogo: variant.brand_has_logo }
             : null,
-          type: product?.category_name ?? "",
+          type: variant.category_name ?? "",
           sku: variant.sku,
           barcode: variant.barcode,
           unit: variant.base_unit_symbol,
-          specs: product?.attributes ?? [],
-        }
-      })
-  }, [
-    variants.data,
-    catalogVariants.data,
-    products.data,
-    itemTitles,
-    archivedVariantIds,
-  ])
+          specs: variant.attributes,
+        })),
+    [variants.data, itemTitles]
+  )
   const selectedAccessoryProfile = (unitProfiles.data ?? []).find(
     (profile) => profile.variant_id === accessoryId
   )
@@ -931,7 +903,7 @@ export function SellWorkspace({
         setBarcodeScanError(result.message)
         return
       }
-      if (archivedVariantIds.has(result.value.id)) {
+      if (await scannedItemLeftSell(result.value.id)) {
         setBarcodeScanError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
         return
       }
@@ -963,7 +935,7 @@ export function SellWorkspace({
         return
       }
       const device = found.value
-      if (archivedVariantIds.has(device.variant_id)) {
+      if (await scannedItemLeftSell(device.variant_id)) {
         setLookupError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
         return
       }
@@ -1024,7 +996,7 @@ export function SellWorkspace({
       return
     }
     // The product may have been archived after the accessory was chosen.
-    if (archivedVariantIds.has(accessoryId)) {
+    if (itemLeftSell(variants.data, accessoryId)) {
       setAccessoryPriceError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
       return
     }

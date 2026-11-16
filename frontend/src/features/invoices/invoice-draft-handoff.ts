@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query"
 
 import {
   fetchProducts,
+  fetchSellVariants,
   fetchServices,
   fetchVariantUnitProfiles,
   fetchVariants,
@@ -52,9 +53,9 @@ export async function loadDraftCatalog(
 ): Promise<DraftCatalog> {
   const [variants, services, profiles, products, catalogVariants] =
     await Promise.all([
-      queryClient.ensureQueryData<(SellVariant | Variant)[]>({
+      queryClient.ensureQueryData<SellVariant[]>({
         queryKey: keys.sellVariants,
-        queryFn: () => fetchVariants(),
+        queryFn: fetchSellVariants,
       }),
       queryClient.ensureQueryData<SellService[]>({
         queryKey: keys.sellServices,

@@ -264,7 +264,9 @@ export async function resumeHeldCart(
   }
   authority.assertCurrent()
   queryClient.setQueryData(keys.sellCash, sessions)
-  queryClient.setQueryData(keys.sellVariants, variants)
+  // The till's list holds only sellable items with product facts, so it is
+  // read again rather than replaced with every catalog item.
+  void queryClient.invalidateQueries({ queryKey: keys.sellVariants })
   queryClient.setQueryData(keys.sellServices, services)
   queryClient.setQueryData(keys.catalogUnitProfiles, profiles)
   return {

@@ -335,6 +335,17 @@ pub struct SellVariant {
     pub reference_cost: Option<String>,
     pub base_unit_symbol: Option<String>,
     pub is_active: bool,
+    /// Product facts the till shows beside the item, so Sell needs no
+    /// separate catalog or product read.
+    pub product_id: String,
+    pub product_name: String,
+    pub trim_name: Option<String>,
+    pub brand_id: Option<String>,
+    /// The brand record's name, else the product's own brand text.
+    pub brand_name: String,
+    pub brand_has_logo: bool,
+    pub category_name: Option<String>,
+    pub attributes: Vec<CatalogAttribute>,
 }
 
 #[derive(Debug, Serialize)]
@@ -349,10 +360,17 @@ pub struct SellService {
 pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppError> {
     let rows = sqlx::query(
         "SELECT v.id, v.sku, v.barcode, v.name, v.tracking_mode, v.base_selling_price,
-                v.reference_cost, u.symbol AS base_unit_symbol
+                v.reference_cost, u.symbol AS base_unit_symbol,
+                p.id AS product_id, p.name AS product_name, t.name AS trim_name,
+                p.brand_id, COALESCE(b.name, p.brand, '') AS brand_name,
+                (b.logo IS NOT NULL) AS brand_has_logo, c.name AS category_name,
+                p.attributes
          FROM variants v
          JOIN products p ON p.id = v.product_id
          LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
+         LEFT JOIN product_trims t ON t.id = v.trim_id
+         LEFT JOIN brands b ON b.id = p.brand_id
+         LEFT JOIN catalog_categories c ON c.id = p.category_id
          WHERE v.is_active AND p.is_active
          ORDER BY v.sku",
     )
@@ -374,6 +392,16 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
                     .map(money_string),
                 base_unit_symbol: row.try_get("base_unit_symbol")?,
                 is_active: true,
+                product_id: row.try_get("product_id")?,
+                product_name: row.try_get("product_name")?,
+                trim_name: row.try_get("trim_name")?,
+                brand_id: row.try_get("brand_id")?,
+                brand_name: row.try_get("brand_name")?,
+                brand_has_logo: row.try_get("brand_has_logo")?,
+                category_name: row.try_get("category_name")?,
+                // Specs only describe the item; a product with unreadable
+                // saved attributes still sells.
+                attributes: serde_json::from_value(row.try_get("attributes")?).unwrap_or_default(),
             })
         })
         .collect()

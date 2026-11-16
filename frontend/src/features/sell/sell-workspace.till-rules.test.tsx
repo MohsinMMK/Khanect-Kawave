@@ -11,6 +11,7 @@ import {
   openMoreDetails,
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
+  sellVariantList,
 } from "./sell-workspace.test-support"
 
 vi.mock("@/lib/api", async (importOriginal) =>
@@ -76,30 +77,23 @@ function phoneFixture({
           warranties: [],
         },
       ])
-    if (input.endsWith("/api/variants"))
-      return json([
-        {
-          id: "phone",
-          product_id: "product",
-          sku: "PHONE",
-          name: "Phone",
-          tracking_mode: "serialized",
-          is_active: true,
-        },
-      ])
-    if (input.endsWith("/api/products"))
-      return json([
-        {
-          id: "product",
-          name: "Phone",
-          brand: "",
-          category_id: null,
-          category_name: null,
-          attributes: [],
-          notes: "",
-          is_active: productActive,
-        },
-      ])
+    if (input.endsWith("/api/pos/sell-variants"))
+      // An archived product's items leave the till's sell list.
+      return sellVariantList(
+        productActive
+          ? [
+              {
+                id: "phone",
+                product_id: "product",
+                product_name: "Phone",
+                sku: "PHONE",
+                name: "Phone",
+                tracking_mode: "serialized",
+                is_active: true,
+              },
+            ]
+          : []
+      )
     if (input.includes("/api/pricing/resolve"))
       return json({
         price: savedPrice,
@@ -147,7 +141,10 @@ describe("Sell till rules", () => {
   it("refuses a phone whose product is archived", async () => {
     const { fetchMock } = phoneFixture({ productActive: false })
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith("/api/products", expect.anything())
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/pos/sell-variants",
+        expect.anything()
+      )
     )
     const user = userEvent.setup()
     await typeImei(user)

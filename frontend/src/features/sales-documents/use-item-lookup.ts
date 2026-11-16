@@ -89,9 +89,9 @@ function productNameOf(
   variant: CatalogVariant,
   productNames: ProductNames
 ): string | undefined {
-  return "product_id" in variant
-    ? productNames.get(variant.product_id)?.trim() || undefined
-    : undefined
+  // Sell's items carry their product name; catalog variants look it up.
+  if ("product_name" in variant) return variant.product_name.trim() || undefined
+  return productNames.get(variant.product_id)?.trim() || undefined
 }
 
 /**

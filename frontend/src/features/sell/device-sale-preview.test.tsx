@@ -4,8 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { DeviceSalePreview } from "./device-sale-preview"
 import {
   fetchDevices,
-  fetchProducts,
-  fetchVariants,
+  fetchSellVariants,
   fetchVariantImages,
   fetchVariantSuppliers,
 } from "@/lib/api"
@@ -13,8 +12,7 @@ import type { DeviceView } from "@/lib/types"
 
 vi.mock("@/lib/api", () => ({
   fetchDevices: vi.fn(),
-  fetchProducts: vi.fn(),
-  fetchVariants: vi.fn(),
+  fetchSellVariants: vi.fn(),
   fetchVariantImages: vi.fn(),
   fetchVariantSuppliers: vi.fn(),
   brandLogoUrl: (id: string) => `/brand/${id}`,
@@ -63,34 +61,24 @@ function client() {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(fetchDevices).mockResolvedValue([device])
-  vi.mocked(fetchVariants).mockResolvedValue([
+  vi.mocked(fetchSellVariants).mockResolvedValue([
     {
       id: "variant-1",
-      product_id: "product-1",
-      trim_id: null,
-      trim_name: "Pro",
       sku: "PHONE-1",
       barcode: null,
       name: "256 GB Black",
       tracking_mode: "serialized",
-      condition_default: "new",
-      required_identifier_kind: "imei",
       base_selling_price: "500.00",
+      base_unit_symbol: null,
       is_active: true,
-    },
-  ])
-  vi.mocked(fetchProducts).mockResolvedValue([
-    {
-      id: "product-1",
-      name: "Phone",
-      brand: "Demo",
+      product_id: "product-1",
+      product_name: "Phone",
+      trim_name: "Pro",
       brand_id: "brand-1",
+      brand_name: "Demo",
       brand_has_logo: true,
-      category_id: null,
       category_name: null,
       attributes: [{ name: "Color", value: "Black" }],
-      notes: "",
-      is_active: true,
     },
   ])
   vi.mocked(fetchVariantImages).mockResolvedValue([

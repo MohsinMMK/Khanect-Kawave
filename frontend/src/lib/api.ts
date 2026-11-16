@@ -84,6 +84,7 @@ import type {
   PartyNoteList,
   PosBootstrap,
   SellBootstrap,
+  SellVariant,
   PartyBalance,
   CreditApplicationRequest,
   OpenPartyDocument,
@@ -170,6 +171,11 @@ export function fetchPosBootstrap() {
 
 export function fetchSellBootstrap() {
   return apiRequest<SellBootstrap>("GET", "/api/pos/sell-bootstrap")
+}
+
+/** The till's items alone: active items of active products, with product facts. */
+export function fetchSellVariants() {
+  return apiRequest<SellVariant[]>("GET", "/api/pos/sell-variants")
 }
 
 export function fetchUsers() {

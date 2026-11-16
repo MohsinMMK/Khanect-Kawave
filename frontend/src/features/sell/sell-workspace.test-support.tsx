@@ -27,6 +27,33 @@ export const json = (data: unknown, status = 200) =>
     headers: { "Content-Type": "application/json" },
   })
 
+/**
+ * An item as the till's list (`/api/pos/sell-variants`) returns it, with its
+ * product facts. A blank product name leaves the item name as its title.
+ */
+export function sellVariant<T extends { id: string }>(item: T) {
+  return {
+    barcode: null,
+    base_selling_price: null,
+    base_unit_symbol: null,
+    is_active: true,
+    product_id: `${item.id}-product`,
+    product_name: "",
+    trim_name: null,
+    brand_id: null,
+    brand_name: "",
+    brand_has_logo: false,
+    category_name: null,
+    attributes: [],
+    ...item,
+  }
+}
+
+/** A `/api/pos/sell-variants` response holding these items. */
+export function sellVariantList<T extends { id: string }>(items: T[]) {
+  return json(items.map(sellVariant))
+}
+
 export function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (reason?: unknown) => void

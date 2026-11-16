@@ -11,6 +11,7 @@ import {
   openMoreDetails,
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
+  sellVariantList,
 } from "./sell-workspace.test-support"
 import type { CashSessionView } from "@/lib/types"
 
@@ -66,8 +67,8 @@ describe("cashier sale review", () => {
         return json(options.tills?.() ?? [till])
       if (input.endsWith("/api/services"))
         return json([{ id: "setup", name: "Setup", is_active: true }])
-      if (input.endsWith("/api/variants"))
-        return json([
+      if (input.endsWith("/api/pos/sell-variants"))
+        return sellVariantList([
           {
             id: "phone",
             sku: "PHONE",

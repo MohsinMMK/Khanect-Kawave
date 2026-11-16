@@ -247,7 +247,8 @@ function stubApi(
         return json(foundationDateReadiness("2026-10-08"))
       if (path === "/api/periods/open") return json([october])
       if (path === "/api/parties") return json(customers)
-      if (path === "/api/variants") return json(variants)
+      if (path === "/api/variants" || path === "/api/pos/sell-variants")
+        return json(variants)
       if (path === "/api/services") return json(services)
       if (path === "/api/settings")
         return json({

@@ -146,7 +146,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `PATCH /api/settings` | Y | N | N |
 | `PATCH /api/settings/documents`, `POST/DELETE /api/settings/logo` | Y | Y | N |
 | `GET /api/readiness` | Y | N | N |
-| `GET /api/pos/bootstrap`, `/api/pos/sell-bootstrap`, `/api/home-summary`, `/api/operational-alerts`, `/api/transaction-date` | Y | Y | Y |
+| `GET /api/pos/bootstrap`, `/api/pos/sell-bootstrap`, `/api/pos/sell-variants`, `/api/home-summary`, `/api/operational-alerts`, `/api/transaction-date` | Y | Y | Y |
 | `GET /api/calendar` (app dates follow the source reads), `POST /api/calendar/events`, `/api/calendar/events/{id}/update` (any event) | Y | Y | Y |
 | `GET /api/calendar/activity`, `GET /api/calendar/activity/day` (each kind follows the register it comes from, see [Shop activity](#shop-activity)) | Y | Y | Y, narrower |
 | `POST /api/calendar/events/{id}/remove` | Y (any) | Y (own only) | Y (own only) |
@@ -529,7 +529,7 @@ Freezing: a new sale snapshot captures payment details, footer, return policy, t
 ### POS bootstrap, home, alerts and dates
 
 - `GET /api/pos/bootstrap` → `{settings, open_periods, parties, variants, services, cash_sessions, warranty_policies, products}` (same shapes as the list GETs). Cashiers receive every open till plus their own past tills; owners/accountants the shop-wide list.
-- `GET /api/pos/sell-bootstrap` → `{open_periods, customers, variants, services, cash_sessions}` with every open till for all roles. `variants` holds only active items of active products, each with its `reference_cost`; an archived product's items leave Sell.
+- `GET /api/pos/sell-bootstrap` → `{open_periods, customers, variants, services, cash_sessions}` with every open till for all roles. `variants` holds only active items of active products, each with its `reference_cost` and product facts (name, trim, brand id/name/logo flag, category, specs); an archived product's items leave Sell. `GET /api/pos/sell-variants` returns that list alone.
 - `GET /api/home-summary` → `{sales_total, transactions, available_devices, catalog_empty, parties_empty}` for the current shop day (posted sales after line discounts, counted on their business date `transaction_date` so a back-dated sale posted today is not today's; legacy sales without one use the shop-time day of `posted_at`; reversed documents, sales with a posted reversal and returns excluded; devices `available` only). `catalog_empty` is true while the shop has no product and `parties_empty` while it has no customer or supplier, active or not.
 - `GET /api/operational-alerts` → current snapshot of persisted conditions with links to till, due, reorder, sales/fulfillment or warranty workspaces. "Till is closed" appears only when no till is open in the shop. No state changes or notifications.
 - `GET /api/transaction-date` → `{timezone (the shop's IANA zone, such as "Asia/Qatar"), today, earliest_transaction_date, can_post_historical, historical_posting_enabled, reason_max_length: 500, reason_length_unit: "unicode_scalar_values", historical_money_operations: ["customer_receipt", "supplier_payment", "customer_deposit", "supplier_advance"]}`. `can_post_historical` is true for owner/accountant.

@@ -11,6 +11,7 @@ import {
   openMoreDetails,
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
+  sellVariantList,
 } from "./sell-workspace.test-support"
 
 vi.mock("@/lib/api", async (importOriginal) =>
@@ -87,8 +88,8 @@ function a3Fixture(
           warranties: [],
         },
       ])
-    if (input.endsWith("/api/variants"))
-      return json([
+    if (input.endsWith("/api/pos/sell-variants"))
+      return sellVariantList([
         {
           id: "phone",
           product_id: "product",

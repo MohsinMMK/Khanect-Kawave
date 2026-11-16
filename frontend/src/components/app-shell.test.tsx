@@ -79,6 +79,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   fetchOpenPeriods: async () => [],
   fetchParties: async () => [],
   fetchVariants: async () => [],
+  fetchSellVariants: async () => [],
   fetchServices: async () => [],
   fetchCashSessions: async () => [],
   fetchSellBootstrap: async () => ({

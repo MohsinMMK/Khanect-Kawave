@@ -15,6 +15,7 @@ import {
   pickAccessory,
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
+  sellVariantList,
 } from "./sell-workspace.test-support"
 
 vi.mock("@/lib/api", async (importOriginal) =>
@@ -181,7 +182,8 @@ describe("sale cart", () => {
   it("adds a repeated accessory to its line, refreshes the preview on edits and joins the quantity saved meanwhile", async () => {
     let gate: Promise<void> | undefined
     stubFetch(async (input) => {
-      if (input.endsWith("/api/variants")) return json([caseVariant])
+      if (input.endsWith("/api/pos/sell-variants"))
+        return sellVariantList([caseVariant])
       if (input.includes("/api/pricing/resolve")) {
         await gate
         return basePrice()
@@ -244,7 +246,8 @@ describe("sale cart", () => {
   it("blocks cashier price overrides on edit", async () => {
     stubFetch(
       (input) => {
-        if (input.endsWith("/api/variants")) return json([caseVariant])
+        if (input.endsWith("/api/pos/sell-variants"))
+          return sellVariantList([caseVariant])
         if (input.includes("/api/pricing/resolve")) return basePrice()
         return undefined
       },
@@ -271,7 +274,8 @@ describe("sale cart", () => {
   it("lets a cashier with the price permission change a saved price", async () => {
     stubFetch(
       (input) => {
-        if (input.endsWith("/api/variants")) return json([caseVariant])
+        if (input.endsWith("/api/pos/sell-variants"))
+          return sellVariantList([caseVariant])
         if (input.includes("/api/pricing/resolve")) return basePrice()
         return undefined
       },
@@ -298,7 +302,8 @@ describe("sale cart", () => {
   it("accepts a fractional pack quantity converting to whole stock and rejects one converting to fractional stock", async () => {
     const conversionBodies: { pack_version_id: string; quantity: string }[] = []
     stubFetch((input, init) => {
-      if (input.endsWith("/api/variants")) return json([cableVariant])
+      if (input.endsWith("/api/pos/sell-variants"))
+        return sellVariantList([cableVariant])
       if (input.endsWith("/api/catalog/unit-profiles"))
         return json([cableProfile])
       if (input.endsWith("/api/catalog/conversions/validate"))
@@ -329,8 +334,8 @@ describe("sale cart", () => {
 
   it("requires confirmation for an owner's device, saved accessory and pack price edits", async () => {
     stubFetch((input, init) => {
-      if (input.endsWith("/api/variants"))
-        return json([
+      if (input.endsWith("/api/pos/sell-variants"))
+        return sellVariantList([
           caseVariant,
           cableVariant,
           {
@@ -400,7 +405,8 @@ describe("sale cart", () => {
     const editPricing = deferred<Response>()
     let pricingCalls = 0
     const fetchMock = stubFetch((input) => {
-      if (input.endsWith("/api/variants")) return json([caseVariant])
+      if (input.endsWith("/api/pos/sell-variants"))
+        return sellVariantList([caseVariant])
       if (input.includes("/api/pricing/resolve")) {
         pricingCalls += 1
         return pricingCalls <= 2 ? basePrice() : editPricing.promise
@@ -451,7 +457,8 @@ describe("sale cart", () => {
             is_active: true,
           }))
         )
-      if (input.endsWith("/api/variants")) return json([caseVariant])
+      if (input.endsWith("/api/pos/sell-variants"))
+        return sellVariantList([caseVariant])
       if (input.includes("/api/pricing/resolve"))
         // A and B have a group price matching the override; Trade does not.
         return /party_id=customer-[ab]/.test(input)
@@ -512,6 +519,15 @@ describe("sale cart", () => {
       JSON.stringify({ suffix: "tab" })
     )
     const fetchMock = stubFetch((input) => {
+      if (input.endsWith("/api/pos/sell-variants"))
+        return sellVariantList([
+          {
+            id: "variant",
+            sku: "PHONE",
+            name: "Phone",
+            tracking_mode: "device",
+          },
+        ])
       if (input.includes("/api/devices?imei=001234"))
         return json([
           {

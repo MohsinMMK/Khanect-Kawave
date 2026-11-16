@@ -200,7 +200,7 @@ export function useCatalogEditing(access: {
       },
       brand: async (id, patch) => {
         await businessAction(() => updateBrand(id, patch))
-        await refresh(keys.brands, keys.products)
+        await refresh(keys.brands, keys.products, keys.sellVariants)
       },
       service: async (id, patch) => {
         await businessAction(() => updateService(id, patch))

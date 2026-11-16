@@ -21,7 +21,7 @@ import {
 } from "@/lib/money"
 import { shopCurrency } from "@/lib/shop-location"
 import { deviceStatusPhrase } from "@/lib/staff-labels"
-import type { DeviceView, Product, ResolvedPrice, Variant } from "@/lib/types"
+import type { DeviceView, ResolvedPrice, Variant } from "@/lib/types"
 import {
   editedLinePrice,
   REPEATED_LINE_ATTENTION,
@@ -91,28 +91,17 @@ export const ARCHIVED_PRODUCT_ITEM_MESSAGE =
   "This item's product is archived, so it can't be sold."
 
 /**
- * Items whose product is archived. Archiving a product takes its items out
- * of Sell although each item stays active; until products load, none are
- * known and nothing is left out.
+ * Whether an item has left Sell. The till's list holds only active items of
+ * active products, so archiving a product takes its items out although each
+ * item stays active; until the list loads, nothing is left out.
  */
-export function archivedProductVariantIds(
-  products: readonly Pick<Product, "id" | "is_active">[] | undefined,
-  variants: readonly { id: string; product_id?: string }[]
-): ReadonlySet<string> {
-  const archivedProducts = new Set(
-    (products ?? [])
-      .filter((product) => !product.is_active)
-      .map((product) => product.id)
-  )
-  if (archivedProducts.size === 0) return new Set()
-  return new Set(
-    variants
-      .filter(
-        (variant) =>
-          variant.product_id !== undefined &&
-          archivedProducts.has(variant.product_id)
-      )
-      .map((variant) => variant.id)
+export function itemLeftSell(
+  sellVariants: readonly { id: string }[] | undefined,
+  variantId: string
+): boolean {
+  return (
+    sellVariants !== undefined &&
+    !sellVariants.some((variant) => variant.id === variantId)
   )
 }
 

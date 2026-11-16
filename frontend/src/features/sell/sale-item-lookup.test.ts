@@ -9,11 +9,11 @@ import { ApiRequestError } from "@/lib/http"
 import { setShopLocation } from "@/lib/shop-location"
 import type { DeviceView, ResolvedPrice, Variant } from "@/lib/types"
 import {
-  archivedProductVariantIds,
   cartDeviceIds,
   deviceCartLine,
   editAccessoryLine,
   editPricedLine,
+  itemLeftSell,
   lookupSellableDevice,
   lookupVariantByBarcode,
   planAccessoryRepeat,
@@ -618,28 +618,15 @@ describe("repeated accessories and services", () => {
   })
 })
 
-describe("archivedProductVariantIds", () => {
-  it("lists the items of archived products only", () => {
-    const ids = archivedProductVariantIds(
-      [
-        { id: "kept", is_active: true },
-        { id: "archived", is_active: false },
-      ],
-      [
-        { id: "case", product_id: "kept" },
-        { id: "phone", product_id: "archived" },
-        { id: "phone", product_id: "archived" },
-        // A bootstrap item carries no product and is never left out.
-        { id: "cable" },
-      ]
-    )
-    expect([...ids]).toEqual(["phone"])
+describe("itemLeftSell", () => {
+  it("refuses an item the till's list no longer holds", () => {
+    const list = [{ id: "case" }, { id: "phone" }]
+    expect(itemLeftSell(list, "case")).toBe(false)
+    // An archived product's items leave the list.
+    expect(itemLeftSell(list, "archived-phone")).toBe(true)
   })
 
-  it("leaves nothing out until products load", () => {
-    expect(
-      archivedProductVariantIds(undefined, [{ id: "phone", product_id: "p" }])
-        .size
-    ).toBe(0)
+  it("leaves nothing out until the list loads", () => {
+    expect(itemLeftSell(undefined, "phone")).toBe(false)
   })
 })

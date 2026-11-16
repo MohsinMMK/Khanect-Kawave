@@ -22,6 +22,7 @@ import {
   registerSellWorkspaceTestHooks,
   removePaymentIfApplied,
   renderSellWorkspace,
+  sellVariantList,
 } from "./sell-workspace.test-support"
 
 vi.mock("@/lib/api", async (importOriginal) =>
@@ -56,8 +57,8 @@ describe("sale outcome recovery", () => {
               ends_on: "2026-09-30",
             },
           ])
-        if (input.endsWith("/api/variants"))
-          return json([
+        if (input.endsWith("/api/pos/sell-variants"))
+          return sellVariantList([
             {
               id: "accessory",
               sku: "CASE",

@@ -10,8 +10,7 @@ import { SectionTitle } from "@/components/workspace-heading"
 import {
   brandLogoUrl,
   fetchDevices,
-  fetchProducts,
-  fetchVariants,
+  fetchSellVariants,
   fetchVariantImages,
   fetchVariantSuppliers,
   variantImageUrl,
@@ -54,18 +53,13 @@ export function DeviceSalePreview({
     staleTime: 0,
   })
   const device = code === settledCode ? deviceQuery.data : null
+  // The till's items carry their product name, brand and specs.
   const variants = useQuery({
-    queryKey: keys.variants,
-    queryFn: () => fetchVariants(),
-    enabled: Boolean(device),
-  })
-  const products = useQuery({
-    queryKey: keys.products,
-    queryFn: fetchProducts,
+    queryKey: keys.sellVariants,
+    queryFn: fetchSellVariants,
     enabled: Boolean(device),
   })
   const variant = variants.data?.find((item) => item.id === device?.variant_id)
-  const product = products.data?.find((item) => item.id === variant?.product_id)
   const variantId = device?.variant_id ?? ""
   const images = useQuery({
     queryKey: keys.variantImages(variantId),
@@ -120,25 +114,26 @@ export function DeviceSalePreview({
             <img
               className="size-full object-contain"
               src={variantImageUrl(variantId, image.id)}
-              alt={product?.name ?? variant?.name ?? "Device"}
+              alt={variant?.product_name ?? variant?.name ?? "Device"}
             />
           </IconTile>
         ) : null}
         <div className="min-w-0 flex-1">
           <SectionTitle level={3} size="sm" className="break-words">
-            {[product?.name, variant?.name].filter(Boolean).join(" · ") ||
-              "Device"}
+            {[variant?.product_name, variant?.name]
+              .filter(Boolean)
+              .join(" · ") || "Device"}
           </SectionTitle>
-          {product ? (
+          {variant ? (
             <div className="mt-1 flex items-center gap-2">
-              {product.brand_id && product.brand_has_logo ? (
+              {variant.brand_id && variant.brand_has_logo ? (
                 <img
-                  src={brandLogoUrl(product.brand_id)}
+                  src={brandLogoUrl(variant.brand_id)}
                   alt=""
                   className="size-6 object-contain"
                 />
               ) : null}
-              <span>{product.brand_name ?? product.brand}</span>
+              <span>{variant.brand_name}</span>
             </div>
           ) : null}
           <div className="mt-2">
@@ -176,7 +171,7 @@ export function DeviceSalePreview({
                   : []),
               ]
             : []),
-          ...(product?.attributes ?? []),
+          ...(variant?.attributes ?? []),
           ...device.identifiers.map((item, index) => ({
             name: `${staffLabel(item.identifier_type)}${device.identifiers.filter((entry) => entry.identifier_type === item.identifier_type).length > 1 ? ` ${index + 1}` : ""}`,
             value: item.value,
@@ -218,7 +213,7 @@ export function DeviceSalePreview({
           </div>
         ) : null}
       </dl>
-      {variants.error || products.error || images.error || suppliers.error ? (
+      {variants.error || images.error || suppliers.error ? (
         <p role="status" className="text-muted-foreground">
           Some catalog details could not load.{" "}
           <Button
@@ -226,7 +221,6 @@ export function DeviceSalePreview({
             variant="link"
             onClick={() => {
               void variants.refetch()
-              void products.refetch()
               void images.refetch()
               if (canViewSuppliers) void suppliers.refetch()
             }}

@@ -2064,6 +2064,16 @@ export type SellVariant = {
   reference_cost?: string | null
   base_unit_symbol: string | null
   is_active: boolean
+  /** Product facts shown beside the item, so Sell reads no product list. */
+  product_id: string
+  product_name: string
+  trim_name: string | null
+  brand_id: string | null
+  /** The brand record's name, else the product's own brand text. */
+  brand_name: string
+  brand_has_logo: boolean
+  category_name: string | null
+  attributes: CatalogAttribute[]
 }
 
 export type SellService = {
