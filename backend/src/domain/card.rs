@@ -128,9 +128,9 @@ pub async fn post_card_settlement(
     }
     let clearing_acct = account_by_purpose(&mut tx, "card_clearing").await?;
     let ledger_outstanding: Decimal = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(jl.debit_amount - jl.credit_amount),0)
-         FROM journal_lines jl JOIN journals j ON j.id=jl.journal_id
-         WHERE jl.account_id=$1",
+        "SELECT COALESCE(SUM(debit_amount - credit_amount),0)
+         FROM journal_lines
+         WHERE account_id=$1",
     )
     .bind(&clearing_acct)
     .fetch_one(&mut *tx)
