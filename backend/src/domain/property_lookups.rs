@@ -303,8 +303,8 @@ pub(super) async fn computed_values(
         let mut targets: Vec<String> = links.values().flatten().cloned().collect();
         targets.sort();
         targets.dedup();
-        // A count of invoices or bills counts posted ones only, whichever
-        // link leads to them.
+        // A count of invoices or bills counts posted, unreversed ones only,
+        // whichever link leads to them.
         let posted_only = has_total(target_kind)
             && property.property_type == PropertyType::Rollup
             && source.aggregate == Some(Aggregate::Count);
@@ -394,11 +394,19 @@ async fn posted_documents(
     if targets.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let ids: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM documents WHERE id = ANY($1) AND status = 'posted'")
-            .bind(targets)
-            .fetch_all(pool)
-            .await?;
+    // As the sums read them: one reversed since no longer counts.
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT d.id FROM documents d
+         WHERE d.id = ANY($1) AND d.status = 'posted'
+           AND NOT EXISTS (
+               SELECT 1 FROM documents rev
+               WHERE rev.originating_document_id = d.id
+                 AND rev.doc_type = 'reversal' AND rev.status = 'posted'
+           )",
+    )
+    .bind(targets)
+    .fetch_all(pool)
+    .await?;
     Ok(ids.into_iter().map(|id| (id, Figure::default())).collect())
 }
 
@@ -481,7 +489,7 @@ async fn read_figures(
             .bind(targets)
             .fetch_all(pool)
             .await?;
-            // An ID's newest numbers, as the list shows them unstored.
+            // An ID's numbers not stored yet, as the next write stores them.
             if property.property_type == PropertyType::UniqueId {
                 rows.extend(
                     pending_ids(pool, property.record_kind, &property.id, Some(targets)).await?,
@@ -646,7 +654,8 @@ mod tests {
 
     #[test]
     fn a_count_of_documents_counts_the_posted_ones_only() {
-        // `posted_documents` lists posted documents only; a draft is absent.
+        // `posted_documents` lists posted, unreversed documents only; a
+        // draft or reversed one is absent.
         let posted = figures(&[("posted-1", "0"), ("posted-2", "0")]);
         assert_eq!(
             rollup_value(

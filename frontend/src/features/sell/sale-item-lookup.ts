@@ -88,7 +88,7 @@ export async function resolveLinePrice({
 }
 
 export const ARCHIVED_PRODUCT_ITEM_MESSAGE =
-  "This item's product is archived, so it can't be sold."
+  "This item or its product is archived, so it can't be sold."
 
 /**
  * Whether an item has left Sell. The till's list holds only active items of

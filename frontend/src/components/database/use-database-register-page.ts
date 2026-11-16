@@ -924,15 +924,16 @@ export function useDatabaseRegisterPage<
     load: remote
       ? async (limit) => {
           const collected = await collect(limit)
-          const rows = narrowLoaded(collected.rows)
           // The shop's own columns read the values of every collected row,
-          // not only the rows the screen loaded.
+          // not only the rows the screen loaded. Read them before narrowing,
+          // which filters and sorts by those columns too.
           if (properties && properties.enabled !== false)
             await loadCustomExportValues(
               queryClient,
               properties.kind,
-              rows.map(properties.rowId ?? definition.rowId)
+              collected.rows.map(properties.rowId ?? definition.rowId)
             )
+          const rows = narrowLoaded(collected.rows)
           return { ...collected, rows }
         }
       : undefined,

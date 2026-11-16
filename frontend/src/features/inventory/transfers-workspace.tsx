@@ -463,6 +463,11 @@ export function TransfersWorkspace({
           <AlertTitle>We couldn't confirm the transfer was saved</AlertTitle>
           <AlertDescription>
             Try again before going back — it won't be saved twice.
+            {draftUncertain && !draftOpen && draftError ? (
+              // Closing the sheet cleared its error, so this is why the
+              // last try from the page was refused.
+              <span className="block">{draftError}</span>
+            ) : null}
             {draftUncertain && !draftOpen ? (
               // The New transfer sheet may close while its save is
               // unconfirmed; the page keeps the request and resends it.

@@ -284,9 +284,7 @@ function sampleRenderDocument(
     },
     party_id: "settings-example-customer",
     customer: SAMPLE_CUSTOMER,
-    // The server sends the shop's currency here; the shared type still says
-    // "QAR" (cross-area request to widen `RenderDocument.currency`).
-    currency: source.currency as RenderDocument["currency"],
+    currency: source.currency,
     issued_at: issuedAt,
     tax_status: source.taxStatus,
     tax_applied: source.taxApplied,

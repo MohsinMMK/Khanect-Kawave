@@ -125,8 +125,9 @@ export function customColumnId(propertyId: string) {
 }
 
 /** Where a download keeps the values of rows beyond the screen's. */
+const EXPORT_KEY_END = "export"
 function customExportKey(kind: CustomRecordKind) {
-  return [...keys.customProperties(kind), "export"] as const
+  return [...keys.customProperties(kind), EXPORT_KEY_END] as const
 }
 
 /**
@@ -342,7 +343,11 @@ export function useCustomProperties<R>({
       let previous: CustomPropertyValue | null | undefined
       try {
         // Shown at once; an older read in flight must not put it back.
-        await queryClient.cancelQueries({ queryKey: key })
+        // A download's read is left running, or it would lose its rows.
+        await queryClient.cancelQueries({
+          queryKey: key,
+          predicate: (query) => query.queryKey.at(-1) !== EXPORT_KEY_END,
+        })
         previous = queryClient
           .getQueriesData<CustomPropertySet>({ queryKey: key })
           .map(([, set]) => set?.values[recordId])

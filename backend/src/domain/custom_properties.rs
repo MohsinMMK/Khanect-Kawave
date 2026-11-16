@@ -1414,8 +1414,8 @@ pub fn check_value(
 /// links or the names only it would need. With `record_ids` (a register
 /// page's rows), values, lookups, rollups, links, built-in links and stamps
 /// are read for those records only; without, for every record of the kind.
-/// It reads and never writes: an ID property's newest numbers come from
-/// [`pending_ids`].
+/// Its one write stores the numbers of records an ID property has not
+/// numbered yet ([`fill_missing_ids`]), so a number once shown never moves.
 pub async fn list_custom_properties(
     pool: &PgPool,
     kind: RecordKind,
@@ -1439,6 +1439,19 @@ pub async fn list_custom_properties(
             .map_or(true, |property| property.visible_to(role))
     })
     .collect::<Result<Vec<_>, _>>()?;
+    // A record added since an ID property last numbered the records gets
+    // its number stored before it is first shown, so a number once seen
+    // never changes when a record with an older creation time joins the
+    // kind later. It takes the properties lock only when a record is still
+    // unnumbered; otherwise this is one read per ID property.
+    let id_properties: Vec<String> = properties
+        .iter()
+        .filter(|property| property.property_type == PropertyType::UniqueId)
+        .map(|property| property.id.clone())
+        .collect();
+    if !id_properties.is_empty() {
+        fill_missing_ids(pool, kind, &id_properties).await?;
+    }
     let shown: Vec<&str> = properties
         .iter()
         .map(|property| property.id.as_str())
@@ -1486,19 +1499,6 @@ pub async fn list_custom_properties(
             .entry(row.try_get("record_id")?)
             .or_default()
             .insert(row.try_get("property_id")?, row.try_get("value")?);
-    }
-    // A record added since an ID property last numbered the records shows
-    // the number it will keep, without writing it here.
-    for property in &properties {
-        if property.property_type != PropertyType::UniqueId {
-            continue;
-        }
-        for (record_id, value) in pending_ids(pool, kind, &property.id, record_ids).await? {
-            values
-                .entry(record_id)
-                .or_default()
-                .insert(property.id.clone(), value);
-        }
     }
     // Lookups and rollups, worked out now; one reading what the role can't
     // see is left out.
@@ -2510,10 +2510,8 @@ async fn assign_ids(
 /// The numbers an ID property would give the records it has not numbered
 /// yet, by record id: exactly what [`assign_ids`] would store now, in the
 /// order the records were added from the property's next number. With
-/// `record_ids`, for those records only. It reads and never writes, so a
-/// list read shows a new record's number without taking the properties
-/// lock (DB-3); the next write that numbers the records stores the same
-/// numbers.
+/// `record_ids`, for those records only. It reads and never writes; a type
+/// check and a lookup use it for records numbered since the last list read.
 pub(super) async fn pending_ids<'e>(
     executor: impl sqlx::PgExecutor<'e>,
     kind: RecordKind,
@@ -2548,9 +2546,9 @@ pub(super) async fn pending_ids<'e>(
 }
 
 /// Stores the numbers of the records added since each of these ID
-/// properties last numbered them. Only a filter or sort by an ID calls it
-/// on a read, since the register's SQL reads stored numbers; a plain list
-/// read shows [`pending_ids`] instead and writes nothing.
+/// properties last numbered them, before a list read shows them or a
+/// filter or sort by an ID reads them. It takes the properties lock only
+/// when a record is still unnumbered.
 pub async fn fill_missing_ids(
     pool: &PgPool,
     kind: RecordKind,
@@ -2626,6 +2624,10 @@ pub async fn remove_custom_property(
         return Err(changed_elsewhere());
     }
     require_no_readers(&mut tx, id).await?;
+    // Every record's number goes into the audit, stored or not yet.
+    if before.property_type == PropertyType::UniqueId {
+        assign_ids(&mut tx, id, before.record_kind, None).await?;
+    }
     sqlx::query(
         "UPDATE custom_properties
          SET archived_at = now(), archived_by_user_id = $2, version = version + 1,
