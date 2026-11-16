@@ -110,16 +110,16 @@ macro_rules! custom_property_filter_sql {
                     WHEN 'text_contains' THEN strpos(lower(cpfv.value #>> '{}'), lower(cpf.operand)) > 0
                     WHEN 'option_is' THEN cpfv.value #>> '{}' = cpf.operand
                     WHEN 'has' THEN jsonb_typeof(cpfv.value) = 'array' AND cpfv.value ? cpf.operand
-                    WHEN 'num_eq' THEN (cpfv.value #>> '{}')::numeric = cpf.operand::numeric
-                    WHEN 'num_lt' THEN (cpfv.value #>> '{}')::numeric < cpf.operand::numeric
-                    WHEN 'num_lte' THEN (cpfv.value #>> '{}')::numeric <= cpf.operand::numeric
-                    WHEN 'num_gt' THEN (cpfv.value #>> '{}')::numeric > cpf.operand::numeric
-                    WHEN 'num_gte' THEN (cpfv.value #>> '{}')::numeric >= cpf.operand::numeric
-                    WHEN 'date_eq' THEN (cpfv.value #>> '{}')::date = cpf.operand::date
-                    WHEN 'date_lt' THEN (cpfv.value #>> '{}')::date < cpf.operand::date
-                    WHEN 'date_lte' THEN (cpfv.value #>> '{}')::date <= cpf.operand::date
-                    WHEN 'date_gt' THEN (cpfv.value #>> '{}')::date > cpf.operand::date
-                    WHEN 'date_gte' THEN (cpfv.value #>> '{}')::date >= cpf.operand::date
+                    WHEN 'num_eq' THEN CASE WHEN pg_input_is_valid(cpfv.value #>> '{}', 'numeric') AND pg_input_is_valid(cpf.operand, 'numeric') THEN (cpfv.value #>> '{}')::numeric = cpf.operand::numeric END
+                    WHEN 'num_lt' THEN CASE WHEN pg_input_is_valid(cpfv.value #>> '{}', 'numeric') AND pg_input_is_valid(cpf.operand, 'numeric') THEN (cpfv.value #>> '{}')::numeric < cpf.operand::numeric END
+                    WHEN 'num_lte' THEN CASE WHEN pg_input_is_valid(cpfv.value #>> '{}', 'numeric') AND pg_input_is_valid(cpf.operand, 'numeric') THEN (cpfv.value #>> '{}')::numeric <= cpf.operand::numeric END
+                    WHEN 'num_gt' THEN CASE WHEN pg_input_is_valid(cpfv.value #>> '{}', 'numeric') AND pg_input_is_valid(cpf.operand, 'numeric') THEN (cpfv.value #>> '{}')::numeric > cpf.operand::numeric END
+                    WHEN 'num_gte' THEN CASE WHEN pg_input_is_valid(cpfv.value #>> '{}', 'numeric') AND pg_input_is_valid(cpf.operand, 'numeric') THEN (cpfv.value #>> '{}')::numeric >= cpf.operand::numeric END
+                    WHEN 'date_eq' THEN CASE WHEN pg_input_is_valid(cpfv.value #>> '{}', 'date') AND pg_input_is_valid(cpf.operand, 'date') THEN (cpfv.value #>> '{}')::date = cpf.operand::date END
+                    WHEN 'date_lt' THEN CASE WHEN pg_input_is_valid(cpfv.value #>> '{}', 'date') AND pg_input_is_valid(cpf.operand, 'date') THEN (cpfv.value #>> '{}')::date < cpf.operand::date END
+                    WHEN 'date_lte' THEN CASE WHEN pg_input_is_valid(cpfv.value #>> '{}', 'date') AND pg_input_is_valid(cpf.operand, 'date') THEN (cpfv.value #>> '{}')::date <= cpf.operand::date END
+                    WHEN 'date_gt' THEN CASE WHEN pg_input_is_valid(cpfv.value #>> '{}', 'date') AND pg_input_is_valid(cpf.operand, 'date') THEN (cpfv.value #>> '{}')::date > cpf.operand::date END
+                    WHEN 'date_gte' THEN CASE WHEN pg_input_is_valid(cpfv.value #>> '{}', 'date') AND pg_input_is_valid(cpf.operand, 'date') THEN (cpfv.value #>> '{}')::date >= cpf.operand::date END
                 END, FALSE)
             ))"
         )
@@ -168,25 +168,25 @@ macro_rules! custom_property_sort_sql {
             " = 'number' AND NOT ",
             $descending,
             "::boolean
-                  THEN (cps.cp_sort_value #>> '{}')::numeric END ASC,
+                  THEN CASE WHEN pg_input_is_valid(cps.cp_sort_value #>> '{}', 'numeric') THEN (cps.cp_sort_value #>> '{}')::numeric END END ASC,
              CASE WHEN ",
             $kind,
             " = 'number' AND ",
             $descending,
             "
-                  THEN (cps.cp_sort_value #>> '{}')::numeric END DESC,
+                  THEN CASE WHEN pg_input_is_valid(cps.cp_sort_value #>> '{}', 'numeric') THEN (cps.cp_sort_value #>> '{}')::numeric END END DESC,
              CASE WHEN ",
             $kind,
             " = 'date' AND NOT ",
             $descending,
             "
-                  THEN (cps.cp_sort_value #>> '{}')::date END ASC,
+                  THEN CASE WHEN pg_input_is_valid(cps.cp_sort_value #>> '{}', 'date') THEN (cps.cp_sort_value #>> '{}')::date END END ASC,
              CASE WHEN ",
             $kind,
             " = 'date' AND ",
             $descending,
             "
-                  THEN (cps.cp_sort_value #>> '{}')::date END DESC,
+                  THEN CASE WHEN pg_input_is_valid(cps.cp_sort_value #>> '{}', 'date') THEN (cps.cp_sort_value #>> '{}')::date END END DESC,
              CASE WHEN ",
             $kind,
             " = 'text' AND NOT ",
@@ -1411,13 +1411,17 @@ pub fn check_value(
 }
 
 /// A role never receives a property hidden from it, nor its values, its
-/// links or the names only it would need.
+/// links or the names only it would need. With `record_ids` (a register
+/// page's rows), values, lookups, rollups, links, built-in links and stamps
+/// are read for those records only; without, for every record of the kind.
+/// It reads and never writes: an ID property's newest numbers come from
+/// [`pending_ids`].
 pub async fn list_custom_properties(
     pool: &PgPool,
     kind: RecordKind,
     role: Role,
+    record_ids: Option<&[String]>,
 ) -> Result<CustomPropertySet, AppError> {
-    fill_missing_ids(pool, kind).await?;
     let properties = sqlx::query(concat!(
         property_select!(),
         "
@@ -1439,15 +1443,19 @@ pub async fn list_custom_properties(
         .iter()
         .map(|property| property.id.as_str())
         .collect();
+    // `$3` is null for every record.
+    let page: Option<Vec<String>> = record_ids.map(<[String]>::to_vec);
     let rows = sqlx::query(
         "SELECT value.property_id, value.record_id, value.value
          FROM custom_property_values value
          JOIN custom_properties property ON property.id = value.property_id
          WHERE property.record_kind = $1 AND property.archived_at IS NULL
-           AND property.id = ANY($2)",
+           AND property.id = ANY($2)
+           AND ($3::text[] IS NULL OR value.record_id = ANY($3::text[]))",
     )
     .bind(kind.as_str())
     .bind(&shown)
+    .bind(&page)
     .fetch_all(pool)
     .await?;
     let mut values: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
@@ -1465,10 +1473,12 @@ pub async fn list_custom_properties(
          JOIN custom_properties property ON property.id = link.property_id
          WHERE property.record_kind = $1 AND property.archived_at IS NULL
            AND property.id = ANY($2)
+           AND ($3::text[] IS NULL OR link.record_id = ANY($3::text[]))
          GROUP BY link.property_id, link.record_id",
     )
     .bind(kind.as_str())
     .bind(&shown)
+    .bind(&page)
     .fetch_all(pool)
     .await?;
     for row in rows {
@@ -1477,9 +1487,22 @@ pub async fn list_custom_properties(
             .or_default()
             .insert(row.try_get("property_id")?, row.try_get("value")?);
     }
+    // A record added since an ID property last numbered the records shows
+    // the number it will keep, without writing it here.
+    for property in &properties {
+        if property.property_type != PropertyType::UniqueId {
+            continue;
+        }
+        for (record_id, value) in pending_ids(pool, kind, &property.id, record_ids).await? {
+            values
+                .entry(record_id)
+                .or_default()
+                .insert(property.id.clone(), value);
+        }
+    }
     // Lookups and rollups, worked out now; one reading what the role can't
     // see is left out.
-    let computed = computed_values(pool, role, &properties).await?;
+    let computed = computed_values(pool, role, &properties, record_ids).await?;
     let mut properties = properties;
     properties.retain(|property| !computed.hidden.contains(&property.id));
     for (property_id, by_record) in computed.values {
@@ -1544,9 +1567,11 @@ pub async fn list_custom_properties(
         sqlx::query(
             "SELECT property_id, record_id, target_id FROM custom_property_links
              WHERE property_id = ANY($1)
+               AND ($2::text[] IS NULL OR target_id = ANY($2::text[]))
              ORDER BY created_at, record_id, position",
         )
         .bind(&linking_ids)
+        .bind(&page)
         .fetch_all(pool)
         .await?
     };
@@ -1581,7 +1606,7 @@ pub async fn list_custom_properties(
         .collect();
 
     // The links the kind's own tables keep, with their records' names.
-    let system_links = load_system_links(pool, kind).await?;
+    let system_links = load_system_links(pool, kind, record_ids).await?;
     for system in &system_links {
         for id in system.links.values().flatten() {
             named(system.target_kind, id);
@@ -1599,7 +1624,18 @@ pub async fn list_custom_properties(
         records.extend(rows);
     }
     let mut stamps: BTreeMap<String, RecordStamp> = BTreeMap::new();
-    for row in sqlx::query(kind.stamps_sql()).fetch_all(pool).await? {
+    let stamp_rows = match record_ids {
+        None => sqlx::query(kind.stamps_sql()).fetch_all(pool).await?,
+        Some(record_ids) => {
+            // Only the fixed text of `stamps_sql` is in the query.
+            let sql = format!("{} AND t.id = ANY($1::text[])", kind.stamps_sql());
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .bind(record_ids)
+                .fetch_all(pool)
+                .await?
+        }
+    };
+    for row in stamp_rows {
         let stamp = RecordStamp {
             created_at: row.try_get("created_at")?,
             created_by: row.try_get("created_by")?,
@@ -1977,6 +2013,11 @@ async fn change_type(
     } else {
         check_options(change.new_type, change.options, &before.options)?
     };
+    // A list shows an ID's newest numbers before they are stored; store
+    // them now, under the lock, so the conversion keeps what was shown.
+    if before.property_type == PropertyType::UniqueId {
+        assign_ids(tx, &before.id, before.record_kind, None).await?;
+    }
     let values = property_values(tx, &before.id).await?;
     let names = value_names(tx, before, &values).await?;
     let staff = if change.new_type == PropertyType::Person {
@@ -2065,7 +2106,11 @@ pub async fn check_type_change(
     {
         return Err(computed_type_fixed());
     }
-    let values = property_values(&mut tx, id).await?;
+    let mut values = property_values(&mut tx, id).await?;
+    // The numbers a list already shows but has not stored count too.
+    if before.property_type == PropertyType::UniqueId {
+        values.extend(pending_ids(&mut *tx, before.record_kind, id, None).await?);
+    }
     if check.property_type == before.property_type {
         tx.rollback().await?;
         return Ok(CustomTypeCheckResult {
@@ -2462,14 +2507,62 @@ async fn assign_ids(
     Ok(())
 }
 
-/// Numbers the records added since an ID property last numbered them, for
-/// each of the kind's ID properties, before the values are read.
-pub async fn fill_missing_ids(pool: &PgPool, kind: RecordKind) -> Result<(), AppError> {
+/// The numbers an ID property would give the records it has not numbered
+/// yet, by record id: exactly what [`assign_ids`] would store now, in the
+/// order the records were added from the property's next number. With
+/// `record_ids`, for those records only. It reads and never writes, so a
+/// list read shows a new record's number without taking the properties
+/// lock (DB-3); the next write that numbers the records stores the same
+/// numbers.
+pub(super) async fn pending_ids<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    kind: RecordKind,
+    property_id: &str,
+    record_ids: Option<&[String]>,
+) -> Result<BTreeMap<String, Value>, AppError> {
+    let (table, condition) = kind.table_sql();
+    let sql = format!(
+        "SELECT missing.id, to_jsonb((property.next_number + missing.n - 1)::text) AS value
+         FROM (
+            SELECT t.id, row_number() OVER (ORDER BY t.created_at, t.id) AS n
+            FROM {table} t
+            WHERE {condition}
+              AND NOT EXISTS (
+                SELECT 1 FROM custom_property_values v
+                WHERE v.property_id = $1 AND v.record_id = t.id
+              )
+         ) missing
+         CROSS JOIN (
+            SELECT next_number FROM custom_properties
+            WHERE id = $1 AND property_type = 'unique_id' AND archived_at IS NULL
+         ) property
+         WHERE $2::text[] IS NULL OR missing.id = ANY($2::text[])"
+    );
+    // Only the fixed table and condition of `table_sql` are in the text.
+    let rows: Vec<(String, Value)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(property_id)
+        .bind(record_ids.map(<[String]>::to_vec))
+        .fetch_all(executor)
+        .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Stores the numbers of the records added since each of these ID
+/// properties last numbered them. Only a filter or sort by an ID calls it
+/// on a read, since the register's SQL reads stored numbers; a plain list
+/// read shows [`pending_ids`] instead and writes nothing.
+pub async fn fill_missing_ids(
+    pool: &PgPool,
+    kind: RecordKind,
+    property_ids: &[String],
+) -> Result<(), AppError> {
     let ids: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM custom_properties
-         WHERE record_kind = $1 AND property_type = 'unique_id' AND archived_at IS NULL",
+         WHERE record_kind = $1 AND property_type = 'unique_id' AND archived_at IS NULL
+           AND id = ANY($2)",
     )
     .bind(kind.as_str())
+    .bind(property_ids)
     .fetch_all(pool)
     .await?;
     if ids.is_empty() {
@@ -2994,8 +3087,6 @@ pub async fn resolve_custom_query(
     if params.is_empty() {
         return Ok(CustomRecordQuery::default());
     }
-    // An ID filter or sort reads numbers every record has.
-    fill_missing_ids(pool, kind).await?;
     let properties = sqlx::query(concat!(
         property_select!(),
         "
@@ -3014,7 +3105,23 @@ pub async fn resolve_custom_query(
         })
     })
     .collect::<Result<Vec<_>, _>>()?;
-    build_custom_query(&properties, params)
+    let query = build_custom_query(&properties, params)?;
+    // An ID filter or sort reads numbers every record has, so only then
+    // are new records' numbers stored first; a filter or sort by anything
+    // else writes nothing.
+    let id_properties: Vec<String> = properties
+        .iter()
+        .filter(|property| property.property_type == PropertyType::UniqueId)
+        .filter(|property| {
+            query.filter_property_ids.contains(&property.id)
+                || query.sort_property_id.as_deref() == Some(property.id.as_str())
+        })
+        .map(|property| property.id.clone())
+        .collect();
+    if !id_properties.is_empty() {
+        fill_missing_ids(pool, kind, &id_properties).await?;
+    }
+    Ok(query)
 }
 
 fn unknown_property() -> AppError {
@@ -3340,12 +3447,6 @@ pub async fn set_custom_value(
         return Err(AppError::not_found("Record not found."));
     }
     let mut value = check_value(property.property_type, &property.options, &write.value)?;
-    if property.property_type == PropertyType::Phone {
-        // Stored in international form, as a customer's own number is.
-        if let Some(Value::String(phone)) = value.as_mut() {
-            *phone = crate::phone::to_international(phone, crate::phone::home_dial(pool).await?);
-        }
-    }
     if let Some(target) = property.target_kind {
         // Every linked id is a record of the kind the property links to.
         let linked: Vec<String> = linked_ids(value.as_ref()).map(str::to_owned).collect();
@@ -3398,6 +3499,18 @@ pub async fn set_custom_value(
         .fetch_optional(&mut *tx)
         .await?
     };
+    if property.property_type == PropertyType::Phone {
+        // Stored in international form, as a customer's own number is; a
+        // number sent back exactly as saved stays as saved.
+        if let Some(Value::String(phone)) = value.as_mut() {
+            let unchanged =
+                matches!(&before, Some(Value::String(saved)) if saved.as_str() == phone.as_str());
+            if !unchanged {
+                *phone =
+                    crate::phone::to_international(phone, crate::phone::home_dial(pool).await?);
+            }
+        }
+    }
     if before != value {
         match &value {
             _ if linked => {
@@ -4660,6 +4773,34 @@ mod tests {
         assert!(sort_sql.contains("$15::text IS NULL"));
         assert!(sort_sql.contains("$17::text[]"));
         assert!(sort_sql.trim_end().ends_with(','));
+    }
+
+    /// A value left from before a type change (text where a number or date
+    /// now belongs) fails to match or sorts as blank instead of failing the
+    /// whole read with a cast error.
+    #[test]
+    fn number_and_date_casts_are_guarded_against_stale_values() {
+        let filter_sql = crate::custom_property_filter_sql!("p.id", "$11", "$12", "$13");
+        for ty in ["numeric", "date"] {
+            let cast = format!("(cpfv.value #>> '{{}}')::{ty}");
+            let guard = format!("pg_input_is_valid(cpfv.value #>> '{{}}', '{ty}')");
+            assert_eq!(filter_sql.matches(&cast).count(), 5, "{ty}");
+            assert_eq!(filter_sql.matches(&guard).count(), 5, "{ty}");
+            assert_eq!(
+                filter_sql
+                    .matches(&format!("pg_input_is_valid(cpf.operand, '{ty}')"))
+                    .count(),
+                5,
+                "{ty}"
+            );
+        }
+        let sort_sql = crate::custom_property_sort_sql!("$15", "$16", "$17");
+        for ty in ["numeric", "date"] {
+            let cast = format!("(cps.cp_sort_value #>> '{{}}')::{ty}");
+            let guard = format!("pg_input_is_valid(cps.cp_sort_value #>> '{{}}', '{ty}')");
+            assert_eq!(sort_sql.matches(&cast).count(), 2, "{ty}");
+            assert_eq!(sort_sql.matches(&guard).count(), 2, "{ty}");
+        }
     }
 
     fn values(pairs: &[(&str, Value)]) -> BTreeMap<String, Value> {

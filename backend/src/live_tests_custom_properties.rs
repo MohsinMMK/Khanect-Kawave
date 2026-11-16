@@ -954,6 +954,49 @@ async fn status_person_and_id_properties_and_a_type_change_that_asks_first() {
     assert_eq!(set["values"]["kind-a"][&card_id], "1");
     assert_eq!(set["values"]["kind-b"][&card_id], "2");
     assert_eq!(set["values"]["kind-c"][&card_id], "3");
+    // The list showed Chen's number without writing it (DB-3).
+    let stored: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM custom_property_values
+            WHERE property_id = $1 AND record_id = 'kind-c'
+         )",
+    )
+    .bind(&card_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!stored, "a list read writes nothing");
+    // A page's read names its rows and gets their values only, the same.
+    let response = get_authed(
+        router.clone(),
+        "/api/custom-properties?record_kind=customer&record_ids=kind-c,kind-b",
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let page = json_body(response).await;
+    assert_eq!(page["values"]["kind-c"][&card_id], "3");
+    assert_eq!(page["values"]["kind-b"][&card_id], "2");
+    assert!(page["values"].get("kind-a").is_none());
+    assert!(page["stamps"].get("kind-a").is_none());
+    assert!(page["stamps"].get("kind-c").is_some());
+    // A sort by the ID stores the numbers it reads, unchanged.
+    let response = get_authed(
+        router.clone(),
+        &format!("/api/parties/customers?cp_sort={card_id}:asc"),
+        &owner,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let stored: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT value FROM custom_property_values
+         WHERE property_id = $1 AND record_id = 'kind-c'",
+    )
+    .bind(&card_id)
+    .fetch_optional(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, Some(serde_json::json!("3")));
     let response = write(
         router.clone(),
         Method::PUT,

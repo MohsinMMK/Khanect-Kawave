@@ -199,14 +199,16 @@ macro_rules! search_match {
                                          array_to_string(p.contact_extra_emails, ' '))),
                           token) = 0
               -- A phone-like word also matches any mobile's digits, so
-              -- 55551234 finds +974 5555 1234 (| keeps numbers apart).
+              -- 55551234 finds +974 5555 1234 (| keeps numbers apart). Its
+              -- leading zeros are a local or international dialling prefix
+              -- the stored form does not keep, so 055551234 finds it too.
               AND NOT (token ~ '^[0-9+()-]+$'
-                       AND regexp_replace(token, '[^0-9]', '', 'g') <> ''
+                       AND ltrim(regexp_replace(token, '[^0-9]', '', 'g'), '0') <> ''
                        AND strpos(regexp_replace(concat_ws('|', p.phone, p.contact_phone,
                                                            array_to_string(p.extra_phones, '|'),
                                                            array_to_string(p.contact_extra_phones, '|')),
                                                  '[^0-9|]', '', 'g'),
-                                  regexp_replace(token, '[^0-9]', '', 'g')) > 0))"
+                                  ltrim(regexp_replace(token, '[^0-9]', '', 'g'), '0')) > 0))"
     };
 }
 
@@ -539,6 +541,17 @@ mod tests {
             SupplierSort::default()
         );
         assert!(SupplierSort::parse("owed_desc").is_err());
+    }
+
+    #[test]
+    fn phone_search_drops_the_dialling_zeros() {
+        let sql = search_match!();
+        assert_eq!(
+            sql.matches("ltrim(regexp_replace(token, '[^0-9]', '', 'g'), '0')")
+                .count(),
+            2
+        );
+        assert!(!sql.contains("AND regexp_replace(token, '[^0-9]', '', 'g') <> ''"));
     }
 
     #[test]

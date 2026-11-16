@@ -243,6 +243,9 @@ async fn customer_register_filters_sorts_and_pages_on_the_server() {
     assert!(names(&body).is_empty());
     let (_, body) = page("/api/parties/customers?search=55551234".into(), &owner).await;
     assert_eq!(names(&body), ["badr Mobiles"]);
+    // A number typed with its local leading 0 finds it too.
+    let (_, body) = page("/api/parties/customers?search=055551234".into(), &owner).await;
+    assert_eq!(names(&body), ["badr Mobiles"]);
     let (_, body) = page("/api/parties/customers?status=archived".into(), &owner).await;
     // Elm and Fern wait archived for the netting check at the end.
     assert_eq!(names(&body), ["Dana Old", "Elm Overpaid", "Fern Part Paid"]);

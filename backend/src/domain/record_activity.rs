@@ -105,18 +105,34 @@ pub async fn record_activity(
         let actor_name: Option<String> = row.try_get("actor_name")?;
         let is_value = entity_type == "custom_property";
         let property: Option<String> = row.try_get("property_name")?;
-        let mut changes = if is_value {
+        let changes = if is_value {
+            // The property's own access already decided whether this role
+            // reads it; its display name is the shop's word, not a key.
             vec![FieldChange {
                 field: property.clone().unwrap_or_default(),
                 before: payload.get("before").cloned().unwrap_or(Value::Null),
                 after: payload.get("after").cloned().unwrap_or(Value::Null),
             }]
         } else {
-            payload_changes(&action, &payload)
+            let all = payload_changes(&action, &payload);
+            let changed = !all.is_empty();
+            let mine: Vec<FieldChange> = all
+                .into_iter()
+                .filter(|change| !other_side_field(kind, &change.field))
+                .collect();
+            // An edit only to the party's other side belongs to that side's
+            // history.
+            if changed && mine.is_empty() {
+                continue;
+            }
+            if role == Role::Cashier {
+                mine.into_iter()
+                    .filter(|change| !hidden_field_from_cashier(&change.field))
+                    .collect()
+            } else {
+                mine
+            }
         };
-        if role == Role::Cashier {
-            changes.retain(|change| !hidden_field_from_cashier(&change.field));
-        }
         activity.push(RecordActivity {
             id: row.try_get("id")?,
             occurred_at: row.try_get("occurred_at")?,
@@ -160,31 +176,68 @@ fn payload_changes(action: &str, payload: &Value) -> Vec<FieldChange> {
                 })
                 .collect()
         }
-        (Some(was), Some(now)) if was != now => {
-            let field = action
-                .strip_prefix("variant.")
-                .and_then(|rest| rest.strip_suffix(".update"))
-                .unwrap_or(action);
-            vec![FieldChange {
-                field: field.to_owned(),
-                before: was.clone(),
-                after: now.clone(),
-            }]
-        }
+        (Some(was), Some(now)) if was != now => vec![FieldChange {
+            field: amount_field(action).unwrap_or(action).to_owned(),
+            before: was.clone(),
+            after: now.clone(),
+        }],
         _ => Vec::new(),
     }
 }
 
-/// Credit and cost actions a cashier may not read about.
-fn hidden_from_cashier(action: &str) -> bool {
-    action.contains("credit") || (action.contains("cost") && !action.contains("reference_cost"))
+/// The field an amount edit names in its action, `variant.<field>.update`.
+fn amount_field(action: &str) -> Option<&str> {
+    action
+        .strip_prefix("variant.")
+        .and_then(|rest| rest.strip_suffix(".update"))
 }
 
-/// Credit and cost fields a cashier may not read; the reference cost is
-/// theirs to read.
+/// The actions about credit a cashier may not read: an override keeps the
+/// customer's limit and what they owe.
+const CASHIER_HIDDEN_ACTIONS: &[&str] = &["credit_limit.override"];
+
+/// The kept fields holding credit or cost figures, by their exact key. The
+/// reference cost is the cashier's to read, so it is not one of them.
+const CASHIER_HIDDEN_FIELDS: &[&str] = &[
+    "customer_credit_limit",
+    "credit_limit",
+    "open_exposure",
+    "proposed_on_account",
+    "average_cost",
+    "current_cost",
+    "unit_cost",
+    "acquisition_cost",
+    "transaction_unit_cost",
+];
+
+/// Credit and cost actions a cashier may not read about.
+fn hidden_from_cashier(action: &str) -> bool {
+    CASHIER_HIDDEN_ACTIONS.contains(&action)
+        || amount_field(action).is_some_and(|field| CASHIER_HIDDEN_FIELDS.contains(&field))
+}
+
+/// Credit and cost fields a cashier may not read.
 fn hidden_field_from_cashier(field: &str) -> bool {
-    let field = field.to_ascii_lowercase();
-    field.contains("credit") || (field.contains("cost") && field != "reference_cost")
+    CASHIER_HIDDEN_FIELDS.contains(&field)
+}
+
+/// A party that is both a customer and a supplier keeps one history; each
+/// side reads the shared fields and its own.
+const CUSTOMER_SIDE_FIELDS: &[&str] = &[
+    "is_customer",
+    "customer_group_id",
+    "customer_payment_terms_days",
+    "customer_credit_limit",
+];
+const SUPPLIER_SIDE_FIELDS: &[&str] = &["is_supplier", "supplier_payment_terms_days"];
+
+/// Whether a kept field belongs to the party's other side.
+fn other_side_field(kind: RecordKind, field: &str) -> bool {
+    match kind {
+        RecordKind::Customer => SUPPLIER_SIDE_FIELDS.contains(&field),
+        RecordKind::Supplier => CUSTOMER_SIDE_FIELDS.contains(&field),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -226,6 +279,36 @@ mod tests {
         assert!(!hidden_field_from_cashier("reference_cost"));
         assert!(!hidden_field_from_cashier("phone"));
         assert!(hidden_from_cashier("credit_limit.override"));
+        assert!(hidden_from_cashier("variant.average_cost.update"));
         assert!(!hidden_from_cashier("variant.reference_cost.update"));
+    }
+
+    #[test]
+    fn cashier_hiding_matches_exact_keys_not_words_in_names() {
+        // The shop's own names and unrelated keys that merely contain the
+        // words stay readable.
+        for field in ["Credit card", "Cost centre", "accredited", "costume_notes", "notes"] {
+            assert!(!hidden_field_from_cashier(field), "{field}");
+        }
+        for action in ["party_note.create", "sales_work.reserve", "credit_note.create"] {
+            assert!(!hidden_from_cashier(action), "{action}");
+        }
+    }
+
+    #[test]
+    fn each_side_of_a_party_reads_its_own_fields() {
+        for field in ["supplier_payment_terms_days", "is_supplier"] {
+            assert!(other_side_field(RecordKind::Customer, field));
+            assert!(!other_side_field(RecordKind::Supplier, field));
+        }
+        for field in ["customer_credit_limit", "customer_group_id", "is_customer"] {
+            assert!(other_side_field(RecordKind::Supplier, field));
+            assert!(!other_side_field(RecordKind::Customer, field));
+        }
+        for kind in [RecordKind::Customer, RecordKind::Supplier] {
+            assert!(!other_side_field(kind, "phone"));
+            assert!(!other_side_field(kind, "display_name"));
+        }
+        assert!(!other_side_field(RecordKind::Device, "customer_group_id"));
     }
 }

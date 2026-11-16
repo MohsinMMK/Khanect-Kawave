@@ -31,6 +31,11 @@ pub struct SystemRelation {
     /// Every link, newest first within a record, for lookups and rollups
     /// (`property_lookups`), which read them all.
     all_links_sql: &'static str,
+    /// As `links_sql`, for the records in `$2` (`text[]`) only: a register
+    /// page reads its own rows' links, not the whole shop's.
+    links_for_sql: &'static str,
+    /// As `all_links_sql`, for the records in `$1` (`text[]`) only.
+    all_links_for_sql: &'static str,
 }
 
 /// One built-in link column's links: for each record, the linked records,
@@ -64,6 +69,28 @@ macro_rules! ranked {
     };
 }
 
+/// As [`ranked!`], for the records in `$2` only. The filter sits below the
+/// ranking, so each record keeps the same newest links.
+macro_rules! ranked_for {
+    ($links:literal) => {
+        concat!(
+            "SELECT record_id, target_id FROM (
+                 SELECT link.record_id, link.target_id, link.linked_at,
+                        row_number() OVER (
+                            PARTITION BY link.record_id
+                            ORDER BY link.linked_at DESC, link.target_id
+                        ) AS place
+                 FROM (",
+            $links,
+            ") link
+                 WHERE link.record_id = ANY($2::text[])
+             ) ranked
+             WHERE place <= $1
+             ORDER BY record_id, linked_at DESC, target_id"
+        )
+    };
+}
+
 /// A link query, `(record_id, target_id, linked_at)` for every link, kept
 /// whole and ordered newest first within each record.
 macro_rules! every {
@@ -72,6 +99,19 @@ macro_rules! every {
             "SELECT record_id, target_id FROM (",
             $links,
             ") link
+             ORDER BY record_id, linked_at DESC, target_id"
+        )
+    };
+}
+
+/// As [`every!`], for the records in `$1` only.
+macro_rules! every_for {
+    ($links:literal) => {
+        concat!(
+            "SELECT record_id, target_id FROM (",
+            $links,
+            ") link
+             WHERE link.record_id = ANY($1::text[])
              ORDER BY record_id, linked_at DESC, target_id"
         )
     };
@@ -87,6 +127,8 @@ macro_rules! relation {
             target_kind: $target,
             links_sql: ranked!($links),
             all_links_sql: every!($links),
+            links_for_sql: ranked_for!($links),
+            all_links_for_sql: every_for!($links),
         }
     };
 }
@@ -101,7 +143,8 @@ pub fn system_relations(kind: RecordKind) -> &'static [SystemRelation] {
                 RecordKind::Sale,
                 "SELECT party_id AS record_id, id AS target_id, created_at AS linked_at
                             FROM documents
-                            WHERE doc_type = 'sale' AND party_id IS NOT NULL"
+                            WHERE doc_type = 'sale' AND status = 'posted'
+                              AND party_id IS NOT NULL"
             ),
             relation!(
                 "sale_returns",
@@ -109,7 +152,8 @@ pub fn system_relations(kind: RecordKind) -> &'static [SystemRelation] {
                 RecordKind::Sale,
                 "SELECT party_id AS record_id, id AS target_id, created_at AS linked_at
                             FROM documents
-                            WHERE doc_type = 'sale_return' AND party_id IS NOT NULL"
+                            WHERE doc_type = 'sale_return' AND status = 'posted'
+                              AND party_id IS NOT NULL"
             ),
             relation!(
                 "quotes",
@@ -127,7 +171,8 @@ pub fn system_relations(kind: RecordKind) -> &'static [SystemRelation] {
                 RecordKind::Purchase,
                 "SELECT party_id AS record_id, id AS target_id, created_at AS linked_at
                             FROM documents
-                            WHERE doc_type = 'supplier_purchase' AND party_id IS NOT NULL"
+                            WHERE doc_type = 'supplier_purchase' AND status = 'posted'
+                              AND party_id IS NOT NULL"
             ),
             relation!(
                 "purchase_orders",
@@ -192,7 +237,7 @@ pub fn system_relations(kind: RecordKind) -> &'static [SystemRelation] {
                 "SELECT originating_document_id AS record_id, id AS target_id,
                                    created_at AS linked_at
                             FROM documents
-                            WHERE doc_type = 'sale_return'
+                            WHERE doc_type = 'sale_return' AND status = 'posted'
                               AND originating_document_id IS NOT NULL"
             ),
             relation!(
@@ -202,7 +247,7 @@ pub fn system_relations(kind: RecordKind) -> &'static [SystemRelation] {
                 "SELECT id AS record_id, originating_document_id AS target_id,
                                    created_at AS linked_at
                             FROM documents
-                            WHERE doc_type = 'sale_return'
+                            WHERE doc_type = 'sale_return' AND status = 'posted'
                               AND originating_document_id IS NOT NULL"
             ),
         ],
@@ -222,7 +267,7 @@ pub fn system_relations(kind: RecordKind) -> &'static [SystemRelation] {
                 "SELECT originating_document_id AS record_id, id AS target_id,
                                    created_at AS linked_at
                             FROM documents
-                            WHERE doc_type = 'purchase_return'
+                            WHERE doc_type = 'purchase_return' AND status = 'posted'
                               AND originating_document_id IS NOT NULL"
             ),
             relation!(
@@ -232,7 +277,7 @@ pub fn system_relations(kind: RecordKind) -> &'static [SystemRelation] {
                 "SELECT id AS record_id, originating_document_id AS target_id,
                                    created_at AS linked_at
                             FROM documents
-                            WHERE doc_type = 'purchase_return'
+                            WHERE doc_type = 'purchase_return' AND status = 'posted'
                               AND originating_document_id IS NOT NULL"
             ),
         ],
@@ -257,19 +302,32 @@ pub fn system_relations(kind: RecordKind) -> &'static [SystemRelation] {
 }
 
 /// Every built-in link of a kind, read from its foreign keys: each record's
-/// newest [`SYSTEM_LINKS_SHOWN`] links per column.
+/// newest [`SYSTEM_LINKS_SHOWN`] links per column. With `record_ids`, only
+/// those records' links are read.
 pub async fn load_system_links(
     pool: &PgPool,
     kind: RecordKind,
+    record_ids: Option<&[String]>,
 ) -> Result<Vec<SystemLinks>, AppError> {
     let mut all = Vec::new();
     for relation in system_relations(kind) {
         let mut links: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for row in sqlx::query(relation.links_sql)
-            .bind(SYSTEM_LINKS_SHOWN)
-            .fetch_all(pool)
-            .await?
-        {
+        let rows = match record_ids {
+            None => {
+                sqlx::query(relation.links_sql)
+                    .bind(SYSTEM_LINKS_SHOWN)
+                    .fetch_all(pool)
+                    .await?
+            }
+            Some(record_ids) => {
+                sqlx::query(relation.links_for_sql)
+                    .bind(SYSTEM_LINKS_SHOWN)
+                    .bind(record_ids)
+                    .fetch_all(pool)
+                    .await?
+            }
+        };
+        for row in rows {
             links
                 .entry(row.try_get("record_id")?)
                 .or_default()
@@ -293,13 +351,24 @@ pub fn system_relation(kind: RecordKind, key: &str) -> Option<&'static SystemRel
 }
 
 /// Every record's links through one built-in link, newest first, with no
-/// limit: what a lookup or rollup reads through.
+/// limit: what a lookup or rollup reads through. With `record_ids`, only
+/// those records' links are read.
 pub async fn load_all_links(
     pool: &PgPool,
     relation: &SystemRelation,
+    record_ids: Option<&[String]>,
 ) -> Result<BTreeMap<String, Vec<String>>, AppError> {
     let mut links: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for row in sqlx::query(relation.all_links_sql).fetch_all(pool).await? {
+    let rows = match record_ids {
+        None => sqlx::query(relation.all_links_sql).fetch_all(pool).await?,
+        Some(record_ids) => {
+            sqlx::query(relation.all_links_for_sql)
+                .bind(record_ids)
+                .fetch_all(pool)
+                .await?
+        }
+    };
+    for row in rows {
         links
             .entry(row.try_get("record_id")?)
             .or_default()
@@ -368,6 +437,23 @@ mod tests {
                     relation.key,
                     kind.as_str()
                 );
+                assert!(
+                    relation
+                        .links_for_sql
+                        .contains("WHERE link.record_id = ANY($2::text[])")
+                        && relation.links_for_sql.contains("WHERE place <= $1"),
+                    "{} on {} reads past the page",
+                    relation.key,
+                    kind.as_str()
+                );
+                assert!(
+                    relation
+                        .all_links_for_sql
+                        .contains("WHERE link.record_id = ANY($1::text[])"),
+                    "{} on {} reads past the page",
+                    relation.key,
+                    kind.as_str()
+                );
                 for column in ["AS record_id", "AS target_id", "AS linked_at"] {
                     assert!(
                         relation.links_sql.contains(column),
@@ -378,5 +464,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Drafts never show as a customer's invoices or a supplier's bills, and
+    /// so never reach a count or sum over them.
+    #[test]
+    fn document_links_read_posted_documents_only() {
+        for kind in KINDS {
+            for relation in system_relations(kind) {
+                if relation.all_links_sql.contains("FROM documents") {
+                    assert!(
+                        relation.all_links_sql.contains("status = 'posted'"),
+                        "{} on {} reads drafts",
+                        relation.key,
+                        kind.as_str()
+                    );
+                }
+            }
+        }
+        assert!(
+            system_relation(RecordKind::Customer, "invoices")
+                .unwrap()
+                .all_links_sql
+                .contains("doc_type = 'sale' AND status = 'posted'")
+        );
     }
 }

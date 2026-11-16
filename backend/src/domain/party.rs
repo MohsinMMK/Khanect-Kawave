@@ -327,21 +327,40 @@ fn validate_phone(phone: &str, message: &str) -> Result<(), AppError> {
 
 /// Every number the write sends, in the international form the API stores
 /// (`crate::phone::to_international`). Runs after [`validate`].
-fn international_phones(mut write: PartyWrite, home_dial: Option<&str>) -> PartyWrite {
-    let international = |phone: &mut String| {
-        *phone = crate::phone::to_international(phone, home_dial);
+/// The numbers sent, in international form. On an edit, `stored` is the
+/// saved profile: a number sent back exactly as saved stays as saved, so
+/// saving another field does not rewrite a number kept before numbers were
+/// stored in international form.
+fn international_phones(
+    mut write: PartyWrite,
+    home_dial: Option<&str>,
+    stored: Option<&serde_json::Value>,
+) -> PartyWrite {
+    let saved = |key: &str, phone: &str| -> bool {
+        let phone = phone.trim();
+        stored.is_some_and(|stored| match &stored[key] {
+            serde_json::Value::String(saved) => saved == phone,
+            serde_json::Value::Array(items) => items.iter().any(|item| item.as_str() == Some(phone)),
+            _ => false,
+        })
+    };
+    let international = |key: &str, phone: &mut String| {
+        if !saved(key, phone) {
+            *phone = crate::phone::to_international(phone, home_dial);
+        }
     };
     if let Some(phone) = write.phone.as_mut() {
-        international(phone);
+        international("phone", phone);
     }
     if let Some(Some(phone)) = write.contact_phone.as_mut() {
-        international(phone);
+        international("contact_phone", phone);
     }
-    for list in [&mut write.extra_phones, &mut write.contact_extra_phones]
-        .into_iter()
-        .flatten()
-    {
-        list.iter_mut().for_each(international);
+    if let Some(list) = write.extra_phones.as_mut() {
+        list.iter_mut().for_each(|phone| international("extra_phones", phone));
+    }
+    if let Some(list) = write.contact_extra_phones.as_mut() {
+        list.iter_mut()
+            .for_each(|phone| international("contact_extra_phones", phone));
     }
     write
 }
@@ -664,7 +683,7 @@ pub async fn create_party(
     controls_allowed: bool,
 ) -> Result<Party, AppError> {
     validate(&write)?;
-    let write = international_phones(write, crate::phone::home_dial(pool).await?);
+    let write = international_phones(write, crate::phone::home_dial(pool).await?, None);
     if write.is_active.is_some() {
         return Err(AppError::validation(
             "Use Archive or Restore to change the status.",
@@ -820,7 +839,7 @@ pub async fn update_party(
     controls_allowed: bool,
 ) -> Result<Party, AppError> {
     validate(&write)?;
-    let write = international_phones(write, crate::phone::home_dial(pool).await?);
+    let home_dial = crate::phone::home_dial(pool).await?;
     if write.is_active.is_some() || write.source_context.is_some() {
         return Err(AppError::validation(
             "Use Archive or Restore to change the status.",
@@ -891,6 +910,7 @@ pub async fn update_party(
     {
         return Err(AppError::forbidden());
     }
+    let write = international_phones(write, home_dial, Some(&before));
     // Extras are checked against the main values as they will be stored,
     // read under the row lock, so a repeat of the stored or new main value
     // is dropped even when the request leaves one of them out.
@@ -1193,5 +1213,37 @@ mod version_tests {
         assert_eq!(parse_expected_updated_at(None).ok(), Some(None));
         assert!(parse_expected_updated_at(Some("yesterday")).is_err());
         assert_eq!(party_archived().code, "party_archived");
+    }
+
+    #[test]
+    fn an_edit_keeps_numbers_sent_back_as_saved() {
+        let write: PartyWrite = serde_json::from_value(serde_json::json!({
+            "display_name": "Old shop", "is_customer": true, "is_supplier": false,
+            "phone": " 5555 1234 ", "contact_phone": "6666 1234",
+            "extra_phones": ["7777 1234", "3333 1234"]
+        }))
+        .unwrap();
+        let stored = serde_json::json!({
+            "phone": "5555 1234", "contact_phone": null,
+            "extra_phones": ["7777 1234"]
+        });
+        let write = international_phones(write, Some("974"), Some(&stored));
+        assert_eq!(write.phone.as_deref(), Some(" 5555 1234 "));
+        assert_eq!(
+            write.contact_phone,
+            Some(Some("+97466661234".to_owned()))
+        );
+        assert_eq!(
+            write.extra_phones,
+            Some(vec!["7777 1234".to_owned(), "+97433331234".to_owned()])
+        );
+        // A new customer's numbers are always stored in international form.
+        let write: PartyWrite = serde_json::from_value(serde_json::json!({
+            "display_name": "New shop", "is_customer": true, "is_supplier": false,
+            "phone": "5555 1234"
+        }))
+        .unwrap();
+        let write = international_phones(write, Some("974"), None);
+        assert_eq!(write.phone.as_deref(), Some("+97455551234"));
     }
 }

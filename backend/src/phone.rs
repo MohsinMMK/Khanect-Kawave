@@ -54,7 +54,9 @@ pub fn display(phone: &str) -> String {
     else {
         return phone.to_owned();
     };
-    // ITU calling codes never prefix one another, so the first match is the code.
+    // No listed code is the start of another today (North American
+    // countries all list "1", so a number does not say which one it is);
+    // the longest match keeps the right code if a longer one is ever added.
     let Some(dial) = crate::locale::countries()
         .iter()
         .map(|country| country.dial.as_str())

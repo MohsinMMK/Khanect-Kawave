@@ -76,9 +76,40 @@ fn require_schema(
     Ok(())
 }
 
+/// The most records one list read may name in `record_ids`.
+const LIST_RECORD_IDS_MAX: usize = 500;
+
 #[derive(Debug, Deserialize)]
 pub struct ListQuery {
     record_kind: RecordKind,
+    /// Comma-separated record ids: a register page's rows. With it, values,
+    /// lookups, rollups, links, built-in links and stamps come for those
+    /// records only (an empty list: none); without it, for every record.
+    #[serde(default)]
+    record_ids: Option<String>,
+}
+
+/// The `record_ids` list as separate ids: blanks dropped, each once, at most
+/// [`LIST_RECORD_IDS_MAX`].
+fn list_record_ids(value: Option<&str>) -> Result<Option<Vec<String>>, AppError> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let mut ids: Vec<String> = Vec::new();
+    for id in raw.split(',').map(str::trim).filter(|id| !id.is_empty()) {
+        if id.len() > 128 || id.chars().any(char::is_control) {
+            return Err(AppError::validation("Choose valid records."));
+        }
+        if !ids.iter().any(|known| known == id) {
+            ids.push(id.to_owned());
+        }
+    }
+    if ids.len() > LIST_RECORD_IDS_MAX {
+        return Err(AppError::validation(format!(
+            "Read at most {LIST_RECORD_IDS_MAX} records at a time."
+        )));
+    }
+    Ok(Some(ids))
 }
 
 pub async fn list(
@@ -88,7 +119,9 @@ pub async fn list(
 ) -> Result<Json<CustomPropertySet>, AppError> {
     let pool = user.tenant_pool(&state)?;
     require_read(&user, query.record_kind)?;
-    let set = list_custom_properties(&pool, query.record_kind, user.role).await?;
+    let record_ids = list_record_ids(query.record_ids.as_deref())?;
+    let set =
+        list_custom_properties(&pool, query.record_kind, user.role, record_ids.as_deref()).await?;
     Ok(Json(if user.role == Role::Cashier {
         set.without_purchasing()
     } else {
@@ -307,4 +340,24 @@ pub async fn access(
     let pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner])?;
     Ok(Json(set_property_access(&pool, &user.id, &id, body).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn record_ids_are_read_once_each_and_kept_to_a_page() {
+        assert_eq!(list_record_ids(None).unwrap(), None);
+        assert_eq!(list_record_ids(Some("")).unwrap(), Some(Vec::new()));
+        assert_eq!(
+            list_record_ids(Some(" a, b,,a ,c")).unwrap(),
+            Some(vec!["a".to_owned(), "b".to_owned(), "c".to_owned()])
+        );
+        let too_many: Vec<String> = (0..=LIST_RECORD_IDS_MAX)
+            .map(|n| format!("r{n}"))
+            .collect();
+        assert!(list_record_ids(Some(&too_many.join(","))).is_err());
+        assert!(list_record_ids(Some("a\u{7}b")).is_err());
+    }
 }

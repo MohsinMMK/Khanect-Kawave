@@ -24,8 +24,8 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::auth::extract::Role;
 use crate::domain::custom_properties::{
-    CustomProperty, MONEY_MAX_DECIMALS, PropertyType, RecordKind, live_properties, staff_names,
-    value_parts,
+    CustomProperty, MONEY_MAX_DECIMALS, PropertyType, RecordKind, live_properties, pending_ids,
+    staff_names, value_parts,
 };
 use crate::domain::system_relations::{load_all_links, system_relation};
 use crate::error::AppError;
@@ -246,11 +246,12 @@ pub(super) struct ComputedValues {
 /// A lookup or rollup is hidden from a role that can't see what it reads:
 /// the property it reads through or from, and for a cashier, purchasing
 /// records and posted totals. `properties` are the kind's properties the
-/// role sees.
+/// role sees. With `record_ids`, only those records' values are worked out.
 pub(super) async fn computed_values(
     pool: &PgPool,
     role: Role,
     properties: &[CustomProperty],
+    record_ids: Option<&[String]>,
 ) -> Result<ComputedValues, AppError> {
     let mut computed = ComputedValues::default();
     let field_ids: Vec<String> = properties
@@ -298,16 +299,27 @@ pub(super) async fn computed_values(
         let Some(target_kind) = source.target_kind else {
             continue;
         };
-        let links = read_links(pool, property.record_kind, &source.via).await?;
+        let links = read_links(pool, property.record_kind, &source.via, record_ids).await?;
         let mut targets: Vec<String> = links.values().flatten().cloned().collect();
         targets.sort();
         targets.dedup();
-        let figures = read_figures(pool, target_kind, field, &targets).await?;
+        // A count of invoices or bills counts posted ones only, whichever
+        // link leads to them.
+        let posted_only = has_total(target_kind)
+            && property.property_type == PropertyType::Rollup
+            && source.aggregate == Some(Aggregate::Count);
+        let figures = if posted_only {
+            posted_documents(pool, &targets).await?
+        } else {
+            read_figures(pool, target_kind, field, &targets).await?
+        };
         let mut values: BTreeMap<String, Value> = BTreeMap::new();
         for (record_id, linked) in &links {
             let value = match (property.property_type, source.aggregate) {
                 (PropertyType::Lookup, _) => lookup_value(linked, &figures),
-                (_, Some(aggregate)) => rollup_value(aggregate, source.money, linked, &figures),
+                (_, Some(aggregate)) => {
+                    rollup_value(aggregate, source.money, linked, &figures, posted_only)
+                }
                 _ => None,
             };
             if let Some(value) = value {
@@ -319,22 +331,39 @@ pub(super) async fn computed_values(
     Ok(computed)
 }
 
-/// Every record's links, in the order the record shows them.
+/// Every record's links, in the order the record shows them; with
+/// `record_ids`, those records' links only.
 async fn read_links(
     pool: &PgPool,
     kind: RecordKind,
     via: &Via,
+    record_ids: Option<&[String]>,
 ) -> Result<BTreeMap<String, Vec<String>>, AppError> {
     match via {
         Via::Property(id) => {
-            let rows: Vec<(String, String)> = sqlx::query_as(
-                "SELECT record_id, target_id FROM custom_property_links
-                 WHERE property_id = $1
-                 ORDER BY record_id, position",
-            )
-            .bind(id)
-            .fetch_all(pool)
-            .await?;
+            let rows: Vec<(String, String)> = match record_ids {
+                None => {
+                    sqlx::query_as(
+                        "SELECT record_id, target_id FROM custom_property_links
+                         WHERE property_id = $1
+                         ORDER BY record_id, position",
+                    )
+                    .bind(id)
+                    .fetch_all(pool)
+                    .await?
+                }
+                Some(record_ids) => {
+                    sqlx::query_as(
+                        "SELECT record_id, target_id FROM custom_property_links
+                         WHERE property_id = $1 AND record_id = ANY($2)
+                         ORDER BY record_id, position",
+                    )
+                    .bind(id)
+                    .bind(record_ids)
+                    .fetch_all(pool)
+                    .await?
+                }
+            };
             let mut links: BTreeMap<String, Vec<String>> = BTreeMap::new();
             for (record_id, target_id) in rows {
                 links.entry(record_id).or_default().push(target_id);
@@ -342,7 +371,7 @@ async fn read_links(
             Ok(links)
         }
         Via::System(key) => match system_relation(kind, key) {
-            Some(relation) => load_all_links(pool, relation).await,
+            Some(relation) => load_all_links(pool, relation, record_ids).await,
             None => Ok(BTreeMap::new()),
         },
     }
@@ -354,6 +383,37 @@ async fn read_links(
 struct Figure {
     parts: Vec<String>,
     number: Option<Decimal>,
+}
+
+/// The linked documents that are posted, each with no figure: what a count
+/// of invoices or bills counts.
+async fn posted_documents(
+    pool: &PgPool,
+    targets: &[String],
+) -> Result<BTreeMap<String, Figure>, AppError> {
+    if targets.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM documents WHERE id = ANY($1) AND status = 'posted'",
+    )
+    .bind(targets)
+    .fetch_all(pool)
+    .await?;
+    Ok(ids
+        .into_iter()
+        .map(|id| (id, Figure::default()))
+        .collect())
+}
+
+/// The amount a rollup adds for a document's total: a return takes money
+/// back, so it subtracts. A lookup still shows the total as the register
+/// does.
+fn rollup_amount(doc_type: &str, total: Decimal) -> Decimal {
+    match doc_type {
+        "sale_return" | "purchase_return" | "sale_credit_note" => -total,
+        _ => total,
+    }
 }
 
 async fn read_figures(
@@ -387,7 +447,7 @@ async fn read_figures(
             // As the registers total a document; one reversed since has
             // no posted total.
             let rows = sqlx::query(
-                "SELECT d.id,
+                "SELECT d.id, d.doc_type,
                         COALESCE(SUM(CASE WHEN dl.line_kind = 'account'
                                           THEN -dl.line_amount ELSE dl.line_amount END), 0)
                             AS total
@@ -399,24 +459,25 @@ async fn read_figures(
                        WHERE rev.originating_document_id = d.id
                          AND rev.doc_type = 'reversal' AND rev.status = 'posted'
                    )
-                 GROUP BY d.id",
+                 GROUP BY d.id, d.doc_type",
             )
             .bind(targets)
             .fetch_all(pool)
             .await?;
             for row in rows {
                 let total: Decimal = row.try_get("total")?;
+                let doc_type: String = row.try_get("doc_type")?;
                 figures.insert(
                     row.try_get("id")?,
                     Figure {
                         parts: vec![total.normalize().to_string()],
-                        number: Some(total),
+                        number: Some(rollup_amount(&doc_type, total)),
                     },
                 );
             }
         }
         Some(Ok(property)) => {
-            let rows: Vec<(String, Value)> = sqlx::query_as(
+            let mut rows: Vec<(String, Value)> = sqlx::query_as(
                 "SELECT record_id, value FROM custom_property_values
                  WHERE property_id = $1 AND record_id = ANY($2)",
             )
@@ -424,6 +485,12 @@ async fn read_figures(
             .bind(targets)
             .fetch_all(pool)
             .await?;
+            // An ID's newest numbers, as the list shows them unstored.
+            if property.property_type == PropertyType::UniqueId {
+                rows.extend(
+                    pending_ids(pool, property.record_kind, &property.id, Some(targets)).await?,
+                );
+            }
             let names = if property.property_type == PropertyType::Person {
                 let mut people: Vec<String> = rows
                     .iter()
@@ -471,16 +538,22 @@ fn lookup_value(linked: &[String], figures: &BTreeMap<String, Figure>) -> Option
 }
 
 /// The linked records summed up, as a decimal string; a count of every
-/// linked record, and the rest over those with a figure (none when none
-/// has one).
+/// linked record (or, with `count_listed`, of those in `figures`), and the
+/// rest over those with a figure (none when none has one).
 fn rollup_value(
     aggregate: Aggregate,
     money: bool,
     linked: &[String],
     figures: &BTreeMap<String, Figure>,
+    count_listed: bool,
 ) -> Option<Value> {
     if aggregate == Aggregate::Count {
-        return Some(Value::String(linked.len().to_string()));
+        let count = if count_listed {
+            linked.iter().filter(|id| figures.contains_key(*id)).count()
+        } else {
+            linked.len()
+        };
+        return Some(Value::String(count.to_string()));
     }
     let numbers: Vec<Decimal> = linked
         .iter()
@@ -564,8 +637,65 @@ mod tests {
     fn a_count_counts_every_linked_record() {
         let figures = figures(&[("a", "2")]);
         assert_eq!(
-            rollup_value(Aggregate::Count, false, &linked(&["a", "b", "c"]), &figures),
+            rollup_value(Aggregate::Count, false, &linked(&["a", "b", "c"]), &figures, false),
             Some(Value::String("3".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_count_of_documents_counts_the_posted_ones_only() {
+        // `posted_documents` lists posted documents only; a draft is absent.
+        let posted = figures(&[("posted-1", "0"), ("posted-2", "0")]);
+        assert_eq!(
+            rollup_value(
+                Aggregate::Count,
+                false,
+                &linked(&["posted-1", "draft", "posted-2"]),
+                &posted,
+                true
+            ),
+            Some(Value::String("2".to_owned()))
+        );
+    }
+
+    #[test]
+    fn returns_subtract_from_a_rollup_of_totals() {
+        let hundred = Decimal::from(100);
+        assert_eq!(rollup_amount("sale", hundred), hundred);
+        assert_eq!(rollup_amount("supplier_purchase", hundred), hundred);
+        assert_eq!(rollup_amount("customer_purchase", hundred), hundred);
+        assert_eq!(rollup_amount("sale_return", hundred), -hundred);
+        assert_eq!(rollup_amount("purchase_return", hundred), -hundred);
+        let figures: BTreeMap<String, Figure> = [
+            ("invoice", "sale", "100"),
+            ("return", "sale_return", "30"),
+        ]
+        .into_iter()
+        .map(|(id, doc_type, total)| {
+            let total = Decimal::from_str(total).unwrap();
+            (
+                id.to_owned(),
+                Figure {
+                    parts: vec![total.to_string()],
+                    number: Some(rollup_amount(doc_type, total)),
+                },
+            )
+        })
+        .collect();
+        assert_eq!(
+            rollup_value(
+                Aggregate::Sum,
+                true,
+                &linked(&["invoice", "return"]),
+                &figures,
+                false
+            ),
+            Some(Value::String("70".to_owned()))
+        );
+        // A lookup shows the return's total as the register does.
+        assert_eq!(
+            lookup_value(&linked(&["return"]), &figures),
+            Some(serde_json::json!(["30"]))
         );
     }
 
@@ -573,7 +703,7 @@ mod tests {
     fn sums_averages_and_extremes_skip_records_without_a_figure() {
         let figures = figures(&[("a", "10.5"), ("b", "2"), ("c", "x")]);
         let all = linked(&["a", "b", "c", "d"]);
-        let value = |aggregate, money| rollup_value(aggregate, money, &all, &figures);
+        let value = |aggregate, money| rollup_value(aggregate, money, &all, &figures, false);
         assert_eq!(
             value(Aggregate::Sum, true),
             Some(Value::String("12.5".to_owned()))
@@ -591,7 +721,7 @@ mod tests {
             Some(Value::String("10.5".to_owned()))
         );
         assert_eq!(
-            rollup_value(Aggregate::Sum, false, &linked(&["c", "d"]), &figures),
+            rollup_value(Aggregate::Sum, false, &linked(&["c", "d"]), &figures, false),
             None
         );
     }
@@ -604,7 +734,8 @@ mod tests {
                 Aggregate::Average,
                 true,
                 &linked(&["a", "b", "c"]),
-                &figures
+                &figures,
+                false
             ),
             Some(Value::String("1.333".to_owned()))
         );
