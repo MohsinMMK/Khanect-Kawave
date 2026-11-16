@@ -30,12 +30,20 @@ struct SavedShop {
     password: &'static str,
 }
 
-const SAVED_SHOPS: &[SavedShop] = &[SavedShop {
-    business_migration: 98,
-    sql: include_str!("../fixtures/upgrade/shop-0098.sql"),
-    owner: "sandbox_owner",
-    password: "disposable-test-password",
-}];
+const SAVED_SHOPS: &[SavedShop] = &[
+    SavedShop {
+        business_migration: 98,
+        sql: include_str!("../fixtures/upgrade/shop-0098.sql"),
+        owner: "sandbox_owner",
+        password: "disposable-test-password",
+    },
+    SavedShop {
+        business_migration: 113,
+        sql: include_str!("../fixtures/upgrade/shop-0113.sql"),
+        owner: "sandbox_owner",
+        password: "disposable-test-password",
+    },
+];
 
 /// Tables whose saved rows an upgrade is allowed to change, each with the
 /// reason. Anything else that changes fails the test.
