@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 406.019,
+      "estimated_seconds": 409.019,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -406,12 +406,16 @@
         {
           "name": "live_tests_database_views::a_person_keeps_views_on_a_bounded_number_of_lists",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_tenancy::live::busy_password_checker_answers_503_and_gives_the_try_back",
+          "estimated_seconds": 3.0
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 403.485,
+      "estimated_seconds": 406.485,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -812,12 +816,16 @@
         {
           "name": "live_tests_database_views::an_accountant_shares_views_until_the_owner_turns_schema_manage_off",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests::cooldown_sweep_removes_only_elapsed_rows",
+          "estimated_seconds": 3.0
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 403.12,
+      "estimated_seconds": 406.12,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -1178,12 +1186,16 @@
         {
           "name": "live_tests_record_stamps::records_carry_who_made_and_last_edited_them_and_their_history",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests::archived_product_refuses_new_items",
+          "estimated_seconds": 3.0
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 403.598,
+      "estimated_seconds": 406.598,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1595,6 +1607,10 @@
         },
         {
           "name": "live_tests_database_views::shared_purchasing_views_are_not_listed_to_a_cashier",
+          "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests::image_etag_from_sql_matches_the_rust_sha256_format",
           "estimated_seconds": 3.0
         }
       ]
