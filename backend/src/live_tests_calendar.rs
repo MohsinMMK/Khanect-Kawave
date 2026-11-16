@@ -2475,16 +2475,27 @@ async fn live_tests_calendar_activity_records_catalog_edits_and_targets() {
     ] {
         assert_eq!(count_of(kind), expected, "{kind}: {owner_counts:?}");
     }
-    // An audit row for a record that is gone, a note edit and a draft quote's
-    // or an order's cancellation are not activity.
-    assert!(
-        owner_counts
-            .iter()
-            .all(|(_, kind, _)| kind != "quote_created")
-    );
 
     let owner_today = activity_entries(&router, &people.owner, today, None).await;
     assert_exact_keys(&owner_today);
+    // An audit row for a record that is gone, a note edit and a draft quote's
+    // or an order's cancellation are not activity under any kind (an entry's
+    // id is `kind:source id`).
+    for source_id in [
+        "a-lost",
+        "a-dev-notes",
+        "a-q4-cancel",
+        "a-o1-cancel",
+        "a-q7-cancel",
+    ] {
+        assert!(
+            owner_today.iter().all(|e| !e["id"]
+                .as_str()
+                .unwrap()
+                .ends_with(&format!(":{source_id}"))),
+            "{source_id} is not activity"
+        );
+    }
     let by_id = |id: &str| entry(&owner_today, id);
 
     // Labels, people, places and where each one opens.
@@ -2654,8 +2665,6 @@ async fn live_tests_calendar_activity_records_catalog_edits_and_targets() {
     assert!(cashier_today.iter().all(|e| e["kind"] != "sale"
         || e["id"] != "sale:act-sale-c"
         || e["actor_name"] == "owner"));
-    // A cashier who may not read sales documents loses the quotes only.
-    sqlx::query("SELECT 1").execute(&pool).await.unwrap();
 
     // Nothing private, however it is asked for.
     for cookies in [&people.owner, &people.accountant, &people.cashier] {

@@ -247,22 +247,18 @@ pub async fn require_open_cash_session(
     }
 }
 
-/// The till to use for cash that arrived without one: the only open till, locked so
-/// it cannot close underneath the posting. With no open till, or several, cash stays
-/// unattributed as before.
+/// The till to use for cash that arrived without one: the open till, locked so it
+/// cannot close underneath the posting. The `cash_sessions_one_open` index allows one
+/// open till per shop; with none open, cash stays unattributed as before.
 async fn sole_open_cash_session(
     tx: &mut Transaction<'_, Postgres>,
 ) -> Result<Option<String>, AppError> {
-    let open: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM cash_sessions WHERE status = 'open' ORDER BY opened_at LIMIT 2 FOR UPDATE",
+    let open = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM cash_sessions WHERE status = 'open' LIMIT 1 FOR UPDATE",
     )
-    .fetch_all(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await?;
-    Ok(if open.len() == 1 {
-        open.into_iter().next()
-    } else {
-        None
-    })
+    Ok(open)
 }
 
 /// Interim guard: card money already settled to the bank cannot be refunded to the

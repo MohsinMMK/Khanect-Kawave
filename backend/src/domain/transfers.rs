@@ -1649,7 +1649,8 @@ pub async fn list_transfers(pool: &PgPool) -> Result<Vec<TransferSummary>, AppEr
         "SELECT id, source_location_id, dest_location_id, status, note,
                 created_at, updated_at, dispatched_at, completed_at
          FROM inventory_transfers
-         ORDER BY created_at DESC
+         -- Open transfers (draft, dispatched, partly received) come first.
+         ORDER BY status IN ('received', 'closed', 'cancelled'), created_at DESC, id DESC
          LIMIT 100",
     )
     .fetch_all(pool)

@@ -325,7 +325,7 @@ async fn signup_provisions_once_and_flows_cannot_be_replayed() {
     // Sign in with the linked account.
     let flow = start(&router, serde_json::json!({"purpose": "sign_in"})).await;
     let (location, signed_in) = finish(&router, &mock, &flow, "2001", "owner@gmail.com").await;
-    assert_eq!(location, "/");
+    assert_eq!(location, "/choose-shop");
     me(&router, &signed_in).await;
 
     // Unknown Google account.
@@ -378,7 +378,7 @@ async fn signup_provisions_once_and_flows_cannot_be_replayed() {
     .unwrap();
     let flow = start(&router, serde_json::json!({"purpose": "sign_in"})).await;
     let (location, reopened) = finish(&router, &mock, &flow, "2001", "owner@gmail.com").await;
-    assert_eq!(location, "/");
+    assert_eq!(location, "/choose-shop");
     me(&router, &reopened).await;
 
     // A deactivated account cannot use Google at all: not with the linked
@@ -411,7 +411,7 @@ async fn signup_provisions_once_and_flows_cannot_be_replayed() {
     .unwrap();
     let flow = start(&router, serde_json::json!({"purpose": "sign_in"})).await;
     let (location, _) = finish(&router, &mock, &flow, "2001", "owner@gmail.com").await;
-    assert_eq!(location, "/");
+    assert_eq!(location, "/choose-shop");
 
     // The Console changes its mind while the person is at Google: a blocked
     // email domain and Google sign-up turned off each stop a flow already
@@ -450,7 +450,7 @@ async fn signup_provisions_once_and_flows_cannot_be_replayed() {
     assert!(refused.csrf.is_empty());
     assert_eq!(businesses(&pool).await, 1);
     let (location, _) = finish(&router, &mock, &existing_flow, "2001", "owner@gmail.com").await;
-    assert_eq!(location, "/");
+    assert_eq!(location, "/choose-shop");
     sqlx::query("UPDATE kawave_control.console_settings SET google_signup_open = true")
         .execute(&pool)
         .await
@@ -545,7 +545,7 @@ async fn email_authority_and_duplicate_business_rules() {
     claims["hd"] = "shop.qa".into();
     mock.answer_id_token(&sign(&rs256_header(KEY_ID), &claims));
     let (location, cookies) = callback(&router, &flow.state, Some(&flow.binding), "").await;
-    assert_eq!(location, "/");
+    assert_eq!(location, "/choose-shop");
     assert_eq!(
         me(&router, &cookies).await["identity"]["sign_in"]["google"],
         true
@@ -555,7 +555,7 @@ async fn email_authority_and_duplicate_business_rules() {
     // A gmail.com password account links on first Google sign-in.
     let flow = start(&router, serde_json::json!({"purpose": "sign_in"})).await;
     let (location, _) = finish(&router, &mock, &flow, "3002", "cashier@gmail.com").await;
-    assert_eq!(location, "/");
+    assert_eq!(location, "/choose-shop");
     assert_eq!(count(&pool, links, &gmail.user.id).await, 1);
 
     // Another Google account with the same email cannot take the account.
@@ -1209,7 +1209,7 @@ async fn first_password_right_after_google_sign_in_keeps_this_browser_signed_in(
     );
     let flow = start(&router, serde_json::json!({"purpose": "sign_in"})).await;
     let (location, google) = finish(&router, &mock, &flow, "7001", "fresh@gmail.com").await;
-    assert_eq!(location, "/");
+    assert_eq!(location, "/choose-shop");
     let (status, _) = post(
         &router,
         "/api/auth/password-set",

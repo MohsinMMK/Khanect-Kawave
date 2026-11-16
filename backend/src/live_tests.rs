@@ -4,14 +4,33 @@ use tower::ServiceExt;
 
 use crate::bootstrap_owner;
 use crate::db::DatabaseState;
-use crate::domain::posting::{
-    JournalLineInput, PostJournalRequest, journal_is_immutable, post_accountant_journal,
-};
+use crate::domain::posting::{JournalLineInput, PostJournalRequest, post_accountant_journal};
 use crate::test_support::{
     DEVELOPER_POSTGRES_CONTAINER, LIVE_DB, OwnedTestPostgres, call, cookies_from, get_authed,
     is_owned_container_name, json_body, json_request, send, wait_until_ready,
 };
 use crate::{AppState, app};
+
+/// Probe the journal immutability trigger: a no-op UPDATE on a posted journal
+/// must be refused with the trigger's "immutable" error. Test-only, so production
+/// code never carries a write that exists only to be refused.
+async fn journal_is_immutable(pool: &sqlx::PgPool, journal_id: &str) -> bool {
+    match sqlx::query("UPDATE journals SET memo = memo WHERE id = $1")
+        .bind(journal_id)
+        .execute(pool)
+        .await
+    {
+        Ok(_) => false,
+        Err(error) => {
+            let message = error.to_string();
+            assert!(
+                message.contains("immutable"),
+                "journal update failed for another reason: {message}"
+            );
+            true
+        }
+    }
+}
 
 #[test]
 fn owned_container_names_never_include_developer_postgres() {
@@ -20,6 +39,151 @@ fn owned_container_names_never_include_developer_postgres() {
     assert!(!is_owned_container_name("postgres"));
     assert!(!is_owned_container_name("khanect-pos-foundation"));
     assert!(!is_owned_container_name(""));
+}
+
+/// CAT-2: a new item cannot be added to an archived product; restoring the
+/// product lets it in again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn archived_product_refuses_new_items() {
+    use crate::domain::catalog::{create_product, create_variant};
+
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    sqlx::query(
+        "INSERT INTO users (id, username, password_hash, role)
+         VALUES ('archive-owner', 'archive-owner', 'test', 'owner')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let product = create_product(
+        &pool,
+        "archive-owner",
+        serde_json::from_value(serde_json::json!({
+            "name": "Old case", "brand": "Generic", "is_active": false
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(!product.is_active);
+    let item = || {
+        serde_json::from_value(serde_json::json!({
+            "sku": "OLD-CASE-1", "name": "Old case black",
+            "tracking_mode": "quantity", "condition_default": "new"
+        }))
+        .unwrap()
+    };
+    let refused = create_variant(&pool, "archive-owner", &product.id, item())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        refused.message,
+        "This product is archived. Restore it first."
+    );
+    let items: i64 = sqlx::query_scalar("SELECT count(*) FROM variants WHERE product_id = $1")
+        .bind(&product.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(items, 0);
+
+    sqlx::query("UPDATE products SET is_active = TRUE WHERE id = $1")
+        .bind(&product.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    create_variant(&pool, "archive-owner", &product.id, item())
+        .await
+        .expect("an active product takes new items");
+}
+
+/// REV-7: the cooldown sweep removes only elapsed rows; a live cooldown stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn cooldown_sweep_removes_only_elapsed_rows() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    sqlx::query(
+        "INSERT INTO kawave_control.request_cooldowns (cooldown_key, not_before)
+         SELECT 'elapsed ' || n, clock_timestamp() - interval '1 minute'
+         FROM generate_series(1, 501) AS n
+         UNION ALL
+         SELECT 'live', clock_timestamp() + interval '1 hour'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let deleted = crate::auth::rate_limit::sweep_expired_cooldowns(&pool)
+        .await
+        .unwrap();
+    assert_eq!(deleted, 501, "two batches clear every elapsed row");
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT cooldown_key FROM kawave_control.request_cooldowns")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, vec!["live".to_string()]);
+}
+
+/// BE-20: the image ETag is computed in SQL and must stay byte-identical to the
+/// `"<hex sha256>"` the server computed in Rust before, so browser caches stay
+/// valid; a matching `If-None-Match` returns no bytes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn image_etag_from_sql_matches_the_rust_sha256_format() {
+    use crate::domain::catalog_media::brand_logo_if_changed;
+    use sha2::{Digest, Sha256};
+
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let pool = postgres.migrated_pool().await;
+    let logo: Vec<u8> = b"\x89PNG\r\n\x1a\netag-probe".to_vec();
+    sqlx::query(
+        "INSERT INTO brands (id, name, logo, logo_mime) VALUES ('etag-brand', 'Etag', $1, 'image/png')",
+    )
+    .bind(&logo)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO brands (id, name) VALUES ('bare-brand', 'Bare')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let expected = format!("\"{}\"", hex::encode(Sha256::digest(&logo)));
+
+    let full = brand_logo_if_changed(&pool, "etag-brand", None)
+        .await
+        .unwrap();
+    assert_eq!(full.etag, expected);
+    assert_eq!(full.mime, "image/png");
+    assert_eq!(full.bytes.as_deref(), Some(logo.as_slice()));
+
+    let stale = brand_logo_if_changed(&pool, "etag-brand", Some("\"other\""))
+        .await
+        .unwrap();
+    assert_eq!(stale.bytes.as_deref(), Some(logo.as_slice()));
+
+    let current = brand_logo_if_changed(&pool, "etag-brand", Some(&expected))
+        .await
+        .unwrap();
+    assert_eq!(current.etag, expected);
+    assert!(current.bytes.is_none());
+
+    assert!(
+        brand_logo_if_changed(&pool, "bare-brand", None)
+            .await
+            .is_err()
+    );
+    assert!(
+        brand_logo_if_changed(&pool, "missing-brand", None)
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1111,7 +1275,7 @@ async fn migrate_auth_settings_catalog_and_posting_core() {
         "idempotency_mismatch"
     );
 
-    assert!(journal_is_immutable(&pool, &journal_id).await.unwrap());
+    assert!(journal_is_immutable(&pool, &journal_id).await);
 
     let closed = send(
         router.clone(),

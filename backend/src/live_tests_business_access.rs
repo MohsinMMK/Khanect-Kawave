@@ -69,7 +69,7 @@ pub(crate) async fn fixture(
         identity_id: Some(identity),
         business_id: Some(business.into()),
         tenant: TenantSelection::Managed(Box::new(
-            TenantContext::from_lease(lease).with_session(meta),
+            TenantContext::from_lease(lease).with_session(meta, control.clone()),
         )),
         permission_overrides: Vec::new(),
         password_pending: false,

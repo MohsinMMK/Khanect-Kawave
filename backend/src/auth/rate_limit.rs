@@ -271,6 +271,40 @@ pub async fn sweep_expired_login_throttle(pool: &PgPool) -> Result<u64, AppError
     Ok(deleted)
 }
 
+/// Delete control-plane request cooldown rows (signup, resend, forgot) whose
+/// `not_before` has passed, in the same bounded batches as the throttle sweep.
+/// An elapsed row no longer changes any decision: `check_and_set_cooldown`
+/// lets an elapsed key through exactly as it lets a missing key through.
+/// Without this sweep every address and IP that ever asked for an email keeps a
+/// row for good. A row whose cooldown is renewed while the sweep runs is either
+/// skipped (`SKIP LOCKED`) or no longer matches the outer re-check, so a live
+/// cooldown is never cut short. `control` is the control pool. Returns the number
+/// of rows deleted.
+pub async fn sweep_expired_cooldowns(control: &PgPool) -> Result<u64, AppError> {
+    let mut deleted = 0;
+    for _ in 0..THROTTLE_SWEEP_MAX_BATCHES {
+        let batch = sqlx::query(
+            "DELETE FROM kawave_control.request_cooldowns
+             WHERE cooldown_key IN (
+                SELECT cooldown_key FROM kawave_control.request_cooldowns
+                WHERE not_before <= clock_timestamp()
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED
+             )
+               AND not_before <= clock_timestamp()",
+        )
+        .bind(THROTTLE_SWEEP_BATCH)
+        .execute(control)
+        .await?
+        .rows_affected();
+        deleted += batch;
+        if batch < THROTTLE_SWEEP_BATCH as u64 {
+            break;
+        }
+    }
+    Ok(deleted)
+}
+
 /// Throttle key for a signed-in person re-entering their password (password
 /// change, confirm-password before a team, leave, invitation, staff
 /// permission or Google change). Same table and limits as sign-in

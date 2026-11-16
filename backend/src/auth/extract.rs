@@ -489,7 +489,8 @@ async fn load_managed_user(
     let session_id = meta.session_id.clone();
     let managed_identity = meta.identity_id.clone();
     let managed_business = meta.business_id.clone();
-    let context = crate::tenancy::TenantContext::from_lease(lease).with_session(meta);
+    let context =
+        crate::tenancy::TenantContext::from_lease(lease).with_session(meta, control.clone());
     Ok(AuthUser {
         id: actor_id,
         username,

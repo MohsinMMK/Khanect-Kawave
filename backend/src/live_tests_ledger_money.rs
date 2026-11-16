@@ -299,6 +299,7 @@ async fn money_guards_refuse_apply_reversal_settled_card_refund_and_bad_input() 
         &f.pool,
         &f.actor,
         OpenSessionRequest {
+            idempotency_key: None,
             opening_cash: "100.00".into(),
             notes: None,
         },
@@ -534,7 +535,7 @@ async fn period_changes_are_audited_and_creation_cannot_overlap() {
     .unwrap();
     assert_eq!(overlaps, 0);
 
-    // M8: close and reopen leave audit rows that keep the prior closer.
+    // M8: create, close and reopen leave audit rows; reopen keeps the prior closer.
     let period = create_period(
         &pool,
         &actor,
@@ -560,7 +561,10 @@ async fn period_changes_are_audited_and_creation_cannot_overlap() {
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(actions, vec!["period.close", "period.reopen"]);
+    assert_eq!(
+        actions,
+        vec!["period.create", "period.close", "period.reopen"]
+    );
     let prior_closer: Option<String> = sqlx::query_scalar(
         "SELECT payload->>'prior_closed_by_user_id' FROM audit_events WHERE action = 'period.reopen'",
     )

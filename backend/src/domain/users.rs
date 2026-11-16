@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
 
+use crate::auth::credentials::hash_password_bounded;
 use crate::auth::extract::Role;
-use crate::auth::password::{hash_password, validate_new_password, validate_username};
+use crate::auth::password::{validate_new_password, validate_username};
 use crate::error::AppError;
 use crate::ids::new_id;
 
@@ -53,6 +54,8 @@ pub async fn create_owner(
 ) -> Result<UserRecord, AppError> {
     validate_username(username)?;
     validate_new_password(password)?;
+    // Hash before the transaction so no lock is held during the KDF.
+    let password_hash = hash_password_bounded(password.to_string()).await?;
     let mut tx = pool.begin().await?;
     super::business_lock::lock_business_key(&mut tx, "khanect-bootstrap-owner").await?;
     let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
@@ -61,7 +64,7 @@ pub async fn create_owner(
     if existing > 0 {
         return Err(AppError::conflict("An owner account already exists."));
     }
-    let user = insert_user_tx(&mut tx, username, password, Role::Owner).await?;
+    let user = insert_user_tx(&mut tx, username, &password_hash, Role::Owner).await?;
     tx.commit().await?;
     Ok(user)
 }
@@ -80,8 +83,10 @@ pub async fn create_user(
             "More owner accounts cannot be created here.",
         ));
     }
+    // Bounded hash on the blocking pool, before the transaction opens.
+    let password_hash = hash_password_bounded(request.password).await?;
     let mut tx = pool.begin().await?;
-    let user = insert_user_tx(&mut tx, &request.username, &request.password, role).await?;
+    let user = insert_user_tx(&mut tx, &request.username, &password_hash, role).await?;
     sqlx::query(
         "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
          VALUES ($1, $2, 'user.create', 'user', $3, jsonb_build_object('role', $4))",
@@ -99,15 +104,14 @@ pub async fn create_user(
 async fn insert_user_tx(
     tx: &mut Transaction<'_, Postgres>,
     username: &str,
-    password: &str,
+    password_hash: &str,
     role: Role,
 ) -> Result<UserRecord, AppError> {
     let id = new_id();
-    let password_hash = hash_password(password)?;
     sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, $4)")
         .bind(&id)
         .bind(username)
-        .bind(&password_hash)
+        .bind(password_hash)
         .bind(role.as_str())
         .execute(&mut **tx)
         .await?;
@@ -174,6 +178,20 @@ pub async fn patch_user(
             "Choose a status or enter a new password.",
         ));
     }
+    // A new password is checked and hashed (bounded, on the blocking pool)
+    // before the transaction and the `user-auth` lock, so neither is held
+    // during the KDF.
+    let new_password_hash = match request
+        .password
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    {
+        Some(password) => {
+            validate_new_password(password)?;
+            Some(hash_password_bounded(password.to_string()).await?)
+        }
+        None => None,
+    };
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
         .bind(format!("user-auth:{user_id}"))
@@ -218,13 +236,7 @@ pub async fn patch_user(
         .execute(&mut *tx)
         .await?;
     }
-    if let Some(password) = request
-        .password
-        .as_deref()
-        .filter(|value| !value.is_empty())
-    {
-        validate_new_password(password)?;
-        let password_hash = hash_password(password)?;
+    if let Some(password_hash) = new_password_hash {
         sqlx::query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1")
             .bind(user_id)
             .bind(&password_hash)

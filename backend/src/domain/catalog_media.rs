@@ -7,7 +7,6 @@ use quick_xml::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::error::AppError;
@@ -81,6 +80,26 @@ pub struct BinaryImage {
     pub bytes: Vec<u8>,
     pub mime: String,
     pub etag: String,
+}
+
+/// A stored brand logo or item image for a conditional GET. The ETag is the
+/// quoted lowercase hex SHA-256 of the bytes, computed in SQL
+/// (`image_etag_sql!`); `bytes` is `None` when it equals the caller's
+/// `If-None-Match`, so a `304` never carries the image out of the database.
+pub struct ConditionalImage {
+    pub bytes: Option<Vec<u8>>,
+    pub mime: String,
+    pub etag: String,
+}
+
+/// SQL for an image's ETag over a `bytea` column named `$col`:
+/// `"` + `encode(sha256(..), 'hex')` + `"`, byte-identical to the
+/// `format!("\"{}\"", hex::encode(Sha256::digest(bytes)))` the server used
+/// before, so browser caches stay valid. NULL bytes give a NULL ETag.
+macro_rules! image_etag_sql {
+    ($col:literal) => {
+        concat!("'\"' || encode(sha256(", $col, "), 'hex') || '\"'")
+    };
 }
 
 fn validate_name(name: &str) -> Result<&str, AppError> {
@@ -301,11 +320,6 @@ pub(crate) fn decode_raster_image(
     Ok(bytes)
 }
 
-fn image_response(bytes: Vec<u8>, mime: String) -> BinaryImage {
-    let etag = format!("\"{}\"", hex::encode(Sha256::digest(&bytes)));
-    BinaryImage { bytes, mime, etag }
-}
-
 pub(crate) async fn audit(
     tx: &mut Transaction<'_, Postgres>,
     actor_id: &str,
@@ -425,18 +439,42 @@ pub async fn update_brand(
     get_brand(pool, id).await
 }
 
-pub async fn brand_logo(pool: &PgPool, id: &str) -> Result<BinaryImage, AppError> {
-    let row = sqlx::query("SELECT logo, logo_mime FROM brands WHERE id = $1")
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| AppError::not_found("Brand not found."))?;
-    let bytes: Option<Vec<u8>> = row.try_get("logo")?;
-    let mime: Option<String> = row.try_get("logo_mime")?;
-    Ok(image_response(
-        bytes.ok_or_else(|| AppError::not_found("Brand logo not found."))?,
-        mime.ok_or_else(AppError::internal)?,
+/// The brand's logo, with its bytes only when `if_none_match` differs from
+/// the stored logo's ETag.
+pub async fn brand_logo_if_changed(
+    pool: &PgPool,
+    id: &str,
+    if_none_match: Option<&str>,
+) -> Result<ConditionalImage, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT logo_mime, etag, CASE WHEN etag = $2 THEN NULL ELSE logo END AS logo
+         FROM (SELECT logo, logo_mime, ",
+        image_etag_sql!("logo"),
+        " AS etag FROM brands WHERE id = $1) brand"
     ))
+    .bind(id)
+    .bind(if_none_match)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("Brand not found."))?;
+    let etag: Option<String> = row.try_get("etag")?;
+    let mime: Option<String> = row.try_get("logo_mime")?;
+    Ok(ConditionalImage {
+        etag: etag.ok_or_else(|| AppError::not_found("Brand logo not found."))?,
+        mime: mime.ok_or_else(AppError::internal)?,
+        bytes: row.try_get("logo")?,
+    })
+}
+
+/// The brand's logo with its bytes (tests read stored logos through this).
+#[cfg(test)]
+pub async fn brand_logo(pool: &PgPool, id: &str) -> Result<BinaryImage, AppError> {
+    let image = brand_logo_if_changed(pool, id, None).await?;
+    Ok(BinaryImage {
+        bytes: image.bytes.ok_or_else(AppError::internal)?,
+        mime: image.mime,
+        etag: image.etag,
+    })
 }
 
 fn map_image(row: sqlx::postgres::PgRow) -> Result<ProductImage, AppError> {
@@ -536,20 +574,46 @@ pub async fn get_image(
     map_image(row)
 }
 
+/// An active item image, with its bytes only when `if_none_match` differs
+/// from the stored image's ETag.
+pub async fn image_bytes_if_changed(
+    pool: &PgPool,
+    variant_id: &str,
+    id: &str,
+    if_none_match: Option<&str>,
+) -> Result<ConditionalImage, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT mime, etag, CASE WHEN etag = $3 THEN NULL ELSE bytes END AS bytes
+         FROM (SELECT bytes, mime, ",
+        image_etag_sql!("bytes"),
+        " AS etag FROM product_images WHERE variant_id = $1 AND id = $2 AND is_active) image"
+    ))
+    .bind(variant_id)
+    .bind(id)
+    .bind(if_none_match)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("Product image not found."))?;
+    Ok(ConditionalImage {
+        bytes: row.try_get("bytes")?,
+        mime: row.try_get("mime")?,
+        etag: row.try_get("etag")?,
+    })
+}
+
+/// An active item image with its bytes (tests read stored images through this).
+#[cfg(test)]
 pub async fn image_bytes(
     pool: &PgPool,
     variant_id: &str,
     id: &str,
 ) -> Result<BinaryImage, AppError> {
-    let row = sqlx::query(
-        "SELECT bytes, mime FROM product_images WHERE variant_id = $1 AND id = $2 AND is_active",
-    )
-    .bind(variant_id)
-    .bind(id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| AppError::not_found("Product image not found."))?;
-    Ok(image_response(row.try_get("bytes")?, row.try_get("mime")?))
+    let image = image_bytes_if_changed(pool, variant_id, id, None).await?;
+    Ok(BinaryImage {
+        bytes: image.bytes.ok_or_else(AppError::internal)?,
+        mime: image.mime,
+        etag: image.etag,
+    })
 }
 
 pub async fn update_image(

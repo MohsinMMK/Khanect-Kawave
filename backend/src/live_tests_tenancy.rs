@@ -1009,6 +1009,85 @@ mod live {
         assert_eq!(rejected.code, "unauthenticated");
     }
 
+    /// BE-10: a busy password checker answers `503 pool_saturated` and gives
+    /// the reserved try back on the real `login_throttle` table, so a busy
+    /// server never locks a person out. A judged wrong try still counts, and
+    /// a key already blocked stays blocked. (Holding every KDF permit end to
+    /// end is covered by `credentials::tests`, which owns the semaphore.)
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "needs Docker; cargo test live_tests_tenancy -- --ignored --test-threads=1"]
+    async fn busy_password_checker_answers_503_and_gives_the_try_back() {
+        use crate::auth::rate_limit::{give_back_if_busy, reentry_key, reserve_login_attempt};
+        use crate::config::LOGIN_MAX_FAILURES;
+        use crate::error::AppError;
+
+        async fn throttle_row(pool: &sqlx::PgPool, key: &str) -> (i32, bool) {
+            sqlx::query_as(
+                "SELECT failure_count, blocked_until IS NOT NULL
+                 FROM login_throttle WHERE throttle_key = $1",
+            )
+            .bind(key)
+            .fetch_one(pool)
+            .await
+            .expect("throttle row")
+        }
+
+        let _guard = LIVE_DB.lock().await;
+        let postgres = OwnedTestPostgres::spawn();
+        let pool = postgres.migrated_pool().await;
+        let key = reentry_key(&format!("user:{}", uuid::Uuid::new_v4()));
+
+        // Wrong tries up to one short of the block.
+        for _ in 0..LOGIN_MAX_FAILURES - 2 {
+            reserve_login_attempt(&pool, &key)
+                .await
+                .expect("allowed try");
+        }
+        assert_eq!(
+            throttle_row(&pool, &key).await,
+            (LOGIN_MAX_FAILURES - 2, false)
+        );
+
+        // Busy checker, many times over: each answer is 503 and the
+        // reserved try comes back, so the count never moves.
+        for _ in 0..LOGIN_MAX_FAILURES * 2 {
+            reserve_login_attempt(&pool, &key)
+                .await
+                .expect("busy retries never reach the block");
+            let busy = give_back_if_busy(&pool, &[&key], AppError::saturated()).await;
+            assert_eq!(busy.code, "pool_saturated");
+            assert_eq!(busy.status, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(
+                throttle_row(&pool, &key).await,
+                (LOGIN_MAX_FAILURES - 2, false)
+            );
+        }
+
+        // A judged answer is not given back.
+        reserve_login_attempt(&pool, &key)
+            .await
+            .expect("last allowed try");
+        let judged = give_back_if_busy(&pool, &[&key], AppError::unauthenticated()).await;
+        assert_eq!(judged.code, "unauthenticated");
+        assert_eq!(
+            throttle_row(&pool, &key).await,
+            (LOGIN_MAX_FAILURES - 1, false)
+        );
+
+        // The next try reaches the limit and blocks the key; a busy answer
+        // afterwards does not unblock it.
+        let refused = reserve_login_attempt(&pool, &key)
+            .await
+            .expect_err("limit reached");
+        assert_eq!(refused.code, "rate_limited");
+        let (_, blocked) = throttle_row(&pool, &key).await;
+        assert!(blocked);
+        let busy = give_back_if_busy(&pool, &[&key], AppError::saturated()).await;
+        assert_eq!(busy.code, "pool_saturated");
+        let (_, still_blocked) = throttle_row(&pool, &key).await;
+        assert!(still_blocked, "a busy answer never lifts a block");
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "needs Docker; cargo test live_tests_tenancy -- --ignored --test-threads=1"]
     async fn member_contexts_isolated_and_tx_helpers_atomic() {

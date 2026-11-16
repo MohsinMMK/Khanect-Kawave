@@ -841,14 +841,16 @@ const ACTIVITY_SOURCES: &[ActivitySource] = &[
         ),
     },
     // A warranty claim changing status. The claim's first row is its document
-    // above; the notes at that moment are never read.
+    // above; the notes at that moment are never read. The customer is the
+    // name the sale recorded, like the sale's own row, not the current name.
     ActivitySource {
         kind: "warranty_claim_updated",
         target_type: Some("warranty_claim"),
         audience: Audience::Everyone,
         sql: concat!(
             "SELECT wce.id AS source_id, wce.created_at AS at, ", shop_day!("wce.created_at"), " AS on_date,
-                    COALESCE(cd.doc_number, 'Warranty claim') AS label, pa.display_name AS party_name,
+                    COALESCE(cd.doc_number, 'Warranty claim') AS label,
+                    COALESCE(document_recorded_customer_name(sd.id), pa.display_name) AS party_name,
                     wce.actor_user_id AS actor_user_id, NULL::text AS location_name,
                     FALSE AS backdated, wc.id AS target_id
              FROM warranty_claim_events wce

@@ -304,6 +304,10 @@ fn no_password_conflict() -> AppError {
     AppError::conflict("Set a password before you disconnect Google.")
 }
 
+fn password_exists_conflict() -> AppError {
+    AppError::conflict("This account already has a password. Change it instead.")
+}
+
 /// What proves the person at this session wants a first password.
 #[derive(Clone, Copy)]
 pub enum FirstPasswordProof<'a> {
@@ -329,13 +333,21 @@ pub async fn set_first_password(
     {
         return Err(AppError::unauthenticated());
     }
+    // Cheap lock-free read first (AUTH-3): an account that already has a
+    // password, or has no Google link, is refused before any hashing. The
+    // locked recheck below stays the authority.
+    let methods = sign_in_methods(pool, identity_id).await?;
+    if methods.password {
+        return Err(password_exists_conflict());
+    }
+    if !methods.google {
+        return Err(AppError::unauthenticated());
+    }
     let new_hash = hash_managed_password_async(new_password.to_string()).await?;
     let mut tx = pool.begin().await?;
     let locked = lock_identity_tx(&mut tx, identity_id).await?;
     if locked.password_ready {
-        return Err(AppError::conflict(
-            "This account already has a password. Change it instead.",
-        ));
+        return Err(password_exists_conflict());
     }
     require_live_session_tx(&mut tx, session_id, identity_id, locked.credential_version).await?;
     match proof {

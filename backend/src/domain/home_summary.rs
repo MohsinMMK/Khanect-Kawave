@@ -19,8 +19,12 @@ pub struct HomeSummary {
 
 pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
     // Aggregate in PostgreSQL so the Home counts are not capped by list-page limits.
-    // The business day follows the shop's time zone, regardless of server time.
-    // Cast the local date to a timestamp before converting midnight back to UTC.
+    // A sale counts on its business date (a back-dated sale posted today is not
+    // today's), and today follows the shop's time zone, regardless of server time.
+    // Legacy sales with no business date fall back to the shop day they were
+    // posted: cast the local date to a timestamp before converting midnight back
+    // to UTC. Together this is `COALESCE(transaction_date, posting day) = today`,
+    // written so the date indexes can serve it.
     // A cancelled sale stays posted beside its reversal, so it is left out here.
     let row = sqlx::query(
         "WITH sales AS (
@@ -34,8 +38,10 @@ pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
               AND NOT EXISTS (SELECT 1 FROM documents rev
                               WHERE rev.originating_document_id = d.id
                                 AND rev.doc_type = 'reversal' AND rev.status = 'posted')
-              AND d.posted_at >= (((now() AT TIME ZONE business_time_zone())::date)::timestamp AT TIME ZONE business_time_zone())
-              AND d.posted_at < ((((now() AT TIME ZONE business_time_zone())::date + 1)::timestamp) AT TIME ZONE business_time_zone())
+              AND (d.transaction_date = (now() AT TIME ZONE business_time_zone())::date
+                   OR (d.transaction_date IS NULL
+                       AND d.posted_at >= (((now() AT TIME ZONE business_time_zone())::date)::timestamp AT TIME ZONE business_time_zone())
+                       AND d.posted_at < ((((now() AT TIME ZONE business_time_zone())::date + 1)::timestamp) AT TIME ZONE business_time_zone())))
             GROUP BY d.id
         )
         SELECT COALESCE(SUM(sales.total), 0) AS sales_total,
@@ -71,6 +77,8 @@ mod tests {
         crate::bootstrap_owner(&pool, "home_owner", "home-fixture-password")
             .await
             .expect("home fixture owner");
+        // "Today" is read on every summary; keep it far from midnight.
+        crate::test_support::pin_business_clock_near_noon(&pool).await;
         let actor: String = sqlx::query_scalar("SELECT id FROM users WHERE username='home_owner'")
             .fetch_one(&pool)
             .await
@@ -83,6 +91,44 @@ mod tests {
             fresh.parties_empty,
             "a new shop has no customers or suppliers"
         );
+        // A sale back-dated to yesterday but posted today is yesterday's sale.
+        // Back-dated entries must come before today's, so it is posted first.
+        let today: chrono::NaiveDate = sqlx::query_scalar(
+            "SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("business today");
+        let mut backdated = pool.begin().await.expect("back-dated fixture transaction");
+        crate::domain::transaction_date::admit(
+            &mut backdated,
+            &actor,
+            &crate::domain::transaction_date::DateInput {
+                transaction_date: Some(today - chrono::Duration::days(1)),
+                backdate_reason: Some("Home fixture history".into()),
+            },
+            true,
+        )
+        .await
+        .expect("back-dated fixture admission");
+        sqlx::query(
+            "INSERT INTO documents (id, doc_type, status, doc_number, posted_at, period_id, posted_by_user_id)
+             VALUES ('home-old', 'sale', 'posted', 'HOME-OLD', now(), 'home-period', $1)",
+        )
+        .bind(&actor)
+        .execute(&mut *backdated)
+        .await
+        .expect("back-dated sale posted today");
+        sqlx::query(
+            "INSERT INTO document_lines
+                (id, document_id, line_no, line_kind, quantity, unit_price, line_amount)
+             VALUES ('home-old-line', 'home-old', 1, 'service', 1, 10, 10)",
+        )
+        .execute(&mut *backdated)
+        .await
+        .expect("back-dated sale line");
+        backdated.commit().await.expect("seal back-dated sale");
+
         let mut fixture = pool.begin().await.expect("home fixture transaction");
         crate::domain::transaction_date::admit_today(&mut fixture, &actor)
             .await
@@ -117,10 +163,6 @@ mod tests {
         sqlx::query(
             "INSERT INTO documents (id, doc_type, status, doc_number, posted_at, period_id, posted_by_user_id)
              VALUES
-               ('home-old', 'sale', 'posted', 'HOME-OLD',
-                date_trunc('day', now(), business_time_zone()) - interval '1 second', 'home-period', (SELECT id FROM users WHERE username='home_owner')),
-               ('home-next', 'sale', 'posted', 'HOME-NEXT',
-                date_trunc('day', now() + interval '1 day', business_time_zone()), 'home-period', (SELECT id FROM users WHERE username='home_owner')),
                ('home-reversed', 'sale', 'reversed', 'HOME-REVERSED', now(), 'home-period', (SELECT id FROM users WHERE username='home_owner')),
                ('home-return', 'sale_return', 'posted', 'HOME-RETURN', now(), 'home-period', (SELECT id FROM users WHERE username='home_owner'))",
         )

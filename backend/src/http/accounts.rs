@@ -25,5 +25,8 @@ pub async fn create(
     let __tenant_pool = user.tenant_pool(&state)?;
     user.require_role(&[Role::Owner, Role::Accountant])?;
     let pool = &__tenant_pool;
-    Ok((StatusCode::CREATED, Json(create_account(pool, body).await?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(create_account(pool, &user.id, body).await?),
+    ))
 }

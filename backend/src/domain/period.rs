@@ -87,6 +87,18 @@ pub async fn create_period(
     .bind(actor_id)
     .execute(&mut *tx)
     .await?;
+    audit_period_change(
+        &mut tx,
+        actor_id,
+        "period.create",
+        &id,
+        serde_json::json!({
+            "name": name,
+            "starts_on": write.starts_on,
+            "ends_on": write.ends_on,
+        }),
+    )
+    .await?;
     tx.commit().await?;
     get_period(pool, &id).await
 }

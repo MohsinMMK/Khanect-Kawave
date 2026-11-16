@@ -816,7 +816,7 @@ pub async fn correct_managed(
 ) -> Result<(), AppError> {
     let wanted = parse_request(&request)?;
     let proof = crate::domain::business_access::step_up(
-        &actor.pool,
+        &actor.control,
         &actor.meta.identity_id,
         &request.current_password,
         request.google_confirmation.as_deref(),
@@ -861,8 +861,15 @@ pub async fn correct_legacy(
     let Some(stored_hash) = stored_hash else {
         return Err(AppError::unauthenticated());
     };
-    if !crate::auth::credentials::verify_managed_bounded(password, Some(stored_hash.clone()))
-        .await?
+    // Wrong tries count on the re-entry throttle, keyed like the legacy
+    // staff-permissions check (BE-10).
+    if !crate::auth::credentials::verify_reentry_bounded(
+        pool,
+        &format!("user:{}", actor.id),
+        password,
+        stored_hash.clone(),
+    )
+    .await?
     {
         return Err(AppError::unauthenticated());
     }

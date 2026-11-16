@@ -129,6 +129,10 @@ pub struct TenantContext {
     pub pool: PgPool,
     lease: TenantLease,
     pub session: Option<ManagedSessionMeta>,
+    /// Control-plane pool for a managed session (set with the session), so
+    /// person-wide state such as step-up wrong tries is counted once per
+    /// person in `kawave_control`, never once per shop (BE-22).
+    pub control: Option<PgPool>,
 }
 
 impl std::fmt::Debug for TenantContext {
@@ -151,13 +155,16 @@ impl TenantContext {
             pool: lease.pool.clone(),
             lease,
             session: None,
+            control: None,
         }
     }
 
-    /// Attach directory metadata resolved for this request. The pool/lease
-    /// binding is unchanged; only the per-request session slot is set.
-    pub fn with_session(mut self, meta: ManagedSessionMeta) -> Self {
+    /// Attach directory metadata resolved for this request and the control
+    /// pool that resolved it. The pool/lease binding is unchanged; only the
+    /// per-request session and control slots are set.
+    pub fn with_session(mut self, meta: ManagedSessionMeta, control: PgPool) -> Self {
         self.session = Some(meta);
+        self.control = Some(control);
         self
     }
 

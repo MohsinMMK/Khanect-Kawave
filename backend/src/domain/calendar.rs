@@ -1360,14 +1360,28 @@ pub async fn calendar_range(
         .execute(&mut *tx)
         .await?;
     let limit = i64::try_from(MAX_EVENTS + 1).unwrap_or(i64::MAX);
+    // An all-day row's stored range is its dates in the zone the shop had
+    // when it was saved; after a time-zone change it can sit up to a day
+    // off. Its range bounds are widened by a day so it is still found, and
+    // its own dates (`start_value`, `end_value`, exclusive) decide exactly.
     let mut events = sqlx::query(concat!(
         event_select_sql!(),
         "CROSS JOIN (SELECT ($1::date::timestamp AT TIME ZONE business_time_zone()) AS from_at,
                             ($2::date::timestamp AT TIME ZONE business_time_zone()) AS to_at) b
-         WHERE e.removed_at IS NULL AND e.range_start < b.to_at
-           AND (e.range_end > b.from_at
-                OR (e.rrule IS NOT NULL
-                    AND (e.recurrence_until IS NULL OR e.recurrence_until > b.from_at)))
+         WHERE e.removed_at IS NULL AND e.range_start < b.to_at + interval '1 day'
+           AND CASE WHEN e.all_day THEN
+                    left(e.start_value, 10)::date < $2::date
+                    AND (left(e.end_value, 10)::date > $1::date
+                         OR (e.rrule IS NOT NULL
+                             AND (e.recurrence_until IS NULL
+                                  OR e.recurrence_until > b.from_at - interval '1 day')))
+                ELSE
+                    e.range_start < b.to_at
+                    AND (e.range_end > b.from_at
+                         OR (e.rrule IS NOT NULL
+                             AND (e.recurrence_until IS NULL
+                                  OR e.recurrence_until > b.from_at)))
+                END
          ORDER BY e.range_start, e.id
          LIMIT $3"
     ))

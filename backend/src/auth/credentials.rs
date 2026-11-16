@@ -203,6 +203,15 @@ pub async fn hash_managed_password_async(password: String) -> Result<String, App
     run_bounded_kdf(move || hash_managed_password(&password)).await
 }
 
+/// Bounded async Argon2id hash with no password policy of its own, for the
+/// legacy staff create and admin-reset paths (`domain::users`), which check
+/// their own floor with `validate_new_password` first. Same permit and
+/// blocking pool as every other hash, so these routes cannot stall the
+/// request threads or skip the queue.
+pub async fn hash_password_bounded(password: String) -> Result<String, AppError> {
+    run_bounded_kdf(move || hash_password(&password)).await
+}
+
 /// Bounded async verification (dummy cover when `None`), permit-gated
 /// with the permit retained by the blocking work through cancellation.
 /// Permit saturation is `503 pool_saturated`, never a miss: sign-in gives

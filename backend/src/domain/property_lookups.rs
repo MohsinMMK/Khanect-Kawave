@@ -394,16 +394,12 @@ async fn posted_documents(
     if targets.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let ids: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM documents WHERE id = ANY($1) AND status = 'posted'",
-    )
-    .bind(targets)
-    .fetch_all(pool)
-    .await?;
-    Ok(ids
-        .into_iter()
-        .map(|id| (id, Figure::default()))
-        .collect())
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM documents WHERE id = ANY($1) AND status = 'posted'")
+            .bind(targets)
+            .fetch_all(pool)
+            .await?;
+    Ok(ids.into_iter().map(|id| (id, Figure::default())).collect())
 }
 
 /// The amount a rollup adds for a document's total: a return takes money
@@ -637,7 +633,13 @@ mod tests {
     fn a_count_counts_every_linked_record() {
         let figures = figures(&[("a", "2")]);
         assert_eq!(
-            rollup_value(Aggregate::Count, false, &linked(&["a", "b", "c"]), &figures, false),
+            rollup_value(
+                Aggregate::Count,
+                false,
+                &linked(&["a", "b", "c"]),
+                &figures,
+                false
+            ),
             Some(Value::String("3".to_owned()))
         );
     }
@@ -666,22 +668,20 @@ mod tests {
         assert_eq!(rollup_amount("customer_purchase", hundred), hundred);
         assert_eq!(rollup_amount("sale_return", hundred), -hundred);
         assert_eq!(rollup_amount("purchase_return", hundred), -hundred);
-        let figures: BTreeMap<String, Figure> = [
-            ("invoice", "sale", "100"),
-            ("return", "sale_return", "30"),
-        ]
-        .into_iter()
-        .map(|(id, doc_type, total)| {
-            let total = Decimal::from_str(total).unwrap();
-            (
-                id.to_owned(),
-                Figure {
-                    parts: vec![total.to_string()],
-                    number: Some(rollup_amount(doc_type, total)),
-                },
-            )
-        })
-        .collect();
+        let figures: BTreeMap<String, Figure> =
+            [("invoice", "sale", "100"), ("return", "sale_return", "30")]
+                .into_iter()
+                .map(|(id, doc_type, total)| {
+                    let total = Decimal::from_str(total).unwrap();
+                    (
+                        id.to_owned(),
+                        Figure {
+                            parts: vec![total.to_string()],
+                            number: Some(rollup_amount(doc_type, total)),
+                        },
+                    )
+                })
+                .collect();
         assert_eq!(
             rollup_value(
                 Aggregate::Sum,

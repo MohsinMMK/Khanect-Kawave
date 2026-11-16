@@ -354,9 +354,7 @@ mod tests {
             list_record_ids(Some(" a, b,,a ,c")).unwrap(),
             Some(vec!["a".to_owned(), "b".to_owned(), "c".to_owned()])
         );
-        let too_many: Vec<String> = (0..=LIST_RECORD_IDS_MAX)
-            .map(|n| format!("r{n}"))
-            .collect();
+        let too_many: Vec<String> = (0..=LIST_RECORD_IDS_MAX).map(|n| format!("r{n}")).collect();
         assert!(list_record_ids(Some(&too_many.join(","))).is_err());
         assert!(list_record_ids(Some("a\u{7}b")).is_err());
     }

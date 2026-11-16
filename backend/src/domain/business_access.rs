@@ -16,6 +16,10 @@ pub struct ManagedActor {
     pub meta: ManagedSessionMeta,
     pub schema: String,
     pub pool: PgPool,
+    /// Control-plane pool: step-up wrong tries count in
+    /// `kawave_control.login_throttle`, one counter per person across every
+    /// shop, like password change and Google link (BE-22).
+    pub control: PgPool,
     _context: crate::tenancy::TenantContext,
 }
 impl ManagedActor {
@@ -28,6 +32,10 @@ impl ManagedActor {
                     .ok_or_else(AppError::unauthenticated)?,
                 schema: context.schema.clone(),
                 pool: context.pool.clone(),
+                control: context
+                    .control
+                    .clone()
+                    .ok_or_else(AppError::unauthenticated)?,
                 _context: (**context).clone(),
             }),
             TenantSelection::Legacy => Err(AppError::forbidden()),
@@ -140,8 +148,10 @@ pub(crate) struct StepUp {
 /// Prepare a step-up from either the current password or a Google
 /// confirmation. Password work happens here, before any lock; the Google
 /// confirmation is only shape-checked here and consumed in `lock_actor`.
+/// `control` is the control-plane pool (`ManagedActor::control`), so wrong
+/// passwords count once per person, not once per shop.
 pub(crate) async fn step_up(
-    pool: &PgPool,
+    control: &PgPool,
     identity: &str,
     password: &str,
     google_confirmation: Option<&str>,
@@ -154,7 +164,7 @@ pub(crate) async fn step_up(
             "SELECT credential_version,is_active FROM kawave_control.identities WHERE identity_id=$1",
         )
         .bind(identity)
-        .fetch_optional(pool)
+        .fetch_optional(control)
         .await?;
         let Some((version, true)) = row else {
             return Err(AppError::unauthenticated());
@@ -170,13 +180,13 @@ pub(crate) async fn step_up(
         return Err(AppError::unauthenticated());
     }
     let row: Option<(String,i32,bool)> = sqlx::query_as("SELECT password_hash,credential_version,is_active FROM kawave_control.identities WHERE identity_id=$1")
-        .bind(identity).fetch_optional(pool).await?;
+        .bind(identity).fetch_optional(control).await?;
     let Some((hash, version, true)) = row else {
         return Err(AppError::unauthenticated());
     };
     if !crate::auth::credentials::has_usable_password_hash(&hash)
         || !crate::auth::credentials::verify_reentry_bounded(
-            pool,
+            control,
             &format!("identity:{identity}"),
             password.into(),
             hash.clone(),
@@ -497,7 +507,7 @@ pub async fn patch_member(
         return Err(AppError::forbidden());
     }
     let proof = step_up(
-        &actor.pool,
+        &actor.control,
         &actor.meta.identity_id,
         &request.current_password,
         request.google_confirmation.as_deref(),
@@ -588,7 +598,7 @@ pub async fn create_invitation(
     CanonicalRole::parse(&request.role)
         .map_err(|_| AppError::validation("Choose a valid role."))?;
     let proof = step_up(
-        &actor.pool,
+        &actor.control,
         &actor.meta.identity_id,
         &request.current_password,
         request.google_confirmation.as_deref(),
@@ -720,7 +730,7 @@ pub async fn mutate_invitation(
     resend: bool,
 ) -> Result<serde_json::Value, AppError> {
     let proof = step_up(
-        &actor.pool,
+        &actor.control,
         &actor.meta.identity_id,
         &request.current_password,
         request.google_confirmation.as_deref(),

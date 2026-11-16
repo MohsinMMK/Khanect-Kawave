@@ -360,24 +360,6 @@ async fn load_journal(
     })
 }
 
-pub async fn journal_is_immutable(pool: &PgPool, journal_id: &str) -> Result<bool, AppError> {
-    let result = sqlx::query("UPDATE journals SET memo = memo WHERE id = $1")
-        .bind(journal_id)
-        .execute(pool)
-        .await;
-    match result {
-        Ok(_) => Ok(false),
-        Err(error) => {
-            let message = error.to_string();
-            if message.contains("immutable") {
-                Ok(true)
-            } else {
-                Err(error.into())
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

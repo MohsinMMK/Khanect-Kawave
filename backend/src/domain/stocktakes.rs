@@ -165,7 +165,8 @@ pub async fn list_sessions(pool: &PgPool) -> Result<Vec<StocktakeSessionSummary>
                 s.created_at, s.updated_at
          FROM stocktake_sessions s
          JOIN inventory_locations l ON l.id = s.location_id
-         ORDER BY s.created_at DESC, s.id DESC
+         -- Open counts (not yet posted) come first.
+         ORDER BY s.posted_at IS NOT NULL, s.created_at DESC, s.id DESC
          LIMIT 100",
     )
     .fetch_all(pool)

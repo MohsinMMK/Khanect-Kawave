@@ -4,7 +4,7 @@ use axum::middleware;
 use axum::routing::{get, patch, post, put};
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
-use tower_http::trace::TraceLayer;
+use tower_http::trace::{MakeSpan, TraceLayer};
 
 use crate::AppState;
 use crate::auth::require_write_origin;
@@ -1051,8 +1051,26 @@ pub(crate) fn router_with_document_dependencies(
         .layer(CompressionLayer::new().gzip(true).compress_when(
             DefaultPredicate::new().and(NotForContentType::const_new("application/pdf")),
         ))
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http().make_span_with(PathOnlySpan))
         .with_state(state)
+}
+
+/// Request span that names the method, path and HTTP version only. The default
+/// span records the whole URI, so a query string such as the Google sign-in
+/// `code` and `state` or a public document link token would reach the logs at
+/// DEBUG level.
+#[derive(Clone, Copy, Debug, Default)]
+struct PathOnlySpan;
+
+impl<B> MakeSpan<B> for PathOnlySpan {
+    fn make_span(&mut self, request: &axum::http::Request<B>) -> tracing::Span {
+        tracing::debug_span!(
+            "request",
+            method = %request.method(),
+            path = %request.uri().path(),
+            version = ?request.version(),
+        )
+    }
 }
 
 /// Strict date gate for every unsupported workflow; eligible handlers use the
@@ -1160,6 +1178,50 @@ fn names_transaction_date(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::names_transaction_date;
+
+    #[test]
+    fn request_span_records_path_without_query() {
+        use std::sync::{Arc, Mutex};
+        use tower_http::trace::MakeSpan;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        struct FieldRecorder(Arc<Mutex<Vec<String>>>);
+        struct Collect<'a>(&'a mut Vec<String>);
+        impl tracing::field::Visit for Collect<'_> {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                self.0.push(format!("{}={:?}", field.name(), value));
+            }
+        }
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for FieldRecorder {
+            fn on_new_span(
+                &self,
+                attrs: &tracing::span::Attributes<'_>,
+                _id: &tracing::span::Id,
+                _ctx: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                let mut fields = self.0.lock().unwrap();
+                attrs.record(&mut Collect(&mut fields));
+            }
+        }
+
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::registry().with(FieldRecorder(recorded.clone()));
+        let request =
+            axum::http::Request::get("/api/auth/google/callback?code=secret-code&state=s")
+                .body(())
+                .unwrap();
+        tracing::subscriber::with_default(subscriber, || {
+            let mut make_span = super::PathOnlySpan;
+            let _span = make_span.make_span(&request);
+        });
+        let fields = recorded.lock().unwrap().join(" ");
+        assert!(
+            fields.contains("path=/api/auth/google/callback"),
+            "{fields}"
+        );
+        assert!(!fields.contains("secret-code"), "{fields}");
+        assert!(!fields.contains("state=s"), "{fields}");
+    }
 
     #[test]
     fn date_probe_matches_top_level_keys_only() {

@@ -7,7 +7,8 @@ use crate::AppState;
 use crate::auth::capabilities::Capability;
 use crate::auth::extract::{AuthUser, Role};
 use crate::domain::catalog_media::{
-    self, BinaryImage, Brand, BrandCreate, BrandPatch, ImageCreate, ImagePatch, ProductImage,
+    self, BinaryImage, Brand, BrandCreate, BrandPatch, ConditionalImage, ImageCreate, ImagePatch,
+    ProductImage,
 };
 use crate::error::AppError;
 
@@ -26,22 +27,44 @@ pub(crate) fn binary_response(
     image: BinaryImage,
     headers: &HeaderMap,
 ) -> Result<Response, AppError> {
-    let mut response = if headers
+    let not_modified = headers
         .get(header::IF_NONE_MATCH)
-        .is_some_and(|value| value.as_bytes() == image.etag.as_bytes())
-    {
-        StatusCode::NOT_MODIFIED.into_response()
-    } else {
-        image.bytes.into_response()
+        .is_some_and(|value| value.as_bytes() == image.etag.as_bytes());
+    image_response(
+        (!not_modified).then_some(image.bytes),
+        &image.mime,
+        &image.etag,
+    )
+}
+
+/// The request's `If-None-Match` as sent, for the SQL ETag comparison. A value
+/// that is not visible ASCII can never equal a hex ETag, so it reads as none.
+fn if_none_match(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+}
+
+/// Response for an image whose ETag was already compared in SQL: no bytes
+/// means the caller's copy is current (`304`).
+fn conditional_response(image: ConditionalImage) -> Result<Response, AppError> {
+    image_response(image.bytes, &image.mime, &image.etag)
+}
+
+/// `200` with the bytes, or `304` without them, plus the shared image headers.
+fn image_response(bytes: Option<Vec<u8>>, mime: &str, etag: &str) -> Result<Response, AppError> {
+    let mut response = match bytes {
+        Some(bytes) => bytes.into_response(),
+        None => StatusCode::NOT_MODIFIED.into_response(),
     };
     let response_headers = response.headers_mut();
     response_headers.insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_str(&image.mime).map_err(|_| AppError::internal())?,
+        HeaderValue::from_str(mime).map_err(|_| AppError::internal())?,
     );
     response_headers.insert(
         header::ETAG,
-        HeaderValue::from_str(&image.etag).map_err(|_| AppError::internal())?,
+        HeaderValue::from_str(etag).map_err(|_| AppError::internal())?,
     );
     response_headers.insert(
         header::CACHE_CONTROL,
@@ -51,7 +74,7 @@ pub(crate) fn binary_response(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    if image.mime == "image/svg+xml" {
+    if mime == "image/svg+xml" {
         // SVG is intended for authenticated <img> use, not navigable active content.
         response_headers.insert(
             header::CONTENT_SECURITY_POLICY,
@@ -118,9 +141,8 @@ pub async fn get_logo(
 ) -> Result<Response, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
-    binary_response(
-        catalog_media::brand_logo(&__tenant_pool, &id).await?,
-        &headers,
+    conditional_response(
+        catalog_media::brand_logo_if_changed(&__tenant_pool, &id, if_none_match(&headers)).await?,
     )
 }
 
@@ -156,9 +178,14 @@ pub async fn get_image(
 ) -> Result<Response, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     read(&user)?;
-    binary_response(
-        catalog_media::image_bytes(&__tenant_pool, &id, &image_id).await?,
-        &headers,
+    conditional_response(
+        catalog_media::image_bytes_if_changed(
+            &__tenant_pool,
+            &id,
+            &image_id,
+            if_none_match(&headers),
+        )
+        .await?,
     )
 }
 
@@ -221,5 +248,33 @@ mod tests {
             binary_response(image, &conditional).unwrap().status(),
             StatusCode::NOT_MODIFIED
         );
+    }
+
+    #[test]
+    fn sql_compared_image_answers_304_without_bytes() {
+        let current = conditional_response(ConditionalImage {
+            bytes: None,
+            mime: "image/png".into(),
+            etag: "\"digest\"".into(),
+        })
+        .unwrap();
+        assert_eq!(current.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(current.headers()[header::ETAG], "\"digest\"");
+        let changed = conditional_response(ConditionalImage {
+            bytes: Some(vec![1, 2, 3]),
+            mime: "image/png".into(),
+            etag: "\"digest\"".into(),
+        })
+        .unwrap();
+        assert_eq!(changed.status(), StatusCode::OK);
+        assert_eq!(changed.headers()[header::CONTENT_TYPE], "image/png");
+
+        let mut headers = HeaderMap::new();
+        assert_eq!(if_none_match(&headers), None);
+        headers.insert(
+            header::IF_NONE_MATCH,
+            HeaderValue::from_static("\"digest\""),
+        );
+        assert_eq!(if_none_match(&headers), Some("\"digest\""));
     }
 }

@@ -11,6 +11,8 @@ use crate::money::{money_string, quantity_string};
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 100;
 const MAX_SEARCH_CHARS: usize = 120;
+const SEEDED_LOCATION_ID: &str = "loc_current_shop";
+const SEEDED_LOCATION_NAME: &str = "Current shop";
 
 #[derive(Debug, Clone)]
 pub struct StockMovementFilter {
@@ -55,6 +57,10 @@ pub struct StockMovement {
     pub variant_name: String,
     pub product_name: String,
     pub device_id: Option<String>,
+    /// The device's IMEI and serial values joined by " · " (the order the
+    /// device record lists them), so a row names its device without a
+    /// second request; `None` for quantity stock or a device without any.
+    pub device_identifiers: Option<String>,
     pub document_id: Option<String>,
     pub document_number: Option<String>,
     pub document_type: Option<String>,
@@ -84,6 +90,9 @@ pub async fn list_stock_movements(
                 e.value_amount, e.location_id, l.code AS location_code,
                 l.name AS location_name, e.location_provenance, e.variant_id,
                 v.sku, v.name AS variant_name, p.name AS product_name, e.device_id,
+                (SELECT string_agg(di.value, ' · ' ORDER BY di.identifier_type, di.value)
+                 FROM device_identifiers di
+                 WHERE di.device_id = e.device_id) AS device_identifiers,
                 e.document_id, d.doc_number AS document_number, d.doc_type AS document_type,
                 e.journal_id, ",
         crate::staff_name_sql!("u."),
@@ -229,6 +238,7 @@ fn map_movement(row: sqlx::postgres::PgRow) -> Result<StockMovement, AppError> {
         variant_name: row.try_get("variant_name")?,
         product_name: row.try_get("product_name")?,
         device_id: row.try_get("device_id")?,
+        device_identifiers: row.try_get("device_identifiers")?,
         document_id: row.try_get("document_id")?,
         document_number: row.try_get("document_number")?,
         document_type: row.try_get("document_type")?,
@@ -240,7 +250,7 @@ fn map_movement(row: sqlx::postgres::PgRow) -> Result<StockMovement, AppError> {
 
 pub fn stock_movements_csv(page: &StockMovementPage) -> String {
     let mut output = String::from(
-        "occurred_at,event_kind,quantity,base_unit_symbol,transaction_quantity,pack_name,pack_symbol,unit_cost,value,location_code,location_name,provenance,sku,variant,product,device_id,document_number,document_type,actor,reason\n",
+        "occurred_at,event_kind,quantity,base_unit_symbol,transaction_quantity,pack_name,pack_symbol,unit_cost,value,location_code,location_name,provenance,sku,variant,product,device,document_number,document_type,actor,reason\n",
     );
     for row in &page.rows {
         let fields = vec![
@@ -254,12 +264,12 @@ pub fn stock_movements_csv(page: &StockMovementPage) -> String {
             csv_number(&row.unit_cost),
             csv_number(&row.value_amount),
             csv_text(&row.location_code),
-            csv_text(&row.location_name),
+            csv_text(location_label(&row.location_id, &row.location_name)),
             csv_text(&row.location_provenance),
             csv_text(&row.sku),
             csv_text(&row.variant_name),
             csv_text(&row.product_name),
-            csv_text(row.device_id.as_deref().unwrap_or("")),
+            csv_text(device_label(row)),
             csv_text(row.document_number.as_deref().unwrap_or("")),
             csv_text(row.document_type.as_deref().unwrap_or("")),
             csv_text(row.actor_username.as_deref().unwrap_or("")),
@@ -281,6 +291,27 @@ fn shop_time(value: &str, offset_seconds: i32) -> String {
     ) {
         (Ok(instant), Some(offset)) => instant.with_timezone(&offset).to_rfc3339(),
         _ => value.to_string(),
+    }
+}
+
+/// The seeded location (migration 0017) keeps its stored name "Current
+/// shop" until an owner renames it; staff know it as "Main shop", as on
+/// screen (`frontend/src/lib/location-label.ts`).
+fn location_label<'a>(location_id: &str, location_name: &'a str) -> &'a str {
+    if location_id == SEEDED_LOCATION_ID && location_name.trim() == SEEDED_LOCATION_NAME {
+        "Main shop"
+    } else {
+        location_name
+    }
+}
+
+/// The device's IMEI or serial number for the export, never its record id;
+/// "Device" when it has none, as on screen.
+fn device_label(row: &StockMovement) -> &str {
+    match (row.device_identifiers.as_deref(), row.device_id.as_deref()) {
+        (Some(identifiers), _) if !identifiers.is_empty() => identifiers,
+        (_, Some(_)) => "Device",
+        _ => "",
     }
 }
 
@@ -345,7 +376,7 @@ mod tests {
                 transaction_quantity: None,
                 unit_cost: "5.00".into(),
                 value_amount: "-5.00".into(),
-                location_id: "location-1".into(),
+                location_id: SEEDED_LOCATION_ID.into(),
                 location_code: "MAIN".into(),
                 location_name: "Current shop".into(),
                 location_provenance: "captured_current_shop".into(),
@@ -353,7 +384,8 @@ mod tests {
                 sku: "\t=1+1".into(),
                 variant_name: "Quantity stock".into(),
                 product_name: "+SUM(A1:A2)".into(),
-                device_id: None,
+                device_id: Some("device-record-1".into()),
+                device_identifiers: Some("356938035643809 · SN-42".into()),
                 document_id: Some("document-1".into()),
                 document_number: Some("SALE-0001".into()),
                 document_type: Some("sale".into()),
@@ -378,5 +410,24 @@ mod tests {
         assert!(csv.contains("' @formula"));
         assert!(!csv.contains("'-1.0000"));
         assert!(!csv.contains("'-5.00"));
+        // The seeded location reads as on screen; the device by its IMEI
+        // and serial, never its record id.
+        assert!(csv.contains(",MAIN,Main shop,captured_current_shop,"));
+        assert!(!csv.contains("Current shop"));
+        assert!(csv.contains(",356938035643809 · SN-42,SALE-0001,"));
+        assert!(!csv.contains("device-record-1"));
+    }
+
+    #[test]
+    fn csv_location_label_renames_only_the_untouched_seeded_location() {
+        assert_eq!(location_label("location-2", "Current shop"), "Current shop");
+        assert_eq!(
+            location_label(SEEDED_LOCATION_ID, "Doha branch"),
+            "Doha branch"
+        );
+        assert_eq!(
+            location_label(SEEDED_LOCATION_ID, "Current shop"),
+            "Main shop"
+        );
     }
 }

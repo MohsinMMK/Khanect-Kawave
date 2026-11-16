@@ -144,16 +144,53 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
     .unwrap();
     assert_eq!(snapshot, "Utilities");
 
-    let session = open_session(
+    let open_request = || OpenSessionRequest {
+        idempotency_key: Some("phase8-open".into()),
+        opening_cash: "100.00".into(),
+        notes: Some("phase 8 real posting review".into()),
+    };
+    let session = open_session(&pool, &owner_id, open_request())
+        .await
+        .unwrap();
+    // A retried open (lost response) returns the till it opened, not the
+    // one-open-till refusal; the same key with other details is refused.
+    let replayed = open_session(&pool, &owner_id, open_request())
+        .await
+        .unwrap();
+    assert_eq!(replayed.id, session.id);
+    let changed = open_session(
         &pool,
         &owner_id,
         OpenSessionRequest {
-            opening_cash: "100.00".into(),
-            notes: Some("phase 8 real posting review".into()),
+            opening_cash: "90.00".into(),
+            ..open_request()
         },
     )
     .await
+    .unwrap_err();
+    assert_eq!(changed.code, "idempotency_mismatch");
+    let unkeyed = open_session(
+        &pool,
+        &owner_id,
+        OpenSessionRequest {
+            idempotency_key: None,
+            ..open_request()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(unkeyed.status, StatusCode::CONFLICT);
+    let open_keys: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM idempotency_keys
+         WHERE request_key='phase8-open' AND document_id IS NULL AND journal_id IS NULL",
+    )
+    .fetch_one(&pool)
+    .await
     .unwrap();
+    assert_eq!(
+        open_keys, 1,
+        "opening a till records its key with no document"
+    );
     for (key, kind, amount) in [("p8-in", "in", "20.00"), ("p8-out", "out", "5.00")] {
         move_cash(
             &pool,
@@ -454,10 +491,16 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
     .await
     .unwrap();
     assert_eq!(variance_docs, 1, "established close behavior stays intact");
+    let replayed_after_close = open_session(&pool, &owner_id, open_request())
+        .await
+        .unwrap();
+    assert_eq!(replayed_after_close.id, session.id);
+    assert_eq!(replayed_after_close.status, "closed");
     let cashier_till = open_session(
         &pool,
         &cashier_id,
         OpenSessionRequest {
+            idempotency_key: None,
             opening_cash: "0.00".into(),
             notes: None,
         },
@@ -992,6 +1035,7 @@ async fn money_postings_lock_the_period_before_till_and_card_clearing() {
         &pool,
         &owner_id,
         OpenSessionRequest {
+            idempotency_key: None,
             opening_cash: "50.00".into(),
             notes: None,
         },

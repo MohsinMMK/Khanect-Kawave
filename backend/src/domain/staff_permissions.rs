@@ -310,7 +310,7 @@ pub async fn replace_managed(
         .map_err(|_| AppError::not_found("Staff member not found."))?;
     let requested = parse_request(&request.overrides)?;
     let proof = crate::domain::business_access::step_up(
-        &actor.pool,
+        &actor.control,
         &actor.meta.identity_id,
         &request.current_password,
         request.google_confirmation.as_deref(),

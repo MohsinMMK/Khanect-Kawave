@@ -152,12 +152,11 @@ use axum::Router;
 
 pub use auth::console::operators as console_operators;
 pub use auth::lifecycle;
-pub use auth::rate_limit::sweep_expired_login_throttle;
+pub use auth::rate_limit::{sweep_expired_cooldowns, sweep_expired_login_throttle};
 pub use auth::session::{sweep_ended_control_sessions, sweep_ended_legacy_sessions};
 pub use auth::shop_access;
 pub use domain::cost::{device_specific_cost, moving_weighted_average};
 pub use domain::period::open_next_period;
-pub use domain::posting::journal_is_immutable;
 pub use domain::reservations;
 pub use domain::warranty::expire_ended_warranties;
 pub use money::{Money, QUANTITY_SCALE, parse_money, parse_quantity, quantity_string};

@@ -340,7 +340,9 @@ fn international_phones(
         let phone = phone.trim();
         stored.is_some_and(|stored| match &stored[key] {
             serde_json::Value::String(saved) => saved == phone,
-            serde_json::Value::Array(items) => items.iter().any(|item| item.as_str() == Some(phone)),
+            serde_json::Value::Array(items) => {
+                items.iter().any(|item| item.as_str() == Some(phone))
+            }
             _ => false,
         })
     };
@@ -356,7 +358,8 @@ fn international_phones(
         international("contact_phone", phone);
     }
     if let Some(list) = write.extra_phones.as_mut() {
-        list.iter_mut().for_each(|phone| international("extra_phones", phone));
+        list.iter_mut()
+            .for_each(|phone| international("extra_phones", phone));
     }
     if let Some(list) = write.contact_extra_phones.as_mut() {
         list.iter_mut()
@@ -1229,10 +1232,7 @@ mod version_tests {
         });
         let write = international_phones(write, Some("974"), Some(&stored));
         assert_eq!(write.phone.as_deref(), Some(" 5555 1234 "));
-        assert_eq!(
-            write.contact_phone,
-            Some(Some("+97466661234".to_owned()))
-        );
+        assert_eq!(write.contact_phone, Some(Some("+97466661234".to_owned())));
         assert_eq!(
             write.extra_phones,
             Some(vec!["7777 1234".to_owned(), "+97433331234".to_owned()])

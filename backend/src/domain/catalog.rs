@@ -830,7 +830,9 @@ pub async fn create_variant(
     product_id: &str,
     write: VariantWrite,
 ) -> Result<Variant, AppError> {
-    let _ = get_product(pool, product_id).await?;
+    if !get_product(pool, product_id).await?.is_active {
+        return Err(product_archived());
+    }
     let (tracking_mode, required_kind) = validate_variant(&write)?;
     let base_unit_id = write
         .base_unit_id
@@ -850,6 +852,18 @@ pub async fn create_variant(
     let reference_cost = reference_cost_amount(write.reference_cost.as_ref())?;
     let id = new_id();
     let mut tx = pool.begin().await?;
+    // Re-check under a share lock so an archive committed after the read
+    // above cannot let a new item onto an archived product.
+    let product_active: Option<bool> =
+        sqlx::query_scalar("SELECT is_active FROM products WHERE id = $1 FOR SHARE")
+            .bind(product_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    match product_active {
+        None => return Err(AppError::not_found("Product not found.")),
+        Some(false) => return Err(product_archived()),
+        Some(true) => {}
+    }
     sqlx::query(
         "INSERT INTO variants (
             id, product_id, trim_id, sku, barcode, name, tracking_mode, condition_default,
@@ -873,6 +887,11 @@ pub async fn create_variant(
         .await?;
     tx.commit().await?;
     get_variant(pool, &id).await
+}
+
+/// A new item cannot be added to an archived product (CAT-2).
+fn product_archived() -> AppError {
+    AppError::validation("This product is archived. Restore it first.")
 }
 
 /// The owner's reference cost: an amount above zero in the shop's minor

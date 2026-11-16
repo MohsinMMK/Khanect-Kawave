@@ -26,9 +26,13 @@ pub struct CashSessionView {
     pub notes: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct OpenSessionRequest {
+    /// Optional so older clients keep working; with a key, a retried open
+    /// returns the till this request opened instead of the one-open-till refusal.
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
     pub opening_cash: String,
     pub notes: Option<String>,
 }
@@ -140,8 +144,21 @@ pub async fn open_session(
     if opening < Decimal::ZERO {
         return Err(AppError::validation("Opening cash cannot be below zero."));
     }
+    let idempotency_key = request.idempotency_key.as_deref();
+    if let Some(key) = idempotency_key {
+        require_idempotency_key(key)?;
+    }
+    let hash = hash_payload(&serde_json::to_value(&request).unwrap_or_default());
     let id = new_id();
     let mut tx = pool.begin().await?;
+    if let Some(key) = idempotency_key {
+        let replayed = lock_idempotency(&mut tx, actor_id, key, &hash).await?;
+        if replayed.is_some() {
+            let opened_id = replayed_session_id(&mut tx, actor_id, key).await?;
+            tx.commit().await?;
+            return get_session(pool, &opened_id).await;
+        }
+    }
     if opening != Decimal::ZERO {
         super::transaction_date::admit_today(&mut tx, actor_id).await?;
     }
@@ -152,11 +169,40 @@ pub async fn open_session(
     .bind(&id)
     .bind(actor_id)
     .bind(opening)
-    .bind(request.notes.unwrap_or_default())
+    .bind(request.notes.clone().unwrap_or_default())
     .execute(&mut *tx)
     .await?;
+    if let Some(key) = idempotency_key {
+        // Opening a till posts nothing, so the key maps to no document or
+        // journal (the zero-variance stocktake approval does the same).
+        record_idempotency_optional(&mut tx, actor_id, key, &hash, None, None).await?;
+    }
     tx.commit().await?;
     get_session(pool, &id).await
+}
+
+/// The till a replayed open request opened. The key row and the till were
+/// written in one transaction, so both carry that transaction's `now()`; the
+/// match still finds the till after it has been closed. One open till per
+/// shop is enforced by the `cash_sessions_one_open` index.
+async fn replayed_session_id(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor_id: &str,
+    key: &str,
+) -> Result<String, AppError> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT s.id FROM cash_sessions s
+         JOIN idempotency_keys k
+           ON k.actor_user_id = s.opened_by_user_id AND k.created_at = s.opened_at
+         WHERE k.actor_user_id = $1 AND k.request_key = $2
+         ORDER BY s.opened_at DESC
+         LIMIT 1",
+    )
+    .bind(actor_id)
+    .bind(key.trim())
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Till not found."))
 }
 
 pub async fn move_cash(
@@ -196,21 +242,27 @@ pub async fn move_cash(
     let cash = account_by_purpose(&mut tx, "cash").await?;
     let bank = account_by_purpose(&mut tx, "bank").await?;
     let (lines, kind) = match request.kind.as_str() {
+        // Memos and the error follow the Money task's labels; the accounts
+        // and amounts are the same as before.
         "in" => (
             vec![
-                debit(cash, amount, None, "cash in"),
-                credit(bank, amount, None, "cash in"),
+                debit(cash, amount, None, "bring from the bank"),
+                credit(bank, amount, None, "bring from the bank"),
             ],
             "in",
         ),
         "out" => (
             vec![
-                debit(bank, amount, None, "cash out"),
-                credit(cash, amount, None, "cash out"),
+                debit(bank, amount, None, "take to the bank"),
+                credit(cash, amount, None, "take to the bank"),
             ],
             "out",
         ),
-        _ => return Err(AppError::validation("Choose cash in or cash out.")),
+        _ => {
+            return Err(AppError::validation(
+                "Choose Bring from the bank or Take to the bank.",
+            ));
+        }
     };
     let posted = post_ledger(
         &mut tx,

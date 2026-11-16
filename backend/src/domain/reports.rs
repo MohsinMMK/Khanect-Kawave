@@ -141,6 +141,10 @@ pub struct LedgerLine {
     pub memo: String,
 }
 
+// The date filters below test `transaction_date` directly and fall back to
+// the posting day only for legacy rows without one. They keep exactly the
+// rows `COALESCE(transaction_date, posting day)` kept, but the journal date
+// index can serve them.
 pub async fn trial_balance(
     pool: &PgPool,
     as_of: Option<NaiveDate>,
@@ -153,7 +157,10 @@ pub async fn trial_balance(
          FROM accounts a
          LEFT JOIN journal_lines jl ON jl.account_id = a.id
          LEFT JOIN journals j ON j.id = jl.journal_id
-         WHERE ($1::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) <= $1 OR j.id IS NULL)
+         WHERE ($1::date IS NULL OR j.id IS NULL
+                OR j.transaction_date <= $1
+                OR (j.transaction_date IS NULL
+                    AND (j.posted_at AT TIME ZONE business_time_zone())::date <= $1))
          GROUP BY a.id, a.code, a.name, a.nature, a.report_group, a.account_purpose
          ORDER BY a.code",
     )
@@ -329,8 +336,11 @@ async fn ranged_accounts(
          FROM accounts a
          LEFT JOIN journal_lines jl ON jl.account_id = a.id
          LEFT JOIN journals j ON j.id = jl.journal_id
-         WHERE ($1::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) >= $1)
-           AND ($2::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) <= $2)
+         WHERE (($1::date IS NULL OR j.transaction_date >= $1)
+                AND ($2::date IS NULL OR j.transaction_date <= $2))
+            OR (j.transaction_date IS NULL
+                AND ($1::date IS NULL OR (j.posted_at AT TIME ZONE business_time_zone())::date >= $1)
+                AND ($2::date IS NULL OR (j.posted_at AT TIME ZONE business_time_zone())::date <= $2))
          GROUP BY a.id, a.code, a.name, a.nature, a.report_group, a.account_purpose
          ORDER BY a.code",
     )
@@ -359,6 +369,10 @@ async fn ranged_accounts(
         .collect()
 }
 
+/// The most lines one general ledger read returns. The screen says to narrow
+/// the dates when exactly this many come back.
+pub const GENERAL_LEDGER_LINE_LIMIT: i64 = 2000;
+
 pub async fn general_ledger(
     pool: &PgPool,
     account_id: Option<&str>,
@@ -374,14 +388,18 @@ pub async fn general_ledger(
          FROM journal_lines jl
          JOIN journals j ON j.id = jl.journal_id
          WHERE ($1::text IS NULL OR jl.account_id = $1)
-           AND ($2::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) >= $2)
-           AND ($3::date IS NULL OR COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date) <= $3)
+           AND ((($2::date IS NULL OR j.transaction_date >= $2)
+                 AND ($3::date IS NULL OR j.transaction_date <= $3))
+             OR (j.transaction_date IS NULL
+                 AND ($2::date IS NULL OR (j.posted_at AT TIME ZONE business_time_zone())::date >= $2)
+                 AND ($3::date IS NULL OR (j.posted_at AT TIME ZONE business_time_zone())::date <= $3)))
          ORDER BY COALESCE(j.transaction_date,(j.posted_at AT TIME ZONE business_time_zone())::date),COALESCE(j.transaction_sequence,0),j.posted_at,j.id,jl.line_no
-         LIMIT 2000",
+         LIMIT $4",
     )
     .bind(account_id)
     .bind(from_date)
     .bind(to_date)
+    .bind(GENERAL_LEDGER_LINE_LIMIT)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -756,6 +774,20 @@ pub fn trial_balance_csv(report: &TrialBalance) -> String {
     out
 }
 
+/// The location every shop starts with (migration 0017). Its stored name
+/// stays "Current shop" until an owner renames it; staff see "Main shop", as
+/// the screens do (`frontend/src/lib/location-label.ts`).
+const SEEDED_LOCATION_ID: &str = "loc_current_shop";
+const SEEDED_LOCATION_NAME: &str = "Current shop";
+
+fn location_csv_name(location_id: &str, name: &str) -> String {
+    if location_id == SEEDED_LOCATION_ID && name.trim() == SEEDED_LOCATION_NAME {
+        csv_text("Main shop")
+    } else {
+        csv_text(name)
+    }
+}
+
 pub fn stock_csv(report: &StockValuation) -> String {
     let mut out = String::from(
         "kind,id,status_or_sku,qty_or_cost,transaction_quantity_equivalent,pack_name,pack_symbol,value,location_code,location_name\n",
@@ -771,7 +803,7 @@ pub fn stock_csv(report: &StockValuation) -> String {
             "",
             &row.current_cost,
             &csv_text(&row.location_code),
-            &csv_text(&row.location_name),
+            &location_csv_name(&row.location_id, &row.location_name),
         ]));
     }
     for row in &report.accessories {
@@ -795,7 +827,7 @@ pub fn stock_csv(report: &StockValuation) -> String {
             &pack_symbol,
             &row.value,
             &csv_text(&row.location_code),
-            &csv_text(&row.location_name),
+            &location_csv_name(&row.location_id, &row.location_name),
         ]));
     }
     out
@@ -859,8 +891,25 @@ mod tests {
             accessory_total: "0.00".into(),
             total: "10.00".into(),
         });
-        assert!(csv.contains("device,d1,available,1,,,,10.00,MAIN,Current shop\n"));
+        assert!(csv.contains("device,d1,available,1,,,,10.00,MAIN,Main shop\n"));
+        assert!(!csv.contains("Current shop"));
         assert!(!csv.contains("10.00 \n"));
+    }
+
+    #[test]
+    fn stock_csv_keeps_other_location_names() {
+        assert_eq!(
+            location_csv_name("loc_current_shop", "Current shop"),
+            "Main shop"
+        );
+        assert_eq!(
+            location_csv_name("loc_current_shop", "Doha branch"),
+            "Doha branch"
+        );
+        assert_eq!(
+            location_csv_name("loc_other", "Current shop"),
+            "Current shop"
+        );
     }
 
     #[test]

@@ -287,10 +287,20 @@ mod tests {
     fn cashier_hiding_matches_exact_keys_not_words_in_names() {
         // The shop's own names and unrelated keys that merely contain the
         // words stay readable.
-        for field in ["Credit card", "Cost centre", "accredited", "costume_notes", "notes"] {
+        for field in [
+            "Credit card",
+            "Cost centre",
+            "accredited",
+            "costume_notes",
+            "notes",
+        ] {
             assert!(!hidden_field_from_cashier(field), "{field}");
         }
-        for action in ["party_note.create", "sales_work.reserve", "credit_note.create"] {
+        for action in [
+            "party_note.create",
+            "sales_work.reserve",
+            "credit_note.create",
+        ] {
             assert!(!hidden_from_cashier(action), "{action}");
         }
     }

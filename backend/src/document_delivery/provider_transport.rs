@@ -240,6 +240,12 @@ mod live_tests {
     };
     use std::thread::JoinHandle;
 
+    // Generous waits for the loopback stub and the test's own wrappers so a
+    // loaded machine (parallel suites, cold builds) does not fail them. They
+    // bound only fixture I/O; the client timeouts in `local_transport` and the
+    // production timeouts in `ResendDocumentTransport::new` are unchanged.
+    const FIXTURE_WAIT: Duration = Duration::from_secs(20);
+
     struct Stub {
         address: SocketAddr,
         calls: Arc<AtomicUsize>,
@@ -258,7 +264,7 @@ mod live_tests {
                     Ok((socket, _)) => break socket,
                     Err(error)
                         if error.kind() == std::io::ErrorKind::WouldBlock
-                            && started.elapsed() < Duration::from_secs(5) =>
+                            && started.elapsed() < FIXTURE_WAIT =>
                     {
                         std::thread::sleep(Duration::from_millis(10))
                     }
@@ -267,12 +273,8 @@ mod live_tests {
             };
             // BSD and macOS sockets inherit non-blocking from the listener.
             socket.set_nonblocking(false).unwrap();
-            socket
-                .set_read_timeout(Some(Duration::from_secs(3)))
-                .unwrap();
-            socket
-                .set_write_timeout(Some(Duration::from_secs(3)))
-                .unwrap();
+            socket.set_read_timeout(Some(FIXTURE_WAIT)).unwrap();
+            socket.set_write_timeout(Some(FIXTURE_WAIT)).unwrap();
             let mut bytes = Vec::new();
             let mut block = [0; 4096];
             let (header_end, length) = loop {
@@ -477,7 +479,7 @@ mod live_tests {
         )
         .unwrap();
         let worker = tokio::spawn(async move { transport.admit().await });
-        tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::time::timeout(FIXTURE_WAIT, async {
             loop {
                 let blocked: bool =
                     sqlx::query_scalar("SELECT cardinality(pg_blocking_pids($1))>0")
@@ -501,7 +503,7 @@ mod live_tests {
                 .unwrap();
         blocker.commit().await.unwrap();
         assert!(matches!(
-            tokio::time::timeout(Duration::from_secs(3), worker)
+            tokio::time::timeout(FIXTURE_WAIT, worker)
                 .await
                 .unwrap()
                 .unwrap()

@@ -978,11 +978,15 @@ pub async fn approve_setup(
     // the signup's own (verified here), or a new one for an older link.
     let (expected_hash, final_hash) = match pending {
         Some(hash) => {
+            // Wrong tries count on the re-entry throttle, one counter per
+            // setup link, so a leaked link cannot be guessed against (BE-10).
             if password.is_empty()
                 || password.chars().count() > crate::auth::credentials::MANAGED_PASSWORD_MAX_CHARS
-                || !crate::auth::credentials::verify_managed_bounded(
+                || !crate::auth::credentials::verify_reentry_bounded(
+                    control,
+                    &format!("signup:{}", hash_token(raw_token)),
                     password.to_string(),
-                    Some(hash.clone()),
+                    hash.clone(),
                 )
                 .await?
             {

@@ -162,6 +162,10 @@ async fn run() {
                     if let Err(error) = khanect_api::sweep_expired_login_throttle(control).await {
                         tracing::warn!("control login throttle sweep failed: {error:?}");
                     }
+                    // Elapsed signup/resend/forgot cooldowns, bounded batches per tick.
+                    if let Err(error) = khanect_api::sweep_expired_cooldowns(control).await {
+                        tracing::warn!("request cooldown sweep failed: {error:?}");
+                    }
                     if let Err(error) = khanect_api::sweep_ended_control_sessions(control).await {
                         tracing::warn!("control session retention sweep failed: {error:?}");
                     }

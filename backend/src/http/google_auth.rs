@@ -555,7 +555,15 @@ async fn finish_callback(
             {
                 tracing::warn!(code = error.code, "google sign-in session was not recorded");
             }
-            redirect(with_session_cookies(state, jar, &session), "/")
+            // Sign-in lands where the password form does: `/choose-shop`
+            // lets a person with more than one shop pick one, and opens the
+            // only shop (or the first-password step) otherwise.
+            let landing = if matches!(flow.purpose, Purpose::SignIn) {
+                "/choose-shop"
+            } else {
+                "/"
+            };
+            redirect(with_session_cookies(state, jar, &session), landing)
         }
         Err(failure) => failure_redirect(jar, purpose, failure),
     })

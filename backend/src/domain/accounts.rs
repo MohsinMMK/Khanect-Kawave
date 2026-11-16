@@ -53,7 +53,11 @@ pub async fn get_account(pool: &PgPool, id: &str) -> Result<Account, AppError> {
     map_account(row)
 }
 
-pub async fn create_account(pool: &PgPool, write: AccountWrite) -> Result<Account, AppError> {
+pub async fn create_account(
+    pool: &PgPool,
+    actor_id: &str,
+    write: AccountWrite,
+) -> Result<Account, AppError> {
     let nature = write.nature.as_str();
     if !matches!(
         nature,
@@ -77,6 +81,10 @@ pub async fn create_account(pool: &PgPool, write: AccountWrite) -> Result<Accoun
         ));
     }
     let id = new_id();
+    let is_control = write.is_control.unwrap_or(false);
+    let manual_posting_allowed = write.manual_posting_allowed.unwrap_or(true);
+    // The account and its audit row commit together.
+    let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO accounts (
             id, code, name, nature, report_group, account_purpose,
@@ -89,10 +97,29 @@ pub async fn create_account(pool: &PgPool, write: AccountWrite) -> Result<Accoun
     .bind(nature)
     .bind(write.report_group.trim())
     .bind(write.account_purpose.trim())
-    .bind(write.is_control.unwrap_or(false))
-    .bind(write.manual_posting_allowed.unwrap_or(true))
-    .execute(pool)
+    .bind(is_control)
+    .bind(manual_posting_allowed)
+    .execute(&mut *tx)
     .await?;
+    sqlx::query(
+        "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
+         VALUES ($1, $2, 'account.create', 'account', $3, $4)",
+    )
+    .bind(new_id())
+    .bind(actor_id)
+    .bind(&id)
+    .bind(serde_json::json!({
+        "code": write.code.trim(),
+        "name": write.name.trim(),
+        "nature": nature,
+        "report_group": write.report_group.trim(),
+        "account_purpose": write.account_purpose.trim(),
+        "is_control": is_control,
+        "manual_posting_allowed": manual_posting_allowed,
+    }))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     get_account(pool, &id).await
 }
 

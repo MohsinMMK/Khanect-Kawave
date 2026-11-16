@@ -153,7 +153,12 @@ struct GoogleClient {
     token_endpoint: String,
     jwks_endpoint: String,
     http: reqwest::Client,
+    /// Key cache. Held only to read or replace the set, never across a
+    /// network call, so sign-ins with known keys never wait on Google.
     jwks: tokio::sync::Mutex<Option<JwksCache>>,
+    /// One key fetch at a time (AUTH-3): waiters re-read the cache the
+    /// first fetch filled instead of calling Google again.
+    jwks_fetch: tokio::sync::Mutex<()>,
 }
 
 impl std::fmt::Debug for GoogleConfig {
@@ -214,6 +219,7 @@ impl GoogleConfig {
                 jwks_endpoint: JWKS_ENDPOINT.to_string(),
                 http,
                 jwks: tokio::sync::Mutex::new(None),
+                jwks_fetch: tokio::sync::Mutex::new(()),
             }),
         }))
     }
@@ -242,6 +248,7 @@ impl GoogleConfig {
                 jwks_endpoint,
                 http: crate::outbound::bounded_client(false).expect("test client builds"),
                 jwks: tokio::sync::Mutex::new(None),
+                jwks_fetch: tokio::sync::Mutex::new(()),
             }),
         }
     }
@@ -389,31 +396,48 @@ impl GoogleConfig {
     }
 
     async fn key_for(&self, kid: &str) -> Result<RsaKey, GoogleError> {
-        let mut cache = self.inner.jwks.lock().await;
-        let now = Instant::now();
-        if let Some(current) = cache.as_ref() {
-            let fresh = now < current.fresh_until;
-            if fresh && let Some(key) = current.keys.get(kid) {
-                return Ok(key.clone());
-            }
-            // Unknown key on a fresh set: refetch at most once per window,
-            // so forged key ids cannot make us hammer Google.
-            if fresh && now.duration_since(current.fetched_at) < JWKS_MIN_REFETCH {
-                return Err(GoogleError::Rejected("unknown key"));
-            }
+        if let Some(answer) = self.cached_key(kid).await {
+            return answer;
+        }
+        // One fetch at a time, outside the cache lock. A caller that waited
+        // here re-reads the cache first: the fetch it waited on may have
+        // answered it, which keeps refetches to at most one per window.
+        let _fetching = self.inner.jwks_fetch.lock().await;
+        if let Some(answer) = self.cached_key(kid).await {
+            return answer;
         }
         match self.fetch_jwks().await {
             Ok(fetched) => {
                 let key = fetched.keys.get(kid).cloned();
-                *cache = Some(fetched);
+                *self.inner.jwks.lock().await = Some(fetched);
                 key.ok_or(GoogleError::Rejected("unknown key"))
             }
             // Google unreachable: a stale set still verifies keys it knows.
-            Err(error) => cache
-                .as_ref()
-                .and_then(|current| current.keys.get(kid).cloned())
-                .ok_or(error),
+            Err(error) => {
+                let cache = self.inner.jwks.lock().await;
+                cache
+                    .as_ref()
+                    .and_then(|current| current.keys.get(kid).cloned())
+                    .ok_or(error)
+            }
         }
+    }
+
+    /// The cache's own answer, or `None` when a fetch is needed: a known key
+    /// on a fresh set, or an unknown key on a set fetched within the
+    /// refetch window (so forged key ids cannot make us hammer Google).
+    async fn cached_key(&self, kid: &str) -> Option<Result<RsaKey, GoogleError>> {
+        let cache = self.inner.jwks.lock().await;
+        let current = cache.as_ref()?;
+        let now = Instant::now();
+        let fresh = now < current.fresh_until;
+        if fresh && let Some(key) = current.keys.get(kid) {
+            return Some(Ok(key.clone()));
+        }
+        if fresh && now.duration_since(current.fetched_at) < JWKS_MIN_REFETCH {
+            return Some(Err(GoogleError::Rejected("unknown key")));
+        }
+        None
     }
 
     async fn fetch_jwks(&self) -> Result<JwksCache, GoogleError> {

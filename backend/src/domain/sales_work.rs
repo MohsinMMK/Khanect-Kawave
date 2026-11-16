@@ -892,6 +892,10 @@ pub struct SalesWorkSummary {
     /// Validity end of the current frozen quotation revision; `None` when no
     /// revision is current.
     pub expires_at: Option<String>,
+    /// True when the current revision's validity has ended by the server
+    /// clock (`expires_at <= now()`), so the Expired badge never trusts the
+    /// browser clock. False when no revision is current.
+    pub expired: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -1010,6 +1014,7 @@ macro_rules! sales_work_rows_sql {
     SELECT swi.id, swi.work_number, swi.kind, swi.status, swi.version,
            swi.party_id, p.display_name AS party_name, swi.created_at, swi.updated_at,
            qr.state AS quote_state, qr.expires_at,
+           COALESCE(qr.expires_at <= now(), false) AS expired,
            COUNT(swl.id) AS line_count,
            COALESCE(SUM(COALESCE(swl.net_entitlement, swl.line_amount, ROUND(swl.quantity * swl.unit_price, business_money_scale()))), 0) AS total
     FROM sales_work_items swi
@@ -1061,6 +1066,7 @@ fn sales_work_summary_row(row: sqlx::postgres::PgRow) -> Result<SalesWorkSummary
         expires_at: row
             .try_get::<Option<DateTime<Utc>>, _>("expires_at")?
             .map(|value| value.to_rfc3339()),
+        expired: row.try_get("expired")?,
     })
 }
 

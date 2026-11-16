@@ -25,6 +25,10 @@ pub struct DeviceView {
     pub product_brand: String,
     /// The product's catalog category ("Laptops"), when it has one.
     pub product_category: Option<String>,
+    /// The product's linked catalog brand, when it has one, and whether that
+    /// brand has a logo, so the device hero needs no brand list.
+    pub brand_id: Option<String>,
+    pub brand_has_logo: bool,
     pub variant_name: String,
     pub sku: String,
     pub condition_at_acquisition: String,
@@ -149,6 +153,7 @@ pub async fn list_device_page_filtered(
                 d.acquisition_cost, d.current_cost, d.notes, d.location_id,
                 l.code AS location_code, l.name AS location_name,
                 p.name AS product_name, COALESCE(b.name, p.brand) AS product_brand,
+                p.brand_id, (b.logo IS NOT NULL) AS brand_has_logo,
                 c.name AS product_category, v.name AS variant_name, v.sku
          FROM devices d
          JOIN variants v ON v.id = d.variant_id
@@ -235,6 +240,7 @@ pub async fn get_device(pool: &PgPool, id: &str) -> Result<DeviceView, AppError>
                 d.acquisition_cost, d.current_cost, d.notes, d.location_id,
                 l.code AS location_code, l.name AS location_name,
                 p.name AS product_name, COALESCE(b.name, p.brand) AS product_brand,
+                p.brand_id, (b.logo IS NOT NULL) AS brand_has_logo,
                 c.name AS product_category, v.name AS variant_name, v.sku
          FROM devices d
          JOIN variants v ON v.id = d.variant_id
@@ -286,6 +292,8 @@ fn map_device(
         product_name: row.try_get("product_name")?,
         product_brand: row.try_get("product_brand")?,
         product_category: row.try_get("product_category")?,
+        brand_id: row.try_get("brand_id")?,
+        brand_has_logo: row.try_get("brand_has_logo")?,
         variant_name: row.try_get("variant_name")?,
         sku: row.try_get("sku")?,
         condition_at_acquisition: row.try_get("condition_at_acquisition")?,

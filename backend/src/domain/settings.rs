@@ -350,6 +350,12 @@ pub async fn patch_settings_tx(
         crate::email::validate_email_address(email)
             .map_err(|_| AppError::validation("Enter a valid shop email address."))?;
     }
+    // Kept before the merges move them, so the audit can name what changed.
+    let prior_identity = ShopIdentity {
+        business_website: current.business_website.clone(),
+        commercial_registration: current.commercial_registration.clone(),
+        tax_number: current.tax_number.clone(),
+    };
     let business_website = match patch.business_website {
         Some(raw) => normalize_website(&raw)?,
         None => current.business_website,
@@ -364,6 +370,11 @@ pub async fn patch_settings_tx(
         current.tax_number,
         "Enter the tax number with letters, digits, spaces, - or / only.",
     )?;
+    let changed_fields = prior_identity.changed_fields(&ShopIdentity {
+        business_website: business_website.clone(),
+        commercial_registration: commercial_registration.clone(),
+        tax_number: tax_number.clone(),
+    });
     let template = patch
         .document_template_default
         .unwrap_or(current.document_template_default);
@@ -502,11 +513,39 @@ pub async fn patch_settings_tx(
         "base_currency": locale.base_currency,
         "prior_version": current.configuration_version,
         "configuration_version": current.configuration_version + 1,
+        "changed_fields": changed_fields,
     }))
     .execute(&mut **tx)
     .await?;
 
     get_settings_tx(tx, false).await
+}
+
+/// The shop's website and registration numbers, compared so the settings
+/// audit names which of them a patch changed.
+struct ShopIdentity {
+    business_website: Option<String>,
+    commercial_registration: Option<String>,
+    tax_number: Option<String>,
+}
+
+impl ShopIdentity {
+    fn changed_fields(&self, next: &ShopIdentity) -> Vec<&'static str> {
+        [
+            (
+                "business_website",
+                self.business_website != next.business_website,
+            ),
+            (
+                "commercial_registration",
+                self.commercial_registration != next.commercial_registration,
+            ),
+            ("tax_number", self.tax_number != next.tax_number),
+        ]
+        .into_iter()
+        .filter_map(|(field, changed)| changed.then_some(field))
+        .collect()
+    }
 }
 
 /// The requested shop location, or the current one when none of the three
@@ -662,10 +701,29 @@ fn validate_capabilities(
 #[cfg(test)]
 mod tests {
     use super::{
-        BusinessProfile, RetailCapabilities, SHOP_NAME_MAX_BYTES, SettingsPatch,
+        BusinessProfile, RetailCapabilities, SHOP_NAME_MAX_BYTES, SettingsPatch, ShopIdentity,
         merge_registration, normalize_shop_name, normalize_website, shop_name_limit_message,
         validate_capabilities,
     };
+
+    #[test]
+    fn identity_audit_names_only_changed_fields() {
+        let identity = |website: Option<&str>, cr: Option<&str>, tax: Option<&str>| ShopIdentity {
+            business_website: website.map(str::to_string),
+            commercial_registration: cr.map(str::to_string),
+            tax_number: tax.map(str::to_string),
+        };
+        let before = identity(Some("https://noor.qa"), Some("CR 1"), None);
+        assert!(before.changed_fields(&before).is_empty());
+        assert_eq!(
+            before.changed_fields(&identity(None, Some("CR 1"), Some("T-9"))),
+            ["business_website", "tax_number"]
+        );
+        assert_eq!(
+            before.changed_fields(&identity(Some("https://noor.qa"), Some("CR 2"), None)),
+            ["commercial_registration"]
+        );
+    }
 
     #[test]
     fn warranty_days_null_clears_and_omitted_keeps() {
