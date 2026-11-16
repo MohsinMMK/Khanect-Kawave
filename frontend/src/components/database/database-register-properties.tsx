@@ -15,12 +15,15 @@
  * - the board's lanes for the shop's select properties (`lanes`:
  *   `customLanes` or `customQueryLanes`) go before the page's own lanes,
  *   so a page lane of the same id wins.
+ * - only the values of the records the register's rows need (its loaded
+ *   rows and open record, `onValueRecords`), or every record's where rows
+ *   load elsewhere too (a client list, a board, rows that unfold).
  *
  * A register whose views switch between two column sets of one kind
  * (Invoices and Returns) names the second set in `alternate`; its views
  * get that set's columns and groups.
  */
-import { useMemo, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 
 import type { CustomRecordKind } from "@/lib/custom-properties"
 
@@ -167,16 +170,40 @@ function useRegisterProperties<R, Q>(
   }
 }
 
+/**
+ * Told which records' values the register's rows need (`onValueRecords`
+ * of `useDatabaseRegisterPage`); null for every record.
+ */
+type ValueRecords = (ids: readonly string[] | null) => void
+
 type RegisterProps<R, Q> = {
   definition: DatabaseRegisterDefinition<R, Q>
   config: DatabaseRegisterProperties<R, Q>
-  render: (definition: DatabaseRegisterDefinition<R, Q>) => ReactNode
+  render: (
+    definition: DatabaseRegisterDefinition<R, Q>,
+    onValueRecords?: ValueRecords
+  ) => ReactNode
+}
+
+const NO_RECORDS: readonly string[] = []
+
+/**
+ * The records whose values to read: none until the register tells (the
+ * properties alone, while its rows load), then its rows' or every one.
+ */
+function useValueRecords() {
+  const [told, setTold] = useState<readonly string[] | null>()
+  const recordIds: readonly string[] | undefined =
+    told === undefined ? NO_RECORDS : (told ?? undefined)
+  const onValueRecords: ValueRecords = setTold
+  return { recordIds, onValueRecords }
 }
 
 function propertyOptions<R, Q>(
   definition: DatabaseRegisterDefinition<R, Q>,
   config: DatabaseRegisterProperties<R, Q>,
-  columns: readonly DatabaseColumn<R>[]
+  columns: readonly DatabaseColumn<R>[],
+  recordIds: readonly string[] | undefined
 ) {
   return {
     kind: config.kind,
@@ -186,14 +213,19 @@ function propertyOptions<R, Q>(
     editable: config.editable,
     enabled: config.enabled,
     addLabel: config.addLabel,
+    recordIds,
   }
 }
 
 function OneSet<R, Q>({ definition, config, render }: RegisterProps<R, Q>) {
+  const { recordIds, onValueRecords } = useValueRecords()
   const main = useCustomProperties(
-    propertyOptions(definition, config, definition.columns)
+    propertyOptions(definition, config, definition.columns, recordIds)
   )
-  return render(useRegisterProperties(definition, config, main, null))
+  return render(
+    useRegisterProperties(definition, config, main, null),
+    onValueRecords
+  )
 }
 
 function TwoSets<R, Q>({
@@ -202,13 +234,17 @@ function TwoSets<R, Q>({
   render,
   alternate,
 }: RegisterProps<R, Q> & { alternate: readonly DatabaseColumn<R>[] }) {
+  const { recordIds, onValueRecords } = useValueRecords()
   const main = useCustomProperties(
-    propertyOptions(definition, config, definition.columns)
+    propertyOptions(definition, config, definition.columns, recordIds)
   )
   const second = useCustomProperties(
-    propertyOptions(definition, config, alternate)
+    propertyOptions(definition, config, alternate, recordIds)
   )
-  return render(useRegisterProperties(definition, config, main, second))
+  return render(
+    useRegisterProperties(definition, config, main, second),
+    onValueRecords
+  )
 }
 
 /**
@@ -220,7 +256,11 @@ export function WithRegisterProperties<R, Q>({
   render,
 }: {
   definition: DatabaseRegisterDefinition<R, Q>
-  render: (definition: DatabaseRegisterDefinition<R, Q>) => ReactNode
+  /** `onValueRecords` goes to the register, for the rows' values. */
+  render: (
+    definition: DatabaseRegisterDefinition<R, Q>,
+    onValueRecords?: ValueRecords
+  ) => ReactNode
 }) {
   const config = definition.customProperties
   if (!config) return render(definition)

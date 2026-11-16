@@ -104,3 +104,17 @@ export function useBatchedSearchPatch<T extends object>(
     })
   }
 }
+
+/**
+ * An older register link's `sort=owed_desc` as a column sort (`owed`,
+ * largest first), or undefined when it is not `<column>_<asc|desc>`.
+ */
+export function legacySortParam(
+  sort: string | undefined
+): { column: string; dir: "asc" | "desc" } | undefined {
+  if (!sort) return undefined
+  const cut = sort.lastIndexOf("_")
+  const dir = sort.slice(cut + 1)
+  if (cut <= 0 || (dir !== "asc" && dir !== "desc")) return undefined
+  return { column: sort.slice(0, cut), dir }
+}

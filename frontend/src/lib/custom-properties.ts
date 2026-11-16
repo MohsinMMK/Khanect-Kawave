@@ -311,11 +311,80 @@ export type CustomPropertyOptionWrite = {
   group?: CustomStatusGroup
 }
 
-export function fetchCustomProperties(kind: CustomRecordKind) {
+/** The most records one read of values may name (`record_ids`). */
+export const CUSTOM_VALUES_MAX_RECORDS = 500
+
+/**
+ * A kind's properties with every record's values, or with only those of
+ * `recordIds` (at most `CUSTOM_VALUES_MAX_RECORDS`; an empty list reads the
+ * properties alone).
+ */
+export function fetchCustomProperties(
+  kind: CustomRecordKind,
+  recordIds?: readonly string[]
+) {
+  const records =
+    recordIds === undefined
+      ? ""
+      : `&record_ids=${recordIds.map((id) => encodeURIComponent(id)).join(",")}`
   return apiRequest<CustomPropertySet>(
     "GET",
-    `/api/custom-properties?record_kind=${kind}`
+    `/api/custom-properties?record_kind=${kind}${records}`
   )
+}
+
+/**
+ * A kind's properties with the values of any number of records: one read
+ * per `CUSTOM_VALUES_MAX_RECORDS` ids, joined into one set (a download of
+ * more rows than the screen loaded).
+ */
+export async function fetchCustomPropertiesFor(
+  kind: CustomRecordKind,
+  recordIds: readonly string[]
+): Promise<CustomPropertySet> {
+  const ids = [...new Set(recordIds)]
+  if (!ids.length) return fetchCustomProperties(kind, [])
+  let joined: CustomPropertySet | null = null
+  for (let start = 0; start < ids.length; start += CUSTOM_VALUES_MAX_RECORDS) {
+    const part = await fetchCustomProperties(
+      kind,
+      ids.slice(start, start + CUSTOM_VALUES_MAX_RECORDS)
+    )
+    joined = joined ? joinPropertySets(joined, part) : part
+  }
+  return joined!
+}
+
+/** Two reads of one kind for different records, as one set. */
+function joinPropertySets(
+  first: CustomPropertySet,
+  next: CustomPropertySet
+): CustomPropertySet {
+  const joinLinks = <L extends { links: Record<string, string[]> }>(
+    mine: readonly L[],
+    theirs: readonly L[],
+    same: (one: L, other: L) => boolean
+  ) =>
+    mine.map((one) => {
+      const other = theirs.find((candidate) => same(one, candidate))
+      return other ? { ...one, links: { ...one.links, ...other.links } } : one
+    })
+  return {
+    ...first,
+    values: { ...first.values, ...next.values },
+    records: { ...first.records, ...next.records },
+    stamps: { ...first.stamps, ...next.stamps },
+    back_links: joinLinks(
+      first.back_links,
+      next.back_links,
+      (one, other) => one.property.id === other.property.id
+    ),
+    system_links: joinLinks(
+      first.system_links,
+      next.system_links,
+      (one, other) => one.key === other.key
+    ),
+  }
 }
 
 export function createCustomProperty(body: {

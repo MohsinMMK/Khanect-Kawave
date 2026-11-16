@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Download01Icon } from "@hugeicons/core-free-icons"
 
 import { DatabaseFrame } from "@/components/ui/database"
@@ -6,21 +6,19 @@ import { SectionTitle } from "@/components/workspace-heading"
 
 import {
   downloadDatabaseRows,
-  viewColumns,
-  viewRows,
-  makeView,
   type DatabaseColumn,
   type DatabaseRowProps,
-  type DatabaseView,
 } from "./database-model"
 import {
   DatabaseSelectionAction,
   DatabaseSelectionBar,
 } from "./database-selection-bar"
-import { applyViewRules, sortViewRows } from "./database-engine"
 import { DatabaseStackedRows } from "./database-stacked-rows"
 import { DatabaseTable } from "./database-table"
-import { useDatabaseViews } from "./use-database-views"
+import {
+  useDatabaseInlineView,
+  type DatabaseInlineView,
+} from "./use-database-inline-view"
 import { useStackedRows } from "./use-stacked-rows"
 
 /*
@@ -48,60 +46,7 @@ import { useStackedRows } from "./use-stacked-rows"
  * - `stackOnPhones`: below 36rem each row stacks, its name and then each
  *   column as a labelled row (`DatabaseStackedRows`).
  */
-function isEmptyValue(value: unknown) {
-  return (
-    value === null ||
-    value === undefined ||
-    value === "" ||
-    (Array.isArray(value) && value.length === 0)
-  )
-}
-
-/** Rows in the view's sort, empty values last, numbers by size. */
-function browserSorted<R>(
-  rows: readonly R[],
-  columns: readonly DatabaseColumn<R>[],
-  sort: DatabaseView["sort"]
-): readonly R[] {
-  const column = sort
-    ? columns.find((candidate) => candidate.id === sort.column)
-    : undefined
-  if (!sort || !column?.sortable) return rows
-  const sign = sort.dir === "asc" ? 1 : -1
-  return [...rows].sort((left, right) => {
-    const a = column.value(left)
-    const b = column.value(right)
-    const aEmpty = isEmptyValue(a)
-    const bEmpty = isEmptyValue(b)
-    if (aEmpty || bEmpty) return aEmpty === bEmpty ? 0 : aEmpty ? 1 : -1
-    if (typeof a === "number" && typeof b === "number") return sign * (a - b)
-    return (
-      sign * String(a).localeCompare(String(b), undefined, { numeric: true })
-    )
-  })
-}
-
-export function DatabaseInlineTable<R>({
-  label,
-  storageKey,
-  columns,
-  rows,
-  rowId,
-  rowLabel,
-  empty,
-  footer,
-  onOpen,
-  sortInBrowser = false,
-  peekId = null,
-  frozen,
-  after,
-  rowProps,
-  download,
-  stackOnPhones = false,
-  title,
-  actions,
-  flush = false,
-}: {
+type DatabaseInlineTableProps<R> = {
   /** The table's name, for screen readers and its first view. */
   label: string
   storageKey: string
@@ -138,33 +83,54 @@ export function DatabaseInlineTable<R>({
   actions?: ReactNode
   /** No box around the table: it is the page's own content. */
   flush?: boolean
-}) {
-  const defaults = useMemo(
-    () => [
-      makeView({
-        id: "all",
-        name: label,
-        layout: "table",
-        frozen: frozen ?? null,
-      }),
-    ],
-    [label, frozen]
+  /**
+   * The view the screen already worked out with `useDatabaseInlineView`
+   * (same `storageKey`, `columns` and `rows`), so its count and Download
+   * follow the rows and columns the table shows.
+   */
+  inlineView?: DatabaseInlineView<R>
+}
+
+/**
+ * Without `inlineView` the table works its view out itself; with it, the
+ * screen did (`useDatabaseInlineView`) to count or download the same rows.
+ */
+export function DatabaseInlineTable<R>(props: DatabaseInlineTableProps<R>) {
+  return props.inlineView ? (
+    <InlineTableBody {...props} inlineView={props.inlineView} />
+  ) : (
+    <OwnViewInlineTable {...props} />
   )
-  const views = useDatabaseViews(storageKey, defaults)
+}
+
+function OwnViewInlineTable<R>(props: DatabaseInlineTableProps<R>) {
+  const inlineView = useDatabaseInlineView(props)
+  return <InlineTableBody {...props} inlineView={inlineView} />
+}
+
+function InlineTableBody<R>({
+  label,
+  columns,
+  rows,
+  rowId,
+  rowLabel,
+  empty,
+  footer,
+  onOpen,
+  peekId = null,
+  after,
+  rowProps,
+  download,
+  stackOnPhones = false,
+  title,
+  actions,
+  flush = false,
+  inlineView,
+}: DatabaseInlineTableProps<R> & { inlineView: DatabaseInlineView<R> }) {
+  const { views, shown, columns: shownColumns } = inlineView
   const [ticked, setTicked] = useState<string[]>([])
   const { ref, stacked } = useStackedRows(stackOnPhones)
 
-  // Typed rules from the header menu narrow the rows here too; several
-  // sort keys (the first plus tie-breakers) sort through the engine.
-  const view = views.active
-  const ruled = view.rules?.length
-    ? applyViewRules(rows, columns, view.rules)
-    : rows
-  const shown = sortInBrowser
-    ? view.sorts && view.sorts.length > 1
-      ? sortViewRows(ruled, columns, view.sorts)
-      : browserSorted(ruled, columns, view.sort)
-    : viewRows(ruled, rowId, view)
   // A row that has left the list is no longer ticked.
   const selected = ticked.filter((id) => rows.some((row) => rowId(row) === id))
   const onSelect = download ? setTicked : undefined
@@ -191,7 +157,7 @@ export function DatabaseInlineTable<R>({
       {stacked ? (
         <DatabaseStackedRows
           label={label}
-          columns={viewColumns(columns, views.active)}
+          columns={shownColumns}
           rows={shown}
           rowId={rowId}
           rowLabel={(row) => rowLabel(row)}
@@ -236,7 +202,7 @@ export function DatabaseInlineTable<R>({
             onClick={() =>
               downloadDatabaseRows(
                 label,
-                viewColumns(columns, views.active),
+                shownColumns,
                 shown.filter((row) => selected.includes(rowId(row)))
               )
             }

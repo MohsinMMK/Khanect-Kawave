@@ -581,7 +581,7 @@ describe("InvoicePeek email delivery off", () => {
     )
   }
 
-  it("shows Email and Remind while delivery is on, and only Share link while it is off", async () => {
+  it("shows Email, Remind and WhatsApp while delivery is on, and Share link without Email or Remind while it is off", async () => {
     stubInvoice()
     showPanel({ ...owner, document_delivery_enabled: true })
     let shown = await panel()
@@ -591,8 +591,9 @@ describe("InvoicePeek email delivery off", () => {
     expect(
       within(shown).getByRole("button", { name: "Send reminder" })
     ).toBeInTheDocument()
+    // WhatsApp sits within the first four chips, before Share link.
     expect(
-      within(shown).getByRole("button", { name: "Share link" })
+      within(shown).getByRole("button", { name: "Send on WhatsApp" })
     ).toBeInTheDocument()
     cleanup()
 

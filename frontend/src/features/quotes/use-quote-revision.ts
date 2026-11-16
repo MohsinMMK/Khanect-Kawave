@@ -49,7 +49,7 @@ export function useQuoteRevision(
   const read: RevisionRead = !enabled
     ? { status: "skipped" }
     : quote
-      ? { status: "loaded", state: quote.state }
+      ? { status: "loaded", state: quote.state, expiresAt: quote.expires_at }
       : query.isError
         ? query.error instanceof ApiRequestError && query.error.status === 404
           ? { status: "missing" }

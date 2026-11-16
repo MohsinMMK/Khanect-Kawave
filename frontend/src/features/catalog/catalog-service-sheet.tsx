@@ -96,6 +96,8 @@ export function CatalogServiceSheet({
     await Promise.all([
       client.invalidateQueries({ queryKey: keys.services }),
       client.invalidateQueries({ queryKey: keys.sellServices }),
+      // A lookup on another record may show the service's name.
+      client.invalidateQueries({ queryKey: keys.allCustomProperties }),
     ])
   }
 

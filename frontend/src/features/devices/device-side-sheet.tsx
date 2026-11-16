@@ -367,6 +367,8 @@ export function DeviceDialogs({
     void Promise.all([
       queryClient.invalidateQueries({ queryKey: keys.device(device.id) }),
       queryClient.invalidateQueries({ queryKey: keys.devices("pages") }),
+      // A lookup on another record may show the device's name.
+      queryClient.invalidateQueries({ queryKey: keys.allCustomProperties }),
     ])
     onDialogChange(null)
   }

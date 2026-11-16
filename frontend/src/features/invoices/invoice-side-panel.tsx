@@ -131,6 +131,12 @@ type PanelActionSubject = Pick<
 
 type InvoiceAction = "payment" | "email" | "remind" | "share" | "whatsapp"
 
+/**
+ * In chip and + Action picker order. Only the first four the invoice can take
+ * show until the viewer picks their own, so WhatsApp comes before Share link:
+ * the WhatsApp dialog also offers Copy, and Share link stays in + Action and
+ * More.
+ */
 const INVOICE_ACTIONS: readonly RecordActionDefinition<InvoiceAction>[] = [
   {
     value: "payment",
@@ -151,16 +157,16 @@ const INVOICE_ACTIONS: readonly RecordActionDefinition<InvoiceAction>[] = [
     icon: Notification01Icon,
   },
   {
-    value: "share",
-    label: "Share link",
-    description: "A link the customer opens to see the invoice",
-    icon: Link01Icon,
-  },
-  {
     value: "whatsapp",
     label: "WhatsApp",
     description: "Send the customer the invoice link on WhatsApp",
     icon: WhatsappIcon,
+  },
+  {
+    value: "share",
+    label: "Share link",
+    description: "A link the customer opens to see the invoice",
+    icon: Link01Icon,
   },
 ]
 

@@ -38,6 +38,7 @@ import {
 } from "./customer-register-query"
 import {
   CUSTOMER_BALANCES,
+  CUSTOMER_LEGACY_LINKS,
   CUSTOMER_TYPES,
   type CustomersSearch,
 } from "./customer-register-search"
@@ -240,14 +241,9 @@ export function CustomersPage({
         },
       }}
       url={{ search, onChange: onSearchChange }}
-      legacy={[
-        {
-          // A record's Back to archived customers.
-          when: (current) => current.view === "archived",
-          view: archivedView,
-          drop: { view: undefined },
-        },
-      ]}
+      // A record's Back to archived customers, and links from before the
+      // shared register, open their view with its filters and sort once.
+      legacy={CUSTOMER_LEGACY_LINKS}
       record={{
         key: "customer",
         layoutStorageKey: CUSTOMER_LAYOUT_STORAGE_KEY,

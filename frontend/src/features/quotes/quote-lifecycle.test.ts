@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test"
 import type { SalesWorkItem } from "@/lib/types"
 import {
   quoteMenuActions,
+  revisionExpired,
   quotePath,
   quotePathNotice,
   quotePrimaryAction,
@@ -352,6 +353,22 @@ describe("quoteMenuActions", () => {
         primary: recordPrimary,
       })
     ).toContain("share")
+    // Past the valid-until date the server refuses a link: Share link stays
+    // listed with the reason instead of opening a dialog that cannot share.
+    const now = Date.parse("2026-11-16T12:00:00Z")
+    const shareOn = (expiresAt: string) =>
+      quoteMenuActions({
+        work: work("quotation", "issued"),
+        path: "detailed",
+        revision: { status: "loaded", state: "pending", expiresAt },
+        caps: owner,
+        primary: null,
+        now,
+      }).find((action) => action.id === "share")
+    expect(shareOn("2026-11-15T21:00:00Z")?.disabledReason).toMatch(/expired/)
+    expect(shareOn("2026-11-30T21:00:00Z")?.disabledReason).toBeUndefined()
+    expect(revisionExpired(pending, now)).toBe(false)
+    expect(revisionExpired({ status: "missing" }, now)).toBe(false)
     expect(
       menuIds({
         work: work("quotation", "fulfilled"),

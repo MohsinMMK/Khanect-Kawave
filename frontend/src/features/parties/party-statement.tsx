@@ -12,7 +12,11 @@ import { MoneyText } from "@/components/money-text"
 import { SheetMoreMenu } from "@/components/record-sheet-parts"
 import { DatabaseReadCell } from "@/components/database/database-cells"
 import { DatabaseInlineTable } from "@/components/database/database-inline-table"
-import type { DatabaseColumn } from "@/components/database/database-model"
+import { useDatabaseInlineView } from "@/components/database/use-database-inline-view"
+import {
+  databaseExportColumns,
+  type DatabaseColumn,
+} from "@/components/database/database-model"
 import { DropdownMenuGroup } from "@/components/ui/dropdown-menu"
 import { MoreActionItems } from "@/components/workspace-toolbar"
 import { useRegisterDownload } from "@/hooks/use-register-download"
@@ -74,14 +78,24 @@ function matchesStatementRow(
   return tokens.every((token) => fields.some((field) => field.includes(token)))
 }
 
-const STATEMENT_EXPORT_COLUMNS: ExportColumn<PartyStatementLine>[] = [
-  { header: "Document", value: (row) => row.doc_number },
-  { header: "Date", value: (row) => formatPostedOn(row.posted_at) },
-  { header: "Type", value: (row) => staffLabel(row.doc_type) },
-  { header: "Kind", value: (row) => statementKindLabel(row.entry_kind) },
-  { header: "Amount", value: (row) => numberCell(row.amount) },
-  { header: "Still owed", value: (row) => numberCell(row.open_amount) },
-]
+/** How a column downloads when it differs from its sort value. */
+const STATEMENT_EXPORT_VALUES: Partial<
+  Record<string, ExportColumn<PartyStatementLine>["value"]>
+> = {
+  date: (row) => formatPostedOn(row.posted_at),
+  amount: (row) => numberCell(row.amount),
+  "still-owed": (row) => numberCell(row.open_amount),
+}
+
+/** The view's columns as shown, in its order and names, for Download. */
+function statementExportColumns(
+  columns: readonly DatabaseColumn<PartyStatementLine>[]
+): ExportColumn<PartyStatementLine>[] {
+  return databaseExportColumns(columns).map((column, index) => {
+    const value = STATEMENT_EXPORT_VALUES[columns[index].id]
+    return value ? { ...column, value } : column
+  })
+}
 
 function statementRowId(row: PartyStatementLine) {
   return `${row.document_id}:${row.entry_kind}`
@@ -211,17 +225,28 @@ function PartyStatementSection({
     () => rows.filter((row) => matchesStatementRow(row, tokens)),
     [rows, tokens]
   )
+  // Customer and supplier lines keep their own saved layout. The table's
+  // header rules and sort apply to the count and Download as well.
+  const inlineView = useDatabaseInlineView({
+    label: title,
+    storageKey: `kawave.party-statement.${kind}.views.v1`,
+    columns: STATEMENT_COLUMNS,
+    rows: visibleRows,
+    rowId: statementRowId,
+    sortInBrowser: true,
+  })
+  const shownRows = inlineView.shown
   const searchId = `${kind}-statement-search`
   const searchLabel = `Search ${kind} documents`
   const countLabel =
-    visibleRows.length === rows.length
+    shownRows.length === rows.length
       ? `${rows.length} ${rows.length === 1 ? "line" : "lines"}`
-      : `${visibleRows.length} of ${rows.length} ${rows.length === 1 ? "line" : "lines"}`
-  // The lines the search leaves, downloaded as shown.
+      : `${shownRows.length} of ${rows.length} ${rows.length === 1 ? "line" : "lines"}`
+  // The lines the search and header rules leave, downloaded as shown.
   const download = useRegisterDownload({
     name: title,
-    columns: STATEMENT_EXPORT_COLUMNS,
-    rows: visibleRows,
+    columns: () => statementExportColumns(inlineView.columns),
+    rows: shownRows,
   })
   return (
     <section className="flex min-w-0 flex-col gap-3">
@@ -260,12 +285,14 @@ function PartyStatementSection({
           {visibleRows.length ? (
             <DatabaseInlineTable
               label={title}
-              storageKey="kawave.party-statement.views.v1"
+              storageKey={`kawave.party-statement.${kind}.views.v1`}
               columns={STATEMENT_COLUMNS}
               rows={visibleRows}
               rowId={statementRowId}
               rowLabel={(row) => row.doc_number}
               empty="No matching documents."
+              sortInBrowser
+              inlineView={inlineView}
             />
           ) : (
             <Empty variant="compact">

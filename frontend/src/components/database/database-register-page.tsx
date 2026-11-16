@@ -129,11 +129,12 @@ export function DatabaseRegisterPage<
   return (
     <WithRegisterProperties
       definition={props.definition}
-      render={(definition) => (
+      render={(definition, onValueRecords) => (
         <DatabaseRegisterPageBody
           key={definition.views.storageKey}
           {...props}
           definition={definition}
+          onValueRecords={onValueRecords}
         />
       )}
     />

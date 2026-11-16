@@ -162,12 +162,26 @@ describe("DatabaseRegisterPage with customProperties", () => {
     const user = userEvent.setup()
     show()
     expect(await screen.findByDisplayValue("Gold")).toBeInTheDocument()
-    expect(api.fetchCustomProperties).toHaveBeenCalledWith("customer")
 
     await user.click(screen.getByRole("button", { name: "Add a property" }))
     expect(
       await screen.findByRole("menuitem", { name: "New property" })
     ).toBeInTheDocument()
+  })
+
+  it("reads only the values of the rows it loaded", async () => {
+    show()
+    await screen.findByDisplayValue("Gold")
+    // The properties alone while the rows load, then the loaded rows'.
+    expect(api.fetchCustomProperties).toHaveBeenCalledWith("customer", [])
+    await waitFor(() =>
+      expect(api.fetchCustomProperties).toHaveBeenCalledWith("customer", ["t1"])
+    )
+    expect(
+      api.fetchCustomProperties.mock.calls.every(([, ids]) =>
+        Array.isArray(ids)
+      )
+    ).toBe(true)
   })
 
   it("offers no New property to someone who cannot change the records", async () => {

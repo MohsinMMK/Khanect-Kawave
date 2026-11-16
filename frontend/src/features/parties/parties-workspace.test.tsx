@@ -1672,4 +1672,37 @@ describe("Party statement document lookup", () => {
     expect(screen.getByText("ADV-009")).toBeInTheDocument()
     focusManager.setFocused(undefined)
   })
+
+  it("sorts each account by its own saved layout", async () => {
+    // Only the customer account's layout sorts by amount.
+    window.localStorage.setItem(
+      "kawave.party-statement.customer.views.v1",
+      JSON.stringify([
+        {
+          id: "all",
+          name: "Customer account",
+          layout: "table",
+          sort: { column: "amount", dir: "asc" },
+        },
+      ])
+    )
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input === "/api/parties/stmt-1/statement") return json(lines)
+        return json({ error: { code: "not_found", message: input } }, 404)
+      })
+    )
+    try {
+      renderAccount(statementParty)
+      expect(await screen.findByText("3 lines")).toBeInTheDocument()
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("link").map((link) => link.textContent)
+        ).toEqual(["INV-0007", "DEP-021", "INV-1042", "BILL-087", "ADV-009"])
+      )
+    } finally {
+      window.localStorage.removeItem("kawave.party-statement.customer.views.v1")
+    }
+  })
 })

@@ -12,7 +12,10 @@ import {
   type DatabaseColumn,
   type DatabaseView,
 } from "@/components/database/database-model"
-import type { DatabaseCursorPage } from "@/components/database/use-database-pages"
+import {
+  cachedPages,
+  type DatabaseCursorPage,
+} from "@/components/database/use-database-pages"
 import { customQueryKey } from "@/components/database/database-custom-query"
 import { fetchDevicePage } from "@/lib/api"
 import type { CustomPropertyFilter } from "@/lib/custom-properties"
@@ -110,10 +113,11 @@ export async function fetchDevices(
 /** The catalog name of an item, from a device of it the lists loaded. */
 function loadedItemName(queryClient: QueryClient, item: string) {
   const cached = queryClient.getQueriesData<
-    InfiniteData<DatabaseCursorPage<DeviceView>>
+    | DatabaseCursorPage<DeviceView>
+    | InfiniteData<DatabaseCursorPage<DeviceView>>
   >({ queryKey: devicePagesKey() })
   for (const [, data] of cached) {
-    for (const page of data?.pages ?? []) {
+    for (const page of cachedPages(data)) {
       const row = page.rows.find((device) => device.variant_id === item)
       if (row) return catalogIdentity(row).name
     }

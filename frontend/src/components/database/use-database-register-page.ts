@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react"
-import type { QueryKey } from "@tanstack/react-query"
+import { useQueryClient, type QueryKey } from "@tanstack/react-query"
 import type { IconSvgElement } from "@hugeicons/react"
 
 import { useInPlaceRecordPage } from "@/components/record-page-model"
@@ -65,6 +65,7 @@ import {
   type DatabasePage,
 } from "./use-database-pages"
 import { useDatabaseViews, type DatabaseViews } from "./use-database-views"
+import { loadCustomExportValues } from "./database-custom-properties"
 import type { DatabaseRegisterProperties } from "./database-register-properties"
 
 /*
@@ -553,6 +554,13 @@ export type DatabaseRegisterPageOptions<
   notice?: ReactNode
   /** Told the rows on screen when they change (labels to look up). */
   onShownRows?: (rows: readonly R[]) => void
+  /**
+   * Told which records' shop values the rows need when that changes: the
+   * loaded rows and the open record, or null for every record (a client
+   * list, a board's lanes, rows that unfold). `DatabaseRegisterPage` sets
+   * it, so the shop's properties read only those records' values.
+   */
+  onValueRecords?: (ids: readonly string[] | null) => void
   /** Lets the page open a record itself (after a task sheet saves). */
   handle?: Ref<DatabaseRegisterHandle>
   /**
@@ -617,6 +625,7 @@ export function useDatabaseRegisterPage<
   newRecord,
   onOpenRow,
   onShownRows,
+  onValueRecords,
   handle,
   definition: base,
 }: DatabaseRegisterPageOptions<R, Q, S>) {
@@ -890,6 +899,8 @@ export function useDatabaseRegisterPage<
   // Download: the whole view from the server, or the client's rows.
   const label = definition.label?.(view) ?? definition.title
   const own = definition.download
+  const queryClient = useQueryClient()
+  const properties = definition.customProperties
   const collect = async (limit: number): Promise<CollectedRows<R>> => {
     if (own?.load) return own.load(query, limit)
     if (cursor)
@@ -913,7 +924,16 @@ export function useDatabaseRegisterPage<
     load: remote
       ? async (limit) => {
           const collected = await collect(limit)
-          return { ...collected, rows: narrowLoaded(collected.rows) }
+          const rows = narrowLoaded(collected.rows)
+          // The shop's own columns read the values of every collected row,
+          // not only the rows the screen loaded.
+          if (properties && properties.enabled !== false)
+            await loadCustomExportValues(
+              queryClient,
+              properties.kind,
+              rows.map(properties.rowId ?? definition.rowId)
+            )
+          return { ...collected, rows }
         }
       : undefined,
     serverCsv: own?.serverCsv
@@ -1127,6 +1147,27 @@ export function useDatabaseRegisterPage<
     if (shownKey !== "" || shownRows.current.length === 0)
       latestShown.current?.(shownRows.current)
   }, [shownKey])
+
+  // The records whose shop values the rows need, told when they change:
+  // the loaded rows (a rule the browser applies reads their values too)
+  // and the open record. Rows read elsewhere (a client list, a board's
+  // lanes, unfolded children) need every record's.
+  const loadedIds = paged.rows.map(rowId)
+  const valueIds =
+    !onValueRecords || client || tree || view.layout === "board"
+      ? null
+      : openId === undefined || loadedIds.includes(openId)
+        ? loadedIds
+        : [...loadedIds, openId]
+  const valueKey = valueIds === null ? null : valueIds.join("\u0000")
+  const valueRecords = useRef({ ids: valueIds, tell: onValueRecords })
+  useEffect(() => {
+    valueRecords.current = { ids: valueIds, tell: onValueRecords }
+  })
+  useEffect(() => {
+    const { ids, tell } = valueRecords.current
+    tell?.(ids)
+  }, [valueKey])
 
   useImperativeHandle(
     handle,

@@ -101,6 +101,8 @@ export function VariantEditSheet({
       await Promise.all([
         client.invalidateQueries({ queryKey: keys.variants }),
         client.invalidateQueries({ queryKey: keys.sellVariants }),
+        // A lookup on another record may show the item's name.
+        client.invalidateQueries({ queryKey: keys.allCustomProperties }),
       ])
       toast.success("Item saved.")
       onClose()

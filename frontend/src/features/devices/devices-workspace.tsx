@@ -32,10 +32,11 @@ import {
   deviceRowLabel,
   deviceStatusServed,
 } from "./device-database"
-import type {
-  DeviceIdentifierKind,
-  DeviceStatus,
-  DevicesSearch,
+import {
+  DEVICE_LEGACY_LINKS,
+  type DeviceIdentifierKind,
+  type DeviceStatus,
+  type DevicesSearch,
 } from "./device-register-search"
 import {
   deviceQueryOf,
@@ -184,6 +185,8 @@ export function DevicesListPage({
       }}
       // Clear filters also drops the item link.
       url={{ search, onChange: onSearchChange, clear: { item: undefined } }}
+      // An older `status=` link opens that status's view once.
+      legacy={DEVICE_LEGACY_LINKS}
       record={{
         key: "device",
         layoutStorageKey: DEVICE_LAYOUT_STORAGE_KEY,

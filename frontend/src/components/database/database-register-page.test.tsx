@@ -617,6 +617,30 @@ describe("DatabaseRegisterPage, pages from the server", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull()
   })
 
+  it("caches each page on its own, so a view opened again reads only its first page", async () => {
+    const user = userEvent.setup()
+    const fetchPage = server()
+    renderRegister({ fetchPage })
+    await row("Alpha")
+    await user.click(screen.getByRole("button", { name: "Load more" }))
+    await waitFor(() =>
+      expect(shownNames()).toEqual(["Alpha", "Bravo", "Charlie"])
+    )
+    await user.click(screen.getByRole("button", { name: "Closed things" }))
+    await waitFor(() => expect(shownNames()).toEqual(["Bravo"]))
+    expect(fetchPage).toHaveBeenCalledTimes(3)
+
+    await user.click(screen.getByRole("button", { name: "All things" }))
+    await waitFor(() => expect(shownNames()).toEqual(["Alpha", "Bravo"]))
+    // Only the first page is read again (this test cache keeps nothing
+    // fresh); the second is not asked for until Load more.
+    await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(4))
+    expect(fetchPage.mock.calls.at(-1)?.[1]).toBe(0)
+    expect(
+      screen.getByRole("button", { name: "Load more" })
+    ).toBeInTheDocument()
+  })
+
   it("asks the server for the open view's filters and the settled search", async () => {
     const user = userEvent.setup()
     const fetchPage = server()

@@ -35,6 +35,26 @@ function DropdownMenuTrigger({ ...props }: MenuPrimitive.Trigger.Props) {
   return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />
 }
 
+/**
+ * True while the menu's rows are taller than the room it was given, so the
+ * cut edge can fade and say there is more to scroll to (a phone's long
+ * record menu). Without ResizeObserver (tests) it stays false.
+ */
+function useOverflowsBlock(element: HTMLElement | null): boolean {
+  const [overflows, setOverflows] = React.useState(false)
+  React.useEffect(() => {
+    if (!element || typeof ResizeObserver === "undefined") return
+    const measure = () =>
+      setOverflows(element.scrollHeight > element.clientHeight + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    for (const child of Array.from(element.children)) observer.observe(child)
+    return () => observer.disconnect()
+  }, [element])
+  return overflows
+}
+
 function DropdownMenuContent({
   align = "start",
   alignOffset = 0,
@@ -59,6 +79,8 @@ function DropdownMenuContent({
     width?: "anchor" | "auto" | "content"
   }) {
   const [popup, setPopup] = React.useState<HTMLElement | null>(null)
+  const [viewport, setViewport] = React.useState<HTMLElement | null>(null)
+  const overflows = useOverflowsBlock(viewport)
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
@@ -75,10 +97,14 @@ function DropdownMenuContent({
       >
         {/*
           Coss's menu popup, class for class: a bordered 8px-radius panel with
-          the soft top highlight, rows inset by 4px. The app adds three things:
+          the soft top highlight, rows inset by 4px. The app adds four things:
           it opens instantly (animate-none!, transition-none; DESIGN.md
           Motion), the scroll area hides its scrollbar (dropdowns show none),
-          and the width is the `width` prop. Coss's own `not-[class*='w-']:
+          the width is the `width` prop, and a menu taller than the room left
+          on screen (a long record menu on a phone) stays inside it border
+          and all: the popup itself is bounded, its rows scroll without
+          moving the page, and the cut edge fades so the rows past it read as
+          more to scroll to, never as clipped. Coss's own `not-[class*='w-']:
           min-w-32` can never apply, because the class list holds its own
           "w-", so the floor is stated per width.
         */}
@@ -88,7 +114,7 @@ function DropdownMenuContent({
           className={cn(
             // While one of its pages is open, the page covers it.
             "has-[[data-slot=dropdown-menu-sub-trigger][data-popup-open]]:invisible",
-            "relative flex max-w-[min(22rem,var(--available-width))] origin-(--transform-origin) animate-none! rounded-lg border bg-popover shadow-lg/5 transition-none outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] focus:outline-none dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+            "relative flex max-h-(--available-height) max-w-[min(22rem,var(--available-width))] origin-(--transform-origin) animate-none! flex-col rounded-lg border bg-popover shadow-lg/5 transition-none outline-none not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] focus:outline-none dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
             width === "anchor" && "min-w-[max(var(--anchor-width),8rem)]",
             width === "auto" && "min-w-32",
             width === "content" && "w-max min-w-32",
@@ -97,8 +123,10 @@ function DropdownMenuContent({
           {...props}
         >
           <div
+            ref={setViewport}
             data-slot="dropdown-menu-viewport"
-            className="no-scrollbar max-h-(--available-height) w-full overflow-x-hidden overflow-y-auto p-1"
+            data-overflows={overflows || undefined}
+            className="no-scrollbar max-h-(--available-height) min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-1 data-overflows:scroll-fade-y"
           >
             <MenuPopupContext.Provider value={popup}>
               {children}

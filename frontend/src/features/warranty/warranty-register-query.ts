@@ -10,7 +10,10 @@ import {
   type DatabaseOption,
   type DatabaseView,
 } from "@/components/database/database-model"
-import type { DatabasePage } from "@/components/database/use-database-pages"
+import {
+  cachedPages,
+  type DatabasePage,
+} from "@/components/database/use-database-pages"
 import {
   anyOfValues,
   columnServerRules,
@@ -197,11 +200,12 @@ function useLoadedRow<R extends { id: string }>(
   const queryClient = useQueryClient()
   return useQueryCacheValue(() => {
     if (!id) return undefined
-    const cached = queryClient.getQueriesData<InfiniteData<DatabasePage<R>>>({
-      queryKey: prefix(),
-    })
+    // Register pages are cached one per key; the picker keeps infinite pages.
+    const cached = queryClient.getQueriesData<
+      DatabasePage<R> | InfiniteData<DatabasePage<R>>
+    >({ queryKey: prefix() })
     for (const [, data] of cached) {
-      for (const page of data?.pages ?? []) {
+      for (const page of cachedPages(data)) {
         // The claim form's picker keeps its own page shape under this key.
         if (!Array.isArray(page?.rows)) continue
         const row = page.rows.find((candidate) => candidate.id === id)
@@ -238,7 +242,9 @@ export function useDeviceRegisterAnswered() {
       .findAll({ queryKey: devicePagesPrefix() })
       .some(
         (query) =>
-          query.queryKey[query.queryKey.length - 1] === WARRANTY_PAGE_SIZE &&
+          // A register page's key ends `[limit, "page", start]`.
+          query.queryKey.at(-3) === WARRANTY_PAGE_SIZE &&
+          query.queryKey.at(-2) === "page" &&
           query.getObserversCount() > 0 &&
           query.state.status !== "pending"
       )

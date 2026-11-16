@@ -30,7 +30,12 @@ type QuotePath = "detailed" | "legacy" | "unknown"
 
 /** Result of reading the current quote revision. */
 export type RevisionRead =
-  | { status: "loaded"; state: string }
+  | {
+      status: "loaded"
+      state: string
+      /** The revision's valid-until instant; past it no link can be made. */
+      expiresAt?: string
+    }
   | { status: "missing" }
   | { status: "pending" }
   | { status: "error" }
@@ -98,6 +103,15 @@ type WorkFacts = Pick<
 const BOOKS_ONLY = "Owners and accountants mark quotes as accepted."
 const REFRESH_FIRST = "Check current prices and stock first."
 const REVISE_BOOKS_ONLY = "Owners and accountants edit sent quotes."
+const EXPIRED_SHARE =
+  "This quote has expired. Edit it with a new valid-until date first."
+
+/** True once a loaded revision's valid-until instant has passed. */
+export function revisionExpired(revision: RevisionRead, now: number): boolean {
+  if (revision.status !== "loaded" || !revision.expiresAt) return false
+  const expires = Date.parse(revision.expiresAt)
+  return Number.isFinite(expires) && expires <= now
+}
 
 export function quotePath(
   work: Pick<SalesWorkItem, "kind" | "status">,
@@ -188,12 +202,15 @@ export function quoteMenuActions({
   revision,
   caps,
   primary,
+  now = Date.now(),
 }: {
   work: WorkFacts
   path: QuotePath
   revision: RevisionRead
   caps: QuoteCapabilities
   primary: QuoteAction | null
+  /** The instant compared with the revision's valid-until date. */
+  now?: number
 }): QuoteAction[] {
   const actions: QuoteAction[] = []
   const pendingRevision =
@@ -204,9 +221,16 @@ export function quoteMenuActions({
     path === "detailed" &&
     pendingRevision
   ) {
-    // A view-only link for WhatsApp or copying; it never accepts.
+    // A view-only link for WhatsApp or copying; it never accepts. The
+    // server refuses one past the valid-until date, so it says why.
     if (caps.send && caps.issueRevision)
-      actions.push({ id: "share", label: "Share link…" })
+      actions.push({
+        id: "share",
+        label: "Share link…",
+        disabledReason: revisionExpired(revision, now)
+          ? EXPIRED_SHARE
+          : undefined,
+      })
     actions.push({
       id: "record-acceptance",
       label: "Mark as accepted",

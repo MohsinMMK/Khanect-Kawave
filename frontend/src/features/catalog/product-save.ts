@@ -27,7 +27,11 @@ function keepSavedProduct(client: QueryClient, saved: Product) {
  */
 async function refreshCatalog(client: QueryClient) {
   try {
-    await client.invalidateQueries({ queryKey: keys.products })
+    await Promise.all([
+      client.invalidateQueries({ queryKey: keys.products }),
+      // A lookup on another record may show the model's name.
+      client.invalidateQueries({ queryKey: keys.allCustomProperties }),
+    ])
   } catch {
     // The next refetch (focus, reconnect, another save) catches up.
   }

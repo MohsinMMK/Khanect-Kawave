@@ -39,7 +39,7 @@ import {
   supplierRegisterKey,
   type SupplierRegisterQuery,
 } from "./supplier-register-query"
-import type { SuppliersSearch } from "./supplier-search"
+import { SUPPLIER_LEGACY_LINKS, type SuppliersSearch } from "./supplier-search"
 import { SupplierSideSheet } from "./supplier-side-sheet"
 import { SupplierDocumentsDetail } from "./party-row-details"
 
@@ -207,14 +207,9 @@ export function SuppliersPage({
         },
       }}
       url={{ search, onChange: onSearchChange }}
-      legacy={[
-        {
-          // A record's Back to archived suppliers.
-          when: (current) => current.view === "archived",
-          view: archivedView,
-          drop: { view: undefined },
-        },
-      ]}
+      // A record's Back to archived suppliers, and links from before the
+      // shared register, open their view with its filter and sort once.
+      legacy={SUPPLIER_LEGACY_LINKS}
       record={{
         key: "supplier",
         layoutStorageKey: SUPPLIER_LAYOUT_STORAGE_KEY,

@@ -149,8 +149,11 @@ export function useCatalogEditing(access: {
   return useMemo(() => {
     const refresh = async (...queryKeys: readonly (readonly unknown[])[]) => {
       try {
+        // A lookup on another record may show this record's name.
         await Promise.all(
-          queryKeys.map((queryKey) => client.invalidateQueries({ queryKey }))
+          [...queryKeys, keys.allCustomProperties].map((queryKey) =>
+            client.invalidateQueries({ queryKey })
+          )
         )
       } catch {
         // The save succeeded; the next refetch catches up.

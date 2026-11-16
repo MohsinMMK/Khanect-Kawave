@@ -1,4 +1,5 @@
 import {
+  hashKey,
   type QueryClient,
   useQuery,
   useQueryClient,
@@ -8,6 +9,7 @@ import { useCallback, useMemo, useRef } from "react"
 import { errorMessage } from "@/components/form-utils"
 import {
   CUSTOM_PROPERTY_FILTERS_MAX,
+  CUSTOM_VALUES_MAX_RECORDS,
   PROPERTY_TYPE_GROUPS,
   RETYPE_TYPES,
   changeCustomProperty,
@@ -16,6 +18,7 @@ import {
   BUILT_IN_TYPES,
   builtInType,
   fetchCustomProperties,
+  fetchCustomPropertiesFor,
   isComputedType,
   searchCustomPeople,
   searchCustomRecords,
@@ -91,6 +94,19 @@ const CUSTOM_PREFIX = "custom-"
  * set on it (invoices and returns) or an open peek, would answer without
  * it and put that cell's old value back in view.
  */
+/**
+ * The records a read names, once each and sorted, so one set of rows shares
+ * a cache entry; undefined reads every record's values (none named, or
+ * more than one read may name).
+ */
+function valueScope(
+  recordIds: readonly string[] | undefined
+): string[] | undefined {
+  if (recordIds === undefined) return undefined
+  const ids = [...new Set(recordIds)].sort()
+  return ids.length > CUSTOM_VALUES_MAX_RECORDS ? undefined : ids
+}
+
 type WritesUnderWay = { underWay: number; readAfter: boolean }
 const WRITES_BY_CACHE = new WeakMap<QueryClient, WritesUnderWay>()
 
@@ -106,6 +122,29 @@ function writesIn(queryClient: QueryClient): WritesUnderWay {
 /** A custom column's id, kept apart from the built-in columns' ids. */
 export function customColumnId(propertyId: string) {
   return `${CUSTOM_PREFIX}${propertyId}`
+}
+
+/** Where a download keeps the values of rows beyond the screen's. */
+function customExportKey(kind: CustomRecordKind) {
+  return [...keys.customProperties(kind), "export"] as const
+}
+
+/**
+ * Reads the values of `recordIds` (any number, such as every row a
+ * download collected) so the kind's columns show them for rows the
+ * screen has not loaded. Call it before reading those rows' columns.
+ */
+export async function loadCustomExportValues(
+  queryClient: QueryClient,
+  kind: CustomRecordKind,
+  recordIds: readonly string[]
+): Promise<void> {
+  await queryClient.fetchQuery({
+    queryKey: customExportKey(kind),
+    queryFn: () => fetchCustomPropertiesFor(kind, recordIds),
+    staleTime: 0,
+    gcTime: 60_000,
+  })
 }
 
 /** The property a custom column shows, or null for any other column. */
@@ -182,6 +221,7 @@ export function useCustomProperties<R>({
   editable,
   enabled = true,
   addLabel = "New property",
+  recordIds,
 }: {
   kind: CustomRecordKind
   columns: readonly DatabaseColumn<R>[]
@@ -198,6 +238,11 @@ export function useCustomProperties<R>({
    * two kinds of record; "New property" by default.
    */
   addLabel?: string
+  /**
+   * The records whose values to read (the rows on screen); every record's
+   * when left out. An empty list reads the properties alone.
+   */
+  recordIds?: readonly string[]
 }): {
   columns: readonly DatabaseColumn<R>[]
   groups: readonly DatabaseGroup<R>[]
@@ -206,11 +251,25 @@ export function useCustomProperties<R>({
   // What a record is, plural, for the form's words: "customers".
   const { noun } = RECORD_KINDS[kind]
   const queryClient = useQueryClient()
-  const queryKey = keys.customProperties(kind)
+  // Every read of this kind sits under `kindKey`; a read of some records'
+  // values adds their ids, so a save or a change refreshes them all.
+  const kindKey = keys.customProperties(kind)
+  const scope = useMemo(() => valueScope(recordIds), [recordIds])
+  const queryKey =
+    scope === undefined ? kindKey : [...kindKey, "records", scope.join(",")]
+  const inScope = useMemo(() => scope && new Set(scope), [scope])
   const { data } = useQuery({
     queryKey,
-    queryFn: () => fetchCustomProperties(kind),
+    queryFn: () => fetchCustomProperties(kind, scope),
     enabled,
+    // Other rows' values of this kind stay on screen until these rows'
+    // arrive; another kind's properties never stand in.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery &&
+      hashKey(previousQuery.queryKey.slice(0, kindKey.length)) ===
+        hashKey(kindKey)
+        ? previous
+        : undefined,
   })
   // Adding, changing and removing a property needs `schema_manage` (the
   // owner, and an accountant unless turned off) on a page where they may
@@ -246,7 +305,13 @@ export function useCustomProperties<R>({
       const seq = (latestWrite.current.get(cell) ?? 0) + 1
       latestWrite.current.set(cell, seq)
       const isLatest = () => latestWrite.current.get(cell) === seq
+      // Every read of this kind: the register's rows and any open record.
       const key = keys.customProperties(kind)
+      const update = (change: (set: CustomPropertySet) => CustomPropertySet) =>
+        queryClient.setQueriesData<CustomPropertySet>(
+          { queryKey: key },
+          (set) => (set ? change(set) : set)
+        )
       // Each write to this cell waits for the one before it to settle.
       const before = writeQueue.current.get(cell) ?? Promise.resolve()
       const request = before
@@ -278,18 +343,14 @@ export function useCustomProperties<R>({
       try {
         // Shown at once; an older read in flight must not put it back.
         await queryClient.cancelQueries({ queryKey: key })
-        previous =
-          queryClient.getQueryData<CustomPropertySet>(key)?.values[recordId]?.[
-            propertyId
-          ]
-        queryClient.setQueryData<CustomPropertySet>(key, (set) =>
-          set
-            ? {
-                ...withValue(set, propertyId, recordId, value),
-                records: names ? { ...set.records, ...names } : set.records,
-              }
-            : set
-        )
+        previous = queryClient
+          .getQueriesData<CustomPropertySet>({ queryKey: key })
+          .map(([, set]) => set?.values[recordId])
+          .find((values) => values !== undefined)?.[propertyId]
+        update((set) => ({
+          ...withValue(set, propertyId, recordId, value),
+          records: names ? { ...set.records, ...names } : set.records,
+        }))
       } catch {
         // The early copy is only for show; the save below still settles
         // this write, so the count of writes under way stays true.
@@ -298,9 +359,7 @@ export function useCustomProperties<R>({
         const saved = await request
         const latest = isLatest()
         if (latest)
-          queryClient.setQueryData<CustomPropertySet>(key, (set) =>
-            set ? withValue(set, propertyId, recordId, saved.value) : set
-          )
+          update((set) => withValue(set, propertyId, recordId, saved.value))
         settle(latest)
         void queryClient.invalidateQueries({
           queryKey: keys.recordActivity(kind, recordId),
@@ -309,8 +368,8 @@ export function useCustomProperties<R>({
       } catch (error) {
         const latest = isLatest()
         if (latest)
-          queryClient.setQueryData<CustomPropertySet>(key, (set) =>
-            set ? withValue(set, propertyId, recordId, previous ?? null) : set
+          update((set) =>
+            withValue(set, propertyId, recordId, previous ?? null)
           )
         settle(latest)
         throw error
@@ -380,16 +439,16 @@ export function useCustomProperties<R>({
           ...propertyWrite(property),
           ...retypePatch(property, type),
         })
-        await queryClient.invalidateQueries({ queryKey })
+        await queryClient.invalidateQueries({ queryKey: kindKey })
         toast.success(`${property.name} is now ${PROPERTY_TYPES[type].label}.`)
         // Nothing to choose from yet: open it to add the choices.
         if (CHOICE_TYPES.has(type) && !changed.options.length) return {}
       } catch (error) {
         toast.error(errorMessage(error))
-        void queryClient.invalidateQueries({ queryKey })
+        void queryClient.invalidateQueries({ queryKey: kindKey })
       }
     },
-    [queryClient, queryKey]
+    [queryClient, kindKey]
   )
 
   /*
@@ -400,28 +459,32 @@ export function useCustomProperties<R>({
   const renameBuiltIn = useCallback(
     async (field: string, own: string, name: string) => {
       const label = name.trim() && name.trim() !== own ? name.trim() : null
-      queryClient.setQueryData<CustomPropertySet>(queryKey, (set) => {
-        if (!set) return set
-        const labels = { ...set.labels }
-        if (label) labels[field] = label
-        else delete labels[field]
-        return { ...set, labels }
-      })
+      queryClient.setQueriesData<CustomPropertySet>(
+        { queryKey: kindKey },
+        (set) => {
+          if (!set) return set
+          const labels = { ...set.labels }
+          if (label) labels[field] = label
+          else delete labels[field]
+          return { ...set, labels }
+        }
+      )
       try {
         const labels = await setBuiltInLabel({
           record_kind: kind,
           field,
           label,
         })
-        queryClient.setQueryData<CustomPropertySet>(queryKey, (set) =>
-          set ? { ...set, labels } : set
+        queryClient.setQueriesData<CustomPropertySet>(
+          { queryKey: kindKey },
+          (set) => (set ? { ...set, labels } : set)
         )
       } catch (error) {
         toast.error(errorMessage(error))
-        void queryClient.invalidateQueries({ queryKey })
+        void queryClient.invalidateQueries({ queryKey: kindKey })
       }
     },
-    [kind, queryClient, queryKey]
+    [kind, queryClient, kindKey]
   )
 
   /** Renames the property itself, for every record, from a menu's name. */
@@ -435,10 +498,10 @@ export function useCustomProperties<R>({
       } catch (error) {
         toast.error(errorMessage(error))
       } finally {
-        void queryClient.invalidateQueries({ queryKey })
+        void queryClient.invalidateQueries({ queryKey: kindKey })
       }
     },
-    [queryClient, queryKey]
+    [queryClient, kindKey]
   )
 
   /*
@@ -534,6 +597,15 @@ export function useCustomProperties<R>({
   )
 
   const columns = useMemo(() => {
+    // A row's values: those read for the screen's rows, or for a row
+    // beyond them (a download of the whole view) the set read for it.
+    const setOf = (row: R): CustomPropertySet => {
+      if (!data || !inScope || inScope.has(rowId(row))) return data!
+      return (
+        queryClient.getQueryData<CustomPropertySet>(customExportKey(kind)) ??
+        data
+      )
+    }
     // Every column on the page, in order, once worked out below: where a
     // built-in column's new property takes its place in the views.
     let ids: readonly string[] = []
@@ -560,10 +632,10 @@ export function useCustomProperties<R>({
       : named.map((column) =>
           column.typeLock ? { ...column, typeLock: undefined } : column
         )
-    const stamps = data ? stampColumns<R>(data, rowId) : NO_STAMPS
+    const stamps = data ? stampColumns<R>(setOf, rowId) : NO_STAMPS
     const systemLinks = data
       ? data.system_links.map((system) =>
-          systemLinkColumn<R>(system, rowId, data.records)
+          systemLinkColumn<R>(system, rowId, setOf)
         )
       : NO_STAMPS
     if (!data?.properties.length && !data?.back_links.length) {
@@ -576,7 +648,7 @@ export function useCustomProperties<R>({
       return all
     }
     const valueOf = (row: R, property: CustomProperty) =>
-      data.values[rowId(row)]?.[property.id]
+      setOf(row).values[rowId(row)]?.[property.id]
     // A property the owner made view only for this role: its values only
     // show, and it is not theirs to rename, retype or edit.
     const opened = (property: CustomProperty) =>
@@ -618,7 +690,8 @@ export function useCustomProperties<R>({
           rename: renameOf(property),
           retype: retypeOf(property),
           valueLock: valueLockOf(property),
-          read: (row) => linksOf(valueOf(row, property), target, data.records),
+          read: (row) =>
+            linksOf(valueOf(row, property), target, setOf(row).records),
           search: writes(property)
             ? async (text) =>
                 (await searchCustomRecords(target, text)).map((record) => ({
@@ -640,7 +713,7 @@ export function useCustomProperties<R>({
           rename: renameOf(property),
           retype: retypeOf(property),
           valueLock: valueLockOf(property),
-          read: (row) => peopleOf(valueOf(row, property), data.records),
+          read: (row) => peopleOf(valueOf(row, property), setOf(row).records),
           search: writes(property) ? searchCustomPeople : undefined,
           save: writes(property)
             ? (row, next) => savePeople(property, rowId(row), next)
@@ -664,7 +737,7 @@ export function useCustomProperties<R>({
       })
     })
     const backLinks = data.back_links.map((back) =>
-      backLinkColumn<R>(back, rowId, data.records)
+      backLinkColumn<R>(back, rowId, setOf)
     )
     const all = [
       ...builtIns,
@@ -691,6 +764,9 @@ export function useCustomProperties<R>({
     renameBuiltIn,
     panelOf,
     role,
+    inScope,
+    queryClient,
+    kind,
   ])
 
   // A select or status property groups a board; moving a card sets its
@@ -766,12 +842,12 @@ export function stampColumnId(field: keyof RecordStamp) {
  * stamps were kept names nobody rather than a guessed person.
  */
 function stampColumns<R>(
-  set: CustomPropertySet,
+  setOf: (row: R) => CustomPropertySet,
   rowId: (row: R) => string
 ): DatabaseColumn<R>[] {
-  const stampOf = (row: R) => set.stamps[rowId(row)]
-  const person = (id: string | null | undefined) =>
-    id ? [{ id, label: set.records[id] ?? "Former staff" }] : []
+  const stampOf = (row: R) => setOf(row).stamps[rowId(row)]
+  const person = (row: R, id: string | null | undefined) =>
+    id ? [{ id, label: setOf(row).records[id] ?? "Former staff" }] : []
   return [
     propertyColumn<R>({
       type: "date",
@@ -786,7 +862,7 @@ function stampColumns<R>(
       type: "person",
       id: stampColumnId("created_by"),
       label: "Created by",
-      read: (row) => person(stampOf(row)?.created_by),
+      read: (row) => person(row, stampOf(row)?.created_by),
     }),
     propertyColumn<R>({
       type: "date",
@@ -801,7 +877,7 @@ function stampColumns<R>(
       type: "person",
       id: stampColumnId("edited_by"),
       label: "Last edited by",
-      read: (row) => person(stampOf(row)?.edited_by),
+      read: (row) => person(row, stampOf(row)?.edited_by),
     }),
   ]
 }
@@ -1134,7 +1210,7 @@ function moneyProblem(next: string): string | null {
 function backLinkColumn<R>(
   back: CustomBackLinks,
   rowId: (row: R) => string,
-  records: Record<string, string>
+  setOf: (row: R) => CustomPropertySet
 ): DatabaseColumn<R> {
   const from = back.property.record_kind
   return propertyColumn<R>({
@@ -1142,7 +1218,13 @@ function backLinkColumn<R>(
     id: backLinkColumnId(back.property.id),
     label: `${back.property.name} (${KIND_NOUNS[from]})`,
     hint: `Shows the ${KIND_NOUNS[from]} that link here. Change the link on the ${KIND_NOUNS[from]}.`,
-    read: (row) => linksOf(back.links[rowId(row)], from, records),
+    read: (row) => {
+      const set = setOf(row)
+      const links = set.back_links.find(
+        (other) => other.property.id === back.property.id
+      )?.links
+      return linksOf(links?.[rowId(row)], from, set.records)
+    },
   })
 }
 
@@ -1159,7 +1241,7 @@ export function systemLinkColumnId(key: string) {
 function systemLinkColumn<R>(
   system: CustomSystemLinks,
   rowId: (row: R) => string,
-  records: Record<string, string>
+  setOf: (row: R) => CustomPropertySet
 ): DatabaseColumn<R> {
   const noun = KIND_NOUNS[system.target_kind]
   return propertyColumn<R>({
@@ -1167,8 +1249,13 @@ function systemLinkColumn<R>(
     id: systemLinkColumnId(system.key),
     label: system.label,
     hint: `Shows the newest ${SYSTEM_LINKS_SHOWN} ${noun}. These links come from the records themselves.`,
-    read: (row) =>
-      linksOf(system.links[rowId(row)], system.target_kind, records),
+    read: (row) => {
+      const set = setOf(row)
+      const links = set.system_links.find(
+        (other) => other.key === system.key
+      )?.links
+      return linksOf(links?.[rowId(row)], system.target_kind, set.records)
+    },
   })
 }
 

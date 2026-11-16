@@ -20,7 +20,10 @@ import {
 import { DatabaseRegisterPage } from "@/components/database/database-register-page"
 import { MoneyText } from "@/components/money-text"
 import type { DatabaseLegacyLink } from "@/components/database/use-database-register-page"
-import type { DatabaseCursorPage } from "@/components/database/use-database-pages"
+import {
+  cachedPages,
+  type DatabaseCursorPage,
+} from "@/components/database/use-database-pages"
 import {
   fetchInventoryLocations,
   fetchOperationalReport,
@@ -113,8 +116,9 @@ async function fetchReportPage(
 }
 
 /**
- * Whether the report on screen is fully loaded: its own query (the one the
- * page observes) has settled and its last page has no next cursor. Read
+ * Whether the report on screen is fully loaded: its own page queries (the
+ * ones the page observes, one per loaded page) have settled and one of them
+ * has no next cursor. Read
  * from the query cache because the shared page shows the rows but keeps
  * Load more to itself; a new scope reads false until its own rows arrive.
  */
@@ -128,14 +132,13 @@ function useReportLoaded(kind: OperationalReportKind): boolean {
       .filter((query) => query.queryKey.includes("pages"))
     return (
       onScreen.length > 0 &&
-      onScreen.every((query) => {
+      onScreen.every((query) => query.state.fetchStatus === "idle") &&
+      onScreen.some((query) => {
         const data = query.state.data as
+          | DatabaseCursorPage<OperationalReportRow>
           | InfiniteData<DatabaseCursorPage<OperationalReportRow>>
           | undefined
-        return (
-          query.state.fetchStatus === "idle" &&
-          data?.pages.at(-1)?.next === null
-        )
+        return cachedPages(data).at(-1)?.next === null
       })
     )
   }, [kind, queryClient])

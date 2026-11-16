@@ -139,9 +139,11 @@ export function fieldChoices(
 export function useTargetProperties(
   target: CustomRecordKind | null | undefined
 ) {
+  // The properties alone: no record's values (as `useCustomProperties`
+  // keys a read that names no records).
   const { data } = useQuery({
-    queryKey: keys.customProperties(target ?? "customer"),
-    queryFn: () => fetchCustomProperties(target ?? "customer"),
+    queryKey: [...keys.customProperties(target ?? "customer"), "records", ""],
+    queryFn: () => fetchCustomProperties(target ?? "customer", []),
     enabled: Boolean(target),
   })
   return target ? (data?.properties ?? NO_PROPERTIES) : NO_PROPERTIES
