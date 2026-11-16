@@ -649,4 +649,32 @@ describe("StockMovementsWorkspace", () => {
     expect(lookups.some((url) => url.endsWith("/api/devices"))).toBe(false)
     expect(lookups.some((url) => url.includes("ids=dev-7"))).toBe(true)
   })
+
+  it("names a row's device from the identifiers on the row, with no device lookup", async () => {
+    mockDependencies(
+      json({
+        rows: [
+          movement("phone", false, {
+            device_id: "dev-7",
+            device_identifiers: "490154203237518 · SN-7",
+          }),
+          movement("blank-phone", false, {
+            device_id: "dev-8",
+            device_identifiers: null,
+          }),
+        ],
+        next_cursor: null,
+        limit: 50,
+      })
+    )
+    renderWorkspace()
+
+    expect(
+      await screen.findByText(/MOVE-Q · 490154203237518 · SN-7/)
+    ).toBeInTheDocument()
+    expect(screen.getByText(/MOVE-Q · Device/)).toBeInTheDocument()
+    expect(
+      requestedUrls().some((url) => url.includes("/api/devices?ids="))
+    ).toBe(false)
+  })
 })

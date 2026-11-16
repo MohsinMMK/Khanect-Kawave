@@ -6,10 +6,12 @@ import {
   addMoney,
   allocateRemainingReceiptValue,
   moneyDecimalsRule,
+  moneyEqual,
   moneyPositive,
   multiplyMoneyByQuantity,
   quantityGreater,
   quantityPositive,
+  zeroMoney,
 } from "@/lib/money"
 import {
   hasValidSettlements,
@@ -163,7 +165,7 @@ export function fulfillmentTotal(
       } catch {
         return total
       }
-    }, "0.00") ?? "0.00"
+    }, zeroMoney()) ?? zeroMoney()
   )
 }
 
@@ -198,7 +200,7 @@ export function fulfillmentValid({
       (line) =>
         Number(quantities[line.id] ?? "0") <= Number(line.remaining_quantity)
     ) &&
-    (total === "0.00" ||
+    (moneyEqual(total, zeroMoney()) ||
       hasValidSettlements(settlement, Boolean(selected.party_id)))
   )
 }

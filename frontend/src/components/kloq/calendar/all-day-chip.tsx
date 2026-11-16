@@ -87,7 +87,9 @@ export const AllDayChip = memo(
         }}
       >
         <span aria-hidden className={cn("absolute inset-y-1 left-1 w-0.75 rounded-full", c.bar)} />
-        <span className="truncate text-xs font-medium leading-none">{title}</span>
+        <span dir="auto" className="truncate text-xs font-medium leading-none">
+          {title}
+        </span>
 
         <div
           aria-hidden

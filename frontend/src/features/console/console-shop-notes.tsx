@@ -23,6 +23,7 @@ import {
   pinConsoleShopNote,
   type ConsoleShopNote,
 } from "./console-api"
+import { useConsoleMay } from "./console-role"
 import { formatConsoleDateTime, useConsoleWords } from "./console-format"
 import { useConsoleEnded } from "./console-session"
 
@@ -44,13 +45,14 @@ export function ShopNotes({ businessId }: { businessId: string }) {
     if (gone) ended()
   }, [ended, gone])
   const title = t("console.notes.title")
+  const may = useConsoleMay()
 
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-3">
       <SectionTitle size="sm" level={3}>
         {title}
       </SectionTitle>
-      <AddNote businessId={businessId} />
+      {may("shop.note") ? <AddNote businessId={businessId} /> : null}
       {notes.isPending ? (
         <LoadingBlock label={t("console.notes.loading")} />
       ) : notes.isError ? (
@@ -179,6 +181,7 @@ function NoteRow({
   const queryClient = useQueryClient()
   const ended = useConsoleEnded()
   const [pending, setPending] = useState(false)
+  const mayPin = useConsoleMay()("shop.note_pin")
 
   async function togglePin() {
     if (pending) return
@@ -224,20 +227,22 @@ function NoteRow({
           </bdi>
         </span>
       </div>
-      <Button
-        type="button"
-        variant="ghost"
-        disabled={pending}
-        aria-pressed={note.pinned}
-        onClick={() => void togglePin()}
-      >
-        <HugeiconsIcon
-          icon={PinIcon}
-          data-icon="inline-start"
-          aria-hidden="true"
-        />
-        {t(note.pinned ? "console.notes.unpin" : "console.notes.pin")}
-      </Button>
+      {mayPin ? (
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={pending}
+          aria-pressed={note.pinned}
+          onClick={() => void togglePin()}
+        >
+          <HugeiconsIcon
+            icon={PinIcon}
+            data-icon="inline-start"
+            aria-hidden="true"
+          />
+          {t(note.pinned ? "console.notes.unpin" : "console.notes.pin")}
+        </Button>
+      ) : null}
     </li>
   )
 }

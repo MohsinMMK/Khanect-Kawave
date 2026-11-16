@@ -51,6 +51,7 @@ import {
   postPurchaseReturn,
 } from "@/lib/api"
 import { useOriginReturnDocuments } from "@/lib/document-list"
+import { isCancelledDocument } from "@/lib/document-status"
 import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import {
@@ -67,7 +68,6 @@ import {
   remainingPurchaseAccessories,
   remainingPurchaseDevices,
 } from "@/lib/purchase-return"
-import { shopToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { selectedPurchaseReturnTotal } from "@/lib/return-preview"
 import {
@@ -79,6 +79,7 @@ import {
   type SettlementDraft,
 } from "@/lib/settlement"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { useBusinessToday } from "@/lib/use-business-today"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
@@ -149,8 +150,8 @@ export function SupplierReturnSheet({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
   })
-  // A supplier return posts at today's Qatar date; the date row says so.
-  const [today] = useState(shopToday)
+  // A supplier return posts at the shop's business date; the date row says so.
+  const today = useBusinessToday()
   const transactionDate = useTransactionDate(periodId, {})
   const attemptedCommand = useRef<{
     idempotency_key: string
@@ -227,13 +228,13 @@ export function SupplierReturnSheet({
   // is returned from its own page.
   const originListCut =
     (purchases.data?.length ?? 0) >= 200 || (buybacks.data?.length ?? 0) >= 200
-  const originOptions = [
-    ...(purchases.data ?? []),
-    ...(buybacks.data ?? []),
-  ].map((row) => ({
-    value: row.id,
-    label: `${row.doc_number} · ${row.doc_type === "supplier_purchase" ? "Purchase" : "Bought from customer"}`,
-  }))
+  // A cancelled purchase has nothing left to return, so it is not offered.
+  const originOptions = [...(purchases.data ?? []), ...(buybacks.data ?? [])]
+    .filter((row) => !isCancelledDocument(row))
+    .map((row) => ({
+      value: row.id,
+      label: `${row.doc_number} · ${row.doc_type === "supplier_purchase" ? "Purchase" : "Bought from customer"}`,
+    }))
   if (
     original.data &&
     !originOptions.some((option) => option.value === original.data.id)

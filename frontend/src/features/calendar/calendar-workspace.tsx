@@ -25,7 +25,10 @@ import {
 import { Button } from "@/components/ui/button"
 import { DirectionProvider } from "@/components/ui/direction"
 import { SidebarTrigger } from "@/components/ui/sidebar"
-import { useWeekStartsOn } from "@/lib/appearance-context"
+import {
+  useOptionalAppearance,
+  useWeekStartsOn,
+} from "@/lib/appearance-context"
 import { useAuth } from "@/lib/auth"
 import { formatDateOnly, parseDateOnly } from "@/lib/date-only"
 import { useT, type MessageKey, type Translate } from "@/lib/i18n/i18n"
@@ -139,6 +142,8 @@ export function CalendarWorkspace({
   const navigate = useNavigate()
   const { user } = useAuth()
   const weekStartsOn = useWeekStartsOn()
+  // kloq follows the app's light or dark choice, never the OS's on its own.
+  const scheme = useOptionalAppearance()?.resolvedTheme
   const timeZone = shopTimeZone()
 
   const [range, setRange] = useState<{ from: string; to: string } | null>(null)
@@ -279,11 +284,14 @@ export function CalendarWorkspace({
   }
 
   // A background refresh that fails keeps what is showing, without a message.
-  const loadFailed = calendar.isError || activity.isLoadingError
+  // Each failed try counts, so a retry that fails again says so again.
+  const loadFailures =
+    (calendar.isError ? calendar.errorUpdateCount : 0) +
+    (activity.isLoadingError ? activity.errorUpdateCount : 0)
   const { refetch } = calendar
   const { refetch: refetchActivity } = activity
   useEffect(() => {
-    if (!loadFailed) return
+    if (loadFailures === 0) return
     toast.error(t("calendar.loadFailed"), {
       id: "calendar-load",
       action: {
@@ -294,7 +302,7 @@ export function CalendarWorkspace({
         },
       },
     })
-  }, [loadFailed, refetch, refetchActivity, t])
+  }, [loadFailures, refetch, refetchActivity, t])
   // A range past the API's limits says so once, the way registers and
   // downloads say "Showing first N".
   const datesTruncated = data?.dates_truncated === true
@@ -328,6 +336,7 @@ export function CalendarWorkspace({
           <Kloq
             className="min-h-0 flex-1"
             locale={CALENDAR_LOCALE}
+            scheme={scheme}
             components={CALENDAR_COMPONENTS}
             date={date}
             onDateChange={onDateChange}

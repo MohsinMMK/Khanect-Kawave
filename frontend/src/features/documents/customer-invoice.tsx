@@ -24,6 +24,7 @@ import {
 import { customerContactFacts } from "@/features/sales-documents/customer-contact"
 import { frozenPaperPresentation } from "@/features/sales-documents/document-branding"
 import { invoiceTotals } from "@/features/sales/invoice-totals"
+import { isCancelledDocument } from "@/lib/document-status"
 import { moneyEqual } from "@/lib/money"
 import { documentDateFacts } from "@/lib/render-document-dates"
 import { staffLabel } from "@/lib/staff-labels"
@@ -120,11 +121,16 @@ export function CustomerInvoice({
       {template === "simple" && frozen?.receipt_shows_reference_notes ? (
         <ReceiptReferenceNotes document={document} />
       ) : null}
-      {document.status !== "posted" && (
+      {/* A cancel keeps the sale posted and sets `reversed`. */}
+      {isCancelledDocument(document) ? (
+        <p dir="auto" className="invoice-paper-status">
+          Status: Cancelled
+        </p>
+      ) : document.status !== "posted" ? (
         <p dir="auto" className="invoice-paper-status">
           Status: {staffLabel(document.status)}
         </p>
-      )}
+      ) : null}
       <div className="invoice-paper-columns">
         <section
           className="invoice-paper-payments"

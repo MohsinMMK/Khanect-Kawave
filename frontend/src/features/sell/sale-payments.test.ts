@@ -15,7 +15,6 @@ import {
   salePromotionRunning,
   saleSentReasons,
   saleTillLabel,
-  saleTillOptionLabel,
 } from "./sale-payments"
 import type { CashSessionView } from "@/lib/types"
 
@@ -106,15 +105,8 @@ describe("Sale till labels", () => {
     opening_cash: "200.00",
   } as CashSessionView
 
-  it("names a till by when it opened, adding starting cash only to tell apart tills opened in the same minute", () => {
+  it("names a till by when it opened", () => {
     expect(saleTillLabel(till)).toBe("Till opened 15 Sept 2026, 11:00")
-    expect(saleTillOptionLabel(till, [till])).toBe(
-      "Till opened 15 Sept 2026, 11:00"
-    )
-    const twin = { ...till, id: "till-2", opening_cash: "300.00" }
-    expect(saleTillOptionLabel(twin, [till, twin])).toBe(
-      "Till opened 15 Sept 2026, 11:00 · starting cash QAR 300.00"
-    )
   })
 })
 

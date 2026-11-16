@@ -87,7 +87,7 @@ function InvoicePrintWithPdf({
       pdfUnavailableReason={
         pdf.canExport
           ? undefined
-          : "Your role cannot download PDFs. Print is still available."
+          : "You can't download PDFs. Print is still available."
       }
     />
   )

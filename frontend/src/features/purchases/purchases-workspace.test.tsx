@@ -1086,8 +1086,9 @@ describe("PurchasesWorkspace", () => {
       "PO-1"
     )
     expect(screen.getAllByText("2 ea left to return").length).toBeGreaterThan(0)
-    await user.click(await screen.findByRole("combobox", { name: /period/i }))
-    await user.click(await screen.findByRole("option", { name: /January/ }))
+    // The only open period holds the business date, so it is chosen and
+    // no period field shows.
+    expect(screen.queryByRole("combobox", { name: /period/i })).toBeNull()
     const qty = await screen.findByLabelText(/2 ea left to return/i)
     await user.type(qty, "3")
     expect(qty).toHaveAttribute("aria-invalid", "true")
@@ -1171,13 +1172,14 @@ describe("PurchasesWorkspace", () => {
         }
         if (url.endsWith("/api/documents/po1")) return json(purchaseWithDevice)
         if (url.endsWith("/api/documents/po2")) return json(purchase2)
+        // No open period holds the business date, so staff choose one.
         if (url.endsWith("/api/periods/open"))
           return json([
             {
               id: "per1",
-              name: "January",
-              starts_on: "2026-01-01",
-              ends_on: "2026-01-31",
+              name: "February",
+              starts_on: "2026-02-01",
+              ends_on: "2026-02-28",
             },
           ])
         if (url.endsWith("/api/parties")) return json([])
@@ -1253,7 +1255,7 @@ describe("PurchasesWorkspace", () => {
     ).toBeInTheDocument()
     expect(posts).toHaveLength(0)
     await user.click(await screen.findByRole("combobox", { name: /period/i }))
-    await user.click(await screen.findByRole("option", { name: /January/ }))
+    await user.click(await screen.findByRole("option", { name: /February/ }))
     expect(screen.queryByText("Choose an open accounting period.")).toBeNull()
     const deviceBox = await screen.findByRole("checkbox", {
       name: /QA-PHONE Phone 128GB · 111111111111111/,
@@ -1560,7 +1562,7 @@ describe("PurchasesWorkspace", () => {
     expect(await screen.findByText("Not permitted")).toBeInTheDocument()
     expect(
       screen.getByText(
-        "Your role can't view purchases. Ask the owner or an accountant."
+        "You can't view purchases. Ask the owner or an accountant."
       )
     ).toBeInTheDocument()
     expect(requests).toHaveLength(0)
@@ -1837,8 +1839,9 @@ describe("PurchasesWorkspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "Return to supplier" })
     )
-    await user.click(await screen.findByRole("combobox", { name: /period/i }))
-    await user.click(await screen.findByRole("option", { name: /January/ }))
+    // The only open period holds the business date, so it is chosen and
+    // no period field shows.
+    expect(screen.queryByRole("combobox", { name: /period/i })).toBeNull()
     const returnQuantity = await screen.findByLabelText(/24 ea left to return/i)
     await user.type(returnQuantity, "12")
     await user.type(screen.getByLabelText("Cash QAR"), "100")

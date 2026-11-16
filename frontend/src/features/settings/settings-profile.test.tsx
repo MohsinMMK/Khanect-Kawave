@@ -19,7 +19,6 @@ import { toast } from "@/lib/toast"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { AppearanceProvider } from "@/lib/appearance-context"
-import { GoogleWindowError } from "@/lib/google-sign-in"
 import type { Role } from "@/lib/types"
 
 import { ProfileSection } from "./settings-profile"
@@ -398,7 +397,9 @@ describe("Settings › Profile", () => {
     expect(
       calls.filter((call) => call.url.endsWith("/password-change")).at(-1)?.body
     ).toEqual({ current_password: "old", new_password: next })
-    expect(success).toHaveBeenCalledWith(
+    // The sign-in page says so itself (`/login?notice=password_changed`).
+    expect(history.location.search).toContain("notice=password_changed")
+    expect(success).not.toHaveBeenCalledWith(
       "Password changed. Sign in with your new password."
     )
     expect(refreshSession).toHaveBeenCalled()
@@ -595,7 +596,7 @@ describe("Settings › Security › Two-factor", () => {
   })
 })
 
-describe("Settings › Profile › Leave with Google confirmation", () => {
+describe("Settings › Profile › Leave asks for the password", () => {
   async function openLeaveDialog() {
     const user = userEvent.setup()
     const view = renderProfile()
@@ -608,50 +609,62 @@ describe("Settings › Profile › Leave with Google confirmation", () => {
     return { user, dialog, ...view }
   }
 
-  it("confirms with Google instead of a password for a Google-only person, surviving a closed window", async () => {
-    authState.signIn = { password: false, google: true }
-    confirmWithGoogle.mockRejectedValueOnce(
-      new GoogleWindowError("closed", "Google check cancelled.")
-    )
+  // A Google-only person never reaches this dialog: the app sends them to
+  // `/create-password` first, and the server refuses `password_required`.
+  it("asks a person with a password and a Google link for the password, never Google", async () => {
+    authState.signIn = { password: true, google: true }
     const calls = mockProfileApi((call) =>
       call.url.endsWith("/api/business/leave") && call.method === "POST"
         ? json({ status: "revoked", membership_version: 4 })
         : null
     )
     const { user, dialog, history } = await openLeaveDialog()
-
-    expect(within(dialog).getByText("Confirm with Google")).toBeVisible()
-    expect(
-      within(dialog).queryByLabelText("Current password")
-    ).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole("button", { name: "Leave shop" }))
-    // A closed Google window says so without leaving.
-    expect(
-      await within(dialog).findByText("The Google check was cancelled.")
-    ).toBeVisible()
-    expect(calls.some((call) => call.url.endsWith("/api/business/leave"))).toBe(
-      false
+    expect(within(dialog).getByLabelText("Current password")).toBeVisible()
+    expect(within(dialog).queryByText("Confirm with Google")).toBeNull()
+    await user.type(
+      within(dialog).getByLabelText("Current password"),
+      "Current-password-2026!"
     )
-    expect(history.location.pathname).toBe("/settings/profile")
     await user.click(within(dialog).getByRole("button", { name: "Leave shop" }))
 
     expect(await screen.findByText("Home page")).toBeVisible()
     expect(history.location.pathname).toBe("/")
-    expect(confirmWithGoogle).toHaveBeenCalledTimes(2)
+    expect(confirmWithGoogle).not.toHaveBeenCalled()
     const leave = calls.find((call) => call.url.endsWith("/api/business/leave"))
     expect(leave?.body).toMatchObject({
       expected_membership_version: 3,
-      google_confirmation: "google-confirmation-1",
+      current_password: "Current-password-2026!",
     })
-    expect(leave?.body).not.toHaveProperty("current_password")
+    expect(leave?.body).not.toHaveProperty("google_confirmation")
   })
+})
 
-  it("still asks a person with a password for it", async () => {
-    authState.signIn = { password: true, google: true }
-    mockProfileApi()
-    const { dialog } = await openLeaveDialog()
-    expect(within(dialog).getByLabelText("Current password")).toBeVisible()
-    expect(within(dialog).queryByText("Confirm with Google")).toBeNull()
-    expect(confirmWithGoogle).not.toHaveBeenCalled()
+describe("Settings › Profile › Shops", () => {
+  it("marks a paused shop in the list", async () => {
+    mockProfileApi((call) =>
+      call.url.endsWith("/api/auth/businesses")
+        ? json({
+            businesses: [
+              {
+                business_id: "b-1",
+                display_name: "Doha Phones",
+                role: "cashier",
+              },
+              {
+                business_id: "b-2",
+                display_name: "Wakra Phones",
+                role: "cashier",
+                suspended: true,
+              },
+            ],
+          })
+        : null
+    )
+    renderProfile()
+
+    const list = await screen.findByRole("list", { name: "Shops" })
+    expect(await within(list).findByText("Cashier · Paused")).toBeVisible()
+    expect(within(list).getAllByText("Cashier · Paused")).toHaveLength(1)
+    expect(within(list).getByText("Cashier")).toBeVisible()
   })
 })

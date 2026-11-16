@@ -238,6 +238,27 @@ export function percentOfMoney(amount: string, percent: string): string {
   )
 }
 
+/**
+ * Money value of a line's staff discount: the amount as given, or a percent
+ * of the line's gross converted like the server (half away from zero at the
+ * shop's minor units). The shop currency's zero when there is no discount;
+ * null while the gross or discount cannot be computed. Shared by Sell and
+ * the invoice editor.
+ */
+export function lineDiscountAmount(
+  gross: string | null,
+  discount: { discount_amount?: string; discount_percent?: string }
+): string | null {
+  if (discount.discount_amount) return parseStaffMoney(discount.discount_amount)
+  if (!discount.discount_percent) return zeroMoney()
+  if (!gross) return null
+  try {
+    return percentOfMoney(gross, discount.discount_percent)
+  } catch {
+    return null
+  }
+}
+
 export function addQuantity(left: string, right: string): string {
   if (!isQuantityString(left) || !isQuantityString(right)) {
     throw new Error("quantity must be a decimal string up to 4 places")

@@ -8,15 +8,18 @@ import { describe, expect, it } from "vite-plus/test"
  * decisions belong to `components/ui/` primitives and shared compositions in
  * `components/`, so feature class names may set layout but not typography,
  * radius, shadow, off-scale spacing or raw colors. Rules marked `shared` also
- * hold in `components/` outside `components/ui` (preset-drift owns the
- * primitives): every screen reads right to left in Arabic, so no class names
- * a physical side. Radius, shadow and type are not shared rules: a shared
- * composition picks them on purpose, and code review holds it to DESIGN.md.
+ * hold in `components/`, the `components/ui` primitives included: every screen
+ * reads right to left in Arabic, so no class names a physical side. Radius,
+ * shadow and type are not shared rules: a shared composition or primitive
+ * picks them on purpose, preset-drift holds the primitives to coss, and code
+ * review holds the rest to DESIGN.md.
  *
  * Every string literal is split into class tokens; variant prefixes
  * (`md:`, `hover:`, `data-[x=y]:`) and `!`/`-` are removed before matching.
  * Test files never count. A deliberate exception goes in EXCEPTIONS with its
  * reason; an exception that no longer matches fails, so the list stays true.
+ * An exception may also name the exact `token` as written (variants included)
+ * when only that spelling is deliberate, as for a primitive's side variants.
  */
 
 const RULES: readonly {
@@ -93,43 +96,90 @@ const RULES: readonly {
   },
 ]
 
-/** `file` is relative to `src/`; `utility` is the token without variants. */
-const EXCEPTIONS: readonly { file: string; utility: string; reason: string }[] =
-  [
-    {
-      file: "features/console/console-overview.tsx",
-      utility: "rounded-t-sm",
-      reason: "Chart bars round their data end only, as chart marks do.",
-    },
-    {
-      file: "features/sell/identifier-camera-scanner.tsx",
-      utility: "bg-black",
-      reason: "Letterbox behind the live camera video, not a themed surface.",
-    },
-    {
-      file: "features/sell/identifier-camera-scanner.tsx",
-      utility: "border-white/80",
-      reason: "Aiming frame drawn over live video in either theme.",
-    },
-    {
-      file: "features/sell/identifier-camera-scanner.tsx",
-      utility: "rounded-lg",
-      reason:
-        "Video frame and aiming frame match the receipt-code chip radius.",
-    },
-    {
-      file: "features/settings/profile-two-factor.tsx",
-      utility: "bg-white",
-      reason:
-        "The QR code stays black on white in every theme so phones read it.",
-    },
-    {
-      file: "features/settings/profile-two-factor.tsx",
-      utility: "rounded-lg",
-      reason:
-        "QR frame, setup key and recovery codes match the receipt-code chip radius.",
-    },
-  ]
+/**
+ * A primitive whose `side` prop already names a physical edge: callers flip it
+ * for Arabic (the app shell and FormSheet pick it from the direction), so a
+ * class keyed to that side must name the same physical edge.
+ */
+function sideKeyed(file: string, utility: string, token: string) {
+  return {
+    file: `components/ui/${file}`,
+    utility,
+    token,
+    reason:
+      "Keyed to the primitive's physical `side` prop, flipped for Arabic.",
+  }
+}
+
+/**
+ * `file` is relative to `src/`; `utility` is the token without variants and
+ * `token`, when given, the class exactly as written.
+ */
+const EXCEPTIONS: readonly {
+  file: string
+  utility: string
+  token?: string
+  reason: string
+}[] = [
+  {
+    file: "features/console/console-overview.tsx",
+    utility: "rounded-t-sm",
+    reason: "Chart bars round their data end only, as chart marks do.",
+  },
+  {
+    file: "features/sell/identifier-camera-scanner.tsx",
+    utility: "bg-black",
+    reason: "Letterbox behind the live camera video, not a themed surface.",
+  },
+  {
+    file: "features/sell/identifier-camera-scanner.tsx",
+    utility: "border-white/80",
+    reason: "Aiming frame drawn over live video in either theme.",
+  },
+  {
+    file: "features/sell/identifier-camera-scanner.tsx",
+    utility: "rounded-lg",
+    reason: "Video frame and aiming frame match the receipt-code chip radius.",
+  },
+  {
+    file: "features/settings/profile-two-factor.tsx",
+    utility: "bg-white",
+    reason:
+      "The QR code stays black on white in every theme so phones read it.",
+  },
+  {
+    file: "features/settings/profile-two-factor.tsx",
+    utility: "rounded-lg",
+    reason:
+      "QR frame, setup key and recovery codes match the receipt-code chip radius.",
+  },
+  sideKeyed("sheet.tsx", "left-2", "data-[side=left]:left-2"),
+  sideKeyed("sheet.tsx", "right-2", "data-[side=right]:right-2"),
+  sideKeyed("sidebar.tsx", "left-0", "data-[side=left]:left-0"),
+  sideKeyed(
+    "sidebar.tsx",
+    "left-[calc(var(--sidebar-width)*-1)]",
+    "data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
+  ),
+  sideKeyed("sidebar.tsx", "right-0", "data-[side=right]:right-0"),
+  sideKeyed(
+    "sidebar.tsx",
+    "right-[calc(var(--sidebar-width)*-1)]",
+    "data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]"
+  ),
+  sideKeyed("sidebar.tsx", "border-r", "group-data-[side=left]:border-r"),
+  sideKeyed("sidebar.tsx", "border-l", "group-data-[side=right]:border-l"),
+  // The rail's two side classes are coss's own (preset baseline).
+  sideKeyed("sidebar.tsx", "right-4", "group-data-[side=left]:-right-4"),
+  sideKeyed("sidebar.tsx", "left-0", "group-data-[side=right]:left-0"),
+  {
+    file: "components/ui/tabs.tsx",
+    utility: "left-0",
+    token: "left-0",
+    reason:
+      "The active-tab indicator starts at the physical left because Base UI measures --active-tab-left from that edge in both directions.",
+  },
+]
 
 const SOURCE_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -177,14 +227,75 @@ function classTokens(source: string): string[] {
   })
 }
 
+/**
+ * The end of the JSX or expression starting at `start`: the first `stop`
+ * outside strings and `{…}`, so an arrow such as `(value) => …` inside an
+ * attribute does not end a tag early.
+ */
+function balancedEnd(source: string, start: number, stop: ">" | "}"): number {
+  let depth = 0
+  let quote: string | undefined
+  for (let index = start; index < source.length; index += 1) {
+    const character = source[index]
+    if (quote) {
+      if (character === "\\") index += 1
+      else if (character === quote) quote = undefined
+    } else if (character === '"' || character === "'" || character === "`")
+      quote = character
+    else if (character === "{") depth += 1
+    else if (character === "}") {
+      depth -= 1
+      if (stop === "}" && depth === 0) return index
+    } else if (character === ">" && stop === ">" && depth === 0) return index
+  }
+  return source.length
+}
+
+/** Every `<Name …>` opening tag, attributes in any order, over many lines. */
+function openingTags(source: string, name: string): string[] {
+  return [...source.matchAll(new RegExp(`<${name}\\b`, "g"))].map((match) =>
+    source.slice(
+      match.index,
+      balancedEnd(source, match.index + match[0].length, ">") + 1
+    )
+  )
+}
+
+/** The class tokens of a tag's `className`, written as a string or `cn(…)`. */
+function classAttribute(tag: string): string[] {
+  const match = /\sclassName=(["{])/.exec(tag)
+  if (!match) return []
+  const start = match.index + match[0].length - 1
+  const end =
+    match[1] === '"'
+      ? tag.indexOf('"', start + 1)
+      : balancedEnd(tag, start, "}")
+  return classTokens(tag.slice(start, end + 1))
+}
+
+/**
+ * RadioGroups known to give columns without `grid`, each a real bug left for
+ * its feature's owner; listed as `file: utilities` exactly as reported.
+ */
+const STACKED_RADIO_GROUPS: ReadonlySet<string> = new Set([
+  // Shop type cards: `@md/field-group:grid-cols-2` has no effect on coss's
+  // flex column, so the cards always stack. Fix belongs to Settings
+  // (add `grid` or `@md/field-group:grid`), not to this guard.
+  "features/settings/settings-capabilities.tsx: grid-cols-2",
+])
+
 describe("DESIGN.md rules in feature code", () => {
   const files = ["features", "routes", "components"].flatMap((directory) =>
     sourceFiles(path.join(SOURCE_ROOT, directory))
   )
-  const violations: { file: string; utility: string; rule: string }[] = []
+  const violations: {
+    file: string
+    utility: string
+    token: string
+    rule: string
+  }[] = []
   for (const fullPath of files) {
     const file = path.relative(SOURCE_ROOT, fullPath).split(path.sep).join("/")
-    if (file.startsWith("components/ui/")) continue
     // Vendored kloq calendar (shadcn registry, MIT): kept as delivered with
     // its own UI kit, and LTR-only by owner decision (3 Nov 2026).
     if (file.startsWith("components/kloq/")) continue
@@ -194,54 +305,58 @@ describe("DESIGN.md rules in feature code", () => {
     for (const token of classTokens(fs.readFileSync(fullPath, "utf8"))) {
       const utility = baseUtility(token)
       const rule = rules.find((candidate) => candidate.test(utility))
-      if (rule) violations.push({ file, utility, rule: rule.name })
+      if (rule) violations.push({ file, utility, token, rule: rule.name })
     }
   }
 
-  const isExcepted = (violation: { file: string; utility: string }) =>
-    EXCEPTIONS.some(
-      (exception) =>
-        exception.file === violation.file &&
-        exception.utility === violation.utility
-    )
+  const matches = (
+    exception: (typeof EXCEPTIONS)[number],
+    violation: (typeof violations)[number]
+  ) =>
+    exception.file === violation.file &&
+    exception.utility === violation.utility &&
+    (exception.token === undefined || exception.token === violation.token)
+
+  const isExcepted = (violation: (typeof violations)[number]) =>
+    EXCEPTIONS.some((exception) => matches(exception, violation))
 
   it("uses only design-system typography, radius, spacing, color and logical sides", () => {
     const unexpected = violations
       .filter((violation) => !isExcepted(violation))
-      .map(({ file, utility, rule }) => `${file}: ${utility} — ${rule}`)
+      .map(({ file, token, rule }) => `${file}: ${token} — ${rule}`)
     expect([...new Set(unexpected)]).toEqual([])
   })
 
   it("lists only exceptions that are still needed", () => {
     const stale = EXCEPTIONS.filter(
       (exception) =>
-        !violations.some(
-          (violation) =>
-            violation.file === exception.file &&
-            violation.utility === exception.utility
-        )
-    ).map(({ file, utility }) => `${file}: ${utility}`)
+        !violations.some((violation) => matches(exception, violation))
+    ).map(({ file, utility, token }) => `${file}: ${token ?? utility}`)
     expect(stale).toEqual([])
   })
 
   it("makes a RadioGroup a grid before giving it columns", () => {
     // coss's RadioGroup is a flex column, so `grid-cols-*` alone does nothing
     // and choice cards fall back to a full-width stack without any error.
-    const stacked = files.flatMap((fullPath) =>
-      [
-        ...fs
-          .readFileSync(fullPath, "utf8")
-          .matchAll(/<RadioGroup\b[^>]*?className="([^"]*)"/g),
-      ]
-        .map((match) => match[1]!.split(/\s+/).map(baseUtility))
+    const stacked = files.flatMap((fullPath) => {
+      const file = path
+        .relative(SOURCE_ROOT, fullPath)
+        .split(path.sep)
+        .join("/")
+      return openingTags(fs.readFileSync(fullPath, "utf8"), "RadioGroup")
+        .map((tag) => classAttribute(tag).map(baseUtility))
         .filter(
           (utilities) =>
             utilities.some((utility) => utility.startsWith("grid-cols-")) &&
             !utilities.includes("grid")
         )
-        .map((utilities) => `${fullPath}: ${utilities.join(" ")}`)
-    )
-    expect(stacked).toEqual([])
+        .map((utilities) => `${file}: ${utilities.join(" ")}`)
+    })
+    expect(stacked.filter((use) => !STACKED_RADIO_GROUPS.has(use))).toEqual([])
+    // An exception that no longer matches fails, so the list stays true.
+    expect(
+      [...STACKED_RADIO_GROUPS].filter((use) => !stacked.includes(use))
+    ).toEqual([])
   })
 })
 

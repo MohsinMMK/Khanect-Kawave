@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Shield01Icon } from "@hugeicons/core-free-icons"
+import { Settings01Icon, Shield01Icon } from "@hugeicons/core-free-icons"
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 
 import { sortViewRows } from "@/components/database/database-engine"
 import {
@@ -24,7 +25,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { fetchWarrantyPolicies } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { keys } from "@/lib/query-keys"
-import { isBooksRole } from "@/lib/roles"
+import { isBooksRole, isOwner } from "@/lib/roles"
 import type { WarrantySnapshotPageRecord } from "@/lib/types"
 
 import { WarrantyClaimSheet } from "./warranty-claim-sheet"
@@ -106,6 +107,8 @@ type WarrantyPage = {
   /** The URL as the registers write it: opening one record closes the others. */
   url: DatabaseRegisterUrl<WarrantySearch>
   books: boolean
+  /** Owners also reach Settings › Warranty from the terms register. */
+  owner: boolean
   policies: UseQueryResult<TermRow[]>
   titleBand: DatabaseRegisterPageOptions<
     unknown,
@@ -161,6 +164,7 @@ export function WarrantyWorkspace({
 }) {
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
+  const owner = user ? isOwner(user.role) : false
   const isMobile = useIsMobile()
   const [switchElement, setSwitchElement] = useState<HTMLElement | null>(null)
   useFitBandLabels(switchElement)
@@ -274,6 +278,7 @@ export function WarrantyWorkspace({
         : undefined,
     },
     books,
+    owner,
     policies,
     titleBand: {
       view: registerSwitch,
@@ -490,7 +495,7 @@ function DeviceRegister({ page }: { page: WarrantyPage }) {
 }
 
 function TermRegister({ page }: { page: WarrantyPage }) {
-  const { policies, books } = page
+  const { policies, books, owner } = page
   const columns = useMemo(() => termColumns(), [])
   const groups = useMemo(() => termGroups(), [])
   const filters = useMemo(() => termFilters(), [])
@@ -567,7 +572,24 @@ function TermRegister({ page }: { page: WarrantyPage }) {
             />
           ),
         }}
-        moreActions={page.moreActions}
+        moreActions={
+          owner
+            ? [
+                ...(page.moreActions ?? []),
+                {
+                  label: "Warranty settings",
+                  icon: Settings01Icon,
+                  // A link, so the page keeps its address in history.
+                  render: (
+                    <Link
+                      to="/settings/$section"
+                      params={{ section: "warranty" }}
+                    />
+                  ),
+                },
+              ]
+            : page.moreActions
+        }
         titleBand={page.titleBand}
       />
     </WarrantyFrame>

@@ -67,6 +67,21 @@ const payment: DocumentView = {
   original_on_account: "0.00",
 }
 
+const ACCOUNTS = [
+  {
+    id: "acc-cash",
+    code: "1000",
+    name: "Cash in till",
+    nature: "asset",
+    report_group: "current_assets",
+    account_purpose: "cash",
+    is_control: false,
+    manual_posting_allowed: true,
+    is_system: true,
+    is_active: true,
+  },
+]
+
 function renderDocument(shown: DocumentView = payment) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -78,6 +93,7 @@ function renderDocument(shown: DocumentView = payment) {
       if (url.endsWith("/api/documents/doc-1")) return json(shown)
       if (url.endsWith("/api/documents/doc-1/balances"))
         return json({ balances: [] })
+      if (url.endsWith("/api/accounts")) return json(ACCOUNTS)
       return json([])
     })
   )
@@ -123,6 +139,23 @@ describe("DocumentPage reverse action", () => {
     expect(
       screen.getByRole("menuitem", { name: "Show on calendar" })
     ).toHaveAttribute("href", expect.stringContaining("date=2026-10-08"))
+    expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
+  })
+
+  it("is not offered on a return, which the server never cancels", async () => {
+    const user = userEvent.setup()
+    renderDocument({
+      ...payment,
+      doc_type: "sale_return",
+      doc_number: "SR-2",
+      party_id: "party-1",
+      originating_document_id: "doc-0",
+    })
+    await screen.findByRole("heading", { level: 1, name: "SR-2" })
+    await user.click(
+      await screen.findByRole("button", { name: "More for SR-2" })
+    )
+    await screen.findByRole("menuitem", { name: "Copy link" })
     expect(screen.queryByRole("menuitem", { name: "Undo" })).toBeNull()
   })
 
@@ -338,5 +371,30 @@ describe("DocumentPage inner tables", () => {
     ).toBeInTheDocument()
     expect(within(entry).getByText("QAR 20.00")).toBeInTheDocument()
     expect(within(entry).getByText("QAR 0.00")).toBeInTheDocument()
+  })
+})
+
+describe("DocumentPage accounting entries", () => {
+  it("names each account from the chart of accounts instead of its id", async () => {
+    const user = userEvent.setup()
+    renderDocument({
+      ...payment,
+      journal_lines: [
+        {
+          line_no: 1,
+          account_id: "acc-cash",
+          debit: "0.00",
+          credit: "50.00",
+          memo: "",
+          party_id: null,
+        },
+      ],
+    })
+    await screen.findByRole("heading", { level: 1, name: "SPAY-1" })
+    await user.click(screen.getByRole("tab", { name: "Accounting" }))
+    expect(
+      (await screen.findAllByText("1000 Cash in till")).length
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText("acc-cash")).toBeNull()
   })
 })

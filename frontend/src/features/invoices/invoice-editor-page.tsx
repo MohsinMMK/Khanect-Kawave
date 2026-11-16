@@ -97,7 +97,7 @@ import {
   type InvoiceDraftContent,
   type InvoiceDraftView,
 } from "@/lib/invoice-drafts"
-import { moneyEqual, parseStaffMoney, subMoney } from "@/lib/money"
+import { moneyEqual, parseStaffMoney, subMoney, zeroMoney } from "@/lib/money"
 import { shopCurrency } from "@/lib/shop-location"
 import { keys } from "@/lib/query-keys"
 import { can } from "@/lib/permissions"
@@ -527,9 +527,9 @@ export function InvoiceEditorPage({
   const complete = Boolean(cartLines && cartLines.length)
   const gross = complete ? totals.draftGross : null
   const net = complete ? totals.draftNet : null
-  const manualDiscount = parseStaffMoney(state.discount.trim() || "0.00")
+  const manualDiscount = parseStaffMoney(state.discount.trim() || zeroMoney())
   const manualDiscountActive = Boolean(
-    manualDiscount && !moneyEqual(manualDiscount, "0.00")
+    manualDiscount && !moneyEqual(manualDiscount, zeroMoney())
   )
   const lineDiscountActive = Boolean(cartLines && hasLineDiscounts(cartLines))
   const staffDiscountActive = manualDiscountActive || lineDiscountActive
@@ -581,9 +581,7 @@ export function InvoiceEditorPage({
   // non-empty prefilled default note counts as a value because it will print.
   const discountEntry = state.discount.trim()
   const moreDetailsHasValue =
-    (discountEntry !== "" &&
-      discountEntry !== "0" &&
-      discountEntry !== "0.00") ||
+    (discountEntry !== "" && !moneyEqual(discountEntry, zeroMoney())) ||
     state.manual_discount_reason.trim() !== "" ||
     state.warranty_policy_id !== "" ||
     state.customer_reference.trim() !== "" ||
@@ -1015,7 +1013,7 @@ export function InvoiceEditorPage({
       {replacedBy ? (
         <p role="status" className="text-sm text-muted-foreground">
           Your discounts replace promotions
-          {replacedPromotion && !moneyEqual(replacedPromotion, "0.00")
+          {replacedPromotion && !moneyEqual(replacedPromotion, zeroMoney())
             ? ` (${shopCurrency()} ${replacedPromotion})`
             : ""}
           .
@@ -1147,7 +1145,7 @@ export function InvoiceEditorPage({
           gross && net
             ? {
                 subtotal: gross,
-                discount: totalDiscount ?? "0.00",
+                discount: totalDiscount ?? zeroMoney(),
                 total: net,
               }
             : null

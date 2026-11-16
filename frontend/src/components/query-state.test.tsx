@@ -19,14 +19,14 @@ describe("PermissionAlert", () => {
   it("states the permission in plain words, names a blocked action and names only the owner for an owner-only action", () => {
     render(<PermissionAlert />)
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Your role can't do this. Ask the owner or an accountant."
+      "You can't do this. Ask the owner or an accountant."
     )
     expect(screen.queryByText(/Server role/)).not.toBeInTheDocument()
     cleanup()
 
     render(<PermissionAlert action="write catalog" />)
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Your role can't write catalog. Ask the owner or an accountant."
+      "You can't write catalog. Ask the owner or an accountant."
     )
     cleanup()
 

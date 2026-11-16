@@ -22,6 +22,7 @@ import {
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { pickCalendarDate } from "@/test/calendar"
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser } from "@/lib/types"
@@ -203,6 +204,9 @@ describe("AdjustmentsWorkspace", () => {
       vi.fn(async (input: string, init?: RequestInit) => {
         if (init?.method === "POST") throw new Error("Must not save")
         if (input.endsWith("/api/inventory/adjustments")) return json([])
+        // The default period follows the server's business date.
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness("2026-09-15"))
         if (input.endsWith("/api/periods/open")) {
           return json([
             {
@@ -258,6 +262,9 @@ describe("AdjustmentsWorkspace", () => {
         ])
       if (input.endsWith("/api/variants")) return json(VARIANTS)
       if (input.endsWith("/api/inventory/locations")) return json([])
+      // Today falls before the only open period, so none is preselected.
+      if (input.endsWith("/api/transaction-date"))
+        return json(foundationDateReadiness("2026-08-15"))
       return json({ error: { code: "not_found", message: input } }, 404)
     })
     vi.stubGlobal("fetch", fetchMock)
@@ -270,9 +277,12 @@ describe("AdjustmentsWorkspace", () => {
     await chooseItem(user, 1, "Cable · CAB")
     await user.type(screen.getByLabelText("Quantity change row 1"), "-1")
     await user.click(screen.getByRole("button", { name: "Save correction" }))
+    // The summary and the period field both say it.
     expect(
-      await screen.findByText("Choose an open accounting period before saving.")
-    ).toBeInTheDocument()
+      await screen.findAllByText(
+        "Choose an open accounting period before saving."
+      )
+    ).not.toHaveLength(0)
     expect(
       fetchMock.mock.calls.every(([, init]) => init?.method !== "POST")
     ).toBe(true)
@@ -550,7 +560,12 @@ describe("AdjustmentsWorkspace", () => {
         }
         if (input.endsWith("/api/inventory/locations")) {
           return json([
-            { id: "loc-main", code: "MAIN", name: "Current location" },
+            {
+              id: "loc-main",
+              code: "MAIN",
+              name: "Current location",
+              is_current: true,
+            },
           ])
         }
         if (input.includes("/lot-balances")) {

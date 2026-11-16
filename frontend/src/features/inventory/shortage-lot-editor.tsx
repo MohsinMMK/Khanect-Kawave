@@ -44,23 +44,23 @@ export function ShortageLotEditor({
 }: {
   idPrefix: string
   variantId: string
-  locationId?: string
+  /** Where the stock is short; batches load once it is known. */
+  locationId: string
   value: ShortageLotRow[]
   onChange: (next: ShortageLotRow[]) => void
   /** Locks the batches while a save is pending or its outcome is unknown. */
   disabled?: boolean
 }) {
   const trimmedVariant = variantId.trim()
-  const selectedLocation = locationId || "loc_current_shop"
   const balances = useQuery({
     queryKey: businessQueryKey([
       "inventory",
       "lot-balances",
       trimmedVariant,
-      selectedLocation,
+      locationId,
     ]),
-    queryFn: () => fetchLotBalances(trimmedVariant, selectedLocation),
-    enabled: trimmedVariant !== "",
+    queryFn: () => fetchLotBalances(trimmedVariant, locationId),
+    enabled: trimmedVariant !== "" && Boolean(locationId),
   })
   const options = (balances.data ?? []).filter(
     (row) =>

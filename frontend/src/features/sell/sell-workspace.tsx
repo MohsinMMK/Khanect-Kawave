@@ -124,6 +124,7 @@ import {
   moneyPositive,
   parseStaffMoney,
   subMoney,
+  zeroMoney,
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { shopCurrency } from "@/lib/shop-location"
@@ -209,7 +210,7 @@ import {
   salePaymentLabels,
   salePromotionRunning,
   saleSentReasons,
-  saleTillOptionLabel,
+  saleTillLabel,
   type SalePaymentMethod,
   type SaleAppliedPayment,
 } from "./sale-payments"
@@ -367,7 +368,7 @@ export function SellWorkspace({
   const [pendingPartyId, setPendingPartyId] = useState<string | null>(null)
   const customerChangeSequence = useRef(0)
   const [warrantyId, setWarrantyId] = useState("")
-  const [discount, setDiscount] = useState("0.00")
+  const [discount, setDiscount] = useState(zeroMoney)
   const [manualDiscountReason, setManualDiscountReason] = useState("")
   const [memo, setMemo] = useState("")
   const [creditOverrideReason, setCreditOverrideReason] = useState("")
@@ -550,7 +551,8 @@ export function SellWorkspace({
   const openSessions = (cash.data ?? []).filter(
     (session) => session.status === "open"
   )
-  const openSession = openSessions.length === 1 ? openSessions[0] : undefined
+  // A shop has at most one open till (the database allows no more).
+  const openSession = openSessions[0]
 
   function clearAccessoryDraft() {
     accessoryPriceRequest.current += 1
@@ -1413,7 +1415,7 @@ export function SellWorkspace({
     transactionDate.dirty ||
     memo.trim() !== "" ||
     warrantyId !== "" ||
-    discount.trim() !== "0.00" ||
+    !moneyEqual(discount, zeroMoney()) ||
     Boolean(discountError) ||
     (discountReasonShown && manualDiscountReason.trim() !== "") ||
     creditOverrideReason.trim() !== "" ||
@@ -1447,7 +1449,7 @@ export function SellWorkspace({
     nextPaymentAmount ??
     (remainingBalance && moneyPositive(remainingBalance)
       ? remainingBalance
-      : "0.00")
+      : zeroMoney())
   const nextSettlement = applySalePayment(settlement, paymentMethod, nextAmount)
   const canApplyPayment = Boolean(
     nextSettlement &&
@@ -1465,26 +1467,27 @@ export function SellWorkspace({
           method: paymentMethod,
           amount: parseStaffMoney(nextAmount)!,
           ...(paymentMethod === "cash" && cashReceived.trim()
-            ? { change: saleCashChange(cashReceived, nextAmount) ?? "0.00" }
+            ? {
+                change: saleCashChange(cashReceived, nextAmount) ?? zeroMoney(),
+              }
             : {}),
         }
       : null
   const paymentForReview =
-    draftNet === "0.00"
+    draftNet !== null && moneyEqual(draftNet, zeroMoney())
       ? settlement
       : canApplyPayment
         ? nextSettlement!
-        : !nextAmount.trim() || moneyEqual(nextAmount, "0.00")
+        : !nextAmount.trim() || moneyEqual(nextAmount, zeroMoney())
           ? settlement
           : null
   const postingSettlement =
     checkoutStep === 1 && paymentForReview ? paymentForReview : settlement
   const tenderTotal = settlementsDraftTotal(postingSettlement, true)
-  const zeroNet = draftNet === "0.00"
+  const zeroNet = draftNet !== null && moneyEqual(draftNet, zeroMoney())
   const hasOnAccount = Boolean(postingSettlement.on_account.trim())
   const cashTillNeedsSelection =
-    Boolean(postingSettlement.cash.trim()) &&
-    (resumedTillNeedsSelection || openSessions.length > 1)
+    Boolean(postingSettlement.cash.trim()) && resumedTillNeedsSelection
   const cashTillSelectionMissing =
     cashTillNeedsSelection &&
     !openSessions.some((session) => session.id === settlement.cash_session_id)
@@ -1513,8 +1516,8 @@ export function SellWorkspace({
     })
 
   const changeDue = appliedPayments.reduce(
-    (total, payment) => addMoney(total, payment.change ?? "0.00"),
-    "0.00"
+    (total, payment) => addMoney(total, payment.change ?? zeroMoney()),
+    zeroMoney()
   )
   const reviewBlockedReason = discountError
     ? "Fix the manual discount under More details to complete the sale."
@@ -1544,8 +1547,8 @@ export function SellWorkspace({
     ? [...appliedPayments, pendingPayment]
     : appliedPayments
   const reviewChangeDue = reviewPayments.reduce(
-    (total, payment) => addMoney(total, payment.change ?? "0.00"),
-    "0.00"
+    (total, payment) => addMoney(total, payment.change ?? zeroMoney()),
+    zeroMoney()
   )
   const paymentReviewItems = [
     ...reviewPayments.map((payment, index) => ({
@@ -1554,7 +1557,7 @@ export function SellWorkspace({
         <>
           <MoneyText value={payment.amount} />
           {payment.method === "cash"
-            ? ` · ${selectedTill ? saleTillOptionLabel(selectedTill, openSessions) : settlement.cash_session_id ? "Selected till unavailable" : "No till selected"}`
+            ? ` · ${selectedTill ? saleTillLabel(selectedTill) : settlement.cash_session_id ? "Selected till unavailable" : "No till selected"}`
             : payment.method === "card" && settlement.terminal_reference.trim()
               ? ` · ${settlement.terminal_reference.trim()}`
               : ""}
@@ -1580,12 +1583,12 @@ export function SellWorkspace({
 
   function removePayment(payment: SaleAppliedPayment) {
     const amount = subMoney(
-      settlement[payment.method] || "0.00",
+      settlement[payment.method] || zeroMoney(),
       payment.amount
     )
     setSettlement({
       ...settlement,
-      [payment.method]: amount === "0.00" ? "" : amount,
+      [payment.method]: moneyEqual(amount, zeroMoney()) ? "" : amount,
     })
     setAppliedPayments((current) =>
       current.filter((entry) => entry.id !== payment.id)
@@ -1873,7 +1876,7 @@ export function SellWorkspace({
       setAppliedPayments(restored.payments)
       appliedPaymentSequence.current = restored.payments.length
       setPartyId(cart.content.party_id ?? "")
-      setDiscount(cart.content.discount_amount ?? "0.00")
+      setDiscount(cart.content.discount_amount ?? zeroMoney())
       setManualDiscountReason(cart.content.manual_discount_reason ?? "")
       setWarrantyId(cart.content.warranty_policy_id ?? "")
       setMemo(cart.content.memo ?? "")

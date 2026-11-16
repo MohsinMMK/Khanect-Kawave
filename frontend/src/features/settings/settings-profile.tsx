@@ -56,8 +56,7 @@ import {
 import type { AuthUser } from "@/lib/types"
 
 import { SectionHeader } from "./settings-chrome"
-import { confirmsWithGoogle, stepUpFailure, stepUpProof } from "./step-up"
-import { GoogleStepUpNote } from "./google-step-up-note"
+import { stepUpFailure } from "./step-up"
 import { useReportSettingsDirty } from "./settings-dirty"
 import { errorMessage } from "./settings-model"
 import { ProfilePhotoRow } from "./profile-photo"
@@ -356,7 +355,13 @@ function ProfileShops({
             <SettingsListItem
               key={business.business_id}
               title={<span dir="auto">{label(business)}</span>}
-              description={t(ROLE_LABELS[businessRoleToRole(business.role)])}
+              description={
+                business.suspended
+                  ? t("shell.shopRolePaused", {
+                      role: t(ROLE_LABELS[businessRoleToRole(business.role)]),
+                    })
+                  : t(ROLE_LABELS[businessRoleToRole(business.role)])
+              }
               actions={
                 business.business_id === currentId ? (
                   <Badge variant="secondary">
@@ -510,9 +515,8 @@ function LeaveShopDialog({
       ? admins.data <= 1
       : false
   const membershipVersion = user.business_context?.membership_version ?? null
-  const withGoogle = confirmsWithGoogle(user)
   const passwordError =
-    attempted && !withGoogle && !password
+    attempted && !password
       ? t("settings.profile.leavePasswordRequired")
       : undefined
 
@@ -530,7 +534,7 @@ function LeaveShopDialog({
     event.preventDefault()
     if (lock.current || lastOwner || membershipVersion === null) return
     setAttempted(true)
-    if (!withGoogle && !password) return
+    if (!password) return
     lock.current = true
     setPending(true)
     setFailure(null)
@@ -539,9 +543,7 @@ function LeaveShopDialog({
       idempotency_key: newIdempotencyKey("leave"),
     })
     try {
-      // Opens the Google window inside this submit when there is no password.
-      const proof = await stepUpProof(withGoogle, password)
-      const result = await leaveCurrentShop(attempt, proof)
+      const result = await leaveCurrentShop(attempt, password)
       if (!confirmedLeave(result, user, attempt))
         throw new Error(t("settings.profile.leaveUnconfirmed"))
       command.current = null
@@ -554,7 +556,7 @@ function LeaveShopDialog({
       // retry is the identical command.
       if (isDefiniteRejection(error, { 409: ["last_active_admin"] }))
         command.current = null
-      setFailure(stepUpFailure(error, withGoogle, t))
+      setFailure(stepUpFailure(error, false, t))
     } finally {
       lock.current = false
       setPending(false)
@@ -590,8 +592,6 @@ function LeaveShopDialog({
                 {t("settings.profile.leaveLastOwner")}
               </AlertDescription>
             </Alert>
-          ) : withGoogle ? (
-            <GoogleStepUpNote />
           ) : (
             <Field data-invalid={Boolean(passwordError)}>
               <FieldLabel htmlFor={`${id}-password`}>

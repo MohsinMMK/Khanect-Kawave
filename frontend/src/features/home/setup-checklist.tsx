@@ -224,7 +224,7 @@ export function SetupChecklist() {
                 variant="outline"
                 onClick={() => void query.refetch()}
               >
-                {t("home.tryAgain")}
+                {t("home.setup.reload")}
               </Button>
             </p>
           ) : (

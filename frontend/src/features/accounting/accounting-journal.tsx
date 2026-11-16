@@ -23,6 +23,8 @@ import {
 } from "@/lib/api"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { useIdempotencyKey } from "@/lib/idempotency"
+import { useBusinessToday } from "@/lib/use-business-today"
+import { useDefaultPeriod } from "@/lib/use-default-period"
 import { isDefiniteRejection } from "@/lib/http"
 import { BusinessScopeChangedError } from "@/lib/business-scope"
 import { sessionRuntime } from "@/lib/session-runtime"
@@ -213,6 +215,15 @@ export function JournalPanel({
     [isCurrent]
   )
   const [postedJournalId, setPostedJournalId] = useState<string | null>(null)
+  // Default the period to the one holding the shop's business date (FU-01).
+  const businessToday = useBusinessToday()
+  const { markTouched: markPeriodTouched } = useDefaultPeriod({
+    periods: openPeriods.data,
+    effectiveDate: businessToday,
+    value: periodId,
+    onChange: setPeriodId,
+    locked: locked || postedJournalId !== null,
+  })
 
   const changeLine = (
     id: string,
@@ -442,7 +453,14 @@ export function JournalPanel({
         ]}
       >
         <StepPanel step={0}>
-          <PeriodField id="je-period" value={periodId} onChange={setPeriodId} />
+          <PeriodField
+            id="je-period"
+            value={periodId}
+            onChange={(value) => {
+              markPeriodTouched()
+              setPeriodId(value)
+            }}
+          />
           <Field>
             <FieldLabel htmlFor="je-memo">Memo</FieldLabel>
             <Input

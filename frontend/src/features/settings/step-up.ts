@@ -1,40 +1,19 @@
-import { useOptionalAuthUser } from "@/lib/auth"
-import {
-  confirmWithGoogle,
-  GoogleWindowError,
-  type StepUpProof,
-} from "@/lib/google-sign-in"
+import { GoogleWindowError } from "@/lib/google-sign-in"
 import { ApiRequestError } from "@/lib/http"
 import type { Translate } from "@/lib/i18n/i18n"
-import type { AuthUser } from "@/lib/types"
+
+/*
+ * Sensitive changes ask for the current password. A Google-only account
+ * cannot reach them: the server refuses every such route with
+ * `password_required` until the first password exists, and the app sends
+ * the person to `/create-password` first (`docs/specs/platform.md`,
+ * Google-only accounts). So these screens always ask for the password.
+ */
 
 /**
- * Sensitive changes ask for the current password. A person who signs in
- * only with Google has none, so they confirm with Google instead
- * (`docs/specs/platform.md`, Google confirmation).
+ * A refused proof in plain words; other errors pass through unchanged.
+ * `withGoogle` is true only where the proof was a Google confirmation.
  */
-export function confirmsWithGoogle(user: AuthUser | null | undefined) {
-  return user?.identity?.sign_in?.password === false
-}
-
-export function useConfirmsWithGoogle() {
-  return confirmsWithGoogle(useOptionalAuthUser())
-}
-
-/**
- * The proof for one attempt. Call it before any other `await` in the click
- * or submit handler, so the browser lets the Google window open.
- */
-export async function stepUpProof(
-  withGoogle: boolean,
-  password: string,
-  signal?: AbortSignal
-): Promise<StepUpProof> {
-  if (!withGoogle) return password
-  return { google_confirmation: await confirmWithGoogle(signal) }
-}
-
-/** A refused proof in plain words; other errors pass through unchanged. */
 export function stepUpFailure(
   error: unknown,
   withGoogle: boolean,

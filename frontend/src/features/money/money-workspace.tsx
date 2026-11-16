@@ -182,6 +182,12 @@ type TillCommand =
 export type MoneySaved = { kind: "payment" | "expense"; id: string }
 
 /**
+ * Record expense from Bank deposit or withdrawal reopens the workspace on the
+ * expense task, so the typed amount and note ride across that remount once.
+ */
+let expenseDraftFromMove: { amount: string; memo: string } | null = null
+
+/**
  * One money task in one record sheet: payments (through `MoneyForm`), the
  * till, bank deposits and withdrawals, expenses, card payouts, due payments and expense
  * categories. Each task has one save in the footer; there are no steps.
@@ -233,8 +239,9 @@ export function MoneyWorkspace({
   const openSessions = (sessions.data ?? []).filter(
     (session) => session.status === "open"
   )
-  const onlyOpenSessionId = openSessions.length === 1 ? openSessions[0].id : ""
-  // Remember a verified singleton before committing this workspace. The empty
+  // The database keeps at most one open till per shop.
+  const onlyOpenSessionId = openSessions[0]?.id ?? ""
+  // Remember the verified open till before committing this workspace. The empty
   // identity guard makes this a one-time state adjustment, not a derived
   // fallback that could retarget an existing selection after list changes.
   if (
@@ -272,6 +279,13 @@ export function MoneyWorkspace({
     enabled:
       selectedActionId === "due-queue" && (dueKind === "receivable" || books),
   })
+  // Read without clearing: a strict-mode second render must see it too.
+  const [carriedExpense] = useState(() =>
+    initialTab === "expense" ? expenseDraftFromMove : null
+  )
+  useEffect(() => {
+    expenseDraftFromMove = null
+  }, [])
   const [opening, setOpening] = useState(zeroMoney)
   const [moveKind, setMoveKind] = useState("in")
   const [moveAmount, setMoveAmount] = useState("")
@@ -280,7 +294,9 @@ export function MoneyWorkspace({
   const [counted, setCounted] = useState("")
   const [noteCounts, setNoteCounts] = useState<Record<string, string>>({})
   const [closePeriod, setClosePeriod] = useState("")
-  const [expenseAmount, setExpenseAmount] = useState("")
+  const [expenseAmount, setExpenseAmount] = useState(
+    carriedExpense?.amount ?? ""
+  )
   const [expensePeriod, setExpensePeriod] = useState("")
   const [expenseSettle, setExpenseSettle] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
@@ -291,7 +307,7 @@ export function MoneyWorkspace({
   const [cardPeriod, setCardPeriod] = useState("")
   const [expenseAccount, setExpenseAccount] = useState("")
   const [expenseCategory, setExpenseCategory] = useState("")
-  const [expenseMemo, setExpenseMemo] = useState("")
+  const [expenseMemo, setExpenseMemo] = useState(carriedExpense?.memo ?? "")
   const [categoryName, setCategoryName] = useState("")
   const [categoryAccount, setCategoryAccount] = useState("")
   const [categoryPending, setCategoryPending] = useState(false)
@@ -301,6 +317,7 @@ export function MoneyWorkspace({
   const [categoryError, setCategoryError] = useState<string | null>(null)
   const [categoryToDeactivate, setCategoryToDeactivate] =
     useState<ExpenseCategory | null>(null)
+  const openKey = useIdempotencyKey("co")
   const moveKey = useIdempotencyKey("cm")
   const closeKey = useIdempotencyKey("cc")
   const expenseKey = useIdempotencyKey("ex")
@@ -610,9 +627,17 @@ export function MoneyWorkspace({
       if (!openingCash) {
         return Promise.reject(new Error("Enter the starting cash, 0 or more."))
       }
-      return openCashSession({ opening_cash: openingCash })
+      return openCashSession({
+        opening_cash: openingCash,
+        idempotency_key: openKey.key,
+      })
+    },
+    onError: (error) => {
+      // Keep the key after an unclear failure so a retry returns the same till.
+      if (isDefiniteRejection(error)) openKey.rotate()
     },
     onSuccess: async (session) => {
+      openKey.rotate()
       // A starting float changes the till, Home and the dates a till may use.
       void refreshAfterPosting(queryClient)
       void queryClient.invalidateQueries({ queryKey: keys.transactionDate })
@@ -1182,19 +1207,10 @@ export function MoneyWorkspace({
                     },
                   ]
                 : []),
-              ...openSessions.map((session, index) => {
-                const when = formatShop(session.opened_at)
-                const shared = openSessions.filter(
-                  (item) => formatShop(item.opened_at) === when
-                ).length
-                return {
-                  value: session.id,
-                  label:
-                    shared > 1
-                      ? `Opened ${when} (${index + 1})`
-                      : `Opened ${when}`,
-                }
-              }),
+              ...openSessions.map((session) => ({
+                value: session.id,
+                label: `Opened ${formatShop(session.opened_at)}`,
+              })),
             ]}
           />
           <p
@@ -1428,11 +1444,21 @@ export function MoneyWorkspace({
                       type="button"
                       variant="link"
                       size="text-link"
-                      onClick={() =>
-                        onTaskChange
-                          ? onTaskChange("expense")
-                          : setSelectedActionId("expense")
-                      }
+                      onClick={() => {
+                        // The typed move becomes the expense draft.
+                        const draft = {
+                          amount: moveAmount.trim(),
+                          memo: moveReason.trim(),
+                        }
+                        if (onTaskChange) {
+                          expenseDraftFromMove = draft
+                          onTaskChange("expense")
+                          return
+                        }
+                        setExpenseAmount(draft.amount)
+                        setExpenseMemo(draft.memo)
+                        setSelectedActionId("expense")
+                      }}
                     >
                       Record expense
                     </Button>

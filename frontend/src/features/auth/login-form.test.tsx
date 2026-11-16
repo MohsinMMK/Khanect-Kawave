@@ -29,6 +29,7 @@ import { onboardingSearch } from "@/routes/onboarding"
 import type { RouterContext } from "@/routes/__root"
 
 import { LoginForm } from "./login-form"
+import { parseLoginNotice, type LoginNotice } from "./login-notice"
 import { ShopChooser } from "./shop-chooser"
 
 function resetCase() {
@@ -65,7 +66,7 @@ async function signIn(username: string, password: string) {
   await user.click(screen.getByRole("button", { name: "Sign in" }))
 }
 
-function renderLogin(googleResult?: GoogleResultCode) {
+function renderLogin(googleResult?: GoogleResultCode, notice?: LoginNotice) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -81,7 +82,7 @@ function renderLogin(googleResult?: GoogleResultCode) {
   const loginRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/login",
-    component: () => <LoginForm googleResult={googleResult} />,
+    component: () => <LoginForm googleResult={googleResult} notice={notice} />,
   })
   const homeRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -692,5 +693,24 @@ describe("login into shop setup", () => {
     expect(screen.queryByRole("heading", { name: "Your shop" })).toBeNull()
     expect(screen.queryByText("Home")).toBeNull()
     expect(screen.queryByLabelText("Email or username")).toBeNull()
+  })
+})
+
+describe("LoginForm notice", () => {
+  it("says the password changed until the person tries to sign in", async () => {
+    expect(parseLoginNotice("password_changed")).toBe("password_changed")
+    expect(parseLoginNotice("made_up")).toBeUndefined()
+    expect(parseLoginNotice(undefined)).toBeUndefined()
+
+    stubSignIn(() => new Response("", { status: 401 }))
+    renderLogin(undefined, "password_changed")
+    expect(await screen.findByText("Password changed")).toBeVisible()
+    expect(
+      screen.getByText("Sign in again with your new password.")
+    ).toBeVisible()
+
+    await signIn("verified@example.test", "Wrong-password-2026!")
+    expect(await screen.findByText("Sign-in failed")).toBeVisible()
+    expect(screen.queryByText("Password changed")).toBeNull()
   })
 })

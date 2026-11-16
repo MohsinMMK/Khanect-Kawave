@@ -66,13 +66,12 @@ import { formatBusinessDate } from "@/lib/qatar"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import {
   brandLogoUrl,
-  fetchBrands,
   fetchDevice,
   fetchVariantImages,
   updateDevice,
 } from "@/lib/api"
 import { isNotFound } from "@/lib/http"
-import { keys } from "@/lib/query-keys"
+import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { deviceIdentityLabel, staffLabel } from "@/lib/staff-labels"
 import type { DeviceView, IdentifierView } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
@@ -372,6 +371,12 @@ export function DeviceDialogs({
     ])
     onDialogChange(null)
   }
+  async function writtenOff() {
+    // A write-off posts stock and ledger changes, so every stock screen,
+    // report and register that reads them refreshes too.
+    void refreshAfterPosting(queryClient)
+    await saved()
+  }
   return (
     <>
       <CorrectIdentifierSheet
@@ -390,7 +395,7 @@ export function DeviceDialogs({
         device={device}
         open={dialog === "write-off"}
         onOpenChange={closeDialog}
-        onSaved={saved}
+        onSaved={writtenOff}
       />
     </>
   )
@@ -693,13 +698,7 @@ function DevicePhotoHero({ device }: { device: DeviceView }) {
     queryKey: keys.variantImages(device.variant_id),
     queryFn: () => fetchVariantImages(device.variant_id),
   })
-  const brands = useQuery({ queryKey: keys.brands, queryFn: fetchBrands })
   const brandName = device.product_brand.trim()
-  const brand = brandName
-    ? brands.data?.find(
-        (entry) => entry.name.trim().toLowerCase() === brandName.toLowerCase()
-      )
-    : undefined
   return (
     <RecordPhotoHero
       photos={shownVariantPhotos(device.variant_id, images.data)}
@@ -711,7 +710,10 @@ function DevicePhotoHero({ device }: { device: DeviceView }) {
         brandName
           ? {
               name: brandName,
-              logoUrl: brand?.has_logo ? brandLogoUrl(brand.id) : undefined,
+              logoUrl:
+                device.brand_id && device.brand_has_logo
+                  ? brandLogoUrl(device.brand_id)
+                  : undefined,
             }
           : undefined
       }

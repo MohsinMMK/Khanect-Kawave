@@ -46,8 +46,14 @@ const applied = {
   settlements: [],
 } as unknown as DocumentView
 
-/** Answers the form's reads; `posted` records each POST body by path. */
-function stubFetch(openDocuments: Record<string, unknown[]>) {
+/**
+ * Answers the form's reads; `posted` records each POST body by path, and
+ * `answerPost` answers each POST by its index (a throw is a lost answer).
+ */
+function stubFetch(
+  openDocuments: Record<string, unknown[]>,
+  answerPost: (index: number) => Response = () => json(applied, 201)
+) {
   const posted: { path: string; body: unknown }[] = []
   vi.stubGlobal(
     "fetch",
@@ -58,7 +64,7 @@ function stubFetch(openDocuments: Record<string, unknown[]>) {
           path: new URL(url, "http://shop.test").pathname,
           body: JSON.parse(init.body as string) as unknown,
         })
-        return json(applied, 201)
+        return answerPost(posted.length - 1)
       }
       if (url.endsWith("/api/parties"))
         return json([
@@ -115,6 +121,28 @@ function renderForm(
     </QueryClientProvider>
   )
   return { onSaved }
+}
+
+/** One customer deposit of 30.00 against one invoice still owing 100.00. */
+const customerCredit = {
+  customer_deposit: [
+    {
+      document_id: "dep-1",
+      doc_number: "CD-1",
+      doc_type: "customer_deposit",
+      entry_kind: "customer_deposit",
+      open_amount: "30.00",
+    },
+  ],
+  receivable: [
+    {
+      document_id: "sale-1",
+      doc_number: "SI-1",
+      doc_type: "sale",
+      entry_kind: "receivable",
+      open_amount: "100.00",
+    },
+  ],
 }
 
 async function choose(
@@ -253,5 +281,72 @@ describe("CreditApplyForm", () => {
         },
       },
     ])
+  })
+
+  it("shows what is still owed as money and retries a lost answer with the same key", async () => {
+    const posted = stubFetch(customerCredit, (index) => {
+      if (index === 0) throw new TypeError("lost response")
+      return json(applied, 201)
+    })
+    const user = userEvent.setup()
+    const onSubmit = vi.fn((payload: CreditApplicationRequest) =>
+      postDepositApplication(payload)
+    )
+    const { onSaved } = renderForm("customer", onSubmit)
+
+    await choose(user, "Customer", /Credit Holder/)
+    await choose(user, "Unpaid invoice", /SI-1 · still owed QAR 100\.00/)
+    await user.click(screen.getByRole("button", { name: "Use credit" }))
+    expect(
+      await screen.findByText("We couldn’t confirm the credit was used")
+    ).toBeInTheDocument()
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("textbox", { name: "Amount to use" })
+    ).toBeDisabled()
+
+    await user.click(screen.getByRole("button", { name: "Use credit" }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+    expect(posted).toHaveLength(2)
+    expect(posted[0]?.body).toEqual({
+      period_id: "per1",
+      party_id: "party1",
+      allocations: [{ document_id: "sale-1", amount: "30.00" }],
+      idempotency_key: expect.stringMatching(/^ca-/),
+    })
+    expect(posted[1]).toEqual(posted[0])
+  })
+
+  it("unlocks the form when the server refuses the credit", async () => {
+    const posted = stubFetch(customerCredit, () =>
+      json(
+        {
+          error: {
+            code: "conflict",
+            message: "That invoice changed. Choose it again.",
+          },
+        },
+        409
+      )
+    )
+    const user = userEvent.setup()
+    const onSubmit = vi.fn((payload: CreditApplicationRequest) =>
+      postDepositApplication(payload)
+    )
+    const { onSaved } = renderForm("customer", onSubmit)
+
+    await choose(user, "Customer", /Credit Holder/)
+    await choose(user, "Unpaid invoice", /SI-1/)
+    await user.click(screen.getByRole("button", { name: "Use credit" }))
+    expect(await screen.findByText("Not saved")).toBeInTheDocument()
+    expect(
+      screen.getByText("That invoice changed. Choose it again.")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("We couldn’t confirm the credit was used")
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Amount to use" })).toBeEnabled()
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(posted).toHaveLength(1)
   })
 })

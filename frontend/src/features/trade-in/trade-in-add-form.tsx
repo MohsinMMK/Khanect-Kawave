@@ -4,6 +4,7 @@ import { CardExchange01Icon } from "@hugeicons/core-free-icons"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
+import { periodOptionLabel } from "@/lib/period-label"
 import { DeviceIdentifierInput } from "@/components/device-identifier-input"
 import { MoneyText } from "@/components/money-text"
 import { ErrorAlert } from "@/components/query-state"
@@ -35,7 +36,6 @@ import {
   parseStaffMoney,
 } from "@/lib/money"
 import { can } from "@/lib/permissions"
-import { shopToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import {
   buildSettlements,
@@ -47,6 +47,7 @@ import {
 import type { LabelCode } from "@/lib/label-codes"
 import type { TradeInView } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { useBusinessToday } from "@/lib/use-business-today"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
@@ -134,9 +135,9 @@ export function useTradeInAdd({
   const [saleSettle, setSaleSettle] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
 
-  // A trade-in posts at today's Qatar date: preselect the one open period
-  // that holds it, and keep it changeable.
-  const [today] = useState(shopToday)
+  // A trade-in posts at the shop's business date: preselect the one open
+  // period that holds it, and keep it changeable.
+  const today = useBusinessToday({ enabled: active })
   const periodDefault = useDefaultPeriod({
     periods: periods.data,
     effectiveDate: today,
@@ -530,7 +531,7 @@ export function useTradeInAdd({
                   placeholder="Open period"
                   options={(periods.data ?? []).map((choice) => ({
                     value: choice.id,
-                    label: `${choice.name} ${choice.starts_on}`,
+                    label: periodOptionLabel(choice),
                   }))}
                 />
               ),

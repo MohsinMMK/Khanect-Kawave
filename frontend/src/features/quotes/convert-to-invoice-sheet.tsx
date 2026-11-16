@@ -20,7 +20,6 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { invoiceRecordLink } from "@/features/invoices/invoice-links"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
-import { shopToday } from "@/lib/qatar"
 import { fetchOpenPeriods, fulfillSalesWork } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { displayQuantity, isQuantityString } from "@/lib/money"
@@ -37,6 +36,7 @@ import type {
   SalesWorkLine,
 } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { useBusinessToday } from "@/lib/use-business-today"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import {
@@ -110,9 +110,9 @@ export function ConvertToInvoiceSheet({
     queryFn: fetchOpenPeriods,
     enabled: open,
   })
-  // The order converts at today's Qatar date; the server sets it.
+  // The order converts at the shop's business date; the server sets it.
   const transactionDate = useTransactionDate(periodId, {})
-  const [today] = useState(shopToday)
+  const today = useBusinessToday({ enabled: open })
 
   const fulfill = useMutation({
     mutationFn: () =>
@@ -120,7 +120,7 @@ export function ConvertToInvoiceSheet({
         idempotency_key: fulfillmentKey.key,
         expected_version: work.version,
         period_id: periodId,
-        memo: "Sales order fulfillment",
+        // No memo: the invoice keeps the order's own note.
         lines: work.lines
           .filter((line) => Number(quantities[line.id] ?? "0") > 0)
           .map((line) => ({

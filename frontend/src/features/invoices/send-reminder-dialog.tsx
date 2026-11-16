@@ -77,6 +77,13 @@ function refusalText(error: unknown): string | undefined {
  * explain themselves; editing the recipient or message after a refusal
  * starts a new request.
  */
+/** Refusals that stay held until staff edit the reminder, like a conflict. */
+const HELD_REMINDER_REFUSALS = [
+  "reminder_not_eligible",
+  "reminder_too_soon",
+  "idempotency_mismatch",
+] as const
+
 export function SendReminderDialog({
   document,
   open,
@@ -113,21 +120,25 @@ export function SendReminderDialog({
   const email = typedEmail ?? suggested
   const [message, setMessage] = useState("")
   const [validation, setValidation] = useState<string | null>(null)
-  const command = useRetainedCommand(async (body: ReminderCommand) => {
-    try {
-      return await sendPaymentReminder(document.id, body)
-    } catch (failure) {
-      // The balance changed under us: refresh it so the action explains why.
-      if (
-        failure instanceof ApiRequestError &&
-        failure.code === "reminder_not_eligible"
-      )
-        void client.invalidateQueries({
-          queryKey: documentBalancesQueryKey(document.id),
-        })
-      throw failure
-    }
-  })
+  const command = useRetainedCommand(
+    async (body: ReminderCommand) => {
+      try {
+        return await sendPaymentReminder(document.id, body)
+      } catch (failure) {
+        // The balance changed under us: refresh it so the action explains why.
+        if (
+          failure instanceof ApiRequestError &&
+          failure.code === "reminder_not_eligible"
+        )
+          void client.invalidateQueries({
+            queryKey: documentBalancesQueryKey(document.id),
+          })
+        throw failure
+      }
+    },
+    false,
+    HELD_REMINDER_REFUSALS
+  )
   const refusal = refusalText(command.error)
   const notEligible =
     command.error instanceof ApiRequestError &&

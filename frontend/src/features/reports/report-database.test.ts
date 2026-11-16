@@ -92,6 +92,16 @@ describe("report column types", () => {
     ])
   })
 
+  it("name a return's kind in plain words, never the raw document type", () => {
+    const kind = reportColumns("returns", true).find(
+      (column) => column.id === "kind"
+    )
+    const row = (doc_type: string) =>
+      ({ doc_type }) as unknown as OperationalReportRow
+    expect(kind?.value(row("sale_return"))).toBe("Customer return")
+    expect(kind?.value(row("purchase_return"))).toBe("Supplier return")
+  })
+
   it("download a quantity with its units", () => {
     const row = {
       quantity: "24",

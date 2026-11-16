@@ -1063,7 +1063,8 @@ function CalendarAppInner({
     selection: speakingSelection,
   });
 
-  useEffect(() => watchSystemScheme(), []);
+  // a pinned `scheme` is the host's: an OS change must not repaint the page under it
+  useEffect(() => (scheme ? undefined : watchSystemScheme()), [scheme]);
   const { initialScrollTop } = useGridMount({ rootRef, scrollRef, canvasRef, laneRef, isTimeGrid });
 
   // A rule edit can rename the occurrence under the panel (`id` → `id#instant`

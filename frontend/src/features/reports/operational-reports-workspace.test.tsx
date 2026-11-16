@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { setShopLocation } from "@/lib/shop-location"
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import type { OperationalReport } from "@/lib/types"
 
 import { OperationalReportsWorkspace } from "./operational-reports-workspace"
@@ -175,13 +176,13 @@ function renderWorkspace(url = "/") {
     path: "/documents/$documentId",
     component: () => null,
   })
-  const deviceRoute = createRoute({
+  const devicesRoute = createRoute({
     getParentRoute: () => rootRoute,
-    path: "/devices/$deviceId",
+    path: "/devices",
     component: () => null,
   })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([indexRoute, documentRoute, deviceRoute]),
+    routeTree: rootRoute.addChildren([indexRoute, documentRoute, devicesRoute]),
     history: createMemoryHistory({ initialEntries: [url] }),
   })
   render(<RouterProvider router={router} />)
@@ -486,9 +487,12 @@ describe("OperationalReportsWorkspace", () => {
     expect(csv).not.toMatch(/[?&]limit=/)
   })
 
-  it("asks for the chosen period's dates and keeps the preset relative in the URL", async () => {
+  it("asks for the chosen period's dates from the shop's business date and keeps the preset relative in the URL", async () => {
     const fetchMock = vi.fn(async (input: string) => {
       if (input.endsWith("/api/inventory/locations")) return json([])
+      // The server's business date, not the device clock, anchors presets.
+      if (input.endsWith("/api/transaction-date"))
+        return json(foundationDateReadiness("2026-03-10"))
       return json(report(null))
     })
     vi.stubGlobal("fetch", fetchMock)
@@ -503,9 +507,11 @@ describe("OperationalReportsWorkspace", () => {
       await screen.findByRole("button", { name: "Period: Last 7 days" })
     ).toBeInTheDocument()
     await waitFor(() =>
-      expect(String(fetchMock.mock.calls.at(-1)?.[0])).toMatch(
-        /from_date=\d{4}-\d{2}-\d{2}&to_date=\d{4}-\d{2}-\d{2}/
-      )
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("from_date=2026-03-04&to_date=2026-03-10")
+        )
+      ).toBe(true)
     )
     expect(router.state.location.search).toEqual({ period: "last-7" })
   })
@@ -701,9 +707,10 @@ describe("OperationalReportsWorkspace", () => {
     expect(
       screen.getByRole("button", { name: "Report: Stock age & expiry" })
     ).toBeInTheDocument()
+    // The device opens as its sheet over the register (DEV-4).
     expect(screen.getByRole("link", { name: "View device" })).toHaveAttribute(
       "href",
-      "/devices/device-1"
+      "/devices?device=device-1"
     )
     expect(screen.getByText("9 days")).toBeInTheDocument()
     expect(

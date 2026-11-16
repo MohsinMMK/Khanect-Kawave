@@ -28,26 +28,11 @@ export function saleTillLabel(session: CashSessionView): string {
   return `Till opened ${formatQatarPostedOn(session.opened_at)}`
 }
 
-/**
- * A till choice: when it opened, plus its starting cash only when two open
- * tills opened in the same minute and would otherwise read the same.
- */
-export function saleTillOptionLabel(
-  session: CashSessionView,
-  openSessions: readonly CashSessionView[]
-): string {
-  const label = saleTillLabel(session)
-  const twins = openSessions.filter((item) => saleTillLabel(item) === label)
-  return twins.length > 1
-    ? `${label} · starting cash ${formatMoney(session.opening_cash)}`
-    : label
-}
-
 export function saleDiscountError(
   discount: string,
   gross: string | null
 ): string | null {
-  const amount = parseStaffMoney(discount.trim() || "0.00")
+  const amount = parseStaffMoney(discount.trim() || zeroMoney())
   if (!amount) return `Enter a discount amount ${moneyDecimalsRule()}.`
   if (amount.startsWith("-") || (gross && !moneyAtLeast(gross, amount)))
     return gross
@@ -58,7 +43,7 @@ export function saleDiscountError(
 
 /** True for a valid manual discount above zero. */
 function manualDiscountPositive(discount: string): boolean {
-  const amount = parseStaffMoney(discount.trim() || "0.00")
+  const amount = parseStaffMoney(discount.trim() || zeroMoney())
   return Boolean(amount && moneyPositive(amount))
 }
 
@@ -133,7 +118,7 @@ export function saleSentReasons({
   onAccount: string
   canGiveCreditReason: boolean
 }): { manualDiscountReason: string; creditOverrideReason: string } {
-  const onAccountAmount = parseStaffMoney(onAccount.trim() || "0.00")
+  const onAccountAmount = parseStaffMoney(onAccount.trim() || zeroMoney())
   const onAccountPositive = Boolean(
     onAccountAmount && moneyPositive(onAccountAmount)
   )
@@ -166,7 +151,7 @@ export function applySalePayment(
   rawAmount: string
 ): SettlementDraft | null {
   const amount = parseStaffMoney(rawAmount)
-  const previous = parseStaffMoney(draft[method] || "0.00")
+  const previous = parseStaffMoney(draft[method] || zeroMoney())
   if (!amount || !moneyPositive(amount) || !previous) return null
   return { ...draft, [method]: addMoney(previous, amount) }
 }
@@ -177,7 +162,7 @@ export function saleCashChange(
   cashAmount: string
 ): string | null {
   const canonicalReceived = parseStaffMoney(received)
-  const canonicalAmount = parseStaffMoney(cashAmount || "0.00")
+  const canonicalAmount = parseStaffMoney(cashAmount || zeroMoney())
   if (
     !canonicalReceived ||
     canonicalReceived.startsWith("-") ||

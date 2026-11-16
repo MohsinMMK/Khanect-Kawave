@@ -556,7 +556,7 @@ function ItemActionChips({
         return canReceiveStock && variant.is_active ? (
           <Link
             to="/purchases"
-            search={{ create: true }}
+            search={{ create: true, variant: variant.id }}
             aria-label="Receive stock"
             className={ACTION_CHIP_CLASS}
           >

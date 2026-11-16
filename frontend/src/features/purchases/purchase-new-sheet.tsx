@@ -85,6 +85,21 @@ import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
 type SavedPurchase = { id: string; docNumber: string }
 
 /**
+ * Where a new purchase starts: the supplier it is bought from and the item
+ * chosen for its first line (a supplier's New purchase, an item's Receive).
+ * Each new object seeds the draft once.
+ */
+export type PurchasePreset = { partyId?: string; variantId?: string }
+
+/** The values a preset filled in; they are not edits. */
+type PresetSeed = { partyId: string; variantId: string; accVariant: string }
+const NO_PRESET_SEED: PresetSeed = {
+  partyId: "",
+  variantId: "",
+  accVariant: "",
+}
+
+/**
  * A new purchase as one record sheet: who it was bought from, the date (and
  * the accounting period only when it cannot follow the date), the devices
  * and accessories received with their IMEI or serial numbers, and how it was
@@ -100,9 +115,12 @@ export function NewPurchaseSheet({
   onOpenChange,
   onSaved,
   onViewPurchase,
+  preset,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Seeds the supplier and the first line's item; a new object seeds again. */
+  preset?: PurchasePreset
   /** Runs once the purchase is saved, after the shared refresh started. */
   onSaved?: (purchase: SavedPurchase) => void
   /** Opens the saved purchase in the host; defaults to its document page. */
@@ -165,6 +183,7 @@ export function NewPurchaseSheet({
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
   const [memo, setMemo] = useState("")
+  const [presetSeed, setPresetSeed] = useState<PresetSeed>(NO_PRESET_SEED)
   const purchaseKey = useIdempotencyKey("po")
   const transactionDate = useTransactionDate(periodId, {
     workflow: "purchase",
@@ -291,13 +310,13 @@ export function NewPurchaseSheet({
     locked: postingLocked,
   })
   // Defaults (supplier, new condition, one accessory, the automatic period)
-  // are not edits. A saved purchase, or a save that is pending or
-  // unconfirmed, is held by the close guard instead.
+  // and what a preset chose are not edits. A saved purchase, or a save that
+  // is pending or unconfirmed, is held by the close guard instead.
   const dirty =
     !postedPurchase &&
     !postingLocked &&
     Boolean(
-      partyId ||
+      partyId !== presetSeed.partyId ||
       source !== "supplier" ||
       devices.length ||
       accessories.length ||
@@ -308,8 +327,8 @@ export function NewPurchaseSheet({
       [unitCost, imei1, imei2, serial, serialScope, accCost, accLot, accExpiry]
         .join("")
         .trim() ||
-      variantId ||
-      accVariant ||
+      variantId !== presetSeed.variantId ||
+      accVariant !== presetSeed.accVariant ||
       condition !== "new" ||
       accQty !== "1"
     )
@@ -488,8 +507,48 @@ export function NewPurchaseSheet({
     setCondition("new")
     setAccVariant("")
     setAccPackId("")
+    setPresetSeed(NO_PRESET_SEED)
     mutation.reset()
   }
+
+  // A preset fills the supplier and chooses its item for the first line
+  // once the items are loaded (an item that is no longer active is left
+  // out). A saved purchase still on screen gives way to the new draft.
+  const appliedPreset = useRef<PurchasePreset | null>(null)
+  const presetItemsReady = Boolean(variants.data || variants.error)
+  useEffect(() => {
+    if (!preset || appliedPreset.current === preset) return
+    if (postingLocked) return
+    if (preset.variantId && !presetItemsReady) return
+    let active = true
+    queueMicrotask(() => {
+      if (!active || appliedPreset.current === preset) return
+      appliedPreset.current = preset
+      if (postedPurchase) resetDraft()
+      const seed: PresetSeed = { ...NO_PRESET_SEED }
+      if (preset.partyId) {
+        setSource("supplier")
+        setPartyId(preset.partyId)
+        seed.partyId = preset.partyId
+      }
+      const variant = preset.variantId
+        ? (variants.data ?? []).find(
+            (item) => item.id === preset.variantId && item.is_active
+          )
+        : undefined
+      if (variant?.tracking_mode === "serialized") {
+        chooseNewItem(variant)
+        seed.variantId = variant.id
+      } else if (variant?.tracking_mode === "quantity") {
+        chooseNewItem(variant)
+        seed.accVariant = variant.id
+      }
+      setPresetSeed(seed)
+    })
+    return () => {
+      active = false
+    }
+  })
 
   function submitPurchase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

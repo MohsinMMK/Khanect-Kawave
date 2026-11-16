@@ -633,10 +633,10 @@ describe("Customers and Suppliers registers", () => {
     })
     expect(
       within(buying).getByRole("link", { name: "New purchase" })
-    ).toHaveAttribute("href", "/purchases?create=true")
+    ).toHaveAttribute("href", "/purchases?create=true&supplier=gulf")
     expect(
       within(buying).getByRole("link", { name: "New purchase order" })
-    ).toHaveAttribute("href", "/purchase-orders?create=true")
+    ).toHaveAttribute("href", "/purchase-orders?create=true&supplier=gulf")
 
     // A refreshed, reordered list keeps the opened supplier in its sheet.
     live = [...parties].reverse()

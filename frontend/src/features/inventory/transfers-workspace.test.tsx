@@ -565,23 +565,28 @@ describe("TransfersWorkspace", () => {
       idempotency_key: expect.any(String),
       lines: [{ variant_id: "variant-q", quantity: "2" }],
     })
-    // The unconfirmed save holds the sheet, unchanged, for the retry.
+    // The unconfirmed save locks the sheet, unchanged, for the retry.
     expect(screen.getByLabelText("Note")).toBeDisabled()
-    expect(screen.queryByRole("button", { name: "Close" })).toBeNull()
     expect(hasRetainedPosting()).toBe(true)
     void router.navigate({ to: "/reports" })
     expect(router.state.location.pathname).toBe("/transfers")
     await user.click(screen.getByRole("button", { name: "Try again" }))
     await screen.findByText(/Draft rejected/)
     expect(screen.getByLabelText("Note")).toBeDisabled()
-    await user.click(screen.getByRole("button", { name: "Try again" }))
+    // The sheet still closes, without a discard question: the page keeps
+    // the request, its leave guard and a Try again of its own.
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "New transfer" })).toBeNull()
+    )
+    expect(hasRetainedPosting()).toBe(true)
+    void router.navigate({ to: "/reports" })
+    expect(router.state.location.pathname).toBe("/transfers")
+    await user.click(await screen.findByRole("button", { name: "Try again" }))
     await waitFor(() => expect(hasRetainedPosting()).toBe(false))
     expect(attempts).toHaveLength(3)
     expect(attempts[1]).toBe(attempts[0])
     expect(attempts[2]).toBe(attempts[0])
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "New transfer" })).toBeNull()
-    )
     // A new draft after success is a new operation with a fresh key.
     await user.click(await screen.findByRole("button", { name: "Close" }))
     // The register's own New (the toolbar's) opens New transfer.

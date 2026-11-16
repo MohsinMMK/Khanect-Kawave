@@ -4,6 +4,7 @@ import { AppSelect } from "@/components/app-select"
 import { ErrorAlert } from "@/components/query-state"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { fetchOpenPeriods, fetchPeriods } from "@/lib/api"
+import { periodOptionLabel } from "@/lib/period-label"
 import { keys } from "@/lib/query-keys"
 
 export function PeriodField({
@@ -47,7 +48,7 @@ export function PeriodField({
           )
           .map((period) => ({
             value: period.id,
-            label: `${period.name} ${period.starts_on}`,
+            label: periodOptionLabel(period),
           }))}
       />
     </Field>

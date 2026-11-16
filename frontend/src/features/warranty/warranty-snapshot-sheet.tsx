@@ -353,8 +353,8 @@ function SnapshotActionChips({
           case "device":
             return device ? (
               <Link
-                to="/devices/$deviceId"
-                params={{ deviceId: device.id }}
+                to="/devices"
+                search={{ device: device.id }}
                 aria-label="View device"
                 className={ACTION_CHIP_CLASS}
               >
@@ -456,12 +456,7 @@ function SnapshotActionsMenu({
               ) : null}
               {device ? (
                 <DropdownMenuItem
-                  render={
-                    <Link
-                      to="/devices/$deviceId"
-                      params={{ deviceId: device.id }}
-                    />
-                  }
+                  render={<Link to="/devices" search={{ device: device.id }} />}
                 >
                   <HugeiconsIcon icon={SmartPhone01Icon} aria-hidden="true" />
                   Open device

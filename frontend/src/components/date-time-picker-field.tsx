@@ -20,6 +20,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { formatDateOnly, parseDateOnly } from "@/lib/date-only"
+import { formatBusinessDate, formatTimeInZone } from "@/lib/qatar"
 import { cn } from "cn"
 
 /** `YYYY-MM-DDTHH:mm`, the shop wall-clock string a `datetime-local` input holds. */
@@ -92,16 +93,13 @@ export function DateTimePickerField({
   const time = parts?.time ?? pendingTime
   const formatted = useMemo(() => {
     if (!parts || !selectedDate) return placeholder
+    // The wall clock read as UTC and shown in UTC, so neither the browser's
+    // zone nor its locale moves it; the person's date and clock formats
+    // (Settings › Profile) apply, as on every other shop date.
+    const [year, month, day] = parts.date.split("-").map(Number)
     const [hours, minutes] = parts.time.split(":").map(Number)
-    const moment = new Date(selectedDate)
-    moment.setHours(hours, minutes, 0, 0)
-    return new Intl.DateTimeFormat(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(moment)
+    const wall = new Date(Date.UTC(year, month - 1, day, hours, minutes))
+    return `${formatBusinessDate(parts.date, placeholder)}, ${formatTimeInZone(wall, "UTC")}`
   }, [parts, placeholder, selectedDate])
 
   return (

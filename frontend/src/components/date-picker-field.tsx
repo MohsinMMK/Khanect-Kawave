@@ -11,6 +11,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { formatDateOnly, parseDateOnly } from "@/lib/date-only"
+import { formatBusinessDate } from "@/lib/qatar"
 import { cn } from "cn"
 
 /** The month picker's reach when a field sets no limit of its own. */
@@ -71,12 +72,10 @@ export function DatePickerField({
     () => (maxDate ? parseDateOnly(maxDate) : undefined),
     [maxDate]
   )
+  // The person's chosen date format (Settings › Profile), never the
+  // browser's locale; a business date has no time zone to shift.
   const formattedDate = selectedDate
-    ? new Intl.DateTimeFormat(undefined, {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      }).format(selectedDate)
+    ? formatBusinessDate(value, placeholder)
     : placeholder
   const closePicker = () => {
     setOpen(false)

@@ -3,7 +3,7 @@ import {
   statusOptions,
 } from "@/components/database/database-status"
 import type { DatabaseOption } from "@/components/database/database-model"
-import { isCancelledDocument } from "@/lib/document-status"
+import { isCancelledDocument, isReversibleDocType } from "@/lib/document-status"
 import { can } from "@/lib/permissions"
 import { staffLabel } from "@/lib/staff-labels"
 import { statusTone } from "@/lib/status-tones"
@@ -34,7 +34,10 @@ export function isWholeDocument(
   return Array.isArray(candidate.lines) && Array.isArray(candidate.settlements)
 }
 
-/** Whether the person may cancel this purchase or return (Undo). */
+/**
+ * Whether the person may cancel this purchase (Undo). A purchase return is
+ * never cancelled; the server refuses it.
+ */
 export function canUndoPurchase(
   user: Pick<AuthUser, "role" | "capabilities"> | null | undefined,
   bill: DocumentView | undefined
@@ -42,6 +45,7 @@ export function canUndoPurchase(
   return Boolean(
     bill &&
     can(user, "document_reverse") &&
+    isReversibleDocType(bill.doc_type) &&
     !isCancelledDocument(bill) &&
     !bill.sales_work_item_id &&
     bill.source !== "deposit_apply" &&

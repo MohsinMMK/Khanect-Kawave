@@ -12,6 +12,7 @@ import {
   moneyEqual,
   moneyPositive,
   parseStaffMoney,
+  zeroMoney,
 } from "@/lib/money"
 import type { SettlementDraft } from "@/lib/settlement"
 import { shopCurrency } from "@/lib/shop-location"
@@ -19,7 +20,7 @@ import type { CashSessionView } from "@/lib/types"
 import {
   saleCashChange,
   salePaymentLabels,
-  saleTillOptionLabel,
+  saleTillLabel,
   type SalePaymentMethod,
   type SaleAppliedPayment,
 } from "./sale-payments"
@@ -61,11 +62,12 @@ export function SalePaymentFields({
   totalError?: string | null
   sessions: readonly CashSessionView[]
 }) {
-  const nextCash = method === "cash" && moneyPositive(amount) ? amount : "0.00"
+  const nextCash =
+    method === "cash" && moneyPositive(amount) ? amount : zeroMoney()
   const cashNotes = quickCashNotes()
   const change = saleCashChange(received, nextCash)
   const invalidAmount =
-    !moneyEqual(amount, "0.00") &&
+    !moneyEqual(amount, zeroMoney()) &&
     (!parseStaffMoney(amount) ||
       !moneyPositive(amount) ||
       !remaining ||
@@ -239,19 +241,17 @@ export function SalePaymentFields({
               placeholder="Open till"
               options={openSessions.map((session) => ({
                 value: session.id,
-                label: saleTillOptionLabel(session, openSessions),
+                label: saleTillLabel(session),
               }))}
             />
             <FieldDescription>
-              {openSessions.length > 1
-                ? "Choose an open till for this cash payment."
-                : requireTillSelection
-                  ? openSessions.length
-                    ? "Choose an open till for this cash payment."
-                    : "No open till. This held sale's till is closed, so replace the cash payment."
-                  : openSessions.length
-                    ? "Cash goes into the selected till. If only one till is open, it is picked for you."
-                    : "No open till. You can still take cash; it just isn't linked to a till."}
+              {requireTillSelection
+                ? openSessions.length
+                  ? "Choose an open till for this cash payment."
+                  : "No open till. This held sale's till is closed, so replace the cash payment."
+                : openSessions.length
+                  ? "Cash goes into the open till."
+                  : "No open till. You can still take cash; it just isn't linked to a till."}
             </FieldDescription>
           </RecordFieldRow>
         ) : null}

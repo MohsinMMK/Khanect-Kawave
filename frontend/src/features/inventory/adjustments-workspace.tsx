@@ -24,6 +24,7 @@ import {
 } from "@/components/record-profile"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { FieldDescription, FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
@@ -39,9 +40,9 @@ import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { locationLabel } from "@/lib/location-label"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
-import { shopToday } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { useBusinessToday } from "@/lib/use-business-today"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
@@ -205,9 +206,9 @@ export function AdjustmentsWorkspace({
     queryFn: fetchOpenPeriods,
     enabled: isOwner && open,
   })
-  // Corrections save at today's Qatar date: preselect the one open period
-  // that contains it, and keep it changeable.
-  const [today] = useState(shopToday)
+  // Corrections save at the shop's business date: preselect the one open
+  // period that contains it, and keep it changeable.
+  const today = useBusinessToday({ enabled: isOwner && open })
   const correctionDate = useTransactionDate(periodId, {})
 
   const buildPayload = () =>
@@ -559,7 +560,7 @@ export function AdjustmentsWorkspace({
                   options={locationOptions}
                 />
                 {locations.query.isError ? (
-                  <p className="text-xs text-destructive">
+                  <FieldError>
                     Locations unavailable.{" "}
                     <Button
                       type="button"
@@ -569,7 +570,7 @@ export function AdjustmentsWorkspace({
                     >
                       Retry
                     </Button>
-                  </p>
+                  </FieldError>
                 ) : null}
               </RecordFieldRow>
               <PostingDateRows
@@ -588,10 +589,10 @@ export function AdjustmentsWorkspace({
                 }}
               />
               {periods.isSuccess && periods.data.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
+                <FieldDescription>
                   No open accounting period. Open one in Accounting before
                   saving a stock correction.
-                </p>
+                </FieldDescription>
               ) : null}
               <RecordFieldRow
                 label={reason === "other" ? "Note (required)" : "Note"}
@@ -613,7 +614,7 @@ export function AdjustmentsWorkspace({
             </RecordFieldSection>
             <section aria-label="Items" className="flex min-w-0 flex-col gap-2">
               {variants.isError ? (
-                <p className="text-xs text-destructive">
+                <FieldError>
                   Items unavailable.{" "}
                   <Button
                     type="button"
@@ -623,7 +624,7 @@ export function AdjustmentsWorkspace({
                   >
                     Retry
                   </Button>
-                </p>
+                </FieldError>
               ) : null}
               <AdjustmentDraftLinesTable
                 lines={lines}
@@ -707,10 +708,10 @@ export function AdjustmentsWorkspace({
                       options={supplierOptions}
                     />
                     {parties.isError ? (
-                      <p className="text-xs text-muted-foreground">
+                      <FieldDescription>
                         Suppliers could not be loaded. Reload the page to choose
                         one.
-                      </p>
+                      </FieldDescription>
                     ) : null}
                   </RecordFieldRow>
                 </RecordFieldSection>
@@ -723,7 +724,7 @@ export function AdjustmentsWorkspace({
                   <ShortageLotEditor
                     idPrefix={`Shortage row ${index + 1}`}
                     variantId={line.variant_id}
-                    locationId={locationId}
+                    locationId={correctionLocationId}
                     value={line.shortage_lots}
                     disabled={busy}
                     onChange={(shortage_lots) =>

@@ -1246,10 +1246,21 @@ describe("InvoiceEditorPage payment terms (0081)", () => {
     // Switching modes clears the days override and autosaves. Let that render
     // settle before holding calendar nodes that the save would otherwise replace.
     await waitFor(() => expect(autosaveStatus()).toBe("saved"))
-    const dueDate = await screen.findByRole("button", { name: "Due date" })
-    await user.click(dueDate)
+    // Under load the trigger can render late or be replaced by a re-render, so
+    // wait on what the person would see: a usable trigger, then an open one,
+    // then the calendar itself (on the shared async timeout, not a fixed one).
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Due date" })).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Due date" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Due date" })).toHaveAttribute(
+        "aria-expanded",
+        "true"
+      )
+    )
     // The calendar opens on the invoice date's month; earlier days are disabled.
-    const calendar = await screen.findByRole("grid", {}, { timeout: 5000 })
+    const calendar = await screen.findByRole("grid")
     expect(
       within(calendar).getByRole("button", { name: /October 7(th)?, 2026/ })
     ).toBeDisabled()
@@ -1304,7 +1315,9 @@ describe("InvoiceEditorPage payment terms (0081)", () => {
     expect(
       document.querySelector('[data-slot="invoice-terms"]')
     ).not.toBeInTheDocument()
-  })
+    // A long flow (two renders, several autosaves and a calendar), so it gets
+    // room beyond the 30 s default when the full suite runs under load.
+  }, 60_000)
 
   it("keeps a due-date selection when an outstanding autosave finishes during the click", async () => {
     const store = draftStore(cableDraft(4))

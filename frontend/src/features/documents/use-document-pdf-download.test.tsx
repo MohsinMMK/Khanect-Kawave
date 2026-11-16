@@ -181,7 +181,7 @@ describe("useDocumentPdfDownload", () => {
 
   it("requires a document refresh after a conflict before another request", async () => {
     delivery.createDocumentArtifact.mockRejectedValueOnce(
-      new ApiRequestError("version conflict", 409)
+      new ApiRequestError("version conflict", 409, "version_conflict")
     )
     const onReload = vi.fn(async () => undefined)
     const hook = renderDownload(sale(), onReload)
@@ -196,7 +196,7 @@ describe("useDocumentPdfDownload", () => {
 
   it("keeps the conflict lock when the refresh fails", async () => {
     delivery.createDocumentArtifact.mockRejectedValueOnce(
-      new ApiRequestError("version conflict", 409)
+      new ApiRequestError("version conflict", 409, "version_conflict")
     )
     const hook = renderDownload(
       sale(),

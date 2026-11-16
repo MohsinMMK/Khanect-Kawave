@@ -101,6 +101,12 @@ export function useViewNavigation({
   const isClient = useIsClient();
   const ready = isClient || ((dateProp ?? defaultDate) !== undefined && g.locale !== undefined);
   const [dateState, setDateState] = useState<Date | null>(() => defaultDate ?? null);
+  // a host that clears its date hands the calendar back where it last put it, not to a stale state
+  const [lastDateProp, setLastDateProp] = useState(dateProp);
+  if (dateProp !== lastDateProp) {
+    setLastDateProp(dateProp);
+    if (dateProp === undefined && lastDateProp !== undefined) setDateState(lastDateProp);
+  }
   // the uncontrolled anchor starts on the display zone's today, not the browser's
   const clientToday = useMemo(
     () => (isClient ? g.displayNow() : null),
@@ -200,14 +206,15 @@ export function useViewNavigation({
   );
 
   const goToday = useCallback(() => {
-    const next = todayAnchor(effectiveView);
+    // the display zone's today, like the first anchor: the browser's date can be a day off
+    const next = todayAnchor(effectiveView, g.displayNow());
     const dir: StepDirection = next.getTime() < startOfLocalDay(anchorDate).getTime() ? -1 : 1;
     setLastStep(dir);
     pendingSlide.current = dir;
     applyDate(next);
-  }, [effectiveView, anchorDate, applyDate]);
+  }, [effectiveView, anchorDate, applyDate, g]);
 
-  const range = useMemo(() => rangeOfView(view), [view]);
+  const range = useMemo(() => rangeOfView(view, g.displayNow), [view, g.displayNow]);
 
   // the surface's accessible name and the live-region sentence, built once so they can't drift
   const rangeLabel = useMemo(

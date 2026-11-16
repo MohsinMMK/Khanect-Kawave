@@ -16,6 +16,8 @@ import { SidebarShopMenu } from "./sidebar-shop-menu"
 const switchState = vi.hoisted(() => ({
   error: null as unknown,
   dismiss: vi.fn(),
+  // The shop the switch dialog was last asked about.
+  dialogFor: null as string | null,
 }))
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
@@ -52,7 +54,10 @@ vi.mock("@/features/settings/settings-sections", () => ({
   useSettingsSections: () => ({ visible: [] }),
 }))
 vi.mock("@/components/business-switcher", () => ({
-  SwitchShopDialog: () => null,
+  SwitchShopDialog: ({ businessId }: { businessId: string | null }) => {
+    switchState.dialogFor = businessId
+    return null
+  },
 }))
 vi.mock("@/components/create-shop-dialog", () => ({
   CreateShopDialog: () => null,
@@ -63,6 +68,7 @@ afterEach(() => {
   cleanup()
   switchState.error = null
   switchState.dismiss.mockReset()
+  switchState.dialogFor = null
 })
 
 describe("SidebarShopMenu", () => {
@@ -101,6 +107,33 @@ describe("SidebarShopMenu", () => {
     expect(branch).toHaveTextContent("A")
     const waiting = within(menu).getByRole("menuitemradio", { name: /Lusail/ })
     expect(waiting).toHaveTextContent("Owner · Waiting")
+  })
+
+  it("ignores the current shop and asks before switching to another", async () => {
+    const user = userEvent.setup()
+    render(
+      <SidebarProvider>
+        <SidebarShopMenu role="owner" onNavigate={vi.fn()} />
+      </SidebarProvider>
+    )
+    const trigger = screen.getByRole("button", {
+      name: /^Shop menu for Doha Mobile,/,
+    })
+    await user.click(trigger)
+    await user.click(
+      within(await screen.findByRole("menu")).getByRole("menuitemradio", {
+        name: /Doha Mobile/,
+      })
+    )
+    expect(switchState.dialogFor).toBeNull()
+
+    await user.click(trigger)
+    await user.click(
+      within(await screen.findByRole("menu")).getByRole("menuitemradio", {
+        name: /Al Wakra/,
+      })
+    )
+    expect(switchState.dialogFor).toBe("b-2")
   })
 
   it("shows why a switch was refused, and the notice can be hidden", async () => {

@@ -58,6 +58,7 @@ import { compressProductPhoto } from "@/lib/image-compress"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
+import { deviceStatusPhrase } from "@/lib/staff-labels"
 import type {
   CatalogCategory,
   LookedUpProduct,
@@ -709,7 +710,12 @@ export function useAddItem({
     const archived = archivedProductNote(variant)
     if (match.kind === "same-device") {
       const filled = fillFromItem(variant)
-      return `This phone is already in the shop as ${itemLabel(variant)}. Filled the ${filledWords(filled)} from that item; you may not need a new one.${archived}`
+      // A sold or written-off phone is recorded but no longer in the shop.
+      const recordedAs =
+        match.device.status === "available"
+          ? `This phone is already in the shop as ${itemLabel(variant)}.`
+          : `This phone is recorded as ${itemLabel(variant)} and is ${deviceStatusPhrase(match.device.status)}.`
+      return `${recordedAs} Filled the ${filledWords(filled)} from that item; you may not need a new one.${archived}`
     }
     if (match.variantIds.length > 1 && !contextual) {
       const filled = fillFromItem(variant, "product")

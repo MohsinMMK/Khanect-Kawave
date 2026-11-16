@@ -51,6 +51,7 @@ import {
 } from "./console-format"
 import { ConsoleList } from "./console-list"
 import { ConsoleChipButton, ConsoleChips } from "./console-peek"
+import { consoleRoleMay } from "./console-role"
 import { useConsoleEnded } from "./console-session"
 
 const SUPPORT_VIEWS_STORAGE_KEY = "kawave.console.support.views.v1"
@@ -292,6 +293,8 @@ export function ConsoleSupport({ operator }: { operator: ConsoleOperator }) {
     if (gone) ended()
   }, [ended, gone])
   const [marking, setMarking] = useState<string | null>(null)
+  // A Viewer cannot mark a request done, so the chip is not shown.
+  const mayMarkDone = consoleRoleMay(operator.role, "support.done")
   // One key per request, so a retry after a lost answer marks it once.
   const keys = useRef(new Map<string, string>())
 
@@ -381,7 +384,7 @@ export function ConsoleSupport({ operator }: { operator: ConsoleOperator }) {
           leading: tile(),
           chips: (request) => (
             <ConsoleChips label={t("console.support.caption")}>
-              {request.done_at ? null : (
+              {request.done_at || !mayMarkDone ? null : (
                 <ConsoleChipButton
                   icon={CheckmarkCircle02Icon}
                   label={t("console.support.mark")}

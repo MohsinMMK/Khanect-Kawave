@@ -2,6 +2,8 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { expect } from "vite-plus/test"
 import type { UserEvent } from "@testing-library/user-event"
 
+import { formatBusinessDate, formatTimeInZone } from "@/lib/qatar"
+
 /**
  * Pages the open calendar to `iso` (YYYY-MM-DD) and clicks it. Returns false
  * when the day already held the value, which a click would clear.
@@ -76,12 +78,7 @@ export function setCalendarTime(label: string, time: string): void {
 
 /** How a date field's trigger reads a chosen YYYY-MM-DD date. */
 export function shownDate(iso: string): string {
-  const [year, month, day] = iso.split("-").map(Number)
-  return new Intl.DateTimeFormat(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(year, month - 1, day, 12))
+  return formatBusinessDate(iso)
 }
 
 /** How a date-and-time field's trigger reads a chosen YYYY-MM-DDTHH:mm value. */
@@ -89,11 +86,6 @@ export function shownDateTime(wall: string): string {
   const [date, time] = wall.split("T")
   const [year, month, day] = date.split("-").map(Number)
   const [hours, minutes] = time.split(":").map(Number)
-  return new Intl.DateTimeFormat(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(year, month - 1, day, hours, minutes))
+  const instant = new Date(Date.UTC(year, month - 1, day, hours, minutes))
+  return `${formatBusinessDate(date)}, ${formatTimeInZone(instant, "UTC")}`
 }

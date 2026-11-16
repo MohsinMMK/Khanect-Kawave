@@ -20,15 +20,30 @@ const DOT_TONES: Record<StatusBadgeVariant, StatusTone> = {
   outline: "muted",
 }
 
+/**
+ * A status as registers and record sheets show it: a dot in its tone and
+ * the word, never a chip. Every status dot (documents, warranties) is this.
+ */
+export function StatusDot({
+  tone,
+  label,
+}: {
+  tone: StatusTone
+  label: string
+}) {
+  return <DatabaseStatusChip tone={tone}>{label}</DatabaseStatusChip>
+}
+
 function PresentationDot({
   presentation,
 }: {
   presentation: StatusPresentation
 }) {
   return (
-    <DatabaseStatusChip tone={DOT_TONES[presentation.variant]}>
-      {presentation.label}
-    </DatabaseStatusChip>
+    <StatusDot
+      tone={DOT_TONES[presentation.variant]}
+      label={presentation.label}
+    />
   )
 }
 

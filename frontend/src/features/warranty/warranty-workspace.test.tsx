@@ -597,11 +597,23 @@ function renderWarrantyWorkspace(path = "/warranties") {
     path: "/devices/$deviceId",
     component: () => <p>Device</p>,
   })
+  const devicesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices",
+    component: () => <p>Devices</p>,
+  })
+  const settingsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings/$section",
+    component: () => <p>Settings</p>,
+  })
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       warrantiesRoute,
       documentRoute,
       deviceRoute,
+      devicesRoute,
+      settingsRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   })
@@ -1338,6 +1350,10 @@ describe("WarrantyWorkspace", () => {
     expect(
       await within(peek).findByRole("button", { name: "Status: Open" })
     ).toBeInTheDocument()
+    // The device link opens the device's sheet on the register.
+    expect(
+      within(peek).getByRole("link", { name: "View device" })
+    ).toHaveAttribute("href", "/devices?device=dev-1")
     await user.click(
       screen.getAllByRole("button", { name: "More warranty actions" })[0]
     )
@@ -1346,6 +1362,34 @@ describe("WarrantyWorkspace", () => {
       screen.queryByRole("menuitem", { name: "New warranty terms" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("New warranty terms")).not.toBeInTheDocument()
+  })
+
+  it("links owners, and only owners, from warranty terms to Settings › Warranty", async () => {
+    authState.role = "owner"
+    installFetch()
+    const user = userEvent.setup()
+    const view = renderWarrantyWorkspace("/warranties?tab=policies")
+    await user.click(
+      (
+        await screen.findAllByRole("button", { name: "More warranty actions" })
+      )[0]
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "Warranty settings" })
+    ).toHaveAttribute("href", "/settings/warranty")
+    view.unmount()
+
+    authState.role = "accountant"
+    renderWarrantyWorkspace("/warranties?tab=policies")
+    await user.click(
+      (
+        await screen.findAllByRole("button", { name: "More warranty actions" })
+      )[0]
+    )
+    expect(await screen.findByRole("menu")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("menuitem", { name: "Warranty settings" })
+    ).not.toBeInTheDocument()
   })
 
   it("keeps the picker choice and draft through slow pages, a page retry and a rejected save", async () => {

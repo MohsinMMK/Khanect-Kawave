@@ -11,6 +11,7 @@ import type {
   KloqProps,
 } from "@/components/kloq"
 import { SidebarProvider } from "@/components/ui/sidebar"
+import { AppearanceProvider } from "@/lib/appearance-context"
 import { ApiRequestError } from "@/lib/http"
 
 import type {
@@ -27,8 +28,10 @@ import { CalendarWorkspace } from "./calendar-workspace"
  * kloq itself needs layout jsdom lacks, so a stand-in takes its place: it
  * keeps the props the page passes, draws each event as a button the way
  * kloq's chips are marked (`data-cal-event`), and reports a click on one
- * through `onEventClick` as kloq's day and week grids do. Saves go through
- * the page's own `onCommit`, exactly as kloq's controlled store calls it.
+ * through `onEventClick` only where kloq does, in the day and week grids
+ * (week is kloq's default view). In month and the other views the page's
+ * own click handler must open it. Saves go through the page's own
+ * `onCommit`, exactly as kloq's controlled store calls it.
  */
 const kloq = vi.hoisted(() => ({ props: null as KloqProps | null }))
 vi.mock("@/components/kloq", async (importOriginal) => {
@@ -36,6 +39,8 @@ vi.mock("@/components/kloq", async (importOriginal) => {
   const { createElement } = await import("react")
   function StandInKloq(props: KloqProps) {
     kloq.props = props
+    const reportsClicks =
+      props.view === undefined || props.view === "day" || props.view === "week"
     return createElement(
       "div",
       null,
@@ -46,7 +51,9 @@ vi.mock("@/components/kloq", async (importOriginal) => {
             key: event.id,
             type: "button",
             "data-cal-event": event.id,
-            onClick: () => props.onEventClick?.(event, event.id),
+            onClick: reportsClicks
+              ? () => props.onEventClick?.(event, event.id)
+              : undefined,
           },
           event.title
         )
@@ -54,8 +61,13 @@ vi.mock("@/components/kloq", async (importOriginal) => {
       props.children
     )
   }
-  StandInKloq.Toolbar = ({ children }: { children?: React.ReactNode }) =>
-    createElement("div", null, children)
+  StandInKloq.Toolbar = ({
+    className,
+    children,
+  }: {
+    className?: string
+    children?: React.ReactNode
+  }) => createElement("div", { className }, children)
   StandInKloq.Nav = () => null
   return { ...actual, Kloq: StandInKloq }
 })
@@ -252,15 +264,27 @@ function CalendarAtAddress({ initial }: { initial: CalendarSearch }) {
   )
 }
 
-async function renderCalendar(initial: CalendarSearch = {}) {
+async function renderCalendar(
+  initial: CalendarSearch = {},
+  { theme }: { theme?: "light" | "dark" } = {}
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  // The provider reads the saved choice first; an empty store means System.
+  if (theme) window.localStorage.setItem("theme", theme)
+  const page = (
+    <SidebarProvider>
+      <CalendarAtAddress initial={initial} />
+    </SidebarProvider>
+  )
   render(
     <QueryClientProvider client={client}>
-      <SidebarProvider>
-        <CalendarAtAddress initial={initial} />
-      </SidebarProvider>
+      {theme ? (
+        <AppearanceProvider defaultTheme={theme}>{page}</AppearanceProvider>
+      ) : (
+        page
+      )}
     </QueryClientProvider>
   )
   showRange(NOVEMBER)
@@ -498,6 +522,19 @@ describe("CalendarWorkspace record dates", () => {
     expect(navigate).toHaveBeenCalledTimes(1)
     expect(navigate).toHaveBeenCalledWith(destination)
   })
+
+  it("opens the record once from month, where kloq reports no click", async () => {
+    const user = userEvent.setup()
+    await renderCalendar({ view: "month" })
+    expect(props().view).toBe("month")
+
+    await user.click(
+      screen.getByRole("button", { name: "Invoice INV-0042 due" })
+    )
+
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(navigate).toHaveBeenCalledWith(destination)
+  })
 })
 
 function activityEntry(overrides: Partial<ActivityEntry> = {}): ActivityEntry {
@@ -715,6 +752,18 @@ describe("CalendarWorkspace activity", () => {
     expect(props().date).toBeUndefined()
   })
 
+  it("paints in the app's colour scheme, and leaves it to kloq without one", async () => {
+    await renderCalendar()
+    expect(props().scheme).toBeUndefined()
+    cleanup()
+    kloq.props = null
+
+    await renderCalendar({}, { theme: "dark" })
+    expect(props().scheme).toBe("dark")
+    document.documentElement.classList.remove("dark")
+    window.localStorage.removeItem("theme")
+  })
+
   it("says so when the counts cannot load, and retries both", async () => {
     api.fetchCalendarActivity.mockRejectedValue(new Error("offline"))
     await renderCalendar()
@@ -738,5 +787,15 @@ describe("CalendarWorkspace activity", () => {
       expect(api.fetchCalendarRange).toHaveBeenCalled()
       expect(api.fetchCalendarActivity).toHaveBeenCalled()
     })
+    // The retry failed too, so the message comes back for it.
+    await waitFor(() => expect(loadToasts()).toBe(2))
   })
 })
+
+/** How many times the page said the calendar could not load. */
+function loadToasts(): number {
+  return toasts.error.mock.calls.filter(
+    ([, options]) =>
+      (options as { id?: string } | undefined)?.id === "calendar-load"
+  ).length
+}

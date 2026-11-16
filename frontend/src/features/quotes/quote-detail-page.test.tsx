@@ -663,7 +663,6 @@ describe("Quote record page", () => {
         idempotency_key: expect.any(String),
         expected_version: 4,
         period_id: "period-1",
-        memo: "Sales order fulfillment",
         lines: [{ work_line_id: "line-1", quantity: "1" }],
         settlements: [{ method: "on_account", amount: "10.00" }],
       },

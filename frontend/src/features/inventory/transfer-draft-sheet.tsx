@@ -149,9 +149,12 @@ export function TransferDraftSheet({
       onOpenChange={onOpenChange}
       onCloseComplete={reset}
       title="New transfer"
-      dirty={dirty}
-      // An unconfirmed save holds the sheet open for the identical retry.
-      pending={pending}
+      // An unconfirmed save is kept by the page, which offers the identical
+      // retry once the sheet closes, so closing then discards nothing.
+      dirty={dirty && !uncertain}
+      // Only a save in flight holds the sheet open; the page's leave guard
+      // still keeps an unconfirmed one from being left behind.
+      pending={saving}
       form={{
         noValidate: true,
         onSubmit: (event) => {

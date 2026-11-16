@@ -189,14 +189,17 @@ export const EventBlock = memo(function EventBlock({
       >
         {compact ? (
           <span className="truncate text-xs font-medium leading-none">
-            {title}{" "}
+            <bdi>{title}</bdi>{" "}
             <span className="ml-0.5" style={{ color: EVENT_TIME_CSS }} data-slot="event-time">
               {timeText}
             </span>
           </span>
         ) : (
           <>
-            <span className="truncate text-(length:--kloq-event-font-size) font-medium leading-tight">
+            <span
+              dir="auto"
+              className="truncate text-(length:--kloq-event-font-size) font-medium leading-tight"
+            >
               {title}
             </span>{" "}
             <span

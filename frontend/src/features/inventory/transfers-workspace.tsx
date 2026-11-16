@@ -463,7 +463,20 @@ export function TransfersWorkspace({
           <AlertTitle>We couldn't confirm the transfer was saved</AlertTitle>
           <AlertDescription>
             Try again before going back — it won't be saved twice.
-            {retainedAction ? (
+            {draftUncertain && !draftOpen ? (
+              // The New transfer sheet may close while its save is
+              // unconfirmed; the page keeps the request and resends it.
+              <Button
+                type="button"
+                disabled={create.isPending}
+                onClick={() => {
+                  if (draftCommand.current && !create.isPending)
+                    create.mutate(draftCommand.current)
+                }}
+              >
+                Try again
+              </Button>
+            ) : retainedAction ? (
               <Button
                 type="button"
                 disabled={movement.isPending}

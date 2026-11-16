@@ -214,7 +214,9 @@ describe("SetupChecklist", () => {
     expect(
       await screen.findByText("Setup steps could not be loaded.")
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
+    expect(
+      screen.getByRole("button", { name: "Reload checklist" })
+    ).toBeEnabled()
     expect(
       screen.queryByRole("link", { name: /Open catalog/ })
     ).not.toBeInTheDocument()

@@ -70,6 +70,9 @@ import {
   ValuedDevicesTable,
 } from "./report-tables"
 
+/** The server returns at most this many general ledger lines (reports.rs). */
+const GENERAL_LEDGER_LINE_LIMIT = 2000
+
 /** The server's CSV for a report; the general ledger has none. */
 function fetchReportCsv(
   report: Exclude<ReportKind, "general_ledger">,
@@ -483,13 +486,23 @@ export function ReportsPanel({
     }
     if (!isLedgerLines(data)) return <InvalidReport onRetry={retry} />
     return (
-      <LedgerTable
-        rows={data.map((row, index) => ({
-          ...row,
-          id: `${row.journal_id}-${index}`,
-        }))}
-        resetKey={appliedAccountId}
-      />
+      <>
+        {data.length >= GENERAL_LEDGER_LINE_LIMIT ? (
+          <Alert>
+            <AlertTitle>Showing the first 2,000 entries</AlertTitle>
+            <AlertDescription>
+              Narrow the dates to see the rest.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <LedgerTable
+          rows={data.map((row, index) => ({
+            ...row,
+            id: `${row.journal_id}-${index}`,
+          }))}
+          resetKey={appliedAccountId}
+        />
+      </>
     )
   }
 

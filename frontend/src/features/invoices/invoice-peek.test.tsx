@@ -381,7 +381,7 @@ describe("InvoicePeek owner edit", () => {
     // The 30-day terms hold: the due date moves back two days too.
     expect(
       within(shown).getByRole("button", { name: "Due date" })
-    ).toHaveTextContent("Nov 05, 2026")
+    ).toHaveTextContent("5 Nov 2026")
 
     await user.click(
       within(shown).getByRole("button", { name: "Save changes" })

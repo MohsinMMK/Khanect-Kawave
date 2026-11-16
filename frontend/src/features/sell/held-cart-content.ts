@@ -17,7 +17,12 @@ import type {
   PosHeldCartView,
   ResolvedPrice,
 } from "@/lib/types"
-import { addMoney, moneyPositive, parseStaffMoney } from "@/lib/money"
+import {
+  addMoney,
+  moneyPositive,
+  parseStaffMoney,
+  zeroMoney,
+} from "@/lib/money"
 import type { CartLine } from "./sell-cart"
 import { flagRepeatedLines } from "./sale-lines"
 import type { SaleAppliedPayment, SalePaymentMethod } from "./sale-payments"
@@ -54,7 +59,7 @@ export function heldCartContent({
   const tender = { ...settlement }
   if (plannedMethod && plannedAmount?.trim()) {
     // The next unapplied payment is intent only; never record received cash.
-    const current = parseStaffMoney(tender[plannedMethod] || "0.00")
+    const current = parseStaffMoney(tender[plannedMethod] || zeroMoney())
     const planned = parseStaffMoney(plannedAmount)
     if (planned && current) tender[plannedMethod] = addMoney(current, planned)
   }
@@ -62,7 +67,7 @@ export function heldCartContent({
     schema_version: 1,
     party_id: partyId || null,
     memo: memo || null,
-    discount_amount: parseStaffMoney(discount || "0.00") ?? discount,
+    discount_amount: parseStaffMoney(discount || zeroMoney()) ?? discount,
     manual_discount_reason: manualDiscountReason.trim() || null,
     warranty_policy_id: warrantyId || null,
     lines: lines.map((line) => ({
@@ -246,12 +251,12 @@ export async function resumeHeldCart(
         (session) => session.id === intent.cash_session_id
       )
       savedTillUnavailable = Boolean(intent.cash_session_id && !savedTill)
-      tillNeedsSelection =
-        savedTillUnavailable || (!savedTill && openSessions.length > 1)
+      // A shop has at most one open till (the database allows no more).
+      tillNeedsSelection = savedTillUnavailable
       settlement.cash_session_id = savedTill
         ? savedTill.id
-        : !intent.cash_session_id && openSessions.length === 1
-          ? openSessions[0]!.id
+        : !intent.cash_session_id
+          ? (openSessions[0]?.id ?? "")
           : ""
     }
     if (intent.amount && Number(intent.amount) > 0)

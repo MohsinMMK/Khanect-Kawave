@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vite-plus/test"
@@ -727,10 +727,33 @@ describe("preset fidelity", () => {
     expect(unknown).toEqual([])
   })
 
-  it("adds no custom variant beyond dark mode", () => {
-    const stylesheet = readFileSync(path.join(SOURCE_ROOT, "index.css"), "utf8")
-    const variants = [...stylesheet.matchAll(/@custom-variant\s+([\w-]+)/g)]
-    expect(variants.map((match) => match[1])).toEqual(["dark"])
+  it("adds no custom variant beyond dark mode and shadcn's vendored states", () => {
+    // Every stylesheet under src/, not only index.css: a variant declared in an
+    // imported or feature stylesheet is just as global.
+    const options = { recursive: true, encoding: "utf8" } as const
+    const variants: string[] = []
+    for (const file of readdirSync(SOURCE_ROOT, options).sort()) {
+      if (!file.endsWith(".css")) continue
+      const stylesheet = readFileSync(path.join(SOURCE_ROOT, file), "utf8")
+      for (const match of stylesheet.matchAll(/@custom-variant\s+([\w-]+)/g))
+        variants.push(`${file.split(path.sep).join("/")}: ${match[1]}`)
+    }
+    expect(variants).toEqual([
+      "index.css: dark",
+      // Vendored as delivered from shadcn@4.21.0's tailwind.css
+      // (docs/development.md); the coss primitives' data-* classes need them.
+      ...[
+        "open",
+        "closed",
+        "checked",
+        "unchecked",
+        "selected",
+        "disabled",
+        "active",
+        "horizontal",
+        "vertical",
+      ].map((state) => `styles/shadcn.css: data-${state}`),
+    ])
   })
 
   it("keeps the declarations the baseline reads", () => {

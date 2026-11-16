@@ -26,6 +26,9 @@ import {
   type CreditDraft,
   type CreditNote,
 } from "@/lib/credit-notes"
+import { fetchOpenPeriods } from "@/lib/api"
+import { useBusinessToday } from "@/lib/use-business-today"
+import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
@@ -91,6 +94,26 @@ export function CreditNotesPanel({
       setValidation(null)
     }
   }
+  // A credit note posts at the shop's business date: preselect the one open
+  // period that holds it (the field reads the same cached list).
+  const periods = useQuery({
+    queryKey: keys.openPeriods,
+    queryFn: fetchOpenPeriods,
+    enabled: creating,
+  })
+  const today = useBusinessToday({ enabled: creating })
+  const { markTouched: markPeriodTouched, reset: resetPeriodDefault } =
+    useDefaultPeriod({
+      periods: periods.data,
+      effectiveDate: today,
+      value: period,
+      onChange: setPeriod,
+      locked: command.frozen || !creating,
+    })
+  // Each new proposal follows the date's period again.
+  useEffect(() => {
+    if (creating) resetPeriodDefault()
+  }, [creating, resetPeriodDefault])
   useEffect(() => {
     if (creating) {
       form.current?.scrollIntoView?.({ block: "nearest" })
@@ -258,7 +281,10 @@ export function CreditNotesPanel({
                   <PeriodField
                     id="allowance-period"
                     value={period}
-                    onChange={setPeriod}
+                    onChange={(next) => {
+                      markPeriodTouched()
+                      setPeriod(next)
+                    }}
                   />
                   <Field>
                     <FieldLabel htmlFor="allowance-disposition">

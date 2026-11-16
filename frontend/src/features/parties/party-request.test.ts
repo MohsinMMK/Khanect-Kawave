@@ -15,10 +15,11 @@ const PROFILE = {
 }
 
 // A frozen capture of the pre-split inline construction from
-// PartyCreateSheet.onSubmit. A second copy of the builder logic would stay
-// green if both copies drifted; this string fails on any byte change.
+// PartyCreateSheet.onSubmit, with notes sent as typed (stored verbatim). A
+// second copy of the builder logic would stay green if both copies drifted;
+// this string fails on any byte change.
 const CREATE_BASE =
-  '{"display_name":"Corner Store","entity_type":"company","is_customer":true,"is_supplier":true,"phone":"5551234","email":"shop@example.com","notes":"Prefers morning delivery","source_context":"directory","legal_name":"Corner Store LLC","address":"Souq Street 4","contact_name":"Buyer","customer_group_id":"group-1","customer_payment_terms_days":30,"supplier_payment_terms_days":14}'
+  '{"display_name":"Corner Store","entity_type":"company","is_customer":true,"is_supplier":true,"phone":"5551234","email":"shop@example.com","notes":" Prefers morning delivery\\n","source_context":"directory","legal_name":"Corner Store LLC","address":"Souq Street 4","contact_name":"Buyer","customer_group_id":"group-1","customer_payment_terms_days":30,"supplier_payment_terms_days":14}'
 
 describe("party request builders", () => {
   it("builds the create body byte-identical to the captured base", () => {
@@ -29,7 +30,7 @@ describe("party request builders", () => {
       isSupplier: true,
       phone: " 5551234 ",
       email: " shop@example.com ",
-      notes: " Prefers morning delivery ",
+      notes: " Prefers morning delivery\n",
       profile: PROFILE,
       books: true,
       customerGroupId: "group-1",
@@ -67,6 +68,18 @@ describe("party field patch", () => {
     expect(
       buildPartyFieldPatch(party, { field: "display_name", value: " Store " })
     ).toEqual({ display_name: "Store", is_customer: true, is_supplier: false })
+    // Notes are stored as typed: spaces and line breaks stay.
+    expect(
+      buildPartyFieldPatch(party, {
+        field: "notes",
+        value: "  Gate code 12\n  Ring twice ",
+      })
+    ).toEqual({
+      display_name: "Corner Store",
+      is_customer: true,
+      is_supplier: false,
+      notes: "  Gate code 12\n  Ring twice ",
+    })
 
     expect(
       buildPartyFieldPatch(party, { field: "contact_name", value: "  " })

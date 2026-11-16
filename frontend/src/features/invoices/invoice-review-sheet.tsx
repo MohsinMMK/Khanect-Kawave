@@ -33,7 +33,7 @@ import { fetchOpenPeriods } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { INVOICE_DRAFT_POSTING_REJECTIONS } from "@/lib/invoice-drafts"
-import { moneyEqual, moneyPositive } from "@/lib/money"
+import { moneyEqual, moneyPositive, zeroMoney } from "@/lib/money"
 import { shopCurrency } from "@/lib/shop-location"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
@@ -61,7 +61,7 @@ import {
 type InvoiceReviewTotals = {
   draftGross: string | null
   draftNet: string | null
-  /** Total staff line discounts ("0.00" for none). */
+  /** Total staff line discounts (zero for none). */
   lineDiscount?: string | null
   cartSettled: boolean
   promotionToken: string | null | undefined
@@ -162,10 +162,11 @@ export function InvoiceReviewSheet({
 
   const tenderTotal = settlementsDraftTotal(settlement, true)
   const hasOnAccount = Boolean(settlement.on_account.trim())
-  const zeroNet = totals.draftNet === "0.00"
+  const zeroNet =
+    totals.draftNet !== null && moneyEqual(totals.draftNet, zeroMoney())
   const lineDiscounts = hasLineDiscounts(lines)
   const staffDiscounted =
-    lineDiscounts || moneyPositive(state.discount.trim() || "0.00")
+    lineDiscounts || moneyPositive(state.discount.trim() || zeroMoney())
   // Terms follow the transaction date chosen here (Qatar business date).
   const invoiceDate =
     transactionDate.state.effectiveDate ??

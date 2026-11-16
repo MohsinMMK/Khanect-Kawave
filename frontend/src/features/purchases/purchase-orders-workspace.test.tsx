@@ -24,9 +24,10 @@ import type {
   PurchaseOrderSummary,
   ReorderSuggestion,
 } from "@/lib/types"
-import { shopToday } from "@/lib/qatar"
+import { formatBusinessDate, shopToday } from "@/lib/qatar"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 import { openToolbarSearch } from "@/test/toolbar-search"
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import {
   validatePurchaseOrdersSearch,
   type PurchaseOrdersSearch,
@@ -327,6 +328,10 @@ async function buildValidOrder(user: ReturnType<typeof userEvent.setup>) {
 }
 
 function choiceResponse(input: string, method = "GET") {
+  // Receipts default their period from the shop's business date.
+  if (input.endsWith("/api/transaction-date")) {
+    return json(foundationDateReadiness(shopToday()))
+  }
   if (input.endsWith("/api/parties")) {
     return json([
       {
@@ -423,7 +428,9 @@ async function completeReceipt(user: ReturnType<typeof userEvent.setup>) {
   if (period) {
     await user.click(period)
     await user.click(
-      await screen.findByRole("option", { name: "September 2026 2026-09-01" })
+      await screen.findByRole("option", {
+        name: `September 2026 · ${formatBusinessDate("2026-09-01")}`,
+      })
     )
   }
   await user.click(
@@ -1036,6 +1043,8 @@ describe("PurchaseOrdersWorkspace", () => {
         if (input.endsWith("/api/purchase-orders") && method === "POST") {
           return json(order("draft", 1), 201)
         }
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness(shopToday()))
         return json({ error: { code: "not_found", message: input } }, 404)
       })
     )
@@ -1308,6 +1317,8 @@ describe("PurchaseOrdersWorkspace", () => {
         if (input.endsWith("/api/purchase-orders/order-1/cancel")) {
           return json(order("cancelled", 4))
         }
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness(shopToday()))
         return json({ error: { code: "not_found", message: input } }, 404)
       })
     )
@@ -1408,7 +1419,7 @@ describe("PurchaseOrdersWorkspace", () => {
     expect(await screen.findByText("Not permitted")).toBeInTheDocument()
     expect(
       screen.getByText(
-        "Your role can't view purchase orders. Ask the owner or an accountant."
+        "You can't view purchase orders. Ask the owner or an accountant."
       )
     ).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
@@ -1464,6 +1475,8 @@ describe("PurchaseOrdersWorkspace", () => {
         ) {
           return json(order("draft", 3))
         }
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness(shopToday()))
         return json({ error: { code: "not_found", message: input } }, 404)
       })
     )
@@ -1545,6 +1558,8 @@ describe("PurchaseOrdersWorkspace", () => {
             201
           )
         }
+        if (input.endsWith("/api/transaction-date"))
+          return json(foundationDateReadiness(shopToday()))
         return json({ error: { code: "not_found", message: input } }, 404)
       })
     )

@@ -271,7 +271,7 @@ export function quoteMenuActions({
       label: "Download PDF…",
       disabledReason: caps.exportPdf
         ? undefined
-        : "Your role cannot export documents.",
+        : "You can't export documents.",
     })
   actions.push({ id: "reload", label: "Reload" })
   // Once part of an order is invoiced the server refuses to cancel it, so

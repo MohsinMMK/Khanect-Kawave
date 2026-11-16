@@ -1,6 +1,6 @@
 import { PackageReceive01Icon } from "@hugeicons/core-free-icons"
 import { useQuery } from "@tanstack/react-query"
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 
 import type {
   DatabaseOption,
@@ -32,6 +32,7 @@ import {
   movementFace,
   movementFilters,
   movementFiltersOf,
+  movementDeviceText,
   movementGroups,
   movementQueryOf,
   movementRowLabel,
@@ -155,12 +156,36 @@ export function StockMovementsWorkspace({
   )
   const groups = useMemo(() => movementGroups(), [])
 
-  // Rows name the device by its IMEI or serial (never its raw id): only the
-  // devices on screen are looked up.
-  const [shownDevices, setShownDevices] = useState<readonly (string | null)[]>(
-    []
+  // Rows name the device by its IMEI or serial (never its raw id). The
+  // server sends them on each row; only a row without them (an older
+  // server) looks its device up.
+  const [shownRows, setShownRows] = useState<readonly StockMovement[]>([])
+  const rowDeviceNames = useMemo(() => {
+    const names = new Map<string, string>()
+    for (const row of shownRows) {
+      const text = movementDeviceText(row)
+      if (row.device_id && text !== undefined) names.set(row.device_id, text)
+    }
+    return names
+  }, [shownRows])
+  const unnamedDevices = useMemo(
+    () =>
+      shownRows.flatMap((row) =>
+        row.device_id && !rowDeviceNames.has(row.device_id)
+          ? [row.device_id]
+          : []
+      ),
+    [shownRows, rowDeviceNames]
   )
-  const { deviceLabel } = useDeviceLabels(shownDevices, canView)
+  const { deviceLabel: lookedUpLabel } = useDeviceLabels(
+    unnamedDevices,
+    canView
+  )
+  const deviceLabel = useCallback(
+    (deviceId: string) =>
+      rowDeviceNames.get(deviceId) ?? lookedUpLabel(deviceId),
+    [rowDeviceNames, lookedUpLabel]
+  )
   const columns = useMemo(
     () => movementColumns({ deviceLabel, locationOptions }),
     [deviceLabel, locationOptions]
@@ -240,7 +265,7 @@ export function StockMovementsWorkspace({
       url={{ search, onChange: onSearchChange }}
       access={{ allowed: canView, action: "view stock history" }}
       legacy={MOVEMENT_LEGACY_LINKS}
-      onShownRows={(rows) => setShownDevices(rows.map((row) => row.device_id))}
+      onShownRows={setShownRows}
       record={{
         layoutStorageKey: STOCK_MOVEMENT_LAYOUT_STORAGE_KEY,
         fullPage: "in-place",
@@ -250,7 +275,11 @@ export function StockMovementsWorkspace({
           <StockMovementSheet
             movement={slot.row}
             onClose={slot.onClose}
-            deviceLabel={deviceLabel}
+            deviceLabel={(deviceId) =>
+              (slot.row && deviceId === slot.row.device_id
+                ? movementDeviceText(slot.row)
+                : undefined) ?? deviceLabel(deviceId)
+            }
             sheetLayout={slot.sheetLayout}
             presentation={slot.presentation}
             ids={slot.ids}

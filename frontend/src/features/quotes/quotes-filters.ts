@@ -83,14 +83,19 @@ export function salesWorkPartyName(row: Pick<SalesWorkSummary, "party_name">) {
 /**
  * True when a sent quote is still waiting on the customer but its validity
  * has ended. Accepting it needs a new revision first (docs/specs/quotes.md).
+ * Reads the server's `expired` flag so a wrong browser clock cannot change
+ * the badge; only a row without it falls back to comparing `expires_at`.
  */
 export function quoteExpired(
-  row: Pick<SalesWorkSummary, "status" | "quote_state" | "expires_at">,
+  row: Pick<
+    SalesWorkSummary,
+    "status" | "quote_state" | "expires_at" | "expired"
+  >,
   now: Date = new Date()
 ): boolean {
+  if (row.status !== "issued" || row.quote_state !== "pending") return false
+  if (row.expired !== undefined) return row.expired
   return (
-    row.status === "issued" &&
-    row.quote_state === "pending" &&
     row.expires_at !== null &&
     new Date(row.expires_at).getTime() <= now.getTime()
   )

@@ -62,10 +62,9 @@ export function SettlementFields({
   const openSessions = (sessions.data ?? []).filter(
     (session) => session.status === "open"
   )
-  // Default only when there is exactly one open till. With several open
-  // sessions the choice is the caller's, and blank stays valid (no till).
-  const defaultSessionId =
-    openSessions.length === 1 ? (openSessions[0]?.id ?? "") : ""
+  // A shop has at most one open till (the database allows no more); default
+  // to it. Blank stays valid (no till).
+  const defaultSessionId = openSessions[0]?.id ?? ""
   const valueRef = useRef(value)
   const onChangeRef = useRef(onChange)
   const [touched, setTouched] = useState<Record<string, boolean>>({})
@@ -135,17 +134,12 @@ export function SettlementFields({
       ? "Loading open tills. The saved selection is kept."
       : "Loading open tills."
   } else if (!selectedSessionId) {
-    sessionHint =
-      openSessions.length > 1
-        ? "Choose which open till this cash payment belongs to. Cash can be saved without a till."
-        : openSessions.length === 1
-          ? "One open till is available. Cash can be saved without a till."
-          : "No open till. Cash can still be saved without one."
+    sessionHint = openSessions.length
+      ? "One open till is available. Cash can be saved without a till."
+      : "No open till. Cash can still be saved without one."
   } else {
     sessionHint = selectedSessionKnown
-      ? openSessions.length === 1
-        ? "The only open till is selected. Cash will be recorded in it."
-        : "Cash will be recorded in the chosen till."
+      ? "The only open till is selected. Cash will be recorded in it."
       : "Selected till is not in the open list. The saved selection is kept."
   }
 

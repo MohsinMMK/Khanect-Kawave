@@ -685,7 +685,7 @@ function WizardEditor({
           disabled={inFlight || reloading}
           onClick={retryHeld}
         >
-          Retry
+          {t("home.onboarding.retrySave")}
         </Button>
       ) : null}
       {awaitingSession && !uncertain && error ? (
@@ -694,7 +694,7 @@ function WizardEditor({
           disabled={inFlight}
           onClick={() => void retrySession()}
         >
-          Retry
+          {t("home.onboarding.retryFinish")}
         </Button>
       ) : null}
       {blocked ? (

@@ -19,6 +19,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useT } from "@/lib/i18n/i18n"
 
 /** Inline help uses a quiet 24px glyph button with a 44px hit area. */
 export function AccountHelp({
@@ -62,13 +63,16 @@ export function AccountPasswordInput({
   visible: boolean
   onVisibilityChange: (visible: boolean) => void
 }) {
+  const t = useT()
   return (
     <InputGroup>
       <InputGroupInput {...props} type={visible ? "text" : "password"} />
       <InputGroupAddon align="inline-end">
         <InputGroupButton
           size="icon"
-          aria-label={visible ? "Hide password" : "Show password"}
+          aria-label={t(
+            visible ? "shell.password.hide" : "shell.password.show"
+          )}
           aria-controls={props.id}
           aria-pressed={visible}
           onClick={() => onVisibilityChange(!visible)}

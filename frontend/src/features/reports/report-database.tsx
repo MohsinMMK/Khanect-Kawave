@@ -337,7 +337,7 @@ function documentColumn(): ReportColumn {
   }
 }
 
-/** A device row's link to the device (Stock age). */
+/** A device row's link to the device's sheet over the register (Stock age). */
 function detailsColumn(): ReportColumn {
   return {
     id: "details",
@@ -352,8 +352,8 @@ function detailsColumn(): ReportColumn {
       <DatabaseReadCell wrapped={wrapped}>
         {row.device_id ? (
           <Link
-            to="/devices/$deviceId"
-            params={{ deviceId: row.device_id }}
+            to="/devices"
+            search={{ device: row.device_id }}
             className={buttonVariants({ variant: "link", size: "text-link" })}
           >
             View device
@@ -362,6 +362,13 @@ function detailsColumn(): ReportColumn {
       </DatabaseReadCell>
     ),
   }
+}
+
+/** The plain word for a return's document type, never the raw code (RET-2). */
+export function returnKindLabel(docType: string | null | undefined) {
+  if (docType === "sale_return") return "Customer return"
+  if (docType === "purchase_return") return "Supplier return"
+  return text(docType)
 }
 
 /** The Location column offers the Location filter from its header menu. */
@@ -415,7 +422,7 @@ export function reportColumns(
           "kind",
           "Return",
           DeliveryReturn01Icon,
-          (row) => text(row.doc_type),
+          (row) => returnKindLabel(row.doc_type),
           { type: "select" }
         ),
         locationColumn(),

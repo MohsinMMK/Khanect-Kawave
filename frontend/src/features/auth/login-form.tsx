@@ -25,6 +25,7 @@ import {
   type GoogleResultCode,
 } from "@/lib/google-sign-in"
 import { ApiRequestError } from "@/lib/http"
+import type { LoginNotice } from "./login-notice"
 
 type LoginErrors = {
   username?: string
@@ -36,6 +37,18 @@ type ServerError = {
   title: string
   message: string
   retryable: boolean
+  /** A notice rather than a failure. */
+  variant?: "default"
+}
+
+/** Why the person was sent here, from `/login?notice=…`. */
+const LOGIN_NOTICES: Record<LoginNotice, ServerError> = {
+  password_changed: {
+    title: "Password changed",
+    message: "Sign in again with your new password.",
+    retryable: false,
+    variant: "default",
+  },
 }
 
 /**
@@ -45,12 +58,15 @@ type ServerError = {
  * accounts and sign-in (`features/console/console-sign-in.tsx`).
  *
  * A sign-in or sign-out starts a new session workspace, which remounts this
- * form, so what has to outlast one travels in the URL: the Google result.
+ * form, so what has to outlast one travels in the URL: the Google result
+ * and the notice (a changed password signs every session out).
  */
 export function LoginForm({
   googleResult,
+  notice,
 }: {
   googleResult?: GoogleResultCode
+  notice?: LoginNotice
 } = {}) {
   const { login } = useAuth()
   const navigate = useNavigate()
@@ -59,7 +75,9 @@ export function LoginForm({
   const [serverError, setServerError] = useState<ServerError | null>(() =>
     googleResult
       ? { ...googleResultMessage(googleResult), retryable: false }
-      : null
+      : notice
+        ? LOGIN_NOTICES[notice]
+        : null
   )
   const status = useQuery({
     queryKey: keys.publicLifecycleStatus,
@@ -222,6 +240,7 @@ export function LoginForm({
   const alert = serverError ? (
     <AccountAlert
       title={serverError.title}
+      variant={serverError.variant}
       action={
         serverError.retryable ? (
           <Button type="button" variant="outline" onClick={() => void submit()}>

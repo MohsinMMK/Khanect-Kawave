@@ -4,7 +4,6 @@ export const homeEn = {
   "home.accountingPeriod": "Books",
   "home.till": "Till",
   "home.unavailable": "Unavailable",
-  "home.tryAgain": "Try again",
   "home.shopDetails": "Shop details",
   "home.addFirstProduct": "Add your first product",
 
@@ -51,6 +50,7 @@ export const homeEn = {
   "home.alerts.checking": "Checking what needs attention.",
   "home.alerts.loadFailed": "Could not load this list. Try again.",
   "home.alerts.empty": "No current actions need attention.",
+  "home.alerts.reload": "Reload alerts",
 
   // Sales & customers tasks
   "home.sales.heading": "Sales & customers",
@@ -82,6 +82,7 @@ export const homeEn = {
   "home.setup.title": "Setup checklist",
   "home.setup.progress": "{done} of {total} done",
   "home.setup.loadFailed": "Setup steps could not be loaded.",
+  "home.setup.reload": "Reload checklist",
   "home.setup.product.text":
     "Brand, model and price. Scan its barcode so the till finds it.",
   "home.setup.stock": "Add your starting stock or record a purchase",
@@ -95,6 +96,18 @@ export const homeEn = {
     "Optional. Cashiers and your accountant get their own sign-in.",
   "home.setup.done": "Done",
   "home.setup.toDo": "To do",
+
+  // Setup wizard retries
+  "home.onboarding.retrySave": "Retry saving setup",
+  "home.onboarding.retryFinish": "Retry finishing setup",
+
+  // Page that could not open (router error and not-found pages)
+  "home.routeError.title": "This page could not be opened",
+  "home.routeError.text": "Check the connection and try again.",
+  "home.routeError.missingTitle": "Not found",
+  "home.routeError.missingText":
+    "This page or record does not exist here. It may have been removed, or the link may be wrong.",
+  "home.routeError.goHome": "Go to Home",
 } satisfies Record<string, string>
 
 export const homeAr: Record<keyof typeof homeEn, string> = {
@@ -102,7 +115,6 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.accountingPeriod": "الدفاتر",
   "home.till": "الصندوق",
   "home.unavailable": "غير متاح",
-  "home.tryAgain": "حاول مرة أخرى",
   "home.shopDetails": "تفاصيل المتجر",
   "home.addFirstProduct": "أضف أول صنف",
 
@@ -148,6 +160,7 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.alerts.checking": "جارٍ التحقق مما يحتاج إلى متابعة.",
   "home.alerts.loadFailed": "تعذّر تحميل هذه القائمة. حاول مرة أخرى.",
   "home.alerts.empty": "لا توجد إجراءات تحتاج إلى متابعة حاليًا.",
+  "home.alerts.reload": "إعادة تحميل التنبيهات",
 
   // Sales & customers tasks
   "home.sales.heading": "المبيعات والعملاء",
@@ -179,6 +192,7 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.setup.title": "قائمة الإعداد",
   "home.setup.progress": "تم {done} من {total}",
   "home.setup.loadFailed": "تعذّر تحميل خطوات الإعداد.",
+  "home.setup.reload": "إعادة تحميل قائمة الإعداد",
   "home.setup.product.text":
     "العلامة والطراز والسعر. امسح الباركود ليجده الصندوق.",
   "home.setup.stock": "أضف مخزونك الافتتاحي أو سجّل عملية شراء",
@@ -191,4 +205,16 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
     "اختياري. يحصل الكاشير والمحاسب على تسجيل دخول خاص بكلٍّ منهما.",
   "home.setup.done": "تم",
   "home.setup.toDo": "مطلوب",
+
+  // Setup wizard retries
+  "home.onboarding.retrySave": "إعادة محاولة حفظ الإعداد",
+  "home.onboarding.retryFinish": "إعادة محاولة إنهاء الإعداد",
+
+  // Page that could not open (router error and not-found pages)
+  "home.routeError.title": "تعذّر فتح هذه الصفحة",
+  "home.routeError.text": "تحقق من الاتصال ثم حاول مرة أخرى.",
+  "home.routeError.missingTitle": "غير موجود",
+  "home.routeError.missingText":
+    "هذه الصفحة أو هذا السجل غير موجود هنا. ربما حُذف أو أن الرابط غير صحيح.",
+  "home.routeError.goHome": "الذهاب إلى الرئيسية",
 }

@@ -35,8 +35,11 @@ export function stepAnchor(view: KloqView, date: Date, dir: StepDirection, n?: n
   }
 }
 
-/** The anchor a view should sit on to show today (the 1st for month/year). */
-export function todayAnchor(view: KloqView, now: Date = new Date()): Date {
+/**
+ * The anchor a view should sit on to show today (the 1st for month/year).
+ * `now` is the display zone's clock (`settings.displayNow()`), not the browser's.
+ */
+export function todayAnchor(view: KloqView, now: Date): Date {
   const today = startOfLocalDay(now);
   const kind = viewKind(view);
   if (kind === "month") return new Date(today.getFullYear(), today.getMonth(), 1);
@@ -44,15 +47,21 @@ export function todayAnchor(view: KloqView, now: Date = new Date()): Date {
   return today;
 }
 
-/** The visible range: `[start, end)`, end being midnight after the last column. */
-export function rangeOfView(view: Pick<ViewDescriptor, "days">): {
+/**
+ * The visible range: `[start, end)`, end being midnight after the last column.
+ * An empty view sits on today by `now`, the display zone's clock.
+ */
+export function rangeOfView(
+  view: Pick<ViewDescriptor, "days">,
+  now: () => Date,
+): {
   start: Date;
   end: Date;
 } {
   const days = view.days;
   if (!days.length) {
-    const now = startOfLocalDay(new Date());
-    return { start: now, end: now };
+    const today = startOfLocalDay(now());
+    return { start: today, end: today };
   }
   return {
     start: startOfLocalDay(days[0]),

@@ -8,7 +8,6 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { fetchCashSessions } from "@/lib/api"
@@ -236,7 +235,7 @@ describe("SettlementFields cash session default", () => {
         cash_session_id: "s-explicit",
       })
 
-      resolveSessions([session("s-1"), session("s-2")])
+      resolveSessions([session("s-1")])
       await screen.findByText(/not in the open list/i)
       expect(screen.getByText(/saved selection is kept/)).toBeInTheDocument()
       expect(draft()).toEqual({
@@ -286,7 +285,7 @@ describe("SettlementFields cash session default", () => {
     }
   })
 
-  it("keeps a retained or explicitly picked till across list changes without claiming it", async () => {
+  it("keeps a retained or defaulted till across list changes without claiming it", async () => {
     {
       fetchCashSessionsMock.mockResolvedValue([session("s-old")])
       const { draft, queryClient } = renderFields({
@@ -310,11 +309,7 @@ describe("SettlementFields cash session default", () => {
     cleanup()
     fetchCashSessionsMock.mockReset()
     {
-      const user = userEvent.setup()
-      fetchCashSessionsMock.mockResolvedValue([
-        session("s-old", "100.00"),
-        session("s-new", "50.00"),
-      ])
+      fetchCashSessionsMock.mockResolvedValue([session("s-old", "100.00")])
       const { draft, queryClient, calls } = renderFields({
         ...EMPTY_SETTLEMENT,
         cash: "25",
@@ -322,9 +317,7 @@ describe("SettlementFields cash session default", () => {
         terminal_reference: "T-1",
       })
 
-      await screen.findByText(/choose which open till/i)
-      await user.click(screen.getByRole("combobox", { name: "Till" }))
-      await user.click(await screen.findByRole("option", { name: /100\.00/ }))
+      await screen.findByText(/only open till is selected/)
       await waitFor(() => expect(draft().cash_session_id).toBe("s-old"))
       calls.length = 0
 
@@ -344,26 +337,6 @@ describe("SettlementFields cash session default", () => {
         cash_session_id: "s-old",
       })
     }
-  })
-
-  it("leaves several open tills blank until the caller picks one", async () => {
-    const user = userEvent.setup()
-    fetchCashSessionsMock.mockResolvedValue([
-      session("s-1", "100.00"),
-      session("s-2", "50.00"),
-    ])
-    const { draft } = renderFields({ ...EMPTY_SETTLEMENT, cash: "25" })
-
-    // Several open tills leave a blank choice plus a pick hint.
-    await screen.findByText(/choose which open till/i)
-    expect(draft().cash_session_id).toBe("")
-    expect(screen.getByText(/can be saved without a till/)).toBeInTheDocument()
-    await user.click(screen.getByRole("combobox", { name: "Till" }))
-    await user.click(await screen.findByRole("option", { name: /50\.00/ }))
-
-    await waitFor(() => expect(draft().cash_session_id).toBe("s-2"))
-    expect(draft().cash).toBe("25")
-    expect(screen.getByText(/chosen till/)).toBeInTheDocument()
   })
 
   it("reports pending and failed till loads without claiming no open till and recovers the hint on retry", async () => {

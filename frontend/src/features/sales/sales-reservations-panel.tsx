@@ -43,7 +43,44 @@ import {
 } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import { formatShop, shopWallToUtc } from "@/lib/qatar"
-import type { OrderReservation, SalesWorkItem } from "@/lib/types"
+import {
+  addQuantity,
+  displayQuantity,
+  quantityPositive,
+  subQuantity,
+} from "@/lib/money"
+import type {
+  OrderReservation,
+  SalesWorkItem,
+  SalesWorkLine,
+} from "@/lib/types"
+
+/**
+ * What is still free to reserve on a line: its remaining quantity less the
+ * line's active, unexpired holds, as the server counts them (ORD-2). Before
+ * the holds load, or if a figure is unreadable, the remaining quantity stands.
+ */
+function reservableQuantity(
+  line: SalesWorkLine,
+  holds: readonly OrderReservation[] | undefined
+): string {
+  if (!holds) return displayQuantity(line.remaining_quantity)
+  const now = Date.now()
+  try {
+    const held = holds
+      .filter(
+        (hold) =>
+          hold.work_line_id === line.id &&
+          hold.status === "active" &&
+          (hold.expires_at === null || Date.parse(hold.expires_at) > now)
+      )
+      .reduce((total, hold) => addQuantity(total, hold.quantity), "0")
+    const left = subQuantity(line.remaining_quantity, held)
+    return quantityPositive(left) ? displayQuantity(left) : "0"
+  } catch {
+    return displayQuantity(line.remaining_quantity)
+  }
+}
 
 const RESERVATION_STATUS: Record<
   OrderReservation["status"],
@@ -411,10 +448,14 @@ export function SalesReservationsPanel({
             </Alert>
             <RecordFieldSection title="Items">
               {stockLines.map((line) => {
+                const left = reservableQuantity(line, reservations.data)
                 const remaining =
                   line.kind === "device"
-                    ? "Enter 1 to reserve this exact device"
-                    : `Remaining ${line.remaining_quantity} ${line.base_unit_symbol ?? ""}`.trim()
+                    ? quantityPositive(line.remaining_quantity) &&
+                      !quantityPositive(left)
+                      ? "Already reserved"
+                      : "Enter 1 to reserve this exact device"
+                    : `Remaining ${left} ${line.base_unit_symbol ?? ""}`.trim()
                 return (
                   <RecordFieldRow
                     key={line.id}
@@ -425,7 +466,7 @@ export function SalesReservationsPanel({
                       id={`reserve-${line.id}`}
                       // The visible label is the item; the name also says
                       // how much is left to reserve.
-                      aria-label={`${line.item_name} · remaining ${line.remaining_quantity} ${line.base_unit_symbol ?? ""}`.trim()}
+                      aria-label={`${line.item_name} · remaining ${left} ${line.base_unit_symbol ?? ""}`.trim()}
                       inputMode="decimal"
                       disabled={pending}
                       placeholder={

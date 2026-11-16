@@ -50,6 +50,7 @@ import {
 import { byInstant } from "./console-database-model"
 import { ConsoleList } from "./console-list"
 import { ConsoleChips } from "./console-peek"
+import { consoleRoleMay } from "./console-role"
 import { useConsoleEnded } from "./console-session"
 import { MAIL_MODE_KEYS } from "./console-system-words"
 
@@ -396,13 +397,18 @@ export function ConsoleEmail({ operator }: { operator: ConsoleOperator }) {
             onSelect: () => void email.refetch(),
           },
         ]}
-        primaryAction={{
-          label: t("console.email.test"),
-          shortLabel: t("console.email.testShort"),
-          disabled: !email.data || mailOff,
-          pending: sending,
-          onClick: () => void sendTest(),
-        }}
+        primaryAction={
+          // A Viewer cannot send one, so the button is not shown.
+          consoleRoleMay(operator.role, "email.test")
+            ? {
+                label: t("console.email.test"),
+                shortLabel: t("console.email.testShort"),
+                disabled: !email.data || mailOff,
+                pending: sending,
+                onClick: () => void sendTest(),
+              }
+            : null
+        }
       />
       {email.isPending || gone ? (
         <LoadingBlock label={t("console.email.loading")} />

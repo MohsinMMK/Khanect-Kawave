@@ -60,10 +60,11 @@ import { isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { locationLabel } from "@/lib/location-label"
 import { can } from "@/lib/permissions"
-import { formatShop, shopToday } from "@/lib/qatar"
+import { formatShop } from "@/lib/qatar"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import type { StocktakeLine, StocktakeSession } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { useBusinessToday } from "@/lib/use-business-today"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import {
@@ -278,9 +279,9 @@ export function StocktakesWorkspace({
   const [approveReason, setApproveReason] = useState("count_correction")
   const [approveNote, setApproveNote] = useState("")
   const [approvePeriod, setApprovePeriod] = useState("")
-  // Applying posts at today's Qatar date, so the single open period
-  // containing today is chosen for the owner (still changeable).
-  const [today] = useState(shopToday)
+  // Applying posts at the shop's business date, so the single open period
+  // containing it is chosen for the owner (still changeable).
+  const today = useBusinessToday({ enabled: isOwner })
   // A count applies at today's date: no workflow, so the date row reads
   // Today and stays fixed while the period follows it.
   const applyDate = useTransactionDate(approvePeriod, {})

@@ -420,7 +420,7 @@ describe("quoteMenuActions", () => {
     ).toBe("Owners and accountants mark quotes as accepted.")
     expect(
       actions.find((action) => action.id === "download-pdf")?.disabledReason
-    ).toBe("Your role cannot export documents.")
+    ).toBe("You can't export documents.")
     expect(actions.at(-1)).toMatchObject({ id: "cancel", destructive: true })
     // A cashier sees the legacy acceptance too, as unavailable.
     expect(

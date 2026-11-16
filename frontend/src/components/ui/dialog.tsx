@@ -8,6 +8,7 @@ import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { useT } from "@/lib/i18n/i18n"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 
@@ -142,6 +143,7 @@ function DialogContent({
    */
   bottomStickOnMobile?: boolean
 }) {
+  const t = useT()
   const stickToBottom = bottomStickOnMobile ?? variant === "default"
   return (
     <DialogPortal>
@@ -193,7 +195,7 @@ function DialogContent({
               {...closeButtonProps}
             >
               <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
-              <span className="sr-only">Close</span>
+              <span className="sr-only">{t("record.close")}</span>
             </DialogPrimitive.Close>
           )}
         </DialogPrimitive.Popup>
@@ -241,6 +243,7 @@ function DialogFooter({
   variant?: "default" | "bare"
   showCloseButton?: boolean
 }) {
+  const t = useT()
   const coss = React.useContext(DialogVariantContext) === "default"
   const defaultProps = {
     className: cn(
@@ -262,7 +265,7 @@ function DialogFooter({
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close render={<Button variant="outline" />}>
-            Close
+            {t("record.close")}
           </DialogPrimitive.Close>
         )}
       </>

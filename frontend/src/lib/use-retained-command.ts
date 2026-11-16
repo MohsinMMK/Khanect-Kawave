@@ -2,10 +2,27 @@ import { useRef, useState } from "react"
 import { useBusinessMutation } from "./use-business-mutation"
 import { ApiRequestError } from "./http"
 
-/** Retains the exact reviewed command on ambiguous failures; conflict requires explicit review. */
+/**
+ * The 409 codes that mean the record changed since it was read, so the
+ * command needs a reload and review first. `quote_revision_conflict` is the
+ * quote's own name for a version conflict. Any other 409 is a plain refusal.
+ */
+const CONFLICT_CODES: ReadonlySet<string> = new Set([
+  "conflict",
+  "version_conflict",
+  "quote_revision_conflict",
+])
+
+/**
+ * Retains the exact reviewed command on ambiguous failures; a conflict
+ * requires explicit review. `holdCodes` names further 409 refusals this
+ * caller also holds until `reviewed()` (an edit), such as a reminder sent
+ * too soon.
+ */
 export function useRetainedCommand<TCommand, TResult>(
   execute: (command: TCommand) => Promise<TResult>,
-  anonymous = false
+  anonymous = false,
+  holdCodes: readonly string[] = []
 ) {
   const lock = useRef(false)
   const retainedRef = useRef<TCommand | null>(null)
@@ -34,7 +51,11 @@ export function useRetainedCommand<TCommand, TResult>(
       return result
     } catch (failure) {
       setError(failure)
-      if (failure instanceof ApiRequestError && failure.status === 409) {
+      if (
+        failure instanceof ApiRequestError &&
+        failure.status === 409 &&
+        (CONFLICT_CODES.has(failure.code) || holdCodes.includes(failure.code))
+      ) {
         reviewRef.current = true
         retainedRef.current = null
         setNeedsReview(true)

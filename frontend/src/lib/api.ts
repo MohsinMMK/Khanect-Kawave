@@ -2199,6 +2199,7 @@ export function fetchCashReconciliation(id: string) {
 export function openCashSession(body: {
   opening_cash: string
   notes?: string
+  idempotency_key?: string
 }) {
   return apiRequest<CashSessionView>("POST", "/api/cash-sessions", { body })
 }

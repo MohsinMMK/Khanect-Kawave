@@ -39,15 +39,20 @@ export const DEFAULT_ORDER_SORT: OrderSort = "updated_desc"
 /**
  * `/purchase-orders` search params. `order` opens that order's page,
  * `create` opens a new order, `planning` shows Reorder planning and `rule`
- * opens one reorder rule there. `status`, `supplier`, `sort` and `page`
- * are older links' register state: the page opens the matching view once
- * and drops them (views are kept in this browser now).
+ * opens one reorder rule there. With `create`, `supplier` starts the new
+ * order from that supplier (a supplier's New purchase order) and the page
+ * drops both once the sheet opens. Without `create`, `status`, `supplier`,
+ * `sort` and `page` are older links' register state: the page opens the
+ * matching view once and drops them (views are kept in this browser now).
  */
 export type PurchaseOrdersSearch = {
   create?: boolean
   q?: string
   status?: OrderStatusFilter
-  /** Only this supplier's orders. */
+  /**
+   * With `create`: the supplier the new order starts with. Otherwise an
+   * older link's "only this supplier's orders".
+   */
   supplier?: string
   sort?: OrderSort
   /** The page from 2; page 1 stays out of the URL. */

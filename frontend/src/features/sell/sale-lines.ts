@@ -5,11 +5,12 @@
 import { ApiRequestError } from "@/lib/http"
 import {
   addMoney,
+  lineDiscountAmount as discountAmountOf,
   moneyEqual,
   multiplyMoneyByQuantity,
   parseStaffMoney,
-  percentOfMoney,
   subMoney,
+  zeroMoney,
 } from "@/lib/money"
 import {
   buildSettlements,
@@ -159,21 +160,15 @@ function lineDiscountFields(line: CartLine): CartLineDiscount {
 }
 
 /**
- * Money value of the line's staff discount ("0.00" when there is none), with
- * a percent converted like the server (half away from zero, at the shop
- * currency's decimals).
+ * Money value of the line's staff discount (the shop currency's zero when
+ * there is none), through the shared `lineDiscountAmount` in `lib/money`.
  * Null while the gross or discount cannot be computed.
  */
 export function lineDiscountAmount(line: CartLine): string | null {
-  if (line.discount_amount) return parseStaffMoney(line.discount_amount)
-  if (!line.discount_percent) return "0.00"
-  const gross = lineAmount(line)
-  if (!gross) return null
-  try {
-    return percentOfMoney(gross, line.discount_percent)
-  } catch {
-    return null
-  }
+  return discountAmountOf(
+    line.discount_percent ? lineAmount(line) : null,
+    lineDiscountFields(line)
+  )
 }
 
 /** True when any line carries a staff discount. */
@@ -181,11 +176,11 @@ export function hasLineDiscounts(lines: readonly CartLine[]): boolean {
   return lines.some((line) => line.discount_amount || line.discount_percent)
 }
 
-/** Total of line discounts ("0.00" for none), or null when not computable. */
+/** Total of line discounts (zero for none), or null when not computable. */
 export function saleLineDiscountTotal(
   lines: readonly CartLine[]
 ): string | null {
-  let total = "0.00"
+  let total = zeroMoney()
   for (const line of lines) {
     const discount = lineDiscountAmount(line)
     if (!discount) return null
@@ -207,7 +202,7 @@ export function saleDraftGross(lines: readonly CartLine[]): string | null {
   try {
     return (amounts as string[]).reduce(
       (sum, amount) => addMoney(sum, amount),
-      "0.00"
+      zeroMoney()
     )
   } catch {
     return null
@@ -223,7 +218,7 @@ export function saleDraftGross(lines: readonly CartLine[]): string | null {
 export function saleDraftNet({
   gross,
   discount,
-  lineDiscount = "0.00",
+  lineDiscount = zeroMoney(),
   promotionNet,
   promotionPending,
   promotionError,
@@ -236,7 +231,7 @@ export function saleDraftNet({
   promotionPending: boolean
   promotionError: boolean
 }): string | null {
-  const discountMoney = parseStaffMoney(discount.trim() || "0.00")
+  const discountMoney = parseStaffMoney(discount.trim() || zeroMoney())
   if (
     !gross ||
     !discountMoney ||
@@ -247,7 +242,9 @@ export function saleDraftNet({
     return null
   }
   try {
-    const replaced = discountMoney !== "0.00" || lineDiscount !== "0.00"
+    const replaced =
+      !moneyEqual(discountMoney, zeroMoney()) ||
+      !moneyEqual(lineDiscount, zeroMoney())
     return subMoney(
       replaced ? subMoney(gross, lineDiscount) : (promotionNet ?? gross),
       discountMoney
@@ -321,7 +318,7 @@ export function promotionPreviewLines(lines: readonly CartLine[]): ({
   return lines.map((line) => ({
     item_kind: line.kind === "service" ? "service" : "variant",
     item_id: line.kind === "service" ? line.service_id : line.variant_id,
-    gross: lineAmount(line) ?? "0.00",
+    gross: lineAmount(line) ?? zeroMoney(),
     ...lineDiscountFields(line),
   }))
 }
@@ -408,7 +405,8 @@ export function buildSaleCommand({
     party_id: partyId || null,
     memo: memo || null,
     discount_amount:
-      parseStaffMoney(discount.trim() || "0.00") ?? (discount.trim() || "0.00"),
+      parseStaffMoney(discount.trim() || zeroMoney()) ??
+      (discount.trim() || zeroMoney()),
     warranty_policy_id: warrantyPolicyId || null,
     promotion_preview_token: promotionPreviewToken,
     ...(manualDiscountReason.trim()
@@ -588,7 +586,7 @@ export function saleCanPost({
   partyId: string
   pendingPartyId: string | null
 }): boolean {
-  const zeroNet = draftNet === "0.00"
+  const zeroNet = draftNet !== null && moneyEqual(draftNet, zeroMoney())
   const hasOnAccount = Boolean(settlement.on_account.trim())
   return Boolean(
     transactionDateCanPost &&

@@ -9,6 +9,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import type { LeaveGuard } from "@/hooks/use-leave-guard"
+import { useT } from "@/lib/i18n/i18n"
 
 /**
  * The question a sheet or page asks before dropping unsaved changes: Keep
@@ -27,6 +28,7 @@ export function DiscardChangesDialog({
   onDiscard: () => void
   description: string
 }) {
+  const t = useT()
   return (
     <AlertDialog
       open={open}
@@ -36,17 +38,19 @@ export function DiscardChangesDialog({
     >
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
-          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+          <AlertDialogTitle>{t("shell.discard.title")}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel autoFocus>Keep editing</AlertDialogCancel>
+          <AlertDialogCancel autoFocus>
+            {t("shell.discard.keepEditing")}
+          </AlertDialogCancel>
           <AlertDialogAction
             type="button"
             variant="outline"
             onClick={onDiscard}
           >
-            Discard
+            {t("shell.discard.confirm")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -61,17 +65,18 @@ export function DiscardChangesDialog({
  */
 export function LeaveGuardDialog({
   guard,
-  description = "Your latest changes have not been saved. Leaving now discards them.",
+  description,
 }: {
   guard: LeaveGuard
   description?: string
 }) {
+  const t = useT()
   return (
     <DiscardChangesDialog
       open={guard.blocked}
       onKeepEditing={guard.stay}
       onDiscard={guard.leave}
-      description={description}
+      description={description ?? t("shell.discard.leaveDescription")}
     />
   )
 }

@@ -808,18 +808,22 @@ describe("OnboardingWizard", () => {
     )
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(
-      await screen.findByRole("button", { name: "Retry" })
+      await screen.findByRole("button", { name: "Retry saving setup" })
     ).toBeInTheDocument()
     await waitFor(() => expect(savedBodies(api.calls)).toHaveLength(1))
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
     expect(router.state.location.search).toEqual({ step: 2 })
     for (const sent of [2, 3, 4]) {
-      await user.click(screen.getByRole("button", { name: "Retry" }))
+      await user.click(
+        screen.getByRole("button", { name: "Retry saving setup" })
+      )
       await waitFor(() => expect(savedBodies(api.calls)).toHaveLength(sent))
-      expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Retry saving setup" })
+      ).toBeEnabled()
     }
-    await user.click(screen.getByRole("button", { name: "Retry" }))
+    await user.click(screen.getByRole("button", { name: "Retry saving setup" }))
     expect(
       await screen.findByRole("heading", { name: "Contact details" })
     ).toBeInTheDocument()
@@ -852,7 +856,7 @@ describe("OnboardingWizard", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }))
     expect(await screen.findByText("Could not save")).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Retry" })
+      screen.queryByRole("button", { name: "Retry saving setup" })
     ).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
     await user.click(screen.getByRole("button", { name: "Continue" }))

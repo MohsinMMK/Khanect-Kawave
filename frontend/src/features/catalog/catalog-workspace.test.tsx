@@ -1878,7 +1878,7 @@ describe("CatalogWorkspace", () => {
     ).not.toBeInTheDocument()
     expect(
       screen.getByText(
-        "Your role can't write catalog. Ask the owner or an accountant."
+        "You can't write catalog. Ask the owner or an accountant."
       )
     ).toBeInTheDocument()
 

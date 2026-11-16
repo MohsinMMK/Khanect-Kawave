@@ -36,7 +36,8 @@ export type RenderDocument = {
   issuer: DocumentIdentity
   party_id: string | null
   customer: DocumentIdentity | null
-  currency: "QAR"
+  /** The currency frozen at issue (ISO 4217, e.g. "QAR", "KWD"). */
+  currency: string
   issued_at: string | null
   tax_status: string
   tax_applied: boolean

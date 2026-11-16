@@ -83,12 +83,11 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     gates: ReturnType<typeof deferred<Response>>[]
   }
   const tillLabel = "Which till"
-  /** What the till field shows for each open till and for no choice. */
+  /** What the till field shows for each open till. */
   const tillText = {
     "till-a": "Opened 15 Jan 2026, 11:00",
     "till-b": "Opened 15 Jan 2026, 12:00",
   }
-  const noTillText = "Choose an open till"
   /** The till the field holds, read from the select's own value. */
   function chosenTill() {
     return screen
@@ -151,7 +150,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     }
   }
 
-  function stubTillLifecycle(sessions = [tillA, tillB]): TillLedger {
+  function stubTillLifecycle(sessions: CashSessionView[]): TillLedger {
     const ledger: TillLedger = {
       sessions,
       failSessions: false,
@@ -360,81 +359,29 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     )
   }
 
-  it("requires an explicit staff till before reconciliation or closing", async () => {
-    const ledger = stubTillLifecycle()
-    const user = userEvent.setup()
-    renderMoney("cash-shift")
-    const selector = await screen.findByLabelText(tillLabel)
-    expect(selector).toHaveTextContent(noTillText)
-    await user.click(selector)
-    const choices = await screen.findByRole("listbox")
-    expect(
-      within(choices).getByRole("option", { name: /15 Jan 2026, 11:00/ })
-    ).toBeInTheDocument()
-    expect(
-      within(choices).getByRole("option", { name: /15 Jan 2026, 12:00/ })
-    ).toBeInTheDocument()
-    expect(within(choices).queryByText(/till-a/)).not.toBeInTheDocument()
-    expect(within(choices).queryByText(/staff-a/)).not.toBeInTheDocument()
-    await user.keyboard("{Escape}")
-    await user.type(screen.getByLabelText("Counted cash"), "10.01")
-    await periodSettled()
-    const action = screen.getByRole("button", { name: "Close and print" })
-    expect(action).toBeDisabled()
-    fireEvent.click(action)
-    expect(reconciliationReads(ledger)).toEqual([])
-    expect(ledger.posts).toEqual([])
-  })
-
-  it("retains explicitly reviewed A for the close after the list reorders B before A", async () => {
-    const ledger = stubTillLifecycle()
-    const user = userEvent.setup()
-    const { queryClient } = renderMoney("cash-shift")
-    await fillTill(user, "cash-shift")
-    await waitFor(() =>
-      expect(reconciliationReads(ledger)).toEqual([
-        "/api/cash-sessions/till-a/reconciliation",
-      ])
-    )
-    ledger.sessions = [tillB, tillA]
-    await refreshTills(queryClient)
-    expect(chosenTill()).toBe("till-a")
-    expectDraftAmount("cash-shift", "10.01")
-    await dispatchTill(user, "cash-shift")
-    await waitFor(() => expect(ledger.posts).toHaveLength(1))
-    expect(ledger.posts[0].path).toBe("/api/cash-sessions/till-a/close")
-    expect(ledger.posts[0].body).toMatchObject({
-      period_id: "per1",
-      counted_cash: "10.01",
-    })
-    expect(reconciliationReads(ledger)).not.toContain(
-      "/api/cash-sessions/till-b/reconciliation"
-    )
-    await act(async () =>
-      ledger.gates[0].resolve(
-        json(
-          { error: { code: "conflict", message: "Recheck selected till" } },
-          409
-        )
-      )
-    )
-    expect(await screen.findByText("Till action not done")).toBeVisible()
-  })
-
   it("clears verified removed A and keeps the movement draft until staff explicitly choose B", async () => {
-    const ledger = stubTillLifecycle()
+    const ledger = stubTillLifecycle([tillA])
     const user = userEvent.setup()
     const { queryClient } = renderMoney("cash-movement")
     await fillTill(user, "cash-movement", "123.45")
+    // A closes elsewhere and B opens.
     ledger.sessions = [tillB]
     await refreshTills(queryClient)
     await waitFor(() => {
       expect(chosenTill()).toBe("")
-      expect(
-        screen.queryByRole("option", { name: "Unavailable till · till-a" })
-      ).not.toBeInTheDocument()
       expect(screen.getByText("Choose a till.")).toBeVisible()
     })
+    // The open list offers only B, by its time, with no stand-in for A.
+    await user.click(screen.getByLabelText(tillLabel))
+    const choices = await screen.findByRole("listbox")
+    const options = within(choices).getAllByRole("option")
+    expect(options).toHaveLength(1)
+    expect(options[0]).toHaveAccessibleName(tillText["till-b"])
+    expect(within(choices).queryByText(/till-|staff-/)).not.toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() =>
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
+    )
     expectDraftAmount("cash-movement", "123.45")
     expectPeriodAutomatic()
     expect(
@@ -459,8 +406,8 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(ledger.posts).toEqual([])
   })
 
-  it("retains A across an unavailable list and retries A reconciliation without substituting B", async () => {
-    let ledger = stubTillLifecycle()
+  it("retains A across an unavailable list and retries A reconciliation", async () => {
+    let ledger = stubTillLifecycle([tillA])
     const user = userEvent.setup()
     const movement = renderMoney("cash-movement")
     await fillTill(user, "cash-movement", "123.45")
@@ -473,7 +420,6 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(screen.getByLabelText(tillLabel)).toBeDisabled()
     expect(ledger.posts).toEqual([])
     ledger.failSessions = false
-    ledger.sessions = [tillB, tillA]
     await user.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() =>
       expect(screen.getByLabelText("Amount")).toHaveValue("123.45")
@@ -486,8 +432,8 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(ledger.posts).toEqual([])
     movement.unmount()
 
-    // A failed reconciliation for A is retried for A, never first-listed B.
-    ledger = stubTillLifecycle([tillB, tillA])
+    // A failed reconciliation for A is retried for A.
+    ledger = stubTillLifecycle([tillA])
     ledger.failReconciliation = true
     renderMoney("cash-shift")
     await selectTill(user)
@@ -614,7 +560,10 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     await user.click(screen.getByRole("button", { name: "Open till" }))
     await waitFor(() => expect(ledger.posts).toHaveLength(2))
     expect(ledger.posts[1].path).toBe("/api/cash-sessions")
-    expect(ledger.posts[1].body).toEqual({ opening_cash: "0.00" })
+    expect(ledger.posts[1].body).toEqual({
+      opening_cash: "0.00",
+      idempotency_key: expect.stringMatching(/^co-/),
+    })
     ledger.sessions = [closedTill(tillA), tillB]
     await act(async () => ledger.gates[1].resolve(json(tillB)))
     expect(await screen.findByText("Till opened")).toBeVisible()
@@ -665,7 +614,10 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(open).toBeEnabled()
     await user.click(open)
     await waitFor(() => expect(ledger.posts).toHaveLength(1))
-    expect(ledger.posts[0].body).toEqual({ opening_cash: "0" })
+    expect(ledger.posts[0].body).toEqual({
+      opening_cash: "0",
+      idempotency_key: expect.stringMatching(/^co-/),
+    })
     first.unmount()
 
     setShopLocation({
@@ -738,8 +690,6 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(ledger.posts).toHaveLength(1)
 
     // A recognized rejection lets staff correct the count and choose B.
-    ledger.sessions = [tillA, tillB]
-    await refreshTills(queryClient)
     await fillTill(user, "cash-shift")
     await dispatchTill(user, "cash-shift")
     await waitFor(() => expect(ledger.posts).toHaveLength(2))
@@ -759,6 +709,10 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(screen.getByLabelText(tillLabel)).toBeEnabled()
     expect(screen.getByLabelText("Counted cash")).toBeEnabled()
+    // A closes elsewhere and B opens; staff choose B themselves.
+    ledger.sessions = [tillB]
+    await refreshTills(queryClient)
+    await waitFor(() => expect(chosenTill()).toBe(""))
     await selectTill(user, tillB.id)
     await user.clear(screen.getByLabelText("Counted cash"))
     await user.type(screen.getByLabelText("Counted cash"), "12.02")
@@ -822,7 +776,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
   })
 
   it("synchronously claims one close dispatch and locks pending edits, target and dismissal", async () => {
-    const ledger = stubTillLifecycle()
+    const ledger = stubTillLifecycle([tillA])
     const user = userEvent.setup()
     const { queryClient } = renderMoney("cash-shift")
     await fillTill(user, "cash-shift")
@@ -856,7 +810,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
   })
 
   it("keeps an unknown movement exact retry after later 400/409 and disappearance of A", async () => {
-    const ledger = stubTillLifecycle()
+    const ledger = stubTillLifecycle([tillA])
     const user = userEvent.setup()
     const { queryClient } = renderMoney("cash-movement")
     await fillTill(user, "cash-movement", "25.1")

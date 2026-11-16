@@ -157,10 +157,13 @@ export function SidebarShopMenu({
                 <DropdownMenuLabel>{t("shell.shops")}</DropdownMenuLabel>
                 {/* Each shop shows as itself: its own logo, name and the
                     person's role there; the tick marks the current one and
-                    picking another asks before switching. */}
+                    picking another asks before switching. Picking the current
+                    shop again only closes the menu. */}
                 <DropdownMenuRadioGroup
                   value={business?.business_id ?? ""}
-                  onValueChange={(value: string) => setSwitchTo(value)}
+                  onValueChange={(value: string) => {
+                    if (value !== business?.business_id) setSwitchTo(value)
+                  }}
                 >
                   {shops.map((shop) => {
                     const current = shop.business_id === business?.business_id

@@ -90,12 +90,18 @@ export function RecordPage({
 export function RecordPageIdentity({
   leading,
   title,
+  srOnlyTitle = false,
   description,
   children,
 }: {
   /** The record's picture or avatar at its `hero` size. */
   leading?: ReactNode
   title: ReactNode
+  /**
+   * Keep the name as the page's heading for screen readers only, for a
+   * record whose photo hero already shows who it is.
+   */
+  srOnlyTitle?: boolean
   /** A short state under the name, for example "Archived". */
   description?: ReactNode
   children?: ReactNode
@@ -107,7 +113,13 @@ export function RecordPageIdentity({
       <div className="flex min-w-0 items-center gap-4">
         {leading}
         <div className="min-w-0">
-          <h1 className="font-heading text-xl font-medium break-words">
+          <h1
+            className={
+              srOnlyTitle
+                ? "sr-only"
+                : "font-heading text-xl font-medium break-words"
+            }
+          >
             {title}
           </h1>
           {description ? (

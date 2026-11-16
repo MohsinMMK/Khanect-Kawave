@@ -2,9 +2,16 @@ import { useQuery } from "@tanstack/react-query"
 
 import { DatabasePickerCell } from "@/components/database/database-cells"
 import { Button } from "@/components/ui/button"
+import { FieldDescription, FieldError } from "@/components/ui/field"
 import { fetchAllDevices } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { deviceStatusLabel } from "@/lib/staff-labels"
+
+/** Device statuses the server accepts on a stock correction. */
+const CORRECTABLE_STATUSES: ReadonlySet<string> = new Set([
+  "available",
+  "return_hold",
+])
 
 /**
  * Picks the device a stock correction takes out: one of the item's devices
@@ -40,16 +47,20 @@ export function AdjustmentDevicePicker({
       ),
     enabled: Boolean(variantId && locationId),
   })
-  const options = (devices.data?.devices ?? []).map((device) => ({
-    value: device.id,
-    label: [
-      device.identifiers.map((identifier) => identifier.value).join(" · ") ||
-        "No IMEI or serial number",
-      device.status === "available" ? null : deviceStatusLabel(device.status),
-    ]
-      .filter(Boolean)
-      .join(" · "),
-  }))
+  // The server corrects only available devices and ones awaiting
+  // inspection; a sold or in-transit one would be refused on save.
+  const options = (devices.data?.devices ?? [])
+    .filter((device) => CORRECTABLE_STATUSES.has(device.status))
+    .map((device) => ({
+      value: device.id,
+      label: [
+        device.identifiers.map((identifier) => identifier.value).join(" · ") ||
+          "No IMEI or serial number",
+        device.status === "available" ? null : deviceStatusLabel(device.status),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    }))
   const placeholder = !locationId
     ? "Choose location"
     : devices.isPending
@@ -72,7 +83,7 @@ export function AdjustmentDevicePicker({
         disabled={disabled || !devices.isSuccess || !options.length}
       />
       {devices.isError ? (
-        <p className="px-2 pb-2 text-xs text-destructive">
+        <FieldError className="mx-2 mb-2">
           Devices could not be loaded.{" "}
           <Button
             type="button"
@@ -82,11 +93,11 @@ export function AdjustmentDevicePicker({
           >
             Try again
           </Button>
-        </p>
+        </FieldError>
       ) : devices.data && !devices.data.complete ? (
-        <p className="px-2 pb-2 text-xs text-muted-foreground">
-          Only the first {options.length} devices here are listed.
-        </p>
+        <FieldDescription className="mx-2 mb-2">
+          Only the first {devices.data.devices.length} devices here are listed.
+        </FieldDescription>
       ) : null}
     </div>
   )

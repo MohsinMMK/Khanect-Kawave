@@ -83,6 +83,7 @@ import {
   ShopTile,
 } from "./console-shop-profile"
 import type { ShopActionKind } from "./console-action"
+import { SHOP_ACTION_CHANGE, useConsoleMay } from "./console-role"
 import { useNow } from "./use-now"
 
 type ShopAction = "approve" | "email" | "call"
@@ -497,45 +498,63 @@ function ShopMenuActions({
   retrying: boolean
 }) {
   const { t } = useConsoleWords()
+  const may = useConsoleMay()
+  const allowed = (kind: ShopActionKind) => may(SHOP_ACTION_CHANGE[kind])
   const waiting = isWaitingForApproval(shop)
+  const kinds = shopMenuKinds(shop).filter(allowed)
+  const showRetry = shop.status === "failed" && may("shop.retry_creation")
+  if (kinds.length === 0 && !showRetry) return null
+  const offers = (kind: ShopActionKind) => kinds.includes(kind)
+  const waitingKinds = (
+    ["approve", "askDetails", "resendApprover", "decline"] as const
+  ).filter(offers)
   return (
     <>
-      {waiting ? (
+      {waiting && waitingKinds.length > 0 ? (
         <DropdownMenuGroup>
-          <DropdownMenuItem onClick={() => onChoose("approve")}>
-            <HugeiconsIcon icon={CheckmarkCircle02Icon} aria-hidden="true" />
-            {t("console.approveShop")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => onChoose("askDetails")}>
-            <HugeiconsIcon icon={MessageQuestionIcon} aria-hidden="true" />
-            {t("console.shop.askDetails")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => onChoose("resendApprover")}>
-            <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
-            {t("console.shop.resendApprover")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            variant="destructive"
-            onClick={() => onChoose("decline")}
-          >
-            <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
-            {t("console.shop.decline")}
-          </DropdownMenuItem>
+          {offers("approve") ? (
+            <DropdownMenuItem onClick={() => onChoose("approve")}>
+              <HugeiconsIcon icon={CheckmarkCircle02Icon} aria-hidden="true" />
+              {t("console.approveShop")}
+            </DropdownMenuItem>
+          ) : null}
+          {offers("askDetails") ? (
+            <DropdownMenuItem onClick={() => onChoose("askDetails")}>
+              <HugeiconsIcon icon={MessageQuestionIcon} aria-hidden="true" />
+              {t("console.shop.askDetails")}
+            </DropdownMenuItem>
+          ) : null}
+          {offers("resendApprover") ? (
+            <DropdownMenuItem onClick={() => onChoose("resendApprover")}>
+              <HugeiconsIcon icon={MailSend01Icon} aria-hidden="true" />
+              {t("console.shop.resendApprover")}
+            </DropdownMenuItem>
+          ) : null}
+          {offers("decline") ? (
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => onChoose("decline")}
+            >
+              <HugeiconsIcon icon={Cancel01Icon} aria-hidden="true" />
+              {t("console.shop.decline")}
+            </DropdownMenuItem>
+          ) : null}
         </DropdownMenuGroup>
       ) : null}
       <DropdownMenuGroup>
-        {shop.status === "failed" ? (
+        {showRetry ? (
           <DropdownMenuItem disabled={retrying} onClick={onRetry}>
             <HugeiconsIcon icon={RefreshIcon} aria-hidden="true" />
             {t("console.retry.action")}
           </DropdownMenuItem>
         ) : null}
-        {shop.closed_at ? null : shop.suspended_at ? (
+        {offers("reactivate") ? (
           <DropdownMenuItem onClick={() => onChoose("reactivate")}>
             <HugeiconsIcon icon={PlayIcon} aria-hidden="true" />
             {t("console.shop.reactivate")}
           </DropdownMenuItem>
-        ) : (
+        ) : null}
+        {offers("suspend") ? (
           <DropdownMenuItem
             variant="destructive"
             onClick={() => onChoose("suspend")}
@@ -543,8 +562,8 @@ function ShopMenuActions({
             <HugeiconsIcon icon={PauseIcon} aria-hidden="true" />
             {t("console.shop.suspend")}
           </DropdownMenuItem>
-        )}
-        {shop.status === "ready" && !shop.closed_at ? (
+        ) : null}
+        {offers("signOutAll") ? (
           <DropdownMenuItem
             variant="destructive"
             onClick={() => onChoose("signOutAll")}
@@ -553,26 +572,27 @@ function ShopMenuActions({
             {t("console.shop.signOutAll")}
           </DropdownMenuItem>
         ) : null}
-        {shop.status === "ready" && !shop.closed_at ? (
+        {offers("offerExport") ? (
           <DropdownMenuItem onClick={() => onChoose("offerExport")}>
             <HugeiconsIcon icon={Download01Icon} aria-hidden="true" />
             {t("console.shop.offerExport")}
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem
-          onClick={() =>
-            onChoose(shop.internal ? "unmarkInternal" : "markInternal")
-          }
-        >
-          <HugeiconsIcon icon={Flag02Icon} aria-hidden="true" />
-          {t(
-            shop.internal
-              ? "console.shop.unmarkInternal"
-              : "console.shop.markInternal"
-          )}
-        </DropdownMenuItem>
-        {/* Closing is the step after a suspension (the server refuses it otherwise). */}
-        {shop.suspended_at && !shop.closed_at ? (
+        {offers("markInternal") || offers("unmarkInternal") ? (
+          <DropdownMenuItem
+            onClick={() =>
+              onChoose(shop.internal ? "unmarkInternal" : "markInternal")
+            }
+          >
+            <HugeiconsIcon icon={Flag02Icon} aria-hidden="true" />
+            {t(
+              shop.internal
+                ? "console.shop.unmarkInternal"
+                : "console.shop.markInternal"
+            )}
+          </DropdownMenuItem>
+        ) : null}
+        {offers("close") ? (
           <DropdownMenuItem
             variant="destructive"
             onClick={() => onChoose("close")}
@@ -585,6 +605,23 @@ function ShopMenuActions({
       <DropdownMenuSeparator />
     </>
   )
+}
+
+/**
+ * The reason-asking actions the shop's state allows, before the operator's
+ * role is checked. Closing is the step after a suspension (the server
+ * refuses it otherwise).
+ */
+function shopMenuKinds(shop: ConsoleShop): ShopActionKind[] {
+  const kinds: ShopActionKind[] = []
+  if (isWaitingForApproval(shop))
+    kinds.push("approve", "askDetails", "resendApprover", "decline")
+  if (!shop.closed_at) kinds.push(shop.suspended_at ? "reactivate" : "suspend")
+  if (shop.status === "ready" && !shop.closed_at)
+    kinds.push("signOutAll", "offerExport")
+  kinds.push(shop.internal ? "unmarkInternal" : "markInternal")
+  if (shop.suspended_at && !shop.closed_at) kinds.push("close")
+  return kinds
 }
 
 /**
@@ -606,11 +643,12 @@ function ShopActionChips({
 }) {
   const words = useConsoleWords()
   const { t } = words
+  const may = useConsoleMay()
 
   function chip(action: ShopAction): ReactNode {
     switch (action) {
       case "approve":
-        return isWaitingForApproval(shop) ? (
+        return isWaitingForApproval(shop) && may("shop.approve") ? (
           <Button
             type="button"
             variant="view-chip"

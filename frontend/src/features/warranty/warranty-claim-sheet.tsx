@@ -216,7 +216,9 @@ function useClaimAdd({
         : activeRows
     return rows.map((row) => ({
       value: row.snapshot.id,
-      label: `${deviceLabel(row.device)} · ${formatDate(row.snapshot.starts_on)}`,
+      // A device sold more than once has one warranty per sale; the end
+      // date tells them apart and is what a claim turns on.
+      label: `${deviceLabel(row.device)} · Ends ${formatDate(row.snapshot.ends_on)}`,
     }))
   }, [activeRows, selectedRow])
 
@@ -686,8 +688,8 @@ function ClaimActionChips({ row, rows }: { row: ClaimRow; rows: boolean }) {
           case "device":
             return deviceId ? (
               <Link
-                to="/devices/$deviceId"
-                params={{ deviceId }}
+                to="/devices"
+                search={{ device: deviceId }}
                 aria-label="View device"
                 className={ACTION_CHIP_CLASS}
               >
@@ -775,7 +777,7 @@ function ClaimActionsMenu({
                 {deviceId ? (
                   <DropdownMenuItem
                     render={
-                      <Link to="/devices/$deviceId" params={{ deviceId }} />
+                      <Link to="/devices" search={{ device: deviceId }} />
                     }
                   >
                     <HugeiconsIcon icon={SmartPhone01Icon} aria-hidden="true" />

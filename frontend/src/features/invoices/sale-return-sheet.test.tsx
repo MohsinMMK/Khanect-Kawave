@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SaleReturnSheet } from "@/features/invoices/sale-return-sheet"
 import { businessQueryKey } from "@/lib/session-runtime"
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
 import {
   unrecordedLineIdentity,
   type DocumentLineView,
@@ -313,6 +314,8 @@ function stubReturnFlow(
         ])
       }
       if (url.endsWith("/api/cash-sessions")) return json([])
+      if (url.endsWith("/api/transaction-date"))
+        return json(foundationDateReadiness("2026-11-16"))
       return json({ error: { code: "not_found", message: url } }, 404)
     })
   )
@@ -706,6 +709,56 @@ describe("SaleReturnSheet", () => {
       services: [{ service_id: "svc1", quantity: "1.0000" }],
       settlements: [],
     })
+  })
+
+  it.each([
+    [
+      "offers On account while the invoice still has an open receivable",
+      "20.00",
+      true,
+    ],
+    ["hides On account once the invoice is paid", "0.00", false],
+  ])("%s", async (_name, openAmount, offered) => {
+    stubReturnFlow(frozenReturnSale())
+    // Serve the invoice's balances; the server refuses On account beyond them.
+    const flowFetch = globalThis.fetch
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith(`/api/documents/${sale.id}/balances`))
+          return json({
+            business_id: "b1",
+            document_id: sale.id,
+            balances: [
+              {
+                entry_id: "entry-1",
+                entry_kind: "receivable",
+                original_amount: "50.00",
+                open_amount: openAmount,
+                allocated_amount: "0.00",
+                allocations: [],
+              },
+            ],
+            allocation_detail_availability: "available",
+          })
+        return flowFetch(url, init)
+      })
+    )
+    const user = userEvent.setup()
+    renderReturn()
+    await choosePeriod(user)
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: "Original setup · 1 left to return",
+      })
+    )
+    expect(await screen.findByLabelText("Cash QAR")).toBeInTheDocument()
+    if (offered) {
+      expect(await screen.findByLabelText("On account QAR")).toBeInTheDocument()
+    } else {
+      expect(screen.queryByLabelText("On account QAR")).not.toBeInTheDocument()
+    }
   })
 
   it("starts a fresh selection and refund for another invoice", async () => {

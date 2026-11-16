@@ -161,8 +161,7 @@ describe("cashier sale review", () => {
         input.endsWith("/api/cash-sessions")
       ).length
     ).toBeGreaterThanOrEqual(2)
-    const tillRule =
-      "Cash goes into the selected till. If only one till is open, it is picked for you."
+    const tillRule = "Cash goes into the open till."
     expect(screen.getAllByText(tillRule)).toHaveLength(1)
     expect(
       screen
@@ -191,74 +190,6 @@ describe("cashier sale review", () => {
     await screen.findByRole("heading", { name: "Sale complete" })
     expect(posts[0]?.settlements).toEqual([
       { method: "cash", amount: "150.00", cash_session_id: "till-2" },
-    ])
-  })
-
-  it("does not default multiple tills, keeps an explicit choice after a refresh and blocks it once it closes", async () => {
-    let tills: CashSessionView[] = [
-      till,
-      { ...till, id: "till-2", opening_cash: "300.00" },
-    ]
-    const posts: Record<string, unknown>[] = []
-    stubSale({ tills: () => tills, posts })
-    const client = renderSellWorkspace("owner")
-    const user = userEvent.setup()
-    await addServiceAndPay(user, false)
-    const selector = screen.getByRole("combobox", { name: "Till" })
-    expect(selector).toHaveTextContent("Open till")
-    const review = screen.getByRole("button", { name: "Complete sale" })
-    await waitFor(() =>
-      expect(review).toHaveAccessibleDescription(
-        "Choose a till above to continue."
-      )
-    )
-    expect(
-      screen.getAllByText("Choose an open till for this cash payment.")
-    ).toHaveLength(1)
-    expect(
-      screen.queryByRole("alert", { name: "Choose an open till" })
-    ).toBeNull()
-    expect(
-      screen.queryByText(
-        "Cash goes into the selected till. If only one till is open, it is picked for you."
-      )
-    ).toBeNull()
-    await user.click(selector)
-    await user.click(
-      await screen.findByRole("option", { name: /Till opened .*QAR 300.00/ })
-    )
-    await waitFor(() => expect(review).toBeEnabled())
-    tills = [till, { ...till, id: "till-2", opening_cash: "350.00" }]
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: keys.cash })
-    })
-    await waitFor(() => expect(selector).toHaveTextContent("QAR 350.00"))
-    expect(review).toBeEnabled()
-    // The chosen till closes while several others are open.
-    tills = [
-      { ...till, id: "till-2", status: "closed", opening_cash: "350.00" },
-      till,
-      { ...till, id: "till-3", opening_cash: "400.00" },
-    ]
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: keys.cash })
-    })
-    await waitFor(() =>
-      expect(review).toHaveAccessibleDescription(
-        "Choose a till above to continue."
-      )
-    )
-    expect(review).toBeDisabled()
-    await user.click(screen.getByRole("combobox", { name: "Till" }))
-    await user.click(await screen.findByRole("option", { name: /QAR 400.00/ }))
-    await waitFor(() => expect(review).toBeEnabled())
-    expect(
-      screen.getByText("Payment 1 · Cash").nextElementSibling
-    ).toHaveTextContent("QAR 400.00")
-    await user.click(screen.getByRole("button", { name: "Complete sale" }))
-    await screen.findByRole("heading", { name: "Sale complete" })
-    expect(posts[0]?.settlements).toEqual([
-      { method: "cash", amount: "150.00", cash_session_id: "till-3" },
     ])
   })
 

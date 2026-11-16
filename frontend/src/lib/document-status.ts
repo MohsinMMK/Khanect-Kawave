@@ -74,6 +74,35 @@ export function isCancelledDocument(
   return document.reversed === true || document.status === "reversed"
 }
 
+/**
+ * Document types the server's Undo (`POST /documents/{id}/reverse`) can
+ * cancel; it refuses every other type (returns, credit notes, card
+ * payouts, warranty and trade-in records), so Undo is never offered on
+ * them. Mirrors the allowlist in `backend/src/domain/reversal.rs`.
+ */
+export const REVERSIBLE_DOC_TYPES: ReadonlySet<string> = new Set([
+  "sale",
+  "supplier_purchase",
+  "customer_purchase",
+  "opening_balance",
+  "accountant_journal",
+  "cash_expense",
+  "cash_movement",
+  "customer_receipt",
+  "supplier_payment",
+  "customer_deposit",
+  "supplier_advance",
+  "customer_deposit_refund",
+  "supplier_advance_refund",
+])
+
+/** Whether the server can cancel (Undo) a document of this type. */
+export function isReversibleDocType(
+  docType: string | null | undefined
+): boolean {
+  return Boolean(docType && REVERSIBLE_DOC_TYPES.has(docType))
+}
+
 export function documentStatusPresentation(
   state: DocumentState
 ): StatusPresentation {

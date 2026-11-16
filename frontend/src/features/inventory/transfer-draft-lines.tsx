@@ -136,11 +136,14 @@ export function TransferDraftLinesTable({
           return <DatabaseReadCell>{null}</DatabaseReadCell>
         }
         const choices = deviceChoices.get(line.variant_id)
+        // The server moves only available devices: a sold, held or
+        // in-transit one would be refused on save, so it is never offered.
         const deviceOptions = (choices?.devices ?? [])
           .filter(
             (device) =>
               device.variant_id === line.variant_id &&
-              device.location_id === sourceId
+              device.location_id === sourceId &&
+              device.status === "available"
           )
           .map((device) => ({
             value: device.id,
@@ -156,9 +159,11 @@ export function TransferDraftLinesTable({
               placeholder={
                 !sourceId
                   ? "Choose From"
-                  : choices && !deviceOptions.length
-                    ? "None at this location"
-                    : "Choose device"
+                  : !choices
+                    ? "Loading devices…"
+                    : !deviceOptions.length
+                      ? "None at this location"
+                      : "Choose device"
               }
               empty="No matching device"
               disabled={!choices || !sourceId}

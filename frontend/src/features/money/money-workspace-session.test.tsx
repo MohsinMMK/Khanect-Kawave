@@ -156,19 +156,22 @@ describe("MoneyWorkspace session generation retirement", () => {
             },
           ])
         if (url.endsWith("/api/cash-sessions"))
+          // Each shop has its own single open till.
           return json([
-            {
-              id: "sess1",
-              status: "open",
-              opening_cash: "100.00",
-              opened_at: "2026-01-15T08:00:00Z",
-            },
-            {
-              id: "sess2",
-              status: "open",
-              opening_cash: "250.00",
-              opened_at: "2026-01-15T09:00:00Z",
-            },
+            sessionRuntime.getSnapshot().user?.current_business?.business_id ===
+            "biz-b"
+              ? {
+                  id: "sess2",
+                  status: "open",
+                  opening_cash: "250.00",
+                  opened_at: "2026-01-15T09:00:00Z",
+                }
+              : {
+                  id: "sess1",
+                  status: "open",
+                  opening_cash: "100.00",
+                  opened_at: "2026-01-15T08:00:00Z",
+                },
           ])
         if (url.includes("/open-documents"))
           return json([
@@ -311,7 +314,10 @@ describe("MoneyWorkspace session generation retirement", () => {
     await fillMixedTender(user, till)
   }
 
-  /** A new business generation opens the task with nothing carried over. */
+  /**
+   * A new business generation (always B here) opens the task with nothing
+   * carried over; only B's own open till is filled in.
+   */
   async function expectFreshEntry() {
     await openReceiptEntry()
     await waitFor(() =>
@@ -326,7 +332,7 @@ describe("MoneyWorkspace session generation retirement", () => {
     expect(
       screen.getByRole("combobox", { name: "Customer" })
     ).not.toHaveTextContent("QA Customer")
-    expectEmptyDraft()
+    await waitFor(() => expectEmptyDraft())
   }
 
   function expectEmptyDraft() {
@@ -337,7 +343,7 @@ describe("MoneyWorkspace session generation retirement", () => {
         terminal_reference: "",
         bank: "",
         on_account: "",
-        cash_session_id: "",
+        cash_session_id: "sess2",
       },
       allocationDocumentId: "",
       allocationAmount: "",
@@ -346,7 +352,9 @@ describe("MoneyWorkspace session generation retirement", () => {
     expect(screen.getByLabelText("Card terminal QAR")).toHaveValue("")
     expect(screen.getByLabelText("Bank transfer QAR")).toHaveValue("")
     expect(screen.getByLabelText("Terminal reference")).toHaveValue("")
-    expect(screen.getByLabelText("Till")).toHaveTextContent("Open till")
+    expect(screen.getByLabelText("Till")).toHaveTextContent(
+      /Open · QAR 250\.00/
+    )
     expect(
       screen.getByRole("combobox", { name: "Unpaid invoice or purchase" })
     ).not.toHaveTextContent("SI-1")

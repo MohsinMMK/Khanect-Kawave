@@ -25,7 +25,8 @@ export type PartyCreateInput = {
 
 /**
  * Builds the party create body. The shape is the posting contract: keep it
- * byte-identical for the same inputs (see party-request.test.ts).
+ * byte-identical for the same inputs (see party-request.test.ts). Notes go
+ * as typed: the server stores them verbatim, spaces and line breaks kept.
  */
 export function buildCreatePartyPayload(input: PartyCreateInput) {
   return {
@@ -35,7 +36,7 @@ export function buildCreatePartyPayload(input: PartyCreateInput) {
     is_supplier: input.isSupplier,
     phone: input.phone.trim(),
     email: input.email.trim(),
-    notes: input.notes.trim(),
+    notes: input.notes,
     source_context: input.sourceContext ?? ("directory" as const),
     ...partyProfilePatch(input.profile),
     ...(input.books
@@ -118,8 +119,10 @@ export function buildPartyFieldPatch(
       return { ...base, display_name: edit.value.trim() }
     case "phone":
     case "email":
-    case "notes":
       return { ...base, [edit.field]: edit.value.trim() }
+    case "notes":
+      // Stored verbatim, like a new record's notes.
+      return { ...base, notes: edit.value }
     case "entity_type":
       return edit.value === partyEntityType(party)
         ? base

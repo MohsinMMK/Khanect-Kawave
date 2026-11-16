@@ -72,7 +72,9 @@ describe("reviewed commands", () => {
   it("requires explicit review after a conflict, and releases uncertainty after a definitive rejection", async () => {
     const execute = vi
       .fn(async (_body: { expected_version: number }) => "issued")
-      .mockRejectedValueOnce(new ApiRequestError("conflict", 409))
+      .mockRejectedValueOnce(
+        new ApiRequestError("conflict", 409, "version_conflict")
+      )
     const hook = renderHook(() => useRetainedCommand(execute), { wrapper })
     await act(async () => {
       await hook.result.current.run({ expected_version: 1 })
@@ -98,6 +100,46 @@ describe("reviewed commands", () => {
       await hook.result.current.retry()
     })
     expect(hook.result.current.frozen).toBe(false)
+  })
+  it("treats other 409 refusals as final for that request, unless the caller holds them", async () => {
+    const execute = vi
+      .fn(async (_body: { idempotency_key: string }) => "saved")
+      .mockRejectedValueOnce(
+        new ApiRequestError("Period closed", 409, "period_closed")
+      )
+    const hook = renderHook(() => useRetainedCommand(execute), { wrapper })
+    await act(async () => {
+      expect(
+        await hook.result.current.run({ idempotency_key: "first" })
+      ).toBeNull()
+    })
+    expect(hook.result.current.needsReview).toBe(false)
+    expect(hook.result.current.frozen).toBe(false)
+    await act(async () => {
+      expect(await hook.result.current.run({ idempotency_key: "second" })).toBe(
+        "saved"
+      )
+    })
+
+    const held = vi
+      .fn(async (_body: { idempotency_key: string }) => "sent")
+      .mockRejectedValueOnce(
+        new ApiRequestError("Too soon", 409, "reminder_too_soon")
+      )
+    const holding = renderHook(
+      () => useRetainedCommand(held, false, ["reminder_too_soon"]),
+      { wrapper }
+    )
+    await act(async () => {
+      await holding.result.current.run({ idempotency_key: "first" })
+    })
+    expect(holding.result.current.needsReview).toBe(true)
+    await act(async () => {
+      expect(
+        await holding.result.current.run({ idempotency_key: "second" })
+      ).toBeNull()
+    })
+    expect(held).toHaveBeenCalledOnce()
   })
   it("never dispatches a retained staff callback into another business", async () => {
     sessionRuntime.adopt(

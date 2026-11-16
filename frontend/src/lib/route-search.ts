@@ -6,10 +6,27 @@ import { useEffect, useRef } from "react"
 
 import { parseDateOnly } from "@/lib/date-only"
 
+const ALL_DIGITS = /^-?\d+$/
+
+/**
+ * One address value as the router's default reads it (JSON), except that a
+ * whole number too long to hold exactly, such as an 18-digit serial or a
+ * long phone number, stays the text that was typed.
+ */
+export function parseSearchValue(value: string): unknown {
+  const parsed: unknown = JSON.parse(value)
+  return typeof parsed === "number" &&
+    !Number.isSafeInteger(parsed) &&
+    ALL_DIGITS.test(value.trim())
+    ? value.trim()
+    : parsed
+}
+
 /**
  * A non-blank string, otherwise undefined. A typed or pasted address such as
  * `?q=356789012345678` arrives as a number, so a finite number reads back as
- * its digits (an IMEI or a phone number search).
+ * its digits (an IMEI or a phone number search); a longer one arrives as
+ * text already (`parseRouteSearch`).
  */
 export function optionalSearchText(value: unknown): string | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return String(value)

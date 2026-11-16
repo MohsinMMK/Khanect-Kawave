@@ -136,6 +136,8 @@ export function CalendarActivitySheet({
     refetchOnMount: "always",
   })
   const entries = activity.data?.pages.flatMap((page) => page.entries) ?? []
+  // A failed "Show more" keeps the rows already loaded and says so beside it.
+  const moreFailed = activity.isFetchNextPageError
 
   const exit = useDatabasePeekExit(open)
   if (!exit.shown || !shown.day) return null
@@ -160,7 +162,7 @@ export function CalendarActivitySheet({
         </div>
         <QueryGate
           isPending={activity.isPending}
-          error={activity.error}
+          error={moreFailed ? null : activity.error}
           onRetry={() => void activity.refetch()}
           isRetrying={activity.isFetching}
           recovery={t("calendar.activity.loadFailed")}
@@ -183,6 +185,11 @@ export function CalendarActivitySheet({
               onLoad={() => void activity.fetchNextPage()}
               label={t("calendar.activity.loadMore")}
             />
+            {moreFailed ? (
+              <p role="alert" className="text-sm text-destructive">
+                {t("calendar.activity.loadFailed")}
+              </p>
+            ) : null}
             {everything ? null : (
               <div>
                 <Button

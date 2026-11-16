@@ -20,6 +20,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
+  fetchOpenPeriods,
   fetchParties,
   fetchVariantUnitProfiles,
   fetchVariants,
@@ -27,6 +28,7 @@ import {
   validateCatalogConversion,
 } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
+import { useDefaultPeriod } from "@/lib/use-default-period"
 import { isDefiniteRejection } from "@/lib/http"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
@@ -100,6 +102,20 @@ export function OpeningPanel({
   const [pending, setPending] = useState(false)
   const attempt = useRef<OpeningAttempt | null>(null)
   const [uncertain, setUncertain] = useState(false)
+  // Observe the open periods PeriodField loads; default to the one holding
+  // the posting date (FU-01).
+  const openPeriods = useQuery({
+    queryKey: keys.openPeriods,
+    queryFn: fetchOpenPeriods,
+    enabled: false,
+  })
+  const { markTouched: markPeriodTouched } = useDefaultPeriod({
+    periods: openPeriods.data,
+    effectiveDate: transactionDate.state.effectiveDate,
+    value: periodId,
+    onChange: setPeriodId,
+    locked: pending || uncertain,
+  })
   useRetainedPostingGuard(
     () => attempt.current !== null && attempt.current.posted !== true
   )
@@ -362,7 +378,14 @@ export function OpeningPanel({
         ]}
       >
         <StepPanel step={0}>
-          <PeriodField id="ob-period" value={periodId} onChange={setPeriodId} />
+          <PeriodField
+            id="ob-period"
+            value={periodId}
+            onChange={(value) => {
+              markPeriodTouched()
+              setPeriodId(value)
+            }}
+          />
           <PostingDateFields
             date={transactionDate}
             idPrefix="opening"

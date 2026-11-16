@@ -156,9 +156,9 @@ export const shellEn = {
   "shell.state.dismiss": "Hide message",
   "shell.permission.title": "Not permitted",
   "shell.permission.role":
-    "Your role can't {action}. Ask the owner or an accountant.",
+    "You can't {action}. Ask the owner or an accountant.",
   "shell.permission.roleAny":
-    "Your role can't do this. Ask the owner or an accountant.",
+    "You can't do this. Ask the owner or an accountant.",
   "shell.permission.ownerOnly": "Only the owner can {action}. Ask the owner.",
   "shell.permission.ownerOnlyAny": "Only the owner can do this. Ask the owner.",
   "shell.back": "Back",
@@ -166,6 +166,13 @@ export const shellEn = {
   "shell.quantity.decrease": "Decrease quantity for {label}",
   "shell.quantity.increase": "Increase quantity for {label}",
   "shell.showOnCalendar": "Show on calendar",
+  "shell.discard.title": "Discard unsaved changes?",
+  "shell.discard.keepEditing": "Keep editing",
+  "shell.discard.confirm": "Discard",
+  "shell.discard.leaveDescription":
+    "Your latest changes have not been saved. Leaving now discards them.",
+  "shell.password.show": "Show password",
+  "shell.password.hide": "Hide password",
 } satisfies Record<string, string>
 
 export const shellAr: Record<keyof typeof shellEn, string> = {
@@ -323,10 +330,8 @@ export const shellAr: Record<keyof typeof shellEn, string> = {
   "shell.state.working": "جارٍ التنفيذ",
   "shell.state.dismiss": "إخفاء الرسالة",
   "shell.permission.title": "غير مسموح",
-  "shell.permission.role":
-    "لا يسمح دورك بما يلي: {action}. اطلب ذلك من المالك أو المحاسب.",
-  "shell.permission.roleAny":
-    "لا يسمح دورك بذلك. اطلب ذلك من المالك أو المحاسب.",
+  "shell.permission.role": "لا يمكنك: {action}. اطلب ذلك من المالك أو المحاسب.",
+  "shell.permission.roleAny": "لا يمكنك فعل ذلك. اطلب ذلك من المالك أو المحاسب.",
   "shell.permission.ownerOnly":
     "المالك وحده يمكنه: {action}. اطلب ذلك من المالك.",
   "shell.permission.ownerOnlyAny": "المالك وحده يمكنه ذلك. اطلب ذلك من المالك.",
@@ -335,4 +340,11 @@ export const shellAr: Record<keyof typeof shellEn, string> = {
   "shell.quantity.decrease": "إنقاص الكمية: {label}",
   "shell.quantity.increase": "زيادة الكمية: {label}",
   "shell.showOnCalendar": "إظهار في التقويم",
+  "shell.discard.title": "تجاهل التغييرات غير المحفوظة؟",
+  "shell.discard.keepEditing": "متابعة التعديل",
+  "shell.discard.confirm": "تجاهل",
+  "shell.discard.leaveDescription":
+    "لم تُحفظ آخر تغييراتك. إذا غادرت الآن فستُفقد.",
+  "shell.password.show": "إظهار كلمة المرور",
+  "shell.password.hide": "إخفاء كلمة المرور",
 }

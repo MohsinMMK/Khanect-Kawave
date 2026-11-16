@@ -340,16 +340,30 @@ function typeDot(row: StockMovement) {
   )
 }
 
+/**
+ * The IMEI and serial values the server sent with the row ("Device" when
+ * the device has none), or undefined when the row came without them, so a
+ * caller falls back to looking the device up.
+ */
+export function movementDeviceText(
+  row: Pick<StockMovement, "device_identifiers">
+): string | undefined {
+  if (row.device_identifiers === undefined) return undefined
+  return row.device_identifiers || "Device"
+}
+
 function codeText(
   row: StockMovement,
   deviceLabel: (deviceId: string) => string
 ) {
-  return `${row.sku}${row.device_id ? ` · ${deviceLabel(row.device_id)}` : ""}`
+  if (!row.device_id) return row.sku
+  return `${row.sku} · ${movementDeviceText(row) ?? deviceLabel(row.device_id)}`
 }
 
 /**
  * Every Stock history column. A device is named by its IMEI or serial
- * number (`deviceLabel`), never its record id.
+ * number (the row's own `device_identifiers`, else `deviceLabel`), never
+ * its record id.
  */
 export function movementColumns({
   deviceLabel,

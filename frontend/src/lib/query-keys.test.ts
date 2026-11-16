@@ -68,6 +68,7 @@ describe("posting refresh keys", () => {
     keys.salesWorkPages("open"),
     keys.salesWorkItem("work-1"),
     keys.fulfillmentPreview("invoice-1"),
+    keys.claimPages("open"),
   ]
 
   it("reach registers, stock, lots, till, balances and reports by prefix without listing a key twice or beneath another", async () => {

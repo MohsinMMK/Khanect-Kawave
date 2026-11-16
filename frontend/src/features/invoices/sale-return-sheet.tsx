@@ -19,6 +19,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { documentBalancesQueryKey } from "@/features/documents/document-query-keys"
 import {
   fetchDevicesByIds,
   fetchDocument,
@@ -28,6 +29,7 @@ import {
   postSaleReturn,
   previewSaleReturn,
 } from "@/lib/api"
+import { fetchDocumentBalances } from "@/lib/document-balances"
 import { useOriginReturnDocuments } from "@/lib/document-list"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"
@@ -37,7 +39,9 @@ import {
   isQuantityString,
   isWholeQuantity,
   moneyEqual,
+  moneyPositive,
   quantityPositive,
+  zeroMoney,
 } from "@/lib/money"
 import { shopCurrency } from "@/lib/shop-location"
 import { isDefiniteRejection } from "@/lib/http"
@@ -65,9 +69,9 @@ import {
 } from "@/lib/settlement"
 import type { LineIdentityView } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { useBusinessToday } from "@/lib/use-business-today"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
-import { shopToday } from "@/lib/qatar"
 
 type SaleReturnCommand = {
   idempotency_key: string
@@ -153,9 +157,9 @@ export function SaleReturnSheet({
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     newIdempotencyKey("sr")
   )
-  // Returns save at today's Qatar date; the server sets it.
+  // Returns save at the shop's business date; the server sets it.
   const transactionDate = useTransactionDate(periodId, {})
-  const [today] = useState(shopToday)
+  const today = useBusinessToday({ enabled: open })
 
   // A newly requested invoice (or reopening) starts a fresh selection; the
   // selection is kept only while the same return stays open.
@@ -200,6 +204,22 @@ export function SaleReturnSheet({
     queryFn: ({ signal }) => fetchDevicesByIds(saleDeviceIds, signal),
     enabled: open && saleDeviceIds.length > 0,
   })
+  // On account only lowers what the customer still owes on this invoice, so
+  // it is offered only while the invoice has an open receivable; the server
+  // refuses more than that.
+  const originalBalances = useQuery({
+    queryKey: documentBalancesQueryKey(originalId),
+    queryFn: ({ signal }) => fetchDocumentBalances(originalId, signal),
+    enabled: open && Boolean(originalId),
+    retry: false,
+  })
+  const allowOnAccount = Boolean(
+    originalBalances.data?.balances.some(
+      (balance) =>
+        balance.entry_kind === "receivable" &&
+        moneyPositive(balance.open_amount)
+    )
+  )
   const priorReturnsQuery = useOriginReturnDocuments(originalId)
   const priorReturns = useMemo(
     () => priorReturnsQuery.data ?? [],
@@ -344,13 +364,13 @@ export function SaleReturnSheet({
         }
         return [{ service_id, quantity: line.remaining }]
       }),
-      settlements: buildSettlements(settlement, true),
+      settlements: buildSettlements(settlement, allowOnAccount),
     }
     attemptedCommand.current = command
     mutation.mutate(command)
   }
 
-  const tenderTotal = settlementsDraftTotal(settlement, true)
+  const tenderTotal = settlementsDraftTotal(settlement, allowOnAccount)
   const selectedAccessoryCount = remainingAccessories.filter((line) =>
     quantityPositive((accQty[line.variant_id] ?? "").trim())
   ).length
@@ -435,7 +455,8 @@ export function SaleReturnSheet({
     )
   const refundMatches = Boolean(
     returnNet !== null &&
-    (returnNet === "0.00" || hasValidSettlements(settlement, true)) &&
+    (moneyEqual(returnNet, zeroMoney()) ||
+      hasValidSettlements(settlement, allowOnAccount)) &&
     moneyEqual(tenderTotal ?? "", returnNet)
   )
   const canPostReturn = Boolean(
@@ -717,7 +738,7 @@ export function SaleReturnSheet({
             <SettlementFields
               value={settlement}
               onChange={setSettlement}
-              allowOnAccount
+              allowOnAccount={allowOnAccount}
               showCashSession
             />
             {showErrors && selectedCount > 0 && !refundMatches && returnNet ? (

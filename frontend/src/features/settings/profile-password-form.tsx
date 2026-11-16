@@ -2,7 +2,6 @@ import { Key01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useNavigate } from "@tanstack/react-router"
 import { useId, useRef, useState, type FormEvent } from "react"
-import { toast } from "@/lib/toast"
 
 import { AccountPasswordInput } from "@/components/account-fields"
 import { ErrorAlert } from "@/components/query-state"
@@ -77,10 +76,10 @@ function ShopPasswordForm() {
     const result = await changePassword(current, next)
     if (result?.signed_out !== true)
       throw new Error(t("settings.profile.passwordDialog.unconfirmed"))
-    toast.success(t("settings.profile.passwordChanged"))
     notifySessionChanged()
     await auth.refreshSession().catch(() => null)
-    await navigate({ to: "/login" })
+    // Shown on the sign-in page itself, where the person signs in again.
+    await navigate({ to: "/login", search: { notice: "password_changed" } })
   }
 
   return <PasswordFields change={change} />

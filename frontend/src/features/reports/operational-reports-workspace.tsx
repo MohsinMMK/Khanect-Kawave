@@ -32,6 +32,8 @@ import {
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { locationLabel } from "@/lib/location-label"
+import { shopToday } from "@/lib/qatar"
+import { useBusinessToday } from "@/lib/use-business-today"
 import { sumMoney, zeroMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
@@ -237,12 +239,16 @@ export function OperationalReportsWorkspace({
 
   const period: ReportPeriod =
     search.from || search.to ? "custom" : (search.period ?? "all")
+  // Relative presets count back from the shop's business date (RPT-1); the
+  // device's shop-zone date stands in only until the server answers.
+  const relativePeriod = period !== "custom" && period !== "all"
+  const businessToday = useBusinessToday({ enabled: relativePeriod })
   const dates = useMemo<ReportDates>(
     () =>
       period === "custom"
         ? { from: search.from ?? "", to: search.to ?? "" }
-        : presetDates(period),
-    [period, search.from, search.to]
+        : presetDates(period, businessToday ?? shopToday()),
+    [period, search.from, search.to, businessToday]
   )
 
   const locations = useQuery({
@@ -318,10 +324,11 @@ export function OperationalReportsWorkspace({
   const openRow = useCallback(
     (row: OperationalReportRow) => {
       if (kind === "stock_age") {
+        // The device's sheet over the register, as `deviceHref` builds it.
         if (row.device_id)
           void navigate({
-            to: "/devices/$deviceId",
-            params: { deviceId: row.device_id },
+            to: "/devices",
+            search: { device: row.device_id },
           })
       } else if (row.document_id) {
         void navigate({

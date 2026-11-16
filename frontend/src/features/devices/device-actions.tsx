@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { SmartPhone01Icon } from "@hugeicons/core-free-icons"
+import { useQuery } from "@tanstack/react-query"
 import { toast } from "@/lib/toast"
 
 import { AppSelect } from "@/components/app-select"
@@ -29,11 +30,19 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { correctIdentifier, releaseDeviceHold, writeOffDevice } from "@/lib/api"
+import {
+  correctIdentifier,
+  fetchOpenPeriods,
+  releaseDeviceHold,
+  writeOffDevice,
+} from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
+import { keys } from "@/lib/query-keys"
 import { deviceIdentityLabel, formatIdentifier } from "@/lib/staff-labels"
 import type { DeviceView, IdentifierView } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { useBusinessToday } from "@/lib/use-business-today"
+import { useDefaultPeriod } from "@/lib/use-default-period"
 
 export function CorrectIdentifierSheet({
   device,
@@ -240,6 +249,14 @@ export function WriteOffDialog({
   const [periodId, setPeriodId] = useState("")
   const [memo, setMemo] = useState("")
   const writeOffKey = useIdempotencyKey("wo")
+  // The write-off posts at the shop's business date: preselect the one open
+  // period that holds it (the field below reads the same cached list).
+  const periods = useQuery({
+    queryKey: keys.openPeriods,
+    queryFn: fetchOpenPeriods,
+    enabled: open,
+  })
+  const today = useBusinessToday({ enabled: open })
   const writeOff = useMutation({
     mutationFn: () =>
       writeOffDevice(device.id, {
@@ -252,6 +269,13 @@ export function WriteOffDialog({
       writeOffKey.rotate()
       await onSaved()
     },
+  })
+  const { markTouched: markPeriodTouched } = useDefaultPeriod({
+    periods: periods.data,
+    effectiveDate: today,
+    value: periodId,
+    onChange: setPeriodId,
+    locked: writeOff.isPending || !open,
   })
   return (
     <Dialog
@@ -281,7 +305,14 @@ export function WriteOffDialog({
             )}
             .
           </p>
-          <PeriodField id="wo-period" value={periodId} onChange={setPeriodId} />
+          <PeriodField
+            id="wo-period"
+            value={periodId}
+            onChange={(value) => {
+              markPeriodTouched()
+              setPeriodId(value)
+            }}
+          />
           <Field>
             <FieldLabel htmlFor="wo-memo">Note (optional)</FieldLabel>
             <Textarea

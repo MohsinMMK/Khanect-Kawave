@@ -1,5 +1,3 @@
-import { shopToday } from "@/lib/qatar"
-
 /** The period presets the Reports header offers, in menu order. */
 export const REPORT_PERIODS = [
   { value: "all", label: "All dates" },
@@ -23,10 +21,14 @@ function shiftDays(day: string, days: number): string {
   return date.toISOString().slice(0, 10)
 }
 
-/** The inclusive shop business dates a preset covers; All dates leaves both open. */
+/**
+ * The inclusive shop business dates a preset covers; All dates leaves both
+ * open. `today` is the shop's business date from the server
+ * (`useBusinessToday`), never the device clock.
+ */
 export function presetDates(
   preset: ReportPeriodPreset,
-  today = shopToday()
+  today: string
 ): ReportDates {
   switch (preset) {
     case "all":

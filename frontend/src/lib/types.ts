@@ -238,6 +238,12 @@ export type StockMovement = {
   variant_name: string
   product_name: string
   device_id: string | null
+  /**
+   * The device's IMEI and serial values joined by " · "; null for quantity
+   * stock or a device with none. Optional for rows built before the server
+   * sent it.
+   */
+  device_identifiers?: string | null
   document_id: string | null
   document_number: string | null
   document_type: string | null
@@ -619,6 +625,11 @@ export type SalesWorkSummary = {
     | null
   /** Validity end of the current frozen quotation revision, if any. */
   expires_at: string | null
+  /**
+   * True when that validity has ended by the server clock. Optional so
+   * hand-built rows (tests, optimistic copies) fall back to `expires_at`.
+   */
+  expired?: boolean
 }
 
 export type SalesWorkPage = {
@@ -1210,6 +1221,10 @@ export type DeviceView = {
   product_brand: string
   /** The product's catalog category ("Laptops"); null when it has none. */
   product_category?: string | null
+  /** The product's linked catalog brand; null when it has none. */
+  brand_id?: string | null
+  /** Whether that brand has a logo to show beside the device. */
+  brand_has_logo?: boolean
   variant_name: string
   sku: string
   condition_at_acquisition: string
@@ -2082,7 +2097,8 @@ export type SalesSummaryBucket = {
 /** `GET /api/documents/sales-summary`; reversed and zero-total sales excluded. */
 export type SalesSummary = {
   business_date: string
-  currency: "QAR"
+  /** The shop's currency code (ISO 4217, e.g. "QAR", "KWD"). */
+  currency: string
   date_from: string | null
   date_to: string | null
   open: SalesSummaryBucket

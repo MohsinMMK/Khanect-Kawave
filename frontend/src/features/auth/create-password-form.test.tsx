@@ -221,4 +221,26 @@ describe("Create a password after a Google signup", () => {
     await user.click(screen.getByRole("button", { name: "Create password" }))
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"))
   })
+
+  it("opens the app when the account already has a password", async () => {
+    const calls = mockPasswordSet(
+      json(
+        {
+          error: {
+            code: "conflict",
+            message: "This account already has a password. Change it instead.",
+          },
+        },
+        409
+      )
+    )
+    const router = renderForm()
+    const user = await fill(PASSWORD)
+    await user.click(screen.getByRole("button", { name: "Create password" }))
+    expect(await screen.findByText("Home page")).toBeVisible()
+    expect(router.state.location.pathname).toBe("/")
+    expect(refreshSession).toHaveBeenCalled()
+    expect(calls).toHaveLength(1)
+    expect(screen.queryByText("Password not created")).toBeNull()
+  })
 })

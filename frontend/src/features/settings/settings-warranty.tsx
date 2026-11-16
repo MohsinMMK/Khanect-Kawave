@@ -21,8 +21,13 @@ import { useReportSettingsDirty } from "./settings-dirty"
 import { SectionHeader, SettingsPermissionNotice } from "./settings-chrome"
 import { errorMessage, warrantyDaysError } from "./settings-model"
 
-/** The server's limit for the default terms, in characters. */
+/**
+ * The server's limit for the default terms. It counts UTF-8 bytes, so Arabic
+ * text reaches it sooner than its character count suggests.
+ */
 const TERMS_LIMIT = 4000
+
+const utf8 = new TextEncoder()
 
 /** The model owns the duration rule; only its message is chosen here. */
 function durationErrorText(value: string, t: Translate): string | undefined {
@@ -63,8 +68,9 @@ export function WarrantySection({
   const receiptRef = useRef<HTMLParagraphElement>(null)
   const queryClient = useQueryClient()
   const durationError = durationErrorText(days, t)
+  const termsSize = utf8.encode(terms).length
   const termsError =
-    terms.length > TERMS_LIMIT ? t("settings.warranty.termsTooLong") : undefined
+    termsSize > TERMS_LIMIT ? t("settings.warranty.termsTooLong") : undefined
   const daysDirty = days !== savedDays
   const termsDirty = terms !== savedTerms
   const dirty = daysDirty || termsDirty
@@ -161,7 +167,7 @@ export function WarrantySection({
         <SettingsRow
           label={t("settings.warranty.termsLabel")}
           note={
-            <SettingsCharacterCount count={terms.length} limit={TERMS_LIMIT} />
+            <SettingsCharacterCount count={termsSize} limit={TERMS_LIMIT} />
           }
           htmlFor="warranty-terms"
           error={termsError}

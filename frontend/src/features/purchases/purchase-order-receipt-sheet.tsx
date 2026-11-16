@@ -60,8 +60,8 @@ import {
 } from "@/lib/settlement"
 import type { PurchaseOrder, PurchaseOrderLine } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
+import { useBusinessToday } from "@/lib/use-business-today"
 import { useDefaultPeriod } from "@/lib/use-default-period"
-import { shopToday } from "@/lib/qatar"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 
 import { readBoxLabel } from "./box-label"
@@ -151,8 +151,8 @@ export function PurchaseOrderReceiptSheet({
   // A receipt posts at the server's Qatar date; the date row only says so.
   const transactionDate = useTransactionDate(periodId, {})
   // Without a workflow the date hook has no date, so the default period
-  // follows the Qatar date the server posts at.
-  const [today] = useState(shopToday)
+  // follows the business date the server posts at.
+  const today = useBusinessToday()
 
   const quantityErrors: Record<string, string | null> = {}
   const activeDevices: Record<string, ReceiptDeviceDraft[]> = {}

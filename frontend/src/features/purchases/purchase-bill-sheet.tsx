@@ -69,7 +69,12 @@ import {
   lineIdentityLines,
   lineQuantityLabel,
 } from "@/lib/line-identity"
-import { displayQuantity, formatMoney } from "@/lib/money"
+import {
+  displayQuantity,
+  formatMoney,
+  moneyEqual,
+  zeroMoney,
+} from "@/lib/money"
 import { can } from "@/lib/permissions"
 import { formatQatarPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
@@ -578,7 +583,7 @@ export function PurchaseDetails({
             <NotAdded>No payments recorded</NotAdded>
           </RecordRow>
         )}
-        {credit !== "0.00" ? (
+        {!moneyEqual(credit, zeroMoney()) ? (
           <RecordRow label="Credit when saved">
             <MoneyText value={credit} />
           </RecordRow>

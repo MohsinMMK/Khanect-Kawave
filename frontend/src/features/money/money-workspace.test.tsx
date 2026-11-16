@@ -301,12 +301,21 @@ describe("MoneyWorkspace", () => {
     ).toHaveAccessibleDescription(
       "Only for cash going to or from the bank, not expenses."
     )
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: "Record expense" }))
+    // Record expense keeps what was typed for the move.
+    const moveUser = userEvent.setup()
+    await moveUser.type(screen.getByRole("textbox", { name: "Amount" }), "25")
+    await moveUser.type(
+      screen.getByRole("textbox", { name: "Note" }),
+      "Shop supplies"
+    )
+    await moveUser.click(screen.getByRole("button", { name: "Record expense" }))
     expect(
       await screen.findByRole("heading", { name: "Record expense" })
     ).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Amount" })).toHaveValue("25")
+    expect(screen.getByRole("textbox", { name: "Note" })).toHaveValue(
+      "Shop supplies"
+    )
 
     // Legacy task deep links keep working.
     cleanup()

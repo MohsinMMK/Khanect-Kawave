@@ -23,12 +23,7 @@ import {
 } from "@/components/ui/field"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { GoogleStepUpNote } from "@/features/settings/google-step-up-note"
-import {
-  stepUpFailure,
-  stepUpProof,
-  useConfirmsWithGoogle,
-} from "@/features/settings/step-up"
+import { stepUpFailure } from "@/features/settings/step-up"
 import { correctInvoice } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
@@ -67,7 +62,6 @@ export function ConfirmCorrectionDialog({
   onSaved: () => void
 }) {
   const t = useT()
-  const withGoogle = useConfirmsWithGoogle()
   const id = useId().replace(/[^\w-]/g, "")
   const queryClient = useQueryClient()
   const [reason, setReason] = useState("")
@@ -105,7 +99,7 @@ export function ConfirmCorrectionDialog({
       reasonRef.current?.focus()
       return
     }
-    if (!withGoogle && !password) {
+    if (!password) {
       setPasswordProblem(t("settings.profile.passwordDialog.currentRequired"))
       passwordRef.current?.focus()
       return
@@ -115,8 +109,6 @@ export function ConfirmCorrectionDialog({
     lock.current = true
     setPending(true)
     try {
-      // Opens the Google window inside this submit when there is no password.
-      const proof = await stepUpProof(withGoogle, password)
       const facts = {
         expected_snapshot_version: version,
         party_id: draft.party_id,
@@ -137,7 +129,7 @@ export function ConfirmCorrectionDialog({
       await correctInvoice(
         document.id,
         { ...facts, idempotency_key: attempt.current.key },
-        proof
+        password
       )
       reset()
       onOpenChange(false)
@@ -157,18 +149,15 @@ export function ConfirmCorrectionDialog({
         void queryClient.invalidateQueries({
           queryKey: keys.document(document.id),
         })
-      const shown = stepUpFailure(correctionFailure(error), withGoogle, t)
+      const shown = stepUpFailure(correctionFailure(error), false, t)
       if (error instanceof ApiRequestError && error.status === 401) {
         setPassword("")
-        if (withGoogle) setFailure(shown)
-        else {
-          setPasswordProblem(
-            shown instanceof Error
-              ? shown.message
-              : t("settings.profile.passwordDialog.wrongCurrent")
-          )
-          passwordRef.current?.focus()
-        }
+        setPasswordProblem(
+          shown instanceof Error
+            ? shown.message
+            : t("settings.profile.passwordDialog.wrongCurrent")
+        )
+        passwordRef.current?.focus()
       } else setFailure(shown)
     } finally {
       lock.current = false
@@ -232,37 +221,33 @@ export function ConfirmCorrectionDialog({
                     </FieldDescription>
                   )}
                 </Field>
-                {withGoogle ? (
-                  <GoogleStepUpNote />
-                ) : (
-                  <Field data-invalid={Boolean(passwordProblem)}>
-                    <FieldLabel htmlFor={`${id}-password`}>
-                      {t("settings.team.change.currentPassword")}
-                    </FieldLabel>
-                    <AccountPasswordInput
-                      ref={passwordRef}
-                      id={`${id}-password`}
-                      autoComplete="current-password"
-                      required
-                      maxLength={256}
-                      value={password}
-                      disabled={pending}
-                      visible={visible}
-                      onVisibilityChange={setVisible}
-                      aria-invalid={Boolean(passwordProblem) || undefined}
-                      aria-describedby={
-                        passwordProblem ? `${id}-password-error` : undefined
-                      }
-                      onChange={(event) => {
-                        setPassword(event.target.value)
-                        setPasswordProblem(null)
-                      }}
-                    />
-                    <FieldError id={`${id}-password-error`}>
-                      {passwordProblem}
-                    </FieldError>
-                  </Field>
-                )}
+                <Field data-invalid={Boolean(passwordProblem)}>
+                  <FieldLabel htmlFor={`${id}-password`}>
+                    {t("settings.team.change.currentPassword")}
+                  </FieldLabel>
+                  <AccountPasswordInput
+                    ref={passwordRef}
+                    id={`${id}-password`}
+                    autoComplete="current-password"
+                    required
+                    maxLength={256}
+                    value={password}
+                    disabled={pending}
+                    visible={visible}
+                    onVisibilityChange={setVisible}
+                    aria-invalid={Boolean(passwordProblem) || undefined}
+                    aria-describedby={
+                      passwordProblem ? `${id}-password-error` : undefined
+                    }
+                    onChange={(event) => {
+                      setPassword(event.target.value)
+                      setPasswordProblem(null)
+                    }}
+                  />
+                  <FieldError id={`${id}-password-error`}>
+                    {passwordProblem}
+                  </FieldError>
+                </Field>
               </FieldGroup>
               {failure ? (
                 <ErrorAlert

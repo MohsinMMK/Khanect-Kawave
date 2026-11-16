@@ -157,7 +157,8 @@ function saveFailure(error: unknown) {
  * `/purchase-orders`: the order register on the shared database page
  * (`DatabaseRegisterPage`, definition in `purchase-order-database.tsx`).
  * `order` opens an order's peek or in-place full page, `create` opens a new
- * order and `planning` shows Reorder planning (`reorder-planning-page.tsx`).
+ * order (from `supplier`, when given) and `planning` shows Reorder planning
+ * (`reorder-planning-page.tsx`).
  * Creating, editing, receiving and returning stay task sheets over either
  * page.
  */
@@ -172,6 +173,9 @@ export function PurchaseOrdersWorkspace({
   onSearchPush?: (patch: Partial<PurchaseOrdersSearch>) => void
 }) {
   const createRequested = search.create === true
+  // With `create`, `supplier` is the new order's supplier, not an older
+  // link's register filter.
+  const presetSupplierId = createRequested ? (search.supplier ?? "") : ""
   const { user } = useAuth()
   const navigate = useNavigate()
   // The batched URL writer changes each render; effects read the latest.
@@ -412,9 +416,9 @@ export function PurchaseOrdersWorkspace({
     [resetSaveMutation]
   )
   const startNewOrderDraft = useCallback(
-    () =>
+    (supplierId = "") =>
       loadDraft("new", {
-        supplierId: "",
+        supplierId,
         supplierReference: "",
         memo: "",
         lines: [blankLine()],
@@ -432,15 +436,23 @@ export function PurchaseOrdersWorkspace({
     queueMicrotask(() => {
       if (!active || createHandledRef.current) return
       createHandledRef.current = true
-      // A closed new order continues where it was left.
-      if (draftOwner !== "new") startNewOrderDraft()
+      // A closed new order continues where it was left; a supplier's New
+      // purchase order sets that supplier on it.
+      if (draftOwner !== "new") startNewOrderDraft(presetSupplierId)
+      else if (presetSupplierId) setSupplierId(presetSupplierId)
       setTask("edit")
-      searchChangeRef.current({ create: undefined })
+      searchChangeRef.current({ create: undefined, supplier: undefined })
     })
     return () => {
       active = false
     }
-  }, [canRecord, createRequested, draftOwner, startNewOrderDraft])
+  }, [
+    canRecord,
+    createRequested,
+    draftOwner,
+    presetSupplierId,
+    startNewOrderDraft,
+  ])
 
   const beginNew = () => {
     // A closed new order continues where it was left.
@@ -611,9 +623,14 @@ export function PurchaseOrdersWorkspace({
           recovery: "Check the connection and try again.",
         },
       }}
-      // `create` is handled above: a new order is a task sheet.
+      // `create` and its `supplier` are handled above: a new order is a
+      // task sheet.
       url={{
-        search: { ...search, create: undefined },
+        search: {
+          ...search,
+          create: undefined,
+          supplier: createRequested ? undefined : search.supplier,
+        },
         onChange: onSearchChange,
         onPush: onSearchPush,
       }}

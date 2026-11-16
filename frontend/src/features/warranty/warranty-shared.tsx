@@ -3,9 +3,9 @@ import { Shield01Icon } from "@hugeicons/core-free-icons"
 
 import { IconTile } from "@/components/icon-tile"
 import { NotAdded, RecordRow, RecordSection } from "@/components/record-profile"
-import { DatabaseStatusChip } from "@/components/database/database-cells"
 import { staffLabel } from "@/lib/staff-labels"
 import type { DeviceWarrantyView } from "@/lib/types"
+import { StatusDot } from "@/features/sales-documents/document-status-dots"
 
 import {
   formatDate,
@@ -16,9 +16,10 @@ import {
 /** A saved warranty's status: active in the success tone, the rest muted. */
 function WarrantyStatusDot({ value }: { value: string }) {
   return (
-    <DatabaseStatusChip tone={value === "active" ? "success" : "muted"}>
-      {warrantyStatusLabel(value)}
-    </DatabaseStatusChip>
+    <StatusDot
+      tone={value === "active" ? "success" : "muted"}
+      label={warrantyStatusLabel(value)}
+    />
   )
 }
 

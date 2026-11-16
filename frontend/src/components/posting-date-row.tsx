@@ -1,4 +1,5 @@
 import { AppSelect } from "@/components/app-select"
+import { periodOptionLabel } from "@/lib/period-label"
 import { DatePickerField } from "@/components/date-picker-field"
 import { ErrorAlert } from "@/components/query-state"
 import { RECORD_ROW_VALUE, RecordFieldRow } from "@/components/record-profile"
@@ -156,7 +157,7 @@ export function PostingDateRows({
               )
               .map((choice) => ({
                 value: choice.id,
-                label: `${choice.name} ${choice.starts_on}`,
+                label: periodOptionLabel(choice),
               }))}
             aria-invalid={Boolean(periodError)}
             aria-describedby={periodError ? `${periodId}-error` : undefined}

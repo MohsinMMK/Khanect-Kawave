@@ -79,6 +79,18 @@ export function CreatePasswordForm({ email }: { email: string }) {
     await navigate({ to: "/" })
   }
 
+  /**
+   * The account already has a password (created in another tab, or by an
+   * earlier try whose answer was lost). Nothing is left to do here: read the
+   * session again and open the app, which no longer asks for one.
+   */
+  async function alreadyCreated() {
+    notifySessionChanged()
+    toast.success("Your account already has a password")
+    await auth.refreshSession().catch(() => null)
+    await navigate({ to: "/" })
+  }
+
   async function save(withGoogle: boolean) {
     if (lock.current) return
     setAttempted(true)
@@ -111,6 +123,12 @@ export function CreatePasswordForm({ email }: { email: string }) {
         error.code === "google_confirmation_required"
       )
         setNeedsGoogle(true)
+      else if (
+        error instanceof ApiRequestError &&
+        error.status === 409 &&
+        error.code === "conflict"
+      )
+        await alreadyCreated()
       else if (error instanceof GoogleWindowError && error.code === "closed")
         setFailure(new Error("Google check cancelled. Try again."))
       else setFailure(error)

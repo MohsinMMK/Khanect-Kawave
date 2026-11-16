@@ -26,6 +26,7 @@ import {
   formatMoney,
   isQuantityString,
   isWholeQuantity,
+  lineDiscountAmount,
   moneyAtLeast,
   moneyDecimalsRule,
   moneyEqual,
@@ -119,7 +120,7 @@ export function emptyInvoiceEditorState(
   return {
     party_id: partyId,
     memo: "",
-    discount: "0.00",
+    discount: zeroMoney(),
     manual_discount_reason: "",
     warranty_policy_id: "",
     customer_reference: "",
@@ -228,7 +229,7 @@ export function invoiceDraftContent(
   return {
     party_id: state.party_id,
     memo: blankToNull(state.memo),
-    discount_amount: parseStaffMoney(state.discount.trim() || "0.00"),
+    discount_amount: parseStaffMoney(state.discount.trim() || zeroMoney()),
     manual_discount_reason: blankToNull(state.manual_discount_reason),
     warranty_policy_id: state.warranty_policy_id || null,
     customer_reference: blankToNull(singleLine(state.customer_reference)),
@@ -246,7 +247,7 @@ export function invoiceEditorFields(
   return {
     party_id: content.party_id ?? partyId,
     memo: content.memo ?? "",
-    discount: content.discount_amount ?? "0.00",
+    discount: content.discount_amount ?? zeroMoney(),
     manual_discount_reason: content.manual_discount_reason ?? "",
     warranty_policy_id: content.warranty_policy_id ?? "",
     customer_reference: content.customer_reference ?? "",
@@ -536,7 +537,7 @@ function invoiceLineHasDiscount(line: InvoiceEditorLine): boolean {
   const text = line.discount_value.trim()
   if (!text) return false
   const parsed = parseStaffMoney(text)
-  return parsed === null || !moneyEqual(parsed, "0.00")
+  return parsed === null || !moneyEqual(parsed, zeroMoney())
 }
 
 /**
@@ -574,14 +575,14 @@ function invoiceLineDiscount(line: InvoiceEditorLine): CartLineDiscount {
   return draftLineDiscount(line)
 }
 
-/** Money value of a valid line discount, or null when there is none. */
+/**
+ * Money value of a valid line discount through the shared
+ * `lineDiscountAmount`, or null when there is none (or no gross yet).
+ */
 function invoiceLineDiscountAmount(line: InvoiceEditorLine): string | null {
   const discount = invoiceLineDiscount(line)
-  const gross = invoiceLineGross(line)
-  if (discount.discount_amount) return discount.discount_amount
-  if (discount.discount_percent && gross)
-    return percentOfMoney(gross, discount.discount_percent)
-  return null
+  if (!discount.discount_amount && !discount.discount_percent) return null
+  return lineDiscountAmount(invoiceLineGross(line), discount)
 }
 
 /** "−QAR 10.00 (10%)" for a discounted line, else null. */
@@ -723,7 +724,7 @@ export function invoicePaperRows(
       title: line.title,
       identity: line.identifiers,
       quantityLabel: `${line.kind === "accessory" ? line.quantity : "1"}${unit ? ` ${unit}` : ""}`,
-      unitPrice: parseStaffMoney(line.unit_price) ?? "0.00",
+      unitPrice: parseStaffMoney(line.unit_price) ?? zeroMoney(),
       amount: invoiceLineAmount(line),
       ...lineDiscountNote(line),
     }

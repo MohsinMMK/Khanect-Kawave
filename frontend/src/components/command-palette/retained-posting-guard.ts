@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useLayoutEffect, useRef } from "react"
 import { useBlocker } from "@tanstack/react-router"
 import { toast } from "@/lib/toast"
 
@@ -13,8 +13,17 @@ export function registerRetainedPosting(isRetained: () => boolean): () => void {
   }
 }
 
+/**
+ * Registers one stable predicate for the component's life. Callers may pass a
+ * new inline arrow each render: the latest one is read through a ref, so the
+ * guard is not unregistered and registered again on every render.
+ */
 export function useRetainedPostingGuard(isRetained: () => boolean): void {
-  useEffect(() => registerRetainedPosting(isRetained), [isRetained])
+  const latest = useRef(isRetained)
+  useLayoutEffect(() => {
+    latest.current = isRetained
+  })
+  useEffect(() => registerRetainedPosting(() => latest.current()), [])
 }
 
 export function hasRetainedPosting(): boolean {

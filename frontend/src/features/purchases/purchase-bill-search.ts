@@ -30,10 +30,16 @@ export type PurchaseDateRange = (typeof PURCHASE_DATE_RANGES)[number]
  * newest first, no open sheet) stay out of the URL; `bill` opens that
  * purchase or return in the record sheet, `create` opens a new purchase and
  * `returnFor` starts a supplier return from that purchase (its full page's
- * Return).
+ * Return). With `create`, `supplier` and `variant` start the new purchase
+ * from that supplier and with that item chosen; the page drops all three
+ * once the sheet opens.
  */
 export type PurchasesSearch = {
   create?: boolean
+  /** With `create`: the supplier the new purchase starts with. */
+  supplier?: string
+  /** With `create`: the item the new purchase's first line starts with. */
+  variant?: string
   view?: "returns"
   q?: string
   /** Purchases view only: who the stock was bought from. */
@@ -52,9 +58,13 @@ export function validatePurchasesSearch(
   search: Record<string, unknown>
 ): PurchasesSearch {
   const view = optionalSearchChoice(search.view, PURCHASE_VIEW_VALUES)
+  const create =
+    search.create === true || search.create === "true" ? true : undefined
   return {
-    create:
-      search.create === true || search.create === "true" ? true : undefined,
+    create,
+    // Presets only mean something for a new purchase.
+    supplier: create ? optionalSearchText(search.supplier) : undefined,
+    variant: create ? optionalSearchText(search.variant) : undefined,
     view: view === "returns" ? view : undefined,
     q: optionalSearchText(search.q),
     type:

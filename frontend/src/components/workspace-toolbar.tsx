@@ -162,7 +162,10 @@ export type WorkspaceToolbarPrimaryAction = {
   render?: ReactElement<{ className?: string }>
   /** Button actions only: unavailable; pair with `describedBy` to say why. */
   disabled?: boolean
-  /** Button actions only: the action is running; shows a spinner and stays unavailable. */
+  /**
+   * The action is running or its state is being checked: shows a spinner and
+   * marks the action busy. A button action also stays unavailable.
+   */
   pending?: boolean
   /** Id of the visible text that explains a disabled action. */
   describedBy?: string
@@ -743,6 +746,7 @@ export function WorkspaceToolbar({
         primaryAction.render as ReactElement<{
           className?: string
           "aria-label"?: string
+          "aria-busy"?: boolean
           "data-tour"?: string
           children?: ReactNode
         }>,
@@ -754,7 +758,15 @@ export function WorkspaceToolbar({
             primaryAction.render.props.className
           ),
           "aria-label": primaryAction.accessibleLabel ?? primaryAction.label,
-          children: primaryLabels,
+          "aria-busy": primaryAction.pending || undefined,
+          children: (
+            <>
+              {primaryAction.pending ? (
+                <Spinner data-icon="inline-start" aria-hidden="true" />
+              ) : null}
+              {primaryLabels}
+            </>
+          ),
         }
       )
     ) : (
@@ -835,7 +847,7 @@ export function WorkspaceToolbar({
             {leading}
             {headingNode}
             {meta ? (
-              <div className="flex min-w-0 shrink items-center gap-2 text-sm text-muted-foreground">
+              <div className="flex min-w-0 shrink items-center gap-2 text-sm text-muted-foreground empty:hidden">
                 {meta}
               </div>
             ) : null}
@@ -895,7 +907,7 @@ export function WorkspaceToolbar({
           {leading}
           {headingNode}
           {meta ? (
-            <div className="flex min-w-0 shrink items-center gap-2 text-sm text-muted-foreground">
+            <div className="flex min-w-0 shrink items-center gap-2 text-sm text-muted-foreground empty:hidden">
               {meta}
             </div>
           ) : null}
@@ -963,6 +975,10 @@ export function WorkspaceToolbar({
                 <Button
                   type="button"
                   variant="ghost"
+                  // Safari does not focus a pressed button, so the search
+                  // would blur to nothing and close without returning focus.
+                  // Keeping focus in the field lets the click close it.
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => closeSearch(true)}
                 >
                   {t("toolbar.done")}

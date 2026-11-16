@@ -11,6 +11,7 @@ import {
   useSheetStack,
 } from "@/components/sheet-stack"
 import { Button } from "@/components/ui/button"
+import { useT } from "@/lib/i18n/i18n"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 
@@ -103,6 +104,7 @@ function SheetContent({
   /** Keep the closed sheet in the DOM so an unsaved draft survives reopening. */
   keepMounted?: boolean
 }) {
+  const t = useT()
   const entry = React.useContext(SheetStackContext)
   const popupRef = React.useCallback(
     (element: HTMLDivElement | null) => {
@@ -170,7 +172,7 @@ function SheetContent({
             }
           >
             <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{t("record.close")}</span>
           </SheetPrimitive.Close>
         )}
       </SheetPrimitive.Popup>

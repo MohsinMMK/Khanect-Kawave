@@ -252,6 +252,7 @@ export function HomePage() {
         label: t("home.period.checking"),
         shortLabel: t("home.action.wait"),
         disabled: true,
+        pending: true,
       }
     : periods.isError
       ? {
@@ -288,6 +289,7 @@ export function HomePage() {
                   label: t("home.till.checking"),
                   shortLabel: t("home.action.wait"),
                   disabled: true,
+                  pending: true,
                 }
               : cash.isError
                 ? {
@@ -586,7 +588,7 @@ export function HomePage() {
                 variant="outline"
                 onClick={() => void operationalAlerts.refetch()}
               >
-                {t("home.tryAgain")}
+                {t("home.alerts.reload")}
               </Button>
             </AlertDescription>
           </Alert>

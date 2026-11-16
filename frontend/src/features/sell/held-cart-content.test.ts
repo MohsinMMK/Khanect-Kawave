@@ -112,15 +112,8 @@ describe("held content boundaries and fresh resume", () => {
         warning: false,
       },
       {
-        savedId: null,
-        openIds: ["one", "two"],
-        selected: "",
-        needsSelection: true,
-        warning: false,
-      },
-      {
         savedId: "two",
-        openIds: ["one", "two"],
+        openIds: ["two"],
         selected: "two",
         needsSelection: false,
         warning: false,

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
+import { stringifySearchWith } from "@tanstack/react-router"
+
 import {
   optionalSearchList,
   optionalSearchPage,
@@ -6,6 +8,32 @@ import {
   searchList,
   searchListValue,
 } from "./route-search"
+import { parseRouteSearch } from "./route-search-parse"
+
+describe("parseRouteSearch", () => {
+  it("keeps every digit of a long all-digit value and reads other values as JSON", () => {
+    expect(
+      parseRouteSearch(
+        "?q=356789012345678901&page=3&small=356789012345678&neg=-90071992547409931&flag=true&name=Galaxy&lead=0123&big=1e21"
+      )
+    ).toEqual({
+      q: "356789012345678901",
+      page: 3,
+      small: 356789012345678,
+      neg: "-90071992547409931",
+      flag: true,
+      name: "Galaxy",
+      lead: "0123",
+      big: 1e21,
+    })
+  })
+
+  it("round-trips a long digit string written by the router", () => {
+    const stringify = stringifySearchWith(JSON.stringify, JSON.parse)
+    const written = stringify({ q: "356789012345678901" })
+    expect(parseRouteSearch(written)).toEqual({ q: "356789012345678901" })
+  })
+})
 
 describe("optionalSearchText", () => {
   it("keeps text, reads a number typed in the address as its digits and drops blanks", () => {

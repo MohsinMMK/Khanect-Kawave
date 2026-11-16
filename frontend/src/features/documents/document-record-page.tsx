@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type ReactNode } from "react"
+import { useMemo, useState, type ReactElement, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -72,9 +72,9 @@ import { PrintSettingsNotice } from "@/features/invoices/print-settings-notice"
 import { statusTone } from "@/lib/status-tones"
 import { RecordActionsMenu } from "@/features/sales-documents/record-actions-menu"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
-import { fetchDocument, fetchParty } from "@/lib/api"
+import { fetchAccounts, fetchDocument, fetchParty } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { isCancelledDocument } from "@/lib/document-status"
+import { isCancelledDocument, isReversibleDocType } from "@/lib/document-status"
 import { formatMoney, moneyEqual, sumMoney } from "@/lib/money"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
@@ -268,9 +268,11 @@ export function DocumentRecordPage({ document }: { document: DocumentView }) {
   })
   const label = kindLabel(document.doc_type)
   // A generated apply record, or one made by a sales work item, undoes from
-  // where it was made.
+  // where it was made; returns, credit notes and warranty records never
+  // undo (the server refuses them).
   const canUndo = Boolean(
     can(user, "document_reverse") &&
+    isReversibleDocType(document.doc_type) &&
     !isCancelledDocument(document) &&
     !document.sales_work_item_id &&
     document.source !== "deposit_apply" &&
@@ -706,18 +708,7 @@ function DocumentSections({
 
 type DocumentJournalLine = DocumentView["journal_lines"][number]
 
-const ENTRY_COLUMNS: DatabaseColumn<DocumentJournalLine>[] = [
-  {
-    id: "account",
-    type: "text",
-    label: "Account",
-    icon: BookOpen01Icon,
-    width: 200,
-    title: true,
-    sortable: true,
-    value: (line) => line.account_id,
-    cell: (line) => <DatabaseReadCell>{line.account_id}</DatabaseReadCell>,
-  },
+const ENTRY_AMOUNT_COLUMNS: DatabaseColumn<DocumentJournalLine>[] = [
   {
     id: "debit",
     type: "money",
@@ -770,8 +761,45 @@ const ENTRY_COLUMNS: DatabaseColumn<DocumentJournalLine>[] = [
   },
 ]
 
+/**
+ * The entry columns. `accountLabel` names each account by its code and
+ * name from the chart of accounts, or keeps the account id while the chart
+ * loads or cannot be read.
+ */
+function entryColumns(
+  accountLabel: (accountId: string) => string
+): DatabaseColumn<DocumentJournalLine>[] {
+  return [
+    {
+      id: "account",
+      type: "text",
+      label: "Account",
+      icon: BookOpen01Icon,
+      width: 200,
+      title: true,
+      sortable: true,
+      value: (line) => accountLabel(line.account_id),
+      cell: (line) => (
+        <DatabaseReadCell>{accountLabel(line.account_id)}</DatabaseReadCell>
+      ),
+    },
+    ...ENTRY_AMOUNT_COLUMNS,
+  ]
+}
+
 /** Staff only: how the record changed the books. */
 function DocumentEntries({ document }: { document: DocumentView }) {
+  const accounts = useQuery({ queryKey: keys.accounts, queryFn: fetchAccounts })
+  const chart = accounts.data
+  const columns = useMemo(() => {
+    const names = new Map(
+      (chart ?? []).map((account) => [
+        account.id,
+        `${account.code} ${account.name}`,
+      ])
+    )
+    return entryColumns((accountId) => names.get(accountId) ?? accountId)
+  }, [chart])
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <p className="text-sm text-muted-foreground">
@@ -780,7 +808,7 @@ function DocumentEntries({ document }: { document: DocumentView }) {
       <DatabaseInlineTable
         label="Accounting entries"
         storageKey="kawave.documents.entries.views.v1"
-        columns={ENTRY_COLUMNS}
+        columns={columns}
         rows={document.journal_lines}
         rowId={(line) => String(line.line_no)}
         rowLabel={(line) => `Entry ${line.line_no}`}

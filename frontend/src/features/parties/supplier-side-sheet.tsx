@@ -281,8 +281,9 @@ export function SupplierDetails({
 /**
  * The header's second row: one-tap actions as chips, with + Action to choose
  * which show (kept in this browser). Someone who may record purchases also
- * gets Purchase and Order for an active supplier. An action the supplier
- * cannot take (no mobile for Call, no email for Email) leaves its chip out.
+ * gets Purchase and Order for an active supplier, which open with this
+ * supplier already chosen. An action the supplier cannot take (no mobile
+ * for Call, no email for Email) leaves its chip out.
  */
 export function SupplierActionChips({
   party,
@@ -304,7 +305,10 @@ export function SupplierActionChips({
       case "purchase":
         return (
           <Link
-            {...linkOptions({ to: "/purchases", search: { create: true } })}
+            {...linkOptions({
+              to: "/purchases",
+              search: { create: true, supplier: party.id },
+            })}
             aria-label="New purchase"
             className={ACTION_CHIP_CLASS}
           >
@@ -316,7 +320,7 @@ export function SupplierActionChips({
           <Link
             {...linkOptions({
               to: "/purchase-orders",
-              search: { create: true },
+              search: { create: true, supplier: party.id },
             })}
             aria-label="New purchase order"
             className={ACTION_CHIP_CLASS}

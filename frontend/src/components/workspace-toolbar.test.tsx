@@ -1,6 +1,7 @@
 import { useState } from "react"
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -276,6 +277,21 @@ describe("WorkspaceToolbar", () => {
     expect(screen.getByRole("button", { name: "Search items" })).toHaveFocus()
   })
 
+  it("keeps focus in the phone search when Done is pressed, so Safari still returns focus to the search button", async () => {
+    vi.stubGlobal("innerWidth", 390)
+    const user = userEvent.setup()
+    render(<Fixture />)
+
+    await user.click(screen.getByRole("button", { name: "Search items" }))
+    const done = screen.getByRole("button", { name: "Done" })
+    // `fireEvent` returns false when the press's default (moving focus) is
+    // prevented, which Safari needs because it never focuses the button.
+    expect(fireEvent.mouseDown(done)).toBe(false)
+    expect(screen.getByRole("textbox", { name: "Search items" })).toHaveFocus()
+    await user.click(done)
+    expect(screen.getByRole("button", { name: "Search items" })).toHaveFocus()
+  })
+
   it("counts applied filters, clears them from the popover and shows each as a removable chip", async () => {
     const user = userEvent.setup()
     render(
@@ -375,6 +391,20 @@ describe("WorkspaceToolbar", () => {
     const link = screen.getByRole("link", { name: "New invoice" })
     expect(link).toHaveAttribute("href", "/invoices/new")
     expect(link).toHaveClass("bg-primary")
+    expect(link).not.toHaveAttribute("aria-busy")
+    rerender(
+      <Fixture
+        primaryAction={{
+          label: "Checking the books",
+          shortLabel: "Wait",
+          pending: true,
+          render: <a href="/accounting" />,
+        }}
+      />
+    )
+    expect(
+      screen.getByRole("link", { name: "Checking the books" })
+    ).toHaveAttribute("aria-busy", "true")
     rerender(
       <>
         <Fixture

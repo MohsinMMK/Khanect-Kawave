@@ -437,7 +437,7 @@ export function CreditApplyForm({
                 placeholder="Choose"
                 options={(targets.data ?? []).map((row) => ({
                   value: row.document_id,
-                  label: `${row.doc_number} · still owed ${row.open_amount}`,
+                  label: `${row.doc_number} · still owed ${formatMoney(row.open_amount)}`,
                 }))}
                 aria-invalid={targetMissing}
               />

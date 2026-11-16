@@ -37,7 +37,7 @@ import {
 import { PurchaseBillPeek } from "./purchase-bill-peek"
 import { PURCHASE_LAYOUT_STORAGE_KEY } from "./purchase-bill-model"
 import { isPurchaseBill, type PurchasesSearch } from "./purchase-bill-search"
-import { NewPurchaseSheet } from "./purchase-new-sheet"
+import { NewPurchaseSheet, type PurchasePreset } from "./purchase-new-sheet"
 import { SupplierReturnSheet } from "./purchase-return-sheet"
 import { PURCHASE_BILL_LINES_DETAIL } from "./purchase-row-detail-config"
 
@@ -105,8 +105,8 @@ function purchasesEmptyWords({
  * `/purchases`: the purchase register on the shared database page
  * (`DatabaseRegisterPage`, definition in `purchase-bill-database.tsx`).
  * `bill` opens a saved purchase or return in its peek, `create` opens a
- * new purchase and `returnFor` starts a supplier return from a purchase's
- * full page. Saved purchases only show in the register: they change by
+ * new purchase (from `supplier`, with `variant` chosen, when given) and
+ * `returnFor` starts a supplier return from a purchase's full page. Saved purchases only show in the register: they change by
  * cancelling or returning from the record.
  */
 export function PurchasesWorkspace({
@@ -124,6 +124,9 @@ export function PurchasesWorkspace({
   const navigate = useNavigate()
   const [activeTask, setActiveTask] = useState<"new" | "return" | null>(null)
   const [returnOriginId, setReturnOriginId] = useState("")
+  const [purchasePreset, setPurchasePreset] = useState<
+    PurchasePreset | undefined
+  >(undefined)
   const [openedForms, setOpenedForms] = useState({
     newPurchase: false,
     supplierReturn: false,
@@ -144,24 +147,36 @@ export function PurchasesWorkspace({
   useEffect(() => {
     searchChangeRef.current = onSearchChange
   })
-  // `create` (the section menu's New) opens the new purchase task sheet,
-  // which is not the record, so the page handles it here.
+  // `create` (the section menu's New, a supplier's Purchase, an item's
+  // Receive) opens the new purchase task sheet, which is not the record, so
+  // the page handles it here with its `supplier` and `variant` presets.
   const createRequested = search.create === true
+  const presetSupplier = search.supplier
+  const presetVariant = search.variant
   useEffect(() => {
     if (!createRequested) return
     let active = true
     queueMicrotask(() => {
       if (!active) return
       if (canRecord) {
+        if (presetSupplier || presetVariant)
+          setPurchasePreset({
+            partyId: presetSupplier,
+            variantId: presetVariant,
+          })
         setOpenedForms((current) => ({ ...current, newPurchase: true }))
         setActiveTask("new")
       }
-      searchChangeRef.current({ create: undefined })
+      searchChangeRef.current({
+        create: undefined,
+        supplier: undefined,
+        variant: undefined,
+      })
     })
     return () => {
       active = false
     }
-  }, [canRecord, createRequested])
+  }, [canRecord, createRequested, presetSupplier, presetVariant])
   // A purchase's full page starts its return here (`returnFor`).
   const returnRequested = canRecord ? search.returnFor : undefined
   useEffect(() => {
@@ -249,9 +264,15 @@ export function PurchasesWorkspace({
           recovery: "Check the connection and try again.",
         },
       }}
-      // `create` is handled above: New purchase is a task sheet.
+      // `create` and its presets are handled above: New purchase is a task
+      // sheet.
       url={{
-        search: { ...search, create: undefined },
+        search: {
+          ...search,
+          create: undefined,
+          supplier: undefined,
+          variant: undefined,
+        },
         onChange: onSearchChange,
       }}
       access={{ allowed: canRead, action: "view purchases" }}
@@ -343,6 +364,7 @@ export function PurchasesWorkspace({
       {openedForms.newPurchase ? (
         <NewPurchaseSheet
           open={activeTask === "new"}
+          preset={purchasePreset}
           onOpenChange={(open) => {
             if (!open)
               setActiveTask((current) => (current === "new" ? null : current))

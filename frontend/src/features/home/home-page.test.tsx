@@ -223,7 +223,7 @@ describe("HomePage", () => {
     expect(
       within(screen.getByRole("dialog", { name: "Things to do" })).getByRole(
         "button",
-        { name: "Try again" }
+        { name: "Reload alerts" }
       )
     ).toBeEnabled()
   })
@@ -344,9 +344,11 @@ describe("HomePage", () => {
       })
     )
     const loadingAction = renderHome()
-    expect(
-      await loadingAction.findByRole("button", { name: "Checking the books" })
-    ).toBeDisabled()
+    const checkingBooks = await loadingAction.findByRole("button", {
+      name: "Checking the books",
+    })
+    expect(checkingBooks).toBeDisabled()
+    expect(checkingBooks).toHaveAttribute("aria-busy", "true")
     expect(loadingAction.getAllByRole("button")).toHaveLength(2)
     expect(loadingAction.queryByRole("link")).not.toBeInTheDocument()
     // No false "not open" while the books are still loading.

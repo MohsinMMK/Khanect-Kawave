@@ -292,6 +292,8 @@ export function postingRefreshKeys(): QueryKey[] {
     businessQueryKey(["reports"]),
     businessQueryKey(["due-queue"]),
     keys.deviceWarranties,
+    // A sale or return changes which warranties a claim can be opened on.
+    keys.claims,
     keys.purchaseOrders,
     keys.reorderPlanning,
     businessQueryKey(["document-balances"]),
