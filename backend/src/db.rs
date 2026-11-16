@@ -8,7 +8,7 @@ use crate::error::AppError;
 const DATABASE_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(2);
 pub const DATABASE_PING_TIMEOUT: Duration = Duration::from_secs(2);
 /// Owned postgres:18.6 leaves `max_connections` at 100. Lane A budget:
-/// legacy pool owns 5 of the 20-connection ceiling, worst case 17 in use
+/// legacy pool owns 5 of the 20-connection ceiling, worst case 18 in use
 /// (see `crate::tenancy::pool_budget_doc`).
 const DATABASE_MAX_CONNECTIONS: u32 = 5;
 

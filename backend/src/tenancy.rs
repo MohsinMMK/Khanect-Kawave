@@ -9,11 +9,13 @@
 //! looked up from the qualified `kawave_control.*` tables, and (3) fail-
 //! closed handling: unknown context never falls back to the legacy business.
 //!
-//! Connection budget (<=20 TOTAL application connections, actual worst 17):
+//! Connection budget (<=20 TOTAL application connections, actual worst 18):
 //! `CONTROL_POOL_MAX` (3) + `LEGACY_POOL_MAX` (5) + at most
 //! `TENANT_CACHE_MAX` (4) live tenant pools x `TENANT_POOL_MAX` (2) = 8,
-//! plus one dedicated provision connection (`PROVISION_CONNECTIONS` = 1).
-//! Worst case 3+5+8+1 = 17, headroom 3. Provisioning admits a single
+//! plus one dedicated provision connection (`PROVISION_CONNECTIONS` = 1)
+//! and the minute sweep's one-off connection to a shop that is not cached
+//! (`SWEEP_CONNECTIONS` = 1, never in the cache).
+//! Worst case 3+5+8+1+1 = 18, headroom 2. Provisioning admits a single
 //! provisioner at a time (`PROVISION_CONCURRENCY` = 1) with a bounded gate
 //! wait. Test-only fixtures use their own explicitly small pools (max 2) and
 //! never count toward this budget; see `pool_budget_doc()`.
@@ -293,20 +295,93 @@ pub fn validate_tenant_schema(schema: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Build a schema-pinned pool: the ONLY place tenant search_paths are set,
-/// via the connect-time startup parameter. No `SET search_path` commands,
-/// no public/control fallback in the path.
+/// Build a schema-pinned pool. Tenant search_paths are set only in
+/// `tenant_connect_options`, via the connect-time startup parameter. No
+/// `SET search_path` commands, no public/control fallback in the path.
 pub fn connect_tenant_pool(base: &PgConnectOptions, schema: &str) -> Result<PgPool, AppError> {
-    validate_tenant_schema(schema)?;
-    let options = base
-        .clone()
-        .options([("search_path", schema)])
-        .options(crate::config::request_pool_session_limits());
+    let options = tenant_connect_options(base, schema)?;
     Ok(PgPoolOptions::new()
         .max_connections(TENANT_POOL_MAX)
         .min_connections(0)
         .acquire_timeout(POOL_ACQUIRE_TIMEOUT)
         .idle_timeout(Some(Duration::from_secs(300)))
+        .connect_lazy_with(options))
+}
+
+/// Connect options shared by the cached shop pool and the sweep's one-off
+/// connection: the schema pinned through the `search_path` startup
+/// parameter plus the request statement and idle-transaction limits.
+fn tenant_connect_options(
+    base: &PgConnectOptions,
+    schema: &str,
+) -> Result<PgConnectOptions, AppError> {
+    validate_tenant_schema(schema)?;
+    Ok(base
+        .clone()
+        .options([("search_path", schema)])
+        .options(crate::config::request_pool_session_limits()))
+}
+
+/// Connections the minute sweep may open outside the shop cache: one
+/// one-off connection at a time, for a shop whose pool is not cached.
+pub const SWEEP_CONNECTIONS: u32 = 1;
+
+/// Where the minute sweep runs one shop's work. A shop already in the cache
+/// is swept through a lease on its cached pool; a cold shop gets a one-off
+/// single-connection pool that never enters the cache, so the sweep never
+/// builds, evicts or refreshes a cached entry. Call `finish` when done: it
+/// closes a one-off pool and releases a lease.
+#[derive(Debug)]
+pub enum SweepPool {
+    Cached(TenantLease),
+    OneOff(PgPool),
+}
+
+impl SweepPool {
+    /// Lease the shop's cached pool, or build a one-off pool (lazy: the
+    /// connection opens on first use, inside the per-shop sweep work).
+    pub async fn open(
+        registry: &Arc<TenantRegistry>,
+        base: &PgConnectOptions,
+        business_id: &str,
+        schema: &str,
+    ) -> Result<Self, AppError> {
+        validate_tenant_schema(schema)?;
+        if let Some(lease) = registry.lease_if_cached(business_id).await {
+            return Ok(Self::Cached(lease));
+        }
+        Ok(Self::OneOff(connect_sweep_pool(base, schema)?))
+    }
+
+    pub fn pool(&self) -> &PgPool {
+        match self {
+            Self::Cached(lease) => lease.pool(),
+            Self::OneOff(pool) => pool,
+        }
+    }
+
+    pub fn is_cached(&self) -> bool {
+        matches!(self, Self::Cached(_))
+    }
+
+    /// Close a one-off pool (its connection ends now, not at idle timeout)
+    /// or drop the lease on a cached pool (the cached pool stays open).
+    pub async fn finish(self) {
+        match self {
+            Self::Cached(lease) => drop(lease),
+            Self::OneOff(pool) => pool.close().await,
+        }
+    }
+}
+
+/// One-off pool for sweeping a cold shop: at most `SWEEP_CONNECTIONS`
+/// connection, with exactly the cached pool's connect options.
+fn connect_sweep_pool(base: &PgConnectOptions, schema: &str) -> Result<PgPool, AppError> {
+    let options = tenant_connect_options(base, schema)?;
+    Ok(PgPoolOptions::new()
+        .max_connections(SWEEP_CONNECTIONS)
+        .min_connections(0)
+        .acquire_timeout(POOL_ACQUIRE_TIMEOUT)
         .connect_lazy_with(options))
 }
 
@@ -744,6 +819,23 @@ impl TenantRegistry {
             }
         }
         Err(AppError::saturated())
+    }
+
+    /// Lease a shop's pool only if it is already cached. Never builds an
+    /// entry, never evicts, and leaves `last_used` alone, so background work
+    /// cannot push a live shop out of the cache or keep an idle pool open.
+    pub async fn lease_if_cached(self: &Arc<Self>, business_id: &str) -> Option<TenantLease> {
+        let guard = self.pools.lock().await;
+        let cached = guard.get(business_id)?;
+        let mut leases = self.leases.lock().ok()?;
+        *leases.entry(business_id.to_string()).or_insert(0) += 1;
+        // Counter and owner built together under the map lock (no phantoms).
+        Some(TenantLease {
+            pool: cached.pool.clone(),
+            business_id: business_id.to_string(),
+            schema: cached.schema.clone(),
+            registry: self.clone(),
+        })
     }
 
     pub async fn cached_businesses(&self) -> Vec<String> {
@@ -1596,10 +1688,11 @@ pub async fn revoke_managed_sessions_for_member(
 
 /// Human-readable budget record for docs/tests. Single source of truth for
 /// the <=20 connection allocation asserted by the budget test: actual worst
-/// case 3+5+8+1 = 17 with headroom 3 (control, legacy, four cached shop
-/// pools of two, one provision connection). Test fixtures (<=2) stay outside.
+/// case 3+5+8+1+1 = 18 with headroom 2 (control, legacy, four cached shop
+/// pools of two, one provision connection, one sweep connection to a shop
+/// that is not cached). Test fixtures (<=2) stay outside.
 pub fn pool_budget_doc() -> &'static str {
-    "budget total<=20 actual=17: control=3, legacy=5, tenant-cache=4x2=8, provision-dedicated=1, headroom=3, test-fixtures<=2 (outside budget)"
+    "budget total<=20 actual=18: control=3, legacy=5, tenant-cache=4x2=8, provision-dedicated=1, sweep-one-off=1, headroom=2, test-fixtures<=2 (outside budget)"
 }
 
 #[cfg(test)]
@@ -1674,13 +1767,15 @@ mod tests {
         assert_eq!(TENANT_POOL_MAX, 2);
         assert_eq!(TENANT_CACHE_MAX, 4);
         assert_eq!(PROVISION_CONNECTIONS, 1);
+        assert_eq!(SWEEP_CONNECTIONS, 1);
         let actual = CONTROL_POOL_MAX
             + LEGACY_POOL_MAX
             + TENANT_POOL_MAX * TENANT_CACHE_MAX as u32
-            + PROVISION_CONNECTIONS;
-        assert_eq!(actual, 17);
+            + PROVISION_CONNECTIONS
+            + SWEEP_CONNECTIONS;
+        assert_eq!(actual, 18);
         assert!(actual <= TOTAL_CONNECTION_BUDGET);
-        assert!(pool_budget_doc().contains("actual=17"));
+        assert!(pool_budget_doc().contains("actual=18"));
     }
 
     #[test]
@@ -1709,5 +1804,172 @@ mod tests {
         assert!(!AppError::unavailable().is_auth_failure());
         assert!(!AppError::saturated().is_auth_failure());
         assert!(!AppError::forbidden().is_auth_failure());
+    }
+
+    /// Unreachable base options: every pool below is lazy, so these tests
+    /// never open a connection.
+    fn offline_base() -> PgConnectOptions {
+        PgConnectOptions::new_without_pgpass()
+            .host("127.0.0.1")
+            .port(1)
+            .username("sweep_test")
+            .database("sweep_test")
+    }
+
+    fn shop(n: u8) -> (String, String) {
+        (format!("shop-{n}"), format!("biz_{n:032x}"))
+    }
+
+    fn lease_count(registry: &TenantRegistry, business_id: &str) -> usize {
+        registry
+            .leased_slots()
+            .into_iter()
+            .find(|(key, _)| key == business_id)
+            .map(|(_, count)| count)
+            .unwrap_or(0)
+    }
+
+    async fn sorted_cache(registry: &TenantRegistry) -> Vec<String> {
+        let mut cached = registry.cached_businesses().await;
+        cached.sort();
+        cached
+    }
+
+    /// Fill the cache with `TENANT_CACHE_MAX` idle (unleased) shop pools.
+    async fn full_idle_cache(base: &PgConnectOptions) -> Arc<TenantRegistry> {
+        let registry = TenantRegistry::new();
+        for n in 0..TENANT_CACHE_MAX as u8 {
+            let (id, schema) = shop(n);
+            drop(
+                registry
+                    .acquire_ready(base, &id, &schema)
+                    .await
+                    .expect("cache"),
+            );
+        }
+        registry
+    }
+
+    #[test]
+    fn sweep_connection_uses_the_cached_pool_settings() {
+        let (_, schema) = shop(1);
+        let options = tenant_connect_options(&offline_base(), &schema).expect("options");
+        let startup = options.get_options().expect("startup options");
+        assert!(startup.contains(&format!("-c search_path={schema}")));
+        for (key, value) in crate::config::request_pool_session_limits() {
+            assert!(startup.contains(&format!("-c {key}={value}")), "{key}");
+        }
+        assert!(tenant_connect_options(&offline_base(), "public").is_err());
+    }
+
+    #[tokio::test]
+    async fn lease_if_cached_never_builds_or_evicts() {
+        let base = offline_base();
+        let registry = full_idle_cache(&base).await;
+        let before = sorted_cache(&registry).await;
+        assert_eq!(before.len(), TENANT_CACHE_MAX);
+
+        // A cold shop is not leased, not built and evicts nobody.
+        let (cold, _) = shop(9);
+        assert!(registry.lease_if_cached(&cold).await.is_none());
+        assert_eq!(sorted_cache(&registry).await, before);
+        assert_eq!(registry.closing_slots(), 0);
+
+        // A cached shop is leased (pinned) and released on drop.
+        let (warm, warm_schema) = shop(0);
+        let lease = registry.lease_if_cached(&warm).await.expect("cached lease");
+        assert_eq!(lease.business_id(), warm);
+        assert_eq!(lease.schema(), warm_schema);
+        assert_eq!(lease_count(&registry, &warm), 1);
+        drop(lease);
+        assert_eq!(lease_count(&registry, &warm), 0);
+        assert_eq!(sorted_cache(&registry).await, before);
+    }
+
+    #[tokio::test]
+    async fn sweep_pool_splits_cached_and_cold_shops() {
+        let base = offline_base();
+        let registry = full_idle_cache(&base).await;
+        let before = sorted_cache(&registry).await;
+
+        let (warm, warm_schema) = shop(2);
+        let cached = SweepPool::open(&registry, &base, &warm, &warm_schema)
+            .await
+            .expect("cached sweep pool");
+        assert!(cached.is_cached());
+        assert_eq!(lease_count(&registry, &warm), 1);
+        cached.finish().await;
+        assert_eq!(lease_count(&registry, &warm), 0);
+
+        let (cold, cold_schema) = shop(7);
+        let one_off = SweepPool::open(&registry, &base, &cold, &cold_schema)
+            .await
+            .expect("one-off sweep pool");
+        assert!(!one_off.is_cached());
+        assert_eq!(
+            one_off.pool().options().get_max_connections(),
+            SWEEP_CONNECTIONS
+        );
+        one_off.finish().await;
+
+        // The cache is untouched: same shops, nothing closing, no leases.
+        assert_eq!(sorted_cache(&registry).await, before);
+        assert_eq!(registry.closing_slots(), 0);
+        assert_eq!(lease_count(&registry, &cold), 0);
+        assert!(
+            SweepPool::open(&registry, &base, &cold, "public")
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn sweep_lease_pins_its_cached_shop_against_eviction() {
+        let base = offline_base();
+        let registry = TenantRegistry::new();
+        let mut held = Vec::new();
+        for n in 1..TENANT_CACHE_MAX as u8 {
+            let (id, schema) = shop(n);
+            held.push(
+                registry
+                    .acquire_ready(&base, &id, &schema)
+                    .await
+                    .expect("busy"),
+            );
+        }
+        let (swept, swept_schema) = shop(0);
+        drop(
+            registry
+                .acquire_ready(&base, &swept, &swept_schema)
+                .await
+                .expect("idle"),
+        );
+        let sweep = SweepPool::open(&registry, &base, &swept, &swept_schema)
+            .await
+            .expect("sweep lease");
+        assert!(sweep.is_cached());
+
+        // Every entry is leased, so a fifth shop fails closed, evicting nobody.
+        let (fifth, fifth_schema) = shop(5);
+        assert!(
+            registry
+                .acquire_ready(&base, &fifth, &fifth_schema)
+                .await
+                .is_err()
+        );
+        assert!(registry.cached_businesses().await.contains(&swept));
+
+        // Once the sweep finishes, its shop is the only eviction candidate.
+        sweep.finish().await;
+        drop(
+            registry
+                .acquire_ready(&base, &fifth, &fifth_schema)
+                .await
+                .expect("fifth"),
+        );
+        let cached = registry.cached_businesses().await;
+        assert!(!cached.contains(&swept));
+        assert!(cached.contains(&fifth));
+        drop(held);
     }
 }

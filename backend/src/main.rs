@@ -155,9 +155,9 @@ async fn run() {
                 if let Err(error) = khanect_api::sweep_ended_legacy_sessions(&pool).await {
                     tracing::warn!("session retention sweep failed: {error:?}");
                 }
-                // Managed businesses via registry leases (fail-closed per
-                // business; one bad entry never blocks the rest). The lease
-                // lives in `context`, so eviction cannot close it mid-sweep.
+                // Managed businesses, one at a time (fail-closed per
+                // business; one bad entry never blocks the rest). The sweep
+                // never builds or evicts a cached shop pool (BE-12).
                 if let khanect_api::DatabaseState::Configured(control) = &sweep_state.control {
                     if let Err(error) = khanect_api::sweep_expired_login_throttle(control).await {
                         tracing::warn!("control login throttle sweep failed: {error:?}");
@@ -180,28 +180,34 @@ async fn run() {
                             if khanect_api::tenancy::validate_tenant_schema(&schema).is_err() {
                                 continue;
                             }
-                            let context =
-                                khanect_api::tenancy::TenantContext::from_lease(match sweep_state
-                                    .tenants
-                                    .acquire(control, &base, &business_id)
-                                    .await
-                                {
-                                    Ok(lease) => lease,
-                                    Err(_) => continue,
-                                });
+                            // A cached shop is swept through a lease on its
+                            // pool (eviction cannot close it mid-sweep); a
+                            // cold shop through a one-off connection that
+                            // never enters or evicts the shop cache.
+                            let sweep = match khanect_api::tenancy::SweepPool::open(
+                                &sweep_state.tenants,
+                                &base,
+                                &business_id,
+                                &schema,
+                            )
+                            .await
+                            {
+                                Ok(sweep) => sweep,
+                                Err(_) => continue,
+                            };
+                            let shop_pool = sweep.pool();
                             let actor: Option<String> = sqlx::query_scalar(
                                 "SELECT id FROM users WHERE role = 'owner' AND is_active ORDER BY created_at LIMIT 1",
                             )
-                            .fetch_optional(&context.pool)
+                            .fetch_optional(shop_pool)
                             .await
                             .ok()
                             .flatten();
                             if let Some(actor) = actor {
-                                let _ =
-                                    khanect_api::reservations::sweep_expired(&context.pool, &actor)
-                                        .await;
+                                let _ = khanect_api::reservations::sweep_expired(shop_pool, &actor)
+                                    .await;
                                 if let Err(error) =
-                                    khanect_api::open_next_period(&context.pool, &actor).await
+                                    khanect_api::open_next_period(shop_pool, &actor).await
                                 {
                                     tracing::warn!(
                                         "next period sweep failed for {business_id}: {error:?}"
@@ -209,12 +215,13 @@ async fn run() {
                                 }
                             }
                             if let Err(error) =
-                                khanect_api::expire_ended_warranties(&context.pool).await
+                                khanect_api::expire_ended_warranties(shop_pool).await
                             {
                                 tracing::warn!(
                                     "warranty expiry sweep failed for {business_id}: {error:?}"
                                 );
                             }
+                            sweep.finish().await;
                         }
                     }
                 }
