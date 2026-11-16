@@ -44,7 +44,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { fetchWarrantyClaim, patchWarrantyClaim } from "@/lib/api"
-import { formatShopDay } from "@/lib/qatar"
+import { formatShopDay } from "@/lib/shop-time"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 import type { WarrantyPolicy, WarrantySnapshotPageRecord } from "@/lib/types"

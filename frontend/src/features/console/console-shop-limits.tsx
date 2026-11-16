@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { QATAR_ZONE } from "@/lib/qatar"
+import { DEFAULT_SHOP_ZONE } from "@/lib/shop-time"
 
 import {
   assignConsolePlan,
@@ -241,7 +241,7 @@ function ChangePlanDialog({
 }) {
   const { t } = useConsoleWords()
   const operator = useConsoleOperator()
-  const timeZone = operator?.time_zone ?? QATAR_ZONE
+  const timeZone = operator?.time_zone ?? DEFAULT_SHOP_ZONE
   const refresh = useRefreshShops()
   const id = useId().replace(/[^\w-]/g, "")
   const plans = useQuery({
@@ -388,7 +388,7 @@ function AllowanceDialog({
   const words = useConsoleWords()
   const { t } = words
   const operator = useConsoleOperator()
-  const timeZone = operator?.time_zone ?? QATAR_ZONE
+  const timeZone = operator?.time_zone ?? DEFAULT_SHOP_ZONE
   const refresh = useRefreshShops()
   const id = useId().replace(/[^\w-]/g, "")
   const removing = chosen?.kind === "removeAllowance"

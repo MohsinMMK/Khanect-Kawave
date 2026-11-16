@@ -7,7 +7,7 @@ import {
   type MessageKey,
   type Translate,
 } from "@/lib/i18n/i18n"
-import { QATAR_ZONE } from "@/lib/qatar"
+import { DEFAULT_SHOP_ZONE } from "@/lib/shop-time"
 
 import type {
   ConsoleLimit,
@@ -58,7 +58,7 @@ export const LIMIT_LABEL_KEYS = {
 export function formatConsoleDate(
   instant: string,
   language: AppearanceLanguage,
-  timeZone: string = QATAR_ZONE
+  timeZone: string = DEFAULT_SHOP_ZONE
 ): string {
   return new Date(instant).toLocaleDateString(locale(language), {
     timeZone,
@@ -113,7 +113,7 @@ export function endOfConsoleDay(date: string, timeZone: string): string {
 export function formatConsoleDateTime(
   instant: string,
   language: AppearanceLanguage,
-  timeZone: string = QATAR_ZONE
+  timeZone: string = DEFAULT_SHOP_ZONE
 ): string {
   return new Date(instant).toLocaleString(locale(language), {
     timeZone,

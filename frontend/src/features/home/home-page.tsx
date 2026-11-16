@@ -52,7 +52,7 @@ import { taxStatusLabel } from "@/lib/tax-status"
 import { can } from "@/lib/permissions"
 import { isBooksRole } from "@/lib/roles"
 import { formatMoney } from "@/lib/money"
-import { formatShop, shopToday } from "@/lib/qatar"
+import { formatShop, shopToday } from "@/lib/shop-time"
 import { readinessTarget } from "@/features/settings/settings-model"
 import { newInvoiceLink } from "@/features/invoices/invoice-links"
 

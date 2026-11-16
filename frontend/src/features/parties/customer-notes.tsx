@@ -58,7 +58,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { SectionTitle } from "@/components/workspace-heading"
-import { formatBusinessDate, shopToday } from "@/lib/qatar"
+import { formatBusinessDate, shopToday } from "@/lib/shop-time"
 import {
   createPartyNote,
   editPartyNote,

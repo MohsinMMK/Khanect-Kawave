@@ -1,4 +1,4 @@
-import type { ClockFormat, DateFormat } from "./qatar"
+import type { ClockFormat, DateFormat } from "./shop-time"
 
 export type AppearanceTheme = "light" | "dark" | "system"
 /** Interface language; Arabic also sets the layout right-to-left. */

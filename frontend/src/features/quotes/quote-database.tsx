@@ -36,7 +36,7 @@ import { MoneyText } from "@/components/money-text"
 import { quoteStatusPresentation } from "@/lib/document-status"
 import { formatMoney } from "@/lib/money"
 import type { QuoteRevision } from "@/lib/quote-approval"
-import { formatShopDay } from "@/lib/qatar"
+import { formatShopDay } from "@/lib/shop-time"
 import type {
   SalesWorkItem,
   SalesWorkKind,

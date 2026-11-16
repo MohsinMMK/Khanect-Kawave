@@ -258,7 +258,7 @@ export type StockMovementPage = {
   limit: number
 }
 
-/** A batch's state on the Qatar calendar (`GET /api/inventory/lots`). */
+/** A batch's state on the shop calendar (`GET /api/inventory/lots`). */
 export type LotRegisterStatus = "open" | "expiring" | "expired" | "empty"
 export type LotRegisterSortKey =
   | "expiry"
@@ -1345,7 +1345,7 @@ export type DocumentSummary = {
   total: string
   item_count: number
   posted_at: string | null
-  /** Effective Qatar business date (`YYYY-MM-DD`), recorded or legacy. */
+  /** Effective shop business date (`YYYY-MM-DD`), recorded or legacy. */
   transaction_date?: string | null
   transaction_date_source?: string | null
   transaction_sequence?: number | null
@@ -1367,7 +1367,7 @@ export type DocumentSummary = {
 export type DocumentPage = {
   rows: DocumentSummary[]
   has_more: boolean
-  /** Asia/Qatar business date used to classify overdue rows on this page. */
+  /** Shop business date used to classify overdue rows on this page. */
   business_date?: string
 }
 

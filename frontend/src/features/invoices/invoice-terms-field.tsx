@@ -33,7 +33,7 @@ const MODES: readonly { value: InvoiceTermsMode; label: string }[] = [
  * Payment terms of a customer invoice: a one-line summary ("Due 7 Nov 2026 ·
  * 30-day terms (customer terms)") with Change, which opens an inline editor
  * choosing Customer terms, Terms in days (0–3650) or a Specific date (from
- * the invoice date up to 3650 days later). Dates are Qatar business dates;
+ * the invoice date up to 3650 days later). Dates are shop business dates;
  * the server recomputes and freezes them when the invoice is posted.
  */
 export function InvoiceTermsField({

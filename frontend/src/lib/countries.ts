@@ -5,7 +5,7 @@
 /// currency with that currency's minor units, and its IANA time zones.
 import list from "./countries.json"
 import { formatMoneyIn } from "./money"
-import { formatDayInZone, formatTimeInZone } from "./qatar"
+import { formatDayInZone, formatTimeInZone } from "./shop-time"
 import type { ShopLocation } from "./shop-location"
 
 export type Country = {

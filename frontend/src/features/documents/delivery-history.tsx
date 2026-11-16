@@ -27,7 +27,7 @@ import {
   UNCERTAIN_SEND_CHECK_MESSAGE,
   UNCERTAIN_SEND_MESSAGE,
 } from "@/lib/plain-messages"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { documentDeliveriesQueryKey } from "./document-query-keys"
 

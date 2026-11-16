@@ -6,7 +6,7 @@ import {
   shopToday,
   shopWallToUtc,
   utcToShopWall,
-} from "./qatar"
+} from "./shop-time"
 import { setShopLocation } from "./shop-location"
 
 describe("qatar time", () => {
@@ -20,7 +20,7 @@ describe("qatar time", () => {
     expect(() => shopWallToUtc("not-a-date")).toThrow()
   })
 
-  it("shows an instant as a round-tripping Qatar datetime-local value and formats instants in Asia/Qatar", () => {
+  it("shows an instant as a round-tripping shop datetime-local value and formats instants in Asia/Qatar", () => {
     expect(utcToShopWall(new Date("2026-10-01T20:00:00.000Z"))).toBe(
       "2026-10-01T23:00"
     )

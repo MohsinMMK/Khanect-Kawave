@@ -19,7 +19,7 @@ import type {
   DatabaseOption,
 } from "@/components/database/database-model"
 import { databaseTone } from "@/components/database/database-status"
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 import { staffLabel } from "@/lib/staff-labels"
 import type { StatusTone } from "@/lib/status-tones"
 import type {

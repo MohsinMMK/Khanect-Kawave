@@ -10,7 +10,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { SectionTitle } from "@/components/workspace-heading"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import type { QuoteRevision } from "@/lib/quote-approval"
 
 const QUOTE_STATE_LABELS: Record<QuoteRevision["state"], string> = {

@@ -1,4 +1,4 @@
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 import type { OpenPeriod, Period } from "@/lib/types"
 
 /** A period choice as staff read it: "September 2026 · 1 Sep 2026". */

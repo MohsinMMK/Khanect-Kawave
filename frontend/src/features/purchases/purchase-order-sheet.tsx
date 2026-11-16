@@ -75,7 +75,7 @@ import { fetchPurchaseOrder } from "@/lib/api"
 import { isNotFound } from "@/lib/http"
 import { displayQuantity, formatMoney } from "@/lib/money"
 import { formatPostedOn } from "@/lib/posted-on"
-import { formatShop, shopDay } from "@/lib/qatar"
+import { formatShop, shopDay } from "@/lib/shop-time"
 import { keys } from "@/lib/query-keys"
 import type {
   PurchaseOrder,

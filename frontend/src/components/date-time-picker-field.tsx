@@ -20,7 +20,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { formatDateOnly, parseDateOnly } from "@/lib/date-only"
-import { formatBusinessDate, formatTimeInZone } from "@/lib/qatar"
+import { formatBusinessDate, formatTimeInZone } from "@/lib/shop-time"
 import { cn } from "cn"
 
 /** `YYYY-MM-DDTHH:mm`, the shop wall-clock string a `datetime-local` input holds. */

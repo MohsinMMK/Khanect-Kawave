@@ -9,7 +9,7 @@ import {
   zeroMoney,
 } from "@/lib/money"
 import { shopCurrency } from "@/lib/shop-location"
-import { formatQatarPostedOn } from "@/lib/posted-on"
+import { formatShopPostedOn } from "@/lib/posted-on"
 import type { CashSessionView, PromotionPreview } from "@/lib/types"
 import { settlementsDraftTotal, type SettlementDraft } from "@/lib/settlement"
 
@@ -25,7 +25,7 @@ export type SaleAppliedPayment = {
 
 /** Which till cash goes to. The till's starting cash is not part of a payment. */
 export function saleTillLabel(session: CashSessionView): string {
-  return `Till opened ${formatQatarPostedOn(session.opened_at)}`
+  return `Till opened ${formatShopPostedOn(session.opened_at)}`
 }
 
 export function saleDiscountError(

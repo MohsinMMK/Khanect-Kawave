@@ -1,4 +1,4 @@
-import { formatPostedOn, formatQatarPostedOn } from "./posted-on"
+import { formatPostedOn, formatShopPostedOn } from "./posted-on"
 import type { RenderDocument } from "./render-document"
 import { isTransactionDate } from "./transaction-date"
 
@@ -48,7 +48,7 @@ export function documentDateFacts(document: {
         : "Date (shop time) set when saved."
       : "This document has no verified date.",
     recordedAt: hasInstant
-      ? formatQatarPostedOn(recorded)
+      ? formatShopPostedOn(recorded)
       : "Saved time unavailable",
   }
 }

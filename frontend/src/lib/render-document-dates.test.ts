@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test"
 import { documentDateFacts } from "./render-document-dates"
-import { formatQatarPostedOn } from "./posted-on"
+import { formatShopPostedOn } from "./posted-on"
 
 const recorded = "2026-10-02T22:30:00Z"
 const snapshot = {
@@ -17,7 +17,7 @@ describe("immutable document transaction-date presentation v1", () => {
     })
     expect(facts.transactionDate).toBe("1 June 2026")
     expect(facts.transactionDateNote).toBe("Date entered by staff.")
-    expect(facts.recordedAt).toBe(formatQatarPostedOn(recorded))
+    expect(facts.recordedAt).toBe(formatShopPostedOn(recorded))
     expect(facts.recordedAt).toContain("01:30")
     expect(facts.recordedAt).not.toContain("2030")
     expect(
@@ -58,7 +58,7 @@ describe("immutable document transaction-date presentation v1", () => {
     // calendar date never manufactures one.
     const facts = documentDateFacts({ posted_at: recorded })
     expect(facts.transactionDate).toBe("Original date unavailable")
-    expect(facts.recordedAt).toBe(formatQatarPostedOn(recorded))
+    expect(facts.recordedAt).toBe(formatShopPostedOn(recorded))
 
     expect(
       documentDateFacts({

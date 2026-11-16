@@ -2,7 +2,7 @@ import { useState } from "react"
 import { createPortal } from "react-dom"
 
 import { useT } from "@/lib/i18n/i18n"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 
 import { paperLabel, type PrintPaper } from "./settings-test-print-model"
 import "./settings-test-print.css"

@@ -29,7 +29,7 @@ import {
   UNCERTAIN_SEND_MESSAGE,
 } from "@/lib/plain-messages"
 import { keys } from "@/lib/query-keys"
-import { shopWallToUtc, utcToShopWall } from "@/lib/qatar"
+import { shopWallToUtc, utcToShopWall } from "@/lib/shop-time"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import { businessQueryKey } from "@/lib/session-runtime"
 import type { SalesWorkItem } from "@/lib/types"

@@ -19,7 +19,7 @@ import {
 } from "@/lib/export-table"
 import { ApiRequestError } from "@/lib/http"
 import { useT } from "@/lib/i18n/i18n"
-import { shopToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/shop-time"
 import { sessionRuntime } from "@/lib/session-runtime"
 
 function isTooLarge(error: unknown) {

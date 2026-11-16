@@ -55,7 +55,7 @@ import {
   useVariantTitle,
   variantOptionLabel,
 } from "@/features/purchases/use-variant-title"
-import { readBoxLabel } from "@/features/purchases/box-label"
+import { readBoxLabel } from "@/lib/box-label"
 
 import { TradeInCustomerPicker, TradeInDevicePicker } from "./trade-in-pickers"
 

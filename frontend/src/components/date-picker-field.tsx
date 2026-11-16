@@ -11,7 +11,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { formatDateOnly, parseDateOnly } from "@/lib/date-only"
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 import { cn } from "cn"
 
 /** The month picker's reach when a field sets no limit of its own. */

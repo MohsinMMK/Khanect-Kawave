@@ -76,7 +76,7 @@ import {
   zeroMoney,
 } from "@/lib/money"
 import { can } from "@/lib/permissions"
-import { formatQatarPostedOn } from "@/lib/posted-on"
+import { formatShopPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 import type {
@@ -557,7 +557,7 @@ export function PurchaseDetails({
           </>
         )}
         <RecordRow label="Saved">
-          <span dir="auto">{formatQatarPostedOn(bill.posted_at)}</span>
+          <span dir="auto">{formatShopPostedOn(bill.posted_at)}</span>
         </RecordRow>
         {brief ? null : (
           <RecordRow label="Net total">

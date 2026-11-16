@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { expect } from "vite-plus/test"
 import type { UserEvent } from "@testing-library/user-event"
 
-import { formatBusinessDate, formatTimeInZone } from "@/lib/qatar"
+import { formatBusinessDate, formatTimeInZone } from "@/lib/shop-time"
 
 /**
  * Pages the open calendar to `iso` (YYYY-MM-DD) and clicks it. Returns false

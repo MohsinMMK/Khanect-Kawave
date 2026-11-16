@@ -20,7 +20,7 @@ import {
   type DatabaseView,
 } from "@/components/database/database-model"
 import { IconTile } from "@/components/icon-tile"
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 import type { Period } from "@/lib/types"
 
 /*

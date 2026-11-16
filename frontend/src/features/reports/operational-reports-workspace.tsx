@@ -32,7 +32,7 @@ import {
 } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { locationLabel } from "@/lib/location-label"
-import { shopToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/shop-time"
 import { useBusinessToday } from "@/lib/use-business-today"
 import { sumMoney, zeroMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"

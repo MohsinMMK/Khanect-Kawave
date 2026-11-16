@@ -16,7 +16,7 @@ import {
   fetchRecordActivity,
   type CustomRecordKind,
 } from "@/lib/custom-properties"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import { keys } from "@/lib/query-keys"
 
 import { historyWords } from "./database-history-words"

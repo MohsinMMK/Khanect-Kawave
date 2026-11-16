@@ -1,5 +1,5 @@
 import type { QuoteRevision } from "@/lib/quote-approval"
-import { shopToday, shopWallToUtc } from "@/lib/qatar"
+import { shopToday, shopWallToUtc } from "@/lib/shop-time"
 import type { DocumentIdentity, RenderDocument } from "@/lib/render-document"
 import type {
   DocumentView,

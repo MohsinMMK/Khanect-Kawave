@@ -42,7 +42,7 @@ import {
   reserveOrderLines,
 } from "@/lib/api"
 import { useIdempotencyKey } from "@/lib/idempotency"
-import { formatShop, shopWallToUtc } from "@/lib/qatar"
+import { formatShop, shopWallToUtc } from "@/lib/shop-time"
 import {
   addQuantity,
   displayQuantity,

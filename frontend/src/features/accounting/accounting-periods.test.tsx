@@ -11,7 +11,7 @@ import { PeriodsRegister } from "./accounting-periods"
 import type { AccountingSearch } from "./accounting-views"
 import { suggestedPeriod } from "./suggested-period"
 import { pickCalendarDate, shownDate } from "@/test/calendar"
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 import { openToolbarSearch } from "@/test/toolbar-search"
 
 vi.mock("@/lib/toast", () => ({

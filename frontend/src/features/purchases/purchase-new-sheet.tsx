@@ -75,7 +75,7 @@ import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 
-import { readBoxLabel } from "./box-label"
+import { readBoxLabel } from "@/lib/box-label"
 import { buildPurchaseRequest } from "./purchase-request"
 import { useVariantTitle, variantOptionLabel } from "./use-variant-title"
 import { keepEnterFromPosting } from "@/lib/keep-enter-from-posting"

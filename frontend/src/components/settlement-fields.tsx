@@ -16,7 +16,7 @@ import {
   parseStaffMoney,
   zeroMoney,
 } from "@/lib/money"
-import { formatQatarPostedOn } from "@/lib/posted-on"
+import { formatShopPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import type { SettlementDraft } from "@/lib/settlement"
 import { shopCurrency } from "@/lib/shop-location"
@@ -185,7 +185,7 @@ export function SettlementFields({
             aria-describedby={`${sessionId}-hint`}
             options={openSessions.map((session) => ({
               value: session.id,
-              label: `Open · ${shopCurrency()} ${session.opening_cash}${session.opened_at ? ` · ${formatQatarPostedOn(session.opened_at)}` : ""}`,
+              label: `Open · ${shopCurrency()} ${session.opening_cash}${session.opened_at ? ` · ${formatShopPostedOn(session.opened_at)}` : ""}`,
             }))}
           />
           <FieldDescription id={`${sessionId}-hint`}>

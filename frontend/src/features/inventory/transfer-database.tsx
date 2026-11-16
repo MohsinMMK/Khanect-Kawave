@@ -23,7 +23,7 @@ import {
 } from "@/components/database/database-model"
 import { statusOptions } from "@/components/database/database-status"
 import { IconTile } from "@/components/icon-tile"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import type { TransferSummary } from "@/lib/types"
 
 import {

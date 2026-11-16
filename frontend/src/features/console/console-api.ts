@@ -627,7 +627,7 @@ export type ConsoleAttention = {
   support_open: number
 }
 
-/** One Qatar day; `active_shops` is null until the day is counted. */
+/** One shop day; `active_shops` is null until the day is counted. */
 export type ConsoleTrendDay = {
   day: string
   signups: number

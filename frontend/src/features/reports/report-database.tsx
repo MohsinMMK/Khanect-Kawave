@@ -43,7 +43,7 @@ import { buttonVariants } from "@/components/ui/button"
 import { numberCell, type ExportColumn } from "@/lib/export-table"
 import { locationLabel } from "@/lib/location-label"
 import { displayQuantity, formatMoney } from "@/lib/money"
-import { formatBusinessDate, formatShop } from "@/lib/qatar"
+import { formatBusinessDate, formatShop } from "@/lib/shop-time"
 import type { StatusTone } from "@/lib/status-tones"
 import type { OperationalReportKind, OperationalReportRow } from "@/lib/types"
 

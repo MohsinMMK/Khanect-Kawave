@@ -20,7 +20,7 @@ import {
   type CorrectionField,
 } from "./invoice-correction-model"
 import { deriveInvoicePaymentState, invoiceReceivable } from "./invoice-terms"
-import { shopToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/shop-time"
 
 /*
  * The state and reads an invoice shares between its sheet over the register

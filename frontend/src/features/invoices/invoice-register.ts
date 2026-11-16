@@ -2,7 +2,7 @@
  * Pure helpers for the Invoices register rows. Payment facts are live server
  * values (`DocumentSummary`); nothing here infers a balance or a due date.
  */
-import { shopDay } from "@/lib/qatar"
+import { shopDay } from "@/lib/shop-time"
 import type { DocumentSummary } from "@/lib/types"
 
 /** Customer label for a register row; never invents a name. */
@@ -15,7 +15,7 @@ export function registerCustomerName(
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 
-/** The row's Qatar business day as `YYYY-MM-DD`, or null when unknown. */
+/** The row's shop business day as `YYYY-MM-DD`, or null when unknown. */
 export function registerBusinessDay(
   row: Pick<DocumentSummary, "transaction_date" | "posted_at">
 ): string | null {

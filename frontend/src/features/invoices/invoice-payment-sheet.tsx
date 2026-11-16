@@ -34,7 +34,7 @@ import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import type { PayableInvoice } from "./invoice-payment"
-import { shopToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/shop-time"
 
 type PaymentMethod = "cash" | "card_terminal" | "bank_transfer"
 

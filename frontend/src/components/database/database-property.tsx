@@ -24,7 +24,7 @@ import type { ReactNode } from "react"
 import { MoneyText } from "@/components/money-text"
 import { displayQuantity, formatMoney } from "@/lib/money"
 import { formatPhone } from "@/lib/phone-number"
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 import type { StatusTone } from "@/lib/status-tones"
 
 import {

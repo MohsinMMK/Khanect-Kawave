@@ -8,7 +8,7 @@ import {
   type DatabaseView,
 } from "@/components/database/database-model"
 import { addDays, dayOf, figureOf } from "@/components/database/database-types"
-import { shopToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/shop-time"
 
 /*
  * Helpers for server-paged registers (invoices, quotes, payments,

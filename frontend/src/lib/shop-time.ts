@@ -2,12 +2,11 @@
 /// are entered and shown in the shop's IANA time zone (`shop-location.ts`,
 /// Asia/Qatar for every existing shop); persisted instants stay UTC. A
 /// `datetime-local` wall time converts through that zone's own offset at
-/// that moment, never the browser's timezone. The module keeps its name and
-/// the `qatar*` names as aliases so existing callers keep working.
+/// that moment, never the browser's timezone.
 import { shopTimeZone } from "./shop-location"
 
 /** The default shop zone; read `shopTimeZone()` for the signed-in shop. */
-export const QATAR_ZONE = "Asia/Qatar"
+export const DEFAULT_SHOP_ZONE = "Asia/Qatar"
 
 const SHORT_DAY = { day: "numeric", month: "short", year: "numeric" } as const
 const WALL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/

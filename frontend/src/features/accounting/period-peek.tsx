@@ -83,7 +83,7 @@ import {
   reopenPeriod,
 } from "@/lib/api"
 import { keys, periodRefreshKeys } from "@/lib/query-keys"
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 import { staffLabel } from "@/lib/staff-labels"
 import type { Period } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"

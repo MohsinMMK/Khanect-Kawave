@@ -1,7 +1,7 @@
 import { registerBusinessDay } from "@/features/invoices/invoice-register"
 import { isCancelledDocument } from "@/lib/document-status"
 import { sumMoney } from "@/lib/money"
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 import {
   optionalSearchChoice,
   optionalSearchPage,

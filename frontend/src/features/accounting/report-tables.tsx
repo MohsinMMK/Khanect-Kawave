@@ -11,7 +11,7 @@ import {
   DatabaseStatusCell,
 } from "@/components/database/database-cells"
 import type { DatabaseColumn } from "@/components/database/database-model"
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 import { staffLabel } from "@/lib/staff-labels"
 import type { StockValuation } from "@/lib/types"
 

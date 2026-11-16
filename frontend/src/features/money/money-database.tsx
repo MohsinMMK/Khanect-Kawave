@@ -26,7 +26,7 @@ import type {
   RegisterRecordStatus,
   RegisterSortDirection,
 } from "@/lib/api-registers"
-import { formatBusinessDate, shopToday } from "@/lib/qatar"
+import { formatBusinessDate, shopToday } from "@/lib/shop-time"
 import { dateRange } from "@/features/trade-in/trade-in-database"
 import {
   anyOfValues,

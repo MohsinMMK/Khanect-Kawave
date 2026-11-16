@@ -549,7 +549,7 @@ export function InvoiceEditorPage({
     ? partyList.find((party) => party.id === state.party_id)
     : undefined
 
-  // Planned invoice date for the due date: the server's Qatar business date.
+  // Planned invoice date for the due date: the server's shop business date.
   const readiness = useQuery({
     queryKey: keys.transactionDate,
     queryFn: fetchTransactionDateReadiness,

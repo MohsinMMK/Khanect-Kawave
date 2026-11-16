@@ -44,7 +44,7 @@ export type PaymentRegisterRow = {
   /** Money into the shop (`in`) or out of it (`out`). */
   direction: "in" | "out"
   doc_number: string
-  /** Asia/Qatar business date, `YYYY-MM-DD`. */
+  /** Shop business date, `YYYY-MM-DD`. */
   transaction_date: string
   posted_at: string | null
   party_id: string | null

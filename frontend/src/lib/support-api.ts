@@ -1,5 +1,5 @@
 import { apiRequest, apiZip } from "./http"
-import { shopToday } from "./qatar"
+import { shopToday } from "./shop-time"
 import { businessQueryKey } from "./session-runtime"
 
 /** What a support message is about, as the server accepts them. */

@@ -26,7 +26,7 @@ import { viewCustomerLink } from "@/features/invoices/invoice-links"
 import { copyRecordLink } from "@/features/sales-documents/record-link"
 import { DocumentActionMenuGroups } from "@/features/sales-documents/record-sheet-menu"
 import type { DocumentActionGroup } from "@/lib/document-actions"
-import { shopDay } from "@/lib/qatar"
+import { shopDay } from "@/lib/shop-time"
 import type { SalesWorkItem, SalesWorkSummary } from "@/lib/types"
 import { quoteSubjectDuplicateReason } from "./quote-duplicate"
 import {

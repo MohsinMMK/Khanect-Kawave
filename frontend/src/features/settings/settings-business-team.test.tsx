@@ -10,7 +10,7 @@ import {
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import { BusinessTeamSection } from "./settings-business-team"
 import type {
   BusinessInvitation,

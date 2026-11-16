@@ -39,7 +39,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { discardPosHeldCart } from "@/lib/api"
 import { formatCount } from "@/lib/money"
-import { formatQatarPostedOn } from "@/lib/posted-on"
+import { formatShopPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import type { PosHeldCartSummary } from "@/lib/types"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
@@ -180,7 +180,7 @@ function heldColumns({
       cell: (cart) => (
         <DatabaseReadCell>
           <time dateTime={cart.created_at}>
-            {formatQatarPostedOn(cart.created_at)}
+            {formatShopPostedOn(cart.created_at)}
           </time>
         </DatabaseReadCell>
       ),

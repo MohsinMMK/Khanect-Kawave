@@ -36,7 +36,7 @@ import {
 } from "@/components/database/database-server-rules"
 import { fetchLotRegister } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
-import { formatBusinessDate, formatShop } from "@/lib/qatar"
+import { formatBusinessDate, formatShop } from "@/lib/shop-time"
 import { displayQuantity } from "@/lib/money"
 import type {
   LotRegisterFilters,

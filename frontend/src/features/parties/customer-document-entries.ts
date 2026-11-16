@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 
 import { fetchPartyActivity, fetchSalesWorkPage } from "@/lib/api"
-import { shopDay } from "@/lib/qatar"
+import { shopDay } from "@/lib/shop-time"
 import { keys } from "@/lib/query-keys"
 import type { DocumentSummary, SalesWorkSummary } from "@/lib/types"
 

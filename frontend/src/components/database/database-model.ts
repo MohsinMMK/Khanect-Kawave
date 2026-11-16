@@ -12,7 +12,7 @@ import {
   moneyOf,
   sumMoney,
 } from "@/lib/money"
-import { shopToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/shop-time"
 
 import { DATABASE_TYPES } from "./database-types"
 

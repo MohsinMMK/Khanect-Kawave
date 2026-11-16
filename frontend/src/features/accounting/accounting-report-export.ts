@@ -1,6 +1,6 @@
 import { numberCell, type ExportCell } from "@/lib/export-table"
 import { formatMoney } from "@/lib/money"
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 import { staffLabel } from "@/lib/staff-labels"
 import {
   isBalanceSheet,

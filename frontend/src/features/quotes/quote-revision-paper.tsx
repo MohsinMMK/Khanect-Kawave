@@ -9,7 +9,7 @@ import {
   type PaperItemRow,
 } from "@/features/sales-documents/paper-parts"
 import { frozenPaperPresentation } from "@/features/sales-documents/document-branding"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import type { QuoteRevision } from "@/lib/quote-approval"
 
 /**

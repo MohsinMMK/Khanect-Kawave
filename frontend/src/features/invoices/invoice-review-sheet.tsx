@@ -167,7 +167,7 @@ export function InvoiceReviewSheet({
   const lineDiscounts = hasLineDiscounts(lines)
   const staffDiscounted =
     lineDiscounts || moneyPositive(state.discount.trim() || zeroMoney())
-  // Terms follow the transaction date chosen here (Qatar business date).
+  // Terms follow the transaction date chosen here (shop business date).
   const invoiceDate =
     transactionDate.state.effectiveDate ??
     transactionDate.rules?.businessToday ??

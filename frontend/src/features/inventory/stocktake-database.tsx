@@ -26,7 +26,7 @@ import { databaseTone } from "@/components/database/database-status"
 import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import { displayQuantity, formatCount } from "@/lib/money"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import type { StocktakeLine, StocktakeSummary } from "@/lib/types"
 
 import {

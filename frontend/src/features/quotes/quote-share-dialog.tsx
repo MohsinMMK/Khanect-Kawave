@@ -34,7 +34,7 @@ import {
 } from "@/features/sales-documents/share-link-parts"
 import { ApiRequestError } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import {
   listQuoteLinks,
   revokeQuoteLink,

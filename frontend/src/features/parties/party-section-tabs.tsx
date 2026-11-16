@@ -10,7 +10,7 @@ import { RecordPageTabs } from "@/components/record-page"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { shopToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/shop-time"
 import type { Party } from "@/lib/types"
 
 import { followUpState, openFollowUps, usePartyNotes } from "./party-notes"

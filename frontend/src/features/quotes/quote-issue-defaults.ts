@@ -1,4 +1,4 @@
-import { utcToShopWall } from "@/lib/qatar"
+import { utcToShopWall } from "@/lib/shop-time"
 
 /** Fallback when Invoices & quotes has no quote validity: seven days from now. */
 const FALLBACK_VALIDITY_DAYS = 7

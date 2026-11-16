@@ -8,7 +8,7 @@ import {
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import { formatQatarPostedOn } from "@/lib/posted-on"
+import { formatShopPostedOn } from "@/lib/posted-on"
 import { unrecordedLineIdentity, type DocumentView } from "@/lib/types"
 import { CustomerInvoice } from "./customer-invoice"
 import { InvoicePrint } from "./invoice-print"
@@ -495,7 +495,7 @@ describe("frozen document contract v1", () => {
         "Customer at issue",
         "SI-TEST-42",
         "Original date unavailable",
-        formatQatarPostedOn("2026-09-13T09:00:00Z"),
+        formatShopPostedOn("2026-09-13T09:00:00Z"),
         "Shop and customer details as they were when saved.",
         "Frozen cable",
         "3 pc × QAR 7.00",
@@ -513,7 +513,7 @@ describe("frozen document contract v1", () => {
       expect(screen.getAllByText("QAR 19.99")).toHaveLength(3)
       for (const value of [
         "CURRENT-NUMBER",
-        formatQatarPostedOn("2026-10-02T10:00:00Z"),
+        formatShopPostedOn("2026-10-02T10:00:00Z"),
         "Changed current customer",
         "Changed current business",
         "Posted phone",
@@ -625,7 +625,7 @@ describe("frozen economic date in document preview/print", () => {
       expect(container).toHaveTextContent("Date entered by staff.")
       expect(container).toHaveTextContent("Saved at")
       expect(container).toHaveTextContent(
-        formatQatarPostedOn("2026-10-02T10:00:00Z")
+        formatShopPostedOn("2026-10-02T10:00:00Z")
       )
       expect(container).not.toHaveTextContent("2030")
       expect(container).not.toHaveTextContent("backdate_reason")
@@ -653,7 +653,7 @@ describe("frozen economic date in document preview/print", () => {
         expect(output).toHaveTextContent("1 June 2026")
         expect(output).toHaveTextContent("Saved at")
         expect(output).toHaveTextContent(
-          formatQatarPostedOn("2026-10-02T10:00:00Z")
+          formatShopPostedOn("2026-10-02T10:00:00Z")
         )
         expect(output).not.toHaveTextContent("2030")
       }

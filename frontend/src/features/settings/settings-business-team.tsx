@@ -54,7 +54,7 @@ import {
   type TeamCommand,
 } from "@/lib/business-access"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { ApiRequestError, isDefiniteRejection } from "@/lib/http"
 import { newIdempotencyKey } from "@/lib/idempotency"

@@ -41,7 +41,7 @@ import { fetchCustomerQuoteLogo } from "@/lib/api"
 import { useRetainedCommand } from "@/lib/use-retained-command"
 import { newIdempotencyKey } from "@/lib/idempotency"
 import { ApiRequestError } from "@/lib/http"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { QuoteSnapshotView } from "./quote-snapshot"
 

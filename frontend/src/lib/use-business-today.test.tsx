@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
-import { shopToday } from "./qatar"
+import { shopToday } from "./shop-time"
 import { fetchTransactionDateReadiness } from "./transaction-date-api"
 import { useBusinessToday } from "./use-business-today"
 

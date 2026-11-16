@@ -24,7 +24,7 @@ import { IconTile } from "@/components/icon-tile"
 import { MoneyText } from "@/components/money-text"
 import type { InvoiceDraftSummary } from "@/lib/invoice-drafts"
 import { formatMoney } from "@/lib/money"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 
 /*
  * Open invoice drafts as a shared database (DESIGN.md "Database views").

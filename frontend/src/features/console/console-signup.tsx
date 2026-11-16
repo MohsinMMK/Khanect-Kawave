@@ -28,7 +28,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkspaceToolbar } from "@/components/workspace-toolbar"
 import { COUNTRIES, countryByCode, countryMatches } from "@/lib/countries"
-import { shopWallToUtc, utcToShopWall } from "@/lib/qatar"
+import { shopWallToUtc, utcToShopWall } from "@/lib/shop-time"
 
 import {
   CONSOLE_BLOCKED_DOMAINS_MAX,

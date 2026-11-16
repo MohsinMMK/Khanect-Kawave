@@ -459,7 +459,7 @@ export function createSalesWork(body: {
   party_id: string | null
   memo?: string
   warranty_policy_id?: string | null
-  /** Quote offer kept on the draft: last Qatar day as YYYY-MM-DD. */
+  /** Quote offer kept on the draft: last shop day as YYYY-MM-DD. */
   valid_until?: string | null
   terms?: string | null
   customer_reference?: string | null

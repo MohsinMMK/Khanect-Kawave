@@ -10,7 +10,7 @@ import type { AppearancePreferences } from "@/lib/appearance"
 import { useAppearance } from "@/lib/appearance-context"
 import { zoneLabel } from "@/lib/countries"
 import { LANGUAGE_OPTIONS, useT } from "@/lib/i18n/i18n"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import { shopTimeZone } from "@/lib/shop-location"
 
 /** A fixed moment for the examples: 14 Oct 2026, 11:05 UTC. */

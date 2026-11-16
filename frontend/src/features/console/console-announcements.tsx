@@ -55,7 +55,7 @@ import { COUNTRIES, countryByCode, countryMatches } from "@/lib/countries"
 import type { MessageKey, Translate } from "@/lib/i18n/i18n"
 import { characterCount, hasControlCharacter } from "@/lib/profile-api"
 import { STALE } from "@/lib/query-policy"
-import { shopWallToUtc } from "@/lib/qatar"
+import { shopWallToUtc } from "@/lib/shop-time"
 import type { StatusTone } from "@/lib/status-tones"
 
 import {

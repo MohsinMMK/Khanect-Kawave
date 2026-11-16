@@ -21,7 +21,7 @@ import {
   clearInvoiceToken,
   loadPublicInvoiceOnce,
 } from "@/lib/public-invoice-link"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import type { DocumentIdentity } from "@/lib/render-document"
 import type { PublicInvoice } from "@/lib/types"
 import { formatDueDate } from "./invoice-terms"

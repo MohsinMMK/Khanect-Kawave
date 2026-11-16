@@ -13,8 +13,8 @@ import { passesServerRules } from "@/components/database/database-server-rules"
 import { fetchDocumentPage, fetchParties } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
-import { shopToday } from "@/lib/qatar"
-import { formatQatarPostedOn } from "@/lib/posted-on"
+import { shopToday } from "@/lib/shop-time"
+import { formatShopPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 import type { DocumentListRow } from "@/lib/types"
@@ -208,7 +208,7 @@ export function PurchasesWorkspace({
   // Download keeps "Saved at" and the IMEI or serial numbers recorded at
   // posting, which the table does not show.
   const exportColumns = useMemo(
-    () => purchaseBillExportColumns(formatQatarPostedOn),
+    () => purchaseBillExportColumns(formatShopPostedOn),
     []
   )
 
@@ -251,7 +251,7 @@ export function PurchasesWorkspace({
         },
         source: (columnsOf) => ({
           kind: "paged",
-          // Today's Qatar date bounds the Date filter each time a view is
+          // Today's shop date bounds the Date filter each time a view is
           // asked.
           queryOf: (view, text) =>
             purchaseBillQueryOf(view, text, shopToday(), columnsOf(view)),

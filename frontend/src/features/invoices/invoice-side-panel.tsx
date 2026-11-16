@@ -116,7 +116,7 @@ import {
 import type { PayableInvoice } from "./invoice-payment"
 import { InvoicePaymentSheet } from "./invoice-payment-sheet"
 import { registerBusinessDay } from "./invoice-register"
-import { formatBusinessDate, shopToday } from "@/lib/qatar"
+import { formatBusinessDate, shopToday } from "@/lib/shop-time"
 import { copySupportReference } from "./invoice-support-reference"
 import { deriveInvoicePaymentState } from "./invoice-terms"
 import { SendReminderDialog } from "./send-reminder-dialog"

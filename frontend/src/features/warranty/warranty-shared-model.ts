@@ -1,4 +1,4 @@
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 import { formatIdentifier, readableCode, staffLabel } from "@/lib/staff-labels"
 import type { DeviceView, DeviceWarrantyView, WarrantyClaim } from "@/lib/types"
 

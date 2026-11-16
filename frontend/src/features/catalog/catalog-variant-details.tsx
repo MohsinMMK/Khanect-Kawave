@@ -57,7 +57,7 @@ import {
   fetchVariantImages,
   fetchVariantSuppliers,
 } from "@/lib/api"
-import { formatQatarPostedOn } from "@/lib/posted-on"
+import { formatShopPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
 import type { Product, Variant } from "@/lib/types"
@@ -775,7 +775,7 @@ function ItemSuppliers({
               <bdi>{supplier.supplier_name}</bdi>
             </Link>
             <span className="text-xs text-foreground/70">
-              Last received {formatQatarPostedOn(supplier.last_received_at)}
+              Last received {formatShopPostedOn(supplier.last_received_at)}
             </span>
           </span>
         </RecordRow>

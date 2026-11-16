@@ -15,7 +15,7 @@ import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
 import { Button } from "@/components/ui/button"
 import { formatMoney } from "@/lib/money"
-import { formatBusinessDate } from "@/lib/qatar"
+import { formatBusinessDate } from "@/lib/shop-time"
 
 import { useCustomerDocumentEntries } from "./customer-document-entries"
 

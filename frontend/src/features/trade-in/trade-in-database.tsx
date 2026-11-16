@@ -46,7 +46,7 @@ import type {
   TradeInSortKey,
 } from "@/lib/api-registers"
 import { formatMoney } from "@/lib/money"
-import { formatBusinessDate, shopToday } from "@/lib/qatar"
+import { formatBusinessDate, shopToday } from "@/lib/shop-time"
 
 /*
  * The Trade-ins register as a shared database (DESIGN.md "Database views"):

@@ -4,7 +4,7 @@ import {
   searchViewRows,
   sortViewRows,
 } from "@/components/database/database-engine"
-import { formatBusinessDate, formatShop } from "@/lib/qatar"
+import { formatBusinessDate, formatShop } from "@/lib/shop-time"
 import type { OperationalReportRow } from "@/lib/types"
 
 import {

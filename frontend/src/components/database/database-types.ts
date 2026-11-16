@@ -5,7 +5,7 @@ import {
   moneyOf,
 } from "@/lib/money"
 import { formatPhone } from "@/lib/phone-number"
-import { formatBusinessDate, shopDay, shopToday } from "@/lib/qatar"
+import { formatBusinessDate, shopDay, shopToday } from "@/lib/shop-time"
 
 import type {
   DatabaseColumnType,
@@ -19,7 +19,7 @@ import type {
  * for each type, how two values compare, which filter operators it offers
  * (with their words and the input their value needs), how a rule tests a
  * value and how a bare value reads. Pure: no React, no device time zone
- * (dates are shop days, `lib/qatar.ts`).
+ * (dates are shop days, `lib/shop-time.ts`).
  */
 
 /** The input a rule's value needs. */

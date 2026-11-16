@@ -26,7 +26,7 @@ import {
   transitionFulfillment,
 } from "@/lib/api"
 import { newIdempotencyKey } from "@/lib/idempotency"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import { keys } from "@/lib/query-keys"
 import { readableCode } from "@/lib/staff-labels"
 import { fulfillmentCreateReason } from "@/features/invoices/invoice-actions"

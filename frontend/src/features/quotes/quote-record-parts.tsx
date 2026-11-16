@@ -27,7 +27,7 @@ import { DraftDocumentPaper } from "@/features/sales-documents/draft-document-pa
 import { PaperPreview } from "@/features/sales-documents/paper-preview"
 import { SalesReservationsPanel } from "@/features/sales/sales-reservations-panel"
 import { fetchQuoteActivity, fetchSettings } from "@/lib/api"
-import { formatQatarPostedOn } from "@/lib/posted-on"
+import { formatShopPostedOn } from "@/lib/posted-on"
 import type { QuoteRevision } from "@/lib/quote-approval"
 import { keys } from "@/lib/query-keys"
 import { businessQueryKey } from "@/lib/session-runtime"
@@ -180,7 +180,7 @@ function QuoteDeclineFacts({
         {decline ? (
           <dl className="mt-2 grid min-w-0 gap-2">
             <DeclineFact label="Declined">
-              {formatQatarPostedOn(decline.declined_at)}
+              {formatShopPostedOn(decline.declined_at)}
             </DeclineFact>
             <DeclineFact label="Link recipient">
               <bdi>{decline.recipient_email}</bdi>

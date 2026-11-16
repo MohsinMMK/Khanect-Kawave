@@ -1,4 +1,4 @@
-import { formatShop, shopDay } from "./qatar"
+import { formatShop, shopDay } from "./shop-time"
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 
@@ -18,12 +18,12 @@ const MONTHS = [
 ]
 
 /** Shop-local receipt timestamp shared by the purchase reader and full bill. */
-export function formatQatarPostedOn(value: string | null): string {
+export function formatShopPostedOn(value: string | null): string {
   return formatShop(value, "Date unavailable")
 }
 
 /**
- * Qatar calendar date of an RFC3339 instant, such as "21 October 2026".
+ * Shop calendar date of an RFC3339 instant, such as "21 October 2026".
  * A `YYYY-MM-DD` business date is shown as is.
  */
 export function formatPostedOn(postedAt: string | null | undefined): string {

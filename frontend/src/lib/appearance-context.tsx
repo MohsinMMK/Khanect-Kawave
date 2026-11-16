@@ -14,7 +14,7 @@ import {
   writeAppearancePreferences,
   type AppearancePreferences,
 } from "@/lib/appearance"
-import { setDateDisplay } from "@/lib/qatar"
+import { setDateDisplay } from "@/lib/shop-time"
 
 const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)"
 

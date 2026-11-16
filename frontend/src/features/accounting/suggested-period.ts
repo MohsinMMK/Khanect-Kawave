@@ -1,4 +1,4 @@
-import { shopToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/shop-time"
 import type { Period } from "@/lib/types"
 
 type PeriodDraft = { name: string; start: string; end: string }

@@ -43,7 +43,7 @@ import {
   paymentStatusPresentation,
 } from "@/lib/document-status"
 import { formatMoney } from "@/lib/money"
-import { formatBusinessDate, shopToday } from "@/lib/qatar"
+import { formatBusinessDate, shopToday } from "@/lib/shop-time"
 import type {
   DocumentPaymentState,
   DocumentSummary,

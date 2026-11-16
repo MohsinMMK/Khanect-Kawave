@@ -36,7 +36,7 @@ import {
   intersectRanges,
 } from "@/components/database/database-server-rules"
 import { formatMoney } from "@/lib/money"
-import { formatShop, shopToday } from "@/lib/qatar"
+import { formatShop, shopToday } from "@/lib/shop-time"
 import type { StatusTone } from "@/lib/status-tones"
 import type { StockMovement, StockMovementFilters } from "@/lib/types"
 import { cn } from "@/lib/utils"

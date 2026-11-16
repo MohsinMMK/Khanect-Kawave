@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { shopToday } from "@/lib/qatar"
+import { shopToday } from "@/lib/shop-time"
 import { keys } from "@/lib/query-keys"
 import { fetchTransactionDateReadiness } from "@/lib/transaction-date-api"
 

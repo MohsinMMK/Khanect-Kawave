@@ -41,7 +41,7 @@ import {
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
 import { phoneProblem } from "@/lib/phone-number"
-import { formatShop } from "@/lib/qatar"
+import { formatShop } from "@/lib/shop-time"
 import { keys } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
 

@@ -24,7 +24,7 @@ import type {
   PurchaseOrderSummary,
   ReorderSuggestion,
 } from "@/lib/types"
-import { formatBusinessDate, shopToday } from "@/lib/qatar"
+import { formatBusinessDate, shopToday } from "@/lib/shop-time"
 import { useBatchedSearchPatch } from "@/lib/route-search"
 import { openToolbarSearch } from "@/test/toolbar-search"
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"

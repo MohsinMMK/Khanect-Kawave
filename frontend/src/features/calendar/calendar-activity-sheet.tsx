@@ -20,7 +20,11 @@ import {
 } from "@/components/ui/item"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { useT, type Translate } from "@/lib/i18n/i18n"
-import { formatBusinessDate, formatShopDay, formatShopTime } from "@/lib/qatar"
+import {
+  formatBusinessDate,
+  formatShopDay,
+  formatShopTime,
+} from "@/lib/shop-time"
 import { keys } from "@/lib/query-keys"
 
 import { activityDestination, activityKindLabel } from "./calendar-activity"

@@ -107,7 +107,7 @@ import {
   primaryDeviceLabel,
   type ClaimRecord,
 } from "./warranty-shared-model"
-import { formatShop, shopDay } from "@/lib/qatar"
+import { formatShop, shopDay } from "@/lib/shop-time"
 
 type ClaimSection = "details" | "history"
 type ClaimAction = "sale" | "device"

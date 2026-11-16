@@ -1,4 +1,4 @@
-import { shopWallToUtc } from "@/lib/qatar"
+import { shopWallToUtc } from "@/lib/shop-time"
 import { shopTimeZone } from "@/lib/shop-location"
 import type { ShopSettings } from "@/lib/types"
 import { defaultQuoteValidUntil } from "./quote-issue-defaults"
