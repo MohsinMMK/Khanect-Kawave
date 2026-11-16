@@ -954,18 +954,21 @@ async fn status_person_and_id_properties_and_a_type_change_that_asks_first() {
     assert_eq!(set["values"]["kind-a"][&card_id], "1");
     assert_eq!(set["values"]["kind-b"][&card_id], "2");
     assert_eq!(set["values"]["kind-c"][&card_id], "3");
-    // The list showed Chen's number without writing it (DB-3).
-    let stored: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1 FROM custom_property_values
-            WHERE property_id = $1 AND record_id = 'kind-c'
-         )",
+    // The list stored Chen's number before showing it, so the number shown
+    // never moves when a record added earlier joins the kind later.
+    let stored: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT value FROM custom_property_values
+         WHERE property_id = $1 AND record_id = 'kind-c'",
     )
     .bind(&card_id)
-    .fetch_one(&pool)
+    .fetch_optional(&pool)
     .await
     .unwrap();
-    assert!(!stored, "a list read writes nothing");
+    assert_eq!(
+        stored,
+        Some(serde_json::json!("3")),
+        "a list read stores new numbers"
+    );
     // A page's read names its rows and gets their values only, the same.
     let response = get_authed(
         router.clone(),
