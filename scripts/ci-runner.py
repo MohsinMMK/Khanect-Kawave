@@ -35,7 +35,7 @@ TARGET_MAX_BYTES = 15 * 2**30
 # Cache of a runner that stopped taking Rust jobs (renamed or removed runner).
 TARGET_UNUSED_AGE = 14 * DAY
 # The Linux runners are the VPS, which shares 2 CPUs and 8 GB with production and the mobitron runner.
-# One rustc of the khanect_api crate needs about 3 GB; on 15 Nov 2026 two at once, then a third
+# One rustc of the khanect_api crate needs up to about 5 GB; on 15 Nov 2026 two at once, then a third
 # beside them, filled RAM and swap until production stopped answering. On the VPS cargo runs one
 # rustc at a time, our own crates carry no debug info (panics still print file:line), and every
 # compile step takes one machine-wide lock, so the backend checks, the integration build and the
