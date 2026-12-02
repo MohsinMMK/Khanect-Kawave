@@ -318,6 +318,21 @@ impl From<sqlx::Error> for AppError {
                     "This item still has stock, holds or batch tracking. Bring its stock to zero before making it to order.",
                 )
             }
+            // Recipes (migration 0124) keep their items' stock modes.
+            sqlx::Error::Database(db)
+                if db.constraint() == Some("variants_ingredient_stays_counted") =>
+            {
+                Self::conflict(
+                    "This item is an ingredient in a recipe or option, so it stays counted by quantity.",
+                )
+            }
+            sqlx::Error::Database(db)
+                if db.constraint() == Some("variants_recipe_stays_made_to_order") =>
+            {
+                Self::conflict(
+                    "This item has a recipe, so it stays made to order. Clear its recipe first.",
+                )
+            }
             sqlx::Error::Database(db) if db.code().as_deref() == Some("23514") => {
                 Self::validation("A value is not valid. Check what you entered and try again.")
             }

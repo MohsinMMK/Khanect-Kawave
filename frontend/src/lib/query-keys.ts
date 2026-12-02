@@ -179,6 +179,9 @@ export const keys = {
   get brands() {
     return businessQueryKey(["brands"] as const)
   },
+  /** A made-to-order item's recipe. */
+  variantRecipe: (id: string) =>
+    businessQueryKey(["variants", id, "recipe"] as const),
   variantImages: (id: string) =>
     businessQueryKey(["variants", id, "images"] as const),
   get catalogCategories() {

@@ -315,6 +315,9 @@ enum PreparedSaleLine {
         made_to_order: bool,
         /// Chosen options frozen on the line (migration 0119).
         options: Option<super::item_options::ResolvedOptions>,
+        /// What a made-to-order line's recipe and options use (0124), in
+        /// ingredient order; `None` when it has neither.
+        recipe: Option<Vec<super::recipes::RecipeUse>>,
     },
     Service {
         service_id: String,
@@ -323,6 +326,30 @@ enum PreparedSaleLine {
         line_amount: Decimal,
         pricing: PricingSnapshot,
     },
+}
+
+/// What the lines planned so far take of one variant's stock: counted lines
+/// of it and what recipes use of it. Made-to-order lines hold no stock.
+fn planned_stock_take(prepared: &[PreparedSaleLine], variant_id: &str) -> Decimal {
+    prepared
+        .iter()
+        .map(|line| match line {
+            PreparedSaleLine::Accessory {
+                variant_id: other,
+                quantity,
+                made_to_order: false,
+                ..
+            } if other == variant_id => *quantity,
+            PreparedSaleLine::Accessory {
+                recipe: Some(uses), ..
+            } => uses
+                .iter()
+                .filter(|use_| use_.variant_id == variant_id)
+                .map(|use_| use_.used)
+                .sum(),
+            _ => Decimal::ZERO,
+        })
+        .sum()
 }
 
 #[cfg(test)]
@@ -913,20 +940,53 @@ async fn post_sale_tx_inner(
                 let amount = allocated_line_amount(line.line_amount_override.as_deref())?
                     .unwrap_or(resolved.line_amount);
                 if made_to_order {
-                    // D1: made when sold. Revenue only; the standard cost is
-                    // kept on the line for margin reports and never posted.
+                    // D1: made when sold, so the item itself holds no stock.
+                    // Without a recipe the standard cost is kept on the line
+                    // for margin reports and never posted. With a recipe or
+                    // option ingredients (0124) each ingredient is issued at
+                    // its moving average and the line's cost is what posted.
+                    let mut per_unit = super::recipes::per_unit_ingredients(tx, variant_id).await?;
+                    if let Some(chosen) = &options {
+                        for (ingredient, quantity) in &chosen.ingredients {
+                            *per_unit.entry(ingredient.clone()).or_insert(Decimal::ZERO) +=
+                                *quantity;
+                        }
+                    }
+                    let (unit_cost, cogs, recipe) = if per_unit.is_empty() {
+                        (menu.try_get("standard_cost")?, Decimal::ZERO, None)
+                    } else {
+                        let uses = super::recipes::plan_recipe_use(
+                            tx,
+                            &location_id,
+                            &per_unit,
+                            qty,
+                            reservation_owner,
+                            &mut accessory_remaining,
+                            |ingredient| planned_stock_take(&prepared, ingredient),
+                        )
+                        .await?;
+                        let cogs: Decimal = uses.iter().map(|use_| use_.value).sum();
+                        (round_money(cogs / qty), cogs, Some(uses))
+                    };
+                    if cogs > Decimal::ZERO {
+                        let cogs_acct = chart_account(&chart, "cogs_accessory")?;
+                        let inv = chart_account(&chart, "inventory_accessory")?;
+                        gl.push(debit(cogs_acct, cogs, None, "recipe cogs"));
+                        gl.push(credit(inv, cogs, None, "recipe cogs"));
+                    }
                     gross += amount;
                     prepared.push(PreparedSaleLine::Accessory {
                         variant_id: variant_id.to_string(),
                         quantity: qty,
                         unit_price: round_money(amount / qty),
                         line_amount: amount,
-                        unit_cost: menu.try_get("standard_cost")?,
-                        cogs_value: Decimal::ZERO,
+                        unit_cost,
+                        cogs_value: cogs,
                         pack: resolved.pack,
                         pricing,
                         made_to_order: true,
                         options,
+                        recipe,
                     });
                     continue;
                 }
@@ -943,17 +1003,7 @@ async fn post_sale_tx_inner(
                 // Fulfillment excludes its own order; its holds are
                 // consumed atomically with this posting.
                 {
-                    let already: Decimal = prepared
-                        .iter()
-                        .filter_map(|line| match line {
-                            PreparedSaleLine::Accessory {
-                                variant_id: other,
-                                quantity,
-                                ..
-                            } if other == variant_id => Some(*quantity),
-                            _ => None,
-                        })
-                        .sum();
+                    let already = planned_stock_take(&prepared, variant_id);
                     super::reservations::check_quantity_atp_excluding(
                         tx,
                         variant_id,
@@ -972,17 +1022,7 @@ async fn post_sale_tx_inner(
                     if super::lots::lot_enforcing(tx, variant_id).await? {
                         let sellable =
                             super::lots::sellable_quantity(tx, variant_id, &location_id).await?;
-                        let already: Decimal = prepared
-                            .iter()
-                            .filter_map(|line| match line {
-                                PreparedSaleLine::Accessory {
-                                    variant_id: other,
-                                    quantity,
-                                    ..
-                                } if other == variant_id => Some(*quantity),
-                                _ => None,
-                            })
-                            .sum();
+                        let already = planned_stock_take(&prepared, variant_id);
                         let reserved = super::reservations::active_reserved_quantity_excluding(
                             tx,
                             variant_id,
@@ -1019,6 +1059,7 @@ async fn post_sale_tx_inner(
                     pricing,
                     made_to_order: false,
                     options: None,
+                    recipe: None,
                 });
                 if cogs > Decimal::ZERO {
                     let cogs_acct = chart_account(&chart, "cogs_accessory")?;
@@ -1359,6 +1400,7 @@ async fn post_sale_tx_inner(
                 pricing,
                 made_to_order,
                 options,
+                recipe,
             } => {
                 if !*made_to_order {
                     issue_accessory(
@@ -1430,6 +1472,52 @@ async fn post_sale_tx_inner(
                     )
                     .bind(&posted.document_id)
                     .bind(line_no)
+                    .execute(&mut **tx)
+                    .await?;
+                }
+                if let Some(uses) = recipe {
+                    // Issued in the order they were planned, so each take
+                    // matches the running average its value came from.
+                    for use_ in uses.iter().filter(|use_| use_.used > Decimal::ZERO) {
+                        issue_accessory(
+                            tx,
+                            posted.posted_at,
+                            &use_.variant_id,
+                            use_.used,
+                            use_.unit_cost,
+                            use_.value,
+                            "recipe_use",
+                            &posted.document_id,
+                            &posted.journal_id,
+                            actor_id,
+                            &location_id,
+                            "captured_current_shop",
+                        )
+                        .await?;
+                        super::lots::consume_fefo(
+                            tx,
+                            &use_.variant_id,
+                            &location_id,
+                            use_.used,
+                            "recipe_use",
+                            Some(&posted.document_id),
+                            None,
+                            actor_id,
+                        )
+                        .await?;
+                    }
+                    // Frozen: later recipe changes never alter this sale.
+                    let frozen: Vec<serde_json::Value> =
+                        uses.iter().map(super::recipes::RecipeUse::frozen).collect();
+                    sqlx::query(
+                        "UPDATE document_lines
+                         SET identity_snapshot = COALESCE(identity_snapshot, '{}'::jsonb)
+                             || jsonb_build_object('recipe', $3::jsonb)
+                         WHERE document_id = $1 AND line_no = $2",
+                    )
+                    .bind(&posted.document_id)
+                    .bind(line_no)
+                    .bind(serde_json::Value::Array(frozen))
                     .execute(&mut **tx)
                     .await?;
                 }

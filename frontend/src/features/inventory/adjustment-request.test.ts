@@ -79,6 +79,23 @@ describe("buildAdjustmentPayload", () => {
     ).toThrow("Enter at least one item and quantity change.")
   })
 
+  it("lets waste, staff meals and comps only take stock out", () => {
+    for (const reason of ["waste", "staff_meal", "comp"]) {
+      expect(buildAdjustmentPayload({ ...INPUT, reason }).reason_code).toBe(
+        reason
+      )
+      expect(() =>
+        buildAdjustmentPayload({
+          ...INPUT,
+          reason,
+          lines: [{ ...INPUT.lines[0], quantity_change: "2" }],
+        })
+      ).toThrow(
+        "Row 1: waste, staff meals and comps only take stock out. Enter a negative quantity."
+      )
+    }
+  })
+
   it("matches batch quantities to the shortage exactly, never as floats", () => {
     const shortLine = (quantities: string[]) => ({
       ...INPUT,

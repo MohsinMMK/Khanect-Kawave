@@ -193,7 +193,13 @@ fn validate_filter(filter: &StockMovementFilter) -> Result<(), AppError> {
     if let Some(kind) = filter.event_kind.as_deref()
         && !matches!(
             kind,
-            "receipt" | "sale" | "return_in" | "return_out" | "adjustment" | "opening"
+            "receipt"
+                | "sale"
+                | "return_in"
+                | "return_out"
+                | "adjustment"
+                | "opening"
+                | "recipe_use"
         )
     {
         return Err(AppError::validation("Choose a valid kind of stock change."));

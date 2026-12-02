@@ -4,9 +4,12 @@
  * (`backend/src/domain/item_options.rs`): a name of 1 to 60 characters, 1 to
  * 40 choices with their own names and a price of zero or more, and a rule
  * of 0 to 20 choices with the least no more than the most or the choices.
+ * A choice may use one counted ingredient (0124) with its quantity.
  */
-import { parseStaffMoney, zeroMoney } from "@/lib/money"
+import { displayQuantity, parseStaffMoney, zeroMoney } from "@/lib/money"
 import type { OptionGroup, OptionGroupWrite } from "@/lib/types"
+
+import { ingredientQuantityProblem } from "./ingredients"
 
 const NAME_MAX = 60
 const CHOICES_MAX = 40
@@ -19,6 +22,10 @@ export type OptionChoiceDraft = {
   id?: string
   name: string
   price: string
+  /** The counted item one unit of this choice uses, or "". */
+  ingredientId: string
+  /** How much of the ingredient's stock unit; blank without one. */
+  ingredientQuantity: string
 }
 
 export type OptionGroupDraft = {
@@ -41,7 +48,13 @@ export function newChoiceKey() {
 
 /** A blank choice row. */
 export function blankChoice(): OptionChoiceDraft {
-  return { key: newChoiceKey(), name: "", price: "" }
+  return {
+    key: newChoiceKey(),
+    name: "",
+    price: "",
+    ingredientId: "",
+    ingredientQuantity: "",
+  }
 }
 
 /** The form for a saved group, or a new one: Required, pick one. */
@@ -64,15 +77,23 @@ export function optionGroupDraft(group?: OptionGroup): OptionGroupDraft {
       id: choice.id,
       name: choice.name,
       price: choice.price,
+      ingredientId: choice.ingredient_variant_id ?? "",
+      ingredientQuantity: choice.ingredient_quantity
+        ? displayQuantity(choice.ingredient_quantity)
+        : "",
     })),
     productIds: [...group.product_ids],
   }
 }
 
-/** Rows with neither a name nor a price are left out. */
+/** Rows with no name, price, ingredient or quantity are left out. */
 function filledChoices(draft: OptionGroupDraft) {
   return draft.choices.filter(
-    (choice) => choice.name.trim() !== "" || choice.price.trim() !== ""
+    (choice) =>
+      choice.name.trim() !== "" ||
+      choice.price.trim() !== "" ||
+      choice.ingredientId !== "" ||
+      choice.ingredientQuantity.trim() !== ""
   )
 }
 
@@ -118,6 +139,18 @@ export function optionGroupProblems(
         problems.choices = `Enter a price of zero or more for ${choiceName}.`
         break
       }
+      if (choice.ingredientId) {
+        const quantityProblem = ingredientQuantityProblem(
+          choice.ingredientQuantity
+        )
+        if (quantityProblem) {
+          problems.choices = `${choiceName}: ${quantityProblem}`
+          break
+        }
+      } else if (choice.ingredientQuantity.trim()) {
+        problems.choices = `Choose the ingredient ${choiceName} uses, or clear its quantity.`
+        break
+      }
     }
   }
 
@@ -147,6 +180,12 @@ export function optionGroupWrite(draft: OptionGroupDraft): OptionGroupWrite {
       price: choice.price.trim()
         ? (parseStaffMoney(choice.price) ?? zeroMoney())
         : zeroMoney(),
+      ...(choice.ingredientId
+        ? {
+            ingredient_variant_id: choice.ingredientId,
+            ingredient_quantity: choice.ingredientQuantity.trim(),
+          }
+        : {}),
     })),
     product_ids: [...draft.productIds],
   }
@@ -169,6 +208,8 @@ function comparable(draft: OptionGroupDraft) {
       choice.id ?? "",
       choice.name.trim(),
       choice.price.trim(),
+      choice.ingredientId,
+      choice.ingredientId ? choice.ingredientQuantity.trim() : "",
     ]),
     products: [...draft.productIds].sort(),
   }

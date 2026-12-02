@@ -1537,6 +1537,7 @@ export function CatalogWorkspace({
                   : undefined
               }
               products={productList}
+              variants={variantList}
               onSaved={async () => {
                 await queryClient.invalidateQueries({
                   queryKey: keys.optionGroups,

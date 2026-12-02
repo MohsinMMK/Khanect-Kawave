@@ -35,6 +35,29 @@ pub fn normalize_reason(code: &str, note: Option<&str>) -> Result<(String, Strin
     Ok((code, note))
 }
 
+/// Reasons only a stock correction takes (migration 0124): stock that leaves
+/// without a sale. Each only takes stock out.
+pub const OUTGOING_ONLY_REASONS: [&str; 3] = ["waste", "staff_meal", "comp"];
+
+/// The reasons of a stock correction: the binding codes plus waste, staff
+/// meal and comp. Transfers and stocktakes keep [`normalize_reason`].
+pub fn normalize_adjustment_reason(
+    code: &str,
+    note: Option<&str>,
+) -> Result<(String, String), AppError> {
+    let trimmed = code.trim();
+    if !OUTGOING_ONLY_REASONS.contains(&trimmed) {
+        return normalize_reason(code, note);
+    }
+    let note = note.unwrap_or_default().trim().to_string();
+    if note.chars().count() > 500 {
+        return Err(AppError::validation(
+            "Note must be 500 characters or fewer.",
+        ));
+    }
+    Ok((trimmed.to_string(), note))
+}
+
 pub fn validate_location_selectable(
     _code: &str,
     is_active: bool,
@@ -382,7 +405,8 @@ pub async fn post_standalone_adjustment(
     request: StandaloneAdjustmentRequest,
 ) -> Result<AdjustmentView, AppError> {
     require_idempotency_key(&request.idempotency_key)?;
-    let (reason_code, note) = normalize_reason(&request.reason_code, request.note.as_deref())?;
+    let (reason_code, note) =
+        normalize_adjustment_reason(&request.reason_code, request.note.as_deref())?;
     if request.lines.is_empty() || request.lines.len() > 200 {
         return Err(AppError::validation("Add between 1 and 200 lines."));
     }
@@ -424,6 +448,11 @@ pub async fn post_standalone_adjustment(
             .map_err(|_| AppError::validation("The quantity can have at most 4 decimal places."))?;
         if qty == Decimal::ZERO {
             return Err(AppError::validation("Enter a quantity other than zero."));
+        }
+        if qty > Decimal::ZERO && OUTGOING_ONLY_REASONS.contains(&reason_code.as_str()) {
+            return Err(AppError::validation(
+                "Waste, staff meals and comps only take stock out. Enter a negative quantity.",
+            ));
         }
         let surplus_cost = match line.unit_cost.as_deref() {
             Some(raw) => Some(
@@ -861,6 +890,16 @@ mod tests {
         assert!(normalize_reason("other", Some("  ")).is_err());
         assert!(normalize_reason("other", Some("found broken unit")).is_ok());
         assert!(normalize_reason("bogus", None).is_err());
+        // Waste, staff meal and comp are for stock corrections only.
+        assert!(normalize_reason("waste", None).is_err());
+        assert_eq!(
+            normalize_adjustment_reason(" waste ", None).unwrap(),
+            ("waste".to_string(), String::new())
+        );
+        assert!(normalize_adjustment_reason("staff_meal", Some("lunch")).is_ok());
+        assert!(normalize_adjustment_reason("comp", Some("  ")).is_ok());
+        assert!(normalize_adjustment_reason("loss", None).is_ok());
+        assert!(normalize_adjustment_reason("comp", Some(&"x".repeat(501))).is_err());
     }
 
     #[test]

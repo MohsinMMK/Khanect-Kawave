@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 417.519,
+      "estimated_seconds": 425.084,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -344,10 +344,6 @@
           "estimated_seconds": 4.5
         },
         {
-          "name": "live_tests_period_rollover::next_period_opens_once_near_the_end_of_the_latest",
-          "estimated_seconds": 2.5
-        },
-        {
           "name": "live_tests_credit_apply::customer_deposit_pays_a_later_invoice_oldest_first",
           "estimated_seconds": 3.0
         },
@@ -422,12 +418,16 @@
         {
           "name": "email::live_tests::tampered_envelope_deadletters_without_send",
           "estimated_seconds": 1.745
+        },
+        {
+          "name": "live_tests_recipes::a_sale_uses_its_recipe_at_average_cost_and_never_below_zero",
+          "estimated_seconds": 5.0
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 412.685,
+      "estimated_seconds": 425.824,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -852,12 +852,16 @@
         {
           "name": "email::live_tests::binding_mismatch_deadletters_without_send",
           "estimated_seconds": 1.746
+        },
+        {
+          "name": "live_tests_recipes::recipes_are_kept_on_made_to_order_items_only",
+          "estimated_seconds": 3.0
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 413.42,
+      "estimated_seconds": 425.616,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -1230,12 +1234,16 @@
         {
           "name": "live_tests_z_report::closing_a_till_freezes_its_z_report_and_tips_are_paid_out",
           "estimated_seconds": 3.7
+        },
+        {
+          "name": "live_tests_recipes::batch_ingredients_and_waste_staff_meals_and_comps",
+          "estimated_seconds": 3.0
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 415.098,
+      "estimated_seconds": 424.998,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1668,6 +1676,10 @@
         {
           "name": "live_tests_z_report::cafe_reports_and_home_add_up_sales_without_the_service_charge",
           "estimated_seconds": 3.4
+        },
+        {
+          "name": "live_tests_period_rollover::next_period_opens_once_near_the_end_of_the_latest",
+          "estimated_seconds": 2.5
         }
       ]
     }

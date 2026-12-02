@@ -141,10 +141,19 @@ Owner decision of 18 October 2026:
 
 - Owner decision D1 (2 Dec 2026): an item counted by quantity may be made to order, such as a café drink made when it sells. A device never is.
 - A made-to-order item holds no stock. It cannot be purchased, received, opened, corrected, moved, counted, held or batch-tracked, and reorder rules leave it out.
-- Its sale posts revenue only: no stock event, lot use, cost of sales or inventory line. The line records the item's reference cost as its standard cost for margin reports; that cost never reaches the ledger, and an item without one costs zero.
+- Without a recipe or option ingredients, its sale posts revenue only: no stock event, lot use, cost of sales or inventory line. The line records the item's reference cost as its standard cost for margin reports; that cost never reaches the ledger, and an item without one costs zero.
 - Each sale line freezes `made_to_order` in its identity, so its return puts nothing back in stock and reverses no cost, whatever the item's mode is later.
-- An item becomes made to order only with no quantity, value, active hold or batch tracking left; its stock history stays. Switching back to counted is always allowed.
-- A restaurant's new menu items start made to order. Recipes that use up counted ingredients come later on this same mode.
+- An item becomes made to order only with no quantity, value, active hold or batch tracking left; its stock history stays. Switching back to counted is allowed unless the item has a recipe.
+- A restaurant's new menu items start made to order.
+
+## Recipes
+
+- Café step P5 (3 Dec 2026, under D1 and D3): a made-to-order item may have a recipe of up to 40 counted ingredients kept by quantity, each with the quantity of its own stock unit one unit uses. An option choice may use one such ingredient.
+- An ingredient stays counted and kept by quantity while a recipe or choice uses it, and an item with a recipe stays made to order.
+- An ingredient counted in whole units takes whole quantities in a recipe; a sale rounds what it needs up to whole units.
+- A sale of the item issues the recipe's and chosen options' ingredients as `recipe_use` stock events at moving average cost, expiring batches first, and posts the total as cost of sales against inventory. The line's cost is what posted; the standard cost applies only without a recipe or option ingredients.
+- Stock never goes negative: the sale takes the free stock there is (after other orders' holds) and freezes the shortfall on the line. The shortfall is not costed.
+- What a line used is frozen on it, so later recipe changes never alter a posted sale. A returned dish refunds money only: no ingredient goes back and no cost is reversed.
 
 ## Item options
 
@@ -192,7 +201,7 @@ Owner decision of 18 October 2026:
 - Quantity shortages use current pool issue value. Surplus uses current average; without a positive pool, owner supplies documented unit cost.
 - Serialized shortages write off known devices. Unknown serialized surplus must use identifier-validated intake; adjustment cannot invent a device.
 - Owner may post standalone reasoned adjustments under the same controls.
-- Reasons: count correction, damage, loss, found stock, other. Other requires a note.
+- Reasons: count correction, damage, loss, found stock, waste, staff meal, comp (given away), other. Other requires a note. Waste, staff meal and comp are for standalone adjustments only and only take stock out; they post as stock loss.
 - No negative resulting inventory or duplicate identity. No generic reversal/silent undo.
 
 ## Reservations

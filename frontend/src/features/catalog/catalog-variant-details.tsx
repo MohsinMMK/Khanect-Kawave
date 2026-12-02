@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import {
   BarCode01Icon,
+  CookBookIcon,
   Copy01Icon,
   Image01Icon,
   Invoice01Icon,
@@ -64,9 +65,11 @@ import type { Product, Variant } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import { newInvoiceForItemLink } from "@/features/invoices/invoice-links"
+import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import { type AddItemRequest, type SavedItem } from "./add-item-model"
 import { useAddItem } from "./use-add-item"
 import { copyCatalogText, shownVariantPhotos } from "./catalog-utils"
+import { CatalogVariantRecipe } from "./catalog-variant-recipe"
 import { CatalogVariantStock } from "./catalog-variant-stock"
 import type { CatalogActionDefinition, CatalogPeekNav } from "./catalog-views"
 import { ItemProperties } from "./catalog-properties"
@@ -75,7 +78,7 @@ import { VariantImageGallery } from "./variant-image-gallery"
 
 const NO_ADD_REQUEST: AddItemRequest = { key: 0 }
 
-type ItemSection = "stock" | "suppliers"
+type ItemSection = "stock" | "recipe" | "suppliers"
 
 type ItemAction =
   | "invoice"
@@ -407,6 +410,8 @@ export function CatalogItemSheet({
       <SheetBody
         key={variant.id}
         variant={variant}
+        variants={variants}
+        products={products}
         product={product}
         open={open}
         layout={layout}
@@ -604,6 +609,8 @@ function ItemActionChips({
 
 function SheetBody({
   variant,
+  variants,
+  products,
   open,
   layout,
   canWrite,
@@ -612,6 +619,8 @@ function SheetBody({
   onEditorChange,
 }: {
   variant: Variant
+  variants: readonly Variant[]
+  products: readonly Product[]
   product: Product | undefined
   open: boolean
   layout: "sheet" | "page"
@@ -622,10 +631,28 @@ function SheetBody({
 }) {
   const fullPage = layout === "page"
   const content = fullPage ? "mt-0" : "mt-2"
-  const [section, setSection] = useState<ItemSection>("stock")
+  const madeToOrder = variant.stock_mode === "made_to_order"
+  // A made-to-order item holds no stock, so its recipe opens first.
+  const [section, setSection] = useState<ItemSection>(
+    madeToOrder ? "recipe" : "stock"
+  )
+  const productNames = useMemo(
+    () => new Map(products.map((entry) => [entry.id, entry.name])),
+    [products]
+  )
+  const itemTitle = useMemo(
+    () => (entry: Variant) => variantTitle(entry, productNames),
+    [productNames]
+  )
 
   const list = (
     <TabsList variant="scroll" aria-label="Item sections">
+      {madeToOrder ? (
+        <TabsTrigger value="recipe">
+          <HugeiconsIcon icon={CookBookIcon} aria-hidden="true" />
+          Recipe
+        </TabsTrigger>
+      ) : null}
       <TabsTrigger value="stock">
         <HugeiconsIcon icon={Layers01Icon} aria-hidden="true" />
         Stock
@@ -668,6 +695,17 @@ function SheetBody({
             </div>
           )}
         </TabsContent>
+        {madeToOrder ? (
+          <TabsContent value="recipe" className={content}>
+            <CatalogVariantRecipe
+              variant={variant}
+              variants={variants}
+              itemTitle={itemTitle}
+              canWrite={canWrite}
+              enabled={open}
+            />
+          </TabsContent>
+        ) : null}
         {canViewSuppliers ? (
           <TabsContent value="suppliers" className={content}>
             <ItemSuppliers variantId={variant.id} enabled={open} />

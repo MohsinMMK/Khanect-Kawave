@@ -17,7 +17,7 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::error::AppError;
 use crate::ids::new_id;
-use crate::money::{money_string, parse_money};
+use crate::money::{money_string, parse_money, quantity_string};
 
 const NAME_MAX_CHARS: usize = 60;
 /// At most this many choices in one group.
@@ -36,6 +36,13 @@ pub struct OptionChoiceWrite {
     pub name: String,
     /// What the choice adds to one unit; "0" or "0.00" for a free choice.
     pub price: String,
+    /// A counted item this choice uses (migration 0124), such as coffee
+    /// beans for an extra shot; set together with `ingredient_quantity`.
+    #[serde(default)]
+    pub ingredient_variant_id: Option<String>,
+    /// How much of the ingredient's stock unit one unit uses.
+    #[serde(default)]
+    pub ingredient_quantity: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -55,6 +62,20 @@ pub struct OptionChoice {
     pub id: String,
     pub name: String,
     pub price: String,
+    pub ingredient_variant_id: Option<String>,
+    pub ingredient_quantity: Option<String>,
+}
+
+fn choice_from_row(row: &sqlx::postgres::PgRow) -> Result<OptionChoice, sqlx::Error> {
+    Ok(OptionChoice {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+        price: money_string(row.try_get::<Decimal, _>("price")?),
+        ingredient_variant_id: row.try_get("ingredient_variant_id")?,
+        ingredient_quantity: row
+            .try_get::<Option<Decimal>, _>("ingredient_quantity")?
+            .map(quantity_string),
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -83,7 +104,9 @@ pub async fn list_option_groups(pool: &PgPool, can_edit: bool) -> Result<OptionG
     .fetch_all(pool)
     .await?;
     let choice_rows = sqlx::query(
-        "SELECT c.id, c.group_id, c.name, c.price FROM option_choices c
+        "SELECT c.id, c.group_id, c.name, c.price, c.ingredient_variant_id,
+                c.ingredient_quantity
+         FROM option_choices c
          JOIN option_groups g ON g.id = c.group_id AND g.is_active
          WHERE c.is_active ORDER BY c.sort_order, c.id",
     )
@@ -102,11 +125,7 @@ pub async fn list_option_groups(pool: &PgPool, can_edit: bool) -> Result<OptionG
         choices
             .entry(row.try_get("group_id")?)
             .or_default()
-            .push(OptionChoice {
-                id: row.try_get("id")?,
-                name: row.try_get("name")?,
-                price: money_string(row.try_get::<Decimal, _>("price")?),
-            });
+            .push(choice_from_row(&row)?);
     }
     let mut links: HashMap<String, Vec<String>> = HashMap::new();
     for row in link_rows {
@@ -134,6 +153,7 @@ struct CheckedChoice {
     id: Option<String>,
     name: String,
     price: Decimal,
+    ingredient: Option<(String, Decimal)>,
 }
 
 struct CheckedGroup {
@@ -200,10 +220,23 @@ fn check_group(write: OptionGroupWrite) -> Result<CheckedGroup, AppError> {
                 "Enter a choice price of zero or more.",
             ));
         }
+        let ingredient = match (choice.ingredient_variant_id, choice.ingredient_quantity) {
+            (None, None) => None,
+            (Some(id), Some(quantity)) if !id.trim().is_empty() => Some((
+                id.trim().to_string(),
+                super::recipes::ingredient_quantity(&quantity)?,
+            )),
+            _ => {
+                return Err(AppError::validation(format!(
+                    "Give {choice_name} both an ingredient and its quantity, or neither."
+                )));
+            }
+        };
         choices.push(CheckedChoice {
             id: choice.id,
             name: choice_name,
             price,
+            ingredient,
         });
     }
     if write.product_ids.len() > PRODUCTS_PER_GROUP_MAX {
@@ -310,12 +343,17 @@ pub async fn save_option_group(
     .bind(&kept)
     .execute(&mut *tx)
     .await?;
+    // An item counted in whole units is used in whole units.
+    for (ingredient, quantity) in group.choices.iter().filter_map(|c| c.ingredient.as_ref()) {
+        super::catalog_units::validate_stock_quantity(&mut tx, ingredient, *quantity).await?;
+    }
     for (position, choice) in group.choices.iter().enumerate() {
         let sort_order = i32::try_from(position).unwrap_or(i32::MAX);
         match &choice.id {
             Some(choice_id) => {
                 sqlx::query(
                     "UPDATE option_choices SET name = $2, price = $3, sort_order = $4,
+                            ingredient_variant_id = $5, ingredient_quantity = $6,
                             updated_at = now()
                      WHERE id = $1",
                 )
@@ -323,21 +361,29 @@ pub async fn save_option_group(
                 .bind(&choice.name)
                 .bind(choice.price)
                 .bind(sort_order)
+                .bind(choice.ingredient.as_ref().map(|(id, _)| id))
+                .bind(choice.ingredient.as_ref().map(|(_, quantity)| *quantity))
                 .execute(&mut *tx)
-                .await?;
+                .await
+                .map_err(super::recipes::recipe_rule_error)?;
             }
             None => {
                 sqlx::query(
-                    "INSERT INTO option_choices (id, group_id, name, price, sort_order)
-                     VALUES ($1, $2, $3, $4, $5)",
+                    "INSERT INTO option_choices
+                         (id, group_id, name, price, sort_order,
+                          ingredient_variant_id, ingredient_quantity)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7)",
                 )
                 .bind(new_id())
                 .bind(&id)
                 .bind(&choice.name)
                 .bind(choice.price)
                 .bind(sort_order)
+                .bind(choice.ingredient.as_ref().map(|(id, _)| id))
+                .bind(choice.ingredient.as_ref().map(|(_, quantity)| *quantity))
                 .execute(&mut *tx)
-                .await?;
+                .await
+                .map_err(super::recipes::recipe_rule_error)?;
             }
         }
     }
@@ -380,6 +426,8 @@ pub async fn save_option_group(
         "max_choices": saved.max_choices,
         "choices": saved.choices.iter().map(|c| serde_json::json!({
             "id": c.id, "name": c.name, "price": c.price,
+            "ingredient_variant_id": c.ingredient_variant_id,
+            "ingredient_quantity": c.ingredient_quantity,
         })).collect::<Vec<_>>(),
         "product_ids": saved.product_ids,
     }))
@@ -430,20 +478,15 @@ async fn read_group(tx: &mut Transaction<'_, Postgres>, id: &str) -> Result<Opti
         .fetch_one(&mut **tx)
         .await?;
     let choices = sqlx::query(
-        "SELECT id, name, price FROM option_choices
+        "SELECT id, name, price, ingredient_variant_id, ingredient_quantity
+         FROM option_choices
          WHERE group_id = $1 AND is_active ORDER BY sort_order, id",
     )
     .bind(id)
     .fetch_all(&mut **tx)
     .await?
-    .into_iter()
-    .map(|choice| {
-        Ok(OptionChoice {
-            id: choice.try_get("id")?,
-            name: choice.try_get("name")?,
-            price: money_string(choice.try_get::<Decimal, _>("price")?),
-        })
-    })
+    .iter()
+    .map(choice_from_row)
     .collect::<Result<Vec<_>, sqlx::Error>>()?;
     let product_ids = sqlx::query_scalar(
         "SELECT product_id FROM product_option_groups WHERE group_id = $1 ORDER BY product_id",
@@ -470,6 +513,8 @@ pub struct ResolvedOptions {
     pub frozen: serde_json::Value,
     /// The chosen ids, sorted and joined: one line per item and set.
     pub key: String,
+    /// What the chosen options use per unit (migration 0124).
+    pub ingredients: Vec<(String, Decimal)>,
 }
 
 /// The key a line's options make: the distinct choice ids, sorted and
@@ -513,7 +558,9 @@ pub async fn resolve_line_options(
     .fetch_all(&mut **tx)
     .await?;
     let chosen = sqlx::query(
-        "SELECT c.id, c.group_id, c.name, c.price FROM option_choices c
+        "SELECT c.id, c.group_id, c.name, c.price, c.ingredient_variant_id,
+                c.ingredient_quantity
+         FROM option_choices c
          WHERE c.id = ANY($1) AND c.is_active
          ORDER BY c.sort_order, c.id
          FOR SHARE",
@@ -527,7 +574,14 @@ pub async fn resolve_line_options(
         ));
     }
     let mut by_group: HashMap<String, Vec<(String, Decimal)>> = HashMap::new();
+    let mut ingredients = Vec::new();
     for row in chosen {
+        if let (Some(ingredient), Some(quantity)) = (
+            row.try_get::<Option<String>, _>("ingredient_variant_id")?,
+            row.try_get::<Option<Decimal>, _>("ingredient_quantity")?,
+        ) {
+            ingredients.push((ingredient, quantity));
+        }
         by_group
             .entry(row.try_get("group_id")?)
             .or_default()
@@ -573,6 +627,7 @@ pub async fn resolve_line_options(
         unit_total,
         frozen: serde_json::Value::Array(frozen),
         key: options_key(choice_ids),
+        ingredients,
     }))
 }
 
@@ -600,11 +655,15 @@ mod tests {
                     id: None,
                     name: "Oat".into(),
                     price: "3".into(),
+                    ingredient_variant_id: None,
+                    ingredient_quantity: None,
                 },
                 OptionChoiceWrite {
                     id: None,
                     name: "Almond".into(),
                     price: "3.00".into(),
+                    ingredient_variant_id: None,
+                    ingredient_quantity: None,
                 },
             ],
             product_ids: vec![],
@@ -627,11 +686,15 @@ mod tests {
                     id: None,
                     name: "Shot".into(),
                     price: "4".into(),
+                    ingredient_variant_id: None,
+                    ingredient_quantity: None,
                 },
                 OptionChoiceWrite {
                     id: None,
                     name: "shot".into(),
                     price: "4".into(),
+                    ingredient_variant_id: None,
+                    ingredient_quantity: None,
                 },
             ],
             product_ids: vec![],
@@ -645,6 +708,8 @@ mod tests {
                 id: None,
                 name: "Shot".into(),
                 price: "-1".into(),
+                ingredient_variant_id: None,
+                ingredient_quantity: None,
             }],
             product_ids: vec![],
         };

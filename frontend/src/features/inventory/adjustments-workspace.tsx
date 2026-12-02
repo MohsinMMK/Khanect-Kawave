@@ -70,9 +70,12 @@ import { buildAdjustmentPayload } from "./adjustment-request"
 import { type AdjustmentSearch, useInventorySearch } from "./inventory-search"
 import { useInventoryLocations } from "./inventory-locations"
 import { ShortageLotEditor } from "./shortage-lot-editor"
-import { stockReasonPickerOptions } from "./stock-reasons"
+import {
+  ADJUSTMENT_REASON_CODES,
+  stockReasonPickerOptions,
+} from "./stock-reasons"
 
-const REASON_PICKER_OPTIONS = stockReasonPickerOptions()
+const REASON_PICKER_OPTIONS = stockReasonPickerOptions(ADJUSTMENT_REASON_CODES)
 
 type DraftLine = AdjustmentDraftLine
 

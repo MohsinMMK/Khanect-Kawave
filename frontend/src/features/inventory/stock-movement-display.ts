@@ -9,6 +9,7 @@ const EVENT_KINDS = [
   { value: "return_out", label: "Return or cancellation out" },
   { value: "adjustment", label: "Stock correction" },
   { value: "opening", label: "Opening stock" },
+  { value: "recipe_use", label: "Used in recipe" },
 ]
 
 export { EVENT_KINDS }
@@ -21,6 +22,7 @@ const CANCELLATION_LABELS: Record<string, string> = {
   sale: "Cancelled sale",
   adjustment: "Cancelled stock correction",
   opening: "Cancelled opening stock",
+  recipe_use: "Cancelled recipe use",
 }
 
 // Transfer legs are stored as adjustments; the location source tells them apart.

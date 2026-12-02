@@ -81,6 +81,94 @@ describe("option-group form", () => {
     ).toBe("Give each choice a name.")
   })
 
+  it("sends a choice's ingredient and quantity only when one is chosen", () => {
+    const [whole, oat] = draft().choices
+    const write = optionGroupWrite(
+      draft({
+        choices: [
+          whole,
+          { ...oat, ingredientId: "beans", ingredientQuantity: " 0.018 " },
+        ],
+      })
+    )
+    expect(write.choices).toEqual([
+      { id: "c1", name: "Whole", price: "0.00" },
+      {
+        id: "c2",
+        name: "Oat",
+        price: "2.00",
+        ingredient_variant_id: "beans",
+        ingredient_quantity: "0.018",
+      },
+    ])
+  })
+
+  it("reads a saved choice's ingredient back into the form", () => {
+    const saved = optionGroupDraft({
+      ...MILK,
+      choices: [
+        {
+          id: "c1",
+          name: "Extra shot",
+          price: "3.00",
+          ingredient_variant_id: "beans",
+          ingredient_quantity: "0.0180",
+        },
+      ],
+    })
+    expect(saved.choices[0]).toMatchObject({
+      ingredientId: "beans",
+      ingredientQuantity: "0.018",
+    })
+    expect(
+      optionGroupUnchanged(
+        {
+          ...saved,
+          choices: [{ ...saved.choices[0], ingredientQuantity: "0.02" }],
+        },
+        saved
+      )
+    ).toBe(false)
+  })
+
+  it("checks a choice's ingredient quantity", () => {
+    const [whole, oat] = draft().choices
+    expect(
+      optionGroupProblems(
+        draft({
+          choices: [whole, { ...oat, ingredientId: "beans" }],
+        })
+      ).choices
+    ).toBe("Oat: Enter how much one unit uses.")
+    expect(
+      optionGroupProblems(
+        draft({
+          choices: [
+            whole,
+            { ...oat, ingredientId: "beans", ingredientQuantity: "0" },
+          ],
+        })
+      ).choices
+    ).toBe("Oat: Enter a quantity above zero.")
+    expect(
+      optionGroupProblems(
+        draft({ choices: [whole, { ...oat, ingredientQuantity: "1" }] })
+      ).choices
+    ).toBe("Choose the ingredient Oat uses, or clear its quantity.")
+  })
+
+  it("keeps a choice row that only has an ingredient, so it asks for a name", () => {
+    const [whole] = draft().choices
+    const ingredientOnly = {
+      ...blankChoice(),
+      ingredientId: "beans",
+      ingredientQuantity: "1",
+    }
+    expect(
+      optionGroupProblems(draft({ choices: [whole, ingredientOnly] })).choices
+    ).toBe("Give each choice a name.")
+  })
+
   it("checks the rule against itself and the choices", () => {
     expect(optionGroupProblems(draft({ least: "x" })).rule).toBe(
       "Enter whole numbers from 0 to 20."

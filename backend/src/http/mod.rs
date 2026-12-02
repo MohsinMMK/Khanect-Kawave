@@ -50,6 +50,7 @@ mod pos_quick_keys;
 mod pricing;
 mod purchase_orders;
 pub(crate) mod quote_approval;
+mod recipes;
 mod reorder;
 mod sales_work;
 mod settings;
@@ -680,6 +681,10 @@ pub(crate) fn router_with_document_dependencies(
             get(catalog::list_variant_suppliers),
         )
         .route("/api/variants/{id}/stock", get(catalog::get_variant_stock))
+        .route(
+            "/api/variants/{id}/recipe",
+            get(recipes::get).put(recipes::save),
+        )
         .route(
             "/api/variants/{id}/base-unit",
             patch(catalog::assign_variant_base_unit),

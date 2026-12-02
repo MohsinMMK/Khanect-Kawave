@@ -22,6 +22,8 @@ import type {
   OptionGroup,
   OptionGroups,
   OptionGroupWrite,
+  Recipe,
+  RecipeLine,
   Account,
   ActivityEvent,
   InvoiceShareLink,
@@ -1475,6 +1477,22 @@ export function fetchVariantSuppliers(variantId: string) {
   return apiRequest<VariantSupplier[]>(
     "GET",
     `/api/variants/${variantId}/suppliers`
+  )
+}
+
+export function fetchRecipe(variantId: string) {
+  return apiRequest<Recipe>(
+    "GET",
+    `/api/variants/${encodeURIComponent(variantId)}/recipe`
+  )
+}
+
+/** Saves the whole recipe in order; an empty list removes it. */
+export function saveRecipe(variantId: string, lines: RecipeLine[]) {
+  return apiRequest<Recipe>(
+    "PUT",
+    `/api/variants/${encodeURIComponent(variantId)}/recipe`,
+    { body: { lines } }
   )
 }
 

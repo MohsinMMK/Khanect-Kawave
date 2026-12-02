@@ -6,6 +6,7 @@ import {
 } from "@/lib/money"
 
 import { batchesCoverShortage, shortageOf } from "./shortage-quantity"
+import { STOCK_OUT_ONLY_REASONS } from "./stock-reasons"
 
 type AdjustmentShortageLot = {
   lot_id: string
@@ -77,6 +78,13 @@ export function buildAdjustmentPayload(input: AdjustmentRequestInput) {
     )
       throw new Error(
         `Row ${rowNumber}: enter a nonzero quantity with up to four decimals.`
+      )
+    if (
+      (STOCK_OUT_ONLY_REASONS as readonly string[]).includes(input.reason) &&
+      !line.quantity_change.trim().startsWith("-")
+    )
+      throw new Error(
+        `Row ${rowNumber}: waste, staff meals and comps only take stock out. Enter a negative quantity.`
       )
     const variant = input.variants?.find((item) => item.id === line.variant_id)
     if (

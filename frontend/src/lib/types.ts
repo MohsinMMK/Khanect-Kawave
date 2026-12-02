@@ -1326,8 +1326,18 @@ export type LineIdentityView = {
 /** One item option frozen on a posted line, e.g. Milk: Oat milk +3.00. */
 export type LineOption = { group: string; name: string; price: string }
 
-/** A choice in an option group; `price` is added to one unit. */
-export type OptionChoice = { id: string; name: string; price: string }
+/**
+ * A choice in an option group; `price` is added to one unit. A choice may
+ * use one counted ingredient (0124), such as an extra shot using beans:
+ * `ingredient_quantity` of its stock unit for each unit sold.
+ */
+export type OptionChoice = {
+  id: string
+  name: string
+  price: string
+  ingredient_variant_id?: string | null
+  ingredient_quantity?: string | null
+}
 
 /**
  * A shop's option group (0119), such as Milk or Extras. It asks for at least
@@ -1350,9 +1360,24 @@ export type OptionGroupWrite = {
   name: string
   min_choices: number
   max_choices: number
-  choices: { id?: string; name: string; price: string }[]
+  choices: {
+    id?: string
+    name: string
+    price: string
+    ingredient_variant_id?: string
+    ingredient_quantity?: string
+  }[]
   product_ids: string[]
 }
+
+/** One ingredient of a recipe: how much of its stock unit one unit uses. */
+export type RecipeLine = { ingredient_variant_id: string; quantity: string }
+
+/**
+ * A made-to-order item's recipe (0124). Selling one unit issues each
+ * ingredient's quantity at its average cost; an empty list is no recipe.
+ */
+export type Recipe = { variant_id: string; lines: RecipeLine[] }
 
 export const unrecordedLineIdentity: LineIdentityView = {
   recorded_at_posting: false,

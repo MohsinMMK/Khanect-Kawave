@@ -116,6 +116,8 @@ mod live_tests_readiness;
 #[cfg(test)]
 mod live_tests_receiving;
 #[cfg(test)]
+mod live_tests_recipes;
+#[cfg(test)]
 mod live_tests_record_stamps;
 #[cfg(test)]
 mod live_tests_reference_cost;

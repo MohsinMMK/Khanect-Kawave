@@ -58,6 +58,7 @@ pub mod property_lookups;
 pub mod purchase;
 pub mod purchase_orders;
 pub mod readiness;
+pub mod recipes;
 pub mod record_activity;
 pub mod reorder;
 pub mod reports;

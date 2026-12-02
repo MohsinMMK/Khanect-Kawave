@@ -36,9 +36,16 @@ import {
 } from "@/components/ui/combobox"
 import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  InputGroupText,
+} from "@/components/ui/input-group"
+import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import { archiveOptionGroup, saveOptionGroup } from "@/lib/api"
 import { zeroMoney } from "@/lib/money"
-import type { OptionGroup, Product } from "@/lib/types"
+import type { OptionGroup, Product, Variant } from "@/lib/types"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 
 import {
@@ -50,13 +57,16 @@ import {
   type OptionChoiceDraft,
   type OptionGroupDraft,
 } from "./catalog-option-form"
+import { IngredientPicker } from "./ingredient-picker"
+import { ingredientCandidates, ingredientUnit } from "./ingredients"
 
 const CHOICES_MAX = 40
 
 /**
  * Add or edit an option group (owner decision D3) as a record sheet, like
  * Add category: the group's name and rule, its choices with their prices,
- * and the products that offer it. Saving sends the whole group; a saved
+ * and the products that offer it. A choice may use one counted ingredient,
+ * such as an extra shot using beans. Saving sends the whole group; a saved
  * choice keeps its id, so sales that froze it still match. An open group
  * can be deleted after a confirm; past sales keep their frozen options.
  * Mount it with a fresh `key` for each group so it starts from that group.
@@ -66,6 +76,7 @@ export function CatalogOptionGroupSheet({
   onOpenChange,
   group,
   products,
+  variants,
   onSaved,
   onDeleted,
 }: {
@@ -74,6 +85,8 @@ export function CatalogOptionGroupSheet({
   /** The group to change; a new one when left out. */
   group?: OptionGroup
   products: readonly Product[]
+  /** The catalog's items, for the ingredient a choice uses. */
+  variants: readonly Variant[]
   onSaved: (group: OptionGroup) => Promise<void>
   onDeleted: () => Promise<void>
 }) {
@@ -102,6 +115,22 @@ export function CatalogOptionGroupSheet({
     [products]
   )
   const labelFor = (id: string) => productName.get(id) ?? "Removed product"
+
+  const variantById = useMemo(
+    () => new Map(variants.map((variant) => [variant.id, variant])),
+    [variants]
+  )
+  const ingredientLabel = (id: string) => {
+    const variant = variantById.get(id)
+    return variant
+      ? `${variantTitle(variant, productName)} · ${variant.sku}`
+      : "Removed item"
+  }
+  const ingredients = ingredientCandidates(variants, {
+    keep: draft.choices.map((choice) => choice.ingredientId).filter(Boolean),
+  }).sort((left, right) =>
+    ingredientLabel(left.id).localeCompare(ingredientLabel(right.id))
+  )
 
   const save = useMutation({
     mutationFn: () => saveOptionGroup(optionGroupWrite(draft), group?.id),
@@ -337,6 +366,57 @@ export function CatalogOptionGroupSheet({
                     }
                   />
                 </RecordFieldRow>
+                <RecordFieldRow
+                  label="Ingredient"
+                  htmlFor={`option-choice-${choice.key}-ingredient`}
+                >
+                  <IngredientPicker
+                    id={`option-choice-${choice.key}-ingredient`}
+                    ingredients={ingredients}
+                    value={choice.ingredientId}
+                    onChange={(ingredientId) =>
+                      updateChoice(choice.key, {
+                        ingredientId,
+                        ...(ingredientId ? {} : { ingredientQuantity: "" }),
+                      })
+                    }
+                    labelFor={ingredientLabel}
+                    disabled={pending}
+                    clearable
+                    placeholder="No ingredient"
+                  />
+                </RecordFieldRow>
+                {choice.ingredientId ? (
+                  <RecordFieldRow
+                    label="Uses"
+                    htmlFor={`option-choice-${choice.key}-quantity`}
+                  >
+                    <InputGroup>
+                      <InputGroupInput
+                        id={`option-choice-${choice.key}-quantity`}
+                        value={choice.ingredientQuantity}
+                        inputMode="decimal"
+                        autoComplete="off"
+                        placeholder="0.018"
+                        disabled={pending}
+                        onChange={(event) =>
+                          updateChoice(choice.key, {
+                            ingredientQuantity: event.target.value,
+                          })
+                        }
+                      />
+                      {ingredientUnit(variantById.get(choice.ingredientId)) ? (
+                        <InputGroupAddon align="inline-end">
+                          <InputGroupText>
+                            {ingredientUnit(
+                              variantById.get(choice.ingredientId)
+                            )}
+                          </InputGroupText>
+                        </InputGroupAddon>
+                      ) : null}
+                    </InputGroup>
+                  </RecordFieldRow>
+                ) : null}
               </RecordFieldGroup>
             ))}
           </div>
