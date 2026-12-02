@@ -98,3 +98,13 @@ export function useShopCapabilities(): RetailCapabilities {
     table_service: capabilities?.table_service === true,
   }
 }
+
+/**
+ * True for a restaurant or café (owner decision D5): menu items need no
+ * brand, the catalog opens on menu sections and Sell shows menu facts.
+ * False until settings load.
+ */
+export function useIsRestaurant(): boolean {
+  const settings = useQuery(settingsQueryOptions())
+  return settings.data?.business_profile === "restaurant"
+}

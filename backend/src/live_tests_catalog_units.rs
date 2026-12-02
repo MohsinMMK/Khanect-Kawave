@@ -710,7 +710,9 @@ async fn catalog_patches_are_partial_and_renames_respect_unit_use() {
         "units-owner",
         "cat-a",
         CatalogCategoryPatch {
-            name: "Phone cases".into(),
+            name: Some("Phone cases".into()),
+            colour: None,
+            icon: None,
         },
     )
     .await
@@ -721,7 +723,9 @@ async fn catalog_patches_are_partial_and_renames_respect_unit_use() {
         "units-owner",
         "cat-b",
         CatalogCategoryPatch {
-            name: "phone CASES".into(),
+            name: Some("phone CASES".into()),
+            colour: None,
+            icon: None,
         },
     )
     .await

@@ -35,6 +35,7 @@ import type {
   CatalogAttribute,
   CatalogBaseUnit,
   CatalogCategory,
+  CategoryColour,
   CatalogImportCommitResult,
   CatalogImportPreview,
   CatalogImportRow,
@@ -98,6 +99,7 @@ import type {
   Period,
   PriceGroup,
   Product,
+  ProductStation,
   ProductTrim,
   VariantStock,
   VariantSupplier,
@@ -1212,15 +1214,29 @@ export function fetchCatalogCategories() {
   return apiRequest<CatalogCategory[]>("GET", "/api/catalog/categories")
 }
 
-export function createCatalogCategory(body: { name: string }) {
+export function createCatalogCategory(body: {
+  name: string
+  colour?: CategoryColour | null
+  icon?: string | null
+}) {
   return apiRequest<CatalogCategory>("POST", "/api/catalog/categories", {
     body,
   })
 }
 
-export function updateCatalogCategory(id: string, body: { name: string }) {
+export function updateCatalogCategory(
+  id: string,
+  body: { name?: string; colour?: CategoryColour | null; icon?: string | null }
+) {
   return apiRequest<CatalogCategory>("PATCH", `/api/catalog/categories/${id}`, {
     body,
+  })
+}
+
+/** The whole menu order: every category id once, first to last. */
+export function reorderCatalogCategories(ids: string[]) {
+  return apiRequest<CatalogCategory[]>("PUT", "/api/catalog/categories/order", {
+    body: { ids },
   })
 }
 
@@ -1308,6 +1324,9 @@ export function createProduct(body: {
   attributes?: CatalogAttribute[]
   notes?: string
   is_active?: boolean
+  local_name?: string | null
+  station?: ProductStation
+  sold_out?: boolean
 }) {
   return apiRequest<Product>("POST", "/api/products", { body })
 }
@@ -1322,6 +1341,9 @@ export function updateProduct(
     attributes?: CatalogAttribute[]
     notes?: string
     is_active?: boolean
+    local_name?: string | null
+    station?: ProductStation
+    sold_out?: boolean
   }
 ) {
   return apiRequest<Product>("PATCH", `/api/products/${id}`, { body })

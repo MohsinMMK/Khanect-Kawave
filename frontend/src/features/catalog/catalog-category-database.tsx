@@ -2,10 +2,15 @@ import {
   CubeIcon,
   Folder01Icon,
   Package01Icon,
+  PaintBoardIcon,
+  SortingAZ01Icon,
+  StarIcon,
 } from "@hugeicons/core-free-icons"
 
 import {
+  DatabaseNumberCell,
   DatabaseReadCell,
+  DatabaseSelectCell,
   DatabaseTextCell,
 } from "@/components/database/database-cells"
 import { customColumnsText } from "@/components/database/database-custom-query"
@@ -14,12 +19,18 @@ import { recordKindColumns } from "@/components/database/database-kinds"
 import {
   makeView,
   type DatabaseColumn,
+  type DatabaseOption,
   type DatabaseFilter,
   type DatabaseGroup,
   type DatabaseView,
 } from "@/components/database/database-model"
 import { formatCount } from "@/lib/money"
-import type { CatalogCategory, Product, Variant } from "@/lib/types"
+import type {
+  CatalogCategory,
+  CategoryColour,
+  Product,
+  Variant,
+} from "@/lib/types"
 
 import {
   catalogStatusColumn,
@@ -40,6 +51,12 @@ import {
   requiredText,
   type CatalogEditing,
 } from "./catalog-editing"
+import {
+  MENU_SECTION_COLOURS,
+  MENU_SECTION_COLOUR_NAMES,
+  MENU_SECTION_ICONS,
+  menuSectionIcon,
+} from "./menu-sections"
 
 /*
  * The Categories register as a shared database (DESIGN.md "Database
@@ -49,6 +66,10 @@ import {
  * the typed columns). People who may change the catalog rename a category
  * in its name cell. Opening a category shows its products
  * (`catalogCategoryProductsFilter`), as the old register's row did.
+ *
+ * A restaurant's categories are its menu sections (owner decision D5): the
+ * rows keep the shop's menu order, and Place, Colour and Icon cells set
+ * where each section shows in Sell and how it looks.
  */
 
 export const CATALOG_CATEGORY_VIEWS_STORAGE_KEY =
@@ -56,17 +77,80 @@ export const CATALOG_CATEGORY_VIEWS_STORAGE_KEY =
 
 export type CatalogCategoryRow = CategorySummary
 
-/** Each category with its counts, by name: a view without a sort keeps it. */
+/**
+ * Each category with its counts, by name, or in the menu's order for a
+ * restaurant: a view without a sort keeps it.
+ */
 export function catalogCategoryRows(
   categories: readonly CatalogCategory[],
   products: readonly Product[],
-  variants: readonly Variant[]
+  variants: readonly Variant[],
+  menuOrder = false
 ): CatalogCategoryRow[] {
   return summarizeCategories(
     categories,
     summarizeProducts(products, variants)
-  ).sort(CATEGORY_SORT.name)
+  ).sort(
+    menuOrder
+      ? (left, right) =>
+          menuPlace(left.category) - menuPlace(right.category) ||
+          CATEGORY_SORT.name(left, right)
+      : CATEGORY_SORT.name
+  )
 }
+
+function menuPlace(category: CatalogCategory) {
+  return category.sort_order ?? 0
+}
+
+/** The categories in menu order, as the order save takes them. */
+export function menuOrderIds(categories: readonly CatalogCategory[]) {
+  return [...categories]
+    .sort(
+      (left, right) =>
+        menuPlace(left) - menuPlace(right) ||
+        left.name.localeCompare(right.name)
+    )
+    .map((category) => category.id)
+}
+
+/**
+ * The whole menu order with one category moved to a 1-based place; places
+ * past the end put it last. Null when it would not move.
+ */
+export function movedMenuOrder(
+  categories: readonly CatalogCategory[],
+  id: string,
+  place: number
+): string[] | null {
+  const ids = menuOrderIds(categories)
+  const from = ids.indexOf(id)
+  if (from < 0 || !Number.isFinite(place)) return null
+  const to = Math.min(Math.max(Math.round(place), 1), ids.length) - 1
+  if (to === from) return null
+  ids.splice(from, 1)
+  ids.splice(to, 0, id)
+  return ids
+}
+
+const NO_CHOICE: DatabaseOption = { value: "", label: "None" }
+
+const COLOUR_OPTIONS: readonly DatabaseOption[] = [
+  NO_CHOICE,
+  ...MENU_SECTION_COLOURS.map((colour) => ({
+    value: colour,
+    label: MENU_SECTION_COLOUR_NAMES[colour],
+    tone: colour,
+  })),
+]
+
+const ICON_OPTIONS: readonly DatabaseOption[] = [
+  NO_CHOICE,
+  ...MENU_SECTION_ICONS.map((entry) => ({
+    value: entry.name,
+    label: entry.label,
+  })),
+]
 
 export function catalogCategoryRowId(row: CatalogCategoryRow) {
   return row.id
@@ -112,15 +196,100 @@ export function catalogCategoryProductsFilter(row: CatalogCategoryRow) {
   return { category: [row.id] }
 }
 
-function categoryTile() {
-  return <CatalogDatabaseIconTile icon={Folder01Icon} />
+function categoryTile(category?: CatalogCategory) {
+  return <CatalogDatabaseIconTile icon={menuSectionIcon(category?.icon)} />
 }
 
-/** Category, Products, Items and Status, as the old register; the name saves in place. */
+/**
+ * Category, Products, Items and Status, as the old register; the name saves
+ * in place. A restaurant's menu (`menu`) adds Place, Colour and Icon after
+ * the name, each saving in place.
+ */
 export function catalogCategoryColumns(
-  editing: CatalogEditing = CATALOG_READ_ONLY
+  editing: CatalogEditing = CATALOG_READ_ONLY,
+  menu?: { categories: readonly CatalogCategory[] }
 ): DatabaseColumn<CatalogCategoryRow>[] {
   const editable = (_row: CatalogCategoryRow) => editing.canWrite
+  const menuColumns: DatabaseColumn<CatalogCategoryRow>[] = menu
+    ? [
+        {
+          id: "menu_place",
+          label: "Place",
+          icon: SortingAZ01Icon,
+          width: 90,
+          type: "quantity",
+          numeric: true,
+          sortable: true,
+          format: formatCount,
+          value: (row) => menuPlace(row.category) + 1,
+          preview: (row) => formatCount(menuPlace(row.category) + 1),
+          cell: (row) => (
+            <DatabaseNumberCell
+              value={String(menuPlace(row.category) + 1)}
+              label="Place in the menu"
+              format={(value) => formatCount(Number(value))}
+              readOnly={!editable(row)}
+              onSave={async (value) => {
+                const ids = movedMenuOrder(
+                  menu.categories,
+                  row.category.id,
+                  Number(value)
+                )
+                if (ids) await editing.categoryOrder(ids)
+              }}
+            />
+          ),
+        },
+        {
+          id: "menu_colour",
+          label: "Colour",
+          icon: PaintBoardIcon,
+          width: 120,
+          type: "select",
+          options: COLOUR_OPTIONS,
+          value: (row) => row.category.colour ?? "",
+          cell: (row, wrapped) => (
+            <DatabaseSelectCell
+              value={row.category.colour ?? ""}
+              label="Colour"
+              options={COLOUR_OPTIONS}
+              wrapped={wrapped}
+              onSave={
+                editable(row)
+                  ? (next) =>
+                      editing.category(row.category.id, {
+                        colour: (next || null) as CategoryColour | null,
+                      })
+                  : undefined
+              }
+            />
+          ),
+        },
+        {
+          id: "menu_icon",
+          label: "Icon",
+          icon: StarIcon,
+          width: 140,
+          type: "select",
+          options: ICON_OPTIONS,
+          value: (row) => row.category.icon ?? "",
+          cell: (row, wrapped) => (
+            <DatabaseSelectCell
+              value={row.category.icon ?? ""}
+              label="Icon"
+              options={ICON_OPTIONS}
+              wrapped={wrapped}
+              onSave={
+                editable(row)
+                  ? (next) =>
+                      editing.category(row.category.id, { icon: next || null })
+                  : undefined
+              }
+            />
+          ),
+        },
+      ]
+    : []
   return recordKindColumns("catalog_category", [
     {
       id: "name",
@@ -133,7 +302,7 @@ export function catalogCategoryColumns(
       value: (row) => row.category.name,
       cell: (row, wrapped) => (
         <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
-          {categoryTile()}
+          {categoryTile(row.category)}
           <DatabaseTextCell
             title
             value={row.category.name}
@@ -142,16 +311,16 @@ export function catalogCategoryColumns(
             onSave={
               editable(row)
                 ? (value) =>
-                    editing.category(
-                      row.category.id,
-                      requiredText(value, "A category needs a name.")
-                    )
+                    editing.category(row.category.id, {
+                      name: requiredText(value, "A category needs a name."),
+                    })
                 : undefined
             }
           />
         </span>
       ),
     },
+    ...menuColumns,
     {
       id: "products",
       label: "Products",
@@ -196,7 +365,7 @@ export function catalogCategoryMuted(row: CatalogCategoryRow) {
 export function catalogCategoryFace(row: CatalogCategoryRow): DatabaseFace {
   return {
     title: row.category.name,
-    leading: categoryTile(),
+    leading: categoryTile(row.category),
     subtitle: `${formatCount(row.products)} ${row.products === 1 ? "product" : "products"}`,
     muted: catalogCategoryMuted(row),
   }

@@ -166,6 +166,8 @@ import {
   editAccessoryLine,
   editPricedLine,
   itemLeftSell,
+  itemSoldOut,
+  SOLD_OUT_ITEM_MESSAGE,
   EMPTY_BARCODE_MESSAGE,
   EMPTY_IDENTIFIER_MESSAGE,
   lookupSellableDevice,
@@ -1043,6 +1045,10 @@ export function SellWorkspace({
         setBarcodeScanError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
         return
       }
+      if (itemSoldOut(variants.data, variantId)) {
+        setBarcodeScanError(SOLD_OUT_ITEM_MESSAGE)
+        return
+      }
       setItemTab("accessory")
       selectAccessory(variantId)
       if (scaleLabel) {
@@ -1138,6 +1144,10 @@ export function SellWorkspace({
     // The product may have been archived after the accessory was chosen.
     if (itemLeftSell(variants.data, accessoryId)) {
       setAccessoryPriceError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
+      return
+    }
+    if (itemSoldOut(variants.data, accessoryId)) {
+      setAccessoryPriceError(SOLD_OUT_ITEM_MESSAGE)
       return
     }
     const selectedPack = accessoryPackId || undefined
@@ -1339,8 +1349,16 @@ export function SellWorkspace({
   const [quickKeysBusy, setQuickKeysBusy] = useState(0)
   const [quickKeyError, setQuickKeyError] = useState<string | null>(null)
 
+  /** A sold-out key shows Sold out (owner decision D5) and does not add. */
+  function quickKeySoldOut(key: PosQuickKey) {
+    return (
+      key.kind === "variant" &&
+      (Boolean(key.sold_out) || itemSoldOut(variants.data, key.id))
+    )
+  }
+
   function quickKeyAvailable(key: PosQuickKey) {
-    if (!key.available) return false
+    if (!key.available || quickKeySoldOut(key)) return false
     if (key.kind === "variant") return !itemLeftSell(variants.data, key.id)
     return (
       services.data === undefined ||
@@ -2933,6 +2951,7 @@ export function SellWorkspace({
                         <SellQuickKeys
                           pages={quickKeyPages}
                           isAvailable={quickKeyAvailable}
+                          isSoldOut={quickKeySoldOut}
                           busy={quickKeysBusy > 0}
                           error={quickKeyError}
                           onTap={tapQuickKey}

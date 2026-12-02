@@ -576,6 +576,10 @@ pub(crate) fn router_with_document_dependencies(
             get(catalog::list_categories).post(catalog::create_category),
         )
         .route(
+            "/api/catalog/categories/order",
+            put(catalog::reorder_categories),
+        )
+        .route(
             "/api/catalog/categories/{id}",
             patch(catalog::update_category),
         )

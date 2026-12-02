@@ -61,6 +61,13 @@ pub struct QuickKey {
     pub name: String,
     /// False once the item or service no longer sells (archived).
     pub available: bool,
+    /// The saved selling price, when there is one.
+    pub price: Option<String>,
+    /// The item's main picture (`/api/variants/{id}/images/{image_id}`).
+    pub image_id: Option<String>,
+    /// True while the product is marked sold out; the key stays but
+    /// Sell will not add it.
+    pub sold_out: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -86,6 +93,9 @@ pub struct QuickKeysSaved {
 struct ItemFacts {
     name: String,
     available: bool,
+    price: Option<String>,
+    image_id: Option<String>,
+    sold_out: bool,
 }
 
 /// The shop's layout with each key's current name. Keys whose item or
@@ -124,6 +134,9 @@ pub async fn read_quick_keys(pool: &PgPool, can_edit: bool) -> Result<QuickKeys,
                         id: key.id,
                         name: found.name.clone(),
                         available: found.available,
+                        price: found.price.clone(),
+                        image_id: found.image_id.clone(),
+                        sold_out: found.sold_out,
                     })
                 })
                 .collect(),
@@ -328,7 +341,11 @@ async fn item_facts(
     if !variant_ids.is_empty() {
         let rows = sqlx::query(
             "SELECT v.id, v.name, p.name AS product_name,
-                    (v.is_active AND p.is_active) AS available
+                    (v.is_active AND p.is_active) AS available,
+                    v.base_selling_price, p.sold_out,
+                    (SELECT i.id FROM product_images i
+                      WHERE i.variant_id = v.id AND i.is_active
+                      ORDER BY i.is_primary DESC, i.position, i.id LIMIT 1) AS image_id
              FROM variants v JOIN products p ON p.id = v.product_id
              WHERE v.id = ANY($1) AND v.tracking_mode = 'quantity'",
         )
@@ -344,21 +361,33 @@ async fn item_facts(
                         &row.try_get::<String, _>("product_name")?,
                     ),
                     available: row.try_get("available")?,
+                    price: row
+                        .try_get::<Option<rust_decimal::Decimal>, _>("base_selling_price")?
+                        .map(crate::money::money_string),
+                    image_id: row.try_get("image_id")?,
+                    sold_out: row.try_get("sold_out")?,
                 },
             );
         }
     }
     if !service_ids.is_empty() {
-        let rows = sqlx::query("SELECT id, name, is_active FROM services WHERE id = ANY($1)")
-            .bind(&service_ids)
-            .fetch_all(pool)
-            .await?;
+        let rows = sqlx::query(
+            "SELECT id, name, is_active, base_selling_price FROM services WHERE id = ANY($1)",
+        )
+        .bind(&service_ids)
+        .fetch_all(pool)
+        .await?;
         for row in rows {
             facts.insert(
                 (QuickKeyKind::Service, row.try_get("id")?),
                 ItemFacts {
                     name: row.try_get("name")?,
                     available: row.try_get("is_active")?,
+                    price: row
+                        .try_get::<Option<rust_decimal::Decimal>, _>("base_selling_price")?
+                        .map(crate::money::money_string),
+                    image_id: None,
+                    sold_out: false,
                 },
             );
         }

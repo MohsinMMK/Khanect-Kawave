@@ -117,7 +117,7 @@ import {
 import { PriceRow, ProductSearch } from "./add-item-fields"
 import { shopPriceRule } from "./catalog-utils"
 import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
-import { useShopCapabilities } from "@/lib/settings-query"
+import { useIsRestaurant, useShopCapabilities } from "@/lib/settings-query"
 
 type BarcodeSource = "shop" | "box"
 
@@ -233,6 +233,8 @@ export function useAddItem({
 
   // With IMEI and serial number tracking off, nothing new is a device.
   const devicesOn = useShopCapabilities().device_identity
+  // A café's menu item may have no brand (owner decision D5).
+  const brandOptional = useIsRestaurant()
 
   /**
    * The kind a request starts on. Add item opens straight on the form, so a
@@ -529,7 +531,10 @@ export function useAddItem({
       creatingProduct && !selectedProductName
         ? "Enter the product name."
         : null,
-    brand: creatingProduct && !brandId ? "Choose its brand." : null,
+    brand:
+      creatingProduct && !brandId && !brandOptional
+        ? "Choose its brand."
+        : null,
     itemName: isService
       ? null
       : !resolvedName
@@ -549,7 +554,10 @@ export function useAddItem({
     isService ||
     Boolean(product) ||
     Boolean(
-      creatingProduct && selectedProductName && brandId && !duplicateProduct
+      creatingProduct &&
+      selectedProductName &&
+      (brandId || brandOptional) &&
+      !duplicateProduct
     )
   const valid =
     productStepValid && Object.values(problems).every((problem) => !problem)
@@ -1264,7 +1272,7 @@ export function useAddItem({
   const stillToFill: StillToFill[] =
     scanFill && !isService
       ? [
-          ...(creatingProduct && !brandId
+          ...(creatingProduct && !brandId && !brandOptional
             ? [{ label: "Brand", fieldId: "new-product-brand" }]
             : []),
           ...(!product && !creatingProduct

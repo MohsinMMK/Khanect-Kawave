@@ -26,6 +26,8 @@ mod live_tests_business;
 #[cfg(test)]
 mod live_tests_business_access;
 #[cfg(test)]
+mod live_tests_cafe_menu;
+#[cfg(test)]
 mod live_tests_calendar;
 #[cfg(test)]
 mod live_tests_capabilities;

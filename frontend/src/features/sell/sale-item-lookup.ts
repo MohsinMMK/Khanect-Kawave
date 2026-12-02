@@ -105,6 +105,22 @@ export function itemLeftSell(
   )
 }
 
+export const SOLD_OUT_ITEM_MESSAGE = "This item is sold out."
+
+/**
+ * Whether the till's list marks an item sold out (owner decision D5): staff
+ * set it on the product and clear it when it is back. The server refuses
+ * the sale too, so a list that predates the mark only delays the refusal.
+ */
+export function itemSoldOut(
+  sellVariants: readonly { id: string; sold_out?: boolean }[] | undefined,
+  variantId: string
+): boolean {
+  return Boolean(
+    sellVariants?.find((variant) => variant.id === variantId)?.sold_out
+  )
+}
+
 type LookupRejection =
   | "not_found"
   | "ambiguous"

@@ -138,6 +138,16 @@ export const CUSTOM_OPTION_COLORS = [
 
 export type CustomOptionColor = (typeof CUSTOM_OPTION_COLORS)[number]
 
+/** A colour in the shop's words; each is a named Badge colour. */
+export const CUSTOM_OPTION_COLOR_NAMES: Record<CustomOptionColor, string> = {
+  secondary: "Grey",
+  outline: "Plain",
+  info: "Blue",
+  success: "Green",
+  warning: "Amber",
+  destructive: "Red",
+}
+
 /** The group a status choice belongs to, in the order they show. */
 export const CUSTOM_STATUS_GROUPS = ["todo", "in_progress", "done"] as const
 

@@ -295,6 +295,13 @@ async fn validate_import(
             (symbol.to_lowercase(), row.get("id"))
         })
         .collect();
+    // Owner decision D5: a restaurant or café menu item may have no brand.
+    let brand_optional: bool = sqlx::query_scalar(
+        "SELECT business_profile = 'restaurant' FROM shop_settings WHERE id = 1",
+    )
+    .fetch_optional(&mut *connection)
+    .await?
+    .unwrap_or(false);
     let inactive_brands: HashSet<String> =
         sqlx::query_scalar("SELECT lower(name) FROM brands WHERE NOT is_active")
             .fetch_all(&mut *connection)
@@ -373,7 +380,9 @@ async fn validate_import(
             &mut issues,
         );
         required(&row.sku, "sku", row.row_number, &mut issues);
-        required(&row.brand, "brand", row.row_number, &mut issues);
+        if !brand_optional {
+            required(&row.brand, "brand", row.row_number, &mut issues);
+        }
         required(
             &row.variant_name,
             "variant_name",
@@ -880,7 +889,7 @@ pub async fn commit_import(
 
     let mut imported_brands = HashSet::new();
     for row in &validation.normalized {
-        if imported_brands.insert(row.brand.to_lowercase()) {
+        if !row.brand.is_empty() && imported_brands.insert(row.brand.to_lowercase()) {
             sqlx::query(
                 "INSERT INTO brands (id, name, created_by_user_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
             )

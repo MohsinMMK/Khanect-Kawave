@@ -1,8 +1,16 @@
 import { useState, type ReactNode } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Note01Icon, StarIcon, TextIcon } from "@hugeicons/core-free-icons"
+import {
+  CancelCircleIcon,
+  ChefHatIcon,
+  Note01Icon,
+  StarIcon,
+  TextIcon,
+  TranslateIcon,
+} from "@hugeicons/core-free-icons"
 
 import {
+  DatabaseCheckboxCell,
   DatabaseMoneyCell,
   DatabaseReadCell,
   DatabaseSelectCell,
@@ -23,9 +31,15 @@ import {
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
-import type { Brand, Product, Service, Variant } from "@/lib/types"
+import type {
+  Brand,
+  Product,
+  ProductStation,
+  Service,
+  Variant,
+} from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
-import { useShopCapabilities } from "@/lib/settings-query"
+import { useIsRestaurant, useShopCapabilities } from "@/lib/settings-query"
 
 import {
   CATALOG_BRAND_VIEWS_STORAGE_KEY,
@@ -103,6 +117,14 @@ function required(value: string, problem: string) {
 /** A brand typed before brands were managed: shown until one is chosen. */
 const LEGACY_BRAND = "__legacy__"
 
+/** Where a menu item is made, in the shop's words (owner decision D5). */
+const STATION_OPTIONS: readonly { value: ProductStation; label: string }[] = [
+  { value: "none", label: "None" },
+  { value: "bar", label: "Bar" },
+  { value: "kitchen", label: "Kitchen" },
+  { value: "counter", label: "Counter" },
+]
+
 /**
  * What a product shares with its items, as cells and added properties:
  * brand, category, one property per specification and the notes.
@@ -119,6 +141,9 @@ function useProductProperties<R>(
   const save = useProductSave(product?.id)
   const saveSpecifications = useProductSpecificationSave(product)
   const [adding, setAdding] = useState(false)
+  // A café's menu item may have no brand, and has an Arabic name, a
+  // station and Sold out (owner decision D5).
+  const restaurant = useIsRestaurant()
   const brands = useQuery({
     queryKey: keys.brands,
     queryFn: fetchBrands,
@@ -136,6 +161,7 @@ function useProductProperties<R>(
   const brandName = productBrandName(product)
   // An archived brand stays a choice while this product still uses it.
   const brandOptions = [
+    ...(restaurant ? [{ value: "", label: "No brand" }] : []),
     ...(!brandId && brandName
       ? [{ value: LEGACY_BRAND, label: brandName }]
       : []),
@@ -167,7 +193,9 @@ function useProductProperties<R>(
           onSave={
             canWrite
               ? (next) =>
-                  next === LEGACY_BRAND ? undefined : save({ brand_id: next })
+                  next === LEGACY_BRAND
+                    ? undefined
+                    : save({ brand_id: next || null })
               : undefined
           }
         />
@@ -219,6 +247,55 @@ function useProductProperties<R>(
           )
         )
       ),
+      ...(restaurant
+        ? [
+            ownColumn<R>(
+              "local_name",
+              "Arabic name",
+              TranslateIcon,
+              (_row, wrapped) => (
+                <DatabaseTextCell
+                  value={product.local_name ?? ""}
+                  label="Arabic name"
+                  wrapped={wrapped}
+                  onSave={
+                    canWrite
+                      ? (next) => {
+                          if (next.length > 200)
+                            throw new Error(
+                              "A name can have at most 200 characters."
+                            )
+                          return save({ local_name: next || null })
+                        }
+                      : undefined
+                  }
+                />
+              )
+            ),
+            ownColumn<R>("station", "Station", ChefHatIcon, (_row, wrapped) => (
+              <DatabaseSelectCell
+                value={product.station ?? "none"}
+                label="Station"
+                options={STATION_OPTIONS}
+                wrapped={wrapped}
+                onSave={
+                  canWrite
+                    ? (next) => save({ station: next as ProductStation })
+                    : undefined
+                }
+              />
+            )),
+            ownColumn<R>("sold_out", "Sold out", CancelCircleIcon, () => (
+              <DatabaseCheckboxCell
+                value={product.sold_out ?? false}
+                label="Sold out"
+                onSave={
+                  canWrite ? (next) => save({ sold_out: next }) : undefined
+                }
+              />
+            )),
+          ]
+        : []),
       ownColumn<R>("notes", "Notes", Note01Icon, () => (
         <DatabaseTextCell
           value={product.notes}

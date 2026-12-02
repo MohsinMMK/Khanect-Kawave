@@ -768,6 +768,17 @@ pub async fn post_sale_tx_with_reservation_owner(
                         "This item is not an accessory counted by quantity.",
                     ));
                 }
+                // Staff mark a menu product sold out for the rest of the day.
+                let sold_out: bool = sqlx::query_scalar(
+                    "SELECT p.sold_out FROM variants v JOIN products p ON p.id = v.product_id
+                     WHERE v.id = $1",
+                )
+                .bind(variant_id)
+                .fetch_one(&mut **tx)
+                .await?;
+                if sold_out {
+                    return Err(AppError::validation("This item is sold out."));
+                }
                 let resolved = resolve_quantity_intake(
                     tx,
                     variant_id,

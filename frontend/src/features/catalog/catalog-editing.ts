@@ -4,6 +4,7 @@ import { useMemo } from "react"
 import type { DatabaseOption } from "@/components/database/database-model"
 import {
   fetchItemPricing,
+  reorderCatalogCategories,
   replaceItemPricing,
   updateBrand,
   updateCatalogCategory,
@@ -56,7 +57,12 @@ export type CatalogEditing = {
     id: string,
     patch: Parameters<typeof updateService>[1]
   ) => Promise<unknown>
-  category: (id: string, name: string) => Promise<unknown>
+  category: (
+    id: string,
+    patch: Parameters<typeof updateCatalogCategory>[1]
+  ) => Promise<unknown>
+  /** Saves the menu order: every category id once, first to last. */
+  categoryOrder: (ids: string[]) => Promise<unknown>
 }
 
 /** Read-only: what a register shows to people who may not change it. */
@@ -72,6 +78,7 @@ export const CATALOG_READ_ONLY: CatalogEditing = {
   brand: async () => undefined,
   service: async () => undefined,
   category: async () => undefined,
+  categoryOrder: async () => undefined,
 }
 
 /** A cell's value, refused when it is blank. */
@@ -206,9 +213,13 @@ export function useCatalogEditing(access: {
         await businessAction(() => updateService(id, patch))
         await refresh(keys.services, keys.sellServices)
       },
-      category: async (id, name) => {
-        await businessAction(() => updateCatalogCategory(id, { name }))
-        await refresh(keys.catalogCategories, keys.products)
+      category: async (id, patch) => {
+        await businessAction(() => updateCatalogCategory(id, patch))
+        await refresh(keys.catalogCategories, keys.products, keys.sellVariants)
+      },
+      categoryOrder: async (ids) => {
+        await businessAction(() => reorderCatalogCategories(ids))
+        await refresh(keys.catalogCategories, keys.sellVariants)
       },
     } satisfies CatalogEditing
   }, [

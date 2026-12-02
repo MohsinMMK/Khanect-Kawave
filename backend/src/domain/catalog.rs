@@ -19,6 +19,12 @@ pub struct Product {
     pub attributes: Vec<CatalogAttribute>,
     pub notes: String,
     pub is_active: bool,
+    /// The name in the shop's second language (Arabic in Qatar), if any.
+    pub local_name: Option<String>,
+    /// Who prepares it: `none`, `bar`, `kitchen` or `counter`.
+    pub station: String,
+    /// Sold out for now: Sell refuses its items until staff clear it.
+    pub sold_out: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -32,6 +38,12 @@ pub struct ProductCreate {
     pub attributes: Vec<CatalogAttribute>,
     pub notes: Option<String>,
     pub is_active: Option<bool>,
+    #[serde(default)]
+    pub local_name: Option<String>,
+    #[serde(default)]
+    pub station: Option<String>,
+    #[serde(default)]
+    pub sold_out: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -45,6 +57,11 @@ pub struct ProductPatch {
     pub attributes: Option<Vec<CatalogAttribute>>,
     pub notes: Option<String>,
     pub is_active: Option<bool>,
+    /// `null` or blank clears the second-language name.
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    pub local_name: Option<Option<String>>,
+    pub station: Option<String>,
+    pub sold_out: Option<bool>,
 }
 
 pub(crate) fn deserialize_optional_nullable<'de, D>(
@@ -183,18 +200,39 @@ pub struct CatalogCategory {
     pub id: String,
     pub name: String,
     pub is_active: bool,
+    /// The shop's order, from 0; a café's menu sections show in it.
+    pub sort_order: i32,
+    /// A named badge colour (DESIGN.md), or none.
+    pub colour: Option<String>,
+    /// A menu icon name from the app's list, or none.
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct CatalogCategoryWrite {
     pub name: String,
+    #[serde(default)]
+    pub colour: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
-/// Rename a category. Categories are labels only, so a rename never touches
-/// products or history.
+/// Rename a category or change its colour or icon. Categories are labels
+/// only, so a change never touches products or history.
 #[derive(Debug, Deserialize)]
 pub struct CatalogCategoryPatch {
-    pub name: String,
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    pub colour: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    pub icon: Option<Option<String>>,
+}
+
+/// The whole category order: every category id once, first to last.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogCategoryOrder {
+    pub ids: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -346,6 +384,17 @@ pub struct SellVariant {
     pub brand_has_logo: bool,
     pub category_name: Option<String>,
     pub attributes: Vec<CatalogAttribute>,
+    /// Menu facts (owner decision D5): the product's section and its place
+    /// in the shop's order, second-language name, station, sold out and the
+    /// item's main picture.
+    pub category_id: Option<String>,
+    pub category_sort_order: Option<i32>,
+    pub category_colour: Option<String>,
+    pub category_icon: Option<String>,
+    pub local_name: Option<String>,
+    pub station: String,
+    pub sold_out: bool,
+    pub image_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -364,7 +413,12 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
                 p.id AS product_id, p.name AS product_name, t.name AS trim_name,
                 p.brand_id, COALESCE(b.name, p.brand, '') AS brand_name,
                 (b.logo IS NOT NULL) AS brand_has_logo, c.name AS category_name,
-                p.attributes
+                p.attributes, p.category_id, c.sort_order AS category_sort_order,
+                c.colour AS category_colour, c.icon AS category_icon,
+                p.local_name, p.station, p.sold_out,
+                (SELECT i.id FROM product_images i
+                  WHERE i.variant_id = v.id AND i.is_active
+                  ORDER BY i.is_primary DESC, i.position, i.id LIMIT 1) AS image_id
          FROM variants v
          JOIN products p ON p.id = v.product_id
          LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
@@ -399,6 +453,14 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
                 brand_name: row.try_get("brand_name")?,
                 brand_has_logo: row.try_get("brand_has_logo")?,
                 category_name: row.try_get("category_name")?,
+                category_id: row.try_get("category_id")?,
+                category_sort_order: row.try_get("category_sort_order")?,
+                category_colour: row.try_get("category_colour")?,
+                category_icon: row.try_get("category_icon")?,
+                local_name: row.try_get("local_name")?,
+                station: row.try_get("station")?,
+                sold_out: row.try_get("sold_out")?,
+                image_id: row.try_get("image_id")?,
                 // Specs only describe the item; a product with unreadable
                 // saved attributes still sells, and the log names it.
                 attributes: serde_json::from_value(row.try_get("attributes")?).unwrap_or_else(
@@ -432,7 +494,7 @@ pub async fn list_sell_services(pool: &PgPool) -> Result<Vec<SellService>, AppEr
 }
 
 pub async fn list_products(pool: &PgPool) -> Result<Vec<Product>, AppError> {
-    let rows = sqlx::query("SELECT p.id, p.name, p.brand, p.brand_id, b.name AS brand_name, (b.logo IS NOT NULL) AS brand_has_logo, p.category_id, c.name AS category_name, p.attributes, p.notes, p.is_active FROM products p LEFT JOIN brands b ON b.id = p.brand_id LEFT JOIN catalog_categories c ON c.id = p.category_id ORDER BY p.name")
+    let rows = sqlx::query("SELECT p.id, p.name, p.brand, p.brand_id, b.name AS brand_name, (b.logo IS NOT NULL) AS brand_has_logo, p.category_id, c.name AS category_name, p.attributes, p.notes, p.is_active, p.local_name, p.station, p.sold_out FROM products p LEFT JOIN brands b ON b.id = p.brand_id LEFT JOIN catalog_categories c ON c.id = p.category_id ORDER BY p.name")
         .fetch_all(pool)
         .await?;
     rows.into_iter().map(map_product).collect()
@@ -453,6 +515,9 @@ pub async fn create_product(
     let attributes = normalize_attributes(write.attributes)?;
     let (brand_id, brand) =
         resolve_brand(pool, write.brand_id.as_deref(), write.brand.as_deref()).await?;
+    let local_name = normalize_local_name(write.local_name.as_deref())?;
+    let station = normalize_station(write.station.as_deref())?.unwrap_or_else(|| "none".into());
+    let sold_out = write.sold_out.unwrap_or(false);
     let id = new_id();
     let is_active = write.is_active.unwrap_or(true);
     let mut tx = pool.begin().await?;
@@ -465,7 +530,7 @@ pub async fn create_product(
         .await?;
     }
     sqlx::query(
-        "INSERT INTO products (id, name, brand, brand_id, category_id, attributes, notes, is_active, created_by_user_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        "INSERT INTO products (id, name, brand, brand_id, category_id, attributes, notes, is_active, created_by_user_id, local_name, station, sold_out) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
     )
     .bind(&id)
     .bind(write.name.trim())
@@ -476,6 +541,9 @@ pub async fn create_product(
     .bind(write.notes.as_deref().unwrap_or(""))
     .bind(is_active)
     .bind(actor_id)
+    .bind(local_name)
+    .bind(station)
+    .bind(sold_out)
     .execute(&mut *tx)
     .await?;
     crate::domain::catalog_media::audit(&mut tx, actor_id, "product.create", "product", &id)
@@ -485,7 +553,7 @@ pub async fn create_product(
 }
 
 pub async fn get_product(pool: &PgPool, id: &str) -> Result<Product, AppError> {
-    let row = sqlx::query("SELECT p.id, p.name, p.brand, p.brand_id, b.name AS brand_name, (b.logo IS NOT NULL) AS brand_has_logo, p.category_id, c.name AS category_name, p.attributes, p.notes, p.is_active FROM products p LEFT JOIN brands b ON b.id = p.brand_id LEFT JOIN catalog_categories c ON c.id = p.category_id WHERE p.id = $1")
+    let row = sqlx::query("SELECT p.id, p.name, p.brand, p.brand_id, b.name AS brand_name, (b.logo IS NOT NULL) AS brand_has_logo, p.category_id, c.name AS category_name, p.attributes, p.notes, p.is_active, p.local_name, p.station, p.sold_out FROM products p LEFT JOIN brands b ON b.id = p.brand_id LEFT JOIN catalog_categories c ON c.id = p.category_id WHERE p.id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -511,10 +579,19 @@ pub async fn update_product(
         ));
     }
     let attributes = write.attributes.map(normalize_attributes).transpose()?;
-    if write.brand_id == Some(None) {
+    let clear_brand = write.brand_id == Some(None) && write.brand.is_none();
+    if clear_brand && !brand_optional(pool).await? {
         return Err(AppError::validation("A product must keep its brand."));
     }
-    let resolved = if write.brand.is_some() || write.brand_id.is_some() {
+    let station = normalize_station(write.station.as_deref())?;
+    let local_name = write
+        .local_name
+        .as_ref()
+        .map(|value| normalize_local_name(value.as_deref()))
+        .transpose()?;
+    let resolved = if clear_brand {
+        Some((None, String::new()))
+    } else if write.brand.is_some() || write.brand_id.is_some() {
         Some(
             resolve_brand(
                 pool,
@@ -555,7 +632,10 @@ pub async fn update_product(
          brand_id = CASE WHEN $9 OR $10 THEN $11 ELSE brand_id END,
          category_id = CASE WHEN $4 THEN $5 ELSE category_id END,
          attributes = COALESCE($6, attributes), notes = COALESCE($7, notes),
-         is_active = COALESCE($8, is_active), updated_at = now()
+         is_active = COALESCE($8, is_active),
+         local_name = CASE WHEN $12 THEN $13 ELSE local_name END,
+         station = COALESCE($14, station), sold_out = COALESCE($15, sold_out),
+         updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
@@ -571,9 +651,13 @@ pub async fn update_product(
     .bind(attributes.map(|value| json!(value)))
     .bind(write.notes.as_deref())
     .bind(write.is_active)
-    .bind(write.brand.is_some())
+    .bind(write.brand.is_some() || clear_brand)
     .bind(write.brand_id.is_some())
     .bind(brand_id_value)
+    .bind(local_name.is_some())
+    .bind(local_name.flatten())
+    .bind(station)
+    .bind(write.sold_out)
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
@@ -612,9 +696,12 @@ pub(crate) fn normalize_attributes(
 }
 
 pub async fn list_categories(pool: &PgPool) -> Result<Vec<CatalogCategory>, AppError> {
-    let rows = sqlx::query("SELECT id, name, is_active FROM catalog_categories ORDER BY name")
-        .fetch_all(pool)
-        .await?;
+    let rows = sqlx::query(
+        "SELECT id, name, is_active, sort_order, colour, icon FROM catalog_categories
+         ORDER BY sort_order, lower(name), id",
+    )
+    .fetch_all(pool)
+    .await?;
     rows.into_iter().map(map_category).collect()
 }
 
@@ -624,13 +711,22 @@ pub async fn create_category(
     write: CatalogCategoryWrite,
 ) -> Result<CatalogCategory, AppError> {
     require_name(&write.name, "category name")?;
+    let colour = normalize_category_colour(write.colour.as_deref())?;
+    let icon = normalize_category_icon(write.icon.as_deref())?;
     let id = new_id();
     let mut tx = pool.begin().await?;
-    sqlx::query("INSERT INTO catalog_categories (id, name) VALUES ($1, $2)")
-        .bind(&id)
-        .bind(write.name.trim())
-        .execute(&mut *tx)
-        .await?;
+    // A new section goes last in the shop's menu order.
+    sqlx::query(
+        "INSERT INTO catalog_categories (id, name, colour, icon, sort_order)
+         VALUES ($1, $2, $3, $4,
+           (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM catalog_categories))",
+    )
+    .bind(&id)
+    .bind(write.name.trim())
+    .bind(colour)
+    .bind(icon)
+    .execute(&mut *tx)
+    .await?;
     crate::domain::catalog_media::audit(
         &mut tx,
         actor_id,
@@ -649,14 +745,35 @@ pub async fn update_category(
     id: &str,
     patch: CatalogCategoryPatch,
 ) -> Result<CatalogCategory, AppError> {
-    require_name(&patch.name, "category name")?;
+    if let Some(name) = patch.name.as_deref() {
+        require_name(name, "category name")?;
+    }
+    let colour = patch
+        .colour
+        .as_ref()
+        .map(|value| normalize_category_colour(value.as_deref()))
+        .transpose()?;
+    let icon = patch
+        .icon
+        .as_ref()
+        .map(|value| normalize_category_icon(value.as_deref()))
+        .transpose()?;
     let mut tx = pool.begin().await?;
-    let result =
-        sqlx::query("UPDATE catalog_categories SET name = $2, updated_at = now() WHERE id = $1")
-            .bind(id)
-            .bind(patch.name.trim())
-            .execute(&mut *tx)
-            .await?;
+    let result = sqlx::query(
+        "UPDATE catalog_categories SET name = COALESCE($2, name),
+           colour = CASE WHEN $3 THEN $4 ELSE colour END,
+           icon = CASE WHEN $5 THEN $6 ELSE icon END,
+           updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(patch.name.as_deref().map(str::trim))
+    .bind(colour.is_some())
+    .bind(colour.flatten())
+    .bind(icon.is_some())
+    .bind(icon.flatten())
+    .execute(&mut *tx)
+    .await?;
     if result.rows_affected() == 0 {
         return Err(AppError::not_found("Category not found."));
     }
@@ -672,8 +789,51 @@ pub async fn update_category(
     get_category(pool, id).await
 }
 
+/// Set the shop's menu order. The list must name every category exactly once.
+pub async fn reorder_categories(
+    pool: &PgPool,
+    actor_id: &str,
+    order: CatalogCategoryOrder,
+) -> Result<Vec<CatalogCategory>, AppError> {
+    let mut seen = std::collections::HashSet::new();
+    if !order.ids.iter().all(|id| seen.insert(id.as_str())) {
+        return Err(AppError::validation("List each category once."));
+    }
+    let mut tx = pool.begin().await?;
+    // Lock the whole list so two people reordering cannot interleave.
+    let existing: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM catalog_categories ORDER BY id FOR UPDATE")
+            .fetch_all(&mut *tx)
+            .await?;
+    if existing.len() != order.ids.len() || !existing.iter().all(|id| seen.contains(id.as_str())) {
+        return Err(AppError::conflict(
+            "The categories changed. Reload and try again.",
+        ));
+    }
+    sqlx::query(
+        "UPDATE catalog_categories c SET sort_order = o.position - 1, updated_at = now()
+         FROM unnest($1::text[]) WITH ORDINALITY AS o(id, position)
+         WHERE c.id = o.id AND c.sort_order <> o.position - 1",
+    )
+    .bind(&order.ids)
+    .execute(&mut *tx)
+    .await?;
+    crate::domain::catalog_media::audit(
+        &mut tx,
+        actor_id,
+        "catalog_category.reorder",
+        "catalog_category",
+        "order",
+    )
+    .await?;
+    tx.commit().await?;
+    list_categories(pool).await
+}
+
 async fn get_category(pool: &PgPool, id: &str) -> Result<CatalogCategory, AppError> {
-    let row = sqlx::query("SELECT id, name, is_active FROM catalog_categories WHERE id = $1")
+    let row = sqlx::query(
+        "SELECT id, name, is_active, sort_order, colour, icon FROM catalog_categories WHERE id = $1",
+    )
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -1538,6 +1698,10 @@ async fn resolve_brand(
     }
     let brand = brand.unwrap_or("").trim();
     if brand.is_empty() {
+        // Owner decision D5: a restaurant or café menu item may have no brand.
+        if brand_optional(pool).await? {
+            return Ok((None, String::new()));
+        }
         return Err(AppError::validation("Choose a brand."));
     }
     let found = sqlx::query_scalar::<_, String>(
@@ -1547,6 +1711,72 @@ async fn resolve_brand(
     .fetch_optional(pool)
     .await?;
     Ok((found, brand.to_owned()))
+}
+
+/// Restaurants and cafés sell menu items, which need no brand (D5).
+pub(crate) async fn brand_optional(pool: &PgPool) -> Result<bool, AppError> {
+    let profile: Option<String> =
+        sqlx::query_scalar("SELECT business_profile FROM shop_settings WHERE id = 1")
+            .fetch_optional(pool)
+            .await?;
+    Ok(profile.as_deref() == Some("restaurant"))
+}
+
+/// The preparing station names a ticket can go to.
+const STATIONS: [&str; 4] = ["none", "bar", "kitchen", "counter"];
+
+fn normalize_station(station: Option<&str>) -> Result<Option<String>, AppError> {
+    match station.map(str::trim) {
+        None => Ok(None),
+        Some(value) if STATIONS.contains(&value) => Ok(Some(value.to_owned())),
+        Some(_) => Err(AppError::validation(
+            "Choose a station: none, bar, kitchen or counter.",
+        )),
+    }
+}
+
+/// A blank second-language name clears it.
+fn normalize_local_name(local_name: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(value) = local_name.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if value.chars().count() > 200 {
+        return Err(AppError::validation(
+            "The second-language name must be 200 characters or fewer.",
+        ));
+    }
+    Ok(Some(value.to_owned()))
+}
+
+/// Badge colour names from DESIGN.md that a menu section may use.
+const CATEGORY_COLOURS: [&str; 6] = [
+    "secondary",
+    "outline",
+    "info",
+    "success",
+    "warning",
+    "destructive",
+];
+
+fn normalize_category_colour(colour: Option<&str>) -> Result<Option<String>, AppError> {
+    match colour.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(None),
+        Some(value) if CATEGORY_COLOURS.contains(&value) => Ok(Some(value.to_owned())),
+        Some(_) => Err(AppError::validation("Choose one of the listed colours.")),
+    }
+}
+
+fn normalize_category_icon(icon: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(value) = icon.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let mut chars = value.chars();
+    let first_ok = chars.next().is_some_and(|c| c.is_ascii_lowercase());
+    let rest_ok = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !first_ok || !rest_ok || value.len() > 40 {
+        return Err(AppError::validation("Choose one of the listed icons."));
+    }
+    Ok(Some(value.to_owned()))
 }
 
 fn map_product(row: sqlx::postgres::PgRow) -> Result<Product, AppError> {
@@ -1564,6 +1794,9 @@ fn map_product(row: sqlx::postgres::PgRow) -> Result<Product, AppError> {
             .map_err(|_| AppError::validation("This product's saved attributes are not valid. Open the product and save it again."))?,
         notes: row.try_get("notes")?,
         is_active: row.try_get("is_active")?,
+        local_name: row.try_get("local_name")?,
+        station: row.try_get("station")?,
+        sold_out: row.try_get("sold_out")?,
     })
 }
 
@@ -1573,6 +1806,9 @@ fn map_category(row: sqlx::postgres::PgRow) -> Result<CatalogCategory, AppError>
         id: row.try_get("id")?,
         name: row.try_get("name")?,
         is_active: row.try_get("is_active")?,
+        sort_order: row.try_get("sort_order")?,
+        colour: row.try_get("colour")?,
+        icon: row.try_get("icon")?,
     })
 }
 

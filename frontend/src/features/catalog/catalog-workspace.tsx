@@ -85,7 +85,7 @@ import {
 } from "./catalog-category-database"
 import { CatalogCategorySheet } from "./catalog-category-sheet"
 import { customQueryKey } from "@/components/database/database-custom-query"
-import { useShopCapabilities } from "@/lib/settings-query"
+import { useIsRestaurant, useShopCapabilities } from "@/lib/settings-query"
 import {
   CATALOG_LEGACY_FILTER_KEYS,
   CATALOG_REGISTER_WORDS,
@@ -365,6 +365,17 @@ export function CatalogWorkspace({
     else setLocalFilters((current) => ({ ...current, ...patch }))
   }
   const register = catalogRegisterOf(filters)
+  // A restaurant's Catalog opens on its menu sections (owner decision D5),
+  // once per visit: Show → Catalog still reaches the tree afterwards.
+  const restaurant = useIsRestaurant()
+  const openedOnMenu = useRef(false)
+  useEffect(() => {
+    if (!restaurant || openedOnMenu.current) return
+    openedOnMenu.current = true
+    if (filters.view === undefined) changeFilters({ view: "categories" })
+    // changeFilters is a fresh function each render; this runs once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurant, filters.view])
 
   const [addRequest, setAddRequest] = useState<AddItemRequest>({ key: 0 })
   const [addingItem, setAddingItem] = useState(false)
@@ -690,8 +701,9 @@ export function CatalogWorkspace({
     [brandList, productList, variantList]
   )
   const categoryRows = useMemo(
-    () => catalogCategoryRows(categoryList, productList, variantList),
-    [categoryList, productList, variantList]
+    () =>
+      catalogCategoryRows(categoryList, productList, variantList, restaurant),
+    [categoryList, productList, variantList, restaurant]
   )
   const productFilters = useMemo(
     () => catalogProductFilters(brandList, productList, categoryList),
@@ -751,8 +763,12 @@ export function CatalogWorkspace({
   })
   const brandColumns = customBrands.columns
   const builtInCategoryColumns = useMemo(
-    () => catalogCategoryColumns(editing),
-    [editing]
+    () =>
+      catalogCategoryColumns(
+        editing,
+        restaurant ? { categories: categoryList } : undefined
+      ),
+    [editing, restaurant, categoryList]
   )
   const customCategories = useCustomProperties({
     kind: "catalog_category",

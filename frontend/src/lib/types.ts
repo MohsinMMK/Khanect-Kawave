@@ -976,7 +976,24 @@ export type Product = {
   attributes: CatalogAttribute[]
   notes: string
   is_active: boolean
+  /** The name in the shop's second language (Arabic in Qatar). */
+  local_name?: string | null
+  /** Where the order is made: none, bar, kitchen or counter. */
+  station?: ProductStation
+  /** Sell will not add a sold-out product's items. */
+  sold_out?: boolean
 }
+
+export type ProductStation = "none" | "bar" | "kitchen" | "counter"
+
+/** Named badge colours (DESIGN.md) a menu section may use. */
+export type CategoryColour =
+  | "secondary"
+  | "outline"
+  | "info"
+  | "success"
+  | "warning"
+  | "destructive"
 
 export type Brand = {
   id: string
@@ -1000,6 +1017,10 @@ export type CatalogCategory = {
   id: string
   name: string
   is_active: boolean
+  /** The section's place in the shop's menu order, from 0. */
+  sort_order?: number
+  colour?: CategoryColour | null
+  icon?: string | null
 }
 
 export type CatalogBaseUnit = {
@@ -2085,6 +2106,16 @@ export type SellVariant = {
   brand_has_logo: boolean
   category_name: string | null
   attributes: CatalogAttribute[]
+  /** Menu facts (owner decision D5). */
+  category_id?: string | null
+  category_sort_order?: number | null
+  category_colour?: CategoryColour | null
+  category_icon?: string | null
+  local_name?: string | null
+  station?: ProductStation
+  sold_out?: boolean
+  /** The item's main picture, when it has one. */
+  image_id?: string | null
 }
 
 export type SellService = {
@@ -2298,6 +2329,12 @@ export type PosQuickKey = PosQuickKeyRef & {
   name: string
   /** False while the item or service is archived. */
   available: boolean
+  /** The saved selling price, when there is one. */
+  price?: string | null
+  /** The item's main picture, when it has one. */
+  image_id?: string | null
+  /** True while the product is marked sold out. */
+  sold_out?: boolean
 }
 export type PosQuickKeyPage = { name: string; keys: PosQuickKey[] }
 /** The shop's quick-key layout; version 0 until someone saves one. */

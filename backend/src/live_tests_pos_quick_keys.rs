@@ -143,11 +143,14 @@ async fn the_shop_keeps_one_quick_key_layout_every_till_reads() {
         json!({
             "pages": [
                 {"name": "Drinks", "keys": [
-                    {"kind": "variant", "id": "keys-latte", "name": "Cafe · Latte", "available": true},
-                    {"kind": "service", "id": "keys-delivery", "name": "Delivery", "available": true}
+                    {"kind": "variant", "id": "keys-latte", "name": "Cafe · Latte", "available": true,
+                     "price": "14.00", "image_id": null, "sold_out": false},
+                    {"kind": "service", "id": "keys-delivery", "name": "Delivery", "available": true,
+                     "price": null, "image_id": null, "sold_out": false}
                 ]},
                 {"name": "Food", "keys": [
-                    {"kind": "variant", "id": "keys-cake", "name": "Cafe · Cake", "available": true}
+                    {"kind": "variant", "id": "keys-cake", "name": "Cafe · Cake", "available": true,
+                     "price": "18.00", "image_id": null, "sold_out": false}
                 ]}
             ],
             "version": 1,

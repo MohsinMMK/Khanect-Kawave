@@ -26,6 +26,7 @@ import { Spinner } from "@/components/ui/spinner"
 import {
   accessFor,
   CUSTOM_OPTION_COLORS,
+  CUSTOM_OPTION_COLOR_NAMES,
   CUSTOM_PROPERTY_TYPES,
   CUSTOM_STATUS_GROUPS,
   RETYPE_TYPES,
@@ -102,16 +103,6 @@ const TARGETS: { value: CustomRecordKind; label: string }[] = [
   { value: "purchase", label: "Bills" },
   { value: "purchase_order", label: "Purchase orders" },
 ]
-
-/** A choice's colour in the shop's words; each is a named Badge colour. */
-const COLOR_NAMES: Record<CustomOptionColor, string> = {
-  secondary: "Grey",
-  outline: "Plain",
-  info: "Blue",
-  success: "Green",
-  warning: "Amber",
-  destructive: "Red",
-}
 
 /** The steps of the panel, like Notion's: each takes the panel's place. */
 type Step =
@@ -1301,7 +1292,7 @@ function ChoiceRow({
             >
               <span className="flex items-center gap-2">
                 <Badge variant={color} size="swatch" aria-hidden="true" />
-                {COLOR_NAMES[color]}
+                {CUSTOM_OPTION_COLOR_NAMES[color]}
               </span>
             </PanelRow>
           )
