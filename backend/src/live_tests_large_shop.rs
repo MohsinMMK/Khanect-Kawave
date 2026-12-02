@@ -313,18 +313,14 @@ async fn reads(pool: &PgPool) -> Vec<Read> {
         known_slow(
             "Sales: search by number",
             format!("/api/documents/page?scope=sale&limit=50&search={number}"),
-            8_000,
+            3_000,
         ),
-        known_slow(
+        // Unpaid sales are found by checking every sale's balance.
+        whole(
             "Sales: unpaid only",
             "/api/documents/page?scope=sale&limit=50&payment_state=open",
-            8_000,
         ),
-        known_slow(
-            "Sales: summary cards",
-            "/api/documents/sales-summary",
-            8_000,
-        ),
+        whole("Sales: summary cards", "/api/documents/sales-summary"),
         steady(
             "Purchases: first page",
             "/api/documents/page?scope=purchases&limit=50",
@@ -374,7 +370,7 @@ async fn reads(pool: &PgPool) -> Vec<Read> {
         known_slow(
             "Stock history: search",
             format!("/api/inventory/stock-movements?limit=50&search={number}"),
-            5_000,
+            3_000,
         ),
         whole("Report: trial balance", "/api/reports/trial-balance"),
         whole(
@@ -383,11 +379,7 @@ async fn reads(pool: &PgPool) -> Vec<Read> {
         ),
         whole("Report: profit and loss", "/api/reports/profit-and-loss"),
         whole("Report: balance sheet", "/api/reports/balance-sheet"),
-        known_slow(
-            "Report: stock valuation",
-            "/api/reports/stock-valuation",
-            5_000,
-        ),
+        whole("Report: stock valuation", "/api/reports/stock-valuation"),
         whole("Report: who owes", "/api/reports/ar"),
     ]
 }

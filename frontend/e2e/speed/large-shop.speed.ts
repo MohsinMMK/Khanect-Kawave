@@ -9,9 +9,6 @@ import { expect, test } from "../support/journey"
 // large slow-down fails.
 const SCREEN_LIMIT = 5_000
 const SEARCH_LIMIT = 5_000
-// Searching sales by number is slow on a large shop (PERF-4). This limit only
-// stops it getting much worse; when it is fixed, use SEARCH_LIMIT.
-const KNOWN_SLOW_SEARCH_LIMIT = 12_000
 
 /** A record in a register: every row carries an "Open …" button. */
 function record(page: Page, name: RegExp = /^Open /): Locator {
@@ -67,7 +64,7 @@ const registers: ReadonlyArray<Register> = [
     search: "Search invoices or customers",
     term: "KW-SI-00012345",
     found: /^Open KW-SI-00012345,/,
-    searchLimit: KNOWN_SLOW_SEARCH_LIMIT,
+    searchLimit: SEARCH_LIMIT,
   },
   {
     title: "Stock",

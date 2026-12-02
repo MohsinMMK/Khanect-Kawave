@@ -156,9 +156,15 @@ pub const REQUEST_STATEMENT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const REQUEST_IDLE_IN_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Connect-time settings for a request pool: the two limits above as
-/// PostgreSQL startup parameters in milliseconds.
-pub fn request_pool_session_limits() -> [(&'static str, String); 2] {
+/// PostgreSQL startup parameters in milliseconds, and `jit` off.
+///
+/// PostgreSQL compiles a query to machine code when its estimated cost is
+/// high, which register pages over a whole shop often are. Compiling took
+/// 0.4 to 1 second on the large fictional shop, far longer than the query
+/// itself, and is paid again on every call, so request pools never use it.
+pub fn request_pool_session_limits() -> [(&'static str, String); 3] {
     [
+        ("jit", "off".to_string()),
         (
             "statement_timeout",
             REQUEST_STATEMENT_TIMEOUT.as_millis().to_string(),

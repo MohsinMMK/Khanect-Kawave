@@ -1859,6 +1859,8 @@ mod tests {
         for (key, value) in crate::config::request_pool_session_limits() {
             assert!(startup.contains(&format!("-c {key}={value}")), "{key}");
         }
+        // Compiling register queries cost more than running them.
+        assert!(startup.contains("-c jit=off"));
         assert!(tenant_connect_options(&offline_base(), "public").is_err());
     }
 
