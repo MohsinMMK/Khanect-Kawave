@@ -518,13 +518,22 @@ pub async fn post_sale_return(
         let unit_cost: Decimal = orig
             .try_get::<Option<Decimal>, _>("unit_cost")?
             .unwrap_or(Decimal::ZERO);
-        let location_id = original_stock_location(
-            &mut tx,
-            &request.original_sale_id,
-            &accessory.variant_id,
-            None,
-        )
-        .await?;
+        // A made-to-order line (migration 0118) moved no stock and posted no
+        // cost, so its return gives back money only.
+        let made_to_order = line_made_to_order(orig_identity.as_ref());
+        let location_id = if made_to_order {
+            None
+        } else {
+            Some(
+                original_stock_location(
+                    &mut tx,
+                    &request.original_sale_id,
+                    &accessory.variant_id,
+                    None,
+                )
+                .await?,
+            )
+        };
         let orig_amount: Decimal = orig.try_get("line_amount")?;
         let remaining_qty = orig_qty - already - in_request;
         let remaining_amount = orig_amount - already_amount;
@@ -544,7 +553,9 @@ pub async fn post_sale_return(
         } else {
             round_money(qty * unit_price)
         };
-        let cogs_value = if has_allocated_entitlement {
+        let cogs_value = if made_to_order {
+            Decimal::ZERO
+        } else if has_allocated_entitlement {
             let original_issue_value: Decimal = sqlx::query_scalar(
                 "SELECT COALESCE(-SUM(value_amount), 0)
                  FROM stock_cost_events
@@ -612,17 +623,19 @@ pub async fn post_sale_return(
             gl.push(debit(inv, cogs_value, None, "accessory return cost"));
             gl.push(credit(cogs, cogs_value, None, "accessory return cost"));
         }
-        stock_ops.push(StockOp::Accessory {
-            variant_id: accessory.variant_id.clone(),
-            quantity: qty,
-            unit_cost,
-            issue_value: if has_allocated_entitlement {
-                Some(cogs_value)
-            } else {
-                None
-            },
-            location_id,
-        });
+        if let Some(location_id) = location_id {
+            stock_ops.push(StockOp::Accessory {
+                variant_id: accessory.variant_id.clone(),
+                quantity: qty,
+                unit_cost,
+                issue_value: if has_allocated_entitlement {
+                    Some(cogs_value)
+                } else {
+                    None
+                },
+                location_id,
+            });
+        }
         line_no += 1;
         doc_lines.push(DocLine {
             line_no,
@@ -1698,6 +1711,14 @@ enum StockOp {
 /// source/price fields, so return entitlement is stored under both the
 /// canonical `net_entitlement` key (readable by `load_document`) and the
 /// legacy `return_net_entitlement` key (read by return aggregation).
+/// Whether a posted sale line was made to order (frozen at posting, 0118).
+pub(crate) fn line_made_to_order(identity: Option<&serde_json::Value>) -> bool {
+    identity
+        .and_then(|identity| identity.get("made_to_order"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+}
+
 fn return_pricing_snapshot(unit_price: Decimal, net: Decimal) -> serde_json::Value {
     let amount = crate::money::money_string(net);
     serde_json::json!({

@@ -1131,8 +1131,12 @@ export type Variant = {
   base_selling_price: string | null
   /** The owner's reference cost: shown to staff, never posted. */
   reference_cost?: string | null
+  /** Made to order (owner decision D1): made when it sells, holds no stock. */
+  stock_mode?: StockMode
   is_active: boolean
 }
+
+export type StockMode = "counted" | "made_to_order"
 
 /** What an outside source says about a scanned code, for Scan to fill. */
 export type LookedUpProduct = {
@@ -2094,6 +2098,8 @@ export type SellVariant = {
   base_selling_price: string | null
   /** The owner's reference cost: shown to staff, never posted. */
   reference_cost?: string | null
+  /** A made-to-order item is never out of stock. */
+  stock_mode?: StockMode
   base_unit_symbol: string | null
   is_active: boolean
   /** Product facts shown beside the item, so Sell reads no product list. */

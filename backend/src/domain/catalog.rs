@@ -275,8 +275,12 @@ pub struct Variant {
     pub base_unit_name: Option<String>,
     pub base_unit_symbol: Option<String>,
     pub base_selling_price: Option<String>,
-    /// The owner's reference cost: shown to staff, never posted.
+    /// The owner's reference cost: shown to staff, never posted. A
+    /// made-to-order item records it on each sale line as its standard cost.
     pub reference_cost: Option<String>,
+    /// `counted` or `made_to_order` (owner decision D1): a made-to-order
+    /// item is made when it sells and holds no stock.
+    pub stock_mode: String,
     pub is_active: bool,
 }
 
@@ -296,6 +300,9 @@ pub struct VariantWrite {
     /// Owner only (checked by the route); `null` or missing leaves it unset.
     #[serde(default, deserialize_with = "deserialize_optional_nullable")]
     pub reference_cost: Option<Option<String>>,
+    /// Missing means counted.
+    #[serde(default)]
+    pub stock_mode: Option<String>,
     pub is_active: Option<bool>,
 }
 
@@ -319,6 +326,7 @@ pub struct VariantPatch {
     /// Owner only (checked by the route); `null` clears it.
     #[serde(default, deserialize_with = "deserialize_optional_nullable")]
     pub reference_cost: Option<Option<String>>,
+    pub stock_mode: Option<String>,
     pub is_active: Option<bool>,
 }
 
@@ -371,6 +379,8 @@ pub struct SellVariant {
     pub base_selling_price: Option<String>,
     /// The owner's reference cost; every role that sells may see it.
     pub reference_cost: Option<String>,
+    /// A made-to-order item is never out of stock in Sell.
+    pub stock_mode: String,
     pub base_unit_symbol: Option<String>,
     pub is_active: bool,
     /// Product facts the till shows beside the item, so Sell needs no
@@ -409,7 +419,7 @@ pub struct SellService {
 pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppError> {
     let rows = sqlx::query(
         "SELECT v.id, v.sku, v.barcode, v.name, v.tracking_mode, v.base_selling_price,
-                v.reference_cost, u.symbol AS base_unit_symbol,
+                v.reference_cost, v.stock_mode, u.symbol AS base_unit_symbol,
                 p.id AS product_id, p.name AS product_name, t.name AS trim_name,
                 p.brand_id, COALESCE(b.name, p.brand, '') AS brand_name,
                 (b.logo IS NOT NULL) AS brand_has_logo, c.name AS category_name,
@@ -444,6 +454,7 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
                 reference_cost: row
                     .try_get::<Option<rust_decimal::Decimal>, _>("reference_cost")?
                     .map(money_string),
+                stock_mode: row.try_get("stock_mode")?,
                 base_unit_symbol: row.try_get("base_unit_symbol")?,
                 is_active: true,
                 product_id: row.try_get("product_id")?,
@@ -998,7 +1009,7 @@ pub async fn list_variants(
             "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                     v.condition_default, v.required_identifier_kind, v.base_unit_id,
                     u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                    v.base_selling_price, v.reference_cost, v.is_active
+                    v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active
              FROM variants v
              LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
              LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -1012,7 +1023,7 @@ pub async fn list_variants(
             "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                     v.condition_default, v.required_identifier_kind, v.base_unit_id,
                     u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                    v.base_selling_price, v.reference_cost, v.is_active
+                    v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active
              FROM variants v
              LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
              LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -1034,6 +1045,7 @@ pub async fn create_variant(
         return Err(product_archived());
     }
     let (tracking_mode, required_kind) = validate_variant(&write)?;
+    let stock_mode = validate_stock_mode(&write, tracking_mode)?;
     let base_unit_id = write
         .base_unit_id
         .as_ref()
@@ -1071,8 +1083,8 @@ pub async fn create_variant(
     sqlx::query(
         "INSERT INTO variants (
             id, product_id, trim_id, sku, barcode, name, tracking_mode, condition_default,
-            required_identifier_kind, base_unit_id, reference_cost
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+            required_identifier_kind, base_unit_id, reference_cost, stock_mode
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
     )
     .bind(&id)
     .bind(product_id)
@@ -1085,6 +1097,7 @@ pub async fn create_variant(
     .bind(required_kind)
     .bind(base_unit_id)
     .bind(reference_cost)
+    .bind(stock_mode)
     .execute(&mut *tx)
     .await?;
     crate::domain::catalog_media::audit(&mut tx, actor_id, "variant.create", "variant", &id)
@@ -1130,7 +1143,7 @@ pub async fn get_variant<'e>(
         "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                 v.condition_default, v.required_identifier_kind, v.base_unit_id,
                 u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                v.base_selling_price, v.reference_cost, v.is_active
+                v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active
          FROM variants v
          LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
          LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -1150,7 +1163,7 @@ pub async fn get_variant_by_barcode(pool: &PgPool, barcode: &str) -> Result<Vari
         "SELECT v.id, v.product_id, v.trim_id, t.name AS trim_name, v.sku, v.barcode, v.name, v.tracking_mode,
                 v.condition_default, v.required_identifier_kind, v.base_unit_id,
                 u.name AS base_unit_name, u.symbol AS base_unit_symbol,
-                v.base_selling_price, v.reference_cost, v.is_active
+                v.base_selling_price, v.reference_cost, v.stock_mode, v.is_active
          FROM variants v
          LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
          LEFT JOIN product_trims t ON t.id = v.trim_id
@@ -1228,6 +1241,7 @@ pub async fn update_variant(
     let product_id = stored.product_id.clone();
     let write = merge_variant_patch(stored, patch);
     let (tracking_mode, required_kind) = validate_variant(&write)?;
+    let stock_mode = validate_stock_mode(&write, tracking_mode)?;
     let is_active = write.is_active.unwrap_or(true);
     // An inactive item cannot be sold, counted or moved, so stock left on it
     // would be stranded. The variant lock above makes this check race-free
@@ -1287,7 +1301,7 @@ pub async fn update_variant(
     sqlx::query(
         "UPDATE variants SET sku = $2, barcode = $3, name = $4, tracking_mode = $5, condition_default = $6,
             required_identifier_kind = $7, base_unit_id = $8, is_active = $9, trim_id = $10,
-            reference_cost = $11, updated_at = now()
+            reference_cost = $11, stock_mode = $12, updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
@@ -1301,6 +1315,7 @@ pub async fn update_variant(
     .bind(is_active)
     .bind(desired_trim_id)
     .bind(reference_cost)
+    .bind(stock_mode)
     .execute(&mut *tx)
     .await?;
     let updated = get_variant(&mut *tx, id).await?;
@@ -1372,6 +1387,7 @@ fn merge_variant_patch(current: Variant, patch: VariantPatch) -> VariantWrite {
         base_unit_id: patch.base_unit_id,
         trim_id: patch.trim_id,
         reference_cost: Some(patch.reference_cost.unwrap_or(current.reference_cost)),
+        stock_mode: Some(patch.stock_mode.unwrap_or(current.stock_mode)),
         is_active: Some(patch.is_active.unwrap_or(current.is_active)),
     }
 }
@@ -1450,6 +1466,24 @@ fn validate_variant(
         }
         _ => Err(AppError::validation(
             "Choose whether the item is a device or an accessory.",
+        )),
+    }
+}
+
+/// Counted unless the write names made to order, which only an item counted
+/// by quantity may be: a device is always one counted thing.
+fn validate_stock_mode(
+    write: &VariantWrite,
+    tracking_mode: &str,
+) -> Result<&'static str, AppError> {
+    match write.stock_mode.as_deref().unwrap_or("counted") {
+        "counted" => Ok("counted"),
+        "made_to_order" if tracking_mode == "quantity" => Ok("made_to_order"),
+        "made_to_order" => Err(AppError::validation(
+            "Only an item counted by quantity can be made to order.",
+        )),
+        _ => Err(AppError::validation(
+            "Choose whether the item is counted or made to order.",
         )),
     }
 }
@@ -1844,6 +1878,7 @@ fn map_variant(row: sqlx::postgres::PgRow) -> Result<Variant, AppError> {
         reference_cost: row
             .try_get::<Option<rust_decimal::Decimal>, _>("reference_cost")?
             .map(money_string),
+        stock_mode: row.try_get("stock_mode")?,
         is_active: row.try_get("is_active")?,
     })
 }
@@ -1882,6 +1917,7 @@ mod tests {
             base_unit_symbol: None,
             base_selling_price: None,
             reference_cost: Some("1200.00".into()),
+            stock_mode: "counted".into(),
             is_active: false,
         }
     }

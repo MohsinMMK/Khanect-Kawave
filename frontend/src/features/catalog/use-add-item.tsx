@@ -1410,6 +1410,11 @@ export function useAddItem({
           trim_id: chosenTrimId || null,
           // Only the owner may send it; the API refuses it from anyone else.
           ...(canonicalCost ? { reference_cost: canonicalCost } : {}),
+          // A restaurant's menu item is made when it sells (owner decision
+          // D1); the item's record switches it back to counted stock.
+          ...(brandOptional && kind === "accessory"
+            ? { stock_mode: "made_to_order" as const }
+            : {}),
         })
       )
       let savedVariant = variant

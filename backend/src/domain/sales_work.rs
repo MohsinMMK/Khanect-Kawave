@@ -703,8 +703,10 @@ async fn prepare_acceptance_truth(
             }
             "accessory" => {
                 let variant_id = line.variant_id.as_deref().ok_or_else(AppError::internal)?;
-                let (on_hand, _, _) = accessory_on_hand(tx, variant_id, location_id).await?;
-                on_hand >= line.quantity
+                super::stock::made_to_order(&mut **tx, variant_id).await? || {
+                    let (on_hand, _, _) = accessory_on_hand(tx, variant_id, location_id).await?;
+                    on_hand >= line.quantity
+                }
             }
             "service" => true,
             _ => return Err(AppError::internal()),
@@ -2314,6 +2316,8 @@ async fn load_sales_work(pool: &PgPool, id: &str) -> Result<SalesWorkView, AppEr
                         Some("Device is no longer available".into())
                     },
                 )
+            } else if super::stock::made_to_order(pool, &variant_id).await? {
+                (current, true, None)
             } else {
                 let (on_hand, _, _) =
                     accessory_on_hand_pool(pool, &variant_id, &location_id).await?;

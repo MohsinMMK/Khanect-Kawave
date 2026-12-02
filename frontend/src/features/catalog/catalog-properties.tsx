@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   CancelCircleIcon,
   ChefHatIcon,
+  CookingPotIcon,
   Note01Icon,
   StarIcon,
   TextIcon,
@@ -409,6 +410,7 @@ export function ItemProperties({
   ]
 
   const devices = useShopCapabilities().device_identity
+  const restaurant = useIsRestaurant()
   const [title, ...rest] = catalogItemColumns({ cost: true, devices })
   const columns: DatabaseColumn<CatalogItemRow>[] = [
     title,
@@ -513,6 +515,29 @@ export function ItemProperties({
         {staffLabel(row.condition_default)}
       </DatabaseReadCell>
     )),
+    // A menu item made when it sells holds no stock (owner decision D1).
+    // The server refuses the switch while stock, holds or batches remain.
+    ...(restaurant && counted
+      ? [
+          ownColumn<CatalogItemRow>(
+            "made_to_order",
+            "Made to order",
+            CookingPotIcon,
+            () => (
+              <DatabaseCheckboxCell
+                value={variant.stock_mode === "made_to_order"}
+                label="Made to order"
+                onSave={
+                  canWrite
+                    ? (next) =>
+                        save({ stock_mode: next ? "made_to_order" : "counted" })
+                    : undefined
+                }
+              />
+            )
+          ),
+        ]
+      : []),
     ...shared.columns,
   ]
   // The shop's own item properties follow the built-in ones.

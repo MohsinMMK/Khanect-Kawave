@@ -322,3 +322,229 @@ async fn a_cafe_menu_item_needs_no_brand_and_sold_out_stops_the_sale() {
         .expect_err("no stock was received");
     assert_ne!(next.message, "This item is sold out.");
 }
+
+async fn count(pool: &PgPool, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_made_to_order_item_sells_and_returns_without_stock() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    let (cookies, actor_id) = owner(&router, &pool).await;
+    sqlx::query(
+        "UPDATE shop_settings SET business_profile = 'restaurant',
+                capability_device_identity = FALSE, capability_trade_ins = FALSE,
+                capability_warranties = FALSE, capability_table_service = TRUE
+          WHERE id = 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO accounting_periods (id, name, starts_on, ends_on, status)
+         VALUES ('mto-period', 'Menu', '1900-01-01', '2200-12-31', 'open');
+         INSERT INTO parties (id, display_name, is_customer, is_supplier, is_active)
+         VALUES ('mto-customer', 'Menu Customer', TRUE, FALSE, TRUE),
+                ('mto-supplier', 'Menu Supplier', FALSE, TRUE, TRUE);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, product) = call(
+        &router,
+        Method::POST,
+        "/api/products",
+        json!({"name": "Latte"}),
+        &cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{product}");
+    let product_id = product["id"].as_str().unwrap().to_owned();
+    let variants = format!("/api/products/{product_id}/variants");
+
+    // A device can never be made to order; an unknown mode is refused.
+    for (bad, tracking) in [("made_to_order", "serialized"), ("brewed", "quantity")] {
+        let (status, error) = call(
+            &router,
+            Method::POST,
+            &variants,
+            json!({"sku": format!("BAD-{bad}"), "name": "Bad", "tracking_mode": tracking,
+                   "condition_default": "new", "stock_mode": bad}),
+            &cookies,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    }
+    let (status, latte) = call(
+        &router,
+        Method::POST,
+        &variants,
+        json!({"sku": "MTO-LATTE", "name": "Regular", "tracking_mode": "quantity",
+               "condition_default": "new", "reference_cost": "3.50",
+               "stock_mode": "made_to_order"}),
+        &cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{latte}");
+    assert_eq!(latte["stock_mode"], "made_to_order");
+    let latte_id = latte["id"].as_str().unwrap().to_owned();
+    let (_, sell) = call(
+        &router,
+        Method::GET,
+        "/api/pos/sell-variants",
+        Value::Null,
+        &cookies,
+    )
+    .await;
+    let sell_item = sell
+        .as_array()
+        .or_else(|| sell["variants"].as_array())
+        .expect("sell items")
+        .iter()
+        .find(|item| item["id"] == latte_id.as_str())
+        .expect("the latte sells")
+        .clone();
+    assert_eq!(sell_item["stock_mode"], "made_to_order");
+
+    // Nothing can put stock on it.
+    let (status, error) = call(
+        &router,
+        Method::POST,
+        "/api/purchases",
+        json!({"idempotency_key": "mto-purchase", "period_id": "mto-period",
+               "party_id": "mto-supplier", "source": "supplier", "devices": [],
+               "accessories": [{"variant_id": latte_id, "quantity": "2", "unit_cost": "3.00"}],
+               "settlements": [{"method": "on_account", "amount": "6.00"}]}),
+        &cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(
+        error["error"]["message"]
+            .as_str()
+            .or(error["message"].as_str()),
+        Some(crate::error::MADE_TO_ORDER_NO_STOCK),
+        "{error}"
+    );
+
+    // It sells with no stock received: revenue only.
+    let sale = SaleCommand {
+        request: serde_json::from_value(json!({
+            "idempotency_key": "mto-sale",
+            "period_id": "mto-period",
+            "party_id": "mto-customer",
+            "lines": [{"kind": "accessory", "variant_id": latte_id,
+                       "quantity": "2", "unit_price": "14.00"}],
+            "settlements": [{"method": "bank_transfer", "amount": "28.00"}],
+        }))
+        .unwrap(),
+        date_input: DateInput::default(),
+        draft: None,
+        held_cart: None,
+    };
+    let posted = post_sale_authorized_command(&pool, &actor_id, true, true, sale)
+        .await
+        .expect("a made-to-order item sells without stock");
+    let stock_and_cost = "SELECT (SELECT COUNT(*) FROM stock_cost_events)
+                               + (SELECT COUNT(*) FROM journal_lines jl
+                                    JOIN accounts a ON a.id = jl.account_id
+                                   WHERE a.account_purpose IN ('cogs_accessory', 'inventory_accessory'))";
+    assert_eq!(count(&pool, stock_and_cost).await, 0);
+    let line = sqlx::query_as::<_, (rust_decimal::Decimal, Value)>(
+        "SELECT unit_cost, identity_snapshot FROM document_lines
+          WHERE document_id = $1 AND variant_id = $2",
+    )
+    .bind(&posted.id)
+    .bind(&latte_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(line.0, rust_decimal::Decimal::new(350, 2), "standard cost");
+    assert_eq!(line.1["made_to_order"], json!(true));
+
+    // Voiding a made-to-order sale puts nothing back either.
+    let voided = SaleCommand {
+        request: serde_json::from_value(json!({
+            "idempotency_key": "mto-sale-void",
+            "period_id": "mto-period",
+            "party_id": "mto-customer",
+            "lines": [{"kind": "accessory", "variant_id": latte_id,
+                       "quantity": "1", "unit_price": "14.00"}],
+            "settlements": [{"method": "bank_transfer", "amount": "14.00"}],
+        }))
+        .unwrap(),
+        date_input: DateInput::default(),
+        draft: None,
+        held_cart: None,
+    };
+    let voided = post_sale_authorized_command(&pool, &actor_id, true, true, voided)
+        .await
+        .expect("a second made-to-order sale");
+    crate::domain::reversal::reverse_document(
+        &pool,
+        &actor_id,
+        &voided.id,
+        crate::domain::reversal::ReverseRequest {
+            idempotency_key: "mto-void".into(),
+            period_id: "mto-period".into(),
+            memo: None,
+        },
+    )
+    .await
+    .expect("a made-to-order sale voids");
+    assert_eq!(count(&pool, stock_and_cost).await, 0);
+
+    // Switching back to counted does not change what the frozen line returns.
+    let variant_path = format!("/api/variants/{latte_id}");
+    let (status, counted) = call(
+        &router,
+        Method::PATCH,
+        &variant_path,
+        json!({"stock_mode": "counted"}),
+        &cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{counted}");
+    let returned = crate::domain::returns::post_sale_return(
+        &pool,
+        &actor_id,
+        serde_json::from_value(json!({
+            "idempotency_key": "mto-return",
+            "period_id": "mto-period",
+            "original_sale_id": posted.id,
+            "accessories": [{"variant_id": latte_id, "quantity": "1"}],
+            "settlements": [{"method": "bank_transfer", "amount": "14.00"}],
+        }))
+        .unwrap(),
+    )
+    .await;
+    assert!(returned.is_ok(), "{returned:?}");
+    assert_eq!(count(&pool, stock_and_cost).await, 0);
+
+    // Counted again, it takes stock; with stock it cannot go back.
+    let (status, purchase) = call(
+        &router,
+        Method::POST,
+        "/api/purchases",
+        json!({"idempotency_key": "mto-purchase-2", "period_id": "mto-period",
+               "party_id": "mto-supplier", "source": "supplier", "devices": [],
+               "accessories": [{"variant_id": latte_id, "quantity": "2", "unit_cost": "3.00"}],
+               "settlements": [{"method": "on_account", "amount": "6.00"}]}),
+        &cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{purchase}");
+    let (status, error) = call(
+        &router,
+        Method::PATCH,
+        &variant_path,
+        json!({"stock_mode": "made_to_order"}),
+        &cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+}

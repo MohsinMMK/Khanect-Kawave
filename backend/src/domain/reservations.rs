@@ -597,6 +597,10 @@ pub async fn reserve(
             let variant_id: String = found
                 .try_get("variant_id")
                 .map_err(|_| AppError::internal())?;
+            // Made to order is made when it sells, so there is nothing to hold.
+            if super::stock::made_to_order(&mut *tx, &variant_id).await? {
+                return Err(AppError::conflict(crate::error::MADE_TO_ORDER_NO_STOCK));
+            }
             let already = planned.get(&variant_id).copied().unwrap_or(Decimal::ZERO);
             check_quantity_atp(&mut tx, &variant_id, &location_id, quantity, already).await?;
             // Quarantined/expired lot stock is not reservable: holds cover

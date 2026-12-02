@@ -137,6 +137,15 @@ Owner decision of 18 October 2026:
 - Pack effective dates and workflow-specific pack allowlists are not authorized.
 - A unit in use may be renamed (name or symbol) but not turned off. A rename never converts quantities: recorded lines keep their frozen symbol and current stock reads in the new one.
 
+## Made-to-order items
+
+- Owner decision D1 (2 Dec 2026): an item counted by quantity may be made to order, such as a café drink made when it sells. A device never is.
+- A made-to-order item holds no stock. It cannot be purchased, received, opened, corrected, moved, counted, held or batch-tracked, and reorder rules leave it out.
+- Its sale posts revenue only: no stock event, lot use, cost of sales or inventory line. The line records the item's reference cost as its standard cost for margin reports; that cost never reaches the ledger, and an item without one costs zero.
+- Each sale line freezes `made_to_order` in its identity, so its return puts nothing back in stock and reverses no cost, whatever the item's mode is later.
+- An item becomes made to order only with no quantity, value, active hold or batch tracking left; its stock history stays. Switching back to counted is always allowed.
+- A restaurant's new menu items start made to order. Recipes that use up counted ingredients come later on this same mode.
+
 ## Internal transfers
 
 - Same-business transfers only; ownership continues in transit. Transit cannot be sold or reserved.

@@ -150,8 +150,8 @@ pub async fn upsert_policy(
         "SELECT TRUE FROM variants v
          JOIN products p ON p.id = v.product_id
          JOIN catalog_base_units u ON u.id = v.base_unit_id
-         WHERE v.id = $1 AND v.tracking_mode = 'quantity' AND v.is_active = TRUE
-           AND p.is_active = TRUE AND u.is_active = TRUE
+         WHERE v.id = $1 AND v.tracking_mode = 'quantity' AND v.stock_mode = 'counted'
+           AND v.is_active = TRUE AND p.is_active = TRUE AND u.is_active = TRUE
          FOR SHARE",
     )
     .bind(variant_id)
@@ -160,7 +160,7 @@ pub async fn upsert_policy(
     .unwrap_or(false);
     if !variant_exists {
         return Err(AppError::validation(
-            "Reorder rules need an active accessory with a product and a unit.",
+            "Reorder rules need an active counted accessory with a product and a unit.",
         ));
     }
     if let Some(supplier_id) = preferred_supplier_id.as_deref() {
@@ -349,12 +349,14 @@ where
                 supplier.display_name AS preferred_supplier_name,
                 supplier.is_active AS preferred_supplier_active,
                 (v.is_active AND p.is_active AND u.is_active
-                    AND v.tracking_mode = 'quantity') AS item_eligible,
+                    AND v.tracking_mode = 'quantity'
+                    AND v.stock_mode = 'counted') AS item_eligible,
                 CASE
                     WHEN NOT v.is_active THEN 'Variant is inactive'
                     WHEN NOT p.is_active THEN 'Product is inactive'
                     WHEN NOT u.is_active THEN 'Base unit is inactive'
                     WHEN v.tracking_mode <> 'quantity' THEN 'Item is no longer quantity-tracked'
+                    WHEN v.stock_mode <> 'counted' THEN 'Item is made to order'
                     ELSE NULL
                 END AS item_unavailable_reason,
                 COALESCE(supplier.is_active AND supplier.is_supplier, FALSE)

@@ -3,6 +3,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
+/// What a stock posting for a made-to-order item (migration 0118) answers.
+pub const MADE_TO_ORDER_NO_STOCK: &str =
+    "This item is made to order, so it has no stock to receive, count, move or hold.";
+
 #[derive(Debug, Clone)]
 pub struct AppError {
     pub status: StatusCode,
@@ -300,6 +304,19 @@ impl From<sqlx::Error> for AppError {
                     "an unbalanced journal reached commit"
                 );
                 Self::unbalanced_journal()
+            }
+            // Made-to-order items (migration 0118) never hold counted stock.
+            sqlx::Error::Database(db)
+                if db.constraint() == Some("variants_made_to_order_no_stock") =>
+            {
+                Self::conflict(MADE_TO_ORDER_NO_STOCK)
+            }
+            sqlx::Error::Database(db)
+                if db.constraint() == Some("variants_made_to_order_without_stock") =>
+            {
+                Self::conflict(
+                    "This item still has stock, holds or batch tracking. Bring its stock to zero before making it to order.",
+                )
             }
             sqlx::Error::Database(db) if db.code().as_deref() == Some("23514") => {
                 Self::validation("A value is not valid. Check what you entered and try again.")

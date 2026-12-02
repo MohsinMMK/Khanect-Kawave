@@ -75,6 +75,20 @@ pub async fn lock_variant(
     ))
 }
 
+/// Whether an item is made to order (migration 0118): it sells without
+/// counted stock, so availability checks pass and nothing moves.
+pub async fn made_to_order(
+    executor: impl sqlx::PgExecutor<'_>,
+    variant_id: &str,
+) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE((SELECT stock_mode = 'made_to_order' FROM variants WHERE id = $1), FALSE)",
+    )
+    .bind(variant_id)
+    .fetch_one(executor)
+    .await?)
+}
+
 pub async fn accessory_on_hand(
     tx: &mut Transaction<'_, Postgres>,
     variant_id: &str,

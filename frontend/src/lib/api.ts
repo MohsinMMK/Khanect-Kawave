@@ -120,6 +120,7 @@ import type {
   SettlementInput,
   ShopSettings,
   StockMovementFilters,
+  StockMode,
   StockMovementPage,
   StocktakeSession,
   StocktakeSummary,
@@ -1457,6 +1458,7 @@ export function createVariant(
     trim_id?: string | null
     /** Owner only; the API refuses it from anyone else. */
     reference_cost?: string | null
+    stock_mode?: StockMode
     is_active?: boolean
   }
 ) {
@@ -1479,6 +1481,7 @@ export function updateVariant(
     trim_id?: string | null
     /** Owner only; the API refuses it from anyone else. */
     reference_cost?: string | null
+    stock_mode?: StockMode
     is_active?: boolean
   }
 ) {

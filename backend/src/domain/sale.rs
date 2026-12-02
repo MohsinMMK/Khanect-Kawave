@@ -274,6 +274,10 @@ pub fn line_discount(
     Ok(Some(discount))
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a short-lived list of a few lines per sale; boxing would add an allocation per line for no gain"
+)]
 enum PreparedSaleLine {
     Device {
         device_id: String,
@@ -292,6 +296,8 @@ enum PreparedSaleLine {
         cogs_value: Decimal,
         pack: Option<PackPostingSnapshot>,
         pricing: PricingSnapshot,
+        /// Made to order (migration 0118): no stock moves and no cost posts.
+        made_to_order: bool,
     },
     Service {
         service_id: String,
@@ -769,16 +775,19 @@ pub async fn post_sale_tx_with_reservation_owner(
                     ));
                 }
                 // Staff mark a menu product sold out for the rest of the day.
-                let sold_out: bool = sqlx::query_scalar(
-                    "SELECT p.sold_out FROM variants v JOIN products p ON p.id = v.product_id
+                let menu = sqlx::query(
+                    "SELECT p.sold_out, v.stock_mode = 'made_to_order' AS made_to_order,
+                            COALESCE(v.reference_cost, 0) AS standard_cost
+                     FROM variants v JOIN products p ON p.id = v.product_id
                      WHERE v.id = $1",
                 )
                 .bind(variant_id)
                 .fetch_one(&mut **tx)
                 .await?;
-                if sold_out {
+                if menu.try_get::<bool, _>("sold_out")? {
                     return Err(AppError::validation("This item is sold out."));
                 }
+                let made_to_order: bool = menu.try_get("made_to_order")?;
                 let resolved = resolve_quantity_intake(
                     tx,
                     variant_id,
@@ -804,6 +813,25 @@ pub async fn post_sale_tx_with_reservation_owner(
                     )
                     .await?
                 };
+                let amount = allocated_line_amount(line.line_amount_override.as_deref())?
+                    .unwrap_or(resolved.line_amount);
+                if made_to_order {
+                    // D1: made when sold. Revenue only; the standard cost is
+                    // kept on the line for margin reports and never posted.
+                    gross += amount;
+                    prepared.push(PreparedSaleLine::Accessory {
+                        variant_id: variant_id.to_string(),
+                        quantity: qty,
+                        unit_price: round_money(amount / qty),
+                        line_amount: amount,
+                        unit_cost: menu.try_get("standard_cost")?,
+                        cogs_value: Decimal::ZERO,
+                        pack: resolved.pack,
+                        pricing,
+                        made_to_order: true,
+                    });
+                    continue;
+                }
                 let (on_hand, on_hand_value, avg) =
                     if let Some(remaining) = accessory_remaining.get(variant_id) {
                         *remaining
@@ -871,8 +899,6 @@ pub async fn post_sale_tx_with_reservation_owner(
                         }
                     }
                 }
-                let amount = allocated_line_amount(line.line_amount_override.as_deref())?
-                    .unwrap_or(resolved.line_amount);
                 let cogs = accessory_issue_value(qty, on_hand, on_hand_value, avg)
                     .map_err(|_| AppError::conflict("Not enough stock of this accessory."))?;
                 let new_qty = on_hand - qty;
@@ -893,6 +919,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                     cogs_value: cogs,
                     pack: resolved.pack,
                     pricing,
+                    made_to_order: false,
                 });
                 if cogs > Decimal::ZERO {
                     let cogs_acct = chart_account(&chart, "cogs_accessory")?;
@@ -1215,33 +1242,36 @@ pub async fn post_sale_tx_with_reservation_owner(
                 cogs_value,
                 pack,
                 pricing,
+                made_to_order,
             } => {
-                issue_accessory(
-                    tx,
-                    posted.posted_at,
-                    variant_id,
-                    *quantity,
-                    *unit_cost,
-                    *cogs_value,
-                    "sale",
-                    &posted.document_id,
-                    &posted.journal_id,
-                    actor_id,
-                    &location_id,
-                    "captured_current_shop",
-                )
-                .await?;
-                super::lots::consume_fefo(
-                    tx,
-                    variant_id,
-                    &location_id,
-                    *quantity,
-                    "sale",
-                    Some(&posted.document_id),
-                    None,
-                    actor_id,
-                )
-                .await?;
+                if !*made_to_order {
+                    issue_accessory(
+                        tx,
+                        posted.posted_at,
+                        variant_id,
+                        *quantity,
+                        *unit_cost,
+                        *cogs_value,
+                        "sale",
+                        &posted.document_id,
+                        &posted.journal_id,
+                        actor_id,
+                        &location_id,
+                        "captured_current_shop",
+                    )
+                    .await?;
+                    super::lots::consume_fefo(
+                        tx,
+                        variant_id,
+                        &location_id,
+                        *quantity,
+                        "sale",
+                        Some(&posted.document_id),
+                        None,
+                        actor_id,
+                    )
+                    .await?;
+                }
                 insert_document_line_with_pricing(
                     tx,
                     &posted.document_id,
@@ -1271,6 +1301,19 @@ pub async fn post_sale_tx_with_reservation_owner(
                     .bind(&posted.document_id)
                     .bind(line_no)
                     .bind(identity)
+                    .execute(&mut **tx)
+                    .await?;
+                }
+                if *made_to_order {
+                    // Frozen on the line: a later return of it restocks
+                    // nothing, whatever the item's mode is by then.
+                    sqlx::query(
+                        "UPDATE document_lines
+                         SET identity_snapshot = identity_snapshot || '{\"made_to_order\": true}'::jsonb
+                         WHERE document_id = $1 AND line_no = $2",
+                    )
+                    .bind(&posted.document_id)
+                    .bind(line_no)
                     .execute(&mut **tx)
                     .await?;
                 }

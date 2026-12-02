@@ -1026,12 +1026,16 @@ async fn normalize_count_line(
     }
     // Inactive variants stay countable: deactivation is permitted with
     // remaining stock, and a non-posting draft must reflect physical inventory.
-    let variant = sqlx::query("SELECT tracking_mode FROM variants WHERE id = $1")
+    let variant = sqlx::query("SELECT tracking_mode, stock_mode FROM variants WHERE id = $1")
         .bind(line.variant_id.trim())
         .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(|| AppError::validation("Item not found."))?;
     let tracking_mode: String = variant.try_get("tracking_mode")?;
+    // Made to order holds no stock, so there is nothing to count.
+    if variant.try_get::<String, _>("stock_mode")? == "made_to_order" {
+        return Err(AppError::conflict(crate::error::MADE_TO_ORDER_NO_STOCK));
+    }
     match (tracking_mode.as_str(), line.device_id.as_deref()) {
         ("quantity", None) => Ok(NormalizedCount {
             variant_id: line.variant_id.trim().to_string(),
