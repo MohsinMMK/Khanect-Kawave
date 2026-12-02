@@ -733,6 +733,7 @@ mod tests {
         .await
         .expect("summary service");
         let sale = |key: &str, price: &str| SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,

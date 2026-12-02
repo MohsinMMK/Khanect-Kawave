@@ -222,6 +222,7 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
         &owner_id,
         true,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,
@@ -389,6 +390,7 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
         &owner_id,
         true,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,
@@ -1057,6 +1059,7 @@ async fn money_postings_lock_the_period_before_till_and_card_clearing() {
     .await
     .unwrap();
     let sale = |key: &str, settlements: Vec<SettlementInput>| SaleRequest {
+        charges: None,
         service: None,
         customer_reference: None,
         customer_notes: None,

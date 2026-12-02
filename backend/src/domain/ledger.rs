@@ -1724,7 +1724,7 @@ async fn list_documents_page(
                 d.originating_document_id, d.posted_at,
                 COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,
                 CASE WHEN d.transaction_date IS NOT NULL THEN d.transaction_date_source WHEN d.posted_at IS NOT NULL THEN 'legacy_recorded' END AS transaction_date_source,d.transaction_sequence,
-                COUNT(dl.id) FILTER (WHERE dl.line_kind <> 'account') AS item_count,
+                COUNT(dl.id) FILTER (WHERE dl.line_kind NOT IN ('account', 'charge')) AS item_count,
                 COALESCE(SUM(dl.line_amount) FILTER (WHERE dl.line_kind <> 'account'), 0) AS gross,
                 COALESCE(SUM(dl.line_amount) FILTER (WHERE dl.line_kind = 'account'), 0) AS discount,
                 COALESCE((

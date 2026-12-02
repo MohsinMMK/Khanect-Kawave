@@ -1,7 +1,8 @@
 //! Display adapter only; shared canonical facts and hash stay S2-owned.
 use super::contract::*;
 use crate::domain::ledger::document_snapshot::{
-    DocumentIdentity, IdentityProvenance, RenderDocument, RenderService, render_document_sha256,
+    DocumentIdentity, IdentityProvenance, RenderAmounts, RenderDocument, RenderService,
+    render_document_sha256,
 };
 
 pub fn from_render_document(
@@ -240,24 +241,7 @@ pub fn from_render_document(
         references,
         terms,
         lines,
-        totals: vec![
-            DisplayFact {
-                label: format!("Subtotal {}", document.currency),
-                value: document.amounts.subtotal.clone(),
-            },
-            DisplayFact {
-                label: format!("Discount {}", document.currency),
-                value: document.amounts.discount.clone(),
-            },
-            DisplayFact {
-                label: format!("Tax {}", document.currency),
-                value: document.amounts.tax.clone(),
-            },
-            DisplayFact {
-                label: format!("Total {}", document.currency),
-                value: document.amounts.total.clone(),
-            },
-        ],
+        totals: amount_facts(&document.amounts, &document.currency),
         payment_at_posting: vec![DisplayFact {
             label: format!("Original on-account {} (at posting)", document.currency),
             value: document.original_on_account.clone(),
@@ -273,6 +257,46 @@ pub fn from_render_document(
     };
     snapshot.validate()?;
     Ok(snapshot)
+}
+
+/// Subtotal, discount, tax, then the service charge and tip when the sale
+/// has them (0122), then the total.
+fn amount_facts(amounts: &RenderAmounts, currency: &str) -> Vec<DisplayFact> {
+    let mut facts = vec![
+        DisplayFact {
+            label: format!("Subtotal {currency}"),
+            value: amounts.subtotal.clone(),
+        },
+        DisplayFact {
+            label: format!("Discount {currency}"),
+            value: amounts.discount.clone(),
+        },
+        DisplayFact {
+            label: format!("Tax {currency}"),
+            value: amounts.tax.clone(),
+        },
+    ];
+    if let Some(service_charge) = &amounts.service_charge {
+        let label = match &amounts.service_charge_percent {
+            Some(percent) => format!("Service charge {percent}% {currency}"),
+            None => format!("Service charge {currency}"),
+        };
+        facts.push(DisplayFact {
+            label,
+            value: service_charge.clone(),
+        });
+    }
+    if let Some(tip) = &amounts.tip {
+        facts.push(DisplayFact {
+            label: format!("Tip {currency}"),
+            value: tip.clone(),
+        });
+    }
+    facts.push(DisplayFact {
+        label: format!("Total {currency}"),
+        value: amounts.total.clone(),
+    });
+    facts
 }
 
 /// "Order 12", "Dine in", "Table 4", "2 guests" as labelled facts (0120).

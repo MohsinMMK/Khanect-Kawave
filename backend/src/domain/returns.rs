@@ -258,7 +258,7 @@ pub async fn preview_sale_return(
             allocation_mode: "line_entitlement".into(),
         });
     }
-    let original:Decimal=sqlx::query_scalar("SELECT COALESCE(SUM(line_amount),0) FROM document_lines WHERE document_id=$1 AND line_kind<>'account'").bind(&request.original_sale_id).fetch_one(&mut *tx).await?;
+    let original:Decimal=sqlx::query_scalar("SELECT COALESCE(SUM(line_amount),0) FROM document_lines WHERE document_id=$1 AND line_kind NOT IN ('account','charge')").bind(&request.original_sale_id).fetch_one(&mut *tx).await?;
     let discount:Decimal=sqlx::query_scalar("SELECT COALESCE(SUM(line_amount),0) FROM document_lines WHERE document_id=$1 AND line_kind='account'").bind(&request.original_sale_id).fetch_one(&mut *tx).await?;
     let prior:Decimal=sqlx::query_scalar("SELECT COALESCE(SUM(dl.line_amount),0) FROM document_lines dl JOIN documents d ON d.id=dl.document_id WHERE d.originating_document_id=$1 AND d.doc_type='sale_return' AND d.status='posted' AND dl.line_kind<>'account'").bind(&request.original_sale_id).fetch_one(&mut *tx).await?;
     tx.rollback().await?;
@@ -348,9 +348,11 @@ pub async fn post_sale_return(
     for row in &orig_lines {
         let kind: String = row.try_get("line_kind")?;
         let amount: Decimal = row.try_get("line_amount")?;
+        // Tips and the service charge (0122) are never returned: a return
+        // refunds items only, so they stay out of the items total.
         if kind == "account" {
             original_discount += amount;
-        } else {
+        } else if kind != "charge" {
             original_gross += amount;
         }
     }

@@ -66,6 +66,7 @@ fn sale(
     policy_id: Option<String>,
 ) -> SaleRequest {
     SaleRequest {
+        charges: None,
         service: None,
         customer_reference: None,
         customer_notes: None,

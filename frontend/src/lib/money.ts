@@ -201,6 +201,48 @@ export function allocateRemainingReceiptValue(
   )
 }
 
+/**
+ * `total` in `ways` shares that add up to it exactly: the minor units left
+ * over go one each to the first shares. Splitting a bill evenly.
+ */
+export function splitMoneyEvenly(total: string, ways: number): string[] {
+  if (!isMoneyString(total) || total.trim().startsWith("-")) {
+    throw new Error("invalid total")
+  }
+  if (!Number.isInteger(ways) || ways < 1) throw new Error("invalid ways")
+  const scale = shopMoneyScale()
+  const units = toScaled(total, scale)
+  const count = BigInt(ways)
+  const base = units / count
+  const extra = units % count
+  return Array.from({ length: ways }, (_, index) =>
+    fromScaled(base + (BigInt(index) < extra ? 1n : 0n), scale)
+  )
+}
+
+/**
+ * `amount × part / whole`, rounded half away from zero to the shop's minor
+ * units: one guest's part of a bill by the items they had.
+ */
+export function shareOfMoney(
+  amount: string,
+  part: string,
+  whole: string
+): string {
+  if (!isMoneyString(amount) || !isMoneyString(part) || !isMoneyString(whole)) {
+    throw new Error("invalid amount")
+  }
+  const scale = shopMoneyScale()
+  const wholeUnits = toScaled(whole, scale)
+  if (wholeUnits <= 0n) throw new Error("invalid whole")
+  const product = toScaled(amount, scale) * toScaled(part, scale)
+  // Half away from zero: (2|p| + w) / 2w on the magnitude.
+  const negative = product < 0n
+  const magnitude = negative ? -product : product
+  const rounded = (2n * magnitude + wholeUnits) / (2n * wholeUnits)
+  return fromScaled(negative ? -rounded : rounded, scale)
+}
+
 export function multiplyMoneyByQuantity(
   unit: string,
   quantity: string
@@ -217,6 +259,11 @@ export function multiplyMoneyByQuantity(
 export function parsePercent(value: string): string | null {
   const canonical = parseDecimal(value, PERCENT_SCALE)
   return canonical && !canonical.startsWith("-") ? canonical : null
+}
+
+/** "10" for "10.00" and "12.5" for "12.50": a percent as staff typed it. */
+export function plainPercent(value: string): string {
+  return value.includes(".") ? value.replace(/\.?0+$/, "") : value
 }
 
 /**

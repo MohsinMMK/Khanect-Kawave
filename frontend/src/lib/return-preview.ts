@@ -5,6 +5,7 @@ import {
   quantityPositive,
   sumMoney,
 } from "@/lib/money"
+import { isItemLineKind } from "@/lib/render-document"
 import type { DocumentView } from "@/lib/types"
 
 function cents(value: string) {
@@ -31,7 +32,7 @@ function quantityUnits(value: string) {
 function nonAccountTotal(document: DocumentView) {
   return sumMoney(
     document.lines
-      .filter((line) => line.line_kind !== "account")
+      .filter((line) => isItemLineKind(line.line_kind))
       .map((line) => line.line_amount)
   )
 }

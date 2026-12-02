@@ -81,4 +81,34 @@ describe("posted invoice totals", () => {
       total: "90.00",
     })
   })
+
+  it("adds the service charge and tip lines to the total, not the subtotal", () => {
+    const charge = (lineNo: number, memo: string, amount: string) => ({
+      ...invoice.lines[0],
+      line_no: lineNo,
+      line_kind: "charge",
+      variant_id: null,
+      quantity: "1",
+      unit_price: amount,
+      line_amount: amount,
+      memo,
+    })
+    expect(
+      invoiceTotals({
+        ...invoice,
+        lines: [
+          ...invoice.lines,
+          { ...charge(2, "discount", "10.00"), line_kind: "account" },
+          charge(3, "service_charge", "9.00"),
+          charge(4, "tip", "5.00"),
+        ],
+      })
+    ).toEqual({
+      subtotal: "100.00",
+      discount: "10.00",
+      total: "104.00",
+      service_charge: "9.00",
+      tip: "5.00",
+    })
+  })
 })

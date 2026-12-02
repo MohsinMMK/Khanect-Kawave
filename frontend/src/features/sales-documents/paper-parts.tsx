@@ -6,7 +6,7 @@
  */
 import type { ReactNode } from "react"
 import { MoneyText } from "@/components/money-text"
-import { moneyEqual } from "@/lib/money"
+import { moneyEqual, plainPercent } from "@/lib/money"
 import { customerContactFacts, type CustomerContact } from "./customer-contact"
 
 /** Level of the issuer heading; section headings sit one level below it. */
@@ -253,29 +253,57 @@ export function PaperTotals({
   subtotal,
   discount,
   total,
+  serviceCharge,
+  serviceChargePercent,
+  tip,
 }: {
   subtotal: string
   discount: string
   total: string
+  /** Tips and service charge (0122), only when the sale has them. */
+  serviceCharge?: string
+  serviceChargePercent?: string
+  tip?: string
 }) {
+  const discounted = !moneyEqual(discount, "0.00")
   return (
     <dl className="invoice-item-totals">
-      {!moneyEqual(discount, "0.00") && (
-        <>
-          <div>
-            <dt>Subtotal</dt>
-            <dd>
-              <MoneyText value={subtotal} />
-            </dd>
-          </div>
-          <div>
-            <dt>Discount</dt>
-            <dd>
-              <MoneyText value={discount} />
-            </dd>
-          </div>
-        </>
-      )}
+      {discounted || serviceCharge || tip ? (
+        <div>
+          <dt>Subtotal</dt>
+          <dd>
+            <MoneyText value={subtotal} />
+          </dd>
+        </div>
+      ) : null}
+      {discounted ? (
+        <div>
+          <dt>Discount</dt>
+          <dd>
+            <MoneyText value={discount} />
+          </dd>
+        </div>
+      ) : null}
+      {serviceCharge ? (
+        <div>
+          <dt>
+            {serviceChargePercent
+              ? `Service charge ${plainPercent(serviceChargePercent)}%`
+              : "Service charge"}
+          </dt>
+          <dd>
+            <MoneyText value={serviceCharge} />
+          </dd>
+        </div>
+      ) : null}
+      {tip ? (
+        <div>
+          <dt>Tip</dt>
+          <dd>
+            <MoneyText value={tip} />
+          </dd>
+        </div>
+      ) : null}
       <div className="invoice-item-total">
         <dt>Total</dt>
         <dd>

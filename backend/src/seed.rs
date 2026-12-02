@@ -222,6 +222,16 @@ pub async fn seed(pool: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT provision_inventory_posting_accounts()")
         .execute(pool)
         .await?;
+    // Older test schemas stop before 0122, which adds this function.
+    sqlx::query(
+        "DO $$ BEGIN
+           IF to_regprocedure('provision_table_service_accounts()') IS NOT NULL THEN
+             PERFORM provision_table_service_accounts();
+           END IF;
+         END $$",
+    )
+    .execute(pool)
+    .await?;
     for account in CHART {
         if matches!(account.account_purpose, "inventory_loss" | "inventory_gain") {
             continue;
@@ -263,6 +273,16 @@ pub async fn seed_on_connection(conn: &mut sqlx::PgConnection) -> Result<(), sql
     sqlx::query("SELECT provision_inventory_posting_accounts()")
         .execute(&mut *conn)
         .await?;
+    // Older test schemas stop before 0122, which adds this function.
+    sqlx::query(
+        "DO $$ BEGIN
+           IF to_regprocedure('provision_table_service_accounts()') IS NOT NULL THEN
+             PERFORM provision_table_service_accounts();
+           END IF;
+         END $$",
+    )
+    .execute(&mut *conn)
+    .await?;
     for account in CHART {
         if matches!(account.account_purpose, "inventory_loss" | "inventory_gain") {
             continue;

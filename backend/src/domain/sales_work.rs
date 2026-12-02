@@ -2037,6 +2037,7 @@ pub async fn fulfill_sales_work_authorized(
         true,
         can_override_credit,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,

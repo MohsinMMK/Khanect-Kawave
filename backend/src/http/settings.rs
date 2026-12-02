@@ -64,6 +64,19 @@ pub async fn patch_documents(
     ))
 }
 
+/// Settings › Tables: the shop's service charge (0122).
+pub async fn put_service_charge(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<crate::domain::sale_charges::ServiceChargeSettings>,
+) -> Result<Json<ShopSettings>, AppError> {
+    let pool = user.tenant_pool(&state)?;
+    user.require_capability(crate::auth::capabilities::Capability::BusinessConfigure)?;
+    Ok(Json(
+        crate::domain::sale_charges::update_service_charge(&pool, &user.id, body).await?,
+    ))
+}
+
 pub async fn upload_logo(
     State(state): State<AppState>,
     user: AuthUser,

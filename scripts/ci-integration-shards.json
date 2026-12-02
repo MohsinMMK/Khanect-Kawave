@@ -840,6 +840,10 @@
         {
           "name": "live_tests_validation::validation_end_to_end_guards_and_statements",
           "estimated_seconds": 5.97
+        },
+        {
+          "name": "email::live_tests::production_quota_clock_is_sampled_after_real_row_lock_wait",
+          "estimated_seconds": 1.766
         }
       ]
     },
@@ -878,10 +882,6 @@
         {
           "name": "domain::transaction_date::tests::historical_opening_and_unsupported_policy_roots_leave_no_partial_effects",
           "estimated_seconds": 2.699
-        },
-        {
-          "name": "email::live_tests::production_quota_clock_is_sampled_after_real_row_lock_wait",
-          "estimated_seconds": 1.766
         },
         {
           "name": "email::live_tests::rolling_window_ignores_utc_day_alignment",
@@ -1218,6 +1218,10 @@
         {
           "name": "live_tests_tables_kitchen::kitchen_tickets_follow_a_held_order_to_its_sale",
           "estimated_seconds": 10
+        },
+        {
+          "name": "live_tests_sale_charges::a_sale_carries_the_service_charge_and_a_tip",
+          "estimated_seconds": 3.2
         }
       ]
     },

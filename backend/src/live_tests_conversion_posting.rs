@@ -111,6 +111,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         // Build legacy line facts inside the normal financial posting transaction,
         // before its deferred seal. Published modern documents are never rewritten.
         let request = SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,
@@ -410,6 +411,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         &actor_id,
         true,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,
@@ -971,6 +973,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         &actor_id,
         false,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,
@@ -1024,6 +1027,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         &actor_id,
         true,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,
@@ -1072,6 +1076,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         &actor_id,
         true,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,
@@ -1231,6 +1236,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
         &accountant.id,
         true,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,

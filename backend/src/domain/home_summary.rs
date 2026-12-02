@@ -26,10 +26,13 @@ pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
     // to UTC. Together this is `COALESCE(transaction_date, posting day) = today`,
     // written so the date indexes can serve it.
     // A cancelled sale stays posted beside its reversal, so it is left out here.
+    // Tips (0122) are owed to staff, not sales, so they are left out too.
     let row = sqlx::query(
         "WITH sales AS (
             SELECT d.id,
-                   COALESCE(SUM(dl.line_amount) FILTER (WHERE dl.line_kind <> 'account'), 0)
+                   COALESCE(SUM(dl.line_amount) FILTER (
+                       WHERE dl.line_kind <> 'account'
+                         AND NOT (dl.line_kind = 'charge' AND dl.memo = 'tip')), 0)
                    - COALESCE(SUM(dl.line_amount) FILTER (WHERE dl.line_kind = 'account'), 0)
                      AS total
             FROM documents d
@@ -254,6 +257,7 @@ mod tests {
         .await
         .expect("home service");
         let sale = |key: &str, price: &str| SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,

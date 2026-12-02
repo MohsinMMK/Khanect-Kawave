@@ -422,6 +422,7 @@ export function SettingsPage({
                       <QuickKeysSection canEdit={can(user, "catalog_write")} />
                     ) : section === "tables" ? (
                       <TablesSection
+                        settings={settings.data}
                         canManage={
                           user?.role === "owner" ||
                           Boolean(

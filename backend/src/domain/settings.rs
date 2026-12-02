@@ -118,6 +118,9 @@ pub struct ShopSettings {
     pub quote_number_prefix: Option<String>,
     /// Current logo (0079), or null. Bytes are served separately.
     pub logo: Option<BusinessLogoSummary>,
+    /// Service charge (0122): a percent, or null when off.
+    pub service_charge_percent: Option<String>,
+    pub service_charge_dine_in_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -235,6 +238,7 @@ const SETTINGS_SELECT: &str =
     quote_validity_days, invoice_default_notes, quote_default_terms, payment_details_text,
     receipt_footer_text, return_policy_text, receipt_shows_reference_notes,
     invoice_number_prefix, quote_number_prefix,
+    service_charge_percent, service_charge_dine_in_only,
     (SELECT jsonb_build_object('asset_id', la.id, 'sha256', la.sha256, 'mime', la.mime,
             'byte_size', octet_length(la.bytes), 'width', la.width, 'height', la.height,
             'uploaded_at', la.created_at)
@@ -326,6 +330,10 @@ fn map_settings(row: sqlx::postgres::PgRow) -> Result<ShopSettings, AppError> {
             .map(serde_json::from_value)
             .transpose()
             .map_err(|_| AppError::internal())?,
+        service_charge_percent: row
+            .try_get::<Option<rust_decimal::Decimal>, _>("service_charge_percent")?
+            .map(crate::money::percent_string),
+        service_charge_dine_in_only: row.try_get("service_charge_dine_in_only")?,
     })
 }
 

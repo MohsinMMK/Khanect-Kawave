@@ -19,6 +19,8 @@ import {
   parsePercent,
   parseStaffMoney,
   percentOfMoney,
+  shareOfMoney,
+  splitMoneyEvenly,
   quantityForAmount,
   quantityGreater,
   subMoney,
@@ -247,5 +249,23 @@ describe("quantityForAmount", () => {
     })
     expect(quantityForAmount("1.000", "2.000", 4)).toBe("0.5")
     expect(quantityForAmount("0.750", "1.500", 4)).toBe("0.5")
+  })
+})
+
+describe("splitting a bill", () => {
+  it("splits evenly with the leftover cents on the first shares", () => {
+    expect(splitMoneyEvenly("100.00", 3)).toEqual(["33.34", "33.33", "33.33"])
+    expect(splitMoneyEvenly("0.02", 3)).toEqual(["0.01", "0.01", "0.00"])
+    expect(splitMoneyEvenly("90.00", 2)).toEqual(["45.00", "45.00"])
+    expect(() => splitMoneyEvenly("10.00", 0)).toThrow()
+    expect(() => splitMoneyEvenly("-1.00", 2)).toThrow()
+  })
+
+  it("takes a share in proportion, half away from zero", () => {
+    expect(shareOfMoney("110.00", "30.00", "100.00")).toBe("33.00")
+    expect(shareOfMoney("10.00", "1.00", "3.00")).toBe("3.33")
+    expect(shareOfMoney("10.00", "2.00", "3.00")).toBe("6.67")
+    expect(shareOfMoney("0.05", "1.00", "2.00")).toBe("0.03")
+    expect(() => shareOfMoney("10.00", "1.00", "0.00")).toThrow()
   })
 })

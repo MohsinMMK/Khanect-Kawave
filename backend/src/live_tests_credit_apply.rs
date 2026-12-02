@@ -74,6 +74,7 @@ impl Fixture {
 
     async fn on_account_sale(&self, key: &str, party: &str) -> String {
         let request = SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,

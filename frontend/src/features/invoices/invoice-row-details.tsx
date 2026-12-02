@@ -12,6 +12,7 @@ import { DatabaseInlineTable } from "@/components/database/database-inline-table
 import type { DatabaseColumn } from "@/components/database/database-model"
 import { MoneyText } from "@/components/money-text"
 import { QueryGate } from "@/components/query-state"
+import { isItemLineKind } from "@/lib/render-document"
 import { DocumentLinesTable } from "@/features/documents/document-lines-table"
 import { fetchDocument } from "@/lib/api"
 import { fetchInvoiceDraft } from "@/lib/invoice-drafts"
@@ -49,9 +50,9 @@ export function InvoiceLinesDetail({ documentId }: { documentId: string }) {
         <DocumentLinesTable
           document={{
             ...document.data,
-            // item_count leaves discount (account) lines out; so does this.
-            lines: document.data.lines.filter(
-              (line) => line.line_kind !== "account"
+            // item_count leaves discount and charge lines out; so does this.
+            lines: document.data.lines.filter((line) =>
+              isItemLineKind(line.line_kind)
             ),
           }}
           cost={false}

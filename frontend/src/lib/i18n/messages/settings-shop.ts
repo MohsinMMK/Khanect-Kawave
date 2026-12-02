@@ -206,4 +206,15 @@ export const settingsShopEn = {
   "settings.tables.removeTitle": "Remove {name}?",
   "settings.tables.removeDescription":
     "Orders keep their table name. Staff can no longer pick it in Sell.",
+  "settings.serviceCharge.title": "Service charge",
+  "settings.serviceCharge.percent": "Service charge",
+  "settings.serviceCharge.percentHelp":
+    "Added to the items after discount. Leave blank to turn it off.",
+  "settings.serviceCharge.off": "Off",
+  "settings.serviceCharge.percentFormat": "Enter a percent, like 10 or 12.5.",
+  "settings.serviceCharge.percentRange": "Use more than 0 and at most 50%.",
+  "settings.serviceCharge.dineInOnly": "Dine-in only",
+  "settings.serviceCharge.save": "Save service charge",
+  "settings.serviceCharge.saved": "Service charge saved",
+  "settings.serviceCharge.notSaved": "Service charge not saved. {reason}",
 } satisfies Record<string, string>

@@ -107,7 +107,10 @@ export type ShopSettings = {
   /** Null keeps `QT-000042`; set → `{prefix}-000042` for new quotations. */
   quote_number_prefix?: string | null
   /** Current business logo (0079); bytes via `businessLogoUrl()`. */
-  logo?: BusinessLogo | null
+  logo?: BusinessLogo | null /** Service charge percent (0122); null is off. */
+  service_charge_percent?: string | null
+  /** When on, only dine-in orders carry the service charge. */
+  service_charge_dine_in_only?: boolean
 }
 
 export type BusinessLogo = {

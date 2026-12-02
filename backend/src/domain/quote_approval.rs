@@ -672,6 +672,7 @@ pub fn canonical_quote_document(
             discount: snapshot.discount.clone(),
             tax: crate::money::money_string(Decimal::ZERO),
             total: snapshot.net.clone(),
+            ..RenderAmounts::default()
         },
         original_on_account: crate::money::money_string(Decimal::ZERO),
         terms: RenderTerms {

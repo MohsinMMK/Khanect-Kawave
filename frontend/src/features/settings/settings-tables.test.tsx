@@ -10,7 +10,7 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
-import type { DiningTable } from "@/lib/types"
+import type { DiningTable, ShopSettings } from "@/lib/types"
 
 import { TablesSection } from "./settings-tables"
 
@@ -41,14 +41,14 @@ function table(overrides: Partial<DiningTable>): DiningTable {
   }
 }
 
-function renderSection(canManage = true) {
+function renderSection(canManage = true, settings?: ShopSettings) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   const rootRoute = createRootRoute({
     component: () => (
       <QueryClientProvider client={queryClient}>
-        <TablesSection canManage={canManage} />
+        <TablesSection canManage={canManage} settings={settings} />
       </QueryClientProvider>
     ),
   })
@@ -135,5 +135,55 @@ describe("TablesSection", () => {
     expect(
       screen.queryByRole("button", { name: /Add/ })
     ).not.toBeInTheDocument()
+  })
+
+  it("saves the service charge, refusing a rate above 50%", async () => {
+    const fetch = vi.fn(async (input: string, _init?: RequestInit) => {
+      if (input.endsWith("/api/settings/service-charge")) {
+        return json({
+          service_charge_percent: "12.50",
+          service_charge_dine_in_only: false,
+        })
+      }
+      if (input.endsWith("/api/dining-tables")) return json([])
+      return json({ error: { message: "unexpected" } }, 404)
+    })
+    vi.stubGlobal("fetch", fetch)
+    renderSection(true, {
+      service_charge_percent: null,
+      service_charge_dine_in_only: true,
+    } as ShopSettings)
+    const user = userEvent.setup()
+
+    const percent = await screen.findByRole("textbox", {
+      name: "Service charge",
+    })
+    expect(percent).toHaveAttribute("placeholder", "Off")
+    await user.type(percent, "60")
+    expect(
+      screen.getByText("Use more than 0 and at most 50%.")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Save service charge" })
+    ).toBeDisabled()
+    await user.clear(percent)
+    await user.type(percent, "12.5")
+    await user.click(screen.getByRole("switch", { name: "Dine-in only" }))
+    await user.click(
+      screen.getByRole("button", { name: "Save service charge" })
+    )
+
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/settings\/service-charge$/),
+        expect.objectContaining({ method: "PUT" })
+      )
+    )
+    const put = fetch.mock.calls.find(([, init]) => init?.method === "PUT")
+    expect(JSON.parse(put?.[1]?.body as string)).toEqual({
+      percent: "12.5",
+      dine_in_only: false,
+    })
+    await waitFor(() => expect(percent).toHaveValue("12.5"))
   })
 })

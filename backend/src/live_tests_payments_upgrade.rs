@@ -66,6 +66,7 @@ impl Fixture {
 
     fn sale_request(&self, key: &str) -> SaleRequest {
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,
@@ -500,6 +501,7 @@ async fn allowance_and_returns_preserve_original_rounding_and_stock() {
         &f.actor,
         true,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,

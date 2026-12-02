@@ -167,6 +167,7 @@ fn credit_allowance_original_ar_uses_signed_on_account_evidence() {
 
 fn request(key: &str) -> SaleRequest {
     SaleRequest {
+        charges: None,
         service: None,
         customer_reference: None,
         customer_notes: None,
@@ -276,7 +277,8 @@ async fn issue_replay_history_return_rollback_and_ordinary_role_guards() {
             subtotal: "0.03".into(),
             discount: "0.01".into(),
             tax: "0.00".into(),
-            total: "0.02".into()
+            total: "0.02".into(),
+            ..RenderAmounts::default()
         }
     );
     assert_eq!(

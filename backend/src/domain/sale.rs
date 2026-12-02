@@ -104,6 +104,10 @@ pub struct SaleRequest {
     /// existing idempotency hashes hold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<super::sale_service::SaleServiceInput>,
+    /// Tips and service charge (0122, owner decision D4). Omitted when absent
+    /// so existing idempotency hashes hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charges: Option<super::sale_charges::SaleChargesInput>,
 }
 
 /// Trimmed customer-visible presentation; blank values mean none.
@@ -1158,7 +1162,15 @@ async fn post_sale_tx_inner(
     }
     apply_pricing(&mut prepared, line_pricing)?;
     let net = gross - discount;
-    if settlements_total(&settlements) != net {
+    let charges = super::sale_charges::price_sale_charges_tx(
+        tx,
+        request.charges.as_ref(),
+        service.as_ref(),
+        net,
+        reservation_owner.is_none(),
+    )
+    .await?;
+    if settlements_total(&settlements) != net + charges.total() {
         return Err(AppError::validation(
             "The payments must add up to the sale total.",
         ));
@@ -1222,6 +1234,14 @@ async fn post_sale_tx_inner(
     if discount > Decimal::ZERO {
         let disc = chart_account(&chart, "contra_revenue_discounts")?;
         gl.push(debit(disc, discount, None, "discount"));
+    }
+    if let Some((amount, _)) = charges.service_charge {
+        let income = chart_account(&chart, "revenue_service_charge")?;
+        gl.push(credit(income, amount, None, "service_charge"));
+    }
+    if let Some(tip) = charges.tip {
+        let owed = chart_account(&chart, "tips_payable")?;
+        gl.push(credit(owed, tip, None, "tip"));
     }
 
     let zero_financial_effect = gl
@@ -1474,6 +1494,7 @@ async fn post_sale_tx_inner(
         )
         .await?;
     }
+    super::sale_charges::insert_charge_lines_tx(tx, &posted.document_id, line_no, &charges).await?;
 
     if automatic_discount > Decimal::ZERO && requested_discount > Decimal::ZERO {
         record_manual_replacement(

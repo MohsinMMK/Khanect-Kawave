@@ -65,6 +65,7 @@ pub mod reservations;
 pub mod returns;
 pub mod reversal;
 pub mod sale;
+pub mod sale_charges;
 pub mod sale_service;
 pub mod sales_work;
 pub mod settings;

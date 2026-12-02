@@ -918,6 +918,16 @@ export function fetchDiningTables() {
   return apiRequest<DiningTable[]>("GET", "/api/dining-tables")
 }
 
+/** Sets the shop's service charge (0122). A null or blank percent turns it off. */
+export function saveServiceCharge(body: {
+  percent: string | null
+  dine_in_only: boolean
+}) {
+  return apiRequest<ShopSettings>("PUT", "/api/settings/service-charge", {
+    body,
+  })
+}
+
 export function createDiningTable(body: DiningTableWrite) {
   return apiRequest<DiningTable>("POST", "/api/dining-tables", { body })
 }

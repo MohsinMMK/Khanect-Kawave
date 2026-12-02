@@ -96,12 +96,21 @@ pub struct RenderLineOption {
     pub price: String,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct RenderAmounts {
     pub subtotal: String,
     pub discount: String,
     pub tax: String,
     pub total: String,
+    /// Additive v1 extension (0122, owner decision D4): the service charge,
+    /// its frozen percent and the tip, each only when the sale has it, so
+    /// existing digests are unchanged. The total includes them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_charge: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_charge_percent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]

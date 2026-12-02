@@ -53,7 +53,10 @@ const SAVED_SHOPS: &[SavedShop] = &[
 
 /// Tables whose saved rows an upgrade is allowed to change, each with the
 /// reason. Anything else that changes fails the test.
-const ALLOWED_CHANGES: &[(&str, &str)] = &[];
+const ALLOWED_CHANGES: &[(&str, &str)] = &[(
+    "public.accounts",
+    "0122 adds the Tips owed to staff and Service charge income accounts",
+)];
 
 /// The two migration ledgers grow on every upgrade; their old rows are
 /// checked on their own.

@@ -446,6 +446,10 @@ pub(crate) fn router_with_document_dependencies(
         .route("/api/settings", get(settings::get).patch(settings::patch))
         .route("/api/settings/documents", patch(settings::patch_documents))
         .route(
+            "/api/settings/service-charge",
+            put(settings::put_service_charge),
+        )
+        .route(
             "/api/settings/logo",
             get(settings::current_logo)
                 .post(settings::upload_logo)

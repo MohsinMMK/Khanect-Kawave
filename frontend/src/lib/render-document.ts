@@ -1,5 +1,13 @@
 import type { PartyEntityType, RenderIssuerPresentation } from "./types"
 
+/**
+ * Whether a posted document line is an item. Discount (`account`) lines and
+ * the tip and service charge (`charge`, 0122) are not.
+ */
+export function isItemLineKind(kind: string): boolean {
+  return kind !== "account" && kind !== "charge"
+}
+
 /** Frozen S2 document-contract v1; live settlement/capability/delivery states are separate. */
 export type DocumentIdentity = {
   entity_type?: PartyEntityType
@@ -56,7 +64,18 @@ export type RenderDocument = {
     /** Options frozen at posting (0119); absent on lines without options. */
     options?: { group: string; name: string; price: string }[]
   }[]
-  amounts: { subtotal: string; discount: string; tax: string; total: string }
+  amounts: {
+    subtotal: string
+    discount: string
+    tax: string
+    total: string
+    /** Only when the sale has one (0122); the total includes it. */
+    service_charge?: string
+    /** The rate frozen on the sale, like "10.00". */
+    service_charge_percent?: string
+    /** Only when the customer added one (0122); the total includes it. */
+    tip?: string
+  }
   original_on_account: string
   terms: {
     payment_terms_days: number | null

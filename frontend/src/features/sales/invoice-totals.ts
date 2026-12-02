@@ -1,11 +1,20 @@
 import { subMoney, sumMoney } from "@/lib/money"
+import { isItemLineKind } from "@/lib/render-document"
 import type { DocumentView } from "@/lib/types"
 
-export function invoiceTotals(document: DocumentView) {
+/** A sale's amounts: the frozen snapshot, or the posted lines without one. */
+export function invoiceTotals(document: DocumentView): {
+  subtotal: string
+  discount: string
+  total: string
+  service_charge?: string
+  service_charge_percent?: string
+  tip?: string
+} {
   if (document.render_document) return document.render_document.amounts
   const subtotal = sumMoney(
     document.lines
-      .filter((line) => line.line_kind !== "account")
+      .filter((line) => isItemLineKind(line.line_kind))
       .map((line) => line.line_amount)
   )
   const discount = sumMoney(
@@ -23,5 +32,24 @@ export function invoiceTotals(document: DocumentView) {
     ])
     return { subtotal, discount: subMoney(subtotal, total), total }
   }
-  return { subtotal, discount, total: subMoney(subtotal, discount) }
+  // Tips and service charge (0122) add to the total.
+  const charges = document.lines.filter((line) => line.line_kind === "charge")
+  const chargeOf = (memo: string) => {
+    const matching = charges.filter((line) => line.memo === memo)
+    return matching.length
+      ? sumMoney(matching.map((line) => line.line_amount))
+      : undefined
+  }
+  const serviceCharge = chargeOf("service_charge")
+  const tip = chargeOf("tip")
+  return {
+    subtotal,
+    discount,
+    total: sumMoney([
+      subMoney(subtotal, discount),
+      ...charges.map((line) => line.line_amount),
+    ]),
+    ...(serviceCharge ? { service_charge: serviceCharge } : {}),
+    ...(tip ? { tip } : {}),
+  }
 }

@@ -71,6 +71,9 @@ function InvoiceItems({ document }: Pick<CustomerInvoiceProps, "document">) {
         subtotal={totals.subtotal}
         discount={totals.discount}
         total={totals.total}
+        serviceCharge={totals.service_charge}
+        serviceChargePercent={totals.service_charge_percent}
+        tip={totals.tip}
       />
     </div>
   )

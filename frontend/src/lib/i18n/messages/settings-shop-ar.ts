@@ -204,4 +204,15 @@ export const settingsShopAr: Record<keyof typeof settingsShopEn, string> = {
   "settings.tables.removeTitle": "إزالة {name}؟",
   "settings.tables.removeDescription":
     "تحتفظ الطلبات باسم طاولتها. لن يتمكن الموظفون من اختيارها في البيع.",
+  "settings.serviceCharge.title": "رسوم الخدمة",
+  "settings.serviceCharge.percent": "رسوم الخدمة",
+  "settings.serviceCharge.percentHelp":
+    "تضاف إلى الأصناف بعد الخصم. اتركها فارغة لإيقافها.",
+  "settings.serviceCharge.off": "متوقفة",
+  "settings.serviceCharge.percentFormat": "أدخل نسبة مثل 10 أو 12.5.",
+  "settings.serviceCharge.percentRange": "استخدم أكثر من 0 وبحد أقصى 50%.",
+  "settings.serviceCharge.dineInOnly": "لتناول الطعام في المحل فقط",
+  "settings.serviceCharge.save": "حفظ رسوم الخدمة",
+  "settings.serviceCharge.saved": "تم حفظ رسوم الخدمة",
+  "settings.serviceCharge.notSaved": "لم تُحفظ رسوم الخدمة. {reason}",
 }

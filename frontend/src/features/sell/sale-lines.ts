@@ -7,8 +7,11 @@ import {
   addMoney,
   lineDiscountAmount as discountAmountOf,
   moneyEqual,
+  moneyPositive,
+  plainPercent,
   multiplyMoneyByQuantity,
   parseStaffMoney,
+  percentOfMoney,
   subMoney,
   zeroMoney,
 } from "@/lib/money"
@@ -88,6 +91,62 @@ export type SaleCommand = TransactionDateInput & {
   held_cart_version?: number
   /** Table service (0120): how the order was served; the server numbers it. */
   service?: SaleService
+  /** Tips and service charge (0122); omitted when the sale has neither. */
+  charges?: SaleChargesInput
+}
+
+/** Whether the shop's service charge applies, and the tip as typed. */
+export type SaleChargesInput = {
+  service_charge?: true
+  tip_amount?: string
+}
+
+/** The service charge and tip of a sale whose items come to `itemsNet`. */
+export type SaleChargeAmounts = {
+  /** Null when the sale has no service charge. */
+  serviceCharge: string | null
+  /** Null when the sale has no tip. */
+  tip: string | null
+  /** Items plus both charges: what the payments must add up to. */
+  amountDue: string
+}
+
+/**
+ * The service charge is a percent of the items after discount, rounded like
+ * the server; the tip is added as typed. Null while the tip is not money.
+ */
+export function saleChargeAmounts({
+  itemsNet,
+  serviceChargePercent,
+  tipText,
+}: {
+  itemsNet: string
+  /** The shop's rate when the charge applies to this sale, else null. */
+  serviceChargePercent: string | null
+  tipText: string
+}): SaleChargeAmounts | null {
+  const tipTyped = tipText.trim()
+  const tip = tipTyped ? parseStaffMoney(tipTyped) : zeroMoney()
+  if (tip === null || tip.startsWith("-")) return null
+  const serviceCharge = serviceChargePercent
+    ? percentOfMoney(itemsNet, serviceChargePercent)
+    : zeroMoney()
+  return {
+    serviceCharge: moneyPositive(serviceCharge) ? serviceCharge : null,
+    tip: moneyPositive(tip) ? tip : null,
+    amountDue: addMoney(addMoney(itemsNet, serviceCharge), tip),
+  }
+}
+
+/** What Sell sends for the charges, or null when there are none. */
+export function saleChargesInput(
+  amounts: SaleChargeAmounts | null
+): SaleChargesInput | null {
+  if (!amounts || (!amounts.serviceCharge && !amounts.tip)) return null
+  return {
+    ...(amounts.serviceCharge ? { service_charge: true as const } : {}),
+    ...(amounts.tip ? { tip_amount: amounts.tip } : {}),
+  }
 }
 
 /** A table and guests belong to dine in; the order number is never sent. */
@@ -419,6 +478,7 @@ export function buildSaleCommand({
   draftLink = null,
   heldCartLink = null,
   service = null,
+  charges = null,
 }: {
   transactionDate: TransactionDateInput
   idempotencyKey: string
@@ -441,6 +501,8 @@ export function buildSaleCommand({
   heldCartLink?: SaleDraftLink | null
   /** Table service only; omitted when null so other sales keep their payload. */
   service?: SaleService | null
+  /** Omitted when null so sales without charges keep their payload. */
+  charges?: SaleChargesInput | null
 }): Readonly<SaleCommand> {
   const command: SaleCommand = {
     ...transactionDate,
@@ -480,6 +542,7 @@ export function buildSaleCommand({
       ? { draft_id: draftLink.id, draft_version: draftLink.version }
       : {}),
     ...(service ? { service: Object.freeze({ ...service }) } : {}),
+    ...(charges ? { charges: Object.freeze({ ...charges }) } : {}),
   }
   command.lines.forEach(Object.freeze)
   command.settlements.forEach(Object.freeze)
@@ -495,10 +558,7 @@ type SaleReviewItem = {
   money?: boolean
 }
 
-/** "10" for "10.00" and "12.5" for "12.50": a percent as staff typed it. */
-export function plainPercent(value: string): string {
-  return value.includes(".") ? value.replace(/\.?0+$/, "") : value
-}
+export { plainPercent } from "@/lib/money"
 
 /** " · line discount QAR 10.00 (10%)" for a discounted line, else "". */
 function lineDiscountReview(line: CartLine): string {
@@ -547,8 +607,13 @@ export function saleReviewItems(
     customerLabel: string | undefined
     lines: readonly CartLine[]
     draftGross: string
+    /** What the payments must add up to, charges included. */
     draftNet: string
     tenderTotal: string
+    /** Tips and service charge (0122), when the sale has them. */
+    serviceCharge?: string | null
+    serviceChargePercent?: string | null
+    tip?: string | null
     /** Human till name for a chosen cash till. Never a session id. */
     tillLabel?: string
     /**
@@ -577,6 +642,18 @@ export function saleReviewItems(
       value: `${line.kind === "device" ? `${line.identifier} · ` : ""}${line.kind === "accessory" ? line.quantity : "1"} × ${shopCurrency()} ${line.unit_price}${line.kind === "accessory" && line.conversion ? ` · ${line.conversion.stock_quantity} ${line.base_unit_symbol ?? "stock"}` : ""}${lineDiscountReview(line)}`,
     })),
     { label: "Subtotal", value: context.draftGross, money: true },
+    ...(context.serviceCharge
+      ? [
+          {
+            label: context.serviceChargePercent
+              ? `Service charge ${plainPercent(context.serviceChargePercent)}%`
+              : "Service charge",
+            value: context.serviceCharge,
+            money: true,
+          },
+        ]
+      : []),
+    ...(context.tip ? [{ label: "Tip", value: context.tip, money: true }] : []),
     { label: "Total", value: context.draftNet, money: true },
     { label: "Payment total", value: context.tenderTotal, money: true },
     ...(includePaymentDetails

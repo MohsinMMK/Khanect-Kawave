@@ -17,6 +17,8 @@ import {
   lineDiscountAmount,
   promotionPreviewLines,
   saleCanPost,
+  saleChargeAmounts,
+  saleChargesInput,
   saleDraftGross,
   saleDraftNet,
   saleLineDiscountTotal,
@@ -772,5 +774,117 @@ describe("item options on cart lines (D3)", () => {
         String(item.label).includes("(Oat milk, Extra shot)")
       )
     ).toBe(true)
+  })
+})
+
+describe("tips and service charge (D4)", () => {
+  it("adds the service charge and tip to the items", () => {
+    const amounts = saleChargeAmounts({
+      itemsNet: "33.33",
+      serviceChargePercent: "12.50",
+      tipText: " 5 ",
+    })
+    expect(amounts).toEqual({
+      serviceCharge: "4.17",
+      tip: "5.00",
+      amountDue: "42.50",
+    })
+    expect(saleChargesInput(amounts)).toEqual({
+      service_charge: true,
+      tip_amount: "5.00",
+    })
+  })
+
+  it("leaves out zero charges and sends nothing without them", () => {
+    const amounts = saleChargeAmounts({
+      itemsNet: "20.00",
+      serviceChargePercent: null,
+      tipText: "",
+    })
+    expect(amounts).toEqual({
+      serviceCharge: null,
+      tip: null,
+      amountDue: "20.00",
+    })
+    expect(saleChargesInput(amounts)).toBeNull()
+    expect(
+      saleChargesInput(
+        saleChargeAmounts({
+          itemsNet: "0.04",
+          serviceChargePercent: "10",
+          tipText: "0",
+        })
+      )
+    ).toBeNull()
+  })
+
+  it("refuses a tip that is not money or below zero", () => {
+    for (const tipText of ["abc", "-1", "1.234"]) {
+      expect(
+        saleChargeAmounts({
+          itemsNet: "20.00",
+          serviceChargePercent: null,
+          tipText,
+        })
+      ).toBeNull()
+    }
+    expect(saleChargesInput(null)).toBeNull()
+  })
+
+  it("puts the charges on the command and the review before the total", () => {
+    const command = buildSaleCommand({
+      transactionDate: {},
+      idempotencyKey: "si-charges",
+      periodId: "period-1",
+      partyId: "",
+      memo: "",
+      discount: "",
+      warrantyPolicyId: "",
+      promotionPreviewToken: "",
+      manualDiscountReason: "",
+      creditOverrideReason: "",
+      lines: [service],
+      settlements: [{ method: "cash", amount: "27.00", cash_session_id: null }],
+      service: { order_type: "dine_in" },
+      charges: { service_charge: true, tip_amount: "5.00" },
+    })
+    expect(command.charges).toEqual({
+      service_charge: true,
+      tip_amount: "5.00",
+    })
+    expect(Object.isFrozen(command.charges)).toBe(true)
+    const labels = saleReviewItems(command, {
+      reviewDate: "2026-12-03",
+      periodLabel: "December",
+      customerLabel: undefined,
+      lines: [service],
+      draftGross: "20.00",
+      draftNet: "27.00",
+      tenderTotal: "27.00",
+      serviceCharge: "2.00",
+      serviceChargePercent: "10.00",
+      tip: "5.00",
+    }).map((item) => String(item.label))
+    const total = labels.indexOf("Total")
+    expect(labels.indexOf("Service charge 10%")).toBeGreaterThan(-1)
+    expect(labels.indexOf("Service charge 10%")).toBeLessThan(total)
+    expect(labels.indexOf("Tip")).toBeLessThan(total)
+    expect(labels.indexOf("Tip")).toBeGreaterThan(-1)
+
+    const plain = buildSaleCommand({
+      transactionDate: {},
+      idempotencyKey: "si-plain",
+      periodId: "period-1",
+      partyId: "",
+      memo: "",
+      discount: "",
+      warrantyPolicyId: "",
+      promotionPreviewToken: "",
+      manualDiscountReason: "",
+      creditOverrideReason: "",
+      lines: [service],
+      settlements: [{ method: "cash", amount: "20.00", cash_session_id: null }],
+    })
+    expect(plain).not.toHaveProperty("charges")
   })
 })

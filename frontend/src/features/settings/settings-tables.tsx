@@ -64,11 +64,12 @@ import {
 import { useT, type Translate } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
-import type { DiningTable, DiningTableWrite } from "@/lib/types"
+import type { DiningTable, DiningTableWrite, ShopSettings } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import { SectionHeader } from "./settings-chrome"
 import { errorMessage } from "./settings-model"
+import { ServiceChargeGroup } from "./settings-service-charge"
 
 /** The server's limits (migration 0121). */
 const NAME_MAX = 40
@@ -123,7 +124,13 @@ function byArea(tables: readonly DiningTable[]) {
  * offers these names for a dine-in order and Open orders groups by them.
  * Orders keep the table as text, so changing the plan changes no order.
  */
-export function TablesSection({ canManage }: { canManage: boolean }) {
+export function TablesSection({
+  canManage,
+  settings,
+}: {
+  canManage: boolean
+  settings?: ShopSettings
+}) {
   const t = useT()
   const tables = useQuery({
     queryKey: keys.diningTables,
@@ -266,6 +273,9 @@ export function TablesSection({ canManage }: { canManage: boolean }) {
           </Empty>
         )}
       </QueryGate>
+      {settings ? (
+        <ServiceChargeGroup settings={settings} canManage={canManage} />
+      ) : null}
       {editing ? (
         <TableSheet
           key={editing.session}

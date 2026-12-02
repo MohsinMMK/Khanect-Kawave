@@ -1,6 +1,7 @@
 import type { PaperItemRow } from "@/features/sales-documents/paper-parts"
 import { plainPercent } from "@/features/sell/sale-lines"
 import { lineIdentityLines, lineQuantityLabel } from "@/lib/line-identity"
+import { isItemLineKind } from "@/lib/render-document"
 import { shopCurrency } from "@/lib/shop-location"
 import { staffLabel } from "@/lib/staff-labels"
 import {
@@ -12,7 +13,7 @@ import {
 /** Canonical snapshot lines win; compatibility fallback only uses existing posted line snapshots. */
 function invoiceDisplayLines(document: DocumentView): DocumentLineView[] {
   if (!document.render_document)
-    return document.lines.filter((line) => line.line_kind !== "account")
+    return document.lines.filter((line) => isItemLineKind(line.line_kind))
   return document.render_document.lines.map((line) => ({
     line_no: line.line_no,
     line_kind: line.line_kind,

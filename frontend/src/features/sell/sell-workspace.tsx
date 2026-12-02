@@ -210,6 +210,9 @@ import {
   isStalePromotionPreview,
   lineAmount,
   saleCanPost,
+  plainPercent,
+  saleChargeAmounts,
+  saleChargesInput,
   saleReviewItems,
   transactionUnitPriceSource,
   type SaleDraftLink,
@@ -226,6 +229,8 @@ import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { QuantityStepper } from "@/components/quantity-stepper"
 import { SaleCustomerBalance } from "./sale-customer-balance"
+import { SaleChargeFields } from "./sale-charge-fields"
+import { SaleSplitBill } from "./sale-split-bill"
 import { SalePaymentFields } from "./sale-payment-fields"
 import { useDefaultSaleTill } from "./use-default-sale-till"
 import { SaleLoadingBody, SaleLoadingFooter } from "./sale-sheet-parts"
@@ -337,6 +342,10 @@ export function SellWorkspace({
   const [tableLabel, setTableLabel] = useState("")
   // Dine-in guests as typed (digits only); blank leaves it off the receipt.
   const [guests, setGuests] = useState("")
+  // Tips and service charge (0122): staff may take the shop's service charge
+  // off this sale, and a tip is typed at payment.
+  const [serviceChargeRemoved, setServiceChargeRemoved] = useState(false)
+  const [tip, setTip] = useState("")
   // The lines the order had when it was last saved (empty for a new order).
   const [kitchenSent, setKitchenSent] = useState<CartLine[]>([])
   // Lines whose note field holds a refused note, so Send can stop first.
@@ -909,9 +918,36 @@ export function SellWorkspace({
     return () => window.cancelAnimationFrame(frame)
   }, [open, sheetView])
 
-  const { draftGross, draftNet, cartSettled, promotionPreview } = useSaleTotals(
-    { lines, partyId, discount }
+  const {
+    draftGross,
+    draftNet: itemsNet,
+    cartSettled,
+    promotionPreview,
+  } = useSaleTotals({ lines, partyId, discount })
+  // The shop's service charge offers itself on table service orders that
+  // qualify: dine in, or any order type when it is not dine-in only.
+  const shopServiceChargePercent = settings.data?.service_charge_percent ?? null
+  const serviceChargeOffered = Boolean(
+    tableService &&
+    shopServiceChargePercent &&
+    orderType &&
+    (orderType === "dine_in" ||
+      settings.data?.service_charge_dine_in_only === false)
   )
+  const chargeAmounts = itemsNet
+    ? saleChargeAmounts({
+        itemsNet,
+        serviceChargePercent:
+          serviceChargeOffered && !serviceChargeRemoved
+            ? shopServiceChargePercent
+            : null,
+        tipText: tableService ? tip : "",
+      })
+    : null
+  const tipError =
+    itemsNet && !chargeAmounts ? "Enter the tip as an amount, like 5." : null
+  // What the payments must add up to: the items plus any charges.
+  const draftNet = chargeAmounts?.amountDue ?? null
   // The till does not send its manual discount to the preview, so the
   // preview's discount is what the running promotions give.
   const promotionRunning = salePromotionRunning(promotionPreview.data)
@@ -1662,6 +1698,7 @@ export function SellWorkspace({
         service: tableService
           ? saleService(orderType, tableLabel, guests)
           : null,
+        charges: saleChargesInput(chargeAmounts),
       })
       const review = saleReviewItems(command, {
         reviewDate: transactionDate.reviewDate,
@@ -1673,6 +1710,9 @@ export function SellWorkspace({
         draftGross: draftGross!,
         draftNet: draftNet!,
         tenderTotal: tenderTotal!,
+        serviceCharge: chargeAmounts?.serviceCharge,
+        serviceChargePercent: shopServiceChargePercent,
+        tip: chargeAmounts?.tip,
         includePaymentDetails: false,
       }).map((item) => ({
         label: item.label,
@@ -2364,6 +2404,8 @@ export function SellWorkspace({
       setOrderType(cart.content.order_type ?? "")
       setTableLabel(cart.content.table_label ?? "")
       setGuests(cart.content.guests ? String(cart.content.guests) : "")
+      setServiceChargeRemoved(false)
+      setTip("")
       setKitchenSent(restored.lines)
       setCreditOverrideReason("")
       setCreditReasonRequested(false)
@@ -3680,12 +3722,31 @@ export function SellWorkspace({
                       the terminal reference, never the card number.
                     </p>
                   </header>
+                  {tableService ? (
+                    <SaleChargeFields
+                      itemsNet={itemsNet}
+                      serviceChargePercent={
+                        serviceChargeOffered ? shopServiceChargePercent : null
+                      }
+                      serviceChargeOn={!serviceChargeRemoved}
+                      onServiceChargeChange={(on) =>
+                        setServiceChargeRemoved(!on)
+                      }
+                      serviceCharge={chargeAmounts?.serviceCharge ?? null}
+                      tip={tip}
+                      onTipChange={setTip}
+                      tipError={tipError}
+                      disabled={checkoutPending || uncertain}
+                    />
+                  ) : null}
                   <div className="flex items-center justify-between gap-4 border-b pb-3 text-lg font-medium">
                     <span>Amount due</span>
                     {draftNet ? (
                       <MoneyText value={draftNet} />
                     ) : discountError ? (
                       "Fix the manual discount."
+                    ) : tipError ? (
+                      "Fix the tip."
                     ) : (
                       "Checking total…"
                     )}
@@ -3773,6 +3834,22 @@ export function SellWorkspace({
                     <p className="text-sm text-foreground/80">
                       Discount covers the full sale. No payment is needed.
                     </p>
+                  ) : null}
+                  {tableService &&
+                  draftNet &&
+                  remainingBalance &&
+                  moneyPositive(remainingBalance) ? (
+                    <SaleSplitBill
+                      key={`${draftNet}:${lines.map((line) => line.key).join(",")}`}
+                      amountDue={draftNet}
+                      remaining={remainingBalance}
+                      lines={lines}
+                      guests={
+                        orderType === "dine_in" ? parseSaleGuests(guests) : null
+                      }
+                      onUse={setNextPaymentAmount}
+                      disabled={checkoutPending || uncertain}
+                    />
                   ) : null}
                   {!zeroNet || appliedPayments.length > 0 ? (
                     <SalePaymentFields
@@ -4017,6 +4094,26 @@ export function SellWorkspace({
                             "—"
                           ),
                         },
+                        ...(chargeAmounts?.serviceCharge
+                          ? [
+                              {
+                                label: `Service charge ${plainPercent(shopServiceChargePercent ?? "")}%`,
+                                value: (
+                                  <MoneyText
+                                    value={chargeAmounts.serviceCharge}
+                                  />
+                                ),
+                              },
+                            ]
+                          : []),
+                        ...(chargeAmounts?.tip
+                          ? [
+                              {
+                                label: "Tip",
+                                value: <MoneyText value={chargeAmounts.tip} />,
+                              },
+                            ]
+                          : []),
                         {
                           label: "Total",
                           value: draftNet ? (

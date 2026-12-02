@@ -210,6 +210,7 @@ async fn cancelling_a_sale_voids_its_warranty_and_keeps_claims() {
         &actor_id,
         true,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,
@@ -337,6 +338,7 @@ async fn cancelling_a_sale_voids_its_warranty_and_keeps_claims() {
         &actor_id,
         true,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,

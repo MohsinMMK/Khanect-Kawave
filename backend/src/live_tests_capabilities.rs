@@ -71,6 +71,7 @@ fn purchase(
 
 fn accessory_sale(key: &str) -> SaleRequest {
     SaleRequest {
+        charges: None,
         service: None,
         customer_reference: None,
         customer_notes: None,

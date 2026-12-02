@@ -755,6 +755,7 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
         &actor_id,
         true,
         SaleRequest {
+            charges: None,
             service: None,
             customer_reference: None,
             customer_notes: None,
@@ -942,6 +943,7 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
             &race_sale_actor,
             true,
             SaleRequest {
+                charges: None,
                 service: None,
                 customer_reference: None,
                 customer_notes: None,
