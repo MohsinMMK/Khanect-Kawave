@@ -296,6 +296,15 @@ async fn dispatch_report(
 ) -> Result<OperationalReport, AppError> {
     match kind {
         "sales" => sales_report(conn, filter, include_books, cursor).await,
+        "sales_by_item" => sales_summary_report(conn, filter, include_books, cursor, "item").await,
+        "sales_by_section" => {
+            sales_summary_report(conn, filter, include_books, cursor, "section").await
+        }
+        "sales_by_hour" => sales_summary_report(conn, filter, include_books, cursor, "hour").await,
+        "sales_by_cashier" if include_books => {
+            sales_summary_report(conn, filter, include_books, cursor, "cashier").await
+        }
+        "sales_by_cashier" => Err(AppError::forbidden()),
         "purchases" if include_books => purchases_report(conn, filter, cursor).await,
         "purchases" => Err(AppError::forbidden()),
         "returns" => returns_report(conn, filter, include_books, cursor).await,
@@ -326,14 +335,12 @@ async fn financial_anchor(
         .ok_or_else(||AppError::validation("The report could not be loaded further. Refresh the report."))
 }
 
-async fn sales_report(
-    conn: &mut PgConnection,
-    filter: &OperationalReportFilter,
-    include_books: bool,
-    cursor: Option<&KeyCursor>,
-) -> Result<OperationalReport, AppError> {
-    let anchor = financial_anchor(conn, cursor.map(|c| (c.at, c.id.as_str())), false).await?;
-    let rows = sqlx::query(
+/// Posted, uncancelled sale item lines in the date range ($1 from, $2 to),
+/// each with its share of the sale's net item revenue (discounts spread by
+/// line gross; the service charge is its own income and is left out).
+/// Ends after the `allocated_sale_lines` CTE so callers add their SELECT.
+macro_rules! sale_lines_cte {
+    () => {
         "WITH full_sale_lines AS (
            SELECT dl.id, d.id AS document_id, d.doc_number, d.posted_at,
                 COALESCE(d.transaction_date,(d.posted_at AT TIME ZONE business_time_zone())::date) AS transaction_date,d.transaction_sequence,
@@ -354,12 +361,16 @@ async fn sales_report(
                 dl.identity_snapshot->>'category_name' AS category_name,
                 COALESCE(dl.identity_snapshot->>'category_snapshot_source','legacy_unknown')
                     AS category_snapshot_source,
-                loc.id AS location_id, loc.code AS location_code, loc.name AS location_name
+                loc.id AS location_id, loc.code AS location_code, loc.name AS location_name,
+                d.posted_by_user_id AS cashier_id,
+                EXTRACT(HOUR FROM d.posted_at AT TIME ZONE business_time_zone())::int4 AS shop_hour,
+                COALESCE(dl.service_id, dl.variant_id) AS item_key
                 ,SUM(dl.line_amount) OVER (PARTITION BY d.id) AS document_gross,
                 (SELECT COALESCE(SUM(jl.credit_amount-jl.debit_amount),0)
                    FROM journals j JOIN journal_lines jl ON jl.journal_id=j.id
                    JOIN accounts a ON a.id=jl.account_id
-                  WHERE j.document_id=d.id AND a.nature='revenue') AS document_net
+                  WHERE j.document_id=d.id AND a.nature='revenue'
+                    AND a.account_purpose IS DISTINCT FROM 'revenue_service_charge') AS document_net
          FROM document_lines dl JOIN documents d ON d.id=dl.document_id
          LEFT JOIN LATERAL (
             SELECT sce.location_id FROM stock_cost_events sce
@@ -397,15 +408,28 @@ async fn sales_report(
              +CASE WHEN remainder_rank<=remaining_cents THEN 1 ELSE 0 END)/power(10,business_money_scale())::int8 AS net_sales
            FROM ranked_allocations
          )
-         SELECT * FROM allocated_sale_lines
+         "
+    };
+}
+
+async fn sales_report(
+    conn: &mut PgConnection,
+    filter: &OperationalReportFilter,
+    include_books: bool,
+    cursor: Option<&KeyCursor>,
+) -> Result<OperationalReport, AppError> {
+    let anchor = financial_anchor(conn, cursor.map(|c| (c.at, c.id.as_str())), false).await?;
+    let rows = sqlx::query(concat!(
+        sale_lines_cte!(),
+        "         SELECT * FROM allocated_sale_lines
          WHERE ($3::text IS NULL OR location_id=$3)
            AND ($6::text IS NULL
              OR transaction_date < $5::date
              OR (transaction_date IS NOT DISTINCT FROM $5::date AND (COALESCE(transaction_sequence,0),id) < ($7::bigint,$6::text))
              OR (transaction_date IS NULL AND $5::date IS NOT NULL))
          ORDER BY transaction_date DESC NULLS LAST,COALESCE(transaction_sequence,0) DESC,id DESC
-         LIMIT $4",
-    )
+         LIMIT $4"
+    ))
     .bind(filter.from_date)
     .bind(filter.to_date)
     .bind(filter.location_id.as_deref())
@@ -539,6 +563,144 @@ async fn sales_report(
         "posted_at",
         None,
     )
+}
+
+/// The most groups one summary returns; a shop with more items sees the
+/// best sellers first.
+const SUMMARY_GROUP_LIMIT: usize = 5000;
+
+/// Sale lines added up by item, menu section (category), shop hour or
+/// cashier. Same sales as the line report: posted, uncancelled, returns
+/// apart, item net after discount without the service charge. Every group
+/// comes back at once, so there is no cursor.
+async fn sales_summary_report(
+    conn: &mut PgConnection,
+    filter: &OperationalReportFilter,
+    include_books: bool,
+    cursor: Option<&KeyCursor>,
+    by: &str,
+) -> Result<OperationalReport, AppError> {
+    let kind = format!("sales_by_{by}");
+    if cursor.is_some() {
+        return Err(AppError::validation(
+            "This report shows every group at once. Refresh the report.",
+        ));
+    }
+    let rows = sqlx::query(concat!(
+        sale_lines_cte!(),
+        ", keyed AS (
+           SELECT s.*,
+             CASE $4 WHEN 'item' THEN 'item:'||COALESCE(s.item_key,s.item_name)
+               WHEN 'section' THEN 'section:'||COALESCE(s.category_name,'')
+               WHEN 'hour' THEN 'hour:'||LPAD(s.shop_hour::text,2,'0')
+               ELSE 'cashier:'||COALESCE(s.cashier_id,'') END AS group_key,
+             CASE $4 WHEN 'item' THEN s.item_name
+               WHEN 'section' THEN COALESCE(s.category_name,'No section')
+               WHEN 'hour' THEN LPAD(s.shop_hour::text,2,'0')||':00'
+               ELSE COALESCE(",
+        crate::staff_name_sql!("u."),
+        ",'Not recorded') END AS group_label
+           FROM allocated_sale_lines s LEFT JOIN users u ON u.id=s.cashier_id
+           WHERE ($3::text IS NULL OR s.location_id=$3)
+         )
+         SELECT group_key, MIN(group_label) AS label, MIN(shop_hour) AS hour,
+           MIN(sku) AS sku, MIN(base_unit_symbol) AS base_unit_symbol,
+           COUNT(DISTINCT document_id) AS sales_count, SUM(quantity) AS quantity,
+           SUM(line_amount) AS gross_sales, SUM(net_sales) AS net_sales,
+           SUM(ROUND(unit_cost*ABS(quantity),business_money_scale())) AS cost,
+           BOOL_AND(unit_cost IS NOT NULL) AS cost_known
+         FROM keyed GROUP BY group_key
+         ORDER BY CASE WHEN $4='hour' THEN MIN(shop_hour) END, SUM(net_sales) DESC, group_key
+         LIMIT $5"
+    ))
+    .bind(filter.from_date)
+    .bind(filter.to_date)
+    .bind(filter.location_id.as_deref())
+    .bind(by)
+    .bind(SUMMARY_GROUP_LIMIT as i64 + 1)
+    .fetch_all(&mut *conn)
+    .await?;
+    let truncated = rows.len() > SUMMARY_GROUP_LIMIT;
+    let mapped = rows
+        .into_iter()
+        .take(SUMMARY_GROUP_LIMIT)
+        .map(|row| {
+            let net_sales: Decimal = row.try_get("net_sales")?;
+            let mut value = Map::from_iter([
+                ("id".into(), json!(row.try_get::<String, _>("group_key")?)),
+                ("label".into(), json!(row.try_get::<String, _>("label")?)),
+                (
+                    "sales_count".into(),
+                    json!(row.try_get::<i64, _>("sales_count")?),
+                ),
+                (
+                    "gross_sales".into(),
+                    json!(money_string(row.try_get("gross_sales")?)),
+                ),
+                ("net_sales".into(), json!(money_string(net_sales))),
+            ]);
+            match by {
+                "item" => {
+                    value.insert(
+                        "sku".into(),
+                        json!(row.try_get::<Option<String>, _>("sku")?),
+                    );
+                    value.insert(
+                        "quantity".into(),
+                        json!(quantity_string(row.try_get("quantity")?)),
+                    );
+                    value.insert(
+                        "base_unit_symbol".into(),
+                        json!(row.try_get::<Option<String>, _>("base_unit_symbol")?),
+                    );
+                }
+                "hour" => {
+                    value.insert("hour".into(), json!(row.try_get::<i32, _>("hour")?));
+                }
+                _ => {}
+            }
+            if include_books {
+                let known: bool = row.try_get("cost_known")?;
+                let cost: Option<Decimal> = row.try_get("cost")?;
+                let cost = cost.filter(|_| known);
+                value.insert("cost".into(), json!(cost.map(money_string)));
+                value.insert(
+                    "margin".into(),
+                    json!(cost.map(|amount| money_string(net_sales - amount))),
+                );
+            }
+            Ok(Value::Object(value))
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    let mut unavailable_fields: Vec<String> = Vec::new();
+    if !include_books {
+        unavailable_fields.extend(["cost".into(), "margin".into()]);
+    }
+    if truncated {
+        unavailable_fields.push("groups_beyond_limit".into());
+    }
+    Ok(OperationalReport {
+        availability: if mapped.is_empty() {
+            "empty"
+        } else {
+            "available"
+        }
+        .into(),
+        definition: format!(
+            "Posted sale item lines added up by {}. Net is after discounts and without the service charge or tips; returns are reported separately and cancelled sales are left out. Hour is the shop-time hour the sale was recorded. Cost and margin show only when every line in the group has a cost.",
+            match by {
+                "item" => "item",
+                "section" => "menu section (the category saved on the line)",
+                "hour" => "hour of the day",
+                _ => "the person who recorded the sale",
+            }
+        ),
+        kind,
+        unavailable_fields,
+        filters: applied(filter),
+        rows: mapped,
+        next_cursor: None,
+    })
 }
 
 async fn purchases_report(
@@ -1348,6 +1510,33 @@ pub fn operational_report_csv(report: &OperationalReport) -> String {
                     "category_name",
                     "location_code",
                     "quantity",
+                    "gross_sales",
+                    "net_sales",
+                    "cost",
+                    "margin",
+                ],
+                "sales_by_item" => &[
+                    "label",
+                    "sku",
+                    "quantity",
+                    "sales_count",
+                    "gross_sales",
+                    "net_sales",
+                    "cost",
+                    "margin",
+                ],
+                "sales_by_section" | "sales_by_cashier" => &[
+                    "label",
+                    "sales_count",
+                    "gross_sales",
+                    "net_sales",
+                    "cost",
+                    "margin",
+                ],
+                "sales_by_hour" => &[
+                    "hour",
+                    "label",
+                    "sales_count",
                     "gross_sales",
                     "net_sales",
                     "cost",

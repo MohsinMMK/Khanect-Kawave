@@ -536,4 +536,88 @@ describe("HomePage", () => {
       reopenAction.queryByRole("link", { name: /^Open the books for/ })
     ).toBeNull()
   })
+
+  it("shows today's table-service figures only to a shop that serves tables", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.includes("/api/settings")) return json(shopSettingsFixture())
+        if (url.includes("/api/home-summary"))
+          return json({
+            ...zeroSummary,
+            sales_total: "33.60",
+            transactions: 2,
+            table_service: {
+              open_tables: 2,
+              average_bill: "16.80",
+              top_items: [
+                { name: "Burger · Regular", quantity: "4.0000" },
+                { name: "Latte", quantity: "1.0000" },
+              ],
+            },
+          })
+        return json([])
+      })
+    )
+    renderHome()
+    const tables = await screen.findByRole("region", {
+      name: "Table service today",
+    })
+    const panel = (title: string) =>
+      within(tables).getByRole("heading", { name: title }).closest("div")!
+        .parentElement!.textContent
+    expect(panel("Open tables")).toContain("2")
+    expect(panel("Average bill")).toContain("16.80")
+    const top = within(tables).getByRole("list", { name: "Top items today" })
+    expect(
+      within(top)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent)
+    ).toEqual(["Burger · Regular× 4", "Latte× 1"])
+
+    resetCase()
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.includes("/api/settings")) return json(shopSettingsFixture())
+        if (url.includes("/api/home-summary"))
+          return json({
+            ...zeroSummary,
+            table_service: {
+              open_tables: 0,
+              average_bill: null,
+              top_items: [],
+            },
+          })
+        return json([])
+      })
+    )
+    renderHome()
+    const quiet = await screen.findByRole("region", {
+      name: "Table service today",
+    })
+    expect(
+      within(quiet).getByText("Nothing sold yet today")
+    ).toBeInTheDocument()
+
+    resetCase()
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = String(input)
+        if (url.includes("/api/settings")) return json(shopSettingsFixture())
+        if (url.includes("/api/home-summary"))
+          return json({ ...zeroSummary, table_service: null })
+        return json([])
+      })
+    )
+    renderHome()
+    // The summary has arrived (its counts show) and has no tables.
+    await screen.findAllByText("0")
+    expect(
+      screen.queryByRole("region", { name: "Table service today" })
+    ).not.toBeInTheDocument()
+  })
 })

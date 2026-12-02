@@ -20,8 +20,12 @@ setup("sign in as the sandbox owner", async ({ page }) => {
   // A new account is greeted once. Closing it is remembered on the account,
   // so no journey meets it again.
   // Wait for the signed-in app to render before deciding the dialog is absent.
-  await expect(page.getByRole("main").first()).toBeVisible({ timeout: 30_000 })
+  // The modal welcome can open first and hide the main area from the
+  // accessibility tree, so either one shows the app has rendered.
   const welcome = page.getByRole("dialog", { name: /^Welcome to Kawave/ })
+  await expect(page.getByRole("main").or(welcome).first()).toBeVisible({
+    timeout: 30_000,
+  })
   const firstVisit = await welcome
     .waitFor({ state: "visible", timeout: 3_000 })
     .then(() => true)

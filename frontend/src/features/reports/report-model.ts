@@ -1,11 +1,15 @@
 import {
   Activity01Icon,
   CashierIcon,
+  ChartColumnIcon,
+  Clock01Icon,
   DeliveryReturn01Icon,
+  Layers01Icon,
   HourglassIcon,
   MoneyReceive01Icon,
   ShoppingBag01Icon,
   ShoppingCart01Icon,
+  UserAccountIcon,
 } from "@hugeicons/core-free-icons"
 import type { IconSvgElement } from "@hugeicons/react"
 
@@ -29,10 +33,43 @@ export type ReportKindDefinition = {
 export const REPORT_VIEWS: readonly ReportKindDefinition[] = [
   {
     value: "sales",
-    label: "Sales by item",
-    description: "What sold, where and for how much",
+    label: "Sale lines",
+    description: "Every item sold, sale by sale",
     icon: ShoppingCart01Icon,
     unit: "sale lines",
+    total: "net_sales",
+  },
+  {
+    value: "sales_by_item",
+    label: "Sales by item",
+    description: "Each item's sales added up, best sellers first",
+    icon: ChartColumnIcon,
+    unit: "items",
+    total: "net_sales",
+  },
+  {
+    value: "sales_by_section",
+    label: "Sales by section",
+    description: "Sales added up by menu section or category",
+    icon: Layers01Icon,
+    unit: "sections",
+    total: "net_sales",
+  },
+  {
+    value: "sales_by_hour",
+    label: "Sales by hour",
+    description: "Sales added up by the hour of the day",
+    icon: Clock01Icon,
+    unit: "hours",
+    total: "net_sales",
+  },
+  {
+    value: "sales_by_cashier",
+    label: "Sales by cashier",
+    description: "Sales added up by the staff member who took them",
+    icon: UserAccountIcon,
+    booksOnly: true,
+    unit: "staff members",
     total: "net_sales",
   },
   {
@@ -83,6 +120,11 @@ export const REPORT_VIEWS: readonly ReportKindDefinition[] = [
     unit: "devices",
   },
 ]
+
+/** The summary reports: one row per group, all groups at once. */
+export const SUMMARY_REPORT_KINDS: ReadonlySet<OperationalReportKind> = new Set(
+  ["sales_by_item", "sales_by_section", "sales_by_hour", "sales_by_cashier"]
+)
 
 export function reportView(kind: OperationalReportKind) {
   return REPORT_VIEWS.find((view) => view.value === kind) ?? REPORT_VIEWS[0]

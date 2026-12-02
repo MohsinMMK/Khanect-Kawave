@@ -43,6 +43,15 @@ export const homeEn = {
   "home.overview.devices": "Devices in stock",
   "home.overview.devicesNote": "Available to sell",
 
+  // Table service today
+  "home.tables.region": "Table service today",
+  "home.tables.open": "Open tables",
+  "home.tables.openNote": "Tables with an order open",
+  "home.tables.averageBill": "Average bill",
+  "home.tables.averageBillNote": "Sales today per sale, before tips",
+  "home.tables.topItems": "Top items today",
+  "home.tables.noItems": "Nothing sold yet today",
+
   // Things to do
   "home.alerts.title": "Things to do",
   "home.alerts.note": "Items needing attention",
@@ -153,6 +162,15 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.overview.salesCountNote": "المبيعات المنجزة اليوم",
   "home.overview.devices": "الأجهزة في المخزون",
   "home.overview.devicesNote": "متاحة للبيع",
+
+  // Table service today
+  "home.tables.region": "خدمة الطاولات اليوم",
+  "home.tables.open": "الطاولات المفتوحة",
+  "home.tables.openNote": "طاولات لديها طلب مفتوح",
+  "home.tables.averageBill": "متوسط الفاتورة",
+  "home.tables.averageBillNote": "مبيعات اليوم لكل عملية بيع، قبل الإكراميات",
+  "home.tables.topItems": "الأصناف الأكثر مبيعًا اليوم",
+  "home.tables.noItems": "لم يُبع شيء بعد اليوم",
 
   // Things to do
   "home.alerts.title": "مهام مطلوبة",

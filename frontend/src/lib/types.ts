@@ -1980,6 +1980,10 @@ export type OperationalReportKind =
   | "shifts"
   | "audit"
   | "stock_age"
+  | "sales_by_item"
+  | "sales_by_section"
+  | "sales_by_hour"
+  | "sales_by_cashier"
 
 export type OperationalReportRow = {
   id: string
@@ -2033,6 +2037,13 @@ export type OperationalReportRow = {
   age_days?: number | null
   expiry_status?: "unavailable"
   current_cost?: string | null
+  /** A sales summary group's name: item, section, hour or cashier. */
+  label?: string
+  /** How many sales a summary group comes from. */
+  sales_count?: number
+  /** The shop-time hour (0–23) of a Sales by hour group. */
+  hour?: number
+  sku?: string | null
 }
 
 export type OperationalReport = {
@@ -2067,6 +2078,17 @@ export type HomeSummary = {
   available_devices: number
   catalog_empty: boolean
   parties_empty: boolean
+  /** Today's table-service figures; null when the shop has no tables. */
+  table_service?: TableServiceSummary | null
+}
+
+export type TableServiceSummary = {
+  /** Tables with an open order, across the shop. */
+  open_tables: number
+  /** Today's sales over sales count, tips left out; null with no sales. */
+  average_bill: string | null
+  /** Today's three best-selling items by quantity. */
+  top_items: { name: string; quantity: string }[]
 }
 
 export type ReadinessStep = {

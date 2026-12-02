@@ -848,6 +848,10 @@
         {
           "name": "email::live_tests::production_quota_clock_is_sampled_after_real_row_lock_wait",
           "estimated_seconds": 1.766
+        },
+        {
+          "name": "email::live_tests::binding_mismatch_deadletters_without_send",
+          "estimated_seconds": 1.746
         }
       ]
     },
@@ -1662,8 +1666,8 @@
           "estimated_seconds": 4.0
         },
         {
-          "name": "email::live_tests::binding_mismatch_deadletters_without_send",
-          "estimated_seconds": 1.746
+          "name": "live_tests_z_report::cafe_reports_and_home_add_up_sales_without_the_service_charge",
+          "estimated_seconds": 3.4
         }
       ]
     }

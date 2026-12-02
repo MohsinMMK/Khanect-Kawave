@@ -1,5 +1,5 @@
-//! The till's Z report and tip payouts (café step P4, 0123) on owned
-//! disposable databases only. Never execute these against a developer or
+//! The till's Z report, tip payouts (café step P4, 0123), the café sales
+//! summaries and Home figures, on owned disposable databases only. Never execute these against a developer or
 //! production database.
 use axum::http::{Method, StatusCode};
 use rust_decimal::Decimal;
@@ -437,4 +437,233 @@ async fn closing_a_till_freezes_its_z_report_and_tips_are_paid_out() {
     .await;
     assert_eq!(status, StatusCode::OK, "{legacy}");
     assert_eq!(legacy, json!({"status": "unavailable", "report": null}));
+}
+
+async fn report(
+    router: &axum::Router,
+    cookies: &SessionCookies,
+    kind: &str,
+) -> (StatusCode, Value) {
+    call(
+        router,
+        Method::GET,
+        &format!("/api/reports/operational/{kind}?limit=50"),
+        Value::Null,
+        cookies,
+    )
+    .await
+}
+
+fn money_sum(rows: &Value, field: &str) -> Decimal {
+    rows.as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row[field].as_str().unwrap().parse::<Decimal>().unwrap())
+        .sum()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn cafe_reports_and_home_add_up_sales_without_the_service_charge() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    let (owner, burger) = restaurant(&router, &pool).await;
+    let dine_in = json!({"order_type": "dine_in", "table_label": "T1", "guests": 2});
+
+    // 16.00 of items, a 1.60 service charge and a 3.00 tip.
+    sell(
+        &router,
+        &owner,
+        "r-dine-in",
+        &burger,
+        dine_in.clone(),
+        json!({"service_charge": true, "tip_amount": "3.00"}),
+        json!([{"method": "bank_transfer", "amount": "20.60"}]),
+    )
+    .await;
+    sell(
+        &router,
+        &owner,
+        "r-takeaway",
+        &burger,
+        json!({"order_type": "takeaway"}),
+        json!({}),
+        json!([{"method": "bank_transfer", "amount": "16.00"}]),
+    )
+    .await;
+    let cancelled = sell(
+        &router,
+        &owner,
+        "r-cancelled",
+        &burger,
+        dine_in.clone(),
+        json!({"service_charge": true}),
+        json!([{"method": "bank_transfer", "amount": "17.60"}]),
+    )
+    .await;
+    reverse(&router, &owner, "r-cancel", &cancelled).await;
+
+    // Sale lines carry item revenue only: the charge is its own income.
+    let (status, lines) = report(&router, &owner, "sales").await;
+    assert_eq!(status, StatusCode::OK, "{lines}");
+    assert_eq!(lines["rows"].as_array().unwrap().len(), 2, "{lines}");
+    assert_eq!(
+        money_sum(&lines["rows"], "net_sales"),
+        Decimal::new(3200, 2)
+    );
+
+    let (status, items) = report(&router, &owner, "sales_by_item").await;
+    assert_eq!(status, StatusCode::OK, "{items}");
+    assert_eq!(items["next_cursor"], Value::Null);
+    let rows = items["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{items}");
+    assert_eq!(rows[0]["label"], "Burger · Regular");
+    assert_eq!(rows[0]["sku"], "MTO-Burger");
+    assert_eq!(rows[0]["quantity"], "4.0000");
+    assert_eq!(rows[0]["sales_count"], 2);
+    assert_eq!(rows[0]["gross_sales"], "40.00");
+    assert_eq!(rows[0]["net_sales"], "32.00");
+    assert!(rows[0].get("cost").is_some(), "books roles see cost");
+
+    let (status, sections) = report(&router, &owner, "sales_by_section").await;
+    assert_eq!(status, StatusCode::OK, "{sections}");
+    assert_eq!(sections["rows"][0]["label"], "No section");
+    assert_eq!(sections["rows"][0]["net_sales"], "32.00");
+
+    // Both sales fall in the hour they were recorded (two rows only if the
+    // clock turned the hour between them).
+    let (status, hours) = report(&router, &owner, "sales_by_hour").await;
+    assert_eq!(status, StatusCode::OK, "{hours}");
+    let hour_rows = hours["rows"].as_array().unwrap();
+    assert!(!hour_rows.is_empty() && hour_rows.len() <= 2, "{hours}");
+    assert_eq!(
+        money_sum(&hours["rows"], "net_sales"),
+        Decimal::new(3200, 2)
+    );
+    let first_hour = hour_rows[0]["hour"].as_i64().unwrap();
+    assert!((0..24).contains(&first_hour));
+    assert_eq!(hour_rows[0]["label"], format!("{first_hour:02}:00"));
+
+    let (status, cashiers) = report(&router, &owner, "sales_by_cashier").await;
+    assert_eq!(status, StatusCode::OK, "{cashiers}");
+    assert_eq!(cashiers["rows"][0]["label"], "zreport_owner");
+    assert_eq!(cashiers["rows"][0]["sales_count"], 2);
+
+    // Every group comes at once: a cursor is refused.
+    let (status, body) = call(
+        &router,
+        Method::GET,
+        "/api/reports/operational/sales_by_item?limit=50&cursor=djEJLQlhCQ",
+        Value::Null,
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let response = send(
+        router.clone(),
+        json_request(
+            Method::GET,
+            "/api/reports/operational/sales_by_section?format=csv",
+            Value::Null,
+            Some(&owner),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let csv = String::from_utf8(
+        axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(csv.lines().next().unwrap().contains("net_sales"), "{csv}");
+    assert!(csv.contains("No section"), "{csv}");
+
+    // Cashiers see the summaries without cost, but not who sold what.
+    let owner_id: String =
+        sqlx::query_scalar("SELECT id FROM users WHERE username = 'zreport_owner'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    create_user(
+        &pool,
+        &owner_id,
+        CreateUserRequest {
+            username: "r_cashier".into(),
+            password: "cash-test-password".into(),
+            role: "cashier".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let response = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            "/api/auth/login",
+            json!({"username": "r_cashier", "password": "cash-test-password"}),
+            None,
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let cashier = cookies_from(&response);
+    let (status, items) = report(&router, &cashier, "sales_by_item").await;
+    assert_eq!(status, StatusCode::OK, "{items}");
+    assert!(items["rows"][0].get("cost").is_none(), "{items}");
+    let (status, body) = report(&router, &cashier, "sales_by_cashier").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+
+    // Home: open tables count each table once; the average bill leaves tips
+    // out like the sales figure; top items by quantity.
+    for (key, table) in [("h-1", "T7"), ("h-2", "t7"), ("h-3", "T8")] {
+        let (status, body) = call(
+            &router,
+            Method::POST,
+            "/api/pos-held-carts",
+            json!({"idempotency_key": key, "content": {
+                "schema_version": 1, "party_id": "z-customer",
+                "order_type": "dine_in", "table_label": table,
+                "lines": [{"client_line_id": "l1", "kind": "accessory",
+                           "variant_id": burger, "unit_price": "10.00",
+                           "quantity": "1"}]}}),
+            &owner,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{key}: {body}");
+    }
+    let (status, home) = call(
+        &router,
+        Method::GET,
+        "/api/home-summary",
+        Value::Null,
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{home}");
+    assert_eq!(home["sales_total"], "33.60", "{home}");
+    assert_eq!(home["transactions"], 2);
+    assert_eq!(
+        home["table_service"],
+        json!({"open_tables": 2, "average_bill": "16.80",
+               "top_items": [{"name": "Burger · Regular", "quantity": "4.0000"}]})
+    );
+    sqlx::query("UPDATE shop_settings SET capability_table_service = FALSE WHERE id = 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, home) = call(
+        &router,
+        Method::GET,
+        "/api/home-summary",
+        Value::Null,
+        &owner,
+    )
+    .await;
+    assert_eq!(home["table_service"], Value::Null);
 }

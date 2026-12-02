@@ -9,7 +9,7 @@ import { REPORT_PERIODS, type ReportPeriodPreset } from "./report-period"
 
 /**
  * `/reports` search params: the report, a period preset or exact dates and
- * the search. Defaults (Sales by item, All dates) stay out of the URL. A
+ * the search. Defaults (Sale lines, All dates) stay out of the URL. A
  * preset stays relative, so a shared "Last 7 days" link means the last
  * seven days on the day it is opened. `location` and `balance` are older
  * links: the page moves them into the open view's filters and drops them.
@@ -35,6 +35,10 @@ const REPORT_KINDS: Record<OperationalReportKind, true> = {
   shifts: true,
   audit: true,
   stock_age: true,
+  sales_by_item: true,
+  sales_by_section: true,
+  sales_by_hour: true,
+  sales_by_cashier: true,
 }
 
 export function isReportKind(value: unknown): value is OperationalReportKind {

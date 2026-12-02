@@ -7,6 +7,7 @@ import {
 } from "@/components/workspace-toolbar"
 import { AmountFigure } from "@/components/money-text"
 import { SetupChecklist } from "@/features/home/setup-checklist"
+import { TableServiceTiles } from "@/features/home/table-service-tiles"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link, linkOptions } from "@tanstack/react-router"
@@ -473,6 +474,10 @@ export function HomePage() {
           </RecordPanel>
         </div>
       </section>
+
+      {homeSummary.data?.table_service ? (
+        <TableServiceTiles summary={homeSummary.data.table_service} />
+      ) : null}
 
       <div className="mt-6 grid gap-6 md:grid-cols-2">
         <section aria-labelledby="home-sales-heading">

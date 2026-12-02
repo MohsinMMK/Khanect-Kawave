@@ -1120,7 +1120,29 @@ mod tests {
                 .unwrap();
         assert_eq!(data_after, data_before);
         assert_eq!(other_data_after, other_data_before);
-        assert_eq!(record_counts(&mut first).await, first_counts);
+        // Upgrading past 0122 provisions its two system posting accounts and
+        // nothing else; every other record count is unchanged.
+        let (parties, users, documents, journals, cost_events, accounts) = first_counts;
+        assert_eq!(
+            record_counts(&mut first).await,
+            (
+                parties,
+                users,
+                documents,
+                journals,
+                cost_events,
+                accounts + 2
+            )
+        );
+        let provisioned: Vec<String> = sqlx::query_scalar(
+            "SELECT account_purpose FROM accounts \
+             WHERE account_purpose IN ('tips_payable', 'revenue_service_charge') \
+             ORDER BY account_purpose",
+        )
+        .fetch_all(&mut first)
+        .await
+        .unwrap();
+        assert_eq!(provisioned, ["revenue_service_charge", "tips_payable"]);
         assert_eq!(record_counts(&mut second).await, second_counts);
         assert_eq!(ledger(&mut second).await.unwrap(), other_ledger_before);
         let public_after: Vec<serde_json::Value> = sqlx::query_scalar(

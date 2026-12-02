@@ -114,6 +114,17 @@ const TITLE: Record<OperationalReportKind, (row: Row) => string> = {
   shifts: (row) => text(row.opened_by),
   audit: (row) => text(row.action),
   stock_age: (row) => `${text(row.product_name)} · ${text(row.variant_name)}`,
+  sales_by_item: (row) => text(row.label),
+  sales_by_section: (row) => text(row.label),
+  sales_by_hour: (row) => text(row.label),
+  sales_by_cashier: (row) => text(row.label),
+}
+
+/** "1 sale", "12 sales": how many sales a summary group comes from. */
+function salesCountText(row: Row) {
+  const count = row.sales_count
+  if (typeof count !== "number") return ""
+  return count === 1 ? "1 sale" : `${count} sales`
 }
 
 /** A short line under the title on a list row, by report. */
@@ -126,6 +137,10 @@ const SUBTITLE: Record<OperationalReportKind, (row: Row) => string> = {
   shifts: (row) => formatShop(row.opened_at, ""),
   audit: (row) => text(row.actor, ""),
   stock_age: (row) => reportLocation(row),
+  sales_by_item: salesCountText,
+  sales_by_section: salesCountText,
+  sales_by_hour: salesCountText,
+  sales_by_cashier: salesCountText,
 }
 
 function reportTile(kind: OperationalReportKind) {
@@ -364,6 +379,52 @@ function detailsColumn(): ReportColumn {
   }
 }
 
+/** How many sales a summary group comes from. */
+function salesCountColumn(): ReportColumn {
+  return {
+    id: "sales_count",
+    label: "Sales",
+    icon: Invoice01Icon,
+    width: 120,
+    type: "number",
+    numeric: true,
+    sortable: true,
+    value: (row) => row.sales_count ?? null,
+    cell: (row) => (
+      <DatabaseReadCell numeric>
+        {typeof row.sales_count === "number"
+          ? String(row.sales_count)
+          : UNAVAILABLE}
+      </DatabaseReadCell>
+    ),
+  }
+}
+
+/**
+ * A sales summary's columns: one row per item, section, hour or staff
+ * member, its sales added up on the server over every sale in the period.
+ */
+function summaryColumns(
+  kind: OperationalReportKind,
+  label: string,
+  books: boolean,
+  withQuantity = false
+): ReportColumn[] {
+  return [
+    titleColumn(kind, label),
+    ...(withQuantity ? [quantityColumn()] : []),
+    salesCountColumn(),
+    moneyColumn("gross", "Before discounts", "gross_sales"),
+    moneyColumn("net", "Net sales", "net_sales"),
+    ...(books
+      ? [
+          moneyColumn("cost", "Cost", "cost", Coins01Icon),
+          moneyColumn("margin", "Margin", "margin", PercentIcon),
+        ]
+      : []),
+  ]
+}
+
 /** The plain word for a return's document type, never the raw code (RET-2). */
 export function returnKindLabel(docType: string | null | undefined) {
   if (docType === "sale_return") return "Customer return"
@@ -519,6 +580,14 @@ export function reportColumns(
         },
         ...(books ? [moneyColumn("cost", "Current cost", "current_cost")] : []),
       ]
+    case "sales_by_item":
+      return summaryColumns(kind, "Item", books, true)
+    case "sales_by_section":
+      return summaryColumns(kind, "Section", books)
+    case "sales_by_hour":
+      return summaryColumns(kind, "Hour", books)
+    case "sales_by_cashier":
+      return summaryColumns(kind, "Staff member", books)
   }
 }
 
@@ -531,6 +600,10 @@ const LIST_HIDDEN: Record<OperationalReportKind, string[]> = {
   shifts: ["opening", "expected"],
   audit: ["entity"],
   stock_age: ["details", "location", "expiry"],
+  sales_by_item: ["sales_count", "gross", "cost", "margin"],
+  sales_by_section: ["sales_count", "gross", "cost", "margin"],
+  sales_by_hour: ["sales_count", "gross", "cost", "margin"],
+  sales_by_cashier: ["sales_count", "gross", "cost", "margin"],
 }
 
 function defaultViews(kind: OperationalReportKind): readonly DatabaseView[] {

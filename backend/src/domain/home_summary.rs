@@ -3,7 +3,7 @@ use serde::Serialize;
 use sqlx::{PgPool, Row};
 
 use crate::error::AppError;
-use crate::money::money_string;
+use crate::money::{money_string, quantity_string, round_money};
 
 #[derive(Debug, Serialize)]
 pub struct HomeSummary {
@@ -15,6 +15,25 @@ pub struct HomeSummary {
     pub catalog_empty: bool,
     /// No customer or supplier exists yet.
     pub parties_empty: bool,
+    /// Only for shops with table service: today's café figures.
+    pub table_service: Option<TableServiceSummary>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TableServiceSummary {
+    /// Distinct tables with an open order, whoever took it.
+    pub open_tables: i64,
+    /// Today's sales divided by today's sales count, tips left out like the
+    /// sales figure; none before the first sale.
+    pub average_bill: Option<String>,
+    /// Today's three items sold most by quantity.
+    pub top_items: Vec<TopItem>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TopItem {
+    pub name: String,
+    pub quantity: String,
 }
 
 pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
@@ -51,18 +70,81 @@ pub async fn home_summary(pool: &PgPool) -> Result<HomeSummary, AppError> {
                COUNT(sales.id) AS transactions,
                (SELECT COUNT(*) FROM devices WHERE status = 'available') AS available_devices,
                NOT EXISTS (SELECT 1 FROM products) AS catalog_empty,
-               NOT EXISTS (SELECT 1 FROM parties) AS parties_empty
+               NOT EXISTS (SELECT 1 FROM parties) AS parties_empty,
+               (SELECT capability_table_service FROM shop_settings WHERE id = 1) AS table_service
         FROM sales",
     )
     .fetch_one(pool)
     .await?;
 
+    let sales_total: Decimal = row.try_get("sales_total")?;
+    let transactions: i64 = row.try_get("transactions")?;
+    let table_service = if row.try_get::<Option<bool>, _>("table_service")? == Some(true) {
+        Some(table_service_summary(pool, sales_total, transactions).await?)
+    } else {
+        None
+    };
     Ok(HomeSummary {
-        sales_total: money_string(row.try_get::<Decimal, _>("sales_total")?),
-        transactions: row.try_get("transactions")?,
+        sales_total: money_string(sales_total),
+        transactions,
         available_devices: row.try_get("available_devices")?,
         catalog_empty: row.try_get("catalog_empty")?,
         parties_empty: row.try_get("parties_empty")?,
+        table_service,
+    })
+}
+
+async fn table_service_summary(
+    pool: &PgPool,
+    sales_total: Decimal,
+    transactions: i64,
+) -> Result<TableServiceSummary, AppError> {
+    // An order holds its table until it is sold or discarded; the same table
+    // written twice ("T1", "t1") is one table, as the order list shows it.
+    let open_tables: i64 = sqlx::query_scalar(
+        "SELECT COUNT(DISTINCT lower(table_label)) FROM pos_held_carts
+         WHERE status = 'open' AND table_label IS NOT NULL",
+    )
+    .fetch_one(pool)
+    .await?;
+    // Today's sales on the same rule as the sales figure above: business
+    // date today, cancelled sales left out. Items only, by quantity.
+    let top = sqlx::query(
+        "SELECT MIN(COALESCE(dl.identity_snapshot->>'service_name',
+                    NULLIF(concat_ws(' · ', dl.identity_snapshot->>'product_name',
+                        dl.identity_snapshot->>'variant_name'), ''),
+                    'Item')) AS name,
+                SUM(dl.quantity) AS quantity
+         FROM documents d JOIN document_lines dl ON dl.document_id = d.id
+         WHERE d.doc_type = 'sale' AND d.status = 'posted'
+           AND dl.line_kind IN ('device', 'accessory', 'service')
+           AND NOT EXISTS (SELECT 1 FROM documents rev
+                           WHERE rev.originating_document_id = d.id
+                             AND rev.doc_type = 'reversal' AND rev.status = 'posted')
+           AND (d.transaction_date = (now() AT TIME ZONE business_time_zone())::date
+                OR (d.transaction_date IS NULL
+                    AND d.posted_at >= (((now() AT TIME ZONE business_time_zone())::date)::timestamp AT TIME ZONE business_time_zone())
+                    AND d.posted_at < ((((now() AT TIME ZONE business_time_zone())::date + 1)::timestamp) AT TIME ZONE business_time_zone())))
+         GROUP BY COALESCE(dl.service_id, dl.variant_id, dl.identity_snapshot->>'product_name')
+         ORDER BY SUM(dl.quantity) DESC, MIN(dl.identity_snapshot->>'product_name')
+         LIMIT 3",
+    )
+    .fetch_all(pool)
+    .await?;
+    let top_items = top
+        .into_iter()
+        .map(|row| {
+            Ok(TopItem {
+                name: row.try_get("name")?,
+                quantity: quantity_string(row.try_get("quantity")?),
+            })
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok(TableServiceSummary {
+        open_tables,
+        average_bill: (transactions > 0)
+            .then(|| money_string(round_money(sales_total / Decimal::from(transactions)))),
+        top_items,
     })
 }
 

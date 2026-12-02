@@ -57,6 +57,7 @@ import { ReportMenu } from "./report-menu"
 import {
   REPORT_PAGE_SIZE,
   REPORT_VIEWS,
+  SUMMARY_REPORT_KINDS,
   reportView,
   reportViewsStorageKey,
 } from "./report-model"
@@ -426,8 +427,13 @@ export function OperationalReportsWorkspace({
       legacy={legacy}
       onShownRows={setShownRows}
       footer={footer}
-      // Till history and the Activity log have no document to open.
-      onOpenRow={kind === "shifts" || kind === "audit" ? undefined : openRow}
+      // Till history, the Activity log and the sales summaries have no
+      // document to open.
+      onOpenRow={
+        kind === "shifts" || kind === "audit" || SUMMARY_REPORT_KINDS.has(kind)
+          ? undefined
+          : openRow
+      }
       titleBand={{
         actions: (
           <ReportMenu kind={kind} reports={reports} onChoose={openKind} />

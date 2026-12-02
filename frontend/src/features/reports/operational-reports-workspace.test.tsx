@@ -261,7 +261,7 @@ describe("OperationalReportsWorkspace", () => {
     const user = userEvent.setup()
 
     expect(
-      await screen.findByRole("button", { name: "Report: Sales by item" })
+      await screen.findByRole("button", { name: "Report: Sale lines" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Period: All dates" })
@@ -270,7 +270,7 @@ describe("OperationalReportsWorkspace", () => {
       screen.queryByRole("button", { name: "Apply filters" })
     ).not.toBeInTheDocument()
     expect(
-      await screen.findByRole("table", { name: "Sales by item" })
+      await screen.findByRole("table", { name: "Sale lines" })
     ).toBeInTheDocument()
     expect(await screen.findByDisplayValue("Report item · Each")).toBeVisible()
     expect(screen.getByRole("button", { name: "List" })).toBeInTheDocument()
@@ -300,9 +300,7 @@ describe("OperationalReportsWorkspace", () => {
     ).not.toBeInTheDocument()
 
     // Books roles may open every report.
-    await user.click(
-      screen.getByRole("button", { name: "Report: Sales by item" })
-    )
+    await user.click(screen.getByRole("button", { name: "Report: Sale lines" }))
     expect(
       await screen.findByRole("menuitemradio", { name: "Activity log" })
     ).toBeInTheDocument()
@@ -364,9 +362,7 @@ describe("OperationalReportsWorkspace", () => {
       screen.queryByRole("button", { name: "Margin" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("QAR 100.00")).not.toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Report: Sales by item" })
-    )
+    await user.click(screen.getByRole("button", { name: "Report: Sale lines" }))
     expect(
       await screen.findByRole("menuitemradio", { name: "Returns" })
     ).toBeInTheDocument()
@@ -375,6 +371,75 @@ describe("OperationalReportsWorkspace", () => {
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("menuitemradio", { name: "Purchases" })
+    ).not.toBeInTheDocument()
+    // Anyone may add up sales by hour; only the books see them by cashier.
+    expect(
+      screen.getByRole("menuitemradio", { name: "Sales by hour" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("menuitemradio", { name: "Sales by cashier" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("adds up sales by hour on the server, all groups at once", async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.endsWith("/api/inventory/locations")) return json([])
+      return json({
+        ...report(null),
+        kind: "sales_by_hour",
+        rows: [
+          {
+            id: "hour:9",
+            label: "09:00",
+            hour: 9,
+            sales_count: 1,
+            gross_sales: "20.00",
+            net_sales: "16.00",
+            cost: "6.00",
+            margin: "10.00",
+          },
+          {
+            id: "hour:13",
+            label: "13:00",
+            hour: 13,
+            sales_count: 3,
+            gross_sales: "60.00",
+            net_sales: "48.00",
+            cost: null,
+            margin: null,
+          },
+        ],
+      })
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    renderWorkspace("/?kind=sales_by_hour")
+
+    expect(
+      await screen.findByRole("table", { name: "Sales by hour" })
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("textbox", { name: "Hour" })
+          .map((input) => (input as HTMLInputElement).value)
+      ).toEqual(["09:00", "13:00"])
+    )
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/api/reports/operational/sales_by_hour"),
+      expect.anything()
+    )
+    // Every group came at once: the total shows and nothing more loads.
+    expect(await screen.findByText(/^Total of shown rows:/)).toHaveTextContent(
+      "Total of shown rows: QAR 64.00"
+    )
+    expect(
+      screen.queryByRole("button", { name: "Load more" })
+    ).not.toBeInTheDocument()
+    // A group with an uncosted line shows no margin rather than a wrong one.
+    expect(screen.getByText("QAR 10.00")).toBeInTheDocument()
+    // A group is no document, so a row opens nothing.
+    expect(
+      screen.queryByRole("button", { name: /^Open 09:00/ })
     ).not.toBeInTheDocument()
   })
 
@@ -610,7 +675,7 @@ describe("OperationalReportsWorkspace", () => {
     const user = userEvent.setup()
     const router = renderWorkspace()
 
-    await chooseReport(user, "Sales by item", "Money owed")
+    await chooseReport(user, "Sale lines", "Money owed")
     expect(await screen.findByDisplayValue("Customer balance")).toBeVisible()
     expect(router.state.location.search).toEqual({ kind: "dues" })
     expect(

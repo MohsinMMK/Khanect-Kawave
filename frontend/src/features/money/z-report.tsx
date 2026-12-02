@@ -173,7 +173,7 @@ function ZRows({ label, rows }: { label: string; rows: readonly Row[] }) {
       <SectionTitle level={4} size="sm" className="mb-2">
         {label}
       </SectionTitle>
-      <dl className="flex flex-col gap-1.5 text-sm">
+      <dl className="flex flex-col gap-2 text-sm">
         {rows.map(([name, value, count]) => (
           <div key={name} className="flex items-baseline justify-between gap-4">
             <dt className="text-muted-foreground">

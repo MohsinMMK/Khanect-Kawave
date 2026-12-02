@@ -162,6 +162,14 @@ Owner decision of 18 October 2026:
 - A table and guests (1 to 99) belong to dine in only. Order facts are refused while table service is off and on a sale that fulfils an accepted quotation.
 - Order facts are display only: no ledger, stock or report rule reads them.
 
+## Tips, service charge and Z reports
+
+- Owner decision D4 (2 Dec 2026): a tip is money owed to staff (Tips owed to staff, a liability), never income; a service charge is its own income line (Service charge income).
+- The service charge is the shop's percent (above 0, at most 50; off when unset) of the items after discount. It applies only to a direct sale with an order type, and only to dine in while the shop keeps it dine-in only. The cashier may remove it from a sale; the till only asks for it, and the server works out the amount from the shop's setting, refusing it when the setting is off or the order type does not qualify.
+- Net sales, item reports and margins leave out both the tip and the service charge; Home sales leave out tips. Cancelling a sale reverses its tip and service charge with the rest.
+- Tips are paid out only as cash from the open till, never more than the tips owed, and one payout at a time. Tips owed may fall below zero when a tipped sale is cancelled after its tip was paid; no payout is allowed until new tips bring it back above zero.
+- Closing a till freezes its Z report with the next Z number; a Z report is never changed or deleted. It covers sales posted while the till was open, and a cancellation counts in the shift its reversal was posted.
+
 ## Internal transfers
 
 - Same-business transfers only; ownership continues in transit. Transit cannot be sold or reserved.
