@@ -85,6 +85,7 @@ import {
 } from "./catalog-category-database"
 import { CatalogCategorySheet } from "./catalog-category-sheet"
 import { customQueryKey } from "@/components/database/database-custom-query"
+import { useShopCapabilities } from "@/lib/settings-query"
 import {
   CATALOG_LEGACY_FILTER_KEYS,
   CATALOG_REGISTER_WORDS,
@@ -708,6 +709,7 @@ export function CatalogWorkspace({
     () => catalogItemGroups(brandList, productList, categoryList),
     [brandList, productList, categoryList]
   )
+  const devicesOn = useShopCapabilities().device_identity
   // Every role that sells may read the reference cost (owner decision,
   // 12 Nov 2026).
   const builtInProductColumns = useMemo(
@@ -715,8 +717,8 @@ export function CatalogWorkspace({
     [editing]
   )
   const builtInItemColumns = useMemo(
-    () => catalogItemColumns({ cost: true }, editing),
-    [editing]
+    () => catalogItemColumns({ cost: true, devices: devicesOn }, editing),
+    [editing, devicesOn]
   )
   // The shop's own properties follow the built-in columns. These registers
   // load whole, so the engine filters and sorts their columns in the
@@ -1216,11 +1218,7 @@ export function CatalogWorkspace({
   const itemNav = (registerNav?: CatalogPeekNav): CatalogPeekNav | undefined =>
     hostProduct && itemSheetId
       ? {
-          ids: [...hostProduct.items]
-            .sort((left, right) =>
-              catalogCollator.compare(left.name, right.name)
-            )
-            .map((item) => item.id),
+          ids: hostProduct.items.map((item) => item.id),
           currentId: itemSheetId,
           onSwitch: (id) => changeRecords({ item: id }),
         }

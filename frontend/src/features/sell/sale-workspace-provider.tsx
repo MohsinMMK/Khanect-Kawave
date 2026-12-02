@@ -184,7 +184,7 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
               onOpenChange={changeOpen}
               title="New sale"
               icon={ShoppingCart01Icon}
-              counter={{ size: "lg", phoneSizing: "content" }}
+              counter={{ size: "xl", phoneSizing: "content" }}
               returnFocusRef={returnFocusRef}
               footer={<SaleLoadingFooter onClose={() => changeOpen(false)} />}
               showMobileClose={false}

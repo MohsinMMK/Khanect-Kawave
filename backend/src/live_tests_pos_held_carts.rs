@@ -425,6 +425,21 @@ async fn live_tests_pos_held_carts_scope_cas_discard() {
     table_order["order_type"] = json!("dine_in");
     table_order["table_label"] = json!("Terrace 4");
     table_order["lines"][0]["note"] = json!("No onions");
+    // Tables are refused while the shop has table service off.
+    let (status, refused) = call(
+        &router,
+        Method::POST,
+        "/api/pos-held-carts",
+        json!({"idempotency_key":"table-order-off","content":table_order.clone()}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(refused["error"]["code"], "validation_failed", "{refused}");
+    sqlx::query("UPDATE shop_settings SET capability_table_service = TRUE WHERE id = 1")
+        .execute(&pool)
+        .await
+        .unwrap();
     let (status, held_table) = call(
         &router,
         Method::POST,
@@ -455,6 +470,33 @@ async fn live_tests_pos_held_carts_scope_cas_discard() {
             .await
             .unwrap();
     assert_eq!(stored, (Some("dine_in".into()), Some("Terrace 4".into())));
+    // Once table service is off again, the order keeps its table on save but
+    // cannot move to a new one.
+    sqlx::query("UPDATE shop_settings SET capability_table_service = FALSE WHERE id = 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let table_path = format!("/api/pos-held-carts/{}", held_table["id"].as_str().unwrap());
+    let (status, kept) = call(
+        &router,
+        Method::PUT,
+        &table_path,
+        json!({"expected_version":1,"content":table_order.clone()}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    let mut moved = table_order.clone();
+    moved["table_label"] = json!("Terrace 5");
+    let (status, refused) = call(
+        &router,
+        Method::PUT,
+        &table_path,
+        json!({"expected_version":2,"content":moved}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
     // Concurrent discards serialize, both succeed, audit/version happen once.
     let discard_path = format!("{path}?expected_version=2");
     let (first, second) = tokio::join!(

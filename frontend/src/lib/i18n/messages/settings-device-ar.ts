@@ -109,6 +109,8 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.system.averageCost": "متوسط التكلفة",
   "settings.system.averageCostHelp":
     "متوسط السعر المدفوع للإكسسوارات في كل موقع.",
+  "settings.system.averageCostHelpItems":
+    "متوسط السعر المدفوع للمخزون في كل موقع.",
   "settings.system.checks": "الفحوصات الفنية",
   "settings.system.openChecks": "فتح الفحوصات الفنية",
 

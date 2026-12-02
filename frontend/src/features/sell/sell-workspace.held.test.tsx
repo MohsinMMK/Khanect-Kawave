@@ -31,6 +31,7 @@ describe("persisted held sales", () => {
       cashSessions?: import("@/lib/types").CashSessionView[]
       tenderIntent?: import("@/lib/types").PosHeldCartContent["tender_intent"]
       tableService?: boolean
+      services?: boolean
     } = {}
   ) {
     const holds: Record<string, unknown>[] = []
@@ -71,7 +72,8 @@ describe("persisted held sales", () => {
                   device_identity: false,
                   trade_ins: false,
                   warranties: false,
-                  immediate_services: false,
+                  // The table order adds a service line, so Services stay on.
+                  immediate_services: options.services ?? true,
                   delivery: false,
                   table_service: true,
                 },
@@ -330,6 +332,13 @@ describe("persisted held sales", () => {
       held_cart_id: "held",
       held_cart_version: 2,
     })
+  })
+
+  it("leaves the Service tab out when the shop's Services switch is off", async () => {
+    heldFixture({ tableService: true, services: false })
+    renderSellWorkspace("owner")
+    expect(await screen.findByRole("radio", { name: "Dine in" })).toBeChecked()
+    expect(screen.queryByRole("tab", { name: "Service" })).toBeNull()
   })
 
   it("sends a table order to the kitchen, prints only changes and lists it by table", async () => {

@@ -511,6 +511,33 @@ async fn load_view_tx(
     view_from_row(&row)
 }
 
+/// Tables and order types belong to table service. While the shop has it off,
+/// a held cart may not gain a table or order type; one it already holds (kept
+/// from before the switch was turned off) may stay or be cleared.
+async fn require_table_service_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    facts: &HeldCartDerivedFacts,
+    stored: Option<(Option<String>, Option<String>)>,
+) -> Result<(), AppError> {
+    let (stored_type, stored_table) = stored.unwrap_or((None, None));
+    let adds_type = facts.order_type.is_some() && facts.order_type != stored_type;
+    let adds_table = facts.table_label.is_some() && facts.table_label != stored_table;
+    if !adds_type && !adds_table {
+        return Ok(());
+    }
+    let enabled: bool =
+        sqlx::query_scalar("SELECT capability_table_service FROM shop_settings WHERE id=1")
+            .fetch_one(&mut **tx)
+            .await?;
+    if enabled {
+        Ok(())
+    } else {
+        Err(AppError::validation(
+            "Tables are turned off. Remove the table and order type, or turn on Tables and kitchen tickets in Settings.",
+        ))
+    }
+}
+
 /// Idempotent on creator + key. Only create, discard and consume are audited;
 /// autosave updates are not.
 pub async fn create_pos_held_cart(
@@ -545,6 +572,7 @@ pub async fn create_pos_held_cart(
         tx.commit().await?;
         return Ok(view);
     }
+    require_table_service_tx(&mut tx, &facts, None).await?;
     let id = new_id();
     sqlx::query(
         "INSERT INTO pos_held_carts
@@ -637,6 +665,12 @@ pub async fn update_pos_held_cart(
     let facts = validate_content(&request.content)?;
     let mut tx = pool.begin().await?;
     lock_open_held_cart_tx(&mut tx, actor, id, request.expected_version).await?;
+    let stored: (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT order_type, table_label FROM pos_held_carts WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    require_table_service_tx(&mut tx, &facts, Some(stored)).await?;
     let updated = sqlx::query(
         "UPDATE pos_held_carts
          SET party_id = $3, content = $4, line_count = $5, estimated_gross = $6,

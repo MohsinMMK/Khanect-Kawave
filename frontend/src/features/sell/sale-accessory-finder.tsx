@@ -6,6 +6,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { SectionTitle } from "@/components/workspace-heading"
 import { CatalogBrandTile } from "@/features/catalog/catalog-registers"
+import { useShopCapabilities } from "@/lib/settings-query"
 import type { CatalogAttribute } from "@/lib/types"
 import { BrandMark } from "./sale-brand-mark"
 import {
@@ -41,6 +42,20 @@ export type AccessoryChoice = {
 type AccessoryFilters = { type: string; brand: string }
 
 const NO_FILTERS: AccessoryFilters = { type: "", brand: "" }
+
+/**
+ * A counted item is an "accessory" only beside devices; a shop without
+ * device tracking (a café, a grocer) sells plain items.
+ */
+function useStockNoun(): { one: string; many: string } {
+  return useShopCapabilities().device_identity
+    ? { one: "accessory", many: "accessories" }
+    : { one: "item", many: "items" }
+}
+
+function capitalized(word: string): string {
+  return `${word.charAt(0).toUpperCase()}${word.slice(1)}`
+}
 
 function searchFields(choice: AccessoryChoice): string[] {
   return [
@@ -180,18 +195,19 @@ function AccessorySearch({
   )
   const shown = useMemo(() => results.slice(0, LIST_LIMIT), [results])
   const unavailable = status !== "success" || !choices.length
+  const noun = useStockNoun()
 
   let summary: string
-  if (status === "pending") summary = "Loading accessories…"
-  else if (status === "error") summary = "Could not load accessories."
-  else if (!choices.length) summary = "No accessories to sell yet."
+  if (status === "pending") summary = `Loading ${noun.many}…`
+  else if (status === "error") summary = `Could not load ${noun.many}.`
+  else if (!choices.length) summary = `No ${noun.many} to sell yet.`
   else
     summary = finderSummary({
       total: choices.length,
       narrowed,
       results: results.length,
       shown: shown.length,
-      noun: ["accessory", "accessories"],
+      noun: [noun.one, noun.many],
     })
 
   return (
@@ -201,10 +217,10 @@ function AccessorySearch({
     >
       <FinderSearch
         id={searchId}
-        label="Find an accessory"
+        label={`Find ${noun.one === "item" ? "an item" : "an accessory"}`}
         placeholder="Name, brand, type, item code or barcode"
-        triggerLabel="Show accessories"
-        listLabel="Accessories"
+        triggerLabel={`Show ${noun.many}`}
+        listLabel={capitalized(noun.many)}
         shown={shown}
         query={query}
         onQueryChange={setQuery}
@@ -278,6 +294,7 @@ function ChosenAccessory({
   disabled?: boolean
   onChange: () => void
 }) {
+  const noun = useStockNoun()
   const facts = [
     { name: "Brand", value: choice.brand },
     { name: "Type", value: choice.type },
@@ -291,7 +308,7 @@ function ChosenAccessory({
       variant="muted"
       padding="sm"
       spacing="compact"
-      render={<section aria-label="Chosen accessory" />}
+      render={<section aria-label={`Chosen ${noun.one}`} />}
       className="flex flex-col"
     >
       <div className="flex items-start gap-3">
@@ -312,7 +329,7 @@ function ChosenAccessory({
           type="button"
           size="sm"
           variant="outline"
-          aria-label={`Change accessory, ${choice.title} chosen`}
+          aria-label={`Change ${noun.one}, ${choice.title} chosen`}
           disabled={disabled}
           onClick={onChange}
         >

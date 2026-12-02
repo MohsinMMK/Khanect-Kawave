@@ -61,6 +61,17 @@ describe("System information valuation", () => {
     expect(screen.queryByText(/accountant review/i)).not.toBeInTheDocument()
     cleanup()
 
+    await renderSystem(
+      settings({
+        capabilities: { device_identity: false },
+      } as Partial<ShopSettings>)
+    )
+    expect(
+      screen.getByText("Average price paid for stock at each location.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/accessories/i)).not.toBeInTheDocument()
+    cleanup()
+
     await renderSystem(settings({ accessory_cost_method: "latest_purchase" }))
     expect(screen.getByText("Latest purchase")).toBeInTheDocument()
     expect(

@@ -66,6 +66,7 @@ export const homeEn = {
   "home.stock.purchaseNote":
     "Add stock you bought from a supplier, and what you paid",
   "home.stock.addItemNote": "Add a product, accessory or service to sell",
+  "home.stock.addItemNoteGeneral": "Add a product or service to sell",
   "home.stock.addSupplierNote": "Save a business you buy stock from",
   "home.stock.browseCatalog": "Browse catalog",
   "home.stock.catalogNote": "Find products, accessories and services",
@@ -176,6 +177,7 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.stock.purchaseNote":
     "أضف المخزون الذي اشتريته من مورد والمبلغ الذي دفعته",
   "home.stock.addItemNote": "أضف منتجًا أو إكسسوارًا أو خدمة للبيع",
+  "home.stock.addItemNoteGeneral": "أضف منتجًا أو خدمة للبيع",
   "home.stock.addSupplierNote": "احفظ شركة تشتري منها المخزون",
   "home.stock.browseCatalog": "تصفح الأصناف",
   "home.stock.catalogNote": "ابحث عن المنتجات والإكسسوارات والخدمات",

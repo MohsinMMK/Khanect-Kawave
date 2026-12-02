@@ -53,11 +53,11 @@ describe("catalog product rows", () => {
     expect(rows.every((row) => row.kind === "product")).toBe(true)
   })
 
-  it("unfolds a product to its items by name, whatever their status", () => {
+  it("unfolds a product to its items in the order they were added, whatever their status", () => {
     const tree = catalogProductTree()
     const children = tree.childrenOf(iphone, 0)
     const items = children?.rows ?? []
-    expect(ids(items)).toEqual(["item:v-iphone-black", "item:v-iphone-blue"])
+    expect(ids(items)).toEqual(["item:v-iphone-blue", "item:v-iphone-black"])
     expect(tree.childrenOf(items[0], 1)).toBeNull()
     expect(children?.noun).toEqual(["item", "items"])
     expect(children?.add).toBeUndefined()
@@ -73,11 +73,11 @@ describe("catalog product rows", () => {
   it("opens a product row as a product and an item row as an item", () => {
     const [item] = itemsOf(iphone)
     expect(catalogProductRecordOf(iphone)).toEqual({ product: "p-iphone" })
-    expect(catalogProductRecordOf(item)).toEqual({ item: "v-iphone-black" })
+    expect(catalogProductRecordOf(item)).toEqual({ item: "v-iphone-blue" })
   })
 
   it("mutes archived products and items", () => {
-    const [blackItem] = itemsOf(iphone)
+    const [, blackItem] = itemsOf(iphone)
     expect(catalogProductMuted(iphone)).toBe(false)
     expect(catalogProductMuted(accessory)).toBe(true)
     expect(catalogProductMuted(blackItem)).toBe(true)
@@ -86,7 +86,7 @@ describe("catalog product rows", () => {
   it("names a row with its brand or its product", () => {
     const [item] = itemsOf(iphone)
     expect(catalogProductRowLabel(iphone)).toBe("iPhone 15, Apple")
-    expect(catalogProductRowLabel(item)).toBe("iPhone 15 Black, iPhone 15")
+    expect(catalogProductRowLabel(item)).toBe("iPhone 15 Blue, iPhone 15")
   })
 })
 
@@ -223,7 +223,7 @@ describe("catalog product definition", () => {
     const columns = catalogProductColumns()
     const cost = columns.find((column) => column.id === "cost")
     const price = columns.find((column) => column.id === "price")
-    const [, blue] = itemsOf(iphone)
+    const [blue] = itemsOf(iphone)
     expect(cost?.value(blue)).toBe(2800)
     expect(cost?.value(iphone)).toBeNull()
     expect(price?.value(iphone)).toBe(3200)

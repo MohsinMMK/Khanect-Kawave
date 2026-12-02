@@ -978,10 +978,12 @@ pub async fn commit_import(
         };
         let variant_id = new_id();
         sqlx::query(
+            // Each row gets its own time (not the transaction's), so a
+            // product's sizes list in the order the file gives them.
             "INSERT INTO variants (id, product_id, trim_id, sku, barcode, name, tracking_mode,
              condition_default, required_identifier_kind, base_unit_id, stock_precision_class,
-             base_selling_price, unit_configuration_version)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+             base_selling_price, unit_configuration_version, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,clock_timestamp())",
         )
         .bind(&variant_id)
         .bind(product_id)

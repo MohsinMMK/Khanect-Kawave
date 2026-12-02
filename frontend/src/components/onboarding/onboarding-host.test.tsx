@@ -35,6 +35,12 @@ vi.mock("@tanstack/react-router", () => ({
     }),
 }))
 
+// The host asks for the home summary to decide whether to show the owner's
+// first steps; an empty answer keeps them shown.
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({ data: undefined }),
+}))
+
 vi.mock("./use-onboarding", () => ({
   useOnboarding: () => ({
     ready: true,

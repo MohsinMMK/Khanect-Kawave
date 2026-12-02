@@ -88,6 +88,7 @@ import {
 import { PostingReview } from "@/components/posting-review"
 import { ErrorAlert } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -333,9 +334,22 @@ export function SellWorkspace({
     queryFn: fetchPosQuickKeys,
     staleTime: STALE.reference,
   })
+  // With Services switched off (Settings, Features) the Service tab is gone
+  // and so are service keys; a resumed sale keeps the service lines it has.
+  const servicesOn = capabilities.immediate_services
   const quickKeyPages = useMemo(
-    () => (quickKeys.data?.pages ?? []).filter((page) => page.keys.length),
-    [quickKeys.data]
+    () =>
+      (quickKeys.data?.pages ?? [])
+        .map((page) =>
+          servicesOn
+            ? page
+            : {
+                ...page,
+                keys: page.keys.filter((key) => key.kind !== "service"),
+              }
+        )
+        .filter((page) => page.keys.length),
+    [quickKeys.data, servicesOn]
   )
   const hasQuickKeys = quickKeyPages.length > 0
   // With device tracking off the Device tab is gone and without quick keys
@@ -346,7 +360,8 @@ export function SellWorkspace({
       ? capabilities.device_identity
         ? "device"
         : "accessory"
-      : chosenItemTab === "device" && !capabilities.device_identity
+      : (chosenItemTab === "device" && !capabilities.device_identity) ||
+          (chosenItemTab === "service" && !servicesOn)
         ? "accessory"
         : chosenItemTab
   const [addedItemMessage, setAddedItemMessage] = useState("")
@@ -1989,7 +2004,9 @@ export function SellWorkspace({
         title="New sale"
         icon={ShoppingCart01Icon}
         counter={{
-          size: checkoutStep === 0 && lines.length === 0 ? "lg" : "xl",
+          // One width from the first key press on: the sheet never widens as
+          // the first item lands, so the keys stay where the hand expects.
+          size: "xl",
           phoneSizing: "content",
         }}
         pending={checkoutPending}
@@ -2437,7 +2454,9 @@ export function SellWorkspace({
           spellCheck={false}
           dir="ltr"
           enterKeyHint="search"
-          placeholder="Accessory barcode"
+          placeholder={
+            capabilities.device_identity ? "Accessory barcode" : "Barcode"
+          }
           aria-invalid={Boolean(barcodeScanError)}
           aria-describedby="sell-barcode-scan-note"
           onChange={(event) => {
@@ -2475,8 +2494,12 @@ export function SellWorkspace({
             variant="ghost"
             aria-label={
               barcodeScanPending
-                ? "Finding accessory"
-                : "Scan accessory barcode with camera"
+                ? capabilities.device_identity
+                  ? "Finding accessory"
+                  : "Finding item"
+                : capabilities.device_identity
+                  ? "Scan accessory barcode with camera"
+                  : "Scan barcode with camera"
             }
             aria-haspopup="dialog"
             aria-expanded={barcodeCameraOpen}
@@ -2495,14 +2518,18 @@ export function SellWorkspace({
         <FieldError id="sell-barcode-scan-note">{barcodeScanError}</FieldError>
       ) : (
         <FieldDescription id="sell-barcode-scan-note">
-          Scan or type the barcode and press Enter to pick the accessory. A
-          scanner ends each code with the key chosen in Settings → Printer and
-          scanner.
+          Scan or type the barcode and press Enter to pick the{" "}
+          {capabilities.device_identity ? "accessory" : "item"}. A scanner ends
+          each code with the key chosen in Settings → Printer and scanner.
         </FieldDescription>
       )}
       {barcodeCameraOpen ? (
         <IdentifierCameraScanner
-          title="Scan accessory barcode"
+          title={
+            capabilities.device_identity
+              ? "Scan accessory barcode"
+              : "Scan barcode"
+          }
           description="Point the camera at the barcode on the box."
           onOpenChange={setBarcodeCameraOpen}
           onScan={(code) => {
@@ -2649,7 +2676,9 @@ export function SellWorkspace({
         }
         footer={completionFooter ?? checkoutFooter}
         counter={{
-          size: checkoutStep === 0 && lines.length === 0 ? "lg" : "xl",
+          // One width from the first key press on: the sheet never widens as
+          // the first item lands, so the keys stay where the hand expects.
+          size: "xl",
           phoneSizing: checkoutStep === 0 ? "content" : "fill",
         }}
         // Review and the posted result already fill the footer; the header
@@ -2663,7 +2692,7 @@ export function SellWorkspace({
             ref={saleRegionRef}
             className={cn(
               "grid min-w-0 gap-6",
-              checkoutStep === 0 && lines.length > 0 && "lg:grid-cols-2"
+              checkoutStep === 0 && "lg:grid-cols-2"
             )}
           >
             {promotionReviewRequired ? (
@@ -2861,9 +2890,14 @@ export function SellWorkspace({
                       </Button>
                     </div>
                   </div>
+                  {/* Wide screens show the cart beside the keys, so the line is
+                      only heard there; showing it would push the keys down. */}
                   <p
                     role="status"
-                    className="text-xs font-medium text-muted-foreground"
+                    className={cn(
+                      "text-xs font-medium text-muted-foreground",
+                      checkoutStep === 0 && "lg:sr-only"
+                    )}
                   >
                     {addedItemMessage}
                   </p>
@@ -2890,7 +2924,9 @@ export function SellWorkspace({
                       <TabsTrigger value="accessory">
                         {capabilities.device_identity ? "Accessory" : "Item"}
                       </TabsTrigger>
-                      <TabsTrigger value="service">Service</TabsTrigger>
+                      {servicesOn ? (
+                        <TabsTrigger value="service">Service</TabsTrigger>
+                      ) : null}
                     </TabsList>
                     {hasQuickKeys ? (
                       <TabsContent value="keys" variant="form">
@@ -3409,8 +3445,13 @@ export function SellWorkspace({
               // A cart line saving on its own keeps its fields, and the
               // seller's focus; everything else waits on checkoutPending.
               disabled={checkoutPending && !cartEditPending}
-              hidden={checkoutStep === 0 && lines.length === 0}
-              className="min-w-0"
+              // An empty cart keeps its column on wide screens (so nothing
+              // moves when the first item lands) and stays out of the way on
+              // narrow ones.
+              className={cn(
+                "min-w-0",
+                checkoutStep === 0 && lines.length === 0 && "max-lg:hidden"
+              )}
             >
               {checkoutStep === 0 ? (
                 <section
@@ -3427,20 +3468,28 @@ export function SellWorkspace({
                       Your cart
                     </SectionTitle>
                   </div>
-                  <SellCart
-                    lines={lines}
-                    lineAmount={lineAmount}
-                    onRemove={removeLine}
-                    onConfirm={confirmLine}
-                    onSaveAccessory={saveAccessoryEdit}
-                    onSaveService={saveServiceEdit}
-                    onSaveDevice={saveDeviceEdit}
-                    locked={checkoutPending || promotionReviewRequired}
-                    onEditPendingChange={handleCartEditPending}
-                    devicesShown={capabilities.device_identity}
-                    onSaveNote={tableService ? saveLineNote : undefined}
-                    onNoteInvalid={tableService ? markNoteInvalid : undefined}
-                  />
+                  {lines.length === 0 ? (
+                    <Empty variant="compact">
+                      <EmptyHeader>
+                        <EmptyTitle>No items yet</EmptyTitle>
+                      </EmptyHeader>
+                    </Empty>
+                  ) : (
+                    <SellCart
+                      lines={lines}
+                      lineAmount={lineAmount}
+                      onRemove={removeLine}
+                      onConfirm={confirmLine}
+                      onSaveAccessory={saveAccessoryEdit}
+                      onSaveService={saveServiceEdit}
+                      onSaveDevice={saveDeviceEdit}
+                      locked={checkoutPending || promotionReviewRequired}
+                      onEditPendingChange={handleCartEditPending}
+                      devicesShown={capabilities.device_identity}
+                      onSaveNote={tableService ? saveLineNote : undefined}
+                      onNoteInvalid={tableService ? markNoteInvalid : undefined}
+                    />
+                  )}
                 </section>
               ) : null}
               {checkoutStep === 1 ? (

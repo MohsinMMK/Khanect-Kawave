@@ -25,6 +25,7 @@ import { keys } from "@/lib/query-keys"
 import { staffLabel } from "@/lib/staff-labels"
 import type { Brand, Product, Service, Variant } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
+import { useShopCapabilities } from "@/lib/settings-query"
 
 import {
   CATALOG_BRAND_VIEWS_STORAGE_KEY,
@@ -330,7 +331,8 @@ export function ItemProperties({
       : []),
   ]
 
-  const [title, ...rest] = catalogItemColumns({ cost: true })
+  const devices = useShopCapabilities().device_identity
+  const [title, ...rest] = catalogItemColumns({ cost: true, devices })
   const columns: DatabaseColumn<CatalogItemRow>[] = [
     title,
     ownColumn("item_name", "Name", TextIcon, (row, wrapped) => (
@@ -529,15 +531,25 @@ export function ProductProperties({
     }),
     ...shared.columns,
   ]
+  // The shop's own product properties follow the built-in ones, as on the
+  // register and an item's page.
+  const custom = useCustomProperties({
+    kind: "catalog_product",
+    columns,
+    rowId: (row: CatalogProductRow) =>
+      row.kind === "product" ? row.summary.id : "",
+    canWrite,
+    editable: (row) => row.kind === "product",
+  })
   return (
     <div className="flex flex-col gap-2">
       <DatabaseProperties
         row={productRowOf(summary)}
-        columns={columns}
+        columns={custom.columns}
         views={views}
         label="Product details"
         idPrefix="product-properties"
-        addNew={shared.addNew}
+        addNew={[shared.addNew, custom.addNew]}
       />
       {shared.adding}
     </div>

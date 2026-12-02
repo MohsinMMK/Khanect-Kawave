@@ -385,6 +385,56 @@ async fn product_brand_patch_and_renamed_brand_import_on_postgres18() {
             .await
             .unwrap();
     assert_eq!(variant_product, product.id);
+
+    // Sizes imported together list in the file's order, not by item code.
+    let size_rows: Vec<catalog_import::CatalogImportRow> = [
+        ("SIZE-C", "Small"),
+        ("SIZE-A", "Medium"),
+        ("SIZE-B", "Large"),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(index, (sku, size))| {
+        serde_json::from_value(serde_json::json!({
+            "row_number": index + 1, "product_name":"Karak", "brand":"House", "sku": sku,
+            "variant_name": size, "tracking_mode":"quantity", "condition_default":"new"
+        }))
+        .unwrap()
+    })
+    .collect();
+    let size_preview = catalog_import::preview_import(
+        &pool,
+        CatalogImportPreviewRequest {
+            rows: size_rows.clone(),
+            services: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(size_preview.error_count, 0);
+    catalog_import::commit_import(
+        &pool,
+        "brand-owner",
+        CatalogImportCommitRequest {
+            idempotency_key: "size-order-import-1".into(),
+            preview_token: size_preview.preview_token,
+            rows: size_rows,
+            services: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+    let karak: String = sqlx::query_scalar("SELECT product_id FROM variants WHERE sku = 'SIZE-A'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let sizes: Vec<String> = crate::domain::catalog::list_variants(&pool, Some(&karak))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|variant| variant.name)
+        .collect();
+    assert_eq!(sizes, ["Small", "Medium", "Large"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

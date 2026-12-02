@@ -295,7 +295,12 @@ export function VariantEditSheet({
                 ...(devicesOn || draft.tracking_mode === "serialized"
                   ? [{ value: "serialized", label: "Device (IMEI or serial)" }]
                   : []),
-                { value: "quantity", label: "Accessory (counted by quantity)" },
+                {
+                  value: "quantity",
+                  label: devicesOn
+                    ? "Accessory (counted by quantity)"
+                    : "Counted by quantity",
+                },
               ]}
             />
           </RecordFieldRow>

@@ -826,6 +826,9 @@ async fn variant_has_quantity_history<'e>(
     .await?)
 }
 
+/// A product's items (its sizes, colours or editions) in the order they were
+/// added, so "Small, Medium, Large" stays that way instead of turning A to Z.
+/// Items saved in the same instant fall back to their item codes.
 pub async fn list_variants(
     pool: &PgPool,
     product_id: Option<&str>,
@@ -839,7 +842,7 @@ pub async fn list_variants(
              FROM variants v
              LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
              LEFT JOIN product_trims t ON t.id = v.trim_id
-             WHERE v.product_id = $1 ORDER BY v.sku",
+             WHERE v.product_id = $1 ORDER BY v.created_at, v.sku, v.id",
         )
         .bind(product_id)
         .fetch_all(pool)
@@ -853,7 +856,7 @@ pub async fn list_variants(
              FROM variants v
              LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
              LEFT JOIN product_trims t ON t.id = v.trim_id
-             ORDER BY v.sku",
+             ORDER BY v.created_at, v.sku, v.id",
         )
         .fetch_all(pool)
         .await?

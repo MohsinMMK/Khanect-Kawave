@@ -160,6 +160,23 @@ describe("WelcomeDialog", () => {
     return { onClose, onTour }
   }
 
+  it("leaves the owner's first steps out of a shop already in use", async () => {
+    render(
+      <WelcomeDialog
+        name="Mona"
+        onClose={vi.fn()}
+        onTour={vi.fn()}
+        open
+        role="owner"
+        shopInUse
+      />
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Welcome to Kawave, Mona" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("What to do first")).not.toBeInTheDocument()
+  })
+
   it("walks an owner through every slide and ends on the tour", async () => {
     const user = userEvent.setup()
     const { onTour, onClose } = renderWelcome("owner")

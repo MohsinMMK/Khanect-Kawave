@@ -36,7 +36,12 @@ function accessoryValuation(
   if (settings.accessory_cost_method === "moving_weighted_average")
     return {
       label: t("settings.system.averageCost"),
-      description: t("settings.system.averageCostHelp"),
+      // Phones are costed one by one, so only a shop that tracks them
+      // averages "accessories"; elsewhere every item is averaged.
+      description:
+        settings.capabilities?.device_identity === false
+          ? t("settings.system.averageCostHelpItems")
+          : t("settings.system.averageCostHelp"),
     }
   return { label: formatStatusLabel(settings.accessory_cost_method) }
 }

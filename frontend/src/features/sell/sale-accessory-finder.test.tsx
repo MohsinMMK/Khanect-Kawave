@@ -7,6 +7,13 @@ import {
   type AccessoryChoice,
 } from "./sale-accessory-finder"
 
+const capabilities = vi.hoisted(() => ({ device_identity: true }))
+
+// A phone shop calls its stock accessories; other shops call them items.
+vi.mock("@/lib/settings-query", () => ({
+  useShopCapabilities: () => capabilities,
+}))
+
 function choice(
   id: string,
   title: string,
@@ -194,5 +201,18 @@ describe("SaleAccessoryFinder", () => {
     )
     await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }))
     expect(onRetry).toHaveBeenCalled()
+  })
+
+  it("calls stock items in a shop that does not track phones", () => {
+    capabilities.device_identity = false
+    try {
+      render(<Harness />)
+      expect(
+        screen.getByLabelText("Find an item", { selector: "input" })
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/accessor/i)).not.toBeInTheDocument()
+    } finally {
+      capabilities.device_identity = true
+    }
   })
 })

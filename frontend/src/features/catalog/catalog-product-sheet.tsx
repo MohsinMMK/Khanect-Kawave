@@ -42,17 +42,14 @@ import {
 } from "@/components/ui/dropdown-menu"
 
 import { newInvoiceForItemLink } from "@/features/invoices/invoice-links"
+import { useShopCapabilities } from "@/lib/settings-query"
 
 import {
   catalogItemColumns,
   type CatalogItemRow,
 } from "./catalog-item-database"
 import { CatalogProductTile } from "./catalog-registers"
-import {
-  catalogCollator,
-  productBrandName,
-  type ProductSummary,
-} from "./catalog-register-model"
+import { productBrandName, type ProductSummary } from "./catalog-register-model"
 import type { CatalogActionDefinition, CatalogPeekNav } from "./catalog-views"
 import { ProductProperties } from "./catalog-properties"
 import { useProductSave } from "./product-save"
@@ -95,6 +92,10 @@ const PRODUCT_ITEMS_TABLE_STORAGE_KEY = "kawave.catalog.product-items.table.v1"
  * status columns, read only. A row opens the item.
  */
 const PRODUCT_ITEM_COLUMNS = catalogItemColumns({ cost: false })
+const PRODUCT_ITEM_COLUMNS_NO_DEVICES = catalogItemColumns({
+  cost: false,
+  devices: false,
+})
   .filter((column) =>
     ["name", "sku", "price", "tracking", "status"].includes(column.id)
   )
@@ -416,10 +417,14 @@ function ProductSections({
   onOpenItem: (variantId: string) => void
   onAddItem: (productId: string) => void
 }) {
+  const devicesOn = useShopCapabilities().device_identity
   const product = summary.product
-  const items: CatalogItemRow[] = [...summary.items]
-    .sort((left, right) => catalogCollator.compare(left.name, right.name))
-    .map((variant) => ({ ...variant, product }))
+  // In the order they were added (the server's), so sizes read Small,
+  // Medium, Large rather than A to Z.
+  const items: CatalogItemRow[] = summary.items.map((variant) => ({
+    ...variant,
+    product,
+  }))
 
   return (
     <RecordSections>
@@ -442,7 +447,9 @@ function ProductSections({
           ) : null
         }
         storageKey={PRODUCT_ITEMS_TABLE_STORAGE_KEY}
-        columns={PRODUCT_ITEM_COLUMNS}
+        columns={
+          devicesOn ? PRODUCT_ITEM_COLUMNS : PRODUCT_ITEM_COLUMNS_NO_DEVICES
+        }
         rows={items}
         rowId={(row) => row.id}
         rowLabel={(row) => row.name}

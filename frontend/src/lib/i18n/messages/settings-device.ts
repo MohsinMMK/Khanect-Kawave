@@ -114,6 +114,8 @@ export const settingsDeviceEn = {
   "settings.system.averageCost": "Average cost",
   "settings.system.averageCostHelp":
     "Average price paid for accessories at each location.",
+  "settings.system.averageCostHelpItems":
+    "Average price paid for stock at each location.",
   "settings.system.checks": "Technical checks",
   "settings.system.openChecks": "Open technical checks",
 

@@ -112,10 +112,13 @@ export function WelcomeDialog({
   onClose,
   onTour,
   onClosed,
+  shopInUse = false,
 }: {
   open: boolean
   name: string
   role: Role
+  /** The shop already has items, so the owner's first steps are left out. */
+  shopInUse?: boolean
   /** Closed without the tour: Not now, Escape or the close button. */
   onClose: () => void
   /** Show me around. */
@@ -131,6 +134,8 @@ export function WelcomeDialog({
   const slide = slides[index]!
   const last = index === slides.length - 1
   const shortcut = usesCommandKey() ? "⌘K" : "Ctrl K"
+  // The owner's first steps ("Add your products…") are for an empty shop.
+  const showFirstStep = role !== "owner" || !shopInUse
   // Next and Take the tour share this; Back leaves on the first slide and
   // Next on the last, so focus moves here rather than falling to the page.
   const primary = useRef<HTMLButtonElement>(null)
@@ -193,7 +198,7 @@ export function WelcomeDialog({
                 {t(slide.text, { shortcut })}
               </DialogDescription>
             </div>
-            {slide.key === "welcome" ? (
+            {slide.key === "welcome" && showFirstStep ? (
               <p className="flex flex-col gap-1 text-sm">
                 <span className="font-medium">
                   {t("onboarding.welcome.first")}

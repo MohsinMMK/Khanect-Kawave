@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import {
   type ComponentProps,
@@ -13,6 +14,8 @@ import { subscribeOnboarding } from "@/components/onboarding/onboarding-bus"
 import type { SpotlightTour as LoadedTour } from "@/components/onboarding/spotlight-tour"
 import { useOnboarding } from "@/components/onboarding/use-onboarding"
 import type { WelcomeDialog as LoadedWelcome } from "@/components/onboarding/welcome-dialog"
+import { fetchHomeSummary } from "@/lib/api"
+import { keys } from "@/lib/query-keys"
 import type { Role } from "@/lib/types"
 
 // Both load only when they are about to show. If one cannot load, nothing
@@ -83,6 +86,15 @@ export function OnboardingHost({ name, role }: { name: string; role: Role }) {
 
   const firstVisit = ready && onHome && !seen("welcome") && !touring
   const welcomeOpen = welcomeAsked || firstVisit
+  // A shop that already has items (brought in, or set up by another owner)
+  // skips the owner's "Add your products…" first steps. Home reads the same
+  // summary, so it is usually already loaded.
+  const summary = useQuery({
+    queryKey: keys.homeSummary,
+    queryFn: fetchHomeSummary,
+    enabled: welcomeOpen && role === "owner",
+  })
+  const shopInUse = summary.data?.catalog_empty === false
 
   const closeWelcome = (thenTour: boolean) => {
     mark("welcome")
@@ -105,6 +117,7 @@ export function OnboardingHost({ name, role }: { name: string; role: Role }) {
           onTour={() => closeWelcome(true)}
           open={welcomeOpen}
           role={role}
+          shopInUse={shopInUse}
         />
       ) : null}
       {touring && homeShown ? (

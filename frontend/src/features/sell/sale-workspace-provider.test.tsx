@@ -235,7 +235,7 @@ describe("global sale workspace", () => {
     expect(await screen.findByRole("tab", { name: "Service" })).toBeVisible()
     observer.disconnect()
     expect(sawLoading).toBe(true)
-    expect([...widths]).toEqual(["lg"])
+    expect([...widths]).toEqual(["xl"])
   })
 
   it("starts a sale for a customer chosen first and keeps them on the draft", async () => {

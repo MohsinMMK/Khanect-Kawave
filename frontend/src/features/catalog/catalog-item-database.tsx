@@ -271,10 +271,12 @@ const column = propertyColumn<CatalogItemRow>
  * Unit, IMEI or serial, Status); Barcode, Brand, Category and Cost price
  * are new and start hidden. `cost` adds the Cost price (the owner's
  * reference cost, never posted), which every role that sells may read
- * (owner decision, 12 Nov 2026), so a page passes true today.
+ * (owner decision, 12 Nov 2026), so a page passes true today. `devices`
+ * is the shop's device tracking: without it a counted item's Tracking reads
+ * "By quantity", not the phone shop's "Accessory".
  */
 export function catalogItemColumns(
-  access: { cost: boolean } = { cost: true },
+  access: { cost: boolean; devices?: boolean } = { cost: true },
   editing: CatalogEditing = CATALOG_READ_ONLY
 ): DatabaseColumn<CatalogItemRow>[] {
   const editable = (row: CatalogItemRow) => editing.canWrite && row.is_active
@@ -360,7 +362,10 @@ export function catalogItemColumns(
       label: "Tracking",
       icon: Layers01Icon,
       width: 130,
-      read: (row) => staffLabel(row.tracking_mode),
+      read: (row) =>
+        row.tracking_mode === "quantity" && access.devices === false
+          ? "By quantity"
+          : staffLabel(row.tracking_mode),
     }),
     column({
       type: "text",

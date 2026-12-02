@@ -533,7 +533,11 @@ export function HomePage() {
             {books && canAddItems ? (
               <TaskLink
                 title={t("shell.addItem")}
-                description={t("home.stock.addItemNote")}
+                description={t(
+                  devicesOn
+                    ? "home.stock.addItemNote"
+                    : "home.stock.addItemNoteGeneral"
+                )}
                 icon={Package01Icon}
                 link={homeTaskLinks.addItem}
               />

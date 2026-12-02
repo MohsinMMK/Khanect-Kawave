@@ -75,9 +75,10 @@ const HELD_STATUS: readonly DatabaseOption[] = [
 
 /**
  * The held sales table's columns on the shared database: the customer
- * first, then whether the sale is on screen, its size, its estimated
- * subtotal, who held it (books roles see everyone's) and when, and the
- * row's Resume and Discard. Every cell only shows.
+ * first and the row's Resume and Discard beside it, so they stay in reach
+ * on a narrow till without scrolling sideways; then whether the sale is on
+ * screen, its size, its estimated subtotal, who held it (books roles see
+ * everyone's) and when. Every cell only shows.
  */
 function heldColumns({
   booksRole,
@@ -118,6 +119,15 @@ function heldColumns({
           </DatabaseReadCell>
         </span>
       ),
+    },
+    {
+      id: "actions",
+      label: "Actions",
+      icon: Settings02Icon,
+      width: 190,
+      noRules: true,
+      value: () => null,
+      cell: (cart) => <DatabaseReadCell>{actions(cart)}</DatabaseReadCell>,
     },
     ...(tables
       ? [
@@ -225,15 +235,6 @@ function heldColumns({
           </time>
         </DatabaseReadCell>
       ),
-    },
-    {
-      id: "actions",
-      label: "Actions",
-      icon: Settings02Icon,
-      width: 200,
-      noRules: true,
-      value: () => null,
-      cell: (cart) => <DatabaseReadCell>{actions(cart)}</DatabaseReadCell>,
     },
   ]
 }

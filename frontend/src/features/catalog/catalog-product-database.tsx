@@ -165,9 +165,10 @@ export function catalogProductTree(
       if (level > 0 || row.kind !== "product") return null
       return {
         noun: ["item", "items"],
-        rows: [...row.summary.items]
-          .sort((left, right) => catalogCollator.compare(left.name, right.name))
-          .map((variant) => productItemRowOf(variant, row.summary.product)),
+        // In the order they were added, as the server lists them.
+        rows: row.summary.items.map((variant) =>
+          productItemRowOf(variant, row.summary.product)
+        ),
         add: onNew
           ? [{ label: "New item", onSelect: () => onNew(row) }]
           : undefined,
