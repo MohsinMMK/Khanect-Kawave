@@ -11,7 +11,11 @@ import { ApiRequestError } from "@/lib/http"
 import { setShopLocation } from "@/lib/shop-location"
 import type { Variant } from "@/lib/types"
 
-import { quantityWithPriceLabel, readScaleLabelScan } from "./scale-label-scan"
+import {
+  isKilogramUnit,
+  quantityWithPriceLabel,
+  readScaleLabelScan,
+} from "./scale-label-scan"
 
 vi.mock("@/lib/api", () => ({
   fetchVariantByBarcode: vi.fn(),
@@ -48,8 +52,16 @@ function savedPrice(price: string | null) {
   })
 }
 
-const measured = async () => "measured" as const
-const whole = async () => "whole" as const
+const measured = async () => ({
+  precision: "measured" as const,
+  name: "Kilogram",
+  symbol: "kg",
+})
+const whole = async () => ({
+  precision: "whole" as const,
+  name: "Piece",
+  symbol: "pc",
+})
 
 describe("reading a scale label in Sell", () => {
   beforeEach(() => {
@@ -69,7 +81,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: "999",
         customerId: "",
-        precisionOf: measured,
+        unitOf: measured,
       })
     ).toBeNull()
     window.localStorage.clear()
@@ -77,7 +89,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123401250"),
         customerId: "",
-        precisionOf: measured,
+        unitOf: measured,
       })
     ).toBeNull()
   })
@@ -88,7 +100,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123401250"),
         customerId: "",
-        precisionOf: measured,
+        unitOf: measured,
       })
     ).toEqual({
       status: "found",
@@ -100,13 +112,36 @@ describe("reading a scale label in Sell", () => {
     expect(fetchVariantByBarcode).toHaveBeenCalledWith("1234")
   })
 
+  it("refuses a weight label for an item sold in another measured unit", async () => {
+    setup({})
+    expect(
+      await readScaleLabelScan({
+        barcode: label("200123401250"),
+        customerId: "",
+        unitOf: async () => ({
+          precision: "measured",
+          name: "Gram",
+          symbol: "g",
+        }),
+      })
+    ).toEqual({
+      status: "rejected",
+      message: expect.stringMatching(
+        /^Cheese is sold in g, but a weight label reads kilograms/
+      ),
+    })
+    expect(
+      isKilogramUnit({ precision: "measured", name: "كيلو", symbol: null })
+    ).toBe(true)
+  })
+
   it("refuses a weight for a whole-unit item and an unknown code", async () => {
     setup({})
     expect(
       await readScaleLabelScan({
         barcode: label("200123401250"),
         customerId: "",
-        precisionOf: whole,
+        unitOf: whole,
       })
     ).toEqual({
       status: "rejected",
@@ -116,7 +151,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200999901250"),
         customerId: "",
-        precisionOf: measured,
+        unitOf: measured,
       })
     ).toEqual({
       status: "rejected",
@@ -137,7 +172,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123401000"),
         customerId: "customer",
-        precisionOf: measured,
+        unitOf: measured,
       })
     ).toEqual({
       status: "found",
@@ -152,7 +187,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123401500"),
         customerId: "",
-        precisionOf: whole,
+        unitOf: whole,
       })
     ).toEqual({
       status: "found",
@@ -164,7 +199,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123401200"),
         customerId: "",
-        precisionOf: whole,
+        unitOf: whole,
       })
     ).toEqual({
       status: "rejected",
@@ -177,7 +212,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123400750"),
         customerId: "",
-        precisionOf: measured,
+        unitOf: measured,
       })
     ).toEqual({
       status: "found",
@@ -191,7 +226,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123401000"),
         customerId: "",
-        precisionOf: measured,
+        unitOf: measured,
       })
     ).toEqual({
       status: "rejected",
@@ -203,7 +238,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123401000"),
         customerId: "",
-        precisionOf: measured,
+        unitOf: measured,
       })
     ).toEqual({
       status: "rejected",
@@ -224,7 +259,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123401000"),
         customerId: "",
-        precisionOf: measured,
+        unitOf: measured,
       })
     ).toEqual({
       status: "found",
@@ -244,7 +279,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123401250"),
         customerId: "",
-        precisionOf: measured,
+        unitOf: measured,
       })
     ).toEqual({
       status: "rejected",
@@ -254,7 +289,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123401250"),
         customerId: "",
-        precisionOf: async () => null,
+        unitOf: async () => null,
       })
     ).toEqual({
       status: "rejected",
@@ -267,7 +302,7 @@ describe("reading a scale label in Sell", () => {
       await readScaleLabelScan({
         barcode: label("200123401250"),
         customerId: "",
-        precisionOf: measured,
+        unitOf: measured,
       })
     ).toEqual({
       status: "rejected",

@@ -247,7 +247,8 @@ export const settingsDeviceEn = {
   "settings.devices.scaleGroup": "Scale labels",
   "settings.devices.scale.read": "Read scale labels",
   "settings.devices.scale.prefix": "Label starts with",
-  "settings.devices.scale.prefixInvalid": "Enter one or two digits.",
+  "settings.devices.scale.prefixInvalid":
+    "Use 2, 20 to 29, 02 or 04, the in-store barcode ranges.",
   "settings.devices.scale.codeDigits": "Item code digits",
   "settings.devices.scale.codeDigitsHelp":
     "Save the same code as the item's barcode in Catalog.",

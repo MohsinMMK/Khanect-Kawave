@@ -238,7 +238,8 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.devices.scaleGroup": "ملصقات الميزان",
   "settings.devices.scale.read": "قراءة ملصقات الميزان",
   "settings.devices.scale.prefix": "يبدأ الملصق بـ",
-  "settings.devices.scale.prefixInvalid": "أدخل رقمًا أو رقمين.",
+  "settings.devices.scale.prefixInvalid":
+    "استخدم 2 أو من 20 إلى 29 أو 02 أو 04، وهي نطاقات باركود المتجر.",
   "settings.devices.scale.codeDigits": "عدد أرقام رمز الصنف",
   "settings.devices.scale.codeDigitsHelp":
     "احفظ الرمز نفسه باركودًا للصنف في الكتالوج.",

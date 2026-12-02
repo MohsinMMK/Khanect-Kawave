@@ -255,10 +255,18 @@ describe("DeviceInputSection", () => {
     // A wrong prefix is refused and Escape puts the saved one back.
     await user.clear(prefix)
     await user.type(prefix, "x{Enter}")
-    expect(screen.getByText("Enter one or two digits.")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Use 2, 20 to 29, 02 or 04, the in-store barcode ranges."
+      )
+    ).toBeInTheDocument()
     await user.keyboard("{Escape}")
     expect(prefix).toHaveValue("2")
-    expect(screen.queryByText("Enter one or two digits.")).toBeNull()
+    expect(
+      screen.queryByText(
+        "Use 2, 20 to 29, 02 or 04, the in-store barcode ranges."
+      )
+    ).toBeNull()
 
     await user.click(screen.getByRole("radio", { name: "Price" }))
     expect(

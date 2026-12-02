@@ -4,6 +4,7 @@ import {
   DEFAULT_SCALE_LABEL_CONFIG,
   SCALE_LABEL_STORAGE_KEY,
   ean13CheckDigit,
+  isScaleLabelPrefix,
   isValidEan13,
   parseScaleLabel,
   readScaleLabelConfig,
@@ -72,6 +73,15 @@ describe("scale labels", () => {
     expect(
       parseScaleLabel(label("200123401250"), DEFAULT_SCALE_LABEL_CONFIG, 2)
     ).toBeNull()
+  })
+
+  it("accepts only the in-store number ranges as a prefix", () => {
+    for (const prefix of ["2", "20", "21", "29", "02", "04"]) {
+      expect(isScaleLabelPrefix(prefix)).toBe(true)
+    }
+    for (const prefix of ["", "6", "62", "0", "03", "1", "200", "2a"]) {
+      expect(isScaleLabelPrefix(prefix)).toBe(false)
+    }
   })
 
   it("tries the item code as printed, then without leading zeros", () => {

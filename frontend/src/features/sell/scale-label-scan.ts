@@ -26,6 +26,34 @@ export type ScaleLabelScan =
     }
   | { status: "rejected"; message: string }
 
+/** What a scale label needs to know about an item's unit. */
+export type ScaleLabelUnit = {
+  precision: "whole" | "measured"
+  name: string | null
+  symbol: string | null
+}
+
+const KILOGRAM_UNITS = new Set([
+  "kg",
+  "kgs",
+  "kilo",
+  "kilos",
+  "kilogram",
+  "kilograms",
+  "كغ",
+  "كجم",
+  "كيلو",
+  "كيلوغرام",
+  "كيلوجرام",
+])
+
+/** A weight label prints kilograms, so only an item sold by the kg takes it. */
+export function isKilogramUnit(unit: ScaleLabelUnit) {
+  return [unit.symbol, unit.name].some(
+    (value) => value != null && KILOGRAM_UNITS.has(value.trim().toLowerCase())
+  )
+}
+
 const CHECK_FAILED_MESSAGE =
   "Couldn't check the scale label. Check the connection and scan again."
 
@@ -47,11 +75,11 @@ async function itemWithBarcode(code: string): Promise<Variant | null> {
 export async function readScaleLabelScan({
   barcode,
   customerId,
-  precisionOf,
+  unitOf,
 }: {
   barcode: string
   customerId: string
-  precisionOf: (variantId: string) => Promise<"whole" | "measured" | null>
+  unitOf: (variantId: string) => Promise<ScaleLabelUnit | null>
 }): Promise<ScaleLabelScan | null> {
   const label = parseScaleLabel(
     barcode,
@@ -79,19 +107,25 @@ export async function readScaleLabelScan({
       }
     }
 
-    const precision = await precisionOf(variant.id)
-    if (precision === null) {
+    const unit = await unitOf(variant.id)
+    if (unit === null) {
       return {
         status: "rejected",
         message: `${variant.name} has no unit yet. Set its unit in Catalog, then scan again.`,
       }
     }
-    const measured = precision === "measured"
+    const measured = unit.precision === "measured"
     if (label.kind === "weight") {
       if (!measured) {
         return {
           status: "rejected",
           message: `${variant.name} is sold in whole units, so a weight label can't be used. Give it a measured unit, such as kg, in Catalog.`,
+        }
+      }
+      if (!isKilogramUnit(unit)) {
+        return {
+          status: "rejected",
+          message: `${variant.name} is sold in ${unit.symbol || unit.name}, but a weight label reads kilograms. Sell it by the kg, or enter the quantity by hand.`,
         }
       }
       return { status: "found", variant, quantity: label.amount, price: null }

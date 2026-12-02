@@ -374,6 +374,33 @@ async fn restaurant_turns_on_tables_and_never_tracks_devices() {
     .await
     .expect_err("a device in stock keeps tracking on");
     assert_eq!(refused.status, StatusCode::CONFLICT, "{refused:?}");
+
+    // A shop saved before that check, with tracking already off and the
+    // device still in stock, cannot become a restaurant either.
+    sqlx::query(
+        "UPDATE shop_settings SET business_profile = 'general_retail',
+                capability_device_identity = FALSE, capability_trade_ins = FALSE,
+                capability_warranties = FALSE
+          WHERE id = 1",
+    )
+    .execute(&pool)
+    .await
+    .expect("a retail shop with tracking off and a device in stock");
+    let refused = patch_settings(
+        &pool,
+        &actor_id,
+        settings_patch(serde_json::json!({"business_profile": "restaurant"})),
+    )
+    .await
+    .expect_err("a device in stock blocks becoming a restaurant");
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{refused:?}");
+    assert!(
+        refused
+            .message
+            .ends_with("before you make this shop a restaurant."),
+        "{refused:?}"
+    );
+
     sqlx::query("UPDATE devices SET status = 'written_off', location_id = NULL, location_provenance = NULL WHERE variant_id = 'cap-phone'")
         .execute(&pool)
         .await

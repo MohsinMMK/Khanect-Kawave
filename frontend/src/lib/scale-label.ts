@@ -11,7 +11,10 @@ export type ScaleLabelValue = "weight" | "price"
 
 export type ScaleLabelConfig = {
   enabled: boolean
-  /** One or two digits the label starts with, such as "2" or "21". */
+  /**
+   * The in-store number range the label starts with: "2", "20" to "29",
+   * "02" or "04". Codes outside these ranges are real product barcodes.
+   */
   prefix: string
   codeDigits: 4 | 5 | 6
   value: ScaleLabelValue
@@ -30,8 +33,9 @@ export const DEFAULT_SCALE_LABEL_CONFIG: ScaleLabelConfig = {
   weightDecimals: 3,
 }
 
+/** GS1 keeps these EAN-13 ranges for a shop's own labels, such as scales. */
 export function isScaleLabelPrefix(value: string) {
-  return /^\d{1,2}$/.test(value)
+  return /^(2\d?|02|04)$/.test(value)
 }
 
 function isConfig(value: unknown): value is ScaleLabelConfig {

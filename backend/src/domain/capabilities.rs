@@ -64,6 +64,19 @@ pub async fn is_enabled(
         .unwrap_or(capability.when_unset()))
 }
 
+/// Reads one switch with a share lock on the settings row, for a write that
+/// reports an off switch as a row issue rather than refusing outright. The
+/// caller must be inside a transaction for the lock to last.
+pub async fn is_enabled_locked(
+    connection: &mut PgConnection,
+    capability: Capability,
+) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar::<_, bool>(capability.read_sql(true))
+        .fetch_optional(&mut *connection)
+        .await?
+        .unwrap_or(capability.when_unset()))
+}
+
 /// Refuses the write when the switch is off. Takes a share lock on the
 /// settings row, so a Features save that turns the switch off waits for this
 /// transaction, and this one waits for a save already in progress.

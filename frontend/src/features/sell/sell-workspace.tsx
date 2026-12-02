@@ -180,7 +180,11 @@ import {
   validateAccessoryDraft,
   validateServiceDraft,
 } from "./sale-item-lookup"
-import { quantityWithPriceLabel, readScaleLabelScan } from "./scale-label-scan"
+import {
+  quantityWithPriceLabel,
+  readScaleLabelScan,
+  type ScaleLabelUnit,
+} from "./scale-label-scan"
 import { useSalePosting } from "./use-sale-posting"
 import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
 import {
@@ -387,15 +391,20 @@ export function SellWorkspace({
     }
   }
   /** A scanned item's unit precision, read fresh enough for a scale label. */
-  async function scannedItemPrecision(variantId: string) {
+  async function scannedItemUnit(
+    variantId: string
+  ): Promise<ScaleLabelUnit | null> {
     const profiles = await queryClient.fetchQuery({
       queryKey: keys.catalogUnitProfiles,
       queryFn: fetchVariantUnitProfiles,
     })
-    return (
-      profiles.find((profile) => profile.variant_id === variantId)
-        ?.stock_precision_class ?? null
-    )
+    const profile = profiles.find((entry) => entry.variant_id === variantId)
+    if (!profile?.stock_precision_class) return null
+    return {
+      precision: profile.stock_precision_class,
+      name: profile.base_unit_name,
+      symbol: profile.base_unit_symbol,
+    }
   }
   /**
    * What the last scale label filled in: its item, quantity and, for a price
@@ -1005,7 +1014,7 @@ export function SellWorkspace({
             ? await readScaleLabelScan({
                 barcode,
                 customerId: partyId,
-                precisionOf: scannedItemPrecision,
+                unitOf: scannedItemUnit,
               })
             : null
         if (scale?.status !== "found") {
@@ -1365,7 +1374,9 @@ export function SellWorkspace({
     const customerChanged = () => customerChangeSequence.current !== sequence
     try {
       const precision =
-        key.kind === "variant" ? await scannedItemPrecision(key.id) : null
+        key.kind === "variant"
+          ? ((await scannedItemUnit(key.id))?.precision ?? null)
+          : null
       if (precision === "measured") {
         if (customerChanged()) setQuickKeyError(CART_CHANGED_DURING_ADD_MESSAGE)
         else openQuickKeyInForm(key)

@@ -238,14 +238,18 @@ async fn validate_import(
     connection: &mut PgConnection,
     rows: &[CatalogImportRow],
     services: &[ServiceImportRow],
+    lock_settings: bool,
 ) -> Result<Validation, AppError> {
     let token = import_token(rows, services);
     let mut issues = Vec::new();
-    let devices_on = super::capabilities::is_enabled(
-        &mut *connection,
-        super::capabilities::Capability::DeviceIdentity,
-    )
-    .await?;
+    // A commit holds the switch for its whole transaction, so tracking can't
+    // be turned off between this check and the serial items it creates.
+    let device_identity = super::capabilities::Capability::DeviceIdentity;
+    let devices_on = if lock_settings {
+        super::capabilities::is_enabled_locked(&mut *connection, device_identity).await?
+    } else {
+        super::capabilities::is_enabled(&mut *connection, device_identity).await?
+    };
     if rows.is_empty() && services.is_empty() {
         add_issue(
             &mut issues,
@@ -797,7 +801,8 @@ pub async fn preview_import(
     request: CatalogImportPreviewRequest,
 ) -> Result<CatalogImportPreview, AppError> {
     let mut connection = pool.acquire().await?;
-    let validated = validate_import(&mut connection, &request.rows, &request.services).await?;
+    let validated =
+        validate_import(&mut connection, &request.rows, &request.services, false).await?;
     Ok(validated.preview)
 }
 
@@ -853,7 +858,7 @@ pub async fn commit_import(
     )
         .execute(&mut *tx)
         .await?;
-    let validation = validate_import(&mut tx, &request.rows, &request.services).await?;
+    let validation = validate_import(&mut tx, &request.rows, &request.services, true).await?;
     if validation.preview.error_count > 0 {
         return Err(AppError::conflict(
             "This import is out of date. Preview the file again.",

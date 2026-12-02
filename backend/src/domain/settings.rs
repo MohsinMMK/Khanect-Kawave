@@ -433,8 +433,18 @@ pub async fn patch_settings_tx(
         None => current.capabilities,
     };
     validate_capabilities(business_profile, &capabilities)?;
-    if devices_were_on && !capabilities.device_identity {
-        refuse_devices_in_stock(tx).await?;
+    // A shop with tracking already off can still hold devices (saved before
+    // this check existed, or returned since), so becoming a restaurant is
+    // checked too.
+    let becomes_restaurant = business_profile == BusinessProfile::Restaurant
+        && current.business_profile != BusinessProfile::Restaurant;
+    if !capabilities.device_identity && (devices_were_on || becomes_restaurant) {
+        let action = if becomes_restaurant {
+            "make this shop a restaurant"
+        } else {
+            "turn off IMEI and serial number tracking"
+        };
+        refuse_devices_in_stock(tx, action).await?;
     }
     let shop_name = match patch.shop_name {
         Some(name) => normalize_shop_name(&name)?,
@@ -715,8 +725,14 @@ pub fn normalize_shop_name(raw: &str) -> Result<String, AppError> {
 
 /// Devices still in stock need tracking to be sold, returned or claimed, so
 /// tracking stays on until none is left. The settings row lock held by the
-/// caller and the share lock every device intake takes keep this race-free.
-async fn refuse_devices_in_stock(tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
+/// caller and the share lock every device intake takes stop a new device
+/// arriving meanwhile. A return or transfer of an existing device takes no
+/// such lock, so one finishing at the same moment can still bring a device
+/// back; it stays readable and sellable as before.
+async fn refuse_devices_in_stock(
+    tx: &mut Transaction<'_, Postgres>,
+    action: &str,
+) -> Result<(), AppError> {
     let in_stock: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM devices WHERE status IN ('available', 'return_hold', 'in_transit')",
     )
@@ -731,7 +747,7 @@ async fn refuse_devices_in_stock(tx: &mut Transaction<'_, Postgres>) -> Result<(
         format!("{in_stock} devices are")
     };
     Err(AppError::conflict(format!(
-        "{devices} still in stock. Sell, return or write them off before you turn off IMEI and serial number tracking."
+        "{devices} still in stock. Sell, return or write them off before you {action}."
     )))
 }
 
