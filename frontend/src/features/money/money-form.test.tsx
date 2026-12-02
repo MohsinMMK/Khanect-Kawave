@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { Wallet01Icon } from "@hugeicons/core-free-icons"
 
 import { MoneyForm, type MoneyFormPayload } from "./money-form"
-import type { DocumentView, OpenPeriod } from "@/lib/types"
+import type { DocumentView, OpenPeriod, ShopSettings } from "@/lib/types"
 import { keys } from "@/lib/query-keys"
 import { postReceipt } from "@/lib/api"
 import { useBusinessAction } from "@/lib/use-business-action"
@@ -84,7 +84,8 @@ const sale = {
 
 function stubFetch(
   openDocs: unknown[] | (() => unknown[]),
-  openPeriods?: () => OpenPeriod[]
+  openPeriods?: () => OpenPeriod[],
+  salesChannels: unknown[] = []
 ) {
   vi.stubGlobal(
     "fetch",
@@ -107,6 +108,7 @@ function stubFetch(
       if (url.endsWith("/api/periods") || url.endsWith("/api/periods/open"))
         return json(openPeriods?.() ?? [january])
       if (url.endsWith("/api/cash-sessions")) return json([])
+      if (url.endsWith("/api/sales-channels")) return json(salesChannels)
       if (url.includes("/open-documents"))
         return json(typeof openDocs === "function" ? openDocs() : openDocs)
       return json({ error: { code: "not_found", message: url } }, 404)
@@ -116,8 +118,13 @@ function stubFetch(
 
 type Submit = (payload: MoneyFormPayload) => Promise<DocumentView>
 
-function formProps(onSubmit: Submit, historical: boolean) {
+function formProps(
+  onSubmit: Submit,
+  historical: boolean,
+  allowCommission = false
+) {
   return {
+    allowCommission,
     title: "Customer receipt",
     icon: Wallet01Icon,
     partyMode: "customer" as const,
@@ -130,14 +137,26 @@ function formProps(onSubmit: Submit, historical: boolean) {
   }
 }
 
-function renderForm(onSubmit: Submit, historical = false) {
+function renderForm(
+  onSubmit: Submit,
+  historical = false,
+  allowCommission = false
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  // A shop that takes delivery orders: only those have delivery apps.
+  if (allowCommission)
+    queryClient.setQueryData(keys.settings, {
+      capabilities: { delivery: true },
+    } as unknown as ShopSettings)
   const onSaved = vi.fn()
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <MoneyForm {...formProps(onSubmit, historical)} onSaved={onSaved} />
+      <MoneyForm
+        {...formProps(onSubmit, historical, allowCommission)}
+        onSaved={onSaved}
+      />
     </QueryClientProvider>
   )
   return { ...view, queryClient, onSaved }
@@ -509,6 +528,68 @@ describe("MoneyForm allocation", () => {
       await screen.findByText("The amount must be more than zero.")
     ).toBeInTheDocument()
     await expectBlocked(user, onSubmit)
+  })
+
+  it("takes a delivery app's commission on its payout and clears payout plus commission", async () => {
+    const talabat = {
+      id: "ch1",
+      name: "Talabat",
+      commission_percent: "18.00",
+      customer_id: "cust1",
+      customer_name: "QA Customer",
+      active: false,
+      updated_at: "2026-01-01T00:00:00Z",
+    }
+    stubFetch([sale], undefined, [talabat])
+    const user = userEvent.setup()
+    const onSubmit = vi.fn<Submit>(async () => postedReceipt("CR-1", "cust1"))
+    const app = renderForm(onSubmit, false, true)
+    await chooseCustomer(user)
+    // A turned-off app still pays out what it owes.
+    const commission = await screen.findByLabelText(
+      "Commission kept by Talabat"
+    )
+    await user.type(screen.getByLabelText("Cash QAR"), "82")
+    await user.type(commission, "-1")
+    expect(
+      await screen.findByText("The commission cannot be negative.")
+    ).toBeInTheDocument()
+    await expectBlocked(user, onSubmit)
+
+    await user.clear(commission)
+    await user.type(commission, "18")
+    await chooseSale(user, /SI-1/)
+    const allocation = screen.getByLabelText("Amount to apply")
+    await user.clear(allocation)
+    await user.type(allocation, "100.01")
+    expect(
+      await screen.findByText(
+        "The amount is more than the payment and commission of QAR 100.00."
+      )
+    ).toBeInTheDocument()
+    await expectBlocked(user, onSubmit)
+
+    await user.clear(allocation)
+    await user.type(allocation, "100")
+    expect(
+      await screen.findByText(
+        "QAR 82.00 + QAR 18.00 commission · QAR 100.00 to SI-1"
+      )
+    ).toBeInTheDocument()
+    await save(user)
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      commission_amount: "18.00",
+      allocations: [{ document_id: "sale-1", amount: "100.00" }],
+    })
+    app.unmount()
+
+    // Other payment tasks never offer it.
+    renderForm(onSubmit)
+    await chooseCustomer(user)
+    expect(
+      screen.queryByLabelText("Commission kept by Talabat")
+    ).not.toBeInTheDocument()
   })
 
   it("sends a typed Note trimmed and leaves a blank Note out", async () => {

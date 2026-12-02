@@ -22,10 +22,12 @@ import {
   fetchOpenPeriods,
   fetchParties,
   fetchPartyOpenDocuments,
+  fetchSalesChannels,
 } from "@/lib/api"
 import { isDefiniteRejection } from "@/lib/http"
 import { useIdempotencyKey } from "@/lib/idempotency"
 import {
+  addMoney,
   formatMoney,
   moneyAtLeast,
   moneyDecimalsRule,
@@ -37,6 +39,7 @@ import { shopMoneyScale } from "@/lib/shop-location"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { sessionRuntime } from "@/lib/session-runtime"
+import { useShopCapabilities } from "@/lib/settings-query"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
@@ -62,6 +65,8 @@ export type MoneyFormPayload = TransactionDateInput & {
   settlements: ReturnType<typeof buildSettlements>
   allocations: { document_id: string; amount: string }[]
   memo?: string
+  /** What a delivery app kept from a payout (customer receipts only). */
+  commission_amount?: string
   idempotency_key: string
 }
 
@@ -72,6 +77,12 @@ export type MoneyFormProps = {
   partyMode: "customer" | "supplier"
   allowAllocations: boolean
   allocateKind?: "receivable" | "payable"
+  /**
+   * Customer receipts: when the customer is a delivery app, the payout may
+   * name the commission the app kept. The receipt then clears the payout
+   * plus the commission, and the commission is an expense.
+   */
+  allowCommission?: boolean
   submitLabel: string
   /** The toast after a save, e.g. "Payment saved." */
   savedMessage: string
@@ -104,6 +115,7 @@ export function MoneyForm({
   partyMode,
   allowAllocations,
   allocateKind,
+  allowCommission = false,
   submitLabel,
   savedMessage,
   initialPartyId,
@@ -130,6 +142,7 @@ export function MoneyForm({
   const [allocDoc, setAllocDoc] = useState("")
   const [allocAmt, setAllocAmt] = useState("")
   const [memo, setMemo] = useState("")
+  const [commissionAmt, setCommissionAmt] = useState("")
   const [settlement, setSettlement] =
     useState<SettlementDraft>(EMPTY_SETTLEMENT)
   const [submitted, setSubmitted] = useState(false)
@@ -166,6 +179,19 @@ export function MoneyForm({
       fetchPartyOpenDocuments(partyId, allocateKind ?? "receivable"),
     enabled: allowAllocations && Boolean(partyId && allocateKind),
   })
+  // Channels exist only where the shop takes delivery orders.
+  const delivery = useShopCapabilities().delivery
+  const salesChannels = useQuery({
+    queryKey: keys.salesChannels,
+    queryFn: fetchSalesChannels,
+    enabled: allowCommission && partyMode === "customer" && delivery,
+  })
+  // Turned-off apps still pay out what they owe, so any channel counts.
+  const partyChannel = allowCommission
+    ? ((salesChannels.data ?? []).find(
+        (channel) => partyId !== "" && channel.customer_id === partyId
+      ) ?? null)
+    : null
 
   useRetainedPostingGuard(
     () => pendingRef.current || attemptedCommand.current !== null
@@ -190,6 +216,7 @@ export function MoneyForm({
     partyId !== (initialPartyId ?? "") ||
     allocDoc ||
     allocAmt ||
+    commissionAmt.trim() ||
     memo.trim() ||
     settlementEntered(settlement)
   )
@@ -212,9 +239,30 @@ export function MoneyForm({
     setPartyId("")
     setAllocDoc("")
     setAllocAmt("")
+    setCommissionAmt("")
   }
 
   const tenderTotal = settlementsDraftTotal(settlement, false)
+  const commissionTrimmed = partyChannel ? commissionAmt.trim() : ""
+  const commissionParsed = commissionTrimmed
+    ? parseStaffMoney(commissionTrimmed)
+    : null
+  const commissionError = (() => {
+    if (!commissionTrimmed) return null
+    if (commissionParsed === null) return amountFormatMessage()
+    if (commissionParsed.startsWith("-"))
+      return "The commission cannot be negative."
+    return null
+  })()
+  const commission =
+    commissionParsed && !commissionError && moneyPositive(commissionParsed)
+      ? commissionParsed
+      : null
+  // What the receipt clears for the customer: the money and the commission.
+  const clearedTotal =
+    tenderTotal != null && commission
+      ? addMoney(tenderTotal, commission)
+      : tenderTotal
   const selectedOpenDoc = (openDocs.data ?? []).find(
     (item) => item.document_id === allocDoc
   )
@@ -242,8 +290,10 @@ export function MoneyForm({
     if (!moneyPositive(allocParsed)) return "The amount must be more than zero."
     if (tenderTotal == null)
       return "Enter valid payment amounts before applying them."
-    if (!moneyAtLeast(tenderTotal, allocParsed))
-      return `The amount is more than the payment of ${formatMoney(tenderTotal)}.`
+    if (!moneyAtLeast(clearedTotal ?? tenderTotal, allocParsed))
+      return commission
+        ? `The amount is more than the payment and commission of ${formatMoney(clearedTotal ?? tenderTotal)}.`
+        : `The amount is more than the payment of ${formatMoney(tenderTotal)}.`
     if (allocationOpenAmount == null) return docUnavailable
     if (!moneyAtLeast(allocationOpenAmount, allocParsed))
       return `The amount is more than the ${formatMoney(allocationOpenAmount)} still owed on ${selectedDocNumber}.`
@@ -253,7 +303,7 @@ export function MoneyForm({
     !allocDoc ||
     (allocParsed !== null &&
       moneyPositive(allocParsed) &&
-      moneyAtLeast(tenderTotal ?? "", allocParsed) &&
+      moneyAtLeast(clearedTotal ?? "", allocParsed) &&
       moneyAtLeast(allocationOpenAmount ?? "", allocParsed))
   const canPost = Boolean(
     transactionDate.canPost &&
@@ -262,6 +312,7 @@ export function MoneyForm({
     tenderTotal &&
     hasValidSettlements(settlement, false) &&
     allocationValid &&
+    commissionError === null &&
     (!allocAmt.trim() || allocDoc)
   )
   const summaryDocNumber =
@@ -280,10 +331,15 @@ export function MoneyForm({
   const shownPayment =
     tenderTotal && moneyPositive(tenderTotal) ? tenderTotal : null
   const paymentShown = shownPayment !== null
-  const footerSummary = shownPayment
-    ? allocationSummary
-      ? `${formatMoney(shownPayment)} · ${allocationSummary}`
+  const paymentSummary = shownPayment
+    ? commission
+      ? `${formatMoney(shownPayment)} + ${formatMoney(commission)} commission`
       : formatMoney(shownPayment)
+    : null
+  const footerSummary = paymentSummary
+    ? allocationSummary
+      ? `${paymentSummary} · ${allocationSummary}`
+      : paymentSummary
     : null
 
   const chooseParty = (next: string) => {
@@ -292,6 +348,7 @@ export function MoneyForm({
     setPartyId(next)
     setAllocDoc("")
     setAllocAmt("")
+    setCommissionAmt("")
   }
 
   const chooseAllocDoc = (next: string) => {
@@ -352,6 +409,7 @@ export function MoneyForm({
               ]
             : [],
         ...(memo.trim() ? { memo: memo.trim() } : {}),
+        ...(commission ? { commission_amount: commission } : {}),
         idempotency_key: moneyKey.key,
       }
       command.settlements.forEach(Object.freeze)
@@ -379,6 +437,7 @@ export function MoneyForm({
       setPartyId(initialPartyId ?? "")
       setAllocDoc("")
       setAllocAmt("")
+      setCommissionAmt("")
       setMemo("")
       setSettlement(EMPTY_SETTLEMENT)
       moneyKey.rotate()
@@ -440,6 +499,7 @@ export function MoneyForm({
     setPartyId(initialPartyId ?? "")
     setAllocDoc("")
     setAllocAmt("")
+    setCommissionAmt("")
     setMemo("")
     setSettlement(EMPTY_SETTLEMENT)
     setSubmitted(false)
@@ -559,6 +619,33 @@ export function MoneyForm({
             />
             {paymentMissing ? (
               <FieldError>Enter a payment above zero.</FieldError>
+            ) : null}
+            {partyChannel ? (
+              <RecordFieldRow
+                label={`Commission kept by ${partyChannel.name}`}
+                htmlFor={`${fieldId}-commission`}
+                invalid={commissionError != null}
+              >
+                <Input
+                  id={`${fieldId}-commission`}
+                  value={commissionAmt}
+                  onChange={(event) => {
+                    if (!editsLocked()) setCommissionAmt(event.target.value)
+                  }}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder={zeroMoney()}
+                  aria-invalid={commissionError != null}
+                  aria-describedby={
+                    commissionError ? `${fieldId}-commission-error` : undefined
+                  }
+                />
+                {commissionError ? (
+                  <FieldError id={`${fieldId}-commission-error`}>
+                    {commissionError}
+                  </FieldError>
+                ) : null}
+              </RecordFieldRow>
             ) : null}
             <RecordFieldRow label="Note" htmlFor={`${fieldId}-memo`}>
               <Input

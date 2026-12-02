@@ -68,6 +68,7 @@ pub mod reversal;
 pub mod sale;
 pub mod sale_charges;
 pub mod sale_service;
+pub mod sales_channels;
 pub mod sales_work;
 pub mod settings;
 pub mod shop_export;

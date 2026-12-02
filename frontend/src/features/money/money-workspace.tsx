@@ -1022,6 +1022,7 @@ export function MoneyWorkspace({
           partyMode: "customer" as const,
           allowAllocations: true,
           allocateKind: "receivable" as const,
+          allowCommission: true,
           submitLabel: "Save payment",
           savedMessage: "Payment saved.",
           onSubmit: (payload: MoneyFormPayload) =>

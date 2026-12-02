@@ -158,6 +158,7 @@ export function settingDefs(
     { value: "warranty", label: "Warranty" },
     { value: "quick-keys", label: "Quick keys" },
     { value: "tables", label: "Tables" },
+    { value: "delivery-apps", label: "Delivery apps" },
     { value: "team", label: "Team" },
     { value: "capabilities", label: "Features" },
     { value: "readiness", label: "Setup checklist" },
@@ -175,6 +176,7 @@ export function settingDefs(
         warrantiesEnabled,
         managed,
         tableServiceEnabled: capabilities?.table_service,
+        deliveryEnabled: capabilities?.delivery,
       })
     )
     .map((section) => ({

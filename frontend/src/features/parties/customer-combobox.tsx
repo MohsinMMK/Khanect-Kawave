@@ -43,6 +43,7 @@ export function CustomerCombobox({
   canAdd = true,
   labelHidden = false,
   clearable = true,
+  description,
 }: {
   /** Selected party id, or null for walk-in. */
   value: string | null
@@ -58,10 +59,13 @@ export function CustomerCombobox({
   labelHidden?: boolean
   /** False when the document must keep a customer (no walk-in). */
   clearable?: boolean
+  /** Visible help under the field, linked to the input. */
+  description?: string
 }) {
   const generatedId = useId()
   const inputId = id ?? `${generatedId}-customer`
   const hintId = `${generatedId}-hint`
+  const descriptionId = `${generatedId}-description`
   const [query, setQuery] = useState("")
   const [sheetOpen, setSheetOpen] = useState(false)
   const [sheetName, setSheetName] = useState("")
@@ -143,7 +147,14 @@ export function CustomerCombobox({
           disabled={disabled}
           className="w-full"
           triggerLabel="Show customers"
-          aria-describedby={selectedUnavailable ? hintId : undefined}
+          aria-describedby={
+            [
+              description ? descriptionId : null,
+              selectedUnavailable ? hintId : null,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
         />
         <ComboboxContent>
           <ComboboxEmpty>No matching customers</ComboboxEmpty>
@@ -165,6 +176,9 @@ export function CustomerCombobox({
           </ComboboxList>
         </ComboboxContent>
       </Combobox>
+      {description ? (
+        <FieldDescription id={descriptionId}>{description}</FieldDescription>
+      ) : null}
       {selectedUnavailable ? (
         <FieldDescription id={hintId}>
           {selected

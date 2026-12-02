@@ -391,6 +391,7 @@ async fn document_register_reports_live_payment_state() {
         &pool,
         &actor,
         MoneyRequest {
+            commission_amount: None,
             idempotency_key: "register-receipt".into(),
             period_id: "register-period".into(),
             party_id: "register-customer".into(),

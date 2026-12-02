@@ -130,6 +130,8 @@ mod live_tests_review;
 #[cfg(test)]
 mod live_tests_sale_charges;
 #[cfg(test)]
+mod live_tests_sales_channels;
+#[cfg(test)]
 mod live_tests_sales_work;
 #[cfg(test)]
 mod live_tests_sales_work_paging;

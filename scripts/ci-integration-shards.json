@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 425.084,
+      "estimated_seconds": 426.861,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -412,22 +412,22 @@
           "estimated_seconds": 8
         },
         {
-          "name": "email::live_tests::dispatch_local_success_sends_real_message_and_purges",
-          "estimated_seconds": 1.723
-        },
-        {
           "name": "email::live_tests::tampered_envelope_deadletters_without_send",
           "estimated_seconds": 1.745
         },
         {
           "name": "live_tests_recipes::a_sale_uses_its_recipe_at_average_cost_and_never_below_zero",
           "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_sales_channels::an_app_payout_clears_its_sales_with_the_commission_as_an_expense",
+          "estimated_seconds": 3.5
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 425.824,
+      "estimated_seconds": 427.562,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -856,12 +856,16 @@
         {
           "name": "live_tests_recipes::recipes_are_kept_on_made_to_order_items_only",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "email::live_tests::concurrent_claims_have_single_winner",
+          "estimated_seconds": 1.738
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 425.616,
+      "estimated_seconds": 427.339,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -1238,12 +1242,16 @@
         {
           "name": "live_tests_recipes::batch_ingredients_and_waste_staff_meals_and_comps",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "email::live_tests::dispatch_local_success_sends_real_message_and_purges",
+          "estimated_seconds": 1.723
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 424.998,
+      "estimated_seconds": 426.76,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1498,10 +1506,6 @@
           "estimated_seconds": 5.0
         },
         {
-          "name": "email::live_tests::concurrent_claims_have_single_winner",
-          "estimated_seconds": 1.738
-        },
-        {
           "name": "live_tests_stock_docs::posting_caps_transfer_keys_holds_qatar_dates_and_lock_scope",
           "estimated_seconds": 2.6
         },
@@ -1680,6 +1684,10 @@
         {
           "name": "live_tests_period_rollover::next_period_opens_once_near_the_end_of_the_latest",
           "estimated_seconds": 2.5
+        },
+        {
+          "name": "live_tests_sales_channels::delivery_channels_are_kept_by_the_owner_and_frozen_on_sales",
+          "estimated_seconds": 3.5
         }
       ]
     }

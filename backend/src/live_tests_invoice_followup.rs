@@ -69,6 +69,7 @@ async fn receipt(pool: &sqlx::PgPool, actor: &str, key: &str, document_id: &str,
         pool,
         actor,
         MoneyRequest {
+            commission_amount: None,
             idempotency_key: key.into(),
             period_id: PERIOD.into(),
             party_id: CUSTOMER.into(),

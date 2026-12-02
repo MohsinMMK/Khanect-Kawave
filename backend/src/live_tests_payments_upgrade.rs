@@ -148,6 +148,7 @@ impl Fixture {
             .map(|(_, amount)| crate::money::parse_money(amount).unwrap())
             .sum::<Decimal>();
         MoneyRequest {
+            commission_amount: None,
             idempotency_key: key.into(),
             period_id: self.periods[period].clone(),
             party_id: self.party.clone(),
@@ -1002,6 +1003,7 @@ async fn paid_credit_creates_liability_and_separate_refund_evidence() {
         &f.pool,
         &f.actor,
         MoneyRequest {
+            commission_amount: None,
             idempotency_key: "credit-separate-refund".into(),
             period_id: f.periods[1].clone(),
             party_id: f.party.clone(),

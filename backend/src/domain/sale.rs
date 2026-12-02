@@ -676,6 +676,23 @@ async fn post_sale_tx_inner(
         }
         super::sale_service::require_table_service_tx(tx).await?;
     }
+    // A delivery channel (0125) must be on, and an app that pays as a
+    // customer takes the sale as that customer.
+    let channel = match service.as_ref().and_then(|s| s.channel_id.as_deref()) {
+        Some(channel_id) => {
+            let channel = super::sales_channels::sale_channel_tx(tx, channel_id).await?;
+            if let Some(customer_id) = channel.customer_id.as_deref()
+                && request.party_id.as_deref() != Some(customer_id)
+            {
+                return Err(AppError::validation(format!(
+                    "A {} order is sold to its customer. Choose that customer, or another channel.",
+                    channel.name
+                )));
+            }
+            Some(channel)
+        }
+        None => None,
+    };
     // Accepted offers carry their own terms and frozen prices/discounts, and
     // internal allocations are never discounted again.
     if reservation_owner.is_some()
@@ -1688,6 +1705,9 @@ async fn post_sale_tx_inner(
             &kitchen_items,
         )
         .await?;
+    }
+    if let Some(channel) = channel.as_ref() {
+        super::sales_channels::capture_sale_channel_tx(tx, &posted.document_id, channel).await?;
     }
 
     if write_idempotency {

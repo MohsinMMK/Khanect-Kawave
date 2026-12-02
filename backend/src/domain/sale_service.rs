@@ -22,6 +22,10 @@ pub struct SaleServiceInput {
     pub table_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guests: Option<i32>,
+    /// The delivery channel (0125), for delivery only. Omitted when absent so
+    /// existing idempotency hashes hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<String>,
 }
 
 /// Checked facts: a known order type, a trimmed table of up to 40
@@ -31,6 +35,7 @@ pub struct SaleService {
     pub order_type: String,
     pub table_label: Option<String>,
     pub guests: Option<i32>,
+    pub channel_id: Option<String>,
 }
 
 pub fn clean_sale_service(input: &SaleServiceInput) -> Result<SaleService, AppError> {
@@ -63,10 +68,26 @@ pub fn clean_sale_service(input: &SaleServiceInput) -> Result<SaleService, AppEr
             "A table and guests belong to dine in.",
         ));
     }
+    let channel_id = input
+        .channel_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    super::working_state::optional_id(
+        channel_id,
+        "channel_id",
+        super::working_state::MAX_ID_CHARS,
+    )?;
+    if channel_id.is_some() && input.order_type != "delivery" {
+        return Err(AppError::validation(
+            "A delivery channel belongs to delivery orders.",
+        ));
+    }
     Ok(SaleService {
         order_type: input.order_type.clone(),
         table_label: table_label.map(str::to_string),
         guests: input.guests,
+        channel_id: channel_id.map(str::to_string),
     })
 }
 
@@ -129,7 +150,23 @@ mod tests {
             order_type: order_type.into(),
             table_label: table.map(str::to_string),
             guests,
+            channel_id: None,
         }
+    }
+
+    #[test]
+    fn a_channel_belongs_to_delivery() {
+        let mut delivery = input("delivery", None, None);
+        delivery.channel_id = Some(" channel-1 ".into());
+        assert_eq!(
+            clean_sale_service(&delivery).unwrap().channel_id.as_deref(),
+            Some("channel-1")
+        );
+        let mut takeaway = input("takeaway", None, None);
+        takeaway.channel_id = Some("channel-1".into());
+        assert!(clean_sale_service(&takeaway).is_err());
+        takeaway.channel_id = Some("  ".into());
+        assert_eq!(clean_sale_service(&takeaway).unwrap().channel_id, None);
     }
 
     #[test]

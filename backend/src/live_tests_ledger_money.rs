@@ -197,6 +197,7 @@ async fn money_guards_refuse_apply_reversal_settled_card_refund_and_bad_input() 
         &f.pool,
         &f.actor,
         MoneyRequest {
+            commission_amount: None,
             idempotency_key: "ledger-deposit".into(),
             period_id: f.period.clone(),
             party_id: f.customer.clone(),

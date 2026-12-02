@@ -30,6 +30,12 @@ pub struct MoneyRequest {
     pub memo: Option<String>,
     pub settlements: Vec<SettlementInput>,
     pub allocations: Option<Vec<AllocationInput>>,
+    /// A delivery app's commission on its payout (0125): only on a receipt
+    /// from a channel's customer. The customer is cleared by the money plus
+    /// the commission, which posts to the commission expense. Omitted when
+    /// absent so existing idempotency hashes hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commission_amount: Option<String>,
 }
 
 /// Omitted-date compatibility entry point retained for existing domain tests/callers.
@@ -620,6 +626,27 @@ async fn post_money(
     if kind.require_supplier && !is_supplier {
         return Err(AppError::validation("Choose a supplier."));
     }
+    let commission = match request.commission_amount.as_deref() {
+        None => Decimal::ZERO,
+        Some(amount) => {
+            let amount = parse_money_field(amount, "commission amount")?;
+            if amount < Decimal::ZERO {
+                return Err(AppError::validation("Enter a commission of zero or more."));
+            }
+            if amount > Decimal::ZERO
+                && (kind.doc_type != "customer_receipt"
+                    || !super::sales_channels::customer_is_channel_tx(&mut tx, &request.party_id)
+                        .await?)
+            {
+                return Err(AppError::validation(
+                    "A commission goes only on a payout from a delivery channel's customer.",
+                ));
+            }
+            amount
+        }
+    };
+    // What the receipt clears for the customer: the money and the commission.
+    let cleared = total + commission;
     let (pay_lines, _) = settlement_gl_lines(
         &mut tx,
         &settlements,
@@ -630,10 +657,14 @@ async fn post_money(
     .await?;
     let control = account_by_purpose(&mut tx, kind.control_purpose).await?;
     let mut gl = pay_lines;
+    if commission > Decimal::ZERO {
+        let expense = account_by_purpose(&mut tx, "channel_commission").await?;
+        gl.push(debit(expense, commission, None, "channel_commission"));
+    }
     if kind.inbound {
         gl.push(credit(
             control,
-            total,
+            cleared,
             Some(request.party_id.clone()),
             kind.doc_type,
         ));
@@ -667,7 +698,11 @@ async fn post_money(
     )
     .await?;
     record_settlements(&mut tx, &posted.document_id, actor_id, &settlements).await?;
-    let entry_amount = if kind.entry_positive { total } else { -total };
+    let entry_amount = if kind.entry_positive {
+        cleared
+    } else {
+        -cleared
+    };
     let source_entry = insert_entry(
         &mut tx,
         &request.party_id,
@@ -728,7 +763,7 @@ async fn post_money(
         .await?;
         allocated += amount;
     }
-    if allocated > total {
+    if allocated > cleared {
         return Err(AppError::conflict(
             "The amounts are more than the document total.",
         ));

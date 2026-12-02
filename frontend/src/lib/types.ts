@@ -2009,6 +2009,7 @@ export type OperationalReportKind =
   | "sales_by_section"
   | "sales_by_hour"
   | "sales_by_cashier"
+  | "sales_by_channel"
 
 export type OperationalReportRow = {
   id: string
@@ -2062,13 +2063,17 @@ export type OperationalReportRow = {
   age_days?: number | null
   expiry_status?: "unavailable"
   current_cost?: string | null
-  /** A sales summary group's name: item, section, hour or cashier. */
+  /** A sales summary group's name: item, section, hour, cashier or channel. */
   label?: string
   /** How many sales a summary group comes from. */
   sales_count?: number
   /** The shop-time hour (0–23) of a Sales by hour group. */
   hour?: number
   sku?: string | null
+  /** Sales by channel: the commission expected at each sale's frozen percent. */
+  commission?: string
+  /** Sales by channel: net sales less that commission. */
+  after_commission?: string
 }
 
 export type OperationalReport = {
@@ -2435,6 +2440,8 @@ export type PosHeldCartContent = {
   table_label?: string | null
   /** Guests at a dine-in table, 1 to 99 (0120). */
   guests?: number | null
+  /** Delivery orders only: the delivery app or own riders (0125). */
+  channel_id?: string | null
 }
 export const ORDER_TYPES = ["dine_in", "takeaway", "delivery"] as const
 export type OrderType = (typeof ORDER_TYPES)[number]
@@ -2517,6 +2524,27 @@ export type DiningTableWrite = {
   area: string | null
   seats: number | null
   sort_order?: number
+}
+
+/**
+ * A delivery channel (0125): a delivery app or the shop's own riders. An app
+ * pays as its customer; the commission percent is what it keeps.
+ */
+export type SalesChannel = {
+  id: string
+  name: string
+  /** Two places, "0.00" to "100.00". */
+  commission_percent: string
+  customer_id: string | null
+  customer_name: string | null
+  active: boolean
+  updated_at: string
+}
+export type SalesChannelWrite = {
+  name: string
+  commission_percent: string
+  customer_id: string | null
+  active?: boolean
 }
 
 export const KITCHEN_STATIONS = ["kitchen", "bar", "counter"] as const

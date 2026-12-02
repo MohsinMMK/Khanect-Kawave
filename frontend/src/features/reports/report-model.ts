@@ -7,6 +7,7 @@ import {
   Layers01Icon,
   HourglassIcon,
   MoneyReceive01Icon,
+  Motorbike01Icon,
   ShoppingBag01Icon,
   ShoppingCart01Icon,
   UserAccountIcon,
@@ -23,6 +24,8 @@ export type ReportKindDefinition = {
   icon: IconSvgElement
   /** Only books roles may open it. */
   booksOnly?: boolean
+  /** Only shops that take delivery orders list it. */
+  deliveryOnly?: boolean
   /** What one row is, for the empty state ("No sale lines yet"). */
   unit: string
   /** The money column the total line adds up, when there is one. */
@@ -70,6 +73,15 @@ export const REPORT_VIEWS: readonly ReportKindDefinition[] = [
     icon: UserAccountIcon,
     booksOnly: true,
     unit: "staff members",
+    total: "net_sales",
+  },
+  {
+    value: "sales_by_channel",
+    label: "Sales by channel",
+    description: "Delivery app sales, their commission and what is left",
+    icon: Motorbike01Icon,
+    deliveryOnly: true,
+    unit: "channels",
     total: "net_sales",
   },
   {
@@ -123,7 +135,13 @@ export const REPORT_VIEWS: readonly ReportKindDefinition[] = [
 
 /** The summary reports: one row per group, all groups at once. */
 export const SUMMARY_REPORT_KINDS: ReadonlySet<OperationalReportKind> = new Set(
-  ["sales_by_item", "sales_by_section", "sales_by_hour", "sales_by_cashier"]
+  [
+    "sales_by_item",
+    "sales_by_section",
+    "sales_by_hour",
+    "sales_by_cashier",
+    "sales_by_channel",
+  ]
 )
 
 export function reportView(kind: OperationalReportKind) {

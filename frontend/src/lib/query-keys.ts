@@ -63,6 +63,9 @@ export const keys = {
   get diningTables() {
     return businessQueryKey(["dining-tables"] as const)
   },
+  get salesChannels() {
+    return businessQueryKey(["sales-channels"] as const)
+  },
   /** Prefix of every kitchen board query (one per station filter). */
   get kitchen() {
     return businessQueryKey(["kitchen"] as const)

@@ -1147,6 +1147,7 @@ async fn sale_service_facts_are_frozen_with_daily_order_numbers() {
             order_type: order_type.into(),
             table_label: table.map(str::to_string),
             guests,
+            channel_id: None,
         });
         sale
     };

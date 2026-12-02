@@ -690,6 +690,7 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
                 &pool,
                 &actor,
                 crate::domain::payments::MoneyRequest {
+                    commission_amount: None,
                     idempotency_key: key.into(),
                     period_id,
                     party_id: "p8-customer".into(),

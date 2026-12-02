@@ -82,6 +82,7 @@ import { SupportSection } from "./settings-support"
 import { SystemSection } from "./settings-system"
 import { TeamSection } from "./settings-team"
 import { QuickKeysSection } from "./settings-quick-keys"
+import { SalesChannelsSection } from "./settings-sales-channels"
 import { TablesSection } from "./settings-tables"
 import { WarrantySection } from "./settings-warranty"
 
@@ -423,6 +424,15 @@ export function SettingsPage({
                     ) : section === "tables" ? (
                       <TablesSection
                         settings={settings.data}
+                        canManage={
+                          user?.role === "owner" ||
+                          Boolean(
+                            user?.capabilities?.includes("business_configure")
+                          )
+                        }
+                      />
+                    ) : section === "delivery-apps" ? (
+                      <SalesChannelsSection
                         canManage={
                           user?.role === "owner" ||
                           Boolean(

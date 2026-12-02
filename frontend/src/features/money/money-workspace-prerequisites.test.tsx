@@ -1,4 +1,5 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
+import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 import { businessQueryKey, sessionRuntime } from "@/lib/session-runtime"
 import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -188,6 +189,8 @@ describe("Money prerequisite recovery", () => {
       {
         "/api/transaction-date": () =>
           json(foundationDateReadiness("2026-01-15")),
+        // The payment task reads the shop's switches (delivery apps).
+        "/api/settings": () => json(shopSettingsFixture()),
         "/api/periods/open": () => json(januaryPeriod),
         "/api/cash-sessions": () => json([]),
         "/api/expense-categories": () => json([]),
@@ -196,6 +199,7 @@ describe("Money prerequisite recovery", () => {
       },
       [
         { method: "GET", path: "/api/transaction-date", query: "" },
+        { method: "GET", path: "/api/settings", query: "" },
         { method: "GET", path: "/api/periods/open", query: "" },
         { method: "GET", path: "/api/cash-sessions", query: "" },
         {

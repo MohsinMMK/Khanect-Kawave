@@ -86,6 +86,8 @@ import type {
   LabelPrinterWrite,
   DiningTable,
   DiningTableWrite,
+  SalesChannel,
+  SalesChannelWrite,
   KitchenBoard,
   KitchenStation,
   KitchenTicket,
@@ -947,6 +949,22 @@ export function removeDiningTable(id: string) {
   return apiRequest<void>(
     "DELETE",
     `/api/dining-tables/${encodeURIComponent(id)}`
+  )
+}
+
+export function fetchSalesChannels() {
+  return apiRequest<SalesChannel[]>("GET", "/api/sales-channels")
+}
+
+export function createSalesChannel(body: SalesChannelWrite) {
+  return apiRequest<SalesChannel>("POST", "/api/sales-channels", { body })
+}
+
+export function replaceSalesChannel(id: string, body: SalesChannelWrite) {
+  return apiRequest<SalesChannel>(
+    "PUT",
+    `/api/sales-channels/${encodeURIComponent(id)}`,
+    { body }
   )
 }
 

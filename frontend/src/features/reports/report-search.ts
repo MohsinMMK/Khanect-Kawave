@@ -39,6 +39,7 @@ const REPORT_KINDS: Record<OperationalReportKind, true> = {
   sales_by_section: true,
   sales_by_hour: true,
   sales_by_cashier: true,
+  sales_by_channel: true,
 }
 
 export function isReportKind(value: unknown): value is OperationalReportKind {

@@ -149,11 +149,16 @@ export function saleChargesInput(
   }
 }
 
-/** A table and guests belong to dine in; the order number is never sent. */
+/**
+ * A table and guests belong to dine in, a channel to delivery; the order
+ * number is never sent.
+ */
 export type SaleService = {
   order_type: OrderType
   table_label?: string
   guests?: number
+  /** Delivery orders only (0125). */
+  channel_id?: string
 }
 
 export const MAX_SALE_GUESTS = 99
@@ -170,9 +175,15 @@ export function parseSaleGuests(text: string): number | null {
 export function saleService(
   orderType: OrderType | "",
   tableLabel: string,
-  guestsText: string
+  guestsText: string,
+  channelId = ""
 ): SaleService | null {
   if (!orderType) return null
+  if (orderType === "delivery")
+    return {
+      order_type: orderType,
+      ...(channelId ? { channel_id: channelId } : {}),
+    }
   if (orderType !== "dine_in") return { order_type: orderType }
   const table = tableLabel.trim()
   const guests = parseSaleGuests(guestsText)

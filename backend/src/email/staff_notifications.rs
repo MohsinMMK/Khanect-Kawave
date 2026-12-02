@@ -769,6 +769,7 @@ mod tests {
             payment_terms_days: None,
         };
         let receipt = |key: &str, amount: &str| MoneyRequest {
+            commission_amount: None,
             idempotency_key: key.into(),
             period_id: "summary-period".into(),
             party_id: "summary-customer".into(),

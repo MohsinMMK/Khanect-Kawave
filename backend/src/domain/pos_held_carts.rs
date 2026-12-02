@@ -58,6 +58,9 @@ pub struct PosHeldCartContent {
     /// Guests at a dine-in table (0120), 1 to 99; omitted when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guests: Option<i32>,
+    /// The delivery channel (0125) of a delivery order; omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<String>,
 }
 
 /// A saved line retains its client identity and price; unavailable IDs stay editable.
@@ -336,6 +339,12 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
         MAX_TABLE_LABEL_CHARS,
         false,
     )?;
+    optional_id(content.channel_id.as_deref(), "channel_id", MAX_ID_CHARS)?;
+    if content.channel_id.is_some() && content.order_type.as_deref() != Some("delivery") {
+        return Err(AppError::validation(
+            "A delivery channel belongs to delivery orders.",
+        ));
+    }
     if let Some(guests) = content.guests
         && !(1..=super::sale_service::MAX_GUESTS).contains(&guests)
     {
@@ -1362,7 +1371,7 @@ mod tests {
         // Content saved before table service serializes without the new keys.
         let earlier: PosHeldCartContent = serde_json::from_value(content_value()).unwrap();
         let serialized = serde_json::to_value(&earlier).unwrap();
-        for key in ["order_type", "table_label", "guests"] {
+        for key in ["order_type", "table_label", "guests", "channel_id"] {
             assert!(serialized.get(key).is_none(), "{key}");
         }
         assert!(serialized["lines"][0].get("note").is_none());
@@ -1397,6 +1406,22 @@ mod tests {
             bad["lines"][1]["note"] = note;
             assert!(checked(bad).is_err());
         }
+    }
+
+    #[test]
+    fn held_content_keeps_a_delivery_channel_only_on_delivery() {
+        let mut delivery = content_value();
+        delivery["order_type"] = json!("delivery");
+        delivery["channel_id"] = json!("channel-talabat");
+        assert!(checked(delivery.clone()).is_ok());
+        let mut takeaway = delivery.clone();
+        takeaway["order_type"] = json!("takeaway");
+        assert!(checked(takeaway).is_err());
+        let mut no_type = delivery.clone();
+        no_type.as_object_mut().unwrap().remove("order_type");
+        assert!(checked(no_type).is_err());
+        delivery["channel_id"] = json!("c".repeat(MAX_ID_CHARS + 1));
+        assert!(checked(delivery).is_err());
     }
 
     #[test]

@@ -301,6 +301,9 @@ async fn dispatch_report(
             sales_summary_report(conn, filter, include_books, cursor, "section").await
         }
         "sales_by_hour" => sales_summary_report(conn, filter, include_books, cursor, "hour").await,
+        "sales_by_channel" => {
+            sales_summary_report(conn, filter, include_books, cursor, "channel").await
+        }
         "sales_by_cashier" if include_books => {
             sales_summary_report(conn, filter, include_books, cursor, "cashier").await
         }
@@ -593,14 +596,18 @@ async fn sales_summary_report(
              CASE $4 WHEN 'item' THEN 'item:'||COALESCE(s.item_key,s.item_name)
                WHEN 'section' THEN 'section:'||COALESCE(s.category_name,'')
                WHEN 'hour' THEN 'hour:'||LPAD(s.shop_hour::text,2,'0')
+               WHEN 'channel' THEN 'channel:'||COALESCE(ch.channel_id,'')
                ELSE 'cashier:'||COALESCE(s.cashier_id,'') END AS group_key,
              CASE $4 WHEN 'item' THEN s.item_name
                WHEN 'section' THEN COALESCE(s.category_name,'No section')
                WHEN 'hour' THEN LPAD(s.shop_hour::text,2,'0')||':00'
+               WHEN 'channel' THEN COALESCE(ch.channel_name,'No channel')
                ELSE COALESCE(",
         crate::staff_name_sql!("u."),
-        ",'Not recorded') END AS group_label
+        ",'Not recorded') END AS group_label,
+             COALESCE(ch.commission_percent,0) AS channel_percent
            FROM allocated_sale_lines s LEFT JOIN users u ON u.id=s.cashier_id
+           LEFT JOIN document_issue_sale_channels ch ON ch.document_id=s.document_id
            WHERE ($3::text IS NULL OR s.location_id=$3)
          )
          SELECT group_key, MIN(group_label) AS label, MIN(shop_hour) AS hour,
@@ -608,7 +615,8 @@ async fn sales_summary_report(
            COUNT(DISTINCT document_id) AS sales_count, SUM(quantity) AS quantity,
            SUM(line_amount) AS gross_sales, SUM(net_sales) AS net_sales,
            SUM(ROUND(unit_cost*ABS(quantity),business_money_scale())) AS cost,
-           BOOL_AND(unit_cost IS NOT NULL) AS cost_known
+           BOOL_AND(unit_cost IS NOT NULL) AS cost_known,
+           SUM(ROUND(net_sales*channel_percent/100,business_money_scale())) AS commission
          FROM keyed GROUP BY group_key
          ORDER BY CASE WHEN $4='hour' THEN MIN(shop_hour) END, SUM(net_sales) DESC, group_key
          LIMIT $5"
@@ -657,6 +665,14 @@ async fn sales_summary_report(
                 "hour" => {
                     value.insert("hour".into(), json!(row.try_get::<i32, _>("hour")?));
                 }
+                "channel" => {
+                    let commission: Decimal = row.try_get("commission")?;
+                    value.insert("commission".into(), json!(money_string(commission)));
+                    value.insert(
+                        "after_commission".into(),
+                        json!(money_string(net_sales - commission)),
+                    );
+                }
                 _ => {}
             }
             if include_books {
@@ -692,6 +708,8 @@ async fn sales_summary_report(
                 "item" => "item",
                 "section" => "menu section (the category saved on the line)",
                 "hour" => "hour of the day",
+                "channel" =>
+                    "delivery channel (No channel when the sale named none); commission is the expected amount at the percent frozen on each sale",
                 _ => "the person who recorded the sale",
             }
         ),
@@ -1530,6 +1548,16 @@ pub fn operational_report_csv(report: &OperationalReport) -> String {
                     "sales_count",
                     "gross_sales",
                     "net_sales",
+                    "cost",
+                    "margin",
+                ],
+                "sales_by_channel" => &[
+                    "label",
+                    "sales_count",
+                    "gross_sales",
+                    "net_sales",
+                    "commission",
+                    "after_commission",
                     "cost",
                     "margin",
                 ],

@@ -806,7 +806,20 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(ledger(&mut second).await.unwrap(), before_second);
-        assert_eq!(record_counts(&mut first).await, first_counts);
+        // The latest migration (0125) provisions the delivery commission
+        // account and nothing else; every other record count is unchanged.
+        let (parties, users, documents, journals, cost_events, accounts) = first_counts;
+        assert_eq!(
+            record_counts(&mut first).await,
+            (
+                parties,
+                users,
+                documents,
+                journals,
+                cost_events,
+                accounts + 1
+            )
+        );
         assert_eq!(record_counts(&mut second).await, second_counts);
         let party_name: String =
             sqlx::query_scalar("SELECT display_name FROM parties WHERE id='existing-party'")
@@ -1120,8 +1133,8 @@ mod tests {
                 .unwrap();
         assert_eq!(data_after, data_before);
         assert_eq!(other_data_after, other_data_before);
-        // Upgrading past 0122 provisions its two system posting accounts and
-        // nothing else; every other record count is unchanged.
+        // Upgrading past 0122 and 0125 provisions their three system posting
+        // accounts and nothing else; every other record count is unchanged.
         let (parties, users, documents, journals, cost_events, accounts) = first_counts;
         assert_eq!(
             record_counts(&mut first).await,
@@ -1131,18 +1144,26 @@ mod tests {
                 documents,
                 journals,
                 cost_events,
-                accounts + 2
+                accounts + 3
             )
         );
         let provisioned: Vec<String> = sqlx::query_scalar(
             "SELECT account_purpose FROM accounts \
-             WHERE account_purpose IN ('tips_payable', 'revenue_service_charge') \
+             WHERE account_purpose IN ('tips_payable', 'revenue_service_charge', \
+             'channel_commission') \
              ORDER BY account_purpose",
         )
         .fetch_all(&mut first)
         .await
         .unwrap();
-        assert_eq!(provisioned, ["revenue_service_charge", "tips_payable"]);
+        assert_eq!(
+            provisioned,
+            [
+                "channel_commission",
+                "revenue_service_charge",
+                "tips_payable"
+            ]
+        );
         assert_eq!(record_counts(&mut second).await, second_counts);
         assert_eq!(ledger(&mut second).await.unwrap(), other_ledger_before);
         let public_after: Vec<serde_json::Value> = sqlx::query_scalar(

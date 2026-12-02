@@ -712,6 +712,7 @@ impl Day {
             Decimal::new(self.dice.between(1, cents), 2)
         };
         let request = MoneyRequest {
+            commission_amount: None,
             idempotency_key: self.key("pay"),
             period_id: PERIOD.into(),
             party_id: party,

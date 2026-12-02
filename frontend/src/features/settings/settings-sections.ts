@@ -5,6 +5,7 @@ import {
   Invoice03Icon,
   LockPasswordIcon,
   Mail01Icon,
+  Motorbike01Icon,
   PaletteIcon,
   PrinterIcon,
   RestaurantTableIcon,
@@ -111,6 +112,12 @@ export const SECTION_OPTIONS: SectionOption[] = [
     icon: RestaurantTableIcon,
   },
   {
+    value: "delivery-apps",
+    label: "settings.section.deliveryApps",
+    group: "Shop",
+    icon: Motorbike01Icon,
+  },
+  {
     value: "team",
     label: "settings.section.team",
     group: "Shop",
@@ -176,6 +183,7 @@ export function useSettingsSections() {
         return false
       if (section.value === "warranty") return warrantiesEnabled !== false
       if (section.value === "tables") return false
+      if (section.value === "delivery-apps") return false
       return true
     }
     return settingsSectionVisible(section.value, {
@@ -184,6 +192,7 @@ export function useSettingsSections() {
       warrantiesEnabled,
       managed: user.identity?.kind === "managed",
       tableServiceEnabled: settings.data?.capabilities.table_service,
+      deliveryEnabled: settings.data?.capabilities.delivery,
     })
   })
   const sectionsIn = (group: SectionGroupName) =>

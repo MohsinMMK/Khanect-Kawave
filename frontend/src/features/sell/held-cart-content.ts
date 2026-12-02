@@ -53,6 +53,7 @@ export function heldCartContent({
   orderType = "",
   tableLabel = "",
   guests = null,
+  channelId = "",
 }: {
   lines: readonly CartLine[]
   partyId: string
@@ -68,6 +69,8 @@ export function heldCartContent({
   tableLabel?: string
   /** Dine-in guests, 1 to 99; null leaves it out. */
   guests?: number | null
+  /** Delivery orders only; the server refuses it on any other order type. */
+  channelId?: string
 }): PosHeldCartContent {
   const tender = { ...settlement }
   if (plannedMethod && plannedAmount?.trim()) {
@@ -126,6 +129,7 @@ export function heldCartContent({
     ...(orderType ? { order_type: orderType } : {}),
     ...(tableLabel.trim() ? { table_label: tableLabel.trim() } : {}),
     ...(guests ? { guests } : {}),
+    ...(orderType === "delivery" && channelId ? { channel_id: channelId } : {}),
   }
 }
 

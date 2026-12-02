@@ -113,6 +113,7 @@ impl Fixture {
     /// A deposit or advance taken without applying it to anything.
     fn unapplied_money(&self, key: &str, amount: &str) -> MoneyRequest {
         MoneyRequest {
+            commission_amount: None,
             idempotency_key: key.into(),
             period_id: self.period.clone(),
             party_id: self.party.clone(),
@@ -362,6 +363,7 @@ async fn customer_deposit_pays_a_later_invoice_oldest_first() {
         &f.pool,
         &f.actor,
         MoneyRequest {
+            commission_amount: None,
             idempotency_key: "receipt-rest".into(),
             period_id: f.period.clone(),
             party_id: f.party.clone(),
@@ -406,6 +408,7 @@ async fn store_credit_from_a_credit_note_pays_a_later_invoice() {
         &f.pool,
         &f.actor,
         MoneyRequest {
+            commission_amount: None,
             idempotency_key: "first-receipt".into(),
             period_id: f.period.clone(),
             party_id: f.party.clone(),

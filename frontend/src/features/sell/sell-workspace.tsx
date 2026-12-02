@@ -104,6 +104,7 @@ import {
   fetchCashSessions,
   fetchOptionGroups,
   fetchParties,
+  fetchSalesChannels,
   fetchOpenPeriods,
   fetchPosQuickKeys,
   fetchServices,
@@ -150,6 +151,7 @@ import type {
   Party,
   PosQuickKey,
   ResolvedPrice,
+  SalesChannel,
   SellCustomer,
   SellService,
   SellVariant,
@@ -217,6 +219,12 @@ import {
   transactionUnitPriceSource,
   type SaleDraftLink,
 } from "./sale-lines"
+import {
+  effectiveSaleChannel,
+  offeredSaleChannels,
+  resumesOnAccount,
+  saleChannelSwitch,
+} from "./sale-channel"
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
 import {
   SaleAccessoryFinder,
@@ -494,6 +502,21 @@ export function SellWorkspace({
   const [periodId, setPeriodId] = useState("")
   const [reviewPeriodLabel, setReviewPeriodLabel] = useState<string>()
   const [partyId, setPartyId] = useState("")
+  // Delivery channel (0125): the cashier's pick; what the sale carries is
+  // derived (effectiveSaleChannel), so a stale pick never posts.
+  const [channelChoice, setChannelChoice] = useState("")
+  const salesChannels = useQuery({
+    queryKey: keys.salesChannels,
+    queryFn: fetchSalesChannels,
+    enabled: open && tableService && capabilities.delivery,
+  })
+  const saleChannel = effectiveSaleChannel({
+    choiceId: channelChoice,
+    orderType,
+    partyId,
+    channels: salesChannels.data,
+  })
+  const channelsOffered = offeredSaleChannels(salesChannels.data)
   const [promotionReviewRequired, setPromotionReviewRequired] = useState(false)
   const [pendingPartyId, setPendingPartyId] = useState<string | null>(null)
   const customerChangeSequence = useRef(0)
@@ -881,6 +904,24 @@ export function SellWorkspace({
           ? error.message
           : "Could not refresh customer pricing"
       )
+    }
+  }
+
+  /** Picks (or leaves) a delivery channel; an app sells to its customer on account. */
+  function switchChannel(next: SalesChannel | null) {
+    const change = saleChannelSwitch({
+      from: saleChannel,
+      to: next,
+      partyId,
+      paymentMethod,
+    })
+    setChannelChoice(next?.id ?? "")
+    if (change.partyId !== undefined && change.partyId !== partyId)
+      void changeCustomer(change.partyId)
+    if (change.onAccount !== undefined) {
+      setPaymentMethod(change.onAccount ? "on_account" : "cash")
+      setNextPaymentAmount(null)
+      setCashReceived("")
     }
   }
 
@@ -1696,7 +1737,7 @@ export function SellWorkspace({
         // Order facts (0120) go only while table service is on; the server
         // gives the order number when the sale posts.
         service: tableService
-          ? saleService(orderType, tableLabel, guests)
+          ? saleService(orderType, tableLabel, guests, saleChannel?.id)
           : null,
         charges: saleChargesInput(chargeAmounts),
       })
@@ -2308,6 +2349,7 @@ export function SellWorkspace({
       orderType,
       tableLabel,
       guests: orderType === "dine_in" ? parseSaleGuests(guests) : null,
+      channelId: saleChannel?.id,
     })
   }
   function heldActionsLocked() {
@@ -2385,13 +2427,34 @@ export function SellWorkspace({
             : "This held sale was discarded. Reload held sales."
         )
       const restored = await resumeHeldCart(cart, queryClient)
+      // An app order resumes On account; the channels are read only when the
+      // cart has one, and a failed read leaves the restored method.
+      const resumedChannels =
+        cart.content.channel_id && tableService && capabilities.delivery
+          ? await queryClient
+              .fetchQuery({
+                queryKey: keys.salesChannels,
+                queryFn: fetchSalesChannels,
+              })
+              .catch(() => undefined)
+          : undefined
       if (sessionRuntime.getSnapshot().epoch !== epoch) return
       customerChangeSequence.current += 1
       invalidateUnaddedItemDrafts()
       setLines(restored.lines)
       markTillTouched()
       setSettlement(restored.settlement)
-      setPaymentMethod(restored.nextMethod)
+      setPaymentMethod(
+        resumesOnAccount({
+          channelId: cart.content.channel_id ?? "",
+          orderType: cart.content.order_type ?? "",
+          partyId: cart.content.party_id ?? "",
+          channels: resumedChannels,
+          tendered: Boolean(cart.content.tender_intent?.length),
+        })
+          ? "on_account"
+          : restored.nextMethod
+      )
       setResumedTillNeedsSelection(restored.tillNeedsSelection)
       setSavedTillUnavailable(restored.savedTillUnavailable)
       setAppliedPayments(restored.payments)
@@ -2402,6 +2465,7 @@ export function SellWorkspace({
       setWarrantyId(cart.content.warranty_policy_id ?? "")
       setMemo(cart.content.memo ?? "")
       setOrderType(cart.content.order_type ?? "")
+      setChannelChoice(cart.content.channel_id ?? "")
       setTableLabel(cart.content.table_label ?? "")
       setGuests(cart.content.guests ? String(cart.content.guests) : "")
       setServiceChargeRemoved(false)
@@ -2971,7 +3035,9 @@ export function SellWorkspace({
                     value={orderType}
                     onValueChange={(value) => {
                       const next = orderTypes.find((type) => type === value)
-                      if (next) setOrderType(next)
+                      if (!next) return
+                      if (next !== "delivery") switchChannel(null)
+                      setOrderType(next)
                     }}
                   >
                     {orderTypes.map((type) => (
@@ -2987,6 +3053,29 @@ export function SellWorkspace({
                     ))}
                   </RadioGroup>
                 </Field>
+                {orderType === "delivery" && channelsOffered.length ? (
+                  <Field className="w-44">
+                    <FieldLabel htmlFor="sell-channel">Delivered by</FieldLabel>
+                    <AppSelect
+                      id="sell-channel"
+                      value={saleChannel?.id ?? ""}
+                      placeholder="Choose"
+                      clearLabel="No app"
+                      disabled={held.pending || resumePending}
+                      options={channelsOffered.map((channel) => ({
+                        value: channel.id,
+                        label: channel.name,
+                      }))}
+                      onChange={(value) =>
+                        switchChannel(
+                          channelsOffered.find(
+                            (channel) => channel.id === value
+                          ) ?? null
+                        )
+                      }
+                    />
+                  </Field>
+                ) : null}
                 {orderType === "dine_in" || tableLabel ? (
                   <Field className="w-36">
                     <FieldLabel htmlFor="sell-table-label">Table</FieldLabel>

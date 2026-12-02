@@ -118,6 +118,7 @@ const TITLE: Record<OperationalReportKind, (row: Row) => string> = {
   sales_by_section: (row) => text(row.label),
   sales_by_hour: (row) => text(row.label),
   sales_by_cashier: (row) => text(row.label),
+  sales_by_channel: (row) => text(row.label),
 }
 
 /** "1 sale", "12 sales": how many sales a summary group comes from. */
@@ -141,6 +142,7 @@ const SUBTITLE: Record<OperationalReportKind, (row: Row) => string> = {
   sales_by_section: salesCountText,
   sales_by_hour: salesCountText,
   sales_by_cashier: salesCountText,
+  sales_by_channel: salesCountText,
 }
 
 function reportTile(kind: OperationalReportKind) {
@@ -401,14 +403,15 @@ function salesCountColumn(): ReportColumn {
 }
 
 /**
- * A sales summary's columns: one row per item, section, hour or staff
- * member, its sales added up on the server over every sale in the period.
+ * A sales summary's columns: one row per item, section, hour, staff member
+ * or channel, its sales added up on the server over every sale in the
+ * period. Channels add the commission the app keeps and what is left.
  */
 function summaryColumns(
   kind: OperationalReportKind,
   label: string,
   books: boolean,
-  withQuantity = false
+  { withQuantity = false, withCommission = false } = {}
 ): ReportColumn[] {
   return [
     titleColumn(kind, label),
@@ -416,6 +419,17 @@ function summaryColumns(
     salesCountColumn(),
     moneyColumn("gross", "Before discounts", "gross_sales"),
     moneyColumn("net", "Net sales", "net_sales"),
+    ...(withCommission
+      ? [
+          moneyColumn("commission", "Commission", "commission", PercentIcon),
+          moneyColumn(
+            "after_commission",
+            "After commission",
+            "after_commission",
+            Wallet01Icon
+          ),
+        ]
+      : []),
     ...(books
       ? [
           moneyColumn("cost", "Cost", "cost", Coins01Icon),
@@ -581,13 +595,15 @@ export function reportColumns(
         ...(books ? [moneyColumn("cost", "Current cost", "current_cost")] : []),
       ]
     case "sales_by_item":
-      return summaryColumns(kind, "Item", books, true)
+      return summaryColumns(kind, "Item", books, { withQuantity: true })
     case "sales_by_section":
       return summaryColumns(kind, "Section", books)
     case "sales_by_hour":
       return summaryColumns(kind, "Hour", books)
     case "sales_by_cashier":
       return summaryColumns(kind, "Staff member", books)
+    case "sales_by_channel":
+      return summaryColumns(kind, "Channel", books, { withCommission: true })
   }
 }
 
@@ -604,6 +620,7 @@ const LIST_HIDDEN: Record<OperationalReportKind, string[]> = {
   sales_by_section: ["sales_count", "gross", "cost", "margin"],
   sales_by_hour: ["sales_count", "gross", "cost", "margin"],
   sales_by_cashier: ["sales_count", "gross", "cost", "margin"],
+  sales_by_channel: ["sales_count", "gross", "net", "cost", "margin"],
 }
 
 function defaultViews(kind: OperationalReportKind): readonly DatabaseView[] {

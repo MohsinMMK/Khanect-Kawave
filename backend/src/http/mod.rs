@@ -52,6 +52,7 @@ mod purchase_orders;
 pub(crate) mod quote_approval;
 mod recipes;
 mod reorder;
+mod sales_channels;
 mod sales_work;
 mod settings;
 mod shop_access;
@@ -525,6 +526,11 @@ pub(crate) fn router_with_document_dependencies(
             "/api/dining-tables/{id}",
             put(dining_tables::replace).delete(dining_tables::remove),
         )
+        .route(
+            "/api/sales-channels",
+            get(sales_channels::list).post(sales_channels::create),
+        )
+        .route("/api/sales-channels/{id}", put(sales_channels::replace))
         .route("/api/kitchen/board", get(kitchen::board))
         .route("/api/kitchen/tickets", get(kitchen::tickets))
         .route("/api/kitchen/tickets/{id}/move", post(kitchen::move_ticket))
