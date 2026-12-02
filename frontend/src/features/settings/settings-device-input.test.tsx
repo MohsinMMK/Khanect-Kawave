@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { KEYBOARD_WEDGE_STORAGE_KEY } from "@/lib/keyboard-wedge"
+import { SCALE_LABEL_STORAGE_KEY, ean13CheckDigit } from "@/lib/scale-label"
 
 import { DeviceInputSection } from "./settings-device-input"
 
@@ -237,5 +238,48 @@ describe("DeviceInputSection", () => {
       await screen.findByText("Camera read: 6291041500213")
     ).toHaveAttribute("role", "status")
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("keeps scale label settings on this device and reads a test label", async () => {
+    stubFetch()
+    renderSection()
+    const user = userEvent.setup()
+
+    expect(screen.queryByLabelText("Label starts with")).not.toBeInTheDocument()
+    await user.click(
+      await screen.findByRole("switch", { name: "Read scale labels" })
+    )
+    const prefix = screen.getByLabelText("Label starts with")
+    expect(prefix).toHaveValue("2")
+
+    // A wrong prefix is refused and Escape puts the saved one back.
+    await user.clear(prefix)
+    await user.type(prefix, "x{Enter}")
+    expect(screen.getByText("Enter one or two digits.")).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    expect(prefix).toHaveValue("2")
+    expect(screen.queryByText("Enter one or two digits.")).toBeNull()
+
+    await user.click(screen.getByRole("radio", { name: "Price" }))
+    expect(
+      screen.queryByRole("radio", { name: "0.000" })
+    ).not.toBeInTheDocument()
+    expect(
+      JSON.parse(window.localStorage.getItem(SCALE_LABEL_STORAGE_KEY) ?? "{}")
+    ).toMatchObject({ enabled: true, prefix: "2", value: "price" })
+
+    const first12 = "200123401250"
+    const sample = screen.getByLabelText("Test label")
+    await user.type(sample, `${first12}${ean13CheckDigit(first12)}{Enter}`)
+    expect(
+      await screen.findByText("Item code 001234 · Price 12.50")
+    ).toHaveAttribute("role", "status")
+
+    await user.clear(sample)
+    await user.type(sample, "1234567890123")
+    await user.click(screen.getByRole("button", { name: "Read label" }))
+    expect(
+      screen.getByText(/^Not a scale label with these settings\./)
+    ).toBeInTheDocument()
   })
 })

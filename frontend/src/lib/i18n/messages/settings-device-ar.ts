@@ -235,4 +235,21 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.devices.labelPrinters.rowTooWide":
     "عرض هذا الصف {row} مم؛ والطابعة تطبع حتى {max} مم.",
   "settings.devices.labelPrinters.duplicate": "هذه اللفة مضافة بالفعل.",
+  "settings.devices.scaleGroup": "ملصقات الميزان",
+  "settings.devices.scale.read": "قراءة ملصقات الميزان",
+  "settings.devices.scale.prefix": "يبدأ الملصق بـ",
+  "settings.devices.scale.prefixInvalid": "أدخل رقمًا أو رقمين.",
+  "settings.devices.scale.codeDigits": "عدد أرقام رمز الصنف",
+  "settings.devices.scale.codeDigitsHelp":
+    "احفظ الرمز نفسه باركودًا للصنف في الكتالوج.",
+  "settings.devices.scale.value": "يحمل الملصق",
+  "settings.devices.scale.weight": "الوزن",
+  "settings.devices.scale.price": "السعر",
+  "settings.devices.scale.weightDecimals": "منازل الوزن العشرية",
+  "settings.devices.scale.testLabel": "تجربة ملصق",
+  "settings.devices.scale.readLabel": "قراءة الملصق",
+  "settings.devices.scale.readWeight": "رمز الصنف {code} · الوزن {amount}",
+  "settings.devices.scale.readPrice": "رمز الصنف {code} · السعر {amount}",
+  "settings.devices.scale.notLabel":
+    "ليس ملصق ميزان بهذه الإعدادات. تحقق من الأرقام الأولى ورقم التحقق.",
 }

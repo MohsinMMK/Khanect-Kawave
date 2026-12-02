@@ -5,11 +5,17 @@ import {
   fireEvent,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 import { previewPromotions } from "@/lib/api"
 import { KEYBOARD_WEDGE_STORAGE_KEY } from "@/lib/keyboard-wedge"
+import {
+  DEFAULT_SCALE_LABEL_CONFIG,
+  ean13CheckDigit,
+  writeScaleLabelConfig,
+} from "@/lib/scale-label"
 import {
   changeAccessory,
   choosePaymentMethod,
@@ -35,6 +41,57 @@ vi.mock("@/components/ui/sidebar", async () =>
 )
 
 registerSellWorkspaceTestHooks()
+
+// Cheddar sold by the kilogram, barcode 001234, at this price per kg.
+function stubWeighedCheese(unitPrice: string) {
+  const cheese = {
+    id: "cheese-1",
+    product_id: "product-1",
+    sku: "CHEESE-001",
+    barcode: "001234",
+    name: "Cheddar",
+    tracking_mode: "quantity",
+    condition_default: "new",
+    required_identifier_kind: null,
+    base_selling_price: null,
+    is_active: true,
+  }
+  const fetch = vi.fn(async (input: string) => {
+    if (input.endsWith("/api/transaction-date"))
+      return json(foundationDateReadiness("2026-09-15"))
+    if (input.endsWith("/api/auth/me"))
+      return json({ id: "owner", username: "owner", role: "owner" })
+    if (input.endsWith("/api/pos/sell-variants"))
+      return sellVariantList([cheese])
+    if (input.endsWith("/api/catalog/unit-profiles"))
+      return json([
+        {
+          variant_id: "cheese-1",
+          tracking_mode: "quantity",
+          base_unit_id: "kg",
+          base_unit_name: "Kilogram",
+          base_unit_symbol: "kg",
+          stock_precision_class: "measured",
+          configuration_version: 1,
+          status: "configured",
+          packs: [],
+        },
+      ])
+    if (input.endsWith("/api/catalog/barcodes/001234")) return json(cheese)
+    if (input.includes("/api/catalog/barcodes/"))
+      return json({ error: { code: "not_found", message: "Not found" } }, 404)
+    if (input.includes("/api/pricing/resolve"))
+      return json({
+        price: unitPrice,
+        source_type: "base_price",
+        source_label: "Base price",
+        price_group_id: null,
+      })
+    if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
+    return json([])
+  })
+  vi.stubGlobal("fetch", fetch)
+}
 
 describe("sequential sale", () => {
   function resetBetweenRenders() {
@@ -133,6 +190,120 @@ describe("sequential sale", () => {
     expect(fetch).not.toHaveBeenCalledWith(
       "/api/sales",
       expect.objectContaining({ method: "POST" })
+    )
+  })
+
+  it("reads a scale label as the weighed item and its weight, and a plain scan goes back to one", async () => {
+    stubWeighedCheese("40.00")
+    writeScaleLabelConfig({ ...DEFAULT_SCALE_LABEL_CONFIG, enabled: true })
+    // Prefix 2, item code 001234, 1.250 kg, then the check digit.
+    const first12 = "200123401250"
+    const label = `${first12}${ean13CheckDigit(first12)}`
+    renderSellWorkspace()
+    const user = userEvent.setup()
+
+    await screen.findByRole("tab", { name: "Device" })
+    await user.click(screen.getByRole("tab", { name: "Accessory" }))
+    const scannerInput = screen.getByRole("textbox", { name: "Scan to fill" })
+    await user.type(scannerInput, `${label}{Enter}`)
+
+    const chosen = await screen.findByRole("region", {
+      name: "Chosen accessory",
+    })
+    expect(chosen).toHaveTextContent("Cheddar")
+    await waitFor(() =>
+      expect(document.querySelector("#acc-qty")).toHaveValue("1.250")
+    )
+    expect(scannerInput).toHaveValue("")
+
+    await user.type(scannerInput, "001234{Enter}")
+    await waitFor(() =>
+      expect(document.querySelector("#acc-qty")).toHaveValue("1")
+    )
+  })
+
+  it("refuses a price label's quantity once the price changed before Add", async () => {
+    stubWeighedCheese("40.00")
+    writeScaleLabelConfig({
+      ...DEFAULT_SCALE_LABEL_CONFIG,
+      enabled: true,
+      value: "price",
+    })
+    // Prefix 2, item code 001234, price 7.50, then the check digit.
+    const first12 = "200123400750"
+    renderSellWorkspace()
+    const user = userEvent.setup()
+
+    await screen.findByRole("tab", { name: "Device" })
+    await user.click(screen.getByRole("tab", { name: "Accessory" }))
+    await user.type(
+      screen.getByRole("textbox", { name: "Scan to fill" }),
+      `${first12}${ean13CheckDigit(first12)}{Enter}`
+    )
+    await waitFor(() =>
+      expect(document.querySelector("#acc-qty")).toHaveValue("0.1875")
+    )
+    const price = screen.getByLabelText("Unit price (QAR)")
+    await waitFor(() => expect(price).toHaveValue("40.00"))
+    await user.clear(price)
+    await user.type(price, "50.00")
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+
+    expect(
+      await screen.findByText(/The price changed after the label was scanned/)
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("list", { name: "Cart items" })).toBeNull()
+  })
+
+  it("joins a second price label to its line at the weight both prices come to", async () => {
+    stubWeighedCheese("90.00")
+    writeScaleLabelConfig({
+      ...DEFAULT_SCALE_LABEL_CONFIG,
+      enabled: true,
+      value: "price",
+    })
+    // Prefix 2, item code 001234, price 5.00, then the check digit.
+    const first12 = "200123400500"
+    const label = `${first12}${ean13CheckDigit(first12)}`
+    renderSellWorkspace()
+    const user = userEvent.setup()
+
+    await screen.findByRole("tab", { name: "Device" })
+    await user.click(screen.getByRole("tab", { name: "Accessory" }))
+    const scannerInput = screen.getByRole("textbox", { name: "Scan to fill" })
+    const cart = () => screen.getByRole("list", { name: "Cart items" })
+
+    await user.type(scannerInput, `${label}{Enter}`)
+    await waitFor(() =>
+      expect(document.querySelector("#acc-qty")).toHaveValue("0.0556")
+    )
+    await waitFor(() =>
+      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("90.00")
+    )
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    await waitFor(() =>
+      expect(
+        within(cart()).getByLabelText("Quantity for Cheddar", {
+          selector: "input",
+        })
+      ).toHaveValue("0.0556")
+    )
+
+    await user.type(scannerInput, `${label}{Enter}`)
+    await waitFor(() =>
+      expect(document.querySelector("#acc-qty")).toHaveValue("0.0556")
+    )
+    await waitFor(() =>
+      expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("90.00")
+    )
+    await user.click(screen.getByRole("button", { name: "Add accessory" }))
+    // 0.0556 twice would charge 10.01; 0.1111 charges the labels' 10.00.
+    await waitFor(() =>
+      expect(
+        within(cart()).getByLabelText("Quantity for Cheddar", {
+          selector: "input",
+        })
+      ).toHaveValue("0.1111")
     )
   })
 
@@ -239,7 +410,12 @@ describe("sequential sale", () => {
     await user.clear(screen.getByLabelText("Amount paid"))
     await user.type(screen.getByLabelText("Amount paid"), "40")
     await user.type(screen.getByLabelText("Terminal reference"), "TERMINAL-1")
-    expect(screen.getByRole("button", { name: "Complete sale" })).toBeEnabled()
+    // The automatic promotion's preview may still be on its way.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeEnabled()
+    )
     await user.keyboard("{Escape}")
     expect(screen.queryByText("Amount due")).not.toBeInTheDocument()
     await openCart(user, 1)

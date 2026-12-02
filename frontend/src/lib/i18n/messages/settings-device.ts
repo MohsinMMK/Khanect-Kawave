@@ -243,4 +243,22 @@ export const settingsDeviceEn = {
   "settings.devices.labelPrinters.rowTooWide":
     "This row is {row} mm; the printer prints up to {max} mm.",
   "settings.devices.labelPrinters.duplicate": "This roll is already listed.",
+  // Scale labels (2 Dec 2026): weighed-item barcodes, kept per browser.
+  "settings.devices.scaleGroup": "Scale labels",
+  "settings.devices.scale.read": "Read scale labels",
+  "settings.devices.scale.prefix": "Label starts with",
+  "settings.devices.scale.prefixInvalid": "Enter one or two digits.",
+  "settings.devices.scale.codeDigits": "Item code digits",
+  "settings.devices.scale.codeDigitsHelp":
+    "Save the same code as the item's barcode in Catalog.",
+  "settings.devices.scale.value": "Label carries",
+  "settings.devices.scale.weight": "Weight",
+  "settings.devices.scale.price": "Price",
+  "settings.devices.scale.weightDecimals": "Weight decimals",
+  "settings.devices.scale.testLabel": "Test label",
+  "settings.devices.scale.readLabel": "Read label",
+  "settings.devices.scale.readWeight": "Item code {code} · Weight {amount}",
+  "settings.devices.scale.readPrice": "Item code {code} · Price {amount}",
+  "settings.devices.scale.notLabel":
+    "Not a scale label with these settings. Check the first digits and the check digit.",
 } satisfies Record<string, string>

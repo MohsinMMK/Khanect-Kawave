@@ -19,6 +19,7 @@ import {
   parsePercent,
   parseStaffMoney,
   percentOfMoney,
+  quantityForAmount,
   quantityGreater,
   subMoney,
   subQuantity,
@@ -207,5 +208,44 @@ describe("footer money helpers", () => {
     })
     expect(moneyOf(1.25)).toBe("1.250")
     expect(averageMoney(["1.000", "2.001"])).toBe("1.501")
+  })
+})
+
+describe("quantityForAmount", () => {
+  afterEach(() => setShopLocation(null))
+
+  it("finds the quantity a price comes to, rounded half up", () => {
+    expect(quantityForAmount("10.00", "40.00", 4)).toBe("0.25")
+    expect(quantityForAmount("7.50", "40.00", 4)).toBe("0.1875")
+    expect(quantityForAmount("15.00", "5.00", 0)).toBe("3")
+    expect(quantityForAmount("12.00", "5.00", 0)).toBe("2")
+    expect(quantityForAmount("13.00", "5.00", 0)).toBe("3")
+    expect(quantityForAmount("10.00", "3.00", 4)).toBe("3.3333")
+    expect(quantityForAmount("1.00", "3.00", 2)).toBe("0.33")
+  })
+
+  it("refuses amounts that aren't positive or round to nothing", () => {
+    expect(quantityForAmount("0.00", "5.00", 4)).toBeNull()
+    expect(quantityForAmount("5.00", "0.00", 4)).toBeNull()
+    expect(quantityForAmount("-5.00", "5.00", 4)).toBeNull()
+    expect(quantityForAmount("abc", "5.00", 4)).toBeNull()
+    expect(quantityForAmount("0.01", "500.00", 4)).toBeNull()
+    expect(quantityForAmount("1.00", "5.00", 0)).toBeNull()
+  })
+
+  it("keeps decimals between none and four", () => {
+    expect(quantityForAmount("10.00", "3.00", 9)).toBe("3.3333")
+    expect(quantityForAmount("10.00", "4.00", -1)).toBe("3")
+  })
+
+  it("reads amounts at the shop currency's minor units", () => {
+    setShopLocation({
+      country_code: "KW",
+      time_zone: "Asia/Kuwait",
+      base_currency: "KWD",
+      money_scale: 3,
+    })
+    expect(quantityForAmount("1.000", "2.000", 4)).toBe("0.5")
+    expect(quantityForAmount("0.750", "1.500", 4)).toBe("0.5")
   })
 })

@@ -28,6 +28,7 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Switch } from "@/components/ui/switch"
 import { IdentifierCameraScanner } from "@/features/sell/identifier-camera-scanner"
 import { fetchVariantByBarcode } from "@/lib/api"
 import { useOptionalAuthUser } from "@/lib/auth"
@@ -45,7 +46,17 @@ import {
   writeKeyboardWedgeConfig,
   type KeyboardWedgeSuffix,
 } from "@/lib/keyboard-wedge"
+import {
+  SCALE_LABEL_CODE_DIGITS,
+  SCALE_LABEL_WEIGHT_DECIMALS,
+  isScaleLabelPrefix,
+  parseScaleLabel,
+  readScaleLabelConfig,
+  writeScaleLabelConfig,
+  type ScaleLabelConfig,
+} from "@/lib/scale-label"
 import { settingsQueryOptions } from "@/lib/settings-query"
+import { shopMoneyScale } from "@/lib/shop-location"
 
 import { SectionHeader } from "./settings-chrome"
 import { LabelPrinterGroup } from "./settings-label-printers"
@@ -190,6 +201,7 @@ export function DeviceInputSection() {
       />
       <ScannerGroup />
       <CameraGroup />
+      <ScaleLabelGroup />
       <PrinterGroup />
       <LabelPrinterGroup />
     </section>
@@ -368,6 +380,255 @@ function CameraGroup() {
           onOpenChange={setOpen}
           onScan={setCode}
         />
+      ) : null}
+    </SettingsGroup>
+  )
+}
+
+/**
+ * Scale labels: barcodes a weighing scale prints with the item code and the
+ * weight or price. Kept on this device, like the scanner's ending key.
+ */
+function ScaleLabelGroup() {
+  const t = useT()
+  const [config, setConfig] = useState<ScaleLabelConfig>(readScaleLabelConfig)
+  const [prefix, setPrefix] = useState(config.prefix)
+  const [prefixInvalid, setPrefixInvalid] = useState(false)
+  const [notKept, setNotKept] = useState(false)
+  const [sample, setSample] = useState("")
+  const [result, setResult] = useState<string | null>(null)
+  const [sampleError, setSampleError] = useState<string | null>(null)
+
+  function save(next: ScaleLabelConfig) {
+    setConfig(next)
+    setNotKept(!writeScaleLabelConfig(next))
+    setResult(null)
+    setSampleError(null)
+  }
+
+  function commitPrefix() {
+    const value = prefix.trim()
+    if (!isScaleLabelPrefix(value)) {
+      setPrefixInvalid(true)
+      return
+    }
+    setPrefixInvalid(false)
+    setPrefix(value)
+    if (value !== config.prefix) save({ ...config, prefix: value })
+  }
+
+  function readSample() {
+    const code = sample.trim()
+    setResult(null)
+    if (!code) {
+      setSampleError(t("settings.devices.sampleRequired"))
+      return
+    }
+    const label = parseScaleLabel(code, config, shopMoneyScale())
+    if (!label) {
+      setSampleError(t("settings.devices.scale.notLabel"))
+      return
+    }
+    setSampleError(null)
+    setResult(
+      t(
+        label.kind === "weight"
+          ? "settings.devices.scale.readWeight"
+          : "settings.devices.scale.readPrice",
+        { code: label.itemCode, amount: label.amount }
+      )
+    )
+  }
+
+  return (
+    <SettingsGroup title={t("settings.devices.scaleGroup")}>
+      <SettingsRow
+        label={t("settings.devices.scale.read")}
+        htmlFor="scale-label-enabled"
+        inline
+        error={notKept ? t("settings.devices.paperNotKept") : undefined}
+      >
+        {(control) => (
+          <Switch
+            {...control}
+            checked={config.enabled}
+            onCheckedChange={(next) => save({ ...config, enabled: next })}
+          />
+        )}
+      </SettingsRow>
+      {config.enabled ? (
+        <>
+          <SettingsRow
+            label={t("settings.devices.scale.prefix")}
+            htmlFor="scale-label-prefix"
+            error={
+              prefixInvalid
+                ? t("settings.devices.scale.prefixInvalid")
+                : undefined
+            }
+            control="compact"
+          >
+            {(control) => (
+              <Input
+                {...control}
+                value={prefix}
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={2}
+                dir="ltr"
+                onChange={(event) => setPrefix(event.target.value)}
+                onBlur={commitPrefix}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault()
+                    commitPrefix()
+                  } else if (event.key === "Escape") {
+                    setPrefix(config.prefix)
+                    setPrefixInvalid(false)
+                  }
+                }}
+              />
+            )}
+          </SettingsRow>
+          <SettingsRow
+            label={t("settings.devices.scale.codeDigits")}
+            description={t("settings.devices.scale.codeDigitsHelp")}
+          >
+            {(control) => (
+              <RadioGroup
+                {...control}
+                value={String(config.codeDigits)}
+                onValueChange={(value) => {
+                  const digits = SCALE_LABEL_CODE_DIGITS.find(
+                    (option) => String(option) === value
+                  )
+                  if (digits) save({ ...config, codeDigits: digits })
+                }}
+                className="grid grid-cols-3"
+              >
+                {SCALE_LABEL_CODE_DIGITS.map((digits) => (
+                  <FieldLabel key={digits} htmlFor={`scale-code-${digits}`}>
+                    <Field orientation="horizontal">
+                      <RadioGroupItem
+                        id={`scale-code-${digits}`}
+                        value={String(digits)}
+                      />
+                      <span className="font-medium">{digits}</span>
+                    </Field>
+                  </FieldLabel>
+                ))}
+              </RadioGroup>
+            )}
+          </SettingsRow>
+          <SettingsRow label={t("settings.devices.scale.value")}>
+            {(control) => (
+              <RadioGroup
+                {...control}
+                value={config.value}
+                onValueChange={(value) => {
+                  if (value === "weight" || value === "price") {
+                    save({ ...config, value })
+                  }
+                }}
+                className="grid grid-cols-2"
+              >
+                {(["weight", "price"] as const).map((value) => (
+                  <FieldLabel key={value} htmlFor={`scale-value-${value}`}>
+                    <Field orientation="horizontal">
+                      <RadioGroupItem
+                        id={`scale-value-${value}`}
+                        value={value}
+                      />
+                      <span className="font-medium">
+                        {t(`settings.devices.scale.${value}`)}
+                      </span>
+                    </Field>
+                  </FieldLabel>
+                ))}
+              </RadioGroup>
+            )}
+          </SettingsRow>
+          {config.value === "weight" ? (
+            <SettingsRow label={t("settings.devices.scale.weightDecimals")}>
+              {(control) => (
+                <RadioGroup
+                  {...control}
+                  value={String(config.weightDecimals)}
+                  onValueChange={(value) => {
+                    const decimals = SCALE_LABEL_WEIGHT_DECIMALS.find(
+                      (option) => String(option) === value
+                    )
+                    if (decimals) save({ ...config, weightDecimals: decimals })
+                  }}
+                  className="grid grid-cols-2"
+                >
+                  {SCALE_LABEL_WEIGHT_DECIMALS.map((decimals) => (
+                    <FieldLabel
+                      key={decimals}
+                      htmlFor={`scale-decimals-${decimals}`}
+                    >
+                      <Field orientation="horizontal">
+                        <RadioGroupItem
+                          id={`scale-decimals-${decimals}`}
+                          value={String(decimals)}
+                        />
+                        {/* An example weight shows the decimals at a glance. */}
+                        <span className="font-medium tabular-nums" dir="ltr">
+                          {(0).toFixed(decimals)}
+                        </span>
+                      </Field>
+                    </FieldLabel>
+                  ))}
+                </RadioGroup>
+              )}
+            </SettingsRow>
+          ) : null}
+          <SettingsRow
+            label={t("settings.devices.scale.testLabel")}
+            htmlFor="scale-label-sample"
+            error={sampleError ?? undefined}
+          >
+            {(control) => (
+              <>
+                <Input
+                  {...control}
+                  value={sample}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  dir="ltr"
+                  onChange={(event) => setSample(event.target.value)}
+                  onKeyDown={(event) => {
+                    // A scanner types the label, then its ending key.
+                    if (
+                      shouldSubmitKeyboardWedge({
+                        key: event.key,
+                        suffix: readKeyboardWedgeConfig().suffix,
+                        value: sample,
+                        shiftKey: event.shiftKey,
+                        altKey: event.altKey,
+                        ctrlKey: event.ctrlKey,
+                        metaKey: event.metaKey,
+                      })
+                    ) {
+                      event.preventDefault()
+                      readSample()
+                    }
+                  }}
+                />
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button type="button" variant="outline" onClick={readSample}>
+                    {t("settings.devices.scale.readLabel")}
+                  </Button>
+                  {result ? (
+                    <p className="text-sm text-primary" role="status">
+                      {result}
+                    </p>
+                  ) : null}
+                </div>
+              </>
+            )}
+          </SettingsRow>
+        </>
       ) : null}
     </SettingsGroup>
   )

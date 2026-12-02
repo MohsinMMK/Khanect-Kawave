@@ -122,6 +122,7 @@ import {
   formatMoney,
   moneyEqual,
   moneyPositive,
+  multiplyMoneyByQuantity,
   parseStaffMoney,
   subMoney,
   zeroMoney,
@@ -173,6 +174,7 @@ import {
   validateAccessoryDraft,
   validateServiceDraft,
 } from "./sale-item-lookup"
+import { quantityWithPriceLabel, readScaleLabelScan } from "./scale-label-scan"
 import { useSalePosting } from "./use-sale-posting"
 import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
 import {
@@ -360,6 +362,26 @@ export function SellWorkspace({
       return false
     }
   }
+  /** A scanned item's unit precision, read fresh enough for a scale label. */
+  async function scannedItemPrecision(variantId: string) {
+    const profiles = await queryClient.fetchQuery({
+      queryKey: keys.catalogUnitProfiles,
+      queryFn: fetchVariantUnitProfiles,
+    })
+    return (
+      profiles.find((profile) => profile.variant_id === variantId)
+        ?.stock_precision_class ?? null
+    )
+  }
+  /**
+   * What the last scale label filled in: its item, quantity and, for a price
+   * label, the price. Cleared once another item is chosen or the draft ends.
+   */
+  const scaleLabelDraft = useRef<{
+    variantId: string
+    quantity: string
+    price: string | null
+  } | null>(null)
   const unitProfiles = useQuery({
     queryKey: keys.catalogUnitProfiles,
     queryFn: fetchVariantUnitProfiles,
@@ -573,6 +595,7 @@ export function SellWorkspace({
     setAccessoryPackId("")
     setAccessoryConversion(null)
     setAccessoryQty("1")
+    scaleLabelDraft.current = null
     setAccessoryPrice("")
     setAccessoryPriceSource(null)
     setAccessoryPricingError(null)
@@ -636,6 +659,14 @@ export function SellWorkspace({
     setAccessoryQuantityError(null)
     setAccessoryPriceError(null)
     setAccessoryPricingPending(false)
+    // A weighed amount belongs to its label: choosing again starts from one.
+    if (
+      scaleLabelDraft.current &&
+      accessoryQty === scaleLabelDraft.current.quantity
+    ) {
+      setAccessoryQty("1")
+    }
+    scaleLabelDraft.current = null
     if (variantId) {
       void loadAccessoryPrice(variantId, partyId, accessoryPriceEdit.current)
       // Quantity and price appear once the accessory is chosen; a pick from
@@ -939,16 +970,37 @@ export function SellWorkspace({
     setBarcodeScanError(null)
     try {
       const result = await lookupVariantByBarcode(barcode)
-      if (result.status === "rejected") {
-        setBarcodeScanError(result.message)
-        return
+      let variantId: string
+      let scaleLabel: { quantity: string; price: string | null } | null = null
+      if (result.status === "found") {
+        variantId = result.value.id
+      } else {
+        // Only a barcode no item has is read as a scale label.
+        const scale =
+          result.reason === "not_found"
+            ? await readScaleLabelScan({
+                barcode,
+                customerId: partyId,
+                precisionOf: scannedItemPrecision,
+              })
+            : null
+        if (scale?.status !== "found") {
+          setBarcodeScanError(scale?.message ?? result.message)
+          return
+        }
+        variantId = scale.variant.id
+        scaleLabel = { quantity: scale.quantity, price: scale.price }
       }
-      if (await scannedItemLeftSell(result.value.id)) {
+      if (await scannedItemLeftSell(variantId)) {
         setBarcodeScanError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
         return
       }
       setItemTab("accessory")
-      selectAccessory(result.value.id)
+      selectAccessory(variantId)
+      if (scaleLabel) {
+        setAccessoryQty(scaleLabel.quantity)
+        scaleLabelDraft.current = { variantId, ...scaleLabel }
+      }
       setBarcodeScan("")
     } finally {
       barcodeScanInFlight.current = false
@@ -1059,6 +1111,47 @@ export function SellWorkspace({
       setAccessoryQuantityError(repeat.message)
       return
     }
+    // A price label joining its line: the joined quantity comes from the
+    // amounts, so the line still charges exactly what the labels say.
+    const priceLabel = scaleLabelDraft.current
+    let mergedQuantity = repeat.kind === "merge" ? repeat.quantity : ""
+    if (
+      repeat.kind === "merge" &&
+      priceLabel?.price &&
+      priceLabel.variantId === accessoryId &&
+      priceLabel.quantity === accessoryQty &&
+      !selectedPack
+    ) {
+      const joined = quantityWithPriceLabel({
+        quantity: repeat.line.quantity,
+        unitPrice: repeat.line.unit_price,
+        labelPrice: priceLabel.price,
+      })
+      if (!joined) {
+        setAccessoryQuantityError(
+          `This label can't join the ${repeat.line.label} line at an exact weight. Enter the quantity by hand.`
+        )
+        return
+      }
+      mergedQuantity = joined
+    } else if (
+      repeat.kind !== "merge" &&
+      priceLabel?.price &&
+      priceLabel.variantId === accessoryId &&
+      priceLabel.quantity === accessoryQty &&
+      !selectedPack &&
+      multiplyMoneyByQuantity(
+        checked.value.unitPrice,
+        checked.value.quantity
+      ) !== multiplyMoneyByQuantity(priceLabel.price, "1")
+    ) {
+      // The price changed after the label was read (another customer or a
+      // typed price), so its quantity no longer charges the label's price.
+      setAccessoryQuantityError(
+        `The price changed after the label was scanned, so ${checked.value.quantity} no longer charges the label's ${priceLabel.price}. Scan the label again or enter the quantity by hand.`
+      )
+      return
+    }
     accessoryAddInFlight.current = true
     const restoreFocus = retainItemEntryFocus("sell-barcode-scan")
     setAccessoryAddPending(true)
@@ -1068,7 +1161,7 @@ export function SellWorkspace({
       if (repeat.kind === "merge") {
         const merged = await editAccessoryLine({
           line: repeat.line,
-          quantity: repeat.quantity,
+          quantity: mergedQuantity,
           unitPrice: repeat.line.unit_price,
           customerId: partyId,
           canOverridePrice,

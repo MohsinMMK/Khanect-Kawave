@@ -291,6 +291,28 @@ function minorUnitsOf(value: string): bigint | null {
   return canonical === null ? null : toScaled(canonical, shopMoneyScale())
 }
 
+/**
+ * The quantity at `unit` that comes to `total`, at most `decimals` places
+ * (0–4), rounded half up without trailing zeros. Null when either amount isn't
+ * positive or the quantity rounds to nothing.
+ */
+export function quantityForAmount(
+  total: string,
+  unit: string,
+  decimals: number
+): string | null {
+  const amount = minorUnitsOf(total)
+  const price = minorUnitsOf(unit)
+  if (amount === null || price === null || amount <= 0n || price <= 0n) {
+    return null
+  }
+  const places = Math.min(Math.max(Math.trunc(decimals), 0), 4)
+  const quantity = (amount * 10n ** BigInt(places) * 2n + price) / (price * 2n)
+  if (quantity <= 0n) return null
+  const text = fromScaled(quantity, places)
+  return places === 0 ? text : text.replace(/\.?0+$/, "")
+}
+
 export function moneyPositive(value: string): boolean {
   const amount = minorUnitsOf(value)
   return amount !== null && amount > 0n
