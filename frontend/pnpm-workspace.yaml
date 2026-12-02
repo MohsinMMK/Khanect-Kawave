@@ -4,12 +4,13 @@ allowBuilds:
   esbuild: true
   msw: false
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@1.5.0
-  vite-plus: 1.5.0
+  vite: npm:@voidzero-dev/vite-plus-core@1.5.1
+  vite-plus: 1.5.1
 overrides:
   "@google/design.md>zod": ^4.6.6
   vite@*: "catalog:"
   vitest@*: 5.0.5
+  "ws@>=8.0.0 <8.23.0": ">=8.23.0"
 peerDependencyRules:
   allowAny:
     - vite
