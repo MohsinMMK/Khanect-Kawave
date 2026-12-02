@@ -1,9 +1,12 @@
 import { useState } from "react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
 import type { LabelCode } from "@/lib/label-codes"
+import { keys } from "@/lib/query-keys"
+import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 import { AddItemScanField } from "./add-item-scan-field"
 
 const label = vi.hoisted(() => ({ codes: [] as LabelCode[] }))
@@ -48,7 +51,13 @@ async function readLabel(codes: LabelCode[]) {
   label.codes = codes
   const onScan = vi.fn()
   const user = userEvent.setup()
-  const { unmount } = render(<ScanField onScan={onScan} />)
+  const client = new QueryClient()
+  client.setQueryData(keys.settings, shopSettingsFixture())
+  const { unmount } = render(
+    <QueryClientProvider client={client}>
+      <ScanField onScan={onScan} />
+    </QueryClientProvider>
+  )
   await user.click(screen.getByRole("button", { name: "Scan with camera" }))
   const read = screen.getByRole("button", { name: "Read test box label" })
   // Both IMEIs name the same model, so a lookup offers no swap.

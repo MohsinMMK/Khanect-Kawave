@@ -57,15 +57,21 @@ const stages = [
     title: "Build your catalog",
     roles: ["owner", "accountant"],
     text: "A product is a brand and model. Each item is what you sell: a device has an IMEI or serial number, and an accessory is counted by quantity.",
+    textWithoutDevices:
+      "A product is a brand and model. Each item is what you sell, counted by quantity.",
     links: [
       {
         to: "/catalog",
         title: "Catalog",
         text: "Add a product, then its items. Choose device (IMEI or serial number) or accessory (counted by quantity), and set a selling price. Import CSV or Excel from More, check the preview and save. Adding or importing products does not add stock.",
+        textWithoutDevices:
+          "Add a product, then its items, and set a selling price. Import CSV or Excel from More, check the preview and save. Adding or importing products does not add stock.",
       },
       {
         to: "/purchases",
         title: "Purchases",
+        textWithoutDevices:
+          "Choose or add a supplier and record goods already received, with their costs and quantities. Add a missing item in Catalog, then refresh the item choices without losing this draft. Check before saving; receiving updates stock and what you owe the supplier.",
         text: "Choose or add a supplier and record goods already received, with their costs, quantities or IMEI and serial numbers. Add a missing item in Catalog, then refresh the item choices without losing this draft. Check before saving; receiving updates stock and what you owe the supplier.",
       },
       {
@@ -168,6 +174,16 @@ const stages = [
   },
 ] as const
 
+/** Copy without IMEI words when the shop has device tracking off. */
+function guideText(
+  entry: { text: string; textWithoutDevices?: string },
+  capabilities?: RetailCapabilities
+) {
+  return capabilities?.device_identity === false && entry.textWithoutDevices
+    ? entry.textWithoutDevices
+    : entry.text
+}
+
 function canShowGuideLink(
   link: (typeof stages)[number]["links"][number],
   role: Role,
@@ -232,7 +248,9 @@ export function GettingStartedGuide({
               />
             </CollapsibleTrigger>
             <CollapsibleContent variant="guide-stage">
-              <p className="mb-4 text-sm text-muted-foreground">{stage.text}</p>
+              <p className="mb-4 text-sm text-muted-foreground">
+                {guideText(stage, capabilities)}
+              </p>
               <div className="flex flex-col gap-4">
                 {stage.links.map((link) => (
                   <div key={`${link.title}-${link.to}`}>
@@ -247,7 +265,7 @@ export function GettingStartedGuide({
                       {link.title}
                     </Link>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      {link.text}
+                      {guideText(link, capabilities)}
                     </p>
                   </div>
                 ))}

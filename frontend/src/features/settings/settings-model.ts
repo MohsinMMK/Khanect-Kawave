@@ -87,7 +87,10 @@ export type RoleFilter = "all" | Role
 export type StatusFilter = "all" | "active" | "inactive"
 
 /** Why a shop type and feature set cannot be saved together. */
-export type CapabilitiesProblem = "electronicsNeedsIdentity" | "needsIdentity"
+export type CapabilitiesProblem =
+  | "electronicsNeedsIdentity"
+  | "restaurantNoDevices"
+  | "needsIdentity"
 
 export function capabilitiesError(
   profile: ShopSettings["business_profile"],
@@ -95,6 +98,9 @@ export function capabilitiesError(
 ): CapabilitiesProblem | undefined {
   if (profile === "electronics" && !capabilities.device_identity) {
     return "electronicsNeedsIdentity"
+  }
+  if (profile === "restaurant" && capabilities.device_identity) {
+    return "restaurantNoDevices"
   }
   if (
     !capabilities.device_identity &&

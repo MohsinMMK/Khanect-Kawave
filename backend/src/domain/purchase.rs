@@ -187,6 +187,9 @@ pub(crate) async fn post_purchase_tx_with_accessory_value_overrides(
             "Add at least one device or accessory.",
         ));
     }
+    if !devices.is_empty() {
+        super::capabilities::require(tx, super::capabilities::Capability::DeviceIdentity).await?;
+    }
     super::ledger::document_snapshot::ensure_document_line_count(
         devices.len() + accessories.len(),
     )?;

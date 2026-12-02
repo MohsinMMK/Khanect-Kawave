@@ -133,6 +133,7 @@ import type {
   WarrantySnapshotPage,
   WarrantySnapshotPageRecord,
   WarrantyPolicy,
+  BusinessProfile,
 } from "@/lib/types"
 
 export type { HealthResponse, ReadyResponse } from "./api-probes"
@@ -224,7 +225,7 @@ export function patchSettings(
     tax_configured?: boolean
     warranty_terms_text?: string
     warranty_duration_days?: number | null
-    business_profile?: "electronics" | "general_retail"
+    business_profile?: BusinessProfile
     capabilities?: RetailCapabilities
   }
 ) {

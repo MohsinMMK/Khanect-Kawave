@@ -241,6 +241,11 @@ async fn validate_import(
 ) -> Result<Validation, AppError> {
     let token = import_token(rows, services);
     let mut issues = Vec::new();
+    let devices_on = super::capabilities::is_enabled(
+        &mut *connection,
+        super::capabilities::Capability::DeviceIdentity,
+    )
+    .await?;
     if rows.is_empty() && services.is_empty() {
         add_issue(
             &mut issues,
@@ -428,6 +433,14 @@ async fn validate_import(
                 row.row_number,
                 "tracking_mode",
                 "tracking_mode must be serialized (a device) or quantity (an accessory)",
+            );
+        }
+        if tracking_mode == "serialized" && !devices_on {
+            add_issue(
+                &mut issues,
+                row.row_number,
+                "tracking_mode",
+                "IMEI and serial number tracking is turned off, so import this row as quantity. An owner can turn tracking on in Settings, Features.",
             );
         }
         if !matches!(condition_default.as_str(), "new" | "used" | "refurbished") {

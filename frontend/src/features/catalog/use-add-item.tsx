@@ -117,6 +117,7 @@ import {
 import { PriceRow, ProductSearch } from "./add-item-fields"
 import { shopPriceRule } from "./catalog-utils"
 import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
+import { useShopCapabilities } from "@/lib/settings-query"
 
 type BarcodeSource = "shop" | "box"
 
@@ -230,12 +231,20 @@ export function useAddItem({
   const allProducts = useMemo(() => products.data ?? [], [products.data])
   const allVariants = useMemo(() => variants.data ?? [], [variants.data])
 
+  // With IMEI and serial number tracking off, nothing new is a device.
+  const devicesOn = useShopCapabilities().device_identity
+
   /**
    * The kind a request starts on. Add item opens straight on the form, so a
    * request that names nothing starts as a device; the Type row, or a scan,
    * changes it.
    */
   function startKindFor(next: AddItemRequest): NewItemKind {
+    const kind = requestedKind(next)
+    return kind === "device" && !devicesOn ? "accessory" : kind
+  }
+
+  function requestedKind(next: AddItemRequest): NewItemKind {
     if (next.kind) return next.kind
     if (next.brand || !next.productId) return "device"
     const siblings = (
@@ -371,6 +380,8 @@ export function useAddItem({
     setStartedKey(request.key)
     start(request)
   }
+  // Settings that load after the form opened can turn devices off.
+  if (kind === "device" && !devicesOn) setKind("accessory")
 
   const product = allProducts.find((entry) => entry.id === productId)
   const creatingProduct = newProductName !== null && !product
@@ -1126,7 +1137,9 @@ export function useAddItem({
    * it. A box label's IMEI 1 (`labelImei`) fills the model when nobody
    * knows its barcode. Nothing is saved.
    */
-  async function scan(raw: string, labelImei?: string) {
+  async function scan(raw: string, scannedLabelImei?: string) {
+    // Without device tracking an IMEI is only a code on the box.
+    const labelImei = devicesOn ? scannedLabelImei : undefined
     const value = raw.trim()
     if (!value || pending || scanPending) return
     scanRun.current += 1
@@ -1189,7 +1202,7 @@ export function useAddItem({
 
     const digits = value.replace(/\s+/g, "")
     const retail = isRetailBarcode(value)
-    if (!retail && isImeiLike(digits)) {
+    if (!retail && devicesOn && isImeiLike(digits)) {
       await fillFromImei(digits, false)
       return
     }
@@ -1499,10 +1512,15 @@ export function useAddItem({
     void (isService ? saveService() : saveItem())
   }
 
-  const kindChoices =
-    purpose === "purchase"
-      ? KIND_CHOICES.filter((choice) => choice.value !== "service")
-      : KIND_CHOICES
+  const kindChoices = KIND_CHOICES.filter(
+    (choice) =>
+      !(purpose === "purchase" && choice.value === "service") &&
+      !(choice.value === "device" && !devicesOn)
+  ).map((choice) =>
+    choice.value === "accessory" && !devicesOn
+      ? { ...choice, label: "Item" }
+      : choice
+  )
   const productContext = [selectedBrand, selectedProductName]
     .filter(Boolean)
     .join(" · ")

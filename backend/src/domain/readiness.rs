@@ -255,10 +255,10 @@ fn stock_activity_step(stock_events: i64) -> ReadinessStep {
 }
 
 fn profile_description(profile: &str) -> &'static str {
-    if profile == "electronics" {
-        "Set to phones and electronics. You can change it in Features."
-    } else {
-        "Set to general retail. You can change it in Features."
+    match profile {
+        "electronics" => "Set to phones and electronics. You can change it in Features.",
+        "restaurant" => "Set to restaurant or café. You can change it in Features.",
+        _ => "Set to general retail. You can change it in Features.",
     }
 }
 
@@ -405,5 +405,6 @@ mod tests {
         );
         assert!(profile_description("electronics").starts_with("Set to phones"));
         assert!(profile_description("general_retail").starts_with("Set to general retail"));
+        assert!(profile_description("restaurant").starts_with("Set to restaurant"));
     }
 }

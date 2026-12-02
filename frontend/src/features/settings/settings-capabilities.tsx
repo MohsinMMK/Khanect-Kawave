@@ -42,6 +42,7 @@ import {
 
 const validationMessageKeys: Record<CapabilitiesProblem, MessageKey> = {
   electronicsNeedsIdentity: "settings.capabilities.electronicsNeedsIdentity",
+  restaurantNoDevices: "settings.capabilities.restaurantNoDevices",
   needsIdentity: "settings.capabilities.needsIdentity",
 }
 

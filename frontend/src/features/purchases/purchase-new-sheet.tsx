@@ -57,6 +57,7 @@ import {
 import { can } from "@/lib/permissions"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
+import { useShopCapabilities } from "@/lib/settings-query"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
@@ -158,6 +159,9 @@ export function NewPurchaseSheet({
   const [source, setSource] = useState("supplier")
   const [quickPartyOpen, setQuickPartyOpen] = useState(false)
   const [itemKind, setItemKind] = useState<"device" | "accessory">("device")
+  // With IMEI and serial number tracking off the bill takes items only.
+  const devicesOn = useShopCapabilities().device_identity
+  const shownItemKind = devicesOn ? itemKind : "accessory"
   const [newItemOpen, setNewItemOpen] = useState(false)
   const [newItemKey, setNewItemKey] = useState(0)
   const [variantId, setVariantId] = useState("")
@@ -722,7 +726,7 @@ export function NewPurchaseSheet({
           canSetCost={user?.role === "owner"}
           open={newItemOpen}
           onOpenChange={setNewItemOpen}
-          initialKind={itemKind}
+          initialKind={shownItemKind}
           onSaved={({ variant }) => chooseNewItem(variant)}
         />
       ) : null}
@@ -867,7 +871,7 @@ export function NewPurchaseSheet({
             />
           ) : null}
           <Tabs
-            value={itemKind}
+            value={shownItemKind}
             onValueChange={(value) => {
               if (value === "device" || value === "accessory") {
                 setItemKind(value)
@@ -875,10 +879,12 @@ export function NewPurchaseSheet({
             }}
             className="min-w-0"
           >
-            <TabsList aria-label="Item type" className="self-start">
-              <TabsTrigger value="device">Device</TabsTrigger>
-              <TabsTrigger value="accessory">Accessory</TabsTrigger>
-            </TabsList>
+            {devicesOn ? (
+              <TabsList aria-label="Item type" className="self-start">
+                <TabsTrigger value="device">Device</TabsTrigger>
+                <TabsTrigger value="accessory">Accessory</TabsTrigger>
+              </TabsList>
+            ) : null}
             <TabsContent value="device">
               <FieldGroup layout="rows" className="mt-2 min-w-0">
                 <RecordFieldRow

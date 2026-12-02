@@ -233,6 +233,7 @@ export function memberStatusLabel(
 const BUSINESS_TYPE_KEYS = {
   electronics: "console.businessType.electronics",
   general_retail: "console.businessType.generalRetail",
+  restaurant: "console.businessType.restaurant",
 } as const
 
 export function businessTypeLabel(

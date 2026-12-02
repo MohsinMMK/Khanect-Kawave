@@ -139,6 +139,7 @@ const baseSettings: ShopSettings = {
     warranties: true,
     immediate_services: true,
     delivery: false,
+    table_service: false,
   },
   warranty_terms_text:
     "Coverage follows the terms recorded at the time of sale.",
@@ -572,6 +573,7 @@ describe("Settings page sections", () => {
           warranties: false,
           immediate_services: true,
           delivery: false,
+          table_service: false,
         },
       })
     )

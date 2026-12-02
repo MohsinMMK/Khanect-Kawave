@@ -11,6 +11,7 @@ import {
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
 } from "./sell-workspace.test-support"
+import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
 vi.mock("@/lib/api", async (importOriginal) =>
   (await import("./sell-workspace.test-mocks")).saleApiMock(importOriginal)
@@ -60,8 +61,7 @@ describe("persisted held sales", () => {
           source_label: "Saved price",
           price_group_id: null,
         })
-      if (input.endsWith("/api/settings"))
-        return json({ tax_status: "not_configured" })
+      if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
       if (input.endsWith("/api/pos-held-carts") && init?.method === "POST") {
         const body = JSON.parse(
           typeof init.body === "string" ? init.body : "{}"

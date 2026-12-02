@@ -101,7 +101,6 @@ import {
   fetchParties,
   fetchOpenPeriods,
   fetchServices,
-  fetchSettings,
   fetchVariantUnitProfiles,
   fetchSellVariants,
   fetchWarrantyPolicies,
@@ -126,6 +125,7 @@ import {
   zeroMoney,
 } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
+import { settingsQueryOptions, useShopCapabilities } from "@/lib/settings-query"
 import { shopCurrency } from "@/lib/shop-location"
 import { STALE } from "@/lib/query-policy"
 import { can } from "@/lib/permissions"
@@ -279,6 +279,13 @@ export function SellWorkspace({
   const [checkoutStep, setCheckoutStep] = useState(0)
   const previousSheetView = useRef<number | "posted">(0)
   const [itemTab, setItemTab] = useState("device")
+  const capabilities = useShopCapabilities()
+  // With device tracking off the Device tab is gone; a remembered "device"
+  // choice falls back to the item tab.
+  const shownItemTab =
+    itemTab === "device" && !capabilities.device_identity
+      ? "accessory"
+      : itemTab
   const [addedItemMessage, setAddedItemMessage] = useState("")
   const periods = useQuery({
     queryKey: keys.openPeriods,
@@ -323,7 +330,7 @@ export function SellWorkspace({
   const unitProfiles = useQuery({
     queryKey: keys.catalogUnitProfiles,
     queryFn: fetchVariantUnitProfiles,
-    enabled: itemTab === "accessory",
+    enabled: shownItemTab === "accessory",
   })
   const services = useQuery<SellService[]>({
     queryKey: keys.sellServices,
@@ -349,9 +356,9 @@ export function SellWorkspace({
   const warranties = useQuery({
     queryKey: keys.warranties,
     queryFn: fetchWarrantyPolicies,
-    enabled: open && checkoutStep >= 1,
+    enabled: open && checkoutStep >= 1 && capabilities.warranties,
   })
-  const settings = useQuery({ queryKey: keys.settings, queryFn: fetchSettings })
+  const settings = useQuery(settingsQueryOptions())
 
   const [periodId, setPeriodId] = useState("")
   const [reviewPeriodLabel, setReviewPeriodLabel] = useState<string>()
@@ -2439,7 +2446,7 @@ export function SellWorkspace({
                   </p>
                   <Tabs
                     className="mt-3 md:mt-4"
-                    value={itemTab}
+                    value={shownItemTab}
                     onValueChange={(value) => {
                       setItemTab(value)
                       setAddedItemMessage("")
@@ -2450,8 +2457,12 @@ export function SellWorkspace({
                       aria-label="Item to add"
                       className="mb-4"
                     >
-                      <TabsTrigger value="device">Device</TabsTrigger>
-                      <TabsTrigger value="accessory">Accessory</TabsTrigger>
+                      {capabilities.device_identity ? (
+                        <TabsTrigger value="device">Device</TabsTrigger>
+                      ) : null}
+                      <TabsTrigger value="accessory">
+                        {capabilities.device_identity ? "Accessory" : "Item"}
+                      </TabsTrigger>
                       <TabsTrigger value="service">Service</TabsTrigger>
                     </TabsList>
                     <TabsContent value="device" variant="form">
@@ -3161,24 +3172,28 @@ export function SellWorkspace({
                     </div>
                     <CollapsibleContent className="mt-3">
                       <RecordFieldSection title="Sale details">
-                        <RecordFieldRow
-                          label="Warranty terms"
-                          htmlFor="sell-warranty"
-                        >
-                          <AppSelect
-                            id="sell-warranty"
-                            value={warrantyId}
-                            onChange={setWarrantyId}
-                            placeholder="Default warranty terms"
-                            options={(warranties.data ?? []).map((policy) => ({
-                              value: policy.id,
-                              label: policy.name,
-                            }))}
-                          />
-                          <FieldDescription>
-                            Saved with the sale.
-                          </FieldDescription>
-                        </RecordFieldRow>
+                        {capabilities.warranties ? (
+                          <RecordFieldRow
+                            label="Warranty terms"
+                            htmlFor="sell-warranty"
+                          >
+                            <AppSelect
+                              id="sell-warranty"
+                              value={warrantyId}
+                              onChange={setWarrantyId}
+                              placeholder="Default warranty terms"
+                              options={(warranties.data ?? []).map(
+                                (policy) => ({
+                                  value: policy.id,
+                                  label: policy.name,
+                                })
+                              )}
+                            />
+                            <FieldDescription>
+                              Saved with the sale.
+                            </FieldDescription>
+                          </RecordFieldRow>
+                        ) : null}
                         <RecordFieldRow
                           label="Manual discount"
                           htmlFor="discount"

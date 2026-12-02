@@ -166,6 +166,7 @@ export function HomePage() {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [alertsOpen, setAlertsOpen] = useState(false)
   const settings = useQuery(settingsQueryOptions())
+  const devicesOn = settings.data?.capabilities.device_identity !== false
   const periods = useQuery({
     queryKey: keys.openPeriods,
     queryFn: fetchOpenPeriods,
@@ -412,30 +413,32 @@ export function HomePage() {
               <AmountFigure>{transactionsLabel}</AmountFigure>
             </strong>
           </RecordPanel>
-          <RecordPanel
-            className="flex min-h-24 items-center"
-            spacing="summary"
-            padding="roomy"
-          >
-            <HugeiconsIcon
-              icon={Package01Icon}
-              size={28}
-              strokeWidth={1.6}
-              className="shrink-0"
-              aria-hidden="true"
-            />
-            <div className="min-w-0 flex-1">
-              <SectionTitle level={3} size="sm">
-                {t("home.overview.devices")}
-              </SectionTitle>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t("home.overview.devicesNote")}
-              </p>
-            </div>
-            <strong className="max-w-36 text-end font-medium">
-              <AmountFigure>{devicesLabel}</AmountFigure>
-            </strong>
-          </RecordPanel>
+          {devicesOn ? (
+            <RecordPanel
+              className="flex min-h-24 items-center"
+              spacing="summary"
+              padding="roomy"
+            >
+              <HugeiconsIcon
+                icon={Package01Icon}
+                size={28}
+                strokeWidth={1.6}
+                className="shrink-0"
+                aria-hidden="true"
+              />
+              <div className="min-w-0 flex-1">
+                <SectionTitle level={3} size="sm">
+                  {t("home.overview.devices")}
+                </SectionTitle>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t("home.overview.devicesNote")}
+                </p>
+              </div>
+              <strong className="max-w-36 text-end font-medium">
+                <AmountFigure>{devicesLabel}</AmountFigure>
+              </strong>
+            </RecordPanel>
+          ) : null}
           <RecordPanel
             render={
               <button
@@ -550,7 +553,7 @@ export function HomePage() {
                 link={homeTaskLinks.addSupplier}
               />
             ) : null}
-            {books ? null : (
+            {books || !devicesOn ? null : (
               <TaskLink
                 title={t("home.stock.devices")}
                 description={t("home.stock.devicesNote")}

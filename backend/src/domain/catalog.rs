@@ -901,6 +901,10 @@ pub async fn create_variant(
         Some(false) => return Err(product_archived()),
         Some(true) => {}
     }
+    if tracking_mode == "serialized" {
+        super::capabilities::require(&mut tx, super::capabilities::Capability::DeviceIdentity)
+            .await?;
+    }
     sqlx::query(
         "INSERT INTO variants (
             id, product_id, trim_id, sku, barcode, name, tracking_mode, condition_default,
@@ -1091,6 +1095,10 @@ pub async fn update_variant(
         return Err(AppError::conflict(
             "How an item is tracked cannot change once it has stock or sales history.",
         ));
+    }
+    if tracking_mode == "serialized" && current_tracking_mode != "serialized" {
+        super::capabilities::require(&mut tx, super::capabilities::Capability::DeviceIdentity)
+            .await?;
     }
     if desired_base_unit_id != current_base_unit_id.as_deref() {
         if has_history {

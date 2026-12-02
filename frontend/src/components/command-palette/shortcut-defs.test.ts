@@ -9,6 +9,7 @@ const FULL_CAPABILITIES = {
   warranties: true,
   immediate_services: true,
   delivery: false,
+  table_service: false,
 }
 
 describe("shortcutDefs", () => {

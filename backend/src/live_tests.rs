@@ -620,6 +620,45 @@ async fn migrate_auth_settings_catalog_and_posting_core() {
     assert_eq!(partial_product_body["category_name"], "Phones");
     assert_eq!(partial_product_body["attributes"][1]["value"], "128 GB");
 
+    // With IMEI tracking off, a new device item is refused; switching back
+    // to electronics turns tracking on again.
+    let phone_while_off = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            &format!("/api/products/{product_id}/variants"),
+            serde_json::json!({
+                "sku": "PHONE-X-128",
+                "name": "128GB",
+                "tracking_mode": "serialized",
+                "condition_default": "new",
+                "required_identifier_kind": "imei"
+            }),
+            Some(&cookies),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(phone_while_off.status(), StatusCode::CONFLICT);
+    assert!(
+        json_body(phone_while_off).await["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("IMEI and serial number tracking is turned off")
+    );
+    let electronics_again = send(
+        router.clone(),
+        json_request(
+            Method::PATCH,
+            "/api/settings",
+            serde_json::json!({"business_profile": "electronics"}),
+            Some(&cookies),
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(electronics_again.status(), StatusCode::OK);
+
     let phone = send(
         router.clone(),
         json_request(

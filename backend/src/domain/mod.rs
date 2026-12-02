@@ -6,6 +6,7 @@ pub(crate) mod business_lock;
 pub mod business_setup;
 pub mod calendar;
 pub mod calendar_activity;
+pub mod capabilities;
 pub mod card;
 pub mod cash;
 pub mod catalog;

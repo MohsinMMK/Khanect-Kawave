@@ -21,6 +21,7 @@ import {
   json,
   restoreViewport,
 } from "./money-workspace-test-support"
+import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
 vi.mock("@/lib/auth", () => ({
   useOptionalAuthUser: () => null,
@@ -83,8 +84,7 @@ function stubCashier(sessions: CashSessionView[]) {
       if (path === "/api/cash-sessions") return json(sessions)
       if (path === "/api/transaction-date")
         return json(foundationDateReadiness("2026-10-10"))
-      if (path === "/api/settings")
-        return json({ tax_status: "not_configured" })
+      if (path === "/api/settings") return json(shopSettingsFixture())
       if (path === "/api/periods/open")
         return json([
           {

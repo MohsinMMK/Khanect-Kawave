@@ -222,9 +222,12 @@ async fn live_tests_pos_held_carts_scope_cas_discard() {
             "validation_failed",
         ),
         ("quantity", "2", "pos_held_cart_service_quantity_invalid"),
+        ("order_type", "drive_through", "validation_failed"),
+        ("table_label", " 4", "validation_failed"),
+        ("note", "4111 1111 1111 1111", "validation_failed"),
     ] {
         let mut invalid = content("rejected");
-        if field == "quantity" {
+        if field == "quantity" || field == "note" {
             invalid["lines"][0][field] = json!(value);
         } else {
             invalid[field] = json!(value);
@@ -416,6 +419,42 @@ async fn live_tests_pos_held_carts_scope_cas_discard() {
     )
     .await;
     assert!(page["items"].as_array().unwrap().is_empty());
+    // A restaurant order keeps its table, order type and kitchen note, and
+    // the open orders list finds it by table.
+    let mut table_order = content("table");
+    table_order["order_type"] = json!("dine_in");
+    table_order["table_label"] = json!("Terrace 4");
+    table_order["lines"][0]["note"] = json!("No onions");
+    let (status, held_table) = call(
+        &router,
+        Method::POST,
+        "/api/pos-held-carts",
+        json!({"idempotency_key":"table-order","content":table_order}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{held_table}");
+    assert_eq!(held_table["content"]["lines"][0]["note"], "No onions");
+    let (_, page) = call(
+        &router,
+        Method::GET,
+        "/api/pos-held-carts/page?search=terrace",
+        Value::Null,
+        &owner,
+    )
+    .await;
+    let rows = page["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{page}");
+    assert_eq!(rows[0]["id"], held_table["id"]);
+    assert_eq!(rows[0]["order_type"], "dine_in");
+    assert_eq!(rows[0]["table_label"], "Terrace 4");
+    let stored: (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT order_type, table_label FROM pos_held_carts WHERE id = $1")
+            .bind(held_table["id"].as_str().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, (Some("dine_in".into()), Some("Terrace 4".into())));
     // Concurrent discards serialize, both succeed, audit/version happen once.
     let discard_path = format!("{path}?expected_version=2");
     let (first, second) = tokio::join!(

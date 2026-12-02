@@ -142,10 +142,13 @@ export const settingsDeviceEn = {
   "settings.capabilities.shopType": "Shop type",
   "settings.capabilities.profile.electronics": "Electronics",
   "settings.capabilities.profile.generalRetail": "General retail",
+  "settings.capabilities.profile.restaurant": "Restaurant or café",
   "settings.capabilities.profile.electronicsHelp":
     "Phones and devices with IMEI or serial numbers.",
   "settings.capabilities.profile.generalRetailHelp":
     "Items counted by quantity.",
+  "settings.capabilities.profile.restaurantHelp":
+    "Dishes and drinks, with tables and kitchen tickets.",
   "settings.capabilities.shopTypeHelp":
     "Choosing a type turns on its suggested features.",
   "settings.capabilities.features": "Features",
@@ -161,6 +164,11 @@ export const settingsDeviceEn = {
   "settings.capabilities.servicesHelp": "Sell services that use no stock.",
   "settings.capabilities.delivery": "Delivery",
   "settings.capabilities.deliveryHelp": "Track deliveries your staff make.",
+  "settings.capabilities.tableService": "Tables and kitchen tickets",
+  "settings.capabilities.tableServiceHelp":
+    "Keep open orders by table and print tickets for the kitchen.",
+  "settings.capabilities.restaurantNoDevices":
+    "Restaurants don't track IMEI or serial numbers.",
   "settings.capabilities.electronicsNeedsIdentity":
     "Electronics shops need Track phones by IMEI.",
   "settings.capabilities.needsIdentity":

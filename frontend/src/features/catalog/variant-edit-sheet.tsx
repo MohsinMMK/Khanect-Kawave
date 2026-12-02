@@ -26,6 +26,7 @@ import {
   updateVariant,
 } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
+import { useShopCapabilities } from "@/lib/settings-query"
 import type { Variant } from "@/lib/types"
 import {
   changedVariantFields,
@@ -47,6 +48,7 @@ export function VariantEditSheet({
 }) {
   const client = useQueryClient()
   const [draft, setDraft] = useState(() => variantWrite(variant))
+  const devicesOn = useShopCapabilities().device_identity
   const optionParts = splitCapacityName(variant.name)
   const memory = optionParts?.memory ?? ""
   const [color, setColor] = useState(optionParts?.rest ?? "")
@@ -289,7 +291,10 @@ export function VariantEditSheet({
                 })
               }
               options={[
-                { value: "serialized", label: "Device (IMEI or serial)" },
+                // A device item stays a device; a new one needs tracking on.
+                ...(devicesOn || draft.tracking_mode === "serialized"
+                  ? [{ value: "serialized", label: "Device (IMEI or serial)" }]
+                  : []),
                 { value: "quantity", label: "Accessory (counted by quantity)" },
               ]}
             />

@@ -1,9 +1,13 @@
-import { queryOptions } from "@tanstack/react-query"
+import { queryOptions, useQuery } from "@tanstack/react-query"
 
 import { fetchSettings } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { STALE } from "@/lib/query-policy"
-import type { RetailCapabilities, ShopSettings } from "@/lib/types"
+import {
+  BUSINESS_PROFILES,
+  type RetailCapabilities,
+  type ShopSettings,
+} from "@/lib/types"
 import { isRecord } from "@/lib/utils"
 
 /** Largest warranty length the server stores (a 32-bit day count). */
@@ -43,7 +47,7 @@ export function requireSettings(value: ShopSettings): ShopSettings {
     typeof candidate.not_legal_guidance !== "boolean" ||
     typeof candidate.accessory_cost_method !== "string" ||
     typeof candidate.accessory_cost_policy_status !== "string" ||
-    !["electronics", "general_retail"].includes(
+    !(BUSINESS_PROFILES as readonly string[]).includes(
       String(candidate.business_profile)
     ) ||
     !isRetailCapabilities(candidate.capabilities)
@@ -75,4 +79,22 @@ export function settingsQueryOptions() {
     queryFn: async () => requireSettings(await fetchSettings()),
     staleTime: STALE.reference,
   })
+}
+
+/**
+ * The shop's feature switches (Settings, Features). Until settings load, the
+ * switches read as their defaults so a screen never hides a tab the shop
+ * uses; delivery is off by default. The server refuses anything switched off.
+ */
+export function useShopCapabilities(): RetailCapabilities {
+  const settings = useQuery(settingsQueryOptions())
+  const capabilities = settings.data?.capabilities
+  return {
+    device_identity: capabilities?.device_identity !== false,
+    trade_ins: capabilities?.trade_ins !== false,
+    warranties: capabilities?.warranties !== false,
+    immediate_services: capabilities?.immediate_services !== false,
+    delivery: capabilities?.delivery === true,
+    table_service: capabilities?.table_service === true,
+  }
 }

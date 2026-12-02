@@ -17,6 +17,7 @@ import {
   renderSellWorkspace,
   sellVariantList,
 } from "./sell-workspace.test-support"
+import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
 vi.mock("@/lib/api", async (importOriginal) =>
   (await import("./sell-workspace.test-mocks")).saleApiMock(importOriginal)
@@ -100,8 +101,7 @@ function stubFetch(route: Route, me: Record<string, unknown> = owner) {
     if (input.endsWith("/api/transaction-date"))
       return json(foundationDateReadiness("2026-09-15"))
     if (input.endsWith("/api/auth/me")) return json(me)
-    if (input.endsWith("/api/settings"))
-      return json({ tax_status: "not_configured" })
+    if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
     return json([])
   })
   vi.stubGlobal("fetch", fetchMock)

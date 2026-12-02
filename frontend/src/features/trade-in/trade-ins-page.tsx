@@ -35,6 +35,7 @@ import {
   tradeInRowLabel,
   type TradeInQuery,
 } from "./trade-in-database"
+import { useShopCapabilities } from "@/lib/settings-query"
 import type { TradeInsSearch } from "./trade-in-search"
 import { TRADE_IN_LAYOUT_STORAGE_KEY, TradeInSheet } from "./trade-in-sheet"
 
@@ -117,7 +118,9 @@ export function TradeInsPage({
   const { user } = useAuth()
   const books = user ? isBooksRole(user.role) : false
   // A trade-in records a purchase, so starting one needs that permission too.
-  const canWrite = books && can(user, "purchase_record")
+  // Past trade-ins stay readable after the shop turns trade-ins off.
+  const tradeInsOn = useShopCapabilities().trade_ins
+  const canWrite = books && tradeInsOn && can(user, "purchase_record")
   const canAddCustomer = books && can(user, "party_write")
 
   const [customerSheet, setCustomerSheet] = useState({ open: false, key: 0 })

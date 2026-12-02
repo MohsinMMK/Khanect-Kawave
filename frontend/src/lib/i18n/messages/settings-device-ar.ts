@@ -136,9 +136,12 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.capabilities.shopType": "نوع المتجر",
   "settings.capabilities.profile.electronics": "إلكترونيات",
   "settings.capabilities.profile.generalRetail": "بيع بالتجزئة عام",
+  "settings.capabilities.profile.restaurant": "مطعم أو مقهى",
   "settings.capabilities.profile.electronicsHelp":
     "هواتف وأجهزة بأرقام IMEI أو أرقام تسلسلية.",
   "settings.capabilities.profile.generalRetailHelp": "أصناف تُحسب بالكمية.",
+  "settings.capabilities.profile.restaurantHelp":
+    "أطباق ومشروبات، مع الطاولات وتذاكر المطبخ.",
   "settings.capabilities.shopTypeHelp": "اختيار النوع يفعّل ميزاته المقترحة.",
   "settings.capabilities.features": "الميزات",
   "settings.capabilities.deviceIdentity": "تتبع الهواتف برقم IMEI",
@@ -154,6 +157,11 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
   "settings.capabilities.delivery": "التوصيل",
   "settings.capabilities.deliveryHelp":
     "تتبع عمليات التوصيل التي يقوم بها موظفوك.",
+  "settings.capabilities.tableService": "الطاولات وتذاكر المطبخ",
+  "settings.capabilities.tableServiceHelp":
+    "احفظ الطلبات المفتوحة حسب الطاولة واطبع تذاكر للمطبخ.",
+  "settings.capabilities.restaurantNoDevices":
+    "المطاعم لا تتتبع أرقام IMEI أو الأرقام التسلسلية.",
   "settings.capabilities.electronicsNeedsIdentity":
     "متاجر الإلكترونيات تحتاج إلى تتبع الهواتف برقم IMEI.",
   "settings.capabilities.needsIdentity":

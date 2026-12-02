@@ -25,6 +25,7 @@ import { keys } from "@/lib/query-keys"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { SaleWorkspaceProvider } from "./sale-workspace-provider"
 import { useNewSale } from "./use-new-sale"
+import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
 // The first load of the lazy workspace takes a moment, as a first download
 // does, so the loading sheet shows before the sale.
@@ -70,8 +71,7 @@ beforeEach(() => {
       if (input.endsWith("/api/pos/sell-bootstrap")) return json(bootstrap)
       if (input.endsWith("/api/periods/open")) return json([period])
       if (input.endsWith("/api/services")) return json([service])
-      if (input.endsWith("/api/settings"))
-        return json({ tax_status: "not_configured" })
+      if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
       if (input.includes("/api/pricing/resolve"))
         return json({
           price: "50.00",

@@ -25,6 +25,7 @@ import {
   sellVariant,
   sellVariantList,
 } from "./sell-workspace.test-support"
+import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
 vi.mock("@/lib/api", async (importOriginal) =>
   (await import("./sell-workspace.test-mocks")).saleApiMock(importOriginal)
@@ -86,8 +87,7 @@ describe("sequential sale", () => {
           source_label: "Base price",
           price_group_id: null,
         })
-      if (input.endsWith("/api/settings"))
-        return json({ tax_status: "not_configured" })
+      if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
       return json([])
     })
     vi.stubGlobal("fetch", fetch)
@@ -165,8 +165,7 @@ describe("sequential sale", () => {
               ends_on: "2026-09-30",
             },
           ])
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
+        if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
         if (input.endsWith("/api/services"))
           return json([{ id: "service", name: "Setup", is_active: true }])
         if (input.includes("/api/pricing/resolve"))
@@ -335,8 +334,7 @@ describe("sequential sale", () => {
               ends_on: "2026-09-30",
             },
           ])
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
+        if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
         if (input.endsWith("/api/services"))
           return json([{ id: "service", name: "Setup", is_active: true }])
         if (input.includes("/api/pricing/resolve"))
@@ -434,8 +432,7 @@ describe("sequential sale", () => {
             source_label: "Retail",
             price_group_id: "retail",
           })
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
+        if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
         return json([])
       })
     )
@@ -510,8 +507,7 @@ describe("sequential sale", () => {
             source_label: "Retail",
             price_group_id: "retail",
           })
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
+        if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
         return json([])
       })
     )
@@ -616,7 +612,7 @@ describe("sequential sale", () => {
             return request.promise
           }
           if (input.endsWith("/api/settings"))
-            return json({ tax_status: "not_configured" })
+            return json(shopSettingsFixture())
           return json([])
         })
       )
@@ -736,8 +732,7 @@ describe("sequential sale", () => {
             price_group_id: null,
           })
         }
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
+        if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
         return json([])
       })
     )
@@ -868,8 +863,7 @@ describe("sequential sale", () => {
               })
             : finalPrice.promise
         }
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
+        if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
         return json([])
       })
     )
@@ -957,8 +951,7 @@ describe("sequential sale", () => {
             price_group_id: null,
           })
         }
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
+        if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
         return json([])
       })
     )
@@ -1013,7 +1006,7 @@ describe("sequential sale", () => {
             })
           }
           if (input.endsWith("/api/settings"))
-            return json({ tax_status: "not_configured" })
+            return json(shopSettingsFixture())
           return json([])
         })
       )

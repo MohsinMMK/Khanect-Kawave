@@ -6,6 +6,7 @@ import { confirmOnce } from "@/lib/account-lifecycle"
 
 import { consoleGone, consoleKeys } from "./console-me"
 import type { ConsoleActivityFilter } from "./console-route-search"
+import type { BusinessProfile } from "@/lib/types"
 
 export {
   consoleGone,
@@ -64,7 +65,7 @@ export type ConsoleShop = {
 }
 
 export type ConsoleShopSetup = {
-  business_profile: "electronics" | "general_retail"
+  business_profile: BusinessProfile
   base_currency: string
   tax_status: string
   business_address: string | null

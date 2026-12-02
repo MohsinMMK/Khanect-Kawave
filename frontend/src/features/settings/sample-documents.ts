@@ -198,6 +198,35 @@ const SAMPLE_LINES: Record<ShopSettings["business_profile"], SampleLineSeed[]> =
         unit: "pc",
       },
     ],
+    restaurant: [
+      {
+        name: "Chicken machboos",
+        variant: "Family platter",
+        sku: "MCH-FAM",
+        kind: "accessory",
+        quantity: "1",
+        unitPrice: 85,
+        unit: "plate",
+      },
+      {
+        name: "Fresh lemon mint",
+        variant: "Large",
+        sku: "LMN-L",
+        kind: "accessory",
+        quantity: "3",
+        unitPrice: 18,
+        unit: "cup",
+      },
+      {
+        name: "Karak tea",
+        variant: null,
+        sku: "KRK-01",
+        kind: "accessory",
+        quantity: "4",
+        unitPrice: 5,
+        unit: "cup",
+      },
+    ],
   }
 
 const SAMPLE_CUSTOMER: DocumentIdentity = {

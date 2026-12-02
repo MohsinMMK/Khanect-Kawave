@@ -10,6 +10,7 @@ use crate::ids::new_id;
 pub enum BusinessProfile {
     Electronics,
     GeneralRetail,
+    Restaurant,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -19,9 +20,19 @@ pub struct RetailCapabilities {
     pub warranties: bool,
     pub immediate_services: bool,
     pub delivery: bool,
+    /// Tables and kitchen tickets on the till (0115).
+    pub table_service: bool,
 }
 
 impl BusinessProfile {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Electronics => "electronics",
+            Self::GeneralRetail => "general_retail",
+            Self::Restaurant => "restaurant",
+        }
+    }
+
     fn default_capabilities(self) -> RetailCapabilities {
         match self {
             Self::Electronics => RetailCapabilities {
@@ -30,6 +41,7 @@ impl BusinessProfile {
                 warranties: true,
                 immediate_services: true,
                 delivery: false,
+                table_service: false,
             },
             Self::GeneralRetail => RetailCapabilities {
                 device_identity: false,
@@ -37,6 +49,15 @@ impl BusinessProfile {
                 warranties: false,
                 immediate_services: true,
                 delivery: false,
+                table_service: false,
+            },
+            Self::Restaurant => RetailCapabilities {
+                device_identity: false,
+                trade_ins: false,
+                warranties: false,
+                immediate_services: false,
+                delivery: false,
+                table_service: true,
             },
         }
     }
@@ -155,6 +176,8 @@ pub struct RetailCapabilitiesPatch {
     pub immediate_services: bool,
     #[serde(default)]
     pub delivery: Option<bool>,
+    #[serde(default)]
+    pub table_service: Option<bool>,
 }
 
 /// The shop's country, time zone and book currency at its minor units
@@ -204,6 +227,7 @@ const SETTINGS_SELECT: &str =
     allow_retrospective_recosting, allow_backdated_posting,
     business_profile, capability_device_identity, capability_trade_ins,
     capability_warranties, capability_immediate_services, capability_delivery,
+    capability_table_service,
     warranty_terms_text, warranty_duration_days, updated_at,
     business_address, business_phone, business_email, document_template_default, document_paper_default,
     business_website, commercial_registration, tax_number,
@@ -239,6 +263,7 @@ fn map_settings(row: sqlx::postgres::PgRow) -> Result<ShopSettings, AppError> {
     let business_profile = match row.try_get::<String, _>("business_profile")?.as_str() {
         "electronics" => BusinessProfile::Electronics,
         "general_retail" => BusinessProfile::GeneralRetail,
+        "restaurant" => BusinessProfile::Restaurant,
         _ => return Err(AppError::internal()),
     };
     let tax_status = if !tax_configured {
@@ -271,6 +296,7 @@ fn map_settings(row: sqlx::postgres::PgRow) -> Result<ShopSettings, AppError> {
             warranties: row.try_get("capability_warranties")?,
             immediate_services: row.try_get("capability_immediate_services")?,
             delivery: row.try_get("capability_delivery")?,
+            table_service: row.try_get("capability_table_service")?,
         },
         warranty_terms_text: row.try_get("warranty_terms_text")?,
         warranty_duration_days: row.try_get("warranty_duration_days")?,
@@ -389,6 +415,7 @@ pub async fn patch_settings_tx(
         ));
     }
     let business_profile = patch.business_profile.unwrap_or(current.business_profile);
+    let devices_were_on = current.capabilities.device_identity;
     let capabilities = match patch.capabilities {
         Some(capabilities) => RetailCapabilities {
             device_identity: capabilities.device_identity,
@@ -398,11 +425,17 @@ pub async fn patch_settings_tx(
             delivery: capabilities
                 .delivery
                 .unwrap_or(current.capabilities.delivery),
+            table_service: capabilities
+                .table_service
+                .unwrap_or(current.capabilities.table_service),
         },
         None if patch.business_profile.is_some() => business_profile.default_capabilities(),
         None => current.capabilities,
     };
     validate_capabilities(business_profile, &capabilities)?;
+    if devices_were_on && !capabilities.device_identity {
+        refuse_devices_in_stock(tx).await?;
+    }
     let shop_name = match patch.shop_name {
         Some(name) => normalize_shop_name(&name)?,
         None => current.shop_name,
@@ -464,6 +497,7 @@ pub async fn patch_settings_tx(
             capability_warranties = $9,
             capability_immediate_services = $10,
             capability_delivery = $11,
+            capability_table_service = $25,
             configuration_version = configuration_version + 1,
             updated_at = clock_timestamp(),
             updated_by_user_id = $12
@@ -474,10 +508,7 @@ pub async fn patch_settings_tx(
     .bind(tax_configured)
     .bind(&warranty_terms_text)
     .bind(warranty_duration_days)
-    .bind(match business_profile {
-        BusinessProfile::Electronics => "electronics",
-        BusinessProfile::GeneralRetail => "general_retail",
-    })
+    .bind(business_profile.as_str())
     .bind(capabilities.device_identity)
     .bind(capabilities.trade_ins)
     .bind(capabilities.warranties)
@@ -496,6 +527,7 @@ pub async fn patch_settings_tx(
     .bind(&locale.time_zone)
     .bind(&locale.base_currency)
     .bind(i16::try_from(locale.money_scale).map_err(|_| AppError::internal())?)
+    .bind(capabilities.table_service)
     .execute(&mut **tx)
     .await?;
 
@@ -681,6 +713,28 @@ pub fn normalize_shop_name(raw: &str) -> Result<String, AppError> {
     Ok(name.to_string())
 }
 
+/// Devices still in stock need tracking to be sold, returned or claimed, so
+/// tracking stays on until none is left. The settings row lock held by the
+/// caller and the share lock every device intake takes keep this race-free.
+async fn refuse_devices_in_stock(tx: &mut Transaction<'_, Postgres>) -> Result<(), AppError> {
+    let in_stock: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM devices WHERE status IN ('available', 'return_hold', 'in_transit')",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if in_stock == 0 {
+        return Ok(());
+    }
+    let devices = if in_stock == 1 {
+        "1 device is".to_owned()
+    } else {
+        format!("{in_stock} devices are")
+    };
+    Err(AppError::conflict(format!(
+        "{devices} still in stock. Sell, return or write them off before you turn off IMEI and serial number tracking."
+    )))
+}
+
 fn validate_capabilities(
     business_profile: BusinessProfile,
     capabilities: &RetailCapabilities,
@@ -688,6 +742,11 @@ fn validate_capabilities(
     if business_profile == BusinessProfile::Electronics && !capabilities.device_identity {
         return Err(AppError::validation(
             "The electronics shop type needs IMEI or serial number tracking turned on.",
+        ));
+    }
+    if business_profile == BusinessProfile::Restaurant && capabilities.device_identity {
+        return Err(AppError::validation(
+            "Restaurants don't track IMEI or serial numbers. Choose another shop type to turn it on.",
         ));
     }
     if !capabilities.device_identity && (capabilities.trade_ins || capabilities.warranties) {
@@ -754,8 +813,22 @@ mod tests {
                 warranties: false,
                 immediate_services: true,
                 delivery: false,
+                table_service: false,
             }
         );
+    }
+
+    #[test]
+    fn restaurant_defaults_turn_on_tables_and_never_devices() {
+        let restaurant = BusinessProfile::Restaurant.default_capabilities();
+        assert!(restaurant.table_service);
+        assert!(!restaurant.device_identity && !restaurant.trade_ins && !restaurant.warranties);
+        assert!(validate_capabilities(BusinessProfile::Restaurant, &restaurant).is_ok());
+        let with_devices = RetailCapabilities {
+            device_identity: true,
+            ..restaurant
+        };
+        assert!(validate_capabilities(BusinessProfile::Restaurant, &with_devices).is_err());
     }
 
     #[test]
@@ -792,6 +865,7 @@ mod tests {
                 warranties: false,
                 immediate_services: true,
                 delivery: false,
+                table_service: false,
             },
         );
         assert!(error.is_err());

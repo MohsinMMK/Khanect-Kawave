@@ -114,6 +114,7 @@ const GENERAL_RETAIL_FEATURES = {
   warranties: false,
   immediate_services: true,
   delivery: false,
+  table_service: false,
 }
 
 // The shop types and features use the Settings words, as on the page.

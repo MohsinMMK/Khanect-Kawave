@@ -83,7 +83,7 @@ export type ShopSettings = {
   accessory_cost_policy_status: string
   allow_retrospective_recosting: boolean
   allow_backdated_posting: boolean
-  business_profile: "electronics" | "general_retail"
+  business_profile: BusinessProfile
   capabilities: RetailCapabilities
   warranty_terms_text: string
   warranty_duration_days: number | null
@@ -172,12 +172,23 @@ export type RenderIssuerPresentation = {
   receipt_shows_reference_notes?: boolean
 }
 
+/** Every shop type the server accepts (`business_profile`, migration 0115 adds restaurant). */
+export const BUSINESS_PROFILES = [
+  "electronics",
+  "general_retail",
+  "restaurant",
+] as const
+
+export type BusinessProfile = (typeof BUSINESS_PROFILES)[number]
+
 export type RetailCapabilities = {
   device_identity: boolean
   trade_ins: boolean
   warranties: boolean
   immediate_services: boolean
   delivery: boolean
+  /** Tables, order types and kitchen tickets on the till (0115). */
+  table_service: boolean
 }
 
 export type InventoryLocation = {
@@ -1956,7 +1967,7 @@ export type ReadinessStep = {
 }
 
 export type LocalReadiness = {
-  business_profile: "electronics" | "general_retail"
+  business_profile: BusinessProfile
   overall_status: "setup_required" | "recorded_facts_require_review"
   observed_required_steps: number
   required_steps: number

@@ -71,6 +71,7 @@ const capabilitiesMock = vi.hoisted(() => ({
     warranties: true,
     immediate_services: true,
     delivery: false,
+    table_service: false,
   } as RetailCapabilities,
 }))
 
@@ -466,6 +467,7 @@ afterEach(() => {
     warranties: true,
     immediate_services: true,
     delivery: false,
+    table_service: false,
   }
   setViewport(1024)
   window.localStorage.clear()
@@ -517,6 +519,7 @@ describe("AppShell role nav", () => {
       warranties: false,
       immediate_services: true,
       delivery: false,
+      table_service: false,
     }
     setViewport(1024)
     const user = userEvent.setup()

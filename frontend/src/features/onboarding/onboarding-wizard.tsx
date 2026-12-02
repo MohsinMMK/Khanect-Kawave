@@ -81,10 +81,12 @@ import {
   CAPABILITY_ROWS,
   SHOP_TYPES,
   capabilityLocked,
+  lockedHint,
   shopTypeFor,
   withCapability,
 } from "@/features/settings/shop-types"
 import { LocationPreview } from "./location-preview"
+import { BUSINESS_PROFILES } from "@/lib/types"
 import { SetupAccessSteps, SetupNextSteps } from "./setup-done"
 
 type Operation = {
@@ -131,7 +133,7 @@ function savedPlace(settings: {
 }
 
 function knownProfile(value: string) {
-  return value === "electronics" || value === "general_retail"
+  return (BUSINESS_PROFILES as readonly string[]).includes(value)
 }
 
 /** The first required step before `before` that StepFlow will not leave. */
@@ -920,9 +922,7 @@ function WizardEditor({
                         </FieldLabel>
                         <FieldDescription>
                           {locked
-                            ? t(
-                                "settings.capabilities.electronicsNeedsIdentity"
-                              )
+                            ? t(lockedHint(profile))
                             : t(capability.description)}
                         </FieldDescription>
                       </FieldContent>

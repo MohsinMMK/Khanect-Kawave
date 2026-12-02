@@ -13,6 +13,7 @@ import {
   renderSellWorkspace,
   sellVariantList,
 } from "./sell-workspace.test-support"
+import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
 vi.mock("@/lib/api", async (importOriginal) =>
   (await import("./sell-workspace.test-mocks")).saleApiMock(importOriginal)
@@ -51,8 +52,7 @@ function a3Fixture(
           ends_on: "2026-09-30",
         },
       ])
-    if (input.endsWith("/api/settings"))
-      return json({ tax_status: "not_configured" })
+    if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
     if (input.endsWith("/api/parties") && init?.method === "POST") {
       const created = {
         id: "created",

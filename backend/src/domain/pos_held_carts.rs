@@ -24,6 +24,9 @@ use super::working_state::{
 pub const MAX_HELD_CART_LINES: usize = 200;
 pub const MAX_HELD_CART_CONTENT_BYTES: usize = 262_144;
 pub const MAX_MEMO_CHARS: usize = 500;
+pub const MAX_TABLE_LABEL_CHARS: usize = 40;
+pub const MAX_LINE_NOTE_CHARS: usize = 140;
+pub const ORDER_TYPES: [&str; 3] = ["dine_in", "takeaway", "delivery"];
 
 /// Versioned POS working content. Deliberately excludes period, settlements,
 /// transaction dates/backdate reasons, promotion tokens and credit override
@@ -45,6 +48,12 @@ pub struct PosHeldCartContent {
     pub lines: Vec<PosHeldCartLine>,
     #[serde(default)]
     pub tender_intent: Option<Vec<TenderIntent>>,
+    /// Table service (0115): how the order is served and at which table.
+    /// Omitted when absent so earlier content hashes are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_label: Option<String>,
 }
 
 /// A saved line retains its client identity and price; unavailable IDs stay editable.
@@ -70,6 +79,10 @@ pub struct PosHeldCartLine {
     pub discount_amount: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discount_percent: Option<String>,
+    /// Kitchen note for this line (0115), such as "no onions". Printed on the
+    /// kitchen ticket only; the posted sale does not keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// Planned tender only, never payment evidence or posting authorization.
@@ -131,6 +144,8 @@ pub struct PosHeldCartSummary {
     pub party_name: Option<String>,
     pub line_count: i32,
     pub estimated_gross: Option<String>,
+    pub order_type: Option<String>,
+    pub table_label: Option<String>,
     pub created_by_user_id: String,
     pub created_by_name: String,
     pub created_at: String,
@@ -249,6 +264,8 @@ fn held_cart_amount_too_large() -> AppError {
 pub struct HeldCartDerivedFacts {
     pub line_count: i32,
     pub estimated_gross: Option<Decimal>,
+    pub order_type: Option<String>,
+    pub table_label: Option<String>,
 }
 
 /// Syntax-only validation. Never reads the catalog, parties or prices.
@@ -269,6 +286,26 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
     )?;
     reject_card_number(content.manual_discount_reason.as_deref())?;
     optional_money(content.discount_amount.as_deref(), "discount_amount")?;
+    if let Some(order_type) = content.order_type.as_deref()
+        && !ORDER_TYPES.contains(&order_type)
+    {
+        return Err(AppError::validation(
+            "Choose dine in, takeaway or delivery.",
+        ));
+    }
+    if let Some(table) = content.table_label.as_deref()
+        && (table.is_empty() || table != table.trim())
+    {
+        return Err(AppError::validation(
+            "Enter the table without extra spaces.",
+        ));
+    }
+    bounded_text(
+        content.table_label.as_deref(),
+        "table",
+        MAX_TABLE_LABEL_CHARS,
+        false,
+    )?;
     if content.schema_version != 1 {
         return Err(AppError::validation(
             "This held sale was saved by a different version of the app. Reload and try again.",
@@ -305,6 +342,13 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
             line.discount_amount.as_deref(),
             line.discount_percent.as_deref(),
         )?;
+        bounded_text(
+            line.note.as_deref(),
+            "kitchen_note",
+            MAX_LINE_NOTE_CHARS,
+            false,
+        )?;
+        reject_card_number(line.note.as_deref())?;
         let (identified, quantity) = match line.kind.as_str() {
             "device" => {
                 if line.service_id.is_some() || line.pack_version_id.is_some() {
@@ -382,6 +426,8 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
     Ok(HeldCartDerivedFacts {
         line_count: i32::try_from(content.lines.len()).map_err(|_| AppError::internal())?,
         estimated_gross: gross,
+        order_type: content.order_type.clone(),
+        table_label: content.table_label.clone(),
     })
 }
 
@@ -503,8 +549,9 @@ pub async fn create_pos_held_cart(
     sqlx::query(
         "INSERT INTO pos_held_carts
             (id,status,version,party_id,content,line_count,estimated_gross,
-             created_by_user_id,updated_by_user_id,idempotency_key,payload_hash)
-         VALUES ($1,'open',1,$2,$3,$4,$5,$6,$6,$7,$8)",
+             created_by_user_id,updated_by_user_id,idempotency_key,payload_hash,
+             order_type,table_label)
+         VALUES ($1,'open',1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10)",
     )
     .bind(&id)
     .bind(&request.content.party_id)
@@ -514,6 +561,8 @@ pub async fn create_pos_held_cart(
     .bind(actor.user_id)
     .bind(key)
     .bind(&payload_hash)
+    .bind(&facts.order_type)
+    .bind(&facts.table_label)
     .execute(&mut *tx)
     .await
     .map_err(map_write_error)?;
@@ -591,7 +640,8 @@ pub async fn update_pos_held_cart(
     let updated = sqlx::query(
         "UPDATE pos_held_carts
          SET party_id = $3, content = $4, line_count = $5, estimated_gross = $6,
-             updated_by_user_id = $7, version = version + 1,
+             updated_by_user_id = $7, order_type = $8, table_label = $9,
+             version = version + 1,
              updated_at = GREATEST(clock_timestamp(), updated_at)
          WHERE id = $1 AND status = 'open' AND version = $2",
     )
@@ -602,6 +652,8 @@ pub async fn update_pos_held_cart(
     .bind(facts.line_count)
     .bind(facts.estimated_gross)
     .bind(actor.user_id)
+    .bind(&facts.order_type)
+    .bind(&facts.table_label)
     .execute(&mut *tx)
     .await
     .map_err(map_write_error)?;
@@ -701,7 +753,8 @@ pub async fn list_pos_held_cart_page(
     };
     let rows = sqlx::query(concat!(
         "SELECT d.id, d.status, d.version, d.party_id, p.display_name AS party_name,
-                d.line_count, d.estimated_gross, d.created_by_user_id,
+                d.line_count, d.estimated_gross, d.order_type, d.table_label,
+                d.created_by_user_id,
                 ",
         crate::staff_name_sql!("cu."),
         " AS created_by_name, d.created_at, d.updated_at
@@ -712,6 +765,7 @@ pub async fn list_pos_held_cart_page(
            AND ($1::text IS NULL OR d.created_by_user_id = $1)
            AND ($2::text IS NULL OR strpos(lower(
                  COALESCE(p.display_name, 'Walk-in customer') || ' ' ||
+                 COALESCE(d.table_label, '') || ' ' ||
                  ",
         crate::staff_name_sql!("cu."),
         "),
@@ -742,6 +796,8 @@ pub async fn list_pos_held_cart_page(
                 estimated_gross: row
                     .try_get::<Option<Decimal>, _>("estimated_gross")?
                     .map(money_string),
+                order_type: row.try_get("order_type")?,
+                table_label: row.try_get("table_label")?,
                 created_by_user_id: row.try_get("created_by_user_id")?,
                 created_by_name: row.try_get("created_by_name")?,
                 created_at: timestamp(row.try_get("created_at")?),
@@ -975,6 +1031,45 @@ mod tests {
         let mut missing = content_value();
         missing["lines"][0]["device_id"] = serde_json::Value::Null;
         assert_eq!(checked(missing).unwrap().estimated_gross, None);
+    }
+
+    #[test]
+    fn held_content_keeps_table_order_type_and_kitchen_notes() {
+        // Content saved before table service serializes without the new keys.
+        let earlier: PosHeldCartContent = serde_json::from_value(content_value()).unwrap();
+        let serialized = serde_json::to_value(&earlier).unwrap();
+        for key in ["order_type", "table_label"] {
+            assert!(serialized.get(key).is_none(), "{key}");
+        }
+        assert!(serialized["lines"][0].get("note").is_none());
+
+        let mut table = content_value();
+        table["order_type"] = json!("dine_in");
+        table["table_label"] = json!("Terrace 4");
+        table["lines"][1]["note"] = json!("No ice");
+        let facts = checked(table.clone()).unwrap();
+        assert_eq!(facts.order_type.as_deref(), Some("dine_in"));
+        assert_eq!(facts.table_label.as_deref(), Some("Terrace 4"));
+
+        for (path, value) in [
+            ("order_type", json!("drive_through")),
+            ("table_label", json!("")),
+            ("table_label", json!(" 4")),
+            ("table_label", json!("T".repeat(41))),
+        ] {
+            let mut bad = table.clone();
+            bad[path] = value;
+            assert!(checked(bad).is_err(), "{path}");
+        }
+        for note in [
+            json!("n".repeat(141)),
+            json!("Line\nbreak"),
+            json!("4111 1111 1111 1111"),
+        ] {
+            let mut bad = table.clone();
+            bad["lines"][1]["note"] = note;
+            assert!(checked(bad).is_err());
+        }
     }
 
     #[test]

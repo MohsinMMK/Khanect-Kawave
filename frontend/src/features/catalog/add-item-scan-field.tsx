@@ -17,6 +17,7 @@ import {
   shouldSubmitKeyboardWedge,
 } from "@/lib/keyboard-wedge"
 import { labelCodeOf, type LabelCode } from "@/lib/label-codes"
+import { useShopCapabilities } from "@/lib/settings-query"
 
 /** The scan input's id, which the add form refocuses when it is rebuilt. */
 export const SCAN_FIELD_ID = "new-item-scan"
@@ -66,6 +67,7 @@ export function AddItemScanField({
   disabled?: boolean
 }) {
   const [cameraOpen, setCameraOpen] = useState(false)
+  const devicesOn = useShopCapabilities().device_identity
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing || event.repeat) return
@@ -97,7 +99,11 @@ export function AddItemScanField({
           spellCheck={false}
           dir="ltr"
           enterKeyHint="search"
-          placeholder="Scan or type a barcode, item code or IMEI"
+          placeholder={
+            devicesOn
+              ? "Scan or type a barcode, item code or IMEI"
+              : "Scan or type a barcode or item code"
+          }
           disabled={disabled}
           readOnly={pending}
           aria-busy={pending}

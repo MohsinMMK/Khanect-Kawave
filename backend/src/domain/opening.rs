@@ -146,6 +146,10 @@ pub async fn post_opening_dated(
         .collect();
     super::subledger::lock_parties_sorted(&mut tx, &party_ids).await?;
     let opening_devices = request.devices.clone().unwrap_or_default();
+    if !opening_devices.is_empty() {
+        super::capabilities::require(&mut tx, super::capabilities::Capability::DeviceIdentity)
+            .await?;
+    }
     let opening_accessories = request.accessories.clone().unwrap_or_default();
     let mut variant_ids: Vec<&str> = opening_devices
         .iter()

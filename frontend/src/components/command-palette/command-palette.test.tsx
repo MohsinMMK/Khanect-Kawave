@@ -54,6 +54,7 @@ const FULL_CAPABILITIES: RetailCapabilities = {
   warranties: true,
   immediate_services: true,
   delivery: false,
+  table_service: false,
 }
 
 const apiMock = vi.hoisted(() => ({

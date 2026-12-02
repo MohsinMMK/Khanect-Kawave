@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import { capabilityLocked, shopTypeFor, withCapability } from "./shop-types"
+import {
+  capabilityLocked,
+  lockedHint,
+  shopTypeFor,
+  withCapability,
+} from "./shop-types"
 
 const NONE = {
   device_identity: false,
@@ -8,6 +13,7 @@ const NONE = {
   warranties: false,
   immediate_services: false,
   delivery: false,
+  table_service: false,
 }
 
 describe("shop types", () => {
@@ -26,6 +32,7 @@ describe("shop types", () => {
     expect(withCapability(NONE, "delivery", true)).toEqual({
       ...NONE,
       delivery: true,
+      table_service: false,
     })
   })
 
@@ -35,5 +42,16 @@ describe("shop types", () => {
     expect(capabilityLocked("general_retail", "device_identity")).toBe(false)
     expect(shopTypeFor("general_retail")?.features.device_identity).toBe(false)
     expect(shopTypeFor("pending")).toBeUndefined()
+  })
+
+  it("turns tables on and device features off for a restaurant", () => {
+    const restaurant = shopTypeFor("restaurant")
+    expect(restaurant?.features).toEqual({ ...NONE, table_service: true })
+    for (const key of ["device_identity", "trade_ins", "warranties"] as const)
+      expect(capabilityLocked("restaurant", key)).toBe(true)
+    expect(capabilityLocked("restaurant", "table_service")).toBe(false)
+    expect(lockedHint("restaurant")).toBe(
+      "settings.capabilities.restaurantNoDevices"
+    )
   })
 })

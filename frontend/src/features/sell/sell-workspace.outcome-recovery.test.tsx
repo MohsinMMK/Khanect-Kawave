@@ -24,6 +24,7 @@ import {
   renderSellWorkspace,
   sellVariantList,
 } from "./sell-workspace.test-support"
+import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
 vi.mock("@/lib/api", async (importOriginal) =>
   (await import("./sell-workspace.test-mocks")).saleApiMock(importOriginal)
@@ -69,8 +70,7 @@ describe("sale outcome recovery", () => {
           ])
         if (input.endsWith("/api/services"))
           return json([{ id: "service", name: "Setup", is_active: true }])
-        if (input.endsWith("/api/settings"))
-          return json({ tax_status: "not_configured" })
+        if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
         if (input.includes("/api/pricing/resolve"))
           return json({
             price: "50.00",

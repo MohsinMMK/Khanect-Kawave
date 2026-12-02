@@ -1,4 +1,8 @@
-import { SmartPhone01Icon, Store01Icon } from "@hugeicons/core-free-icons"
+import {
+  Restaurant01Icon,
+  SmartPhone01Icon,
+  Store01Icon,
+} from "@hugeicons/core-free-icons"
 import type { IconSvgElement } from "@hugeicons/react"
 
 import type { MessageKey } from "@/lib/i18n/i18n"
@@ -33,6 +37,7 @@ export const SHOP_TYPES: readonly ShopType[] = [
       warranties: true,
       immediate_services: true,
       delivery: false,
+      table_service: false,
     },
   },
   {
@@ -46,6 +51,21 @@ export const SHOP_TYPES: readonly ShopType[] = [
       warranties: false,
       immediate_services: true,
       delivery: false,
+      table_service: false,
+    },
+  },
+  {
+    value: "restaurant",
+    label: "settings.capabilities.profile.restaurant",
+    description: "settings.capabilities.profile.restaurantHelp",
+    icon: Restaurant01Icon,
+    features: {
+      device_identity: false,
+      trade_ins: false,
+      warranties: false,
+      immediate_services: false,
+      delivery: false,
+      table_service: true,
     },
   },
 ]
@@ -84,14 +104,35 @@ export const CAPABILITY_ROWS: ReadonlyArray<{
     label: "settings.capabilities.delivery",
     description: "settings.capabilities.deliveryHelp",
   },
+  {
+    key: "table_service",
+    label: "settings.capabilities.tableService",
+    description: "settings.capabilities.tableServiceHelp",
+  },
 ]
 
-/** Electronics shops always track phones by IMEI, so that switch is fixed. */
+/**
+ * Switches the shop type fixes, matching the server: electronics always
+ * tracks phones by IMEI, and a restaurant never does, so its device-based
+ * features stay off.
+ */
 export function capabilityLocked(
   profile: Profile,
   key: keyof RetailCapabilities
 ): boolean {
-  return profile === "electronics" && key === "device_identity"
+  if (profile === "electronics") return key === "device_identity"
+  if (profile === "restaurant")
+    return (
+      key === "device_identity" || key === "trade_ins" || key === "warranties"
+    )
+  return false
+}
+
+/** Why a fixed switch cannot change, for the shop type that fixes it. */
+export function lockedHint(profile: Profile): MessageKey {
+  return profile === "restaurant"
+    ? "settings.capabilities.restaurantNoDevices"
+    : "settings.capabilities.electronicsNeedsIdentity"
 }
 
 /**
