@@ -2234,6 +2234,8 @@ export type PosHeldCartLine = {
   pack_version_id?: string | null
   discount_amount?: string | null
   discount_percent?: string | null
+  /** For the kitchen; 140 characters at most. Never posted with the sale. */
+  note?: string | null
 }
 export type PosHeldTenderIntent = {
   method: "cash" | "card_terminal" | "bank_transfer" | "on_account"
@@ -2250,7 +2252,12 @@ export type PosHeldCartContent = {
   warranty_policy_id: string | null
   lines: PosHeldCartLine[]
   tender_intent?: PosHeldTenderIntent[] | null
+  /** Restaurant orders (table service on); left out when unset. */
+  order_type?: OrderType | null
+  table_label?: string | null
 }
+export const ORDER_TYPES = ["dine_in", "takeaway", "delivery"] as const
+export type OrderType = (typeof ORDER_TYPES)[number]
 export type PosHeldCartSummary = {
   id: string
   status: "open" | "consumed" | "discarded"
@@ -2259,12 +2266,18 @@ export type PosHeldCartSummary = {
   party_name: string | null
   line_count: number
   estimated_gross: string | null
+  order_type: OrderType | null
+  table_label: string | null
   created_by_user_id: string
   created_by_name: string
   created_at: string
   updated_at: string
 }
-export type PosHeldCartView = PosHeldCartSummary & {
+/** The full held cart; the order type and table live in `content`. */
+export type PosHeldCartView = Omit<
+  PosHeldCartSummary,
+  "order_type" | "table_label"
+> & {
   content: PosHeldCartContent
   updated_by_user_id: string
   consumed_document_id: string | null

@@ -13,6 +13,7 @@ import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import { keys } from "@/lib/query-keys"
 import { EMPTY_SETTLEMENT, type SettlementDraft } from "@/lib/settlement"
 import type {
+  OrderType,
   PosHeldCartContent,
   PosHeldCartView,
   ResolvedPrice,
@@ -45,6 +46,8 @@ export function heldCartContent({
   settlement,
   plannedMethod,
   plannedAmount,
+  orderType = "",
+  tableLabel = "",
 }: {
   lines: readonly CartLine[]
   partyId: string
@@ -55,6 +58,9 @@ export function heldCartContent({
   settlement: SettlementDraft
   plannedMethod?: SalePaymentMethod
   plannedAmount?: string | null
+  /** Restaurant orders only; empty values are left out of the content. */
+  orderType?: OrderType | ""
+  tableLabel?: string
 }): PosHeldCartContent {
   const tender = { ...settlement }
   if (plannedMethod && plannedAmount?.trim()) {
@@ -91,6 +97,7 @@ export function heldCartContent({
       ...(line.discount_percent
         ? { discount_percent: line.discount_percent }
         : {}),
+      ...(line.note?.trim() ? { note: line.note.trim() } : {}),
     })),
     tender_intent: (Object.keys(METHODS) as SalePaymentMethod[])
       .filter((method) => tender[method].trim() || method === plannedMethod)
@@ -106,6 +113,8 @@ export function heldCartContent({
           ? { cash_session_id: tender.cash_session_id || null }
           : {}),
       })),
+    ...(orderType ? { order_type: orderType } : {}),
+    ...(tableLabel.trim() ? { table_label: tableLabel.trim() } : {}),
   }
 }
 
@@ -168,6 +177,7 @@ export async function resumeHeldCart(
         ...(saved.discount_percent
           ? { discount_percent: saved.discount_percent }
           : {}),
+        ...(saved.note ? { note: saved.note } : {}),
       }
       if (line.kind === "device") {
         const variant = variants.find((item) => item.id === line.variant_id)

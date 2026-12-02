@@ -1,0 +1,222 @@
+import { formatShopTime } from "@/lib/shop-time"
+import type { OrderType } from "@/lib/types"
+
+import { tableTitle } from "./kitchen-note"
+import type { CartLine } from "./sell-cart"
+import "./kitchen-ticket.css"
+
+/** One kitchen-relevant change between what the kitchen has and the cart. */
+export type KitchenTicketChange = {
+  key: string
+  label: string
+  /** Positive: make this many more. Negative: stop this many. Zero: a note change. */
+  quantity: number
+  /** The note the kitchen should read under this entry ("" for none). */
+  note: string
+  /** The line is new to the kitchen (not a raised quantity). */
+  added: boolean
+  /** The line's note changed: the entry carries the new note for the whole line. */
+  noteChanged: boolean
+}
+
+export const ORDER_TYPE_LABELS: Readonly<Record<OrderType, string>> = {
+  dine_in: "Dine in",
+  takeaway: "Takeaway",
+  delivery: "Delivery",
+}
+
+function lineQuantity(line: CartLine) {
+  if (line.kind !== "accessory") return 1
+  const quantity = Number(line.quantity)
+  return Number.isFinite(quantity) ? quantity : 0
+}
+
+function roundQuantity(value: number) {
+  return Math.round(value * 1000) / 1000
+}
+
+/**
+ * What the kitchen needs to hear: new lines, raised quantities, changed notes
+ * and lines removed or reduced since the last ticket. `sent` is the cart the
+ * kitchen already has (the held lines at resume, empty for a new order).
+ * Line keys are the held cart's client line ids, so they are stable. A note
+ * that changes on a line the kitchen has gets its own "Note changed" entry for
+ * the whole line, so a raised quantity never reads as if the note were only
+ * for the extra ones; a cancellation shows the note the kitchen was given.
+ */
+export function kitchenTicketChanges(
+  sent: readonly CartLine[],
+  current: readonly CartLine[]
+): KitchenTicketChange[] {
+  const before = new Map(sent.map((line) => [line.key, line]))
+  const changes: KitchenTicketChange[] = []
+  for (const line of current) {
+    const previous = before.get(line.key)
+    before.delete(line.key)
+    const note = line.note?.trim() ?? ""
+    const previousNote = previous?.note?.trim() ?? ""
+    const quantity = roundQuantity(
+      lineQuantity(line) - (previous ? lineQuantity(previous) : 0)
+    )
+    const noteChanged = Boolean(previous) && previousNote !== note
+    if (quantity !== 0)
+      changes.push({
+        key: line.key,
+        label: line.label,
+        quantity,
+        note: noteChanged ? (quantity < 0 ? previousNote : "") : note,
+        added: !previous,
+        noteChanged: false,
+      })
+    if (noteChanged)
+      changes.push({
+        key: line.key,
+        label: line.label,
+        quantity: 0,
+        note: note || "No note",
+        added: false,
+        noteChanged: true,
+      })
+  }
+  for (const line of before.values()) {
+    const quantity = lineQuantity(line)
+    if (quantity > 0)
+      changes.push({
+        key: line.key,
+        label: line.label,
+        quantity: -quantity,
+        note: line.note?.trim() ?? "",
+        added: false,
+        noteChanged: false,
+      })
+  }
+  return changes
+}
+
+function formatQuantity(value: number) {
+  return Number.isInteger(value)
+    ? String(value)
+    : value.toFixed(3).replace(/0+$/, "")
+}
+
+/** The kitchen-facing words for one change, e.g. "2 ×", "+1 more", "Cancel 1". */
+export function kitchenChangeText(change: KitchenTicketChange) {
+  const amount = formatQuantity(Math.abs(change.quantity))
+  if (change.noteChanged) return "Note changed"
+  if (change.quantity < 0) return `Cancel ${amount}`
+  if (change.added) return `${amount} ×`
+  return `+${amount} more`
+}
+
+const ROOT_CLASS = "kitchen-ticket-root"
+const PAGE_STYLE_ID = "kitchen-ticket-page"
+const MM_PER_CSS_PIXEL = 25.4 / 96
+
+function paragraph(text: string, className?: string) {
+  const element = document.createElement("p")
+  element.textContent = text
+  if (className) element.className = className
+  return element
+}
+
+function waitForPaint() {
+  return new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve())
+  })
+}
+
+let pendingCleanup: (() => void) | null = null
+
+/**
+ * Print a kitchen ticket on the till's printer through the browser print
+ * dialog. Built with plain DOM and textContent (no React) so it survives the
+ * till remounting for the next order, and staff text is never parsed as HTML.
+ * The 80 mm thermal page is measured to its content like Print / PDF.
+ */
+export async function printKitchenTicket({
+  changes,
+  tableLabel,
+  orderType,
+  customerName,
+  printedAt = new Date(),
+  title = "Kitchen",
+}: {
+  changes: readonly KitchenTicketChange[]
+  tableLabel?: string
+  orderType?: OrderType | ""
+  customerName?: string
+  printedAt?: Date
+  /** "Kitchen", or "Kitchen · full order" for a reprint. */
+  title?: string
+}) {
+  if (!changes.length || typeof window === "undefined") return
+  // A print that never reported its end must not leave its ticket and page
+  // rule behind, or the next print of anything would print the old ticket.
+  pendingCleanup?.()
+  document.querySelectorAll(`.${ROOT_CLASS}`).forEach((node) => node.remove())
+  document.getElementById(PAGE_STYLE_ID)?.remove()
+
+  const root = document.createElement("div")
+  root.className = ROOT_CLASS
+  root.setAttribute("aria-hidden", "true")
+  root.inert = true
+  root.append(paragraph(title, "kitchen-ticket-title"))
+  const heading = [
+    tableTitle(tableLabel ?? "") || customerName?.trim(),
+    orderType ? ORDER_TYPE_LABELS[orderType] : undefined,
+  ].filter(Boolean)
+  if (heading.length)
+    root.append(paragraph(heading.join(" · "), "kitchen-ticket-table"))
+  root.append(paragraph(formatShopTime(printedAt)))
+  const list = document.createElement("ul")
+  for (const change of changes) {
+    const item = document.createElement("li")
+    if (change.quantity < 0) item.className = "kitchen-ticket-cancel"
+    const line = document.createElement("div")
+    line.className = "kitchen-ticket-line"
+    const amount = document.createElement("span")
+    amount.className = "kitchen-ticket-amount"
+    amount.textContent = kitchenChangeText(change)
+    const label = document.createElement("span")
+    label.textContent = change.label
+    line.append(amount, label)
+    item.append(line)
+    if (change.note) item.append(paragraph(change.note, "kitchen-ticket-note"))
+    list.append(item)
+  }
+  root.append(list)
+  document.body.append(root)
+
+  const page = document.createElement("style")
+  page.id = PAGE_STYLE_ID
+  const height = Math.max(
+    80,
+    Math.ceil(root.scrollHeight * MM_PER_CSS_PIXEL) + 10
+  )
+  page.textContent = `@page { size: 80mm ${height}mm; margin: 4mm; }`
+  document.head.append(page)
+
+  // Some phone browsers never send `afterprint`; leaving print mode also ends it.
+  const printing =
+    typeof window.matchMedia === "function" ? window.matchMedia("print") : null
+  const onPrintChange = (event: MediaQueryListEvent) => {
+    if (!event.matches) cleanup()
+  }
+  const cleanup = () => {
+    root.remove()
+    page.remove()
+    window.removeEventListener("afterprint", cleanup)
+    printing?.removeEventListener?.("change", onPrintChange)
+    if (pendingCleanup === cleanup) pendingCleanup = null
+  }
+  pendingCleanup = cleanup
+  window.addEventListener("afterprint", cleanup)
+  printing?.addEventListener?.("change", onPrintChange)
+  try {
+    await waitForPaint()
+    await document.fonts?.ready
+    window.print()
+  } catch {
+    cleanup()
+  }
+}

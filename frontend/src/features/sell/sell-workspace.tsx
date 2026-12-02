@@ -20,6 +20,8 @@ import {
   InputGroupButton,
 } from "@/components/ui/input-group"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Label } from "@/components/ui/label"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import {
   useCallback,
   useEffect,
@@ -138,6 +140,7 @@ import {
 } from "@/lib/settlement"
 import type {
   DocumentView,
+  OrderType,
   Party,
   ResolvedPrice,
   SellCustomer,
@@ -216,6 +219,12 @@ import { useSaleShortcuts } from "./use-sale-shortcuts"
 import { fetchPosHeldCart } from "@/lib/api"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { heldCartContent, resumeHeldCart } from "./held-cart-content"
+import { tableTitle } from "./kitchen-note"
+import {
+  kitchenTicketChanges,
+  ORDER_TYPE_LABELS,
+  printKitchenTicket,
+} from "./kitchen-ticket"
 import { useHeldCart, heldCartConflict } from "./use-held-cart"
 import { HeldCartsList } from "./held-carts-list"
 import { useHeldCartPages } from "./use-held-cart-pages"
@@ -223,6 +232,12 @@ import { useHeldCartPages } from "./use-held-cart-pages"
 /** What the seller hears and sees once an item is in the cart. */
 const ADDED_ITEM_MESSAGE =
   "Added to cart. Add the next item, or open the cart to continue."
+
+const ORDER_TYPES_SHOWN: readonly OrderType[] = [
+  "dine_in",
+  "takeaway",
+  "delivery",
+]
 
 export function SellWorkspace({
   open,
@@ -280,6 +295,24 @@ export function SellWorkspace({
   const previousSheetView = useRef<number | "posted">(0)
   const [itemTab, setItemTab] = useState("device")
   const capabilities = useShopCapabilities()
+  // Table service: the order's type and table travel with the held cart, and
+  // "Send to kitchen" prints what changed since the order was last saved.
+  const tableService = capabilities.table_service
+  // Untouched (null), a table service order is dine in; settings may load
+  // after the till mounts, so the default is derived, not stored.
+  const [orderTypeChoice, setOrderType] = useState<OrderType | "" | null>(null)
+  const orderType: OrderType | "" =
+    orderTypeChoice ?? (tableService ? "dine_in" : "")
+  const [tableLabel, setTableLabel] = useState("")
+  // The lines the order had when it was last saved (empty for a new order).
+  const [kitchenSent, setKitchenSent] = useState<CartLine[]>([])
+  // Lines whose note field holds a refused note, so Send can stop first.
+  const invalidNotes = useRef(new Set<string>())
+  // Delivery shows only when it is on, or when a resumed order already says so.
+  const orderTypes = ORDER_TYPES_SHOWN.filter(
+    (type) =>
+      type !== "delivery" || capabilities.delivery || orderType === "delivery"
+  )
   // With device tracking off the Device tab is gone; a remembered "device"
   // choice falls back to the item tab.
   const shownItemTab =
@@ -1249,6 +1282,19 @@ export function SellWorkspace({
     setLookup(identifier)
     setLookupError(null)
   }, [])
+  const markNoteInvalid = useCallback((key: string, invalid: boolean) => {
+    if (invalid) invalidNotes.current.add(key)
+    else invalidNotes.current.delete(key)
+  }, [])
+  const saveLineNote = useCallback((key: string, note: string) => {
+    setLines((current) =>
+      current.map((item) => {
+        if (item.key !== key) return item
+        const { note: _previous, ...rest } = item
+        return (note ? { ...rest, note } : rest) as CartLine
+      })
+    )
+  }, [])
   const confirmLine = useCallback(
     (key: string) => {
       setLines((current) =>
@@ -1796,6 +1842,8 @@ export function SellWorkspace({
       ...(includeNext && checkoutStep === 1
         ? { plannedMethod: paymentMethod, plannedAmount: nextAmount }
         : {}),
+      orderType,
+      tableLabel,
     })
   }
   function heldActionsLocked() {
@@ -1816,8 +1864,38 @@ export function SellWorkspace({
       held.reloadRequired
     )
       return
+    if (
+      tableService &&
+      lines.some((line) => invalidNotes.current.has(line.key))
+    ) {
+      toast.error("A kitchen note was not saved", {
+        description:
+          "Leave card numbers out of kitchen notes, then send again.",
+      })
+      return
+    }
     const saved = await held.save(currentHeldContent(settlement, true))
     if (!saved) return
+    if (tableService) {
+      const changes = kitchenTicketChanges(kitchenSent, lines)
+      const table = tableLabel.trim()
+      toast.success(changes.length ? "Sent to kitchen" : "Order saved", {
+        description: changes.length
+          ? `${tableTitle(table) || "This order"}: ${changes.length} ${changes.length === 1 ? "change" : "changes"} printed.`
+          : "Nothing new for the kitchen.",
+      })
+      onStartAnother()
+      void printKitchenTicket({
+        changes,
+        tableLabel: table,
+        orderType,
+        customerName: partyId
+          ? customerOptions.find((customer) => customer.value === partyId)
+              ?.label
+          : undefined,
+      })
+      return
+    }
     toast.success("Sale held", {
       action: {
         label: "New sale",
@@ -1859,6 +1937,9 @@ export function SellWorkspace({
       setManualDiscountReason(cart.content.manual_discount_reason ?? "")
       setWarrantyId(cart.content.warranty_policy_id ?? "")
       setMemo(cart.content.memo ?? "")
+      setOrderType(cart.content.order_type ?? "")
+      setTableLabel(cart.content.table_label ?? "")
+      setKitchenSent(restored.lines)
       setCreditOverrideReason("")
       setCreditReasonRequested(false)
       setCashReceived("")
@@ -1905,7 +1986,11 @@ export function SellWorkspace({
       onClick={() => void holdSale()}
     >
       {held.pending ? <Spinner data-icon="inline-start" /> : null}
-      {held.uncertain ? "Try again" : "Hold sale"}
+      {held.uncertain
+        ? "Try again"
+        : tableService
+          ? "Send to kitchen"
+          : "Hold sale"}
     </Button>
   ) : null
   // While a sale is posting or unconfirmed the button itself says so.
@@ -2194,7 +2279,7 @@ export function SellWorkspace({
         <RecordAddSheet
           open={open}
           onOpenChange={changeOpen}
-          title="Held sales"
+          title={tableService ? "Open orders" : "Held sales"}
           icon={PauseIcon}
           counter={{ size: "xl" }}
           pending={checkoutPending}
@@ -2231,6 +2316,7 @@ export function SellWorkspace({
           ) : null}
           <HeldCartsList
             booksRole={booksRole}
+            tables={tableService}
             locked={checkoutPending}
             isLocked={heldActionsLocked}
             onResume={requestResume}
@@ -2272,7 +2358,7 @@ export function SellWorkspace({
                   }
                   onClick={() => setHeldListOpen(true)}
                 >
-                  Held
+                  {tableService ? "Orders" : "Held"}
                   {heldCount !== undefined
                     ? ` (${heldCount}${heldPages.hasNextPage ? "+" : ""})`
                     : ""}
@@ -2381,6 +2467,71 @@ export function SellWorkspace({
                 text="onboarding.tip.sell.text"
                 title="onboarding.tip.sell.title"
               />
+            ) : null}
+            {checkoutStep === 0 && tableService ? (
+              <div className="flex min-w-0 flex-wrap items-end gap-3 lg:col-span-full">
+                <Field className="w-auto">
+                  <FieldLabel id="sell-order-type-label">Order</FieldLabel>
+                  <RadioGroup
+                    aria-labelledby="sell-order-type-label"
+                    // As tall as the Table field, so both labels line up.
+                    className="h-9 flex-row flex-wrap items-center md:h-8"
+                    disabled={held.pending || resumePending}
+                    value={orderType}
+                    onValueChange={(value) => {
+                      const next = orderTypes.find((type) => type === value)
+                      if (next) setOrderType(next)
+                    }}
+                  >
+                    {orderTypes.map((type) => (
+                      <div key={type} className="flex items-center gap-2">
+                        <RadioGroupItem
+                          id={`sell-order-type-${type}`}
+                          value={type}
+                        />
+                        <Label htmlFor={`sell-order-type-${type}`}>
+                          {ORDER_TYPE_LABELS[type]}
+                        </Label>
+                      </div>
+                    ))}
+                  </RadioGroup>
+                </Field>
+                {orderType === "dine_in" || tableLabel ? (
+                  <Field className="w-32">
+                    <FieldLabel htmlFor="sell-table-label">Table</FieldLabel>
+                    <Input
+                      id="sell-table-label"
+                      value={tableLabel}
+                      maxLength={40}
+                      autoComplete="off"
+                      disabled={held.pending || resumePending}
+                      onChange={(event) => setTableLabel(event.target.value)}
+                    />
+                  </Field>
+                ) : null}
+                {kitchenSent.length ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={held.pending || resumePending}
+                    onClick={() =>
+                      void printKitchenTicket({
+                        changes: kitchenTicketChanges([], kitchenSent),
+                        tableLabel,
+                        orderType,
+                        title: "Kitchen · reprint",
+                        customerName: partyId
+                          ? customerOptions.find(
+                              (customer) => customer.value === partyId
+                            )?.label
+                          : undefined,
+                      })
+                    }
+                  >
+                    Reprint ticket
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
             {checkoutStep === 0 && partyId ? (
               <div className="flex min-w-0 items-center justify-between gap-3 lg:col-span-full">
@@ -2999,6 +3150,9 @@ export function SellWorkspace({
                     onSaveDevice={saveDeviceEdit}
                     locked={checkoutPending || promotionReviewRequired}
                     onEditPendingChange={handleCartEditPending}
+                    devicesShown={capabilities.device_identity}
+                    onSaveNote={tableService ? saveLineNote : undefined}
+                    onNoteInvalid={tableService ? markNoteInvalid : undefined}
                   />
                 </section>
               ) : null}
@@ -3445,7 +3599,7 @@ export function SellWorkspace({
               ["Enter", "Complete sale"],
               ["C", "Focus customer"],
               ["D", "Focus discount"],
-              ["H", "Hold sale"],
+              ["H", tableService ? "Send to kitchen" : "Hold sale"],
               ["N", "New sale (outside this panel)"],
             ].map(([key, label]) => (
               <li

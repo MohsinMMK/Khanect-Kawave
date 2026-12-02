@@ -18,6 +18,8 @@ const cart: PosHeldCartSummary = {
   party_name: "Customer",
   line_count: 2,
   estimated_gross: "30.00",
+  order_type: null,
+  table_label: null,
   created_by_user_id: "cashier",
   created_by_name: "Cashier name",
   created_at: "2026-10-09T22:50:43Z",

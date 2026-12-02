@@ -33,6 +33,8 @@ import {
 import { shopCurrency } from "@/lib/shop-location"
 import type { ResolvedPrice } from "@/lib/types"
 
+import { hasCardNumberRun, MAX_KITCHEN_NOTE_LENGTH } from "./kitchen-note"
+
 export type ConversionPreview = {
   pack_version_id: string
   transaction_quantity: string
@@ -55,6 +57,8 @@ export type CartLine = CartLineDiscount & {
   held_conversion_attention?: boolean
   /** Set on a restored held-cart line whose item appears more than once. */
   repeated_attention?: boolean
+  /** A note for the kitchen (table service); held, printed, never posted. */
+  note?: string
 } & (
     | {
         key: string
@@ -108,6 +112,9 @@ export const SellCart = memo(function SellCart({
   onSaveDevice,
   locked = false,
   onEditPendingChange,
+  devicesShown = true,
+  onSaveNote,
+  onNoteInvalid,
 }: {
   lines: CartLine[]
   lineAmount: (line: CartLine) => string | null
@@ -122,6 +129,12 @@ export const SellCart = memo(function SellCart({
   onSaveDevice: (key: string, unitPrice: string) => Promise<string | null>
   locked?: boolean
   onEditPendingChange?: (pending: boolean) => void
+  /** With device tracking off, stock lines read "Item", not "Accessory". */
+  devicesShown?: boolean
+  /** Table service: each line can carry a note for the kitchen. */
+  onSaveNote?: (key: string, note: string) => void
+  /** A line's note field holds a refused note (true) or no longer does. */
+  onNoteInvalid?: (key: string, invalid: boolean) => void
 }) {
   const panelRef = useRef<HTMLElement | null>(null)
   // Lines save on their own; checkout stays locked while any of them is
@@ -251,7 +264,11 @@ export const SellCart = memo(function SellCart({
                 </p>
               ) : (
                 <p className="mt-1 text-xs text-foreground/70">
-                  {line.kind === "accessory" ? "Accessory" : "Service"}
+                  {line.kind === "accessory"
+                    ? devicesShown
+                      ? "Accessory"
+                      : "Item"
+                    : "Service"}
                   {line.kind === "accessory" && line.item_code
                     ? ` · Item code ${line.item_code}`
                     : ""}
@@ -281,6 +298,16 @@ export const SellCart = memo(function SellCart({
                     Confirm {shopCurrency()} {line.unit_price}
                   </Button>
                 </div>
+              ) : null}
+              {onSaveNote ? (
+                <CartLineNote
+                  line={line}
+                  locked={fieldsLocked}
+                  onSave={(note) => onSaveNote(line.key, note)}
+                  onInvalidChange={(invalid) =>
+                    onNoteInvalid?.(line.key, invalid)
+                  }
+                />
               ) : null}
             </div>
             <div className="flex items-start justify-end self-start">
@@ -314,6 +341,116 @@ export const SellCart = memo(function SellCart({
     </section>
   )
 })
+
+/**
+ * A line's kitchen note ("No onions"), an open field like every record
+ * field: hidden behind "Add note" until wanted, saved on leave or Enter,
+ * Escape puts the saved note back. It stays with the held order and the
+ * kitchen ticket and never reaches the posted sale.
+ */
+function CartLineNote({
+  line,
+  locked,
+  onSave,
+  onInvalidChange,
+}: {
+  line: CartLine
+  locked: boolean
+  onSave: (note: string) => void
+  onInvalidChange?: (invalid: boolean) => void
+}) {
+  const id = useId()
+  const saved = line.note ?? ""
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState(saved)
+  const [error, setError] = useState<string | null>(null)
+  // "Add note" moves focus into the field it reveals.
+  const focusOnOpen = useRef(false)
+  // A note restored with a held order shows its field straight away.
+  const shown = open || saved !== ""
+  const [lastSaved, setLastSaved] = useState(saved)
+  if (lastSaved !== saved) {
+    setLastSaved(saved)
+    setDraft(saved)
+  }
+
+  function commit() {
+    const next = draft.trim()
+    if (hasCardNumberRun(next)) {
+      setError("Leave card numbers out of kitchen notes.")
+      onInvalidChange?.(true)
+      return
+    }
+    setError(null)
+    onInvalidChange?.(false)
+    if (next !== saved) onSave(next)
+    if (!next) setOpen(false)
+  }
+
+  if (!shown)
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="-ms-2 mt-1"
+        disabled={locked}
+        onClick={() => {
+          focusOnOpen.current = true
+          setOpen(true)
+        }}
+      >
+        Add note
+      </Button>
+    )
+  return (
+    <Field className="mt-2" data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor={`${id}-note`} className="sr-only">
+        Kitchen note for {line.label}
+      </FieldLabel>
+      <Input
+        ref={(node) => {
+          if (node && focusOnOpen.current) {
+            focusOnOpen.current = false
+            node.focus()
+          }
+        }}
+        id={`${id}-note`}
+        value={draft}
+        placeholder="Note for the kitchen"
+        maxLength={MAX_KITCHEN_NOTE_LENGTH}
+        autoComplete="off"
+        disabled={locked}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-note-error` : undefined}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault()
+            commit()
+          } else if (event.key === "Escape") {
+            event.preventDefault()
+            event.stopPropagation()
+            setDraft(saved)
+            setError(null)
+            onInvalidChange?.(false)
+            if (!saved) setOpen(false)
+          }
+        }}
+      />
+      {error ? (
+        <p
+          id={`${id}-note-error`}
+          role="alert"
+          className="text-sm text-destructive"
+        >
+          {error}
+        </p>
+      ) : null}
+    </Field>
+  )
+}
 
 /** How long a run of quantity steps waits before it saves. */
 const STEP_SAVE_DELAY_MS = 400

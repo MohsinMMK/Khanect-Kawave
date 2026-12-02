@@ -30,6 +30,7 @@ describe("persisted held sales", () => {
       casResponse?: () => Promise<Response>
       cashSessions?: import("@/lib/types").CashSessionView[]
       tenderIntent?: import("@/lib/types").PosHeldCartContent["tender_intent"]
+      tableService?: boolean
     } = {}
   ) {
     const holds: Record<string, unknown>[] = []
@@ -61,7 +62,22 @@ describe("persisted held sales", () => {
           source_label: "Saved price",
           price_group_id: null,
         })
-      if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
+      if (input.endsWith("/api/settings"))
+        return json(
+          options.tableService
+            ? shopSettingsFixture({
+                business_profile: "restaurant",
+                capabilities: {
+                  device_identity: false,
+                  trade_ins: false,
+                  warranties: false,
+                  immediate_services: false,
+                  delivery: false,
+                  table_service: true,
+                },
+              })
+            : shopSettingsFixture()
+        )
       if (input.endsWith("/api/pos-held-carts") && init?.method === "POST") {
         const body = JSON.parse(
           typeof init.body === "string" ? init.body : "{}"
@@ -130,7 +146,16 @@ describe("persisted held sales", () => {
     })
     vi.stubGlobal("fetch", fetch)
     vi.mocked(fetchPosHeldCartPage).mockImplementation(async () => ({
-      items: saved?.status === "open" ? [saved] : [],
+      items:
+        saved?.status === "open"
+          ? [
+              {
+                ...saved,
+                order_type: saved.content.order_type ?? null,
+                table_label: saved.content.table_label ?? null,
+              },
+            ]
+          : [],
       next_cursor: null,
     }))
     return { holds, sales, updates }
@@ -305,5 +330,62 @@ describe("persisted held sales", () => {
       held_cart_id: "held",
       held_cart_version: 2,
     })
+  })
+
+  it("sends a table order to the kitchen, prints only changes and lists it by table", async () => {
+    const fixture = heldFixture({ tableService: true })
+    const print = vi.spyOn(window, "print").mockImplementation(() => {})
+    const user = userEvent.setup()
+    renderSellWorkspace("owner")
+    expect(await screen.findByRole("radio", { name: "Dine in" })).toBeChecked()
+    expect(screen.queryByRole("radio", { name: "Delivery" })).toBeNull()
+    // A chosen order type cannot be cleared by choosing it again.
+    await user.click(screen.getByRole("radio", { name: "Dine in" }))
+    expect(screen.getByRole("radio", { name: "Dine in" })).toBeChecked()
+    await user.type(screen.getByLabelText("Table"), "4")
+    await user.click(await screen.findByRole("tab", { name: "Service" }))
+    await user.click(screen.getByRole("combobox", { name: "Service" }))
+    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await waitFor(() =>
+      expect(screen.getByLabelText("Fee (QAR)")).toHaveValue("50.00")
+    )
+    await user.click(screen.getByRole("button", { name: "Add service" }))
+    await user.click(await screen.findByRole("button", { name: "Add note" }))
+    const note = screen.getByRole("textbox", { name: "Kitchen note for Setup" })
+    await user.type(note, "4111 1111 1111 1111{Enter}")
+    expect(
+      await screen.findByText("Leave card numbers out of kitchen notes.")
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Send to kitchen" }))
+    expect(fixture.holds).toHaveLength(0)
+    await user.clear(note)
+    await user.type(note, "No ice{Enter}")
+    await user.click(screen.getByRole("button", { name: "Send to kitchen" }))
+    await waitFor(() => expect(fixture.holds).toHaveLength(1))
+    expect(fixture.holds[0]!.content).toMatchObject({
+      order_type: "dine_in",
+      table_label: "4",
+      lines: [expect.objectContaining({ note: "No ice" })],
+    })
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+    expect(document.querySelector(".kitchen-ticket-root")?.textContent).toMatch(
+      /Table 4 · Dine in.*1 ×Setup.*No ice/
+    )
+    window.dispatchEvent(new Event("afterprint"))
+
+    await user.click(await screen.findByRole("button", { name: /^Orders/ }))
+    expect(await screen.findByText("Table 4")).toBeInTheDocument()
+    await user.click(await screen.findByRole("button", { name: "Resume" }))
+    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    expect(screen.getByLabelText("Table")).toHaveValue("4")
+    await user.click(screen.getByRole("button", { name: "Reprint ticket" }))
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(2))
+    expect(document.querySelector(".kitchen-ticket-root")?.textContent).toMatch(
+      /Kitchen · reprint.*Table 4 · Dine in.*1 ×Setup.*No ice/
+    )
+    window.dispatchEvent(new Event("afterprint"))
+    await user.click(screen.getByRole("button", { name: "Send to kitchen" }))
+    await waitFor(() => expect(fixture.updates).toHaveLength(1))
+    expect(print).toHaveBeenCalledTimes(2)
   })
 })

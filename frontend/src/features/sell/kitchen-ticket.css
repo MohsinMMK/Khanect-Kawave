@@ -1,0 +1,83 @@
+/*
+ * Sell › Send to kitchen ticket. Mounted by kitchen-ticket.ts only while the
+ * ticket prints, kept off screen, and the only thing printed. Paper size
+ * comes from the runtime @page rule that file measures.
+ */
+.kitchen-ticket-root {
+  position: fixed;
+  inset-inline-start: -10000px;
+  top: 0;
+  width: 72mm;
+  visibility: hidden;
+  pointer-events: none;
+  color: black;
+  background: white;
+  font-family: sans-serif;
+  font-size: 11pt;
+  line-height: 1.35;
+}
+.kitchen-ticket-root p {
+  margin: 0 0 1.5mm;
+}
+.kitchen-ticket-root ul {
+  margin: 3mm 0 0;
+  padding: 2mm 0 0;
+  list-style: none;
+  border-top: 0.4mm dashed black;
+}
+.kitchen-ticket-root li {
+  margin: 0 0 2.5mm;
+}
+.kitchen-ticket-title {
+  font-size: 14pt;
+  font-weight: 600;
+}
+.kitchen-ticket-table {
+  font-size: 13pt;
+  font-weight: 600;
+}
+.kitchen-ticket-line {
+  display: flex;
+  gap: 2mm;
+  font-size: 12pt;
+  font-weight: 600;
+}
+.kitchen-ticket-amount {
+  flex: none;
+}
+.kitchen-ticket-cancel .kitchen-ticket-line {
+  text-decoration: line-through;
+}
+.kitchen-ticket-cancel .kitchen-ticket-amount {
+  text-decoration: none;
+}
+.kitchen-ticket-root .kitchen-ticket-note {
+  margin: 0.5mm 0 0 4mm;
+  font-style: italic;
+}
+@media print {
+  html:has(.kitchen-ticket-root) {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  body:has(> .kitchen-ticket-root) {
+    background: white !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+  }
+  body:has(> .kitchen-ticket-root) > :not(.kitchen-ticket-root) {
+    display: none !important;
+  }
+  .kitchen-ticket-root {
+    visibility: visible;
+    position: static;
+    pointer-events: auto;
+    margin: 0;
+    padding: 0;
+  }
+}

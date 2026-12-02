@@ -4,6 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Calendar03Icon,
   CheckmarkCircle02Icon,
+  ChefHatIcon,
   LeftToRightListBulletIcon,
   Money03Icon,
   Settings02Icon,
@@ -41,18 +42,30 @@ import { discardPosHeldCart } from "@/lib/api"
 import { formatCount } from "@/lib/money"
 import { formatShopPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
-import type { PosHeldCartSummary } from "@/lib/types"
+import type { OrderType, PosHeldCartSummary } from "@/lib/types"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
 
+import { tableTitle } from "./kitchen-note"
 import { useHeldCartPages } from "./use-held-cart-pages"
 
 type Cart = PosHeldCartSummary
 
 /** Where this browser keeps the held sales table's columns. */
 const HELD_SALES_STORAGE_KEY = "kawave.held-sales.views.v1"
+/** Table service shops see open orders with other columns, kept apart. */
+const HELD_ORDERS_STORAGE_KEY = "kawave.held-orders.views.v1"
 
 const heldCartId = (cart: Cart) => cart.id
 const heldCartName = (cart: Cart) => cart.party_name ?? "Walk-in customer"
+/** An open order is known by its table first, then its customer. */
+const heldOrderName = (cart: Cart) =>
+  cart.table_label ? tableTitle(cart.table_label) : heldCartName(cart)
+
+const ORDER_TYPE_OPTIONS: readonly (DatabaseOption & { value: OrderType })[] = [
+  { value: "dine_in", label: "Dine in", tone: databaseTone("primary") },
+  { value: "takeaway", label: "Takeaway", tone: databaseTone("muted") },
+  { value: "delivery", label: "Delivery", tone: databaseTone("muted") },
+]
 
 /** The sale on screen came from this held sale; discarding it clears it. */
 const HELD_STATUS: readonly DatabaseOption[] = [
@@ -70,23 +83,26 @@ function heldColumns({
   booksRole,
   activeId,
   actions,
+  tables,
 }: {
   booksRole: boolean
   activeId: string | undefined
   actions: (cart: Cart) => ReactNode
+  tables: boolean
 }): DatabaseColumn<Cart>[] {
+  const nameOf = tables ? heldOrderName : heldCartName
   const statusOf = (cart: Cart) => (cart.id === activeId ? "active" : "held")
   const linesOf = (cart: Cart) =>
     `${cart.line_count} ${cart.line_count === 1 ? "line" : "lines"}`
   return [
     {
       id: "customer",
-      label: "Customer",
+      label: tables ? "Order" : "Customer",
       icon: ShoppingCart01Icon,
       width: 240,
       title: true,
       type: "text",
-      value: heldCartName,
+      value: nameOf,
       cell: (cart, wrapped) => (
         <span className="flex min-w-0 flex-1 items-center gap-2 ps-2">
           <IconTile size="sm">
@@ -97,12 +113,37 @@ function heldColumns({
               className="min-w-0 truncate"
               title={cart.party_name ?? undefined}
             >
-              {heldCartName(cart)}
+              {nameOf(cart)}
             </bdi>
           </DatabaseReadCell>
         </span>
       ),
     },
+    ...(tables
+      ? [
+          {
+            id: "orderType",
+            label: "Order type",
+            icon: ChefHatIcon,
+            width: 140,
+            type: "status",
+            options: ORDER_TYPE_OPTIONS,
+            value: (cart: Cart) => cart.order_type,
+            cell: (cart: Cart, wrapped: boolean) =>
+              cart.order_type ? (
+                <DatabaseSelectCell
+                  readOnly
+                  value={cart.order_type}
+                  label="Order type"
+                  options={ORDER_TYPE_OPTIONS}
+                  wrapped={wrapped}
+                />
+              ) : (
+                <DatabaseReadCell wrapped={wrapped}>—</DatabaseReadCell>
+              ),
+          } satisfies DatabaseColumn<Cart>,
+        ]
+      : []),
     {
       id: "status",
       label: "Status",
@@ -205,6 +246,7 @@ export function HeldCartsList({
   activeVersion,
   onResume,
   onDiscarded,
+  tables = false,
 }: {
   booksRole: boolean
   locked: boolean
@@ -214,6 +256,8 @@ export function HeldCartsList({
   activeVersion?: number
   onResume: (id: string) => void
   onDiscarded?: (id: string) => void
+  /** Table service: rows are open orders named by their table. */
+  tables?: boolean
 }) {
   const pages = useHeldCartPages(true)
   const queryClient = useQueryClient()
@@ -239,6 +283,7 @@ export function HeldCartsList({
   const columns = heldColumns({
     booksRole,
     activeId,
+    tables,
     actions: (cart) => (
       <span className="flex items-center gap-2">
         <Button
@@ -269,9 +314,18 @@ export function HeldCartsList({
     ),
   })
   return (
-    <section className="flex min-w-0 flex-col gap-4" aria-label="Held sales">
+    <section
+      className="flex min-w-0 flex-col gap-4"
+      aria-label={tables ? "Open orders" : "Held sales"}
+    >
       <p className="text-sm text-muted-foreground">
-        {booksRole ? "Everyone’s held sales" : "Your held sales"}
+        {tables
+          ? booksRole
+            ? "Everyone’s open orders"
+            : "Your open orders"
+          : booksRole
+            ? "Everyone’s held sales"
+            : "Your held sales"}
       </p>
       {pages.isPending ? (
         <div className="flex flex-col gap-3">
@@ -289,13 +343,17 @@ export function HeldCartsList({
       ) : null}
       {!pages.isPending && !loadFailed ? (
         <DatabaseInlineTable
-          label="Held sales"
-          storageKey={HELD_SALES_STORAGE_KEY}
+          label={tables ? "Open orders" : "Held sales"}
+          storageKey={tables ? HELD_ORDERS_STORAGE_KEY : HELD_SALES_STORAGE_KEY}
           columns={columns}
           rows={items}
           rowId={heldCartId}
-          rowLabel={heldCartName}
-          empty="No held sales yet. Hold a sale to save it here and come back to it later."
+          rowLabel={tables ? heldOrderName : heldCartName}
+          empty={
+            tables
+              ? "No open orders. Send an order to the kitchen to keep it here until it is paid."
+              : "No held sales yet. Hold a sale to save it here and come back to it later."
+          }
           footer={heldTotal(items.length, Boolean(pages.hasNextPage))}
           stackOnPhones
         />

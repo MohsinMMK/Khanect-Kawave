@@ -95,6 +95,51 @@ describe("held content boundaries and fresh resume", () => {
       ).toEqual(heldCartContent(fields).lines)
     }
   })
+  it("keeps the order type, table and kitchen notes only when set", async () => {
+    expect(heldCartContent(fields)).not.toHaveProperty("order_type")
+    expect(heldCartContent(fields)).not.toHaveProperty("table_label")
+    expect(heldCartContent(fields).lines[0]).not.toHaveProperty("note")
+    const content = heldCartContent({
+      ...fields,
+      lines: [{ ...line, note: "  Extra hot " }],
+      orderType: "dine_in",
+      tableLabel: " Terrace 4 ",
+    })
+    expect(content).toMatchObject({
+      order_type: "dine_in",
+      table_label: "Terrace 4",
+    })
+    expect(content.lines[0]).toMatchObject({ note: "Extra hot" })
+    expect(
+      heldCartContent({
+        ...fields,
+        lines: [{ ...line, note: "   " }],
+        orderType: "",
+        tableLabel: "  ",
+      })
+    ).not.toHaveProperty("table_label")
+    vi.mocked(fetchVariants).mockResolvedValue([])
+    vi.mocked(fetchVariantUnitProfiles).mockResolvedValue([])
+    vi.mocked(fetchCashSessions).mockResolvedValue([])
+    vi.mocked(fetchServices).mockResolvedValue([
+      {
+        id: "setup",
+        name: "Setup",
+        is_active: true,
+        notes: "",
+        base_selling_price: "50.00",
+      },
+    ])
+    vi.mocked(resolvePrice).mockResolvedValue(line.price_source)
+    const resumed = await resumeHeldCart(
+      { content } as PosHeldCartView,
+      new QueryClient()
+    )
+    expect(resumed.lines[0]).toMatchObject({
+      key: "service",
+      note: "Extra hot",
+    })
+  })
   it("handles each saved till intent against the open tills", async () => {
     for (const { savedId, openIds, selected, needsSelection, warning } of [
       {
