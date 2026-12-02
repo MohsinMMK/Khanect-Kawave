@@ -83,6 +83,12 @@ pub struct PosHeldCartLine {
     /// kitchen ticket only; the posted sale does not keep it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Option choice ids (0119) for a made-to-order accessory line; the line's
+    /// `unit_price` already includes their prices. Checked against the menu
+    /// only when the cart is posted. Omitted when absent so earlier content
+    /// hashes are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<String>>,
 }
 
 /// Planned tender only, never payment evidence or posting authorization.
@@ -349,6 +355,17 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
             false,
         )?;
         reject_card_number(line.note.as_deref())?;
+        if let Some(options) = &line.options
+            && (line.kind != "accessory"
+                || options.len() > super::item_options::LINE_OPTIONS_MAX
+                || options
+                    .iter()
+                    .any(|id| id.trim().is_empty() || id.chars().count() > 128))
+        {
+            return Err(AppError::validation(
+                "This line's options are not set up correctly. Remove it and add it again.",
+            ));
+        }
         let (identified, quantity) = match line.kind.as_str() {
             "device" => {
                 if line.service_id.is_some() || line.pack_version_id.is_some() {

@@ -49,6 +49,7 @@ type RenderDocument = {
     }
     line_discount_amount?: string              // 0081; included in net_amount
     line_discount_percent?: string             // 0081; only when entered as a percent
+    options?: Array<{ group: string; name: string; price: string }>  // 0119; only on a line with options
   }>
   amounts: { subtotal: string; discount: string; tax: string; total: string }
   original_on_account: string                  // original signed AR/AP; never current residual

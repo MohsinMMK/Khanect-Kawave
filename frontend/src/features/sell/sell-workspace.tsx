@@ -102,6 +102,7 @@ import {
 import { Input } from "@/components/ui/input"
 import {
   fetchCashSessions,
+  fetchOptionGroups,
   fetchParties,
   fetchOpenPeriods,
   fetchPosQuickKeys,
@@ -144,6 +145,7 @@ import {
 } from "@/lib/settlement"
 import type {
   DocumentView,
+  OptionGroup,
   OrderType,
   Party,
   PosQuickKey,
@@ -154,6 +156,14 @@ import type {
 } from "@/lib/types"
 
 import { SellCart, type CartLine, type ConversionPreview } from "./sell-cart"
+import {
+  optionsKey,
+  optionsTotal,
+  productOptionGroups,
+  withOptionsPrice,
+  type CartLineOption,
+} from "./item-options"
+import { ItemOptionsDialog } from "./item-options-dialog"
 import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
 import { SellQuickKeys } from "./sell-quick-keys"
 import {
@@ -527,6 +537,14 @@ export function SellWorkspace({
   const [servicePriceSource, setServicePriceSource] =
     useState<ResolvedPrice | null>(null)
   const [lines, setLines] = useState<CartLine[]>([])
+  const [optionsPrompt, setOptionsPrompt] = useState<{
+    id: number
+    title: string
+    basePrice: string | null
+    groups: OptionGroup[]
+    settle: (options: CartLineOption[] | null) => void
+  } | null>(null)
+  const optionsPromptId = useRef(0)
   // The committed cart, read after an await so a slow add never works from
   // the cart as it was when the add started.
   const committedLines = useRef<CartLine[]>(lines)
@@ -1116,6 +1134,40 @@ export function SellWorkspace({
     }
   }
 
+  /**
+   * The options for a made-to-order item with linked groups (owner decision
+   * D3): undefined when it has none, null when staff cancel. The menu is read
+   * fresh enough that a new required group is never skipped.
+   */
+  async function pickItemOptions(
+    variantId: string,
+    title: string,
+    basePrice: string | null
+  ): Promise<CartLineOption[] | null | undefined> {
+    const variant = variants.data?.find((item) => item.id === variantId)
+    if (variant?.stock_mode !== "made_to_order") return undefined
+    const menu = await queryClient.fetchQuery({
+      queryKey: keys.optionGroups,
+      queryFn: fetchOptionGroups,
+      staleTime: 30_000,
+    })
+    const groups = productOptionGroups(menu.groups, variant.product_id)
+    if (groups.length === 0) return undefined
+    return new Promise((resolve) => {
+      optionsPromptId.current += 1
+      setOptionsPrompt({
+        id: optionsPromptId.current,
+        title,
+        basePrice,
+        groups,
+        settle: (options) => {
+          setOptionsPrompt(null)
+          resolve(options)
+        },
+      })
+    })
+  }
+
   async function addAccessory() {
     if (
       accessoryAddInFlight.current ||
@@ -1154,16 +1206,43 @@ export function SellWorkspace({
     const selectedVariant = variants.data?.find(
       (item) => item.id === accessoryId
     )
-    // A sale carries each accessory once: the same accessory joins its line.
+    const accessoryTitle = selectedVariant
+      ? (itemTitles.get(selectedVariant.id) ?? selectedVariant.name)
+      : "This accessory"
+    let options: CartLineOption[] | undefined
+    if (!selectedPack) {
+      accessoryAddInFlight.current = true
+      try {
+        const picked = await pickItemOptions(
+          accessoryId,
+          accessoryTitle,
+          checked.value.unitPrice
+        )
+        if (picked === null) return
+        options = picked
+      } catch (error) {
+        setAccessoryPriceError(
+          error instanceof Error
+            ? error.message
+            : "Could not read this item's options. Try again."
+        )
+        return
+      } finally {
+        accessoryAddInFlight.current = false
+      }
+    }
+    // A sale carries each accessory once: the same accessory with the same
+    // options joins its line.
     const repeat = planAccessoryRepeat({
-      lines,
+      lines: committedLines.current,
       variantId: accessoryId,
       packVersionId: selectedPack,
       quantity: checked.value.quantity,
-      unitPrice: checked.value.unitPrice,
-      title: selectedVariant
-        ? (itemTitles.get(selectedVariant.id) ?? selectedVariant.name)
-        : "This accessory",
+      unitPrice: options
+        ? addMoney(checked.value.unitPrice, optionsTotal(options))
+        : checked.value.unitPrice,
+      title: accessoryTitle,
+      optionsKey: options ? optionsKey(options.map((option) => option.id)) : "",
     })
     if (repeat.kind === "refused") {
       setAccessoryQuantityError(repeat.message)
@@ -1259,7 +1338,10 @@ export function SellWorkspace({
           selectedAccessoryProfile?.stock_precision_class ?? null,
         packSymbol: selectedAccessoryPack?.symbol,
       })
-      setLines((current) => [...current, prepared.line])
+      const preparedLine = options
+        ? withOptionsPrice(prepared.line, options)
+        : prepared.line
+      setLines((current) => [...current, preparedLine])
       clearAccessoryDraft()
       setAddedItemMessage(ADDED_ITEM_MESSAGE)
     } catch (error) {
@@ -1449,13 +1531,24 @@ export function SellWorkspace({
         flushSync(() => setLines((current) => [...current, line]))
       } else {
         const title = itemTitles.get(key.id) ?? key.name
+        const options = await pickItemOptions(key.id, title, resolved.price)
+        if (options === null) return
+        if (customerChanged()) {
+          setQuickKeyError(CART_CHANGED_DURING_ADD_MESSAGE)
+          return
+        }
         const repeat = planAccessoryRepeat({
-          lines: cart,
+          lines: committedLines.current,
           variantId: key.id,
           packVersionId: undefined,
           quantity: "1",
-          unitPrice: resolved.price,
+          unitPrice: options
+            ? addMoney(resolved.price, optionsTotal(options))
+            : resolved.price,
           title,
+          optionsKey: options
+            ? optionsKey(options.map((option) => option.id))
+            : "",
         })
         if (repeat.kind === "refused") {
           setQuickKeyError(repeat.message)
@@ -1480,7 +1573,8 @@ export function SellWorkspace({
             title,
             stockPrecisionClass: precision,
           })
-          flushSync(() => setLines((current) => [...current, line]))
+          const pricedLine = options ? withOptionsPrice(line, options) : line
+          flushSync(() => setLines((current) => [...current, pricedLine]))
         }
       }
       setAddedItemMessage(ADDED_ITEM_MESSAGE)
@@ -4004,6 +4098,17 @@ export function SellWorkspace({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {optionsPrompt ? (
+        <ItemOptionsDialog
+          key={optionsPrompt.id}
+          open
+          title={optionsPrompt.title}
+          basePrice={optionsPrompt.basePrice}
+          groups={optionsPrompt.groups}
+          onCancel={() => optionsPrompt.settle(null)}
+          onConfirm={(options) => optionsPrompt.settle(options)}
+        />
+      ) : null}
     </>
   )
 }

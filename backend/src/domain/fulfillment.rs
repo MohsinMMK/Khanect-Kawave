@@ -222,6 +222,7 @@ async fn returned_quantity(
     device_id: Option<&str>,
     variant_id: Option<&str>,
     service_id: Option<&str>,
+    options_key: &str,
 ) -> Result<Decimal, AppError> {
     let quantity = sqlx::query_scalar(
         "SELECT COALESCE(SUM(dl.quantity),0)
@@ -230,13 +231,15 @@ async fn returned_quantity(
            AND dl.line_kind=$2
            AND ($3::text IS NULL OR dl.device_id=$3)
            AND ($4::text IS NULL OR dl.variant_id=$4)
-           AND ($5::text IS NULL OR dl.service_id=$5)",
+           AND ($5::text IS NULL OR dl.service_id=$5)
+           AND COALESCE(dl.identity_snapshot->>'options_key','')=$6",
     )
     .bind(sale_document_id)
     .bind(kind)
     .bind(device_id)
     .bind(variant_id)
     .bind(service_id)
+    .bind(options_key)
     .fetch_one(&mut **tx)
     .await?;
     Ok(quantity)
@@ -262,6 +265,8 @@ async fn eligible_lines(
         let variant_id: Option<String> = row.try_get("variant_id")?;
         let service_id: Option<String> = row.try_get("service_id")?;
         let sold: Decimal = row.try_get("quantity")?;
+        let identity_snapshot: Option<serde_json::Value> = row.try_get("identity_snapshot")?;
+        // Each option set (0119) is its own line, so its returns count apart.
         let returned = returned_quantity(
             tx,
             sale_document_id,
@@ -269,6 +274,7 @@ async fn eligible_lines(
             device_id.as_deref(),
             variant_id.as_deref(),
             service_id.as_deref(),
+            crate::domain::returns::line_options_key(identity_snapshot.as_ref()),
         )
         .await?;
         let assigned: Decimal = sqlx::query_scalar(
@@ -292,7 +298,7 @@ async fn eligible_lines(
             device_id,
             variant_id,
             service_id,
-            identity: line_identity_from_snapshot(row.try_get("identity_snapshot")?),
+            identity: line_identity_from_snapshot(identity_snapshot),
         });
     }
     Ok(result)
@@ -336,7 +342,8 @@ async fn ensure_record_remains_fulfillable(
     sale_document_id: &str,
 ) -> Result<(), AppError> {
     let rows = sqlx::query(
-        "SELECT dl.id,dl.line_kind,dl.quantity,dl.device_id,dl.variant_id,dl.service_id
+        "SELECT dl.id,dl.line_kind,dl.quantity,dl.device_id,dl.variant_id,dl.service_id,
+                dl.identity_snapshot
          FROM fulfillment_record_lines target
          JOIN document_lines dl ON dl.id=target.document_line_id
          WHERE target.fulfillment_id=$1",
@@ -351,6 +358,8 @@ async fn ensure_record_remains_fulfillable(
         let variant_id: Option<String> = row.try_get("variant_id")?;
         let service_id: Option<String> = row.try_get("service_id")?;
         let sold: Decimal = row.try_get("quantity")?;
+        let identity_snapshot: Option<serde_json::Value> = row.try_get("identity_snapshot")?;
+        // Each option set (0119) is its own line, so its returns count apart.
         let returned = returned_quantity(
             tx,
             sale_document_id,
@@ -358,6 +367,7 @@ async fn ensure_record_remains_fulfillable(
             device_id.as_deref(),
             variant_id.as_deref(),
             service_id.as_deref(),
+            crate::domain::returns::line_options_key(identity_snapshot.as_ref()),
         )
         .await?;
         let assigned: Decimal = sqlx::query_scalar(

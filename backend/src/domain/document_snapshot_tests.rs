@@ -27,6 +27,7 @@ fn public_contract_drops_internal_fields_and_preserves_unknown_net() {
         identity,
         line_discount_amount: None,
         line_discount_percent: None,
+        options: None,
     };
     let json = serde_json::to_value(line).unwrap();
     assert!(json["net_amount"].is_null());
@@ -188,6 +189,7 @@ fn request(key: &str) -> SaleRequest {
             line_amount_override: None,
             discount_amount: None,
             discount_percent: None,
+            options: None,
         }],
         settlements: vec![SettlementInput {
             method: "on_account".into(),

@@ -33,6 +33,7 @@ import {
 import { shopCurrency } from "@/lib/shop-location"
 import type { ResolvedPrice } from "@/lib/types"
 
+import { optionsSummary, type CartLineOption } from "./item-options"
 import { hasCardNumberRun, MAX_KITCHEN_NOTE_LENGTH } from "./kitchen-note"
 
 export type ConversionPreview = {
@@ -89,6 +90,8 @@ export type CartLine = CartLineDiscount & {
         price_source: ResolvedPrice
         price_overridden: boolean
         price_needs_confirmation: boolean
+        /** Chosen options of a made-to-order item; the price includes them. */
+        options?: CartLineOption[]
       }
     | {
         key: string
@@ -250,6 +253,11 @@ export const SellCart = memo(function SellCart({
             </IconTile>
             <div className="min-w-0">
               <p className="text-sm font-medium break-words">{line.label}</p>
+              {line.kind === "accessory" && line.options?.length ? (
+                <p className="text-sm break-words text-foreground/80">
+                  {optionsSummary(line.options)}
+                </p>
+              ) : null}
               {line.attention ? (
                 <p role="alert" className="text-sm text-destructive">
                   {line.attention}

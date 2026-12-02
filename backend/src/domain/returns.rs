@@ -49,6 +49,23 @@ pub struct SaleReturnDevice {
 pub struct SaleReturnAccessory {
     pub variant_id: String,
     pub quantity: String,
+    /// The `options_key` of the original line (migration 0119) when the item
+    /// sold with options, so each option set returns from its own line.
+    /// Omitted when absent so existing idempotency hashes hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options_key: Option<String>,
+}
+
+impl SaleReturnAccessory {
+    /// The options key this return names; empty for a line without options.
+    fn key(&self) -> &str {
+        self.options_key.as_deref().unwrap_or("")
+    }
+
+    /// One entry per original line: the item and its option set.
+    fn line_key(&self) -> String {
+        format!("{}|{}", self.variant_id, self.key())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -135,6 +152,8 @@ pub async fn preview_sale_return(
             _ => None,
         };
         let Some(item_id) = item_id else { continue };
+        let identity: Option<serde_json::Value> = row.try_get("identity_snapshot")?;
+        let options_key = line_options_key(identity.as_ref());
         let requested = match kind.as_str() {
             "device" => request
                 .devices
@@ -144,7 +163,7 @@ pub async fn preview_sale_return(
             "accessory" => request
                 .accessories
                 .iter()
-                .find(|x| x.variant_id == item_id)
+                .find(|x| x.variant_id == item_id && x.key() == options_key)
                 .map(|x| accessory_qty(&x.quantity)),
             "service" => request
                 .services
@@ -156,8 +175,14 @@ pub async fn preview_sale_return(
         .transpose()?;
         let Some(requested) = requested else { continue };
         let original_qty: Decimal = row.try_get("quantity")?;
-        let prior_qty =
-            prior_return_quantity(&mut tx, &request.original_sale_id, &kind, &item_id).await?;
+        let prior_qty = prior_return_quantity(
+            &mut tx,
+            &request.original_sale_id,
+            &kind,
+            &item_id,
+            options_key,
+        )
+        .await?;
         let remaining_qty = original_qty - prior_qty;
         if requested > remaining_qty {
             return Err(AppError::conflict(
@@ -165,8 +190,14 @@ pub async fn preview_sale_return(
             ));
         }
         let line_gross: Decimal = row.try_get("line_amount")?;
-        let prior_gross =
-            prior_return_gross(&mut tx, &request.original_sale_id, &kind, &item_id).await?;
+        let prior_gross = prior_return_gross(
+            &mut tx,
+            &request.original_sale_id,
+            &kind,
+            &item_id,
+            options_key,
+        )
+        .await?;
         let snapshot: Option<serde_json::Value> = row.try_get("pricing_snapshot")?;
         let entitlement = snapshot
             .as_ref()
@@ -179,7 +210,6 @@ pub async fn preview_sale_return(
                     "The saved amounts on the original document cannot be read. Contact support.",
                 )
             })?;
-        let identity: Option<serde_json::Value> = row.try_get("identity_snapshot")?;
         let allocated = entitlement.is_some()
             || (kind == "accessory" && snapshot_has_pack(identity.as_ref()))
             || identity
@@ -195,10 +225,22 @@ pub async fn preview_sale_return(
             round_money(requested * row.try_get::<Decimal, _>("unit_price")?)
         };
         if let Some(entitlement) = entitlement {
-            let prior_net =
-                prior_return_net(&mut tx, &request.original_sale_id, &kind, &item_id).await?;
-            let credits =
-                issued_credit_for_item(&mut tx, &request.original_sale_id, &kind, &item_id).await?;
+            let prior_net = prior_return_net(
+                &mut tx,
+                &request.original_sale_id,
+                &kind,
+                &item_id,
+                options_key,
+            )
+            .await?;
+            let credits = issued_credit_for_item(
+                &mut tx,
+                &request.original_sale_id,
+                &kind,
+                &item_id,
+                options_key,
+            )
+            .await?;
             net += allocated_remaining_value(
                 requested,
                 remaining_qty,
@@ -285,14 +327,13 @@ pub async fn post_sale_return(
             .map(|device| device.device_id.as_str()),
         "device_id",
     )?;
-    reject_duplicate_values(
-        request
-            .accessories
-            .iter()
-            .flatten()
-            .map(|accessory| accessory.variant_id.as_str()),
-        "variant_id",
-    )?;
+    let accessory_line_keys: Vec<String> = request
+        .accessories
+        .iter()
+        .flatten()
+        .map(SaleReturnAccessory::line_key)
+        .collect();
+    reject_duplicate_values(accessory_line_keys.iter().map(String::as_str), "variant_id")?;
     reject_duplicate_values(
         request
             .services
@@ -418,6 +459,7 @@ pub async fn post_sale_return(
                     &request.original_sale_id,
                     "device",
                     &device.device_id,
+                    "",
                 )
                 .await?,
             )?),
@@ -471,6 +513,12 @@ pub async fn post_sale_return(
                         .flatten()
                         .as_deref()
                         == Some(accessory.variant_id.as_str())
+                    && line_options_key(
+                        row.try_get::<Option<serde_json::Value>, _>("identity_snapshot")
+                            .ok()
+                            .flatten()
+                            .as_ref(),
+                    ) == accessory.key()
             })
             .ok_or_else(|| AppError::validation("Accessory was not on the original sale."))?;
         let orig_qty: Decimal = orig.try_get("quantity")?;
@@ -479,10 +527,12 @@ pub async fn post_sale_return(
              FROM document_lines dl
              JOIN documents d ON d.id = dl.document_id
              WHERE d.originating_document_id = $1 AND d.doc_type = 'sale_return'
-               AND d.status = 'posted' AND dl.variant_id = $2 AND dl.line_kind = 'accessory'",
+               AND d.status = 'posted' AND dl.variant_id = $2 AND dl.line_kind = 'accessory'
+               AND COALESCE(dl.identity_snapshot->>'options_key', '') = $3",
         )
         .bind(&request.original_sale_id)
         .bind(&accessory.variant_id)
+        .bind(accessory.key())
         .fetch_one(&mut *tx)
         .await?;
         let already_amount: Decimal = sqlx::query_scalar(
@@ -490,14 +540,16 @@ pub async fn post_sale_return(
              FROM document_lines dl
              JOIN documents d ON d.id = dl.document_id
              WHERE d.originating_document_id = $1 AND d.doc_type = 'sale_return'
-               AND d.status = 'posted' AND dl.variant_id = $2 AND dl.line_kind = 'accessory'",
+               AND d.status = 'posted' AND dl.variant_id = $2 AND dl.line_kind = 'accessory'
+               AND COALESCE(dl.identity_snapshot->>'options_key', '') = $3",
         )
         .bind(&request.original_sale_id)
         .bind(&accessory.variant_id)
+        .bind(accessory.key())
         .fetch_one(&mut *tx)
         .await?;
         let in_request = accessory_returned_now
-            .get(&accessory.variant_id)
+            .get(&accessory.line_key())
             .copied()
             .unwrap_or(Decimal::ZERO);
         if already + in_request + qty > orig_qty {
@@ -505,7 +557,7 @@ pub async fn post_sale_return(
                 "You cannot return more than was on the original document.",
             ));
         }
-        accessory_returned_now.insert(accessory.variant_id.clone(), in_request + qty);
+        accessory_returned_now.insert(accessory.line_key(), in_request + qty);
         let orig_identity: Option<serde_json::Value> = orig.try_get("identity_snapshot")?;
         let (tracking, _, _) = lock_variant(&mut tx, &accessory.variant_id).await?;
         if tracking != "quantity" {
@@ -595,6 +647,7 @@ pub async fn post_sale_return(
                 &request.original_sale_id,
                 "accessory",
                 &accessory.variant_id,
+                accessory.key(),
             )
             .await?;
             let credits = issued_credit_for_item(
@@ -602,6 +655,7 @@ pub async fn post_sale_return(
                 &request.original_sale_id,
                 "accessory",
                 &accessory.variant_id,
+                accessory.key(),
             )
             .await?;
             let value = allocated_remaining_value(
@@ -726,6 +780,7 @@ pub async fn post_sale_return(
                 &request.original_sale_id,
                 "service",
                 &service.service_id,
+                "",
             )
             .await?;
             let credits = issued_credit_for_item(
@@ -733,6 +788,7 @@ pub async fn post_sale_return(
                 &request.original_sale_id,
                 "service",
                 &service.service_id,
+                "",
             )
             .await?;
             let value = allocated_remaining_value(
@@ -1196,6 +1252,14 @@ pub async fn post_purchase_return(
             .map(|accessory| accessory.variant_id.as_str()),
         "variant_id",
     )?;
+    if request
+        .accessories
+        .iter()
+        .flatten()
+        .any(|accessory| accessory.options_key.is_some())
+    {
+        return Err(AppError::validation("Purchases have no item options."));
+    }
     // Stock lock order: variants sorted, then devices sorted, before the
     // per-line checks below re-enter them in request order.
     let returned_device_ids: Vec<&str> = request
@@ -1707,10 +1771,6 @@ enum StockOp {
     },
 }
 
-/// Compatible return-line pricing snapshot. `PricingSnapshot` requires
-/// source/price fields, so return entitlement is stored under both the
-/// canonical `net_entitlement` key (readable by `load_document`) and the
-/// legacy `return_net_entitlement` key (read by return aggregation).
 /// Whether a posted sale line was made to order (frozen at posting, 0118).
 pub(crate) fn line_made_to_order(identity: Option<&serde_json::Value>) -> bool {
     identity
@@ -1719,6 +1779,19 @@ pub(crate) fn line_made_to_order(identity: Option<&serde_json::Value>) -> bool {
         .unwrap_or(false)
 }
 
+/// The options key frozen on a posted line (0119); empty without options.
+/// Return lines copy the original's identity, so they carry it too.
+pub(crate) fn line_options_key(identity: Option<&serde_json::Value>) -> &str {
+    identity
+        .and_then(|identity| identity.get("options_key"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+}
+
+/// Compatible return-line pricing snapshot. `PricingSnapshot` requires
+/// source/price fields, so return entitlement is stored under both the
+/// canonical `net_entitlement` key (readable by `load_document`) and the
+/// legacy `return_net_entitlement` key (read by return aggregation).
 fn return_pricing_snapshot(unit_price: Decimal, net: Decimal) -> serde_json::Value {
     let amount = crate::money::money_string(net);
     serde_json::json!({
@@ -1752,8 +1825,9 @@ async fn prior_return_quantity(
     original: &str,
     kind: &str,
     item: &str,
+    options_key: &str,
 ) -> Result<Decimal, AppError> {
-    let amount: Option<Decimal> = sqlx::query_scalar("SELECT SUM(dl.quantity) FROM document_lines dl JOIN documents d ON d.id=dl.document_id WHERE d.originating_document_id=$1 AND d.doc_type='sale_return' AND d.status='posted' AND dl.line_kind=$2 AND (dl.variant_id=$3 OR dl.service_id=$3 OR dl.device_id=$3)").bind(original).bind(kind).bind(item).fetch_one(&mut **tx).await?;
+    let amount: Option<Decimal> = sqlx::query_scalar("SELECT SUM(dl.quantity) FROM document_lines dl JOIN documents d ON d.id=dl.document_id WHERE d.originating_document_id=$1 AND d.doc_type='sale_return' AND d.status='posted' AND dl.line_kind=$2 AND (dl.variant_id=$3 OR dl.service_id=$3 OR dl.device_id=$3) AND COALESCE(dl.identity_snapshot->>'options_key','')=$4").bind(original).bind(kind).bind(item).bind(options_key).fetch_one(&mut **tx).await?;
     Ok(amount.unwrap_or(Decimal::ZERO))
 }
 
@@ -1762,8 +1836,9 @@ async fn prior_return_gross(
     original: &str,
     kind: &str,
     item: &str,
+    options_key: &str,
 ) -> Result<Decimal, AppError> {
-    let amount: Option<Decimal> = sqlx::query_scalar("SELECT SUM(dl.line_amount) FROM document_lines dl JOIN documents d ON d.id=dl.document_id WHERE d.originating_document_id=$1 AND d.doc_type='sale_return' AND d.status='posted' AND dl.line_kind=$2 AND (dl.variant_id=$3 OR dl.service_id=$3 OR dl.device_id=$3)").bind(original).bind(kind).bind(item).fetch_one(&mut **tx).await?;
+    let amount: Option<Decimal> = sqlx::query_scalar("SELECT SUM(dl.line_amount) FROM document_lines dl JOIN documents d ON d.id=dl.document_id WHERE d.originating_document_id=$1 AND d.doc_type='sale_return' AND d.status='posted' AND dl.line_kind=$2 AND (dl.variant_id=$3 OR dl.service_id=$3 OR dl.device_id=$3) AND COALESCE(dl.identity_snapshot->>'options_key','')=$4").bind(original).bind(kind).bind(item).bind(options_key).fetch_one(&mut **tx).await?;
     Ok(amount.unwrap_or(Decimal::ZERO))
 }
 
@@ -1772,16 +1847,19 @@ async fn prior_return_net(
     original_sale_id: &str,
     kind: &str,
     item_id: &str,
+    options_key: &str,
 ) -> Result<Decimal, AppError> {
     let amount: Option<Decimal> = sqlx::query_scalar(
         "SELECT SUM(COALESCE(dl.pricing_snapshot->>'return_net_entitlement', dl.pricing_snapshot->>'net_entitlement')::numeric)
          FROM document_lines dl JOIN documents d ON d.id=dl.document_id
          WHERE d.originating_document_id=$1 AND d.doc_type='sale_return' AND d.status='posted'
-           AND dl.line_kind=$2 AND (dl.variant_id=$3 OR dl.service_id=$3 OR dl.device_id=$3)",
+           AND dl.line_kind=$2 AND (dl.variant_id=$3 OR dl.service_id=$3 OR dl.device_id=$3)
+           AND COALESCE(dl.identity_snapshot->>'options_key','')=$4",
     )
     .bind(original_sale_id)
     .bind(kind)
     .bind(item_id)
+    .bind(options_key)
     .fetch_one(&mut **tx)
     .await?;
     Ok(amount.unwrap_or(Decimal::ZERO))

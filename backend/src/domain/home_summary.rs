@@ -276,6 +276,7 @@ mod tests {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements: vec![SettlementInput {
                 method: "on_account".into(),

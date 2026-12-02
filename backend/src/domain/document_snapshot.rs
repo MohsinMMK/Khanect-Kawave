@@ -80,6 +80,20 @@ pub struct RenderDocumentLine {
     /// Present only when staff entered the line discount as a percent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_discount_percent: Option<String>,
+    /// Additive v1 extension (0119): the options chosen on a made-to-order
+    /// line, frozen at posting with their names and prices in menu order.
+    /// Their prices are already in `unit_price`. Omitted for every line
+    /// without options so existing digests are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<RenderLineOption>>,
+}
+
+/// One option frozen on a sale line (0119), e.g. Milk: Oat at 3.00.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct RenderLineOption {
+    pub group: String,
+    pub name: String,
+    pub price: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]

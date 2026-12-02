@@ -76,6 +76,8 @@ mod live_tests_invoice_followup;
 #[cfg(test)]
 mod live_tests_invoice_terms_discounts;
 #[cfg(test)]
+mod live_tests_item_options;
+#[cfg(test)]
 mod live_tests_label_printers;
 #[cfg(test)]
 mod live_tests_large_shop;

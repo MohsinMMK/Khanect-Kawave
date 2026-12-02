@@ -24,7 +24,12 @@ function invoiceDisplayLines(document: DocumentView): DocumentLineView[] {
     unit_cost: null,
     line_amount: line.net_amount ?? line.gross_amount,
     memo: "",
-    identity: { ...unrecordedLineIdentity, ...line.identity },
+    // Options (0119) are frozen beside the identity, not inside it.
+    identity: {
+      ...unrecordedLineIdentity,
+      ...line.identity,
+      ...(line.options?.length ? { options: line.options } : {}),
+    },
   }))
 }
 

@@ -1314,6 +1314,41 @@ export type LineIdentityView = {
   transaction_unit_price?: string | null
   partial_pack_fulfillment?: boolean | null
   allocated_entitlement?: boolean
+  /** Item options frozen at posting (0119): group, choice and price each. */
+  options?: LineOption[]
+  /** The line's option set; a return names it to return this line. */
+  options_key?: string
+}
+
+/** One item option frozen on a posted line, e.g. Milk: Oat milk +3.00. */
+export type LineOption = { group: string; name: string; price: string }
+
+/** A choice in an option group; `price` is added to one unit. */
+export type OptionChoice = { id: string; name: string; price: string }
+
+/**
+ * A shop's option group (0119), such as Milk or Extras. It asks for at least
+ * `min_choices` (above zero: required) and at most `max_choices` choices, on
+ * made-to-order items of the linked products.
+ */
+export type OptionGroup = {
+  id: string
+  name: string
+  min_choices: number
+  max_choices: number
+  choices: OptionChoice[]
+  product_ids: string[]
+}
+
+export type OptionGroups = { groups: OptionGroup[]; can_edit: boolean }
+
+/** Saves a whole group; choices left out are turned off. */
+export type OptionGroupWrite = {
+  name: string
+  min_choices: number
+  max_choices: number
+  choices: { id?: string; name: string; price: string }[]
+  product_ids: string[]
 }
 
 export const unrecordedLineIdentity: LineIdentityView = {
@@ -1512,6 +1547,12 @@ export type SaleLineInput = {
    */
   discount_amount?: string
   discount_percent?: string
+  /**
+   * Chosen option ids on a made-to-order item (0119); `unit_price` includes
+   * their prices. Sent (even empty) whenever the item has option groups, so
+   * required groups are checked.
+   */
+  options?: string[]
 }
 
 /**
@@ -2273,6 +2314,8 @@ export type PosHeldCartLine = {
   discount_percent?: string | null
   /** For the kitchen; 140 characters at most. Never posted with the sale. */
   note?: string | null
+  /** Chosen option ids; `unit_price` includes them. Checked when posting. */
+  options?: string[] | null
 }
 export type PosHeldTenderIntent = {
   method: "cash" | "card_terminal" | "bank_transfer" | "on_account"

@@ -655,3 +655,89 @@ describe("repeated items in a restored cart", () => {
     })
   })
 })
+
+describe("item options on cart lines (D3)", () => {
+  const oat = { id: "c-oat", group: "Milk", name: "Oat milk", price: "3.00" }
+  const shot = {
+    id: "c-shot",
+    group: "Extras",
+    name: "Extra shot",
+    price: "4.00",
+  }
+  const oatLatte: CartLine = {
+    ...accessory,
+    key: "a-oat",
+    quantity: "1",
+    options: [oat, shot],
+    unit_price: "23.00",
+    price_source: savedPrice("23.00"),
+  }
+  const plainLatte: CartLine = { ...accessory, key: "a-plain", quantity: "1" }
+
+  it("sends choice ids only for a line with options", () => {
+    expect(toSaleLineInputs([oatLatte, plainLatte])).toEqual([
+      {
+        kind: "accessory",
+        variant_id: "variant-case",
+        quantity: "1",
+        unit_price: "23.00",
+        options: ["c-oat", "c-shot"],
+      },
+      {
+        kind: "accessory",
+        variant_id: "variant-case",
+        quantity: "1",
+        unit_price: "15.50",
+      },
+    ])
+  })
+
+  it("keeps a plain line's preview key and separates option sets", () => {
+    expect(cartPreviewKey([plainLatte])).toBe("accessory:variant-case:15.50")
+    expect(cartPreviewKey([oatLatte])).toBe(
+      "accessory:variant-case|c-oat,c-shot:23.00"
+    )
+  })
+
+  it("treats one item with different option sets as different lines", () => {
+    const oatOnly: CartLine = { ...oatLatte, key: "a-oat-only", options: [oat] }
+    const flagged = flagRepeatedLines([plainLatte, oatLatte, oatOnly])
+    expect(flagged.every((line) => !line.repeated_attention)).toBe(true)
+    const sameSet = flagRepeatedLines([
+      oatLatte,
+      { ...oatLatte, key: "a-again", options: [shot, oat] },
+    ])
+    expect(sameSet[1]).toMatchObject({ repeated_attention: true })
+  })
+
+  it("names the options on the review line", () => {
+    const command = buildSaleCommand({
+      transactionDate: {},
+      idempotencyKey: "si-options",
+      periodId: "period-1",
+      partyId: "",
+      memo: "",
+      discount: "",
+      warrantyPolicyId: "",
+      promotionPreviewToken: "",
+      manualDiscountReason: "",
+      creditOverrideReason: "",
+      lines: [oatLatte],
+      settlements: [{ method: "cash", amount: "23.00", cash_session_id: null }],
+    })
+    const items = saleReviewItems(command, {
+      reviewDate: "2026-12-02",
+      periodLabel: "December",
+      customerLabel: undefined,
+      lines: [oatLatte],
+      draftGross: "23.00",
+      draftNet: "23.00",
+      tenderTotal: "23.00",
+    })
+    expect(
+      items.some((item) =>
+        String(item.label).includes("(Oat milk, Extra shot)")
+      )
+    ).toBe(true)
+  })
+})

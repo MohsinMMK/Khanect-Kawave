@@ -2,6 +2,7 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import type { QueryClient } from "@tanstack/react-query"
 import {
   fetchCashSessions,
+  fetchOptionGroups,
   fetchProducts,
   fetchServices,
   fetchVariants,
@@ -16,14 +17,17 @@ import type {
   OrderType,
   PosHeldCartContent,
   PosHeldCartView,
+  OptionGroup,
   ResolvedPrice,
 } from "@/lib/types"
 import {
   addMoney,
+  moneyEqual,
   moneyPositive,
   parseStaffMoney,
   zeroMoney,
 } from "@/lib/money"
+import { resolvedWithOptions, restoreHeldOptions } from "./item-options"
 import type { CartLine } from "./sell-cart"
 import { flagRepeatedLines } from "./sale-lines"
 import type { SaleAppliedPayment, SalePaymentMethod } from "./sale-payments"
@@ -90,6 +94,9 @@ export function heldCartContent({
               ...(line.pack_version_id
                 ? { pack_version_id: line.pack_version_id }
                 : {}),
+              ...(line.options
+                ? { options: line.options.map((option) => option.id) }
+                : {}),
             }),
       ...(line.discount_amount
         ? { discount_amount: line.discount_amount }
@@ -131,14 +138,23 @@ export async function resumeHeldCart(
   queryClient: QueryClient
 ) {
   const authority = sessionRuntime.capture()
-  const [variants, services, profiles, sessions, products] = await Promise.all([
-    fetchVariants(),
-    fetchServices(),
-    fetchVariantUnitProfiles(),
-    fetchCashSessions(),
-    // Product names only enrich titles; a failed read leaves item names.
-    fetchProducts().catch(() => []),
-  ])
+  const heldOptions = cart.content.lines.some((line) => line.options?.length)
+  const [variants, services, profiles, sessions, products, optionGroups] =
+    await Promise.all([
+      fetchVariants(),
+      fetchServices(),
+      fetchVariantUnitProfiles(),
+      fetchCashSessions(),
+      // Product names only enrich titles; a failed read leaves item names.
+      fetchProducts().catch(() => []),
+      // Option names come from today's menu; a failed read leaves the
+      // option lines for staff to remove.
+      heldOptions
+        ? fetchOptionGroups()
+            .then((menu) => menu.groups)
+            .catch((): OptionGroup[] => [])
+        : Promise.resolve<OptionGroup[]>([]),
+    ])
   const productNames = new Map(
     products.map((product) => [product.id, product.name])
   )
@@ -223,6 +239,24 @@ export async function resumeHeldCart(
               transaction_unit_symbol: line.pack_symbol ?? "Pack",
             }
           : {}),
+      }
+      if (saved.options && accessory.kind === "accessory") {
+        const restored = restoreHeldOptions(saved.options, optionGroups)
+        const source = resolvedWithOptions(
+          line.price_source ?? UNKNOWN_PRICE,
+          restored.options
+        )
+        const differs = Boolean(
+          source.price && !moneyEqual(accessory.unit_price, source.price)
+        )
+        accessory.options = restored.options
+        accessory.price_source = source
+        accessory.price_overridden = differs
+        accessory.price_needs_confirmation = differs || !source.price
+        if (restored.missing && !accessory.attention) {
+          accessory.attention =
+            "An option on this line is no longer on the menu. Remove the line."
+        }
       }
       if (accessory.pack_version_id && !accessory.attention) {
         try {

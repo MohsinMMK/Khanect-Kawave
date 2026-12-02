@@ -5,6 +5,7 @@ import {
   remainingSaleAccessories,
   remainingSaleDevices,
   remainingSaleServices,
+  returnAccessoryKey,
 } from "./sale-return"
 import type { DocumentView } from "./types"
 import { unrecordedLineIdentity } from "./types"
@@ -186,6 +187,65 @@ describe("remainingSaleLines", () => {
     })
     expect(remainingSaleServices(original, [prior])).toEqual([
       { kind: "service", service_id: "svc1", remaining: "0.7500" },
+    ])
+  })
+})
+
+describe("returns of items with options (D3)", () => {
+  const line = (
+    line_no: number,
+    quantity: string,
+    options_key: string,
+    options: { group: string; name: string; price: string }[]
+  ) => ({
+    line_no,
+    line_kind: "accessory" as const,
+    variant_id: "v-latte",
+    device_id: null,
+    service_id: null,
+    quantity,
+    unit_price: "20.00",
+    unit_cost: null,
+    line_amount: "20.00",
+    memo: "",
+    identity: {
+      ...unrecordedLineIdentity,
+      recorded_at_posting: true,
+      ...(options_key ? { options_key, options } : {}),
+    },
+  })
+  const oat = [{ group: "Milk", name: "Oat milk", price: "3.00" }]
+
+  it("keys a return row by item and option set", () => {
+    expect(returnAccessoryKey({ variant_id: "v-latte" })).toBe("v-latte")
+    expect(returnAccessoryKey({ variant_id: "v-latte", options_key: "" })).toBe(
+      "v-latte"
+    )
+    expect(
+      returnAccessoryKey({ variant_id: "v-latte", options_key: "c-oat" })
+    ).toBe("v-latte|c-oat")
+  })
+
+  it("keeps each option set's remaining quantity apart", () => {
+    const original = doc({
+      id: "si-latte",
+      lines: [line(1, "2", "", []), line(2, "3", "c-oat", oat)],
+    })
+    const prior = doc({
+      id: "sr-latte",
+      doc_type: "sale_return",
+      originating_document_id: "si-latte",
+      lines: [line(1, "1.0000", "c-oat", oat)],
+    })
+    expect(remainingSaleAccessories(original, [prior])).toEqual([
+      { kind: "accessory", variant_id: "v-latte", remaining: "2.0000" },
+      {
+        kind: "accessory",
+        variant_id: "v-latte",
+        remaining: "2.0000",
+        options_key: "c-oat",
+        options: oat,
+      },
     ])
   })
 })

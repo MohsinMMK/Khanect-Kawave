@@ -4,7 +4,7 @@ import {
   quantityPositive,
   subQuantity,
 } from "@/lib/money"
-import type { DocumentView } from "@/lib/types"
+import type { DocumentLineView, DocumentView, LineOption } from "@/lib/types"
 
 export type RemainingSaleDevice = {
   kind: "device"
@@ -16,6 +16,24 @@ export type RemainingSaleAccessory = {
   variant_id: string
   remaining: string
   stock_precision_class?: "whole" | "measured" | null
+  /** The sold line's options (owner decision D3); absent for a plain item. */
+  options_key?: string
+  options?: LineOption[]
+}
+
+/** The posted line's options key ("" for a line without options). */
+function lineOptionsKey(line: DocumentLineView): string {
+  return line.identity?.options_key ?? ""
+}
+
+/** One item with one set of options: the return's row and quantity key. */
+export function returnAccessoryKey(line: {
+  variant_id: string
+  options_key?: string
+}): string {
+  return line.options_key
+    ? `${line.variant_id}|${line.options_key}`
+    : line.variant_id
 }
 
 export type RemainingSaleService = {
@@ -64,8 +82,12 @@ export function remainingSaleAccessories(
     if (line.line_kind !== "accessory" || !line.variant_id) {
       continue
     }
-    const current = sold.get(line.variant_id) ?? "0.0000"
-    sold.set(line.variant_id, addQuantity(current, line.quantity))
+    const key = returnAccessoryKey({
+      variant_id: line.variant_id,
+      options_key: lineOptionsKey(line),
+    })
+    const current = sold.get(key) ?? "0.0000"
+    sold.set(key, addQuantity(current, line.quantity))
   }
   for (const doc of priorReturns) {
     if (
@@ -78,23 +100,40 @@ export function remainingSaleAccessories(
       if (line.line_kind !== "accessory" || !line.variant_id) {
         continue
       }
-      const current = sold.get(line.variant_id) ?? "0.0000"
-      sold.set(line.variant_id, subQuantity(current, line.quantity))
+      const key = returnAccessoryKey({
+        variant_id: line.variant_id,
+        options_key: lineOptionsKey(line),
+      })
+      const current = sold.get(key) ?? "0.0000"
+      sold.set(key, subQuantity(current, line.quantity))
     }
   }
   return [...sold.entries()]
     .filter(([, remaining]) => quantityPositive(remaining))
-    .map(([variant_id, remaining]) => {
-      const stock_precision_class = original.lines.find(
+    .flatMap(([key, remaining]) => {
+      const soldLine = original.lines.find(
         (line) =>
-          line.line_kind === "accessory" && line.variant_id === variant_id
-      )?.identity.stock_precision_class
-      return {
-        kind: "accessory" as const,
-        variant_id,
-        remaining,
-        ...(stock_precision_class ? { stock_precision_class } : {}),
-      }
+          line.line_kind === "accessory" &&
+          line.variant_id &&
+          returnAccessoryKey({
+            variant_id: line.variant_id,
+            options_key: lineOptionsKey(line),
+          }) === key
+      )
+      if (!soldLine?.variant_id) return []
+      const stock_precision_class = soldLine.identity.stock_precision_class
+      const options_key = lineOptionsKey(soldLine)
+      const options = soldLine.identity.options
+      return [
+        {
+          kind: "accessory" as const,
+          variant_id: soldLine.variant_id,
+          remaining,
+          ...(stock_precision_class ? { stock_precision_class } : {}),
+          ...(options_key ? { options_key } : {}),
+          ...(options_key && options?.length ? { options } : {}),
+        },
+      ]
     })
 }
 

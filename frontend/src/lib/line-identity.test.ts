@@ -95,3 +95,26 @@ describe("line identity conversion labels", () => {
     ).toBe(true)
   })
 })
+
+describe("item options on a posted line (D3)", () => {
+  it("prints each option with its price after the catalog details", () => {
+    const latte = line(
+      {
+        product_name: "Latte",
+        variant_name: "Large",
+        sku: "LATTE-L",
+        options: [
+          { group: "Milk", name: "Oat milk", price: "3.00" },
+          { group: "Sweetener", name: "None", price: "0.00" },
+        ],
+      },
+      "1.0000"
+    )
+    const parts = lineIdentityLines(latte)
+    expect(parts).toContain("Milk: Oat milk +3.00")
+    expect(parts).toContain("Sweetener: None")
+    expect(parts.indexOf("Milk: Oat milk +3.00")).toBeLessThan(
+      parts.indexOf("Item code LATTE-L")
+    )
+  })
+})

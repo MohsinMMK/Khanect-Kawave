@@ -34,6 +34,7 @@ const URL_VIEWS = [
   "products",
   "brands",
   "categories",
+  "options",
   "variants",
   "services",
 ] as const

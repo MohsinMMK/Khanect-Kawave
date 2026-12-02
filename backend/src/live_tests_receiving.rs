@@ -402,6 +402,7 @@ async fn purchase_order_partial_receiving_is_atomic_idempotent_and_concurrency_s
         accessories: Some(vec![SaleReturnAccessory {
             variant_id: "receipt-quantity".into(),
             quantity: "1".into(),
+            options_key: None,
         }]),
         settlements: vec![SettlementInput {
             method: "on_account".into(),
@@ -446,6 +447,7 @@ async fn purchase_order_partial_receiving_is_atomic_idempotent_and_concurrency_s
             accessories: Some(vec![SaleReturnAccessory {
                 variant_id: "receipt-quantity".into(),
                 quantity: "2".into(),
+                options_key: None,
             }]),
             settlements: vec![SettlementInput {
                 method: "on_account".into(),

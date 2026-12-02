@@ -58,6 +58,12 @@ pub struct SaleLineInput {
     /// decimals) the server converts to money with half-away rounding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discount_percent: Option<String>,
+    /// Chosen option ids (migration 0119) on a made-to-order item. The server
+    /// prices them; `unit_price` includes them. When present, every required
+    /// group of the item must be answered. Omitted when absent so existing
+    /// idempotency hashes hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -298,6 +304,8 @@ enum PreparedSaleLine {
         pricing: PricingSnapshot,
         /// Made to order (migration 0118): no stock moves and no cost posts.
         made_to_order: bool,
+        /// Chosen options frozen on the line (migration 0119).
+        options: Option<super::item_options::ResolvedOptions>,
     },
     Service {
         service_id: String,
@@ -655,16 +663,22 @@ pub async fn post_sale_tx_with_reservation_owner(
         }),
         "device_id",
     )?;
-    reject_duplicate_values(
-        request.lines.iter().filter_map(|line| {
-            if line.kind == "accessory" {
-                line.variant_id.as_deref()
+    // The same item may sit on two lines only with different options.
+    let accessory_keys: Vec<String> = request
+        .lines
+        .iter()
+        .filter(|line| line.kind == "accessory")
+        .filter_map(|line| {
+            let variant_id = line.variant_id.as_deref()?;
+            let options = line.options.as_deref().unwrap_or_default();
+            Some(if options.is_empty() {
+                variant_id.to_string()
             } else {
-                None
-            }
-        }),
-        "variant_id",
-    )?;
+                format!("{variant_id}|{}", super::item_options::options_key(options))
+            })
+        })
+        .collect();
+    reject_duplicate_values(accessory_keys.iter().map(String::as_str), "variant_id")?;
     reject_duplicate_values(
         request.lines.iter().filter_map(|line| {
             if line.kind == "service" {
@@ -788,6 +802,21 @@ pub async fn post_sale_tx_with_reservation_owner(
                     return Err(AppError::validation("This item is sold out."));
                 }
                 let made_to_order: bool = menu.try_get("made_to_order")?;
+                let chosen = line.options.as_deref().unwrap_or_default();
+                if line.options.is_some()
+                    && (!made_to_order
+                        || line.pack_version_id.is_some()
+                        || line.line_amount_override.is_some())
+                {
+                    return Err(AppError::validation(
+                        "Options are for made-to-order items sold one by one.",
+                    ));
+                }
+                let options = if line.options.is_some() {
+                    super::item_options::resolve_line_options(tx, variant_id, chosen).await?
+                } else {
+                    None
+                };
                 let resolved = resolve_quantity_intake(
                     tx,
                     variant_id,
@@ -803,13 +832,14 @@ pub async fn post_sale_tx_with_reservation_owner(
                     }
                     transaction_unit_pricing_snapshot(unit_price)
                 } else {
-                    pricing_snapshot(
+                    pricing_snapshot_with_options(
                         tx,
                         party_id.as_deref(),
                         "variant",
                         variant_id,
                         unit_price,
                         can_override_price,
+                        options.as_ref().map(|chosen| chosen.unit_total),
                     )
                     .await?
                 };
@@ -829,6 +859,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                         pack: resolved.pack,
                         pricing,
                         made_to_order: true,
+                        options,
                     });
                     continue;
                 }
@@ -920,6 +951,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                     pack: resolved.pack,
                     pricing,
                     made_to_order: false,
+                    options: None,
                 });
                 if cogs > Decimal::ZERO {
                     let cogs_acct = chart_account(&chart, "cogs_accessory")?;
@@ -1243,6 +1275,7 @@ pub async fn post_sale_tx_with_reservation_owner(
                 pack,
                 pricing,
                 made_to_order,
+                options,
             } => {
                 if !*made_to_order {
                     issue_accessory(
@@ -1314,6 +1347,22 @@ pub async fn post_sale_tx_with_reservation_owner(
                     )
                     .bind(&posted.document_id)
                     .bind(line_no)
+                    .execute(&mut **tx)
+                    .await?;
+                }
+                if let Some(options) = options {
+                    // D3: the choices, their names and prices as sold, and
+                    // the key a return of this line names.
+                    sqlx::query(
+                        "UPDATE document_lines
+                         SET identity_snapshot = COALESCE(identity_snapshot, '{}'::jsonb)
+                             || jsonb_build_object('options', $3::jsonb, 'options_key', $4::text)
+                         WHERE document_id = $1 AND line_no = $2",
+                    )
+                    .bind(&posted.document_id)
+                    .bind(line_no)
+                    .bind(&options.frozen)
+                    .bind(&options.key)
                     .execute(&mut **tx)
                     .await?;
                 }
@@ -1729,7 +1778,38 @@ async fn pricing_snapshot(
     final_price: Decimal,
     can_override_price: bool,
 ) -> Result<PricingSnapshot, AppError> {
-    let resolved = resolve_price(tx, party_id, item_kind, item_id).await?;
+    pricing_snapshot_with_options(
+        tx,
+        party_id,
+        item_kind,
+        item_id,
+        final_price,
+        can_override_price,
+        None,
+    )
+    .await
+}
+
+/// As [`pricing_snapshot`], with the chosen options' total added to the
+/// configured price: a cashier who charges the item and its options as the
+/// menu prices them overrides nothing.
+async fn pricing_snapshot_with_options(
+    tx: &mut Transaction<'_, Postgres>,
+    party_id: Option<&str>,
+    item_kind: &str,
+    item_id: &str,
+    final_price: Decimal,
+    can_override_price: bool,
+    options_total: Option<Decimal>,
+) -> Result<PricingSnapshot, AppError> {
+    let mut resolved = resolve_price(tx, party_id, item_kind, item_id).await?;
+    if let Some(extra) = options_total
+        && let Some(configured) = resolved.price.as_deref()
+    {
+        let configured = crate::money::parse_money(configured)
+            .map_err(|_| AppError::validation("This item's price cannot be read."))?;
+        resolved.price = Some(crate::money::money_string(configured + extra));
+    }
     let snapshot = snapshot_for_price(&resolved, final_price);
     if snapshot.overridden && !can_override_price {
         return Err(AppError::forbidden());
@@ -1995,6 +2075,7 @@ mod tests {
             line_amount_override: None,
             discount_amount: amount.map(str::to_owned),
             discount_percent: percent.map(str::to_owned),
+            options: None,
         }
     }
 

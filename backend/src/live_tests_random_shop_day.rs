@@ -409,6 +409,7 @@ impl Day {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements,
             due_on: None,
@@ -577,6 +578,7 @@ impl Day {
                 accessories: Some(vec![SaleReturnAccessory {
                     variant_id: ITEMS[item].into(),
                     quantity: quantity_string(quantity),
+                    options_key: None,
                 }]),
                 services: None,
                 settlements: tender(method, quantity * price),
@@ -638,6 +640,7 @@ impl Day {
                 accessories: Some(vec![SaleReturnAccessory {
                     variant_id: ITEMS[item].into(),
                     quantity: quantity_string(quantity),
+                    options_key: None,
                 }]),
                 settlements: tender(method, quantity * cost),
             },

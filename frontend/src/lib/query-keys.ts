@@ -12,6 +12,10 @@ export const keys = {
   get posHeldCarts() {
     return businessQueryKey(["pos-held-carts"] as const)
   },
+  /** The shop's item option groups (Milk, Extras) for Sell and Catalog. */
+  get optionGroups() {
+    return businessQueryKey(["option-groups"] as const)
+  },
   get posQuickKeys() {
     return businessQueryKey(["pos-quick-keys"] as const)
   },

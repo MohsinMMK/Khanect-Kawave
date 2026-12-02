@@ -31,6 +31,7 @@ pub mod home_summary;
 pub mod invoice_drafts;
 pub mod invoice_links;
 pub mod invoice_reminders;
+pub mod item_options;
 pub mod label_printers;
 pub mod ledger;
 pub mod locations;

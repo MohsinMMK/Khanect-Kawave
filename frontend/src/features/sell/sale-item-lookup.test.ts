@@ -616,6 +616,27 @@ describe("repeated accessories and services", () => {
       "Setup is already in the cart. A service can be sold once per sale."
     )
   })
+
+  it("joins the same options and keeps a different set on its own line (D3)", () => {
+    const oat = { id: "c-oat", group: "Milk", name: "Oat milk", price: "3.00" }
+    const withOat: CartLine = {
+      ...existing,
+      options: [oat],
+      unit_price: "18.50",
+      price_source: saved("18.50"),
+    }
+    // The same set at the same price merges.
+    expect(
+      plan([withOat], { optionsKey: "c-oat", unitPrice: "18.50" })
+    ).toMatchObject({ kind: "merge", line: withOat, quantity: "3" })
+    // A plain add beside an optioned line, or another set, is a new line.
+    expect(plan([withOat])).toEqual({ kind: "new" })
+    expect(
+      plan([withOat], { optionsKey: "c-full", unitPrice: "15.50" })
+    ).toEqual({ kind: "new" })
+    // An optioned add beside the plain line is a new line too.
+    expect(plan([existing], { optionsKey: "c-oat" })).toEqual({ kind: "new" })
+  })
 })
 
 describe("itemLeftSell", () => {

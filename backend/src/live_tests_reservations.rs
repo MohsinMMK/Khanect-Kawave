@@ -135,6 +135,7 @@ fn direct_sale(key: &str, variant: &str, quantity: &str, price: &str, total: &st
             line_amount_override: None,
             discount_amount: None,
             discount_percent: None,
+            options: None,
         }],
         settlements: on_account(total),
         due_on: None,
@@ -410,6 +411,7 @@ async fn sales_order_reservations_hold_atp_consume_expire_and_release() {
             accessories: Some(vec![SaleReturnAccessory {
                 variant_id: "rsv-variant".into(),
                 quantity: "16".into(),
+                options_key: None,
             }]),
             settlements: on_account("32.00"),
         },
@@ -574,6 +576,7 @@ async fn sales_order_reservations_hold_atp_consume_expire_and_release() {
             accessories: Some(vec![SaleReturnAccessory {
                 variant_id: "rsv-variant".into(),
                 quantity: "1".into(),
+                options_key: None,
             }]),
             services: None,
             settlements: on_account("10.00"),
@@ -652,6 +655,7 @@ async fn sales_order_reservations_hold_atp_consume_expire_and_release() {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements: vec![SettlementInput {
                 method: "cash".into(),
@@ -2243,6 +2247,7 @@ fn purchase_return_doc(
         accessories: Some(vec![SaleReturnAccessory {
             variant_id: variant.into(),
             quantity: quantity.into(),
+            options_key: None,
         }]),
         settlements: on_account(total),
     }

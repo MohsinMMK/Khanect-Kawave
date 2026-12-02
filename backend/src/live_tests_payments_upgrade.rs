@@ -88,6 +88,7 @@ impl Fixture {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements: vec![tender("on_account", "100.00")],
             due_on: None,
@@ -520,6 +521,7 @@ async fn allowance_and_returns_preserve_original_rounding_and_stock() {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements: vec![tender("on_account", "1.01")],
             due_on: None,
@@ -603,6 +605,7 @@ async fn allowance_and_returns_preserve_original_rounding_and_stock() {
                 accessories: Some(vec![SaleReturnAccessory {
                     variant_id: "allowance-variant".into(),
                     quantity: qty.into(),
+                    options_key: None,
                 }]),
                 settlements: vec![tender("on_account", amount)],
             },

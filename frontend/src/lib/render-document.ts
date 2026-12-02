@@ -53,6 +53,8 @@ export type RenderDocument = {
     line_discount_amount?: string
     /** Present when the line discount was entered as a percent. */
     line_discount_percent?: string
+    /** Options frozen at posting (0119); absent on lines without options. */
+    options?: { group: string; name: string; price: string }[]
   }[]
   amounts: { subtotal: string; discount: string; tax: string; total: string }
   original_on_account: string

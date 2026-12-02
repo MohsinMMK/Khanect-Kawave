@@ -1,6 +1,7 @@
 import {
   Folder01Icon,
   Layers01Icon,
+  ListSettingIcon,
   Package01Icon,
   SmartPhone01Icon,
   Tag01Icon,
@@ -14,6 +15,7 @@ export type CatalogTab =
   | "products"
   | "brands"
   | "categories"
+  | "options"
   | "variants"
   | "services"
 
@@ -68,6 +70,12 @@ export const CATALOG_VIEWS: readonly CatalogViewDefinition[] = [
     label: "Categories",
     description: "Categories and how many products each has",
     icon: Folder01Icon,
+  },
+  {
+    value: "options",
+    label: "Options",
+    description: "A café's option groups, such as Milk or Extras",
+    icon: ListSettingIcon,
   },
   {
     value: "variants",

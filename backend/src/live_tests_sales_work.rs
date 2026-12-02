@@ -435,6 +435,7 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
                 accessories: Some(vec![SaleReturnAccessory {
                     variant_id: "sales-work-variant".into(),
                     quantity: "1".into(),
+                    options_key: None,
                 }]),
                 services: None,
                 settlements: settlement(amount),
@@ -655,6 +656,7 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
             accessories: Some(vec![SaleReturnAccessory {
                 variant_id: "sales-work-variant".into(),
                 quantity: "1".into(),
+                options_key: None,
             }]),
             services: None,
             settlements: settlement("12.00"),
@@ -776,6 +778,7 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements: settlement("100.00"),
             due_on: None,
@@ -961,6 +964,7 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
                     line_amount_override: None,
                     discount_amount: None,
                     discount_percent: None,
+                    options: None,
                 }],
                 settlements: settlement("12.00"),
                 due_on: None,

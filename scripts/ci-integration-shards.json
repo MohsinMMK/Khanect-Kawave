@@ -9,7 +9,7 @@
   "shards": [
     {
       "index": 0,
-      "estimated_seconds": 409.019,
+      "estimated_seconds": 417.519,
       "tests": [
         {
           "name": "document_delivery::live_tests::enqueue_artifacts_and_delivery_failure_boundaries",
@@ -134,10 +134,6 @@
         {
           "name": "live_tests_lifecycle::live::forgot_parity_covers_eligible_account",
           "estimated_seconds": 3.312
-        },
-        {
-          "name": "live_tests_lifecycle::live::inspect_and_status_are_safe_and_minimal",
-          "estimated_seconds": 2.403
         },
         {
           "name": "live_tests_review::public_route_throttle_caps_per_ip_and_resets",
@@ -410,12 +406,20 @@
         {
           "name": "live_tests_tenancy::live::busy_password_checker_answers_503_and_gives_the_try_back",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_cafe_menu::menu_sections_keep_the_shops_order_colour_and_icon",
+          "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_item_options::options_are_priced_frozen_and_returned_per_option_set",
+          "estimated_seconds": 5.0
         }
       ]
     },
     {
       "index": 1,
-      "estimated_seconds": 408.685,
+      "estimated_seconds": 412.685,
       "tests": [
         {
           "name": "auth::credentials::tests::kdf_forced_maximum_saturation_timeout_and_cancel_recovery",
@@ -824,12 +828,20 @@
         {
           "name": "live_tests_capabilities::restaurant_turns_on_tables_and_never_tracks_devices",
           "estimated_seconds": 2.2
+        },
+        {
+          "name": "live_tests_cafe_menu::a_cafe_menu_item_needs_no_brand_and_sold_out_stops_the_sale",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "live_tests_lifecycle::live::inspect_and_status_are_safe_and_minimal",
+          "estimated_seconds": 2.403
         }
       ]
     },
     {
       "index": 2,
-      "estimated_seconds": 408.92,
+      "estimated_seconds": 413.42,
       "tests": [
         {
           "name": "document_delivery::tests::chrome_renders_real_pdf",
@@ -1198,12 +1210,16 @@
         {
           "name": "live_tests_capabilities::device_tracking_off_stops_new_devices_and_keeps_quantity_stock",
           "estimated_seconds": 2.8
+        },
+        {
+          "name": "live_tests_cafe_menu::a_made_to_order_item_sells_and_returns_without_stock",
+          "estimated_seconds": 4.5
         }
       ]
     },
     {
       "index": 3,
-      "estimated_seconds": 411.598,
+      "estimated_seconds": 415.098,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1624,6 +1640,10 @@
         {
           "name": "live_tests_pos_quick_keys::the_shop_keeps_one_quick_key_layout_every_till_reads",
           "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_item_options::option_groups_save_link_and_archive",
+          "estimated_seconds": 3.5
         }
       ]
     }

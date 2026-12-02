@@ -382,13 +382,17 @@ async fn line_entitlement(
         _ => row.try_get("service_id")?,
     };
     let item = item.ok_or_else(AppError::internal)?;
+    let identity: Option<serde_json::Value> = row.try_get("identity_snapshot")?;
+    let options_key = crate::domain::returns::line_options_key(identity.as_ref()).to_string();
     let matching_lines: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM document_lines WHERE document_id=$1 AND line_kind=$2
-         AND (variant_id=$3 OR device_id=$3 OR service_id=$3)",
+         AND (variant_id=$3 OR device_id=$3 OR service_id=$3)
+         AND COALESCE(identity_snapshot->>'options_key','')=$4",
     )
     .bind(sale)
     .bind(&kind)
     .bind(&item)
+    .bind(&options_key)
     .fetch_one(&mut **tx)
     .await?;
     if matching_lines != 1 {
@@ -396,8 +400,8 @@ async fn line_entitlement(
             "This item appears on more than one invoice line. Return it from the invoice instead.",
         ));
     }
-    let returned=sqlx::query("SELECT COALESCE(SUM(COALESCE(dl.pricing_snapshot->>'return_net_entitlement',dl.pricing_snapshot->>'net_entitlement')::numeric),0) AS amount, COALESCE(BOOL_OR(COALESCE(dl.pricing_snapshot->>'return_net_entitlement',dl.pricing_snapshot->>'net_entitlement') IS NULL),FALSE) AS unknown_net FROM document_lines dl JOIN documents d ON d.id=dl.document_id WHERE d.originating_document_id=$1 AND d.doc_type='sale_return' AND d.status='posted' AND dl.line_kind=$2 AND (dl.variant_id=$3 OR dl.device_id=$3 OR dl.service_id=$3)")
-        .bind(sale).bind(&kind).bind(item).fetch_one(&mut **tx).await?;
+    let returned=sqlx::query("SELECT COALESCE(SUM(COALESCE(dl.pricing_snapshot->>'return_net_entitlement',dl.pricing_snapshot->>'net_entitlement')::numeric),0) AS amount, COALESCE(BOOL_OR(COALESCE(dl.pricing_snapshot->>'return_net_entitlement',dl.pricing_snapshot->>'net_entitlement') IS NULL),FALSE) AS unknown_net FROM document_lines dl JOIN documents d ON d.id=dl.document_id WHERE d.originating_document_id=$1 AND d.doc_type='sale_return' AND d.status='posted' AND dl.line_kind=$2 AND (dl.variant_id=$3 OR dl.device_id=$3 OR dl.service_id=$3) AND COALESCE(dl.identity_snapshot->>'options_key','')=$4")
+        .bind(sale).bind(&kind).bind(item).bind(&options_key).fetch_one(&mut **tx).await?;
     if returned.try_get::<bool, _>("unknown_net")? {
         return Err(AppError::conflict(
             "An earlier return on this invoice has no saved line amounts, so a credit note cannot be given.",
@@ -419,14 +423,17 @@ pub async fn issued_credit_for_line(
         .bind(sale).bind(line_no).fetch_one(&mut **tx).await.map_err(AppError::from)
 }
 
+/// Credit issued against the original lines of one item and option set
+/// (`options_key`, migration 0119; empty for a line without options).
 pub async fn issued_credit_for_item(
     tx: &mut Transaction<'_, Postgres>,
     sale: &str,
     kind: &str,
     item: &str,
+    options_key: &str,
 ) -> Result<Decimal, AppError> {
-    sqlx::query_scalar("SELECT COALESCE(SUM(l.amount),0) FROM sale_credit_note_lines l JOIN sale_credit_notes n ON n.id=l.credit_note_id JOIN document_lines original ON original.document_id=n.original_sale_id AND original.line_no=l.original_line_no WHERE n.original_sale_id=$1 AND n.status='issued' AND original.line_kind=$2 AND (original.variant_id=$3 OR original.device_id=$3 OR original.service_id=$3)")
-        .bind(sale).bind(kind).bind(item).fetch_one(&mut **tx).await.map_err(AppError::from)
+    sqlx::query_scalar("SELECT COALESCE(SUM(l.amount),0) FROM sale_credit_note_lines l JOIN sale_credit_notes n ON n.id=l.credit_note_id JOIN document_lines original ON original.document_id=n.original_sale_id AND original.line_no=l.original_line_no WHERE n.original_sale_id=$1 AND n.status='issued' AND original.line_kind=$2 AND (original.variant_id=$3 OR original.device_id=$3 OR original.service_id=$3) AND COALESCE(original.identity_snapshot->>'options_key','')=$4")
+        .bind(sale).bind(kind).bind(item).bind(options_key).fetch_one(&mut **tx).await.map_err(AppError::from)
 }
 
 pub async fn create_credit_draft(

@@ -133,6 +133,19 @@ pub fn from_render_document(
             if let Some(serial) = &identity.serial {
                 facts.push(format!("Serial {serial}"));
             }
+            for option in line.options.iter().flatten() {
+                // A free choice reads without a price, whatever the shop's
+                // money scale ("0.00" or "0.000").
+                let free = option
+                    .price
+                    .parse::<rust_decimal::Decimal>()
+                    .is_ok_and(|price| price.is_zero());
+                facts.push(if free {
+                    format!("{}: {}", option.group, option.name)
+                } else {
+                    format!("{}: {} +{}", option.group, option.name, option.price)
+                });
+            }
             if line.net_amount.is_none() {
                 facts.push(
                     "Recorded gross amount; historical net line entitlement unavailable".into(),

@@ -51,6 +51,10 @@
 .kitchen-ticket-cancel .kitchen-ticket-amount {
   text-decoration: none;
 }
+.kitchen-ticket-root .kitchen-ticket-options {
+  margin: 0.5mm 0 0 4mm;
+  font-weight: 600;
+}
 .kitchen-ticket-root .kitchen-ticket-note {
   margin: 0.5mm 0 0 4mm;
   font-style: italic;

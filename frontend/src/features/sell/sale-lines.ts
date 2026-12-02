@@ -24,6 +24,7 @@ import type {
   SaleLineInput,
   SalePaymentTermsOverride,
 } from "@/lib/types"
+import { lineOptionsKey, optionsSummary } from "./item-options"
 import type { CartLine, CartLineDiscount } from "./sell-cart"
 
 export type { CartLine, CartLineDiscount, ConversionPreview } from "./sell-cart"
@@ -98,7 +99,7 @@ function repeatedItemKey(line: CartLine): string {
     ? `device:${line.device_id}`
     : line.kind === "service"
       ? `service:${line.service_id}`
-      : `variant:${line.variant_id}`
+      : `variant:${line.variant_id}|${lineOptionsKey(line)}`
 }
 
 /**
@@ -304,7 +305,7 @@ export function cartPreviewKey(lines: readonly CartLine[]): string {
         : line.discount_percent
           ? `:p${line.discount_percent}`
           : ""
-      return `${line.kind}:${line.kind === "service" ? line.service_id : line.variant_id}:${lineAmount(line) ?? ""}${discount}`
+      return `${line.kind}:${line.kind === "service" ? line.service_id : line.variant_id}${lineOptionsKey(line) ? `|${lineOptionsKey(line)}` : ""}:${lineAmount(line) ?? ""}${discount}`
     })
     .join("|")
 }
@@ -342,6 +343,9 @@ export function toSaleLineInputs(lines: readonly CartLine[]): SaleLineInput[] {
         unit_price: line.unit_price,
         ...(line.pack_version_id
           ? { pack_version_id: line.pack_version_id }
+          : {}),
+        ...(line.options
+          ? { options: line.options.map((option) => option.id) }
           : {}),
         ...lineDiscountFields(line),
       }
@@ -528,7 +532,7 @@ export function saleReviewItems(
       value: context.customerLabel ?? "Walk-in customer",
     },
     ...context.lines.map((line, index) => ({
-      label: `Line ${index + 1} · ${line.label}`,
+      label: `Line ${index + 1} · ${line.label}${line.kind === "accessory" && line.options?.length ? ` (${optionsSummary(line.options)})` : ""}`,
       value: `${line.kind === "device" ? `${line.identifier} · ` : ""}${line.kind === "accessory" ? line.quantity : "1"} × ${shopCurrency()} ${line.unit_price}${line.kind === "accessory" && line.conversion ? ` · ${line.conversion.stock_quantity} ${line.base_unit_symbol ?? "stock"}` : ""}${lineDiscountReview(line)}`,
     })),
     { label: "Subtotal", value: context.draftGross, money: true },

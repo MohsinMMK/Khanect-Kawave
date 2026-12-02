@@ -1,6 +1,7 @@
 import { formatShopTime } from "@/lib/shop-time"
 import type { OrderType } from "@/lib/types"
 
+import { optionsSummary } from "./item-options"
 import { tableTitle } from "./kitchen-note"
 import type { CartLine } from "./sell-cart"
 import "./kitchen-ticket.css"
@@ -9,6 +10,8 @@ import "./kitchen-ticket.css"
 export type KitchenTicketChange = {
   key: string
   label: string
+  /** The line's chosen options, such as "Oat milk, Extra shot" ("" for none). */
+  options: string
   /** Positive: make this many more. Negative: stop this many. Zero: a note change. */
   quantity: number
   /** The note the kitchen should read under this entry ("" for none). */
@@ -29,6 +32,10 @@ function lineQuantity(line: CartLine) {
   if (line.kind !== "accessory") return 1
   const quantity = Number(line.quantity)
   return Number.isFinite(quantity) ? quantity : 0
+}
+
+function lineOptions(line: CartLine) {
+  return line.kind === "accessory" ? optionsSummary(line.options) : ""
 }
 
 function roundQuantity(value: number) {
@@ -63,6 +70,7 @@ export function kitchenTicketChanges(
       changes.push({
         key: line.key,
         label: line.label,
+        options: lineOptions(line),
         quantity,
         note: noteChanged ? (quantity < 0 ? previousNote : "") : note,
         added: !previous,
@@ -72,6 +80,7 @@ export function kitchenTicketChanges(
       changes.push({
         key: line.key,
         label: line.label,
+        options: lineOptions(line),
         quantity: 0,
         note: note || "No note",
         added: false,
@@ -84,6 +93,7 @@ export function kitchenTicketChanges(
       changes.push({
         key: line.key,
         label: line.label,
+        options: lineOptions(line),
         quantity: -quantity,
         note: line.note?.trim() ?? "",
         added: false,
@@ -181,6 +191,8 @@ export async function printKitchenTicket({
     label.textContent = change.label
     line.append(amount, label)
     item.append(line)
+    if (change.options)
+      item.append(paragraph(change.options, "kitchen-ticket-options"))
     if (change.note) item.append(paragraph(change.note, "kitchen-ticket-note"))
     list.append(item)
   }

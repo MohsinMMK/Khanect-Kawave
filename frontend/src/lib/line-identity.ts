@@ -1,4 +1,4 @@
-import { displayQuantity } from "@/lib/money"
+import { displayQuantity, moneyEqual, zeroMoney } from "@/lib/money"
 import { shopCurrency } from "@/lib/shop-location"
 import type { DocumentLineView } from "@/lib/types"
 
@@ -39,6 +39,13 @@ export function lineIdentityLines(line: DocumentLineView): string[] {
     parts.push(title)
   }
   parts.push(...lineCatalogDetailLines(line))
+  // Options frozen at posting (owner decision D3); the line price includes them.
+  for (const option of identity.options ?? []) {
+    const price = moneyEqual(option.price, zeroMoney())
+      ? ""
+      : ` +${option.price}`
+    parts.push(`${option.group}: ${option.name}${price}`)
+  }
   if (identity.sku) {
     parts.push(`Item code ${identity.sku}`)
   }

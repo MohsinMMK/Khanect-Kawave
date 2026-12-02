@@ -146,6 +146,15 @@ Owner decision of 18 October 2026:
 - An item becomes made to order only with no quantity, value, active hold or batch tracking left; its stock history stays. Switching back to counted is always allowed.
 - A restaurant's new menu items start made to order. Recipes that use up counted ingredients come later on this same mode.
 
+## Item options
+
+- Owner decision D3 (2 Dec 2026): a shop may keep option groups (Milk, Size, Extras), each with priced choices and a rule of at least and at most how many to choose, and link them to products. A group with an at-least above zero is required.
+- Options apply only to made-to-order items sold by their own unit: never to a device, a pack or a line whose amount is typed over. Purchases carry none.
+- The server prices the choices from the menu at posting. The line's unit price includes them, and the line freezes each choice's group, name and price, so later menu changes never alter a posted sale, its receipt or its return.
+- The same item may sit on a sale twice only with different options. A return matches the original line by item and its exact set of options.
+- Required groups and the at-most rule are checked whenever a line sends options. Sell always asks; the invoice editor, a duplicated invoice and an older held sale carry no options and are not checked.
+- Turning a group or a choice off removes it from Sell; a held sale that holds it marks that line for removal, and posted sales keep it.
+
 ## Internal transfers
 
 - Same-business transfers only; ownership continues in transit. Transit cannot be sold or reserved.

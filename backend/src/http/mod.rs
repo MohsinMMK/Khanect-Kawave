@@ -34,6 +34,7 @@ mod health;
 mod inventory;
 mod invoice_drafts;
 mod invoice_followup;
+mod item_options;
 mod journals;
 mod label_printers;
 mod locations;
@@ -755,6 +756,14 @@ pub(crate) fn router_with_document_dependencies(
             axum::routing::put(reorder::upsert).delete(reorder::delete),
         )
         .route("/api/sales", post(business::create_sale))
+        .route(
+            "/api/option-groups",
+            get(item_options::list).post(item_options::create),
+        )
+        .route(
+            "/api/option-groups/{id}",
+            axum::routing::put(item_options::update).delete(item_options::archive),
+        )
         .route(
             "/api/pos-quick-keys",
             get(pos_quick_keys::get).put(pos_quick_keys::save),

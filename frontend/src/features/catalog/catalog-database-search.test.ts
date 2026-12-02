@@ -21,6 +21,7 @@ const REGISTERS: CatalogRegister[] = [
   "products",
   "brands",
   "categories",
+  "options",
   "items",
   "services",
 ]
@@ -46,6 +47,7 @@ describe("catalog register in the URL", () => {
     expect(catalogRecordKey("products")).toBe("product")
     expect(catalogRecordKey("items")).toBe("item")
     expect(catalogRecordKey("categories")).toBeNull()
+    expect(catalogRecordKey("options")).toBeNull()
   })
 })
 

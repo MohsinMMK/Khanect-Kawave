@@ -187,6 +187,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
                     line_amount_override: None,
                     discount_amount: None,
                     discount_percent: None,
+                    options: None,
                 },
                 SaleLineInput {
                     kind: "accessory".into(),
@@ -200,6 +201,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
                     line_amount_override: None,
                     discount_amount: None,
                     discount_percent: None,
+                    options: None,
                 },
                 SaleLineInput {
                     kind: "service".into(),
@@ -213,6 +215,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
                     line_amount_override: None,
                     discount_amount: None,
                     discount_percent: None,
+                    options: None,
                 },
             ],
             settlements: on_account("125.00"),
@@ -251,6 +254,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
                     line_amount_override: None,
                     discount_amount: None,
                     discount_percent: None,
+                    options: None,
                 },
                 SaleLineInput {
                     kind: "accessory".into(),
@@ -264,6 +268,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
                     line_amount_override: None,
                     discount_amount: None,
                     discount_percent: None,
+                    options: None,
                 },
             ],
             settlements: on_account("15.00"),
@@ -721,6 +726,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
                 accessories: Some(vec![SaleReturnAccessory {
                     variant_id: "fulfillment-variant".into(),
                     quantity: "1".into(),
+                    options_key: None,
                 }]),
                 services: None,
                 settlements: on_account("110.00"),

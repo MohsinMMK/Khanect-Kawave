@@ -200,6 +200,12 @@ pub struct LineIdentityView {
     pub transaction_unit_price: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub partial_pack_fulfillment: Option<bool>,
+    /// Item options chosen at posting (0119), with their frozen prices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<document_snapshot::RenderLineOption>>,
+    /// The line's option set; a return names it to return this line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options_key: Option<String>,
 }
 
 impl LineIdentityView {
@@ -228,6 +234,8 @@ impl LineIdentityView {
             transaction_unit_cost: None,
             transaction_unit_price: None,
             partial_pack_fulfillment: None,
+            options: None,
+            options_key: None,
         }
     }
 }
@@ -283,6 +291,11 @@ pub fn line_identity_from_snapshot(snapshot: Option<serde_json::Value>) -> LineI
         partial_pack_fulfillment: value
             .get("partial_pack_fulfillment")
             .and_then(serde_json::Value::as_bool),
+        options: value
+            .get("options")
+            .and_then(|options| serde_json::from_value(options.clone()).ok())
+            .filter(|options: &Vec<document_snapshot::RenderLineOption>| !options.is_empty()),
+        options_key: json_opt_string(&value, "options_key"),
     }
 }
 

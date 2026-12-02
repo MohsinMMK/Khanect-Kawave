@@ -19,6 +19,9 @@ import type {
   PosHeldCartPage,
   PosQuickKeyRef,
   PosQuickKeys,
+  OptionGroup,
+  OptionGroups,
+  OptionGroupWrite,
   Account,
   ActivityEvent,
   InvoiceShareLink,
@@ -1949,7 +1952,7 @@ export function postSale(body: unknown) {
 export function previewSaleReturn(body: {
   original_sale_id: string
   devices?: { device_id: string }[]
-  accessories?: { variant_id: string; quantity: string }[]
+  accessories?: { variant_id: string; options_key?: string; quantity: string }[]
   services?: { service_id: string; quantity?: string }[]
 }) {
   return apiRequest<{ gross: string; net: string; allocation_mode: string }>(
@@ -2514,6 +2517,25 @@ export function updatePosHeldCart(
     "PUT",
     `/api/pos-held-carts/${encodeURIComponent(id)}`,
     { body }
+  )
+}
+export function fetchOptionGroups() {
+  return apiRequest<OptionGroups>("GET", "/api/option-groups")
+}
+/** Creates a group, or saves an existing one whole when `id` is given. */
+export function saveOptionGroup(body: OptionGroupWrite, id?: string) {
+  return id
+    ? apiRequest<OptionGroup>(
+        "PUT",
+        `/api/option-groups/${encodeURIComponent(id)}`,
+        { body }
+      )
+    : apiRequest<OptionGroup>("POST", "/api/option-groups", { body })
+}
+export function archiveOptionGroup(id: string) {
+  return apiRequest<void>(
+    "DELETE",
+    `/api/option-groups/${encodeURIComponent(id)}`
   )
 }
 export function fetchPosQuickKeys() {

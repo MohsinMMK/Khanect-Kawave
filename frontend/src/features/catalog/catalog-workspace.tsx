@@ -34,6 +34,7 @@ import {
   fetchBrands,
   fetchCatalogBaseUnits,
   fetchCatalogCategories,
+  fetchOptionGroups,
   fetchProducts,
   fetchServices,
   fetchVariantUnitProfiles,
@@ -84,6 +85,18 @@ import {
   type CatalogCategoryRow,
 } from "./catalog-category-database"
 import { CatalogCategorySheet } from "./catalog-category-sheet"
+import {
+  CATALOG_OPTION_VIEWS_STORAGE_KEY,
+  DEFAULT_CATALOG_OPTION_VIEWS,
+  catalogOptionColumns,
+  catalogOptionFace,
+  catalogOptionRowId,
+  catalogOptionRowLabel,
+  catalogOptionRows,
+  catalogOptionSearchText,
+  type CatalogOptionRow,
+} from "./catalog-option-database"
+import { CatalogOptionGroupSheet } from "./catalog-option-group-sheet"
 import { customQueryKey } from "@/components/database/database-custom-query"
 import { useIsRestaurant, useShopCapabilities } from "@/lib/settings-query"
 import {
@@ -207,6 +220,7 @@ const REGISTERS: readonly CatalogRegister[] = [
   "items",
   "brands",
   "categories",
+  "options",
   "services",
 ]
 
@@ -385,6 +399,12 @@ export function CatalogWorkspace({
   const [categorySheetOpen, setCategorySheetOpen] = useState(false)
   // A saved category has no record; its row stays marked instead.
   const [addedCategoryId, setAddedCategoryId] = useState<string | undefined>()
+  // The option-group form (owner decision D3): a group's id, or null for a
+  // new one; `key` starts each opening from that group.
+  const [optionSheet, setOptionSheet] = useState<{
+    id: string | null
+    key: number
+  } | null>(null)
   const [labelProductId, setLabelProductId] = useState<string | null>(null)
   const [labelVariantId, setLabelVariantId] = useState<string | null>(null)
   // Remounts the label dialog so each opening starts from its own item.
@@ -433,6 +453,11 @@ export function CatalogWorkspace({
     queryKey: keys.brands,
     queryFn: fetchBrands,
     enabled: needsFullCatalog,
+  })
+  const optionGroups = useQuery({
+    queryKey: keys.optionGroups,
+    queryFn: fetchOptionGroups,
+    enabled: register === "options",
   })
   useTreeRefreshOn(keys.variants, register === "catalog")
   useTreeRefreshOn(keys.brands, register === "catalog")
@@ -546,6 +571,10 @@ export function CatalogWorkspace({
     changeFilters({ view: "products", category: categoryId })
   }
 
+  function openOptionGroup(id: string | null) {
+    setOptionSheet((current) => ({ id, key: (current?.key ?? 0) + 1 }))
+  }
+
   /** The register opened a row (`open` in its own row ids). */
   function openRow(rowId: string) {
     switch (register) {
@@ -570,6 +599,9 @@ export function CatalogWorkspace({
         return openService(rowId)
       case "categories":
         return showCategoryProducts(rowId)
+      case "options":
+        if (canWrite) openOptionGroup(rowId)
+        return
     }
   }
 
@@ -600,6 +632,8 @@ export function CatalogWorkspace({
         return records.service
       case "categories":
         return addedCategoryId
+      case "options":
+        return optionSheet?.id ?? undefined
     }
   })()
 
@@ -644,7 +678,10 @@ export function CatalogWorkspace({
     {
       label: "Show",
       icon: ViewIcon,
-      submenu: REGISTERS.map((choice) => ({
+      // Options are a restaurant's (owner decision D3).
+      submenu: REGISTERS.filter(
+        (choice) => choice !== "options" || restaurant
+      ).map((choice) => ({
         label: CATALOG_REGISTER_WORDS[choice].title,
         disabled: choice === register,
         onSelect: () => showRegister(choice),
@@ -705,6 +742,14 @@ export function CatalogWorkspace({
       catalogCategoryRows(categoryList, productList, variantList, restaurant),
     [categoryList, productList, variantList, restaurant]
   )
+  const optionRows = useMemo(
+    () =>
+      optionGroups.data
+        ? catalogOptionRows(optionGroups.data.groups, productList)
+        : undefined,
+    [optionGroups.data, productList]
+  )
+  const optionColumns = useMemo(() => catalogOptionColumns(), [])
   const productFilters = useMemo(
     () => catalogProductFilters(brandList, productList, categoryList),
     [brandList, productList, categoryList]
@@ -1140,6 +1185,35 @@ export function CatalogWorkspace({
             newRecord={newRecordOf(() => setCategorySheetOpen(true))}
           />
         )
+      case "options":
+        return (
+          <DatabaseRegisterPage<CatalogOptionRow, unknown, CatalogPageSearch>
+            key="options"
+            {...shared}
+            definition={{
+              ...base,
+              views: {
+                storageKey: CATALOG_OPTION_VIEWS_STORAGE_KEY,
+                defaults: DEFAULT_CATALOG_OPTION_VIEWS,
+              },
+              columns: optionColumns,
+              exportColumns: (view) =>
+                databaseExportColumns(viewColumns(optionColumns, view)),
+              rowId: catalogOptionRowId,
+              rowLabel: catalogOptionRowLabel,
+              face: catalogOptionFace,
+              source: {
+                kind: "client",
+                rows: products.data ? optionRows : undefined,
+                status: catalogStatus([optionGroups, products]),
+                match: () => true,
+                searchText: catalogOptionSearchText,
+              },
+            }}
+            record={recordOf(catalogOptionRowId)}
+            newRecord={newRecordOf(() => openOptionGroup(null))}
+          />
+        )
       case "services":
         return (
           <DatabaseRegisterPage<CatalogServiceRow, unknown, CatalogPageSearch>
@@ -1448,6 +1522,33 @@ export function CatalogWorkspace({
               showRegister("categories")
             }}
           />
+          {optionSheet ? (
+            <CatalogOptionGroupSheet
+              key={optionSheet.key}
+              open
+              onOpenChange={(next) => {
+                if (!next) setOptionSheet(null)
+              }}
+              group={
+                optionSheet.id
+                  ? optionGroups.data?.groups.find(
+                      (group) => group.id === optionSheet.id
+                    )
+                  : undefined
+              }
+              products={productList}
+              onSaved={async () => {
+                await queryClient.invalidateQueries({
+                  queryKey: keys.optionGroups,
+                })
+              }}
+              onDeleted={async () => {
+                await queryClient.invalidateQueries({
+                  queryKey: keys.optionGroups,
+                })
+              }}
+            />
+          ) : null}
           <CatalogEditionSheet
             key={editionModel?.id ?? "none"}
             open={editionModel !== null}

@@ -54,6 +54,7 @@ import {
 import {
   qtyExceedsRemaining,
   remainingSaleAccessories,
+  returnAccessoryKey,
   remainingSaleDevices,
   remainingSaleServices,
   type RemainingSaleAccessory,
@@ -78,7 +79,7 @@ type SaleReturnCommand = {
   period_id: string
   original_sale_id: string
   devices: { device_id: string }[]
-  accessories: { variant_id: string; quantity: string }[]
+  accessories: { variant_id: string; options_key?: string; quantity: string }[]
   services: { service_id: string; quantity: string | undefined }[]
   settlements: ReturnType<typeof buildSettlements>
 }
@@ -102,6 +103,11 @@ function accessoryQuantityError(
     return `${name}: Only ${displayQuantity(line.remaining)} can be returned`
   }
   return null
+}
+
+/** The sold line's options key, sent only for a line that had options. */
+function returnOptionsKey(line: RemainingSaleAccessory) {
+  return line.options_key ? { options_key: line.options_key } : {}
 }
 
 function postedItemName(identity: LineIdentityView, unavailable: string) {
@@ -318,14 +324,16 @@ export function SaleReturnSheet({
     if (!canPostReturn) return
     setCapError(null)
     const accessories = remainingAccessories.flatMap((line) => {
-      const quantity = (accQty[line.variant_id] ?? "").trim()
+      const quantity = (accQty[returnAccessoryKey(line)] ?? "").trim()
       if (!quantity || !quantityPositive(quantity)) {
         return []
       }
-      return [{ variant_id: line.variant_id, quantity }]
+      return [
+        { variant_id: line.variant_id, ...returnOptionsKey(line), quantity },
+      ]
     })
     for (const line of remainingAccessories) {
-      const quantity = (accQty[line.variant_id] ?? "").trim()
+      const quantity = (accQty[returnAccessoryKey(line)] ?? "").trim()
       if (!quantity) {
         continue
       }
@@ -372,7 +380,7 @@ export function SaleReturnSheet({
 
   const tenderTotal = settlementsDraftTotal(settlement, allowOnAccount)
   const selectedAccessoryCount = remainingAccessories.filter((line) =>
-    quantityPositive((accQty[line.variant_id] ?? "").trim())
+    quantityPositive((accQty[returnAccessoryKey(line)] ?? "").trim())
   ).length
   const selectedCount =
     selectedDevices.length + selectedAccessoryCount + selectedServices.length
@@ -404,9 +412,15 @@ export function SaleReturnSheet({
         original_sale_id: originalId,
         devices: selectedDevices.map((device_id) => ({ device_id })),
         accessories: remainingAccessories.flatMap((line) => {
-          const quantity = (accQty[line.variant_id] ?? "").trim()
+          const quantity = (accQty[returnAccessoryKey(line)] ?? "").trim()
           return quantityPositive(quantity)
-            ? [{ variant_id: line.variant_id, quantity }]
+            ? [
+                {
+                  variant_id: line.variant_id,
+                  ...returnOptionsKey(line),
+                  quantity,
+                },
+              ]
             : []
         }),
         services: selectedServices.map((service_id) => ({
@@ -441,7 +455,7 @@ export function SaleReturnSheet({
       remainingDevices.some((line) => line.device_id === id)
     ) &&
     remainingAccessories.every((line) => {
-      const quantity = (accQty[line.variant_id] ?? "").trim()
+      const quantity = (accQty[returnAccessoryKey(line)] ?? "").trim()
       return (
         !quantity ||
         (isQuantityString(quantity) &&
@@ -530,11 +544,12 @@ export function SaleReturnSheet({
           </li>
         )
       })}
-      {remainingAccessories.map((line) => {
+      {remainingAccessories.map((line, index) => {
         const identity = original.data?.lines.find(
           (item) =>
             item.line_kind === "accessory" &&
-            item.variant_id === line.variant_id
+            item.variant_id === line.variant_id &&
+            (item.identity?.options_key ?? "") === (line.options_key ?? "")
         )?.identity
         const variant = (variants.data ?? []).find(
           (row) => row.id === line.variant_id
@@ -547,21 +562,28 @@ export function SaleReturnSheet({
         const unit = identity?.recorded_at_posting
           ? identity.base_unit_symbol || identity.base_unit_name
           : variant?.base_unit_symbol
-        const inputId = `sr-acc-${line.variant_id}`
+        const inputId = line.options_key
+          ? `sr-acc-${line.variant_id}-${index}`
+          : `sr-acc-${line.variant_id}`
         const errorId = `${inputId}-error`
         const error = accessoryQuantityError(
           line,
           name,
-          accQty[line.variant_id]
+          accQty[returnAccessoryKey(line)]
         )
         return (
           <li
-            key={line.variant_id}
+            key={returnAccessoryKey(line)}
             className="flex min-w-0 flex-col gap-1 py-2 first:pt-0"
           >
             <div className="flex min-w-0 items-center gap-3">
               <label htmlFor={inputId} className="min-w-0 flex-1 text-sm">
                 <span className="block truncate">{name}</span>
+                {line.options?.length ? (
+                  <span className="block truncate text-muted-foreground">
+                    {line.options.map((option) => option.name).join(", ")}
+                  </span>
+                ) : null}
                 <span className="block text-muted-foreground">
                   {leftToReturnText(line.remaining, unit)}
                 </span>
@@ -569,12 +591,12 @@ export function SaleReturnSheet({
               <Input
                 id={inputId}
                 className="w-24 shrink-0 text-end"
-                value={accQty[line.variant_id] ?? ""}
+                value={accQty[returnAccessoryKey(line)] ?? ""}
                 onKeyDown={keepEnterFromPosting}
                 onChange={(event) =>
                   setAccQty((current) => ({
                     ...current,
-                    [line.variant_id]: event.target.value,
+                    [returnAccessoryKey(line)]: event.target.value,
                   }))
                 }
                 autoComplete="off"

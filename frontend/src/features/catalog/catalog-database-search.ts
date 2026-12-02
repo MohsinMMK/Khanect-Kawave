@@ -22,6 +22,7 @@ export type CatalogRegister =
   | "products"
   | "brands"
   | "categories"
+  | "options"
   | "items"
   | "services"
 
@@ -33,6 +34,7 @@ export function catalogRegisterOf(
     case "products":
     case "brands":
     case "categories":
+    case "options":
     case "services":
       return search.view
     case "variants":
@@ -131,7 +133,8 @@ export function catalogLegacyLinks(): readonly DatabaseLegacyLink<CatalogSearch>
 /**
  * The URL key that holds a register's open record. Products opens a
  * product, and its unfolded items open `item`; Categories has no record
- * of its own (a row opens Products filtered by it).
+ * of its own (a row opens Products filtered by it), and an option group
+ * opens its form, kept by the page.
  */
 export function catalogRecordKey(
   register: CatalogRegister
@@ -147,6 +150,7 @@ export function catalogRecordKey(
     case "services":
       return "service"
     case "categories":
+    case "options":
       return null
   }
 }
@@ -252,6 +256,18 @@ export const CATALOG_REGISTER_WORDS: Record<
     loadError: {
       title: "Could not load categories",
       recovery: "We couldn’t load categories. Try again to continue.",
+    },
+  },
+  options: {
+    title: "Options",
+    noun: ["option group", "option groups"],
+    newLabel: "Add option group",
+    emptyNone: "No option groups yet",
+    emptyMatch: "No matching option groups",
+    emptyHint: "Try another group, choice or product name.",
+    loadError: {
+      title: "Could not load option groups",
+      recovery: "We couldn’t load option groups. Try again to continue.",
     },
   },
   services: {

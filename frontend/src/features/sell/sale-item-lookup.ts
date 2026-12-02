@@ -22,6 +22,8 @@ import {
 import { shopCurrency } from "@/lib/shop-location"
 import { deviceStatusPhrase } from "@/lib/staff-labels"
 import type { DeviceView, ResolvedPrice, Variant } from "@/lib/types"
+
+import { lineOptionsKey, resolvedWithOptions } from "./item-options"
 import {
   editedLinePrice,
   REPEATED_LINE_ATTENTION,
@@ -257,7 +259,10 @@ export async function repriceLinesForCustomer(
       }
       const kind = line.kind === "service" ? "service" : "variant"
       const id = line.kind === "service" ? line.service_id : line.variant_id
-      const resolved = await resolvePrice(kind, id, customerId || undefined)
+      const resolved = resolvedWithOptions(
+        await resolvePrice(kind, id, customerId || undefined),
+        line.kind === "accessory" ? line.options : undefined
+      )
       if (line.price_overridden) {
         return {
           ...line,
@@ -594,13 +599,14 @@ export async function editAccessoryLine({
       line.variant_id,
       customerId || undefined
     )
-    const priced = editedLinePrice(line, canonicalPrice, resolved)
+    const saved = resolvedWithOptions(resolved, line.options)
+    const priced = editedLinePrice(line, canonicalPrice, saved)
     if (priced.price_overridden && !canOverridePrice) {
       return { ok: false, message: PRICE_OVERRIDE_DENIED_MESSAGE }
     }
     return {
       ok: true,
-      patch: { quantity, price_source: resolved, ...priced },
+      patch: { quantity, price_source: saved, ...priced },
     }
   } catch (error) {
     return {
@@ -683,17 +689,23 @@ export function planAccessoryRepeat({
   quantity,
   unitPrice,
   title,
+  optionsKey = "",
 }: {
   lines: readonly CartLine[]
   variantId: string
   packVersionId: string | undefined
   quantity: string
+  /** The unit price with any options already added. */
   unitPrice: string
   title: string
+  /** The chosen options' key; a different set is a separate line. */
+  optionsKey?: string
 }): AccessoryRepeat {
   const existing = lines.find(
     (line): line is AccessoryCartLine =>
-      line.kind === "accessory" && line.variant_id === variantId
+      line.kind === "accessory" &&
+      line.variant_id === variantId &&
+      lineOptionsKey(line) === optionsKey
   )
   if (!existing) return { kind: "new" }
   const adjust = `${title} is already in the cart. Change its quantity or price in the cart.`

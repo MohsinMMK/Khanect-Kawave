@@ -1634,6 +1634,7 @@ pub(crate) async fn freeze_quote_lines_tx(
                     identity: quote_approval::quote_render_line_identity(&line.identity_snapshot)?,
                     line_discount_amount: None,
                     line_discount_percent: None,
+                    options: None,
                 },
             })
         })
@@ -2021,6 +2022,7 @@ pub async fn fulfill_sales_work_authorized(
             line_amount_override: Some(money_string(amount)),
             discount_amount: None,
             discount_percent: None,
+            options: None,
         });
         fulfillment_amounts.push(amount);
         fulfillment_net_entitlements.push(net_amount);

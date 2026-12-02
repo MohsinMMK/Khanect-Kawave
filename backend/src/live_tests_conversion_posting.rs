@@ -133,6 +133,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements: on_account("0.03"),
             due_on: None,
@@ -199,6 +200,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
             let accessories = vec![SaleReturnAccessory {
                 variant_id: variant_id.clone(),
                 quantity: "0.5".into(),
+                options_key: None,
             }];
             let preview = crate::domain::returns::preview_sale_return(
                 &pool,
@@ -368,6 +370,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                     accessories: Some(vec![SaleReturnAccessory {
                         variant_id: variant_id.clone(),
                         quantity: "0.5".into(),
+                        options_key: None,
                     }]),
                     settlements: if *amount == "0.00" {
                         vec![]
@@ -429,6 +432,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements: on_account("15.00"),
             due_on: None,
@@ -486,6 +490,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 accessories: Some(vec![SaleReturnAccessory {
                     variant_id: "legacy-purchase-variant".into(),
                     quantity: quantity.into(),
+                    options_key: None,
                 }]),
                 settlements: on_account(settlement),
             },
@@ -510,6 +515,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 accessories: Some(vec![SaleReturnAccessory {
                     variant_id: "legacy-sale-variant".into(),
                     quantity: quantity.into(),
+                    options_key: None,
                 }]),
                 services: None,
                 settlements: on_account(settlement),
@@ -887,6 +893,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
             accessories: Some(vec![SaleReturnAccessory {
                 variant_id: "conv-variant".into(),
                 quantity: "0.5".into(),
+                options_key: None,
             }]),
             settlements: on_account("4.17"),
         },
@@ -909,6 +916,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
             accessories: Some(vec![SaleReturnAccessory {
                 variant_id: "conv-variant".into(),
                 quantity: "12".into(),
+                options_key: None,
             }]),
             settlements: on_account("100.00"),
         },
@@ -936,6 +944,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
             accessories: Some(vec![SaleReturnAccessory {
                 variant_id: "conv-variant".into(),
                 quantity: "12".into(),
+                options_key: None,
             }]),
             settlements: on_account("100.00"),
         },
@@ -983,6 +992,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements: on_account("66.67"),
             due_on: None,
@@ -1034,6 +1044,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements: on_account("200.01"),
             due_on: None,
@@ -1080,6 +1091,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements: on_account("200.01"),
             due_on: None,
@@ -1111,6 +1123,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
             accessories: Some(vec![SaleReturnAccessory {
                 variant_id: "conv-variant".into(),
                 quantity: "12".into(),
+                options_key: None,
             }]),
             services: None,
             settlements: on_account("66.67"),
@@ -1145,6 +1158,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
             accessories: Some(vec![SaleReturnAccessory {
                 variant_id: "conv-variant".into(),
                 quantity: "24".into(),
+                options_key: None,
             }]),
             services: None,
             settlements: on_account("133.34"),
@@ -1235,6 +1249,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
                 line_amount_override: None,
                 discount_amount: None,
                 discount_percent: None,
+                options: None,
             }],
             settlements: on_account("66.67"),
             due_on: None,
@@ -1274,6 +1289,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
             accessories: Some(vec![SaleReturnAccessory {
                 variant_id: "conv-variant".into(),
                 quantity: "1".into(),
+                options_key: None,
             }]),
             services: None,
             settlements: on_account("8.33"),
