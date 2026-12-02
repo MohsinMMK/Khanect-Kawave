@@ -1,5 +1,5 @@
 import { formatShopTime } from "@/lib/shop-time"
-import type { OrderType } from "@/lib/types"
+import type { KitchenStation, KitchenTicket, OrderType } from "@/lib/types"
 
 import { optionsSummary } from "./item-options"
 import { tableTitle } from "./kitchen-note"
@@ -10,6 +10,8 @@ import "./kitchen-ticket.css"
 export type KitchenTicketChange = {
   key: string
   label: string
+  /** The item's second-language name, printed under the label (0117). */
+  localLabel?: string
   /** The line's chosen options, such as "Oat milk, Extra shot" ("" for none). */
   options: string
   /** Positive: make this many more. Negative: stop this many. Zero: a note change. */
@@ -26,6 +28,46 @@ export const ORDER_TYPE_LABELS: Readonly<Record<OrderType, string>> = {
   dine_in: "Dine in",
   takeaway: "Takeaway",
   delivery: "Delivery",
+}
+
+export const STATION_LABELS: Readonly<Record<KitchenStation, string>> = {
+  kitchen: "Kitchen",
+  bar: "Bar",
+  counter: "Counter",
+}
+
+/** A server ticket's lines in the shape the printer and screen read. */
+export function ticketChanges(ticket: KitchenTicket): KitchenTicketChange[] {
+  return ticket.lines.map((line, index) => ({
+    key: `${ticket.id}:${index}`,
+    label: line.label,
+    localLabel: line.local_label ?? undefined,
+    options: line.options,
+    quantity: Number(line.quantity),
+    note: line.note,
+    added: line.added,
+    noteChanged: line.note_changed,
+  }))
+}
+
+/** "#12 · Table 4 · Dine in · 3 guests", or the customer when no table. */
+export function ticketHeading(ticket: {
+  order_number: number | null
+  order_type: OrderType | null
+  table_label: string | null
+  guests: number | null
+  customer_name: string | null
+}) {
+  return [
+    ticket.order_number ? `#${ticket.order_number}` : undefined,
+    tableTitle(ticket.table_label ?? "") || ticket.customer_name?.trim(),
+    ticket.order_type ? ORDER_TYPE_LABELS[ticket.order_type] : undefined,
+    ticket.guests
+      ? `${ticket.guests} ${ticket.guests === 1 ? "guest" : "guests"}`
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ")
 }
 
 function lineQuantity(line: CartLine) {
@@ -135,6 +177,36 @@ function waitForPaint() {
   })
 }
 
+function changeList(changes: readonly KitchenTicketChange[]) {
+  const list = document.createElement("ul")
+  for (const change of changes) {
+    const item = document.createElement("li")
+    if (change.quantity < 0) item.className = "kitchen-ticket-cancel"
+    const line = document.createElement("div")
+    line.className = "kitchen-ticket-line"
+    const amount = document.createElement("span")
+    amount.className = "kitchen-ticket-amount"
+    amount.textContent = kitchenChangeText(change)
+    const label = document.createElement("span")
+    label.textContent = change.label
+    line.append(amount, label)
+    item.append(line)
+    if (change.localLabel)
+      item.append(paragraph(change.localLabel, "kitchen-ticket-local"))
+    if (change.options)
+      item.append(paragraph(change.options, "kitchen-ticket-options"))
+    if (change.note) item.append(paragraph(change.note, "kitchen-ticket-note"))
+    list.append(item)
+  }
+  return list
+}
+
+type TicketSection = {
+  title: string
+  heading: string
+  changes: readonly KitchenTicketChange[]
+}
+
 let pendingCleanup: (() => void) | null = null
 
 /**
@@ -156,10 +228,42 @@ export async function printKitchenTicket({
   orderType?: OrderType | ""
   customerName?: string
   printedAt?: Date
-  /** "Kitchen", or "Kitchen · full order" for a reprint. */
+  /** "Kitchen", or "Kitchen · reprint". */
   title?: string
 }) {
-  if (!changes.length || typeof window === "undefined") return
+  const heading = [
+    tableTitle(tableLabel ?? "") || customerName?.trim(),
+    orderType ? ORDER_TYPE_LABELS[orderType] : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+  await printSections([{ title, heading, changes }], printedAt)
+}
+
+/**
+ * Print the tickets one send or sale made: a section per station (Kitchen,
+ * Bar, Counter) with a cut line between them, in one print.
+ */
+export async function printKitchenTickets(
+  tickets: readonly KitchenTicket[],
+  printedAt = new Date()
+) {
+  await printSections(
+    tickets.map((ticket) => ({
+      title: STATION_LABELS[ticket.station],
+      heading: ticketHeading(ticket),
+      changes: ticketChanges(ticket),
+    })),
+    printedAt
+  )
+}
+
+async function printSections(
+  sections: readonly TicketSection[],
+  printedAt: Date
+) {
+  const printable = sections.filter((section) => section.changes.length)
+  if (!printable.length || typeof window === "undefined") return
   // A print that never reported its end must not leave its ticket and page
   // rule behind, or the next print of anything would print the old ticket.
   pendingCleanup?.()
@@ -170,33 +274,16 @@ export async function printKitchenTicket({
   root.className = ROOT_CLASS
   root.setAttribute("aria-hidden", "true")
   root.inert = true
-  root.append(paragraph(title, "kitchen-ticket-title"))
-  const heading = [
-    tableTitle(tableLabel ?? "") || customerName?.trim(),
-    orderType ? ORDER_TYPE_LABELS[orderType] : undefined,
-  ].filter(Boolean)
-  if (heading.length)
-    root.append(paragraph(heading.join(" · "), "kitchen-ticket-table"))
-  root.append(paragraph(formatShopTime(printedAt)))
-  const list = document.createElement("ul")
-  for (const change of changes) {
-    const item = document.createElement("li")
-    if (change.quantity < 0) item.className = "kitchen-ticket-cancel"
-    const line = document.createElement("div")
-    line.className = "kitchen-ticket-line"
-    const amount = document.createElement("span")
-    amount.className = "kitchen-ticket-amount"
-    amount.textContent = kitchenChangeText(change)
-    const label = document.createElement("span")
-    label.textContent = change.label
-    line.append(amount, label)
-    item.append(line)
-    if (change.options)
-      item.append(paragraph(change.options, "kitchen-ticket-options"))
-    if (change.note) item.append(paragraph(change.note, "kitchen-ticket-note"))
-    list.append(item)
+  for (const section of printable) {
+    const part = document.createElement("section")
+    part.className = "kitchen-ticket-section"
+    part.append(paragraph(section.title, "kitchen-ticket-title"))
+    if (section.heading)
+      part.append(paragraph(section.heading, "kitchen-ticket-table"))
+    part.append(paragraph(formatShopTime(printedAt)))
+    part.append(changeList(section.changes))
+    root.append(part)
   }
-  root.append(list)
   document.body.append(root)
 
   const page = document.createElement("style")

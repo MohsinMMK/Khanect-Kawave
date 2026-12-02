@@ -27,6 +27,7 @@ mod console;
 mod credit_notes;
 mod custom_properties;
 mod database_views;
+mod dining_tables;
 pub(crate) mod document_delivery;
 mod fulfillment;
 mod google_auth;
@@ -36,6 +37,7 @@ mod invoice_drafts;
 mod invoice_followup;
 mod item_options;
 mod journals;
+mod kitchen;
 mod label_printers;
 mod locations;
 mod lots;
@@ -510,6 +512,17 @@ pub(crate) fn router_with_document_dependencies(
             "/api/database-views",
             get(database_views::list).put(database_views::save),
         )
+        .route(
+            "/api/dining-tables",
+            get(dining_tables::list).post(dining_tables::create),
+        )
+        .route(
+            "/api/dining-tables/{id}",
+            put(dining_tables::replace).delete(dining_tables::remove),
+        )
+        .route("/api/kitchen/board", get(kitchen::board))
+        .route("/api/kitchen/tickets", get(kitchen::tickets))
+        .route("/api/kitchen/tickets/{id}/move", post(kitchen::move_ticket))
         .route(
             "/api/label-printers",
             get(label_printers::list).post(label_printers::create),

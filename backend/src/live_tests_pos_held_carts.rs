@@ -90,6 +90,7 @@ async fn create(pool: &PgPool, actor: &str, key: &str) -> String {
         PosHeldCartCreate {
             idempotency_key: key.into(),
             content: serde_json::from_value(content(key)).unwrap(),
+            send_to_kitchen: false,
         },
     )
     .await
@@ -591,6 +592,7 @@ async fn live_tests_pos_held_carts_no_business_effects() {
         PosHeldCartUpdate {
             expected_version: 1,
             content: serde_json::from_value(content("edit")).unwrap(),
+            send_to_kitchen: false,
         },
     )
     .await

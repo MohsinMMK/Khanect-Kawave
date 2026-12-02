@@ -82,6 +82,7 @@ import { SupportSection } from "./settings-support"
 import { SystemSection } from "./settings-system"
 import { TeamSection } from "./settings-team"
 import { QuickKeysSection } from "./settings-quick-keys"
+import { TablesSection } from "./settings-tables"
 import { WarrantySection } from "./settings-warranty"
 
 /**
@@ -419,6 +420,15 @@ export function SettingsPage({
                       />
                     ) : section === "quick-keys" ? (
                       <QuickKeysSection canEdit={can(user, "catalog_write")} />
+                    ) : section === "tables" ? (
+                      <TablesSection
+                        canManage={
+                          user?.role === "owner" ||
+                          Boolean(
+                            user?.capabilities?.includes("business_configure")
+                          )
+                        }
+                      />
                     ) : section === "documents" ? (
                       <DocumentSettingsSection
                         settings={settings.data}

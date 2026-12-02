@@ -14,6 +14,7 @@ use crate::error::AppError;
 use crate::ids::new_id;
 use crate::money::money_string;
 
+use super::kitchen::{self, KitchenItem, KitchenTicketView, TicketHeading, TicketSource};
 use super::ledger::{hash_payload, require_idempotency_key};
 use super::working_state::{
     MAX_CLIENT_LINE_ID_CHARS, MAX_ID_CHARS, MAX_REASON_CHARS, MAX_SEARCH_CHARS, add_line_estimate,
@@ -112,6 +113,11 @@ pub struct TenderIntent {
 pub struct PosHeldCartCreate {
     pub idempotency_key: String,
     pub content: PosHeldCartContent,
+    /// Send what the kitchen does not have yet (0121). Not part of the
+    /// content or its request hash: a retry with the same key and content
+    /// returns the tickets the first request made.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub send_to_kitchen: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,6 +125,9 @@ pub struct PosHeldCartCreate {
 pub struct PosHeldCartUpdate {
     pub expected_version: i32,
     pub content: PosHeldCartContent,
+    /// Save, then send what the kitchen does not have yet (0121).
+    #[serde(default)]
+    pub send_to_kitchen: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -142,6 +151,14 @@ pub struct PosHeldCartView {
     pub consumed_document_number: Option<String>,
     pub consumed_at: Option<String>,
     pub discarded_at: Option<String>,
+    /// Order number and its business date, from the first kitchen send (0121).
+    pub order_number: Option<i32>,
+    pub order_business_date: Option<String>,
+    pub kitchen_sent_at: Option<String>,
+    /// `sent`, `ready` or `served` once anything went to the kitchen.
+    pub kitchen_status: Option<String>,
+    /// The tickets this request made, to print; empty on reads.
+    pub kitchen_tickets: Vec<KitchenTicketView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -155,6 +172,9 @@ pub struct PosHeldCartSummary {
     pub estimated_gross: Option<String>,
     pub order_type: Option<String>,
     pub table_label: Option<String>,
+    pub guests: Option<i32>,
+    pub order_number: Option<i32>,
+    pub kitchen_status: Option<String>,
     pub created_by_user_id: String,
     pub created_by_name: String,
     pub created_at: String,
@@ -275,6 +295,7 @@ pub struct HeldCartDerivedFacts {
     pub estimated_gross: Option<Decimal>,
     pub order_type: Option<String>,
     pub table_label: Option<String>,
+    pub guests: Option<i32>,
 }
 
 /// Syntax-only validation. Never reads the catalog, parties or prices.
@@ -456,6 +477,7 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
         estimated_gross: gross,
         order_type: content.order_type.clone(),
         table_label: content.table_label.clone(),
+        guests: content.guests,
     })
 }
 
@@ -483,8 +505,22 @@ fn map_write_error(error: sqlx::Error) -> AppError {
 
 const AUDIT_ENTITY: &str = "pos_held_cart";
 
+/// Where a held order stands in the kitchen: `sent` while any ticket is new,
+/// then `ready`, then `served` once every ticket is done.
+macro_rules! kitchen_status_sql {
+    () => {
+        "(SELECT CASE WHEN count(*) = 0 THEN NULL
+                      WHEN bool_or(kt.status = 'new') THEN 'sent'
+                      WHEN bool_or(kt.status = 'ready') THEN 'ready'
+                      ELSE 'served' END
+          FROM kitchen_tickets kt WHERE kt.held_cart_id = d.id) AS kitchen_status"
+    };
+}
+
 const VIEW_SELECT: &str = concat!(
     "SELECT d.*, p.display_name AS party_name, ",
+    kitchen_status_sql!(),
+    ", ",
     crate::staff_name_sql!("cu."),
     " AS created_by_name,
         doc.doc_number AS consumed_document_number
@@ -521,6 +557,15 @@ fn view_from_row(row: &sqlx::postgres::PgRow) -> Result<PosHeldCartView, AppErro
         discarded_at: row
             .try_get::<Option<DateTime<Utc>>, _>("discarded_at")?
             .map(timestamp),
+        order_number: row.try_get("order_number")?,
+        order_business_date: row
+            .try_get::<Option<chrono::NaiveDate>, _>("order_business_date")?
+            .map(|date| date.to_string()),
+        kitchen_sent_at: row
+            .try_get::<Option<DateTime<Utc>>, _>("kitchen_sent_at")?
+            .map(timestamp),
+        kitchen_status: row.try_get("kitchen_status")?,
+        kitchen_tickets: Vec::new(),
     })
 }
 
@@ -545,25 +590,163 @@ async fn load_view_tx(
 async fn require_table_service_tx(
     tx: &mut Transaction<'_, Postgres>,
     facts: &HeldCartDerivedFacts,
-    stored: Option<(Option<String>, Option<String>)>,
+    stored: Option<(Option<String>, Option<String>, Option<i32>)>,
 ) -> Result<(), AppError> {
-    let (stored_type, stored_table) = stored.unwrap_or((None, None));
+    let (stored_type, stored_table, stored_guests) = stored.unwrap_or((None, None, None));
     let adds_type = facts.order_type.is_some() && facts.order_type != stored_type;
     let adds_table = facts.table_label.is_some() && facts.table_label != stored_table;
-    if !adds_type && !adds_table {
+    let adds_guests = facts.guests.is_some() && facts.guests != stored_guests;
+    if !adds_type && !adds_table && !adds_guests {
         return Ok(());
     }
-    let enabled: bool =
-        sqlx::query_scalar("SELECT capability_table_service FROM shop_settings WHERE id=1")
-            .fetch_one(&mut **tx)
-            .await?;
-    if enabled {
+    if table_service_on_tx(tx).await? {
         Ok(())
     } else {
         Err(AppError::validation(
-            "Tables are turned off. Remove the table and order type, or turn on Tables and kitchen tickets in Settings.",
+            "Tables are turned off. Remove the table, guests and order type, or turn on Tables and kitchen tickets in Settings.",
         ))
     }
+}
+
+async fn table_service_on_tx(tx: &mut Transaction<'_, Postgres>) -> Result<bool, AppError> {
+    Ok(
+        sqlx::query_scalar("SELECT capability_table_service FROM shop_settings WHERE id=1")
+            .fetch_one(&mut **tx)
+            .await?,
+    )
+}
+
+/// The kitchen items a held order holds now: accessory lines with an item
+/// and a quantity. Devices and services never go to the kitchen.
+fn kitchen_items(content: &PosHeldCartContent) -> Vec<KitchenItem> {
+    content
+        .lines
+        .iter()
+        .filter(|line| line.kind == "accessory")
+        .filter_map(|line| {
+            let variant_id = line.variant_id.clone()?;
+            let quantity = line
+                .quantity
+                .as_deref()
+                .and_then(|value| value.parse::<Decimal>().ok())
+                .filter(|quantity| *quantity > Decimal::ZERO)?;
+            Some(KitchenItem {
+                client_line_id: Some(line.client_line_id.clone()),
+                variant_id,
+                option_ids: line.options.clone().unwrap_or_default(),
+                quantity,
+                note: line.note.clone().unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// Sends what the kitchen does not have yet for a held order just saved at
+/// `version`. The first send that has something to make takes the order's
+/// number for the shop's day; nothing to send makes no ticket and takes no
+/// number.
+/// What one send will tell the kitchen, worked out before the held order's
+/// single version step so that step can also record the order number and
+/// send time (0082's guard allows one write per version).
+struct KitchenSend {
+    changes: Vec<kitchen::KitchenChange>,
+    /// A number to give the order now; `None` when it already has one.
+    new_number: Option<(i32, chrono::NaiveDate)>,
+}
+
+/// Plans a send for held order `id` (`None` for one being created) whose
+/// row, when it exists, the caller has locked. `None` means nothing to send.
+async fn plan_kitchen_send_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Option<&str>,
+    content: &PosHeldCartContent,
+) -> Result<Option<KitchenSend>, AppError> {
+    if !table_service_on_tx(tx).await? {
+        return Err(AppError::validation(
+            "Turn on Tables and kitchen tickets in Settings to send orders to the kitchen.",
+        ));
+    }
+    let (sent, numbered) = match id {
+        Some(id) => {
+            let numbered: Option<i32> =
+                sqlx::query_scalar("SELECT order_number FROM pos_held_carts WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&mut **tx)
+                    .await?;
+            (kitchen::sent_lines_tx(tx, id).await?, numbered.is_some())
+        }
+        None => (Vec::new(), false),
+    };
+    let changes = kitchen::held_changes(&sent, &kitchen_items(content));
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    let new_number = if numbered {
+        None
+    } else {
+        let today = kitchen::shop_today_tx(tx).await?;
+        Some((kitchen::next_order_number_tx(tx, today).await?, today))
+    };
+    Ok(Some(KitchenSend {
+        changes,
+        new_number,
+    }))
+}
+
+/// Writes the planned tickets of saved `version`, headed by the held order
+/// as that version step left it.
+async fn write_kitchen_send_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: HeldCartActor<'_>,
+    id: &str,
+    version: i32,
+    send: Option<KitchenSend>,
+) -> Result<Vec<KitchenTicketView>, AppError> {
+    let Some(send) = send else {
+        return Ok(Vec::new());
+    };
+    let row = sqlx::query(
+        "SELECT d.order_number, d.order_type, d.table_label, d.guests, p.display_name
+         FROM pos_held_carts d LEFT JOIN parties p ON p.id = d.party_id
+         WHERE d.id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let heading = TicketHeading {
+        order_number: row.try_get("order_number")?,
+        order_type: row.try_get("order_type")?,
+        table_label: row.try_get("table_label")?,
+        guests: row.try_get("guests")?,
+        customer_name: row.try_get("display_name")?,
+    };
+    kitchen::write_tickets_tx(
+        tx,
+        actor.user_id,
+        TicketSource::Held {
+            held_cart_id: id,
+            version,
+        },
+        &heading,
+        &send.changes,
+    )
+    .await
+}
+
+/// The tickets one saved version of a held order made, for a retried send.
+async fn tickets_of_version_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: &str,
+    version: i32,
+) -> Result<Vec<KitchenTicketView>, AppError> {
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM kitchen_tickets WHERE held_cart_id = $1 AND held_cart_version = $2",
+    )
+    .bind(id)
+    .bind(version)
+    .fetch_all(&mut **tx)
+    .await?;
+    kitchen::tickets_by_id_tx(tx, &ids).await
 }
 
 /// Idempotent on creator + key. Only create, discard and consume are audited;
@@ -596,18 +779,28 @@ pub async fn create_pos_held_cart(
             return Err(AppError::idempotency_mismatch());
         }
         let id: String = row.try_get("id")?;
-        let view = load_view_tx(&mut tx, actor, &id).await?;
+        let mut view = load_view_tx(&mut tx, actor, &id).await?;
+        if request.send_to_kitchen {
+            view.kitchen_tickets = tickets_of_version_tx(&mut tx, &id, 1).await?;
+        }
         tx.commit().await?;
         return Ok(view);
     }
     require_table_service_tx(&mut tx, &facts, None).await?;
+    let send = if request.send_to_kitchen {
+        plan_kitchen_send_tx(&mut tx, None, &request.content).await?
+    } else {
+        None
+    };
+    let number = send.as_ref().and_then(|send| send.new_number);
     let id = new_id();
     sqlx::query(
         "INSERT INTO pos_held_carts
             (id,status,version,party_id,content,line_count,estimated_gross,
              created_by_user_id,updated_by_user_id,idempotency_key,payload_hash,
-             order_type,table_label)
-         VALUES ($1,'open',1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10)",
+             order_type,table_label,guests,order_number,order_business_date,kitchen_sent_at)
+         VALUES ($1,'open',1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,$11,$12,$13,
+                 CASE WHEN $14 THEN clock_timestamp() END)",
     )
     .bind(&id)
     .bind(&request.content.party_id)
@@ -619,6 +812,10 @@ pub async fn create_pos_held_cart(
     .bind(&payload_hash)
     .bind(&facts.order_type)
     .bind(&facts.table_label)
+    .bind(facts.guests)
+    .bind(number.map(|(number, _)| number))
+    .bind(number.map(|(_, date)| date))
+    .bind(send.is_some())
     .execute(&mut *tx)
     .await
     .map_err(map_write_error)?;
@@ -631,7 +828,9 @@ pub async fn create_pos_held_cart(
         json!({"version": 1, "line_count": facts.line_count}),
     )
     .await?;
-    let view = load_view_tx(&mut tx, actor, &id).await?;
+    let tickets = write_kitchen_send_tx(&mut tx, actor, &id, 1, send).await?;
+    let mut view = load_view_tx(&mut tx, actor, &id).await?;
+    view.kitchen_tickets = tickets;
     tx.commit().await?;
     Ok(view)
 }
@@ -693,16 +892,25 @@ pub async fn update_pos_held_cart(
     let facts = validate_content(&request.content)?;
     let mut tx = pool.begin().await?;
     lock_open_held_cart_tx(&mut tx, actor, id, request.expected_version).await?;
-    let stored: (Option<String>, Option<String>) =
-        sqlx::query_as("SELECT order_type, table_label FROM pos_held_carts WHERE id = $1")
+    let stored: (Option<String>, Option<String>, Option<i32>) =
+        sqlx::query_as("SELECT order_type, table_label, guests FROM pos_held_carts WHERE id = $1")
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
     require_table_service_tx(&mut tx, &facts, Some(stored)).await?;
+    let send = if request.send_to_kitchen {
+        plan_kitchen_send_tx(&mut tx, Some(id), &request.content).await?
+    } else {
+        None
+    };
+    let number = send.as_ref().and_then(|send| send.new_number);
     let updated = sqlx::query(
         "UPDATE pos_held_carts
          SET party_id = $3, content = $4, line_count = $5, estimated_gross = $6,
-             updated_by_user_id = $7, order_type = $8, table_label = $9,
+             updated_by_user_id = $7, order_type = $8, table_label = $9, guests = $10,
+             order_number = COALESCE(order_number, $11),
+             order_business_date = COALESCE(order_business_date, $12),
+             kitchen_sent_at = CASE WHEN $13 THEN clock_timestamp() ELSE kitchen_sent_at END,
              version = version + 1,
              updated_at = GREATEST(clock_timestamp(), updated_at)
          WHERE id = $1 AND status = 'open' AND version = $2",
@@ -716,13 +924,20 @@ pub async fn update_pos_held_cart(
     .bind(actor.user_id)
     .bind(&facts.order_type)
     .bind(&facts.table_label)
+    .bind(facts.guests)
+    .bind(number.map(|(number, _)| number))
+    .bind(number.map(|(_, date)| date))
+    .bind(send.is_some())
     .execute(&mut *tx)
     .await
     .map_err(map_write_error)?;
     if updated.rows_affected() != 1 {
         return Err(held_cart_changed());
     }
-    let view = load_view_tx(&mut tx, actor, id).await?;
+    let version = request.expected_version + 1;
+    let tickets = write_kitchen_send_tx(&mut tx, actor, id, version, send).await?;
+    let mut view = load_view_tx(&mut tx, actor, id).await?;
+    view.kitchen_tickets = tickets;
     tx.commit().await?;
     Ok(view)
 }
@@ -777,6 +992,7 @@ pub async fn discard_pos_held_cart(
     if discarded.rows_affected() != 1 {
         return Err(held_cart_changed());
     }
+    stop_sent_tx(&mut tx, actor, id, expected_version + 1).await?;
     audit_tx(
         &mut tx,
         AUDIT_ENTITY,
@@ -787,6 +1003,47 @@ pub async fn discard_pos_held_cart(
     )
     .await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// A discarded held order tells the kitchen to stop everything it was sent.
+async fn stop_sent_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: HeldCartActor<'_>,
+    id: &str,
+    version: i32,
+) -> Result<(), AppError> {
+    let sent = kitchen::sent_lines_tx(tx, id).await?;
+    let changes = kitchen::held_changes(&sent, &[]);
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let row = sqlx::query(
+        "SELECT d.order_number, d.order_type, d.table_label, d.guests, p.display_name
+         FROM pos_held_carts d LEFT JOIN parties p ON p.id = d.party_id
+         WHERE d.id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let heading = TicketHeading {
+        order_number: row.try_get("order_number")?,
+        order_type: row.try_get("order_type")?,
+        table_label: row.try_get("table_label")?,
+        guests: row.try_get("guests")?,
+        customer_name: row.try_get("display_name")?,
+    };
+    kitchen::write_tickets_tx(
+        tx,
+        actor.user_id,
+        TicketSource::Held {
+            held_cart_id: id,
+            version,
+        },
+        &heading,
+        &changes,
+    )
+    .await?;
     Ok(())
 }
 
@@ -816,7 +1073,9 @@ pub async fn list_pos_held_cart_page(
     let rows = sqlx::query(concat!(
         "SELECT d.id, d.status, d.version, d.party_id, p.display_name AS party_name,
                 d.line_count, d.estimated_gross, d.order_type, d.table_label,
-                d.created_by_user_id,
+                d.guests, d.order_number, d.created_by_user_id, ",
+        kitchen_status_sql!(),
+        ",
                 ",
         crate::staff_name_sql!("cu."),
         " AS created_by_name, d.created_at, d.updated_at
@@ -860,6 +1119,9 @@ pub async fn list_pos_held_cart_page(
                     .map(money_string),
                 order_type: row.try_get("order_type")?,
                 table_label: row.try_get("table_label")?,
+                guests: row.try_get("guests")?,
+                order_number: row.try_get("order_number")?,
+                kitchen_status: row.try_get("kitchen_status")?,
                 created_by_user_id: row.try_get("created_by_user_id")?,
                 created_by_name: row.try_get("created_by_name")?,
                 created_at: timestamp(row.try_get("created_at")?),

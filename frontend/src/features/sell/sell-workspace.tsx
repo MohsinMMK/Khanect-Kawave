@@ -166,6 +166,7 @@ import {
 import { ItemOptionsDialog } from "./item-options-dialog"
 import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
 import { SellQuickKeys } from "./sell-quick-keys"
+import { SellTablePicker } from "./sell-table-picker"
 import {
   accessoryLineAtPrice,
   ARCHIVED_PRODUCT_ITEM_MESSAGE,
@@ -243,13 +244,14 @@ import {
   type SaleAppliedPayment,
 } from "./sale-payments"
 import { useSaleShortcuts } from "./use-sale-shortcuts"
-import { fetchPosHeldCart } from "@/lib/api"
+import { fetchPosHeldCart, fetchSaleKitchenTickets } from "@/lib/api"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { orderServiceText } from "@/features/documents/invoice-labels"
 import { heldCartContent, resumeHeldCart } from "./held-cart-content"
 import { tableTitle } from "./kitchen-note"
 import {
   kitchenTicketChanges,
+  printKitchenTickets,
   ORDER_TYPE_LABELS,
   printKitchenTicket,
 } from "./kitchen-ticket"
@@ -968,6 +970,16 @@ export function SellWorkspace({
       void transactionDate.refresh()
       setPostedSale(document)
       onCompleted()
+      // Table service: the sale sent the kitchen what it did not have yet
+      // (0121). A failed read only skips the print; the kitchen screen has it.
+      if (tableService)
+        void fetchSaleKitchenTickets(document.id)
+          .then((tickets) => {
+            if (!tickets.length) return
+            void queryClient.invalidateQueries({ queryKey: keys.kitchen })
+            return printKitchenTickets(tickets)
+          })
+          .catch(() => undefined)
     },
   })
   useRetainedPostingGuard(() => salePosting.isRetained() || heldGuard.current)
@@ -2286,26 +2298,26 @@ export function SellWorkspace({
       })
       return
     }
-    const saved = await held.save(currentHeldContent(settlement, true))
+    const saved = await held.save(currentHeldContent(settlement, true), {
+      sendToKitchen: tableService,
+    })
     if (!saved) return
     if (tableService) {
-      const changes = kitchenTicketChanges(kitchenSent, lines)
+      const tickets = saved.kitchen_tickets ?? []
+      const changes = tickets.reduce(
+        (count, ticket) => count + ticket.lines.length,
+        0
+      )
       const table = tableLabel.trim()
-      toast.success(changes.length ? "Sent to kitchen" : "Order saved", {
-        description: changes.length
-          ? `${tableTitle(table) || "This order"}: ${changes.length} ${changes.length === 1 ? "change" : "changes"} printed.`
+      const order = saved.order_number ? `#${saved.order_number}` : ""
+      const name = [order, tableTitle(table)].filter(Boolean).join(" · ")
+      toast.success(changes ? "Sent to kitchen" : "Order saved", {
+        description: changes
+          ? `${name || "This order"}: ${changes} ${changes === 1 ? "change" : "changes"} printed.`
           : "Nothing new for the kitchen.",
       })
       onStartAnother()
-      void printKitchenTicket({
-        changes,
-        tableLabel: table,
-        orderType,
-        customerName: partyId
-          ? customerOptions.find((customer) => customer.value === partyId)
-              ?.label
-          : undefined,
-      })
+      void printKitchenTickets(tickets)
       return
     }
     toast.success("Sale held", {
@@ -2934,15 +2946,13 @@ export function SellWorkspace({
                   </RadioGroup>
                 </Field>
                 {orderType === "dine_in" || tableLabel ? (
-                  <Field className="w-32">
+                  <Field className="w-36">
                     <FieldLabel htmlFor="sell-table-label">Table</FieldLabel>
-                    <Input
+                    <SellTablePicker
                       id="sell-table-label"
                       value={tableLabel}
-                      maxLength={40}
-                      autoComplete="off"
                       disabled={held.pending || resumePending}
-                      onChange={(event) => setTableLabel(event.target.value)}
+                      onChange={setTableLabel}
                     />
                   </Field>
                 ) : null}

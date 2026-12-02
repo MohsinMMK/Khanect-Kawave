@@ -31,6 +31,7 @@ import { Route as AppAdjustmentsRouteImport } from './routes/_app/adjustments'
 import { Route as AppCalendarRouteImport } from './routes/_app/calendar'
 import { Route as AppCatalogRouteImport } from './routes/_app/catalog'
 import { Route as AppCheckRouteImport } from './routes/_app/check'
+import { Route as AppKitchenRouteImport } from './routes/_app/kitchen'
 import { Route as AppLotsRouteImport } from './routes/_app/lots'
 import { Route as AppMoneyRouteImport } from './routes/_app/money'
 import { Route as AppPurchaseOrdersRouteImport } from './routes/_app/purchase-orders'
@@ -189,6 +190,11 @@ const AppCatalogRoute = AppCatalogRouteImport.update({
 const AppCheckRoute = AppCheckRouteImport.update({
   id: '/check',
   path: '/check',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppKitchenRoute = AppKitchenRouteImport.update({
+  id: '/kitchen',
+  path: '/kitchen',
   getParentRoute: () => AppRoute,
 } as any)
 const AppLotsRoute = AppLotsRouteImport.update({
@@ -465,6 +471,7 @@ export interface FileRoutesByFullPath {
   '/calendar': typeof AppCalendarRoute
   '/catalog': typeof AppCatalogRoute
   '/check': typeof AppCheckRoute
+  '/kitchen': typeof AppKitchenRoute
   '/lots': typeof AppLotsRoute
   '/money': typeof AppMoneyRoute
   '/purchase-orders': typeof AppPurchaseOrdersRoute
@@ -537,6 +544,7 @@ export interface FileRoutesByTo {
   '/calendar': typeof AppCalendarRoute
   '/catalog': typeof AppCatalogRoute
   '/check': typeof AppCheckRoute
+  '/kitchen': typeof AppKitchenRoute
   '/lots': typeof AppLotsRoute
   '/money': typeof AppMoneyRoute
   '/purchase-orders': typeof AppPurchaseOrdersRoute
@@ -612,6 +620,7 @@ export interface FileRoutesById {
   '/_app/calendar': typeof AppCalendarRoute
   '/_app/catalog': typeof AppCatalogRoute
   '/_app/check': typeof AppCheckRoute
+  '/_app/kitchen': typeof AppKitchenRoute
   '/_app/lots': typeof AppLotsRoute
   '/_app/money': typeof AppMoneyRoute
   '/_app/purchase-orders': typeof AppPurchaseOrdersRoute
@@ -687,6 +696,7 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/catalog'
     | '/check'
+    | '/kitchen'
     | '/lots'
     | '/money'
     | '/purchase-orders'
@@ -759,6 +769,7 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/catalog'
     | '/check'
+    | '/kitchen'
     | '/lots'
     | '/money'
     | '/purchase-orders'
@@ -833,6 +844,7 @@ export interface FileRouteTypes {
     | '/_app/calendar'
     | '/_app/catalog'
     | '/_app/check'
+    | '/_app/kitchen'
     | '/_app/lots'
     | '/_app/money'
     | '/_app/purchase-orders'
@@ -1065,6 +1077,13 @@ declare module '@tanstack/react-router' {
       path: '/check'
       fullPath: '/check'
       preLoaderRoute: typeof AppCheckRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/kitchen': {
+      id: '/_app/kitchen'
+      path: '/kitchen'
+      fullPath: '/kitchen'
+      preLoaderRoute: typeof AppKitchenRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/lots': {
@@ -1426,6 +1445,7 @@ interface AppRouteChildren {
   AppCalendarRoute: typeof AppCalendarRoute
   AppCatalogRoute: typeof AppCatalogRoute
   AppCheckRoute: typeof AppCheckRoute
+  AppKitchenRoute: typeof AppKitchenRoute
   AppLotsRoute: typeof AppLotsRoute
   AppMoneyRoute: typeof AppMoneyRoute
   AppPurchaseOrdersRoute: typeof AppPurchaseOrdersRoute
@@ -1464,6 +1484,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppCalendarRoute: AppCalendarRoute,
   AppCatalogRoute: AppCatalogRoute,
   AppCheckRoute: AppCheckRoute,
+  AppKitchenRoute: AppKitchenRoute,
   AppLotsRoute: AppLotsRoute,
   AppMoneyRoute: AppMoneyRoute,
   AppPurchaseOrdersRoute: AppPurchaseOrdersRoute,

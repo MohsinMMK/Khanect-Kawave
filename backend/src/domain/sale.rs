@@ -496,14 +496,17 @@ pub async fn post_sale_authorized_command(
     if let Some(posting) = draft.as_ref() {
         lock_draft_for_posting_tx(&mut tx, actor_id, posting).await?;
     }
+    let mut held_order = None;
     if let Some(posting) = held_cart.as_ref() {
         lock_held_cart_for_posting_tx(&mut tx, actor_id, posting).await?;
+        held_order =
+            Some(super::kitchen::held_order_tx(&mut tx, &posting.link.held_cart_id).await?);
     }
     let date_context = super::transaction_date::admit(&mut tx, actor_id, &date_input, true).await?;
     if date_context.is_historical {
         super::transaction_date::historical_tenders(&request.settlements, true)?;
     }
-    let view = post_sale_tx(
+    let view = post_sale_tx_inner(
         &mut tx,
         actor_id,
         can_override_price,
@@ -513,8 +516,9 @@ pub async fn post_sale_authorized_command(
         None,
         Some(hash),
         true,
-        false,
         true,
+        None,
+        held_order.as_ref(),
     )
     .await?;
     if let Some(posting) = draft.as_ref() {
@@ -575,6 +579,41 @@ pub async fn post_sale_tx_with_reservation_owner(
     apply_promotions: bool,
     reservation_owner: Option<&str>,
 ) -> Result<DocumentView, AppError> {
+    post_sale_tx_inner(
+        tx,
+        actor_id,
+        can_override_price,
+        can_override_credit,
+        request,
+        preset_document_id,
+        linked_document_id,
+        payload_hash,
+        write_idempotency,
+        apply_promotions,
+        reservation_owner,
+        None,
+    )
+    .await
+}
+
+/// The posting itself. `held_order` is the held order being completed, whose
+/// order number (taken at its first kitchen send) the sale keeps and whose
+/// kitchen tickets decide what the kitchen still needs.
+#[allow(clippy::too_many_arguments)]
+async fn post_sale_tx_inner(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: &str,
+    can_override_price: bool,
+    can_override_credit: bool,
+    request: SaleRequest,
+    preset_document_id: Option<String>,
+    linked_document_id: Option<String>,
+    payload_hash: Option<String>,
+    write_idempotency: bool,
+    apply_promotions: bool,
+    reservation_owner: Option<&str>,
+    held_order: Option<&super::kitchen::HeldOrder>,
+) -> Result<DocumentView, AppError> {
     super::transaction_date::require(tx).await?;
     super::ledger::check_posting_memo(request.memo.as_deref())?;
     // Accepted-order fulfillment carries the accepted offer's own reference;
@@ -593,6 +632,11 @@ pub async fn post_sale_tx_with_reservation_owner(
         .as_ref()
         .map(super::sale_service::clean_sale_service)
         .transpose()?;
+    let kitchen_items = if service.is_some() {
+        super::kitchen::sale_kitchen_items(&request.lines)
+    } else {
+        Vec::new()
+    };
     if service.is_some() {
         if reservation_owner.is_some() {
             return Err(AppError::validation(
@@ -1516,11 +1560,23 @@ pub async fn post_sale_tx_with_reservation_owner(
         .await?;
     }
     if let Some(service) = service.as_ref() {
-        super::sale_service::capture_sale_service_tx(
+        let order_number = super::sale_service::capture_sale_service_tx(
             tx,
             &posted.document_id,
             date_context.transaction_date,
             service,
+            held_order.and_then(|held| held.number),
+        )
+        .await?;
+        super::kitchen::sale_tickets_tx(
+            tx,
+            actor_id,
+            &posted.document_id,
+            held_order.map(|held| held.held_cart_id.as_str()),
+            order_number,
+            service,
+            party_id.as_deref(),
+            &kitchen_items,
         )
         .await?;
     }

@@ -85,24 +85,25 @@ pub async fn require_table_service_tx(tx: &mut Transaction<'_, Postgres>) -> Res
     }
 }
 
-/// Gives the next order number of `business_date` and records the facts on
-/// the issued, still unsealed sale. The counter row stays locked until
-/// commit, so concurrent sales of one date get distinct numbers.
+/// Records the facts on the issued, still unsealed sale with the next order
+/// number of `business_date`, or with the number a held order took at its
+/// first kitchen send (0121), which keeps that number's date. The counter row
+/// stays locked until commit, so concurrent sales of one date get distinct
+/// numbers.
 pub async fn capture_sale_service_tx(
     tx: &mut Transaction<'_, Postgres>,
     document_id: &str,
     business_date: NaiveDate,
     service: &SaleService,
+    held_number: Option<(NaiveDate, i32)>,
 ) -> Result<i32, AppError> {
-    let order_number: i32 = sqlx::query_scalar(
-        "INSERT INTO service_order_counters (business_date, last_number) VALUES ($1, 1)
-         ON CONFLICT (business_date)
-         DO UPDATE SET last_number = service_order_counters.last_number + 1
-         RETURNING last_number",
-    )
-    .bind(business_date)
-    .fetch_one(&mut **tx)
-    .await?;
+    let (business_date, order_number) = match held_number {
+        Some(held) => held,
+        None => (
+            business_date,
+            super::kitchen::next_order_number_tx(tx, business_date).await?,
+        ),
+    };
     sqlx::query(
         "INSERT INTO document_issue_service_facts
             (document_id, business_date, order_number, order_type, table_label, guests)

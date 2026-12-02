@@ -60,6 +60,13 @@ export const keys = {
   get labelPrinters() {
     return businessQueryKey(["label-printers"] as const)
   },
+  get diningTables() {
+    return businessQueryKey(["dining-tables"] as const)
+  },
+  /** Prefix of every kitchen board query (one per station filter). */
+  get kitchen() {
+    return businessQueryKey(["kitchen"] as const)
+  },
   /** A record kind's custom properties with every record's values. */
   customProperties: (kind: CustomRecordKind) =>
     businessQueryKey(["custom-properties", kind] as const),

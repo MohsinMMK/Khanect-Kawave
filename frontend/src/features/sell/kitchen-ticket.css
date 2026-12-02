@@ -55,6 +55,14 @@
   margin: 0.5mm 0 0 4mm;
   font-weight: 600;
 }
+.kitchen-ticket-section + .kitchen-ticket-section {
+  margin-top: 4mm;
+  padding-top: 4mm;
+  border-top: 0.6mm solid black;
+}
+.kitchen-ticket-root .kitchen-ticket-local {
+  margin: 0.5mm 0 0 4mm;
+}
 .kitchen-ticket-root .kitchen-ticket-note {
   margin: 0.5mm 0 0 4mm;
   font-style: italic;

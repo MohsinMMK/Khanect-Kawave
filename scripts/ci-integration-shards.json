@@ -112,10 +112,6 @@
           "estimated_seconds": 3.93
         },
         {
-          "name": "live_tests_credentials::live::legacy_password_change_race_has_one_winner",
-          "estimated_seconds": 4.0
-        },
-        {
           "name": "live_tests_credentials::live::switch_presenter_expiring_during_advisory_wait_mints_nothing",
           "estimated_seconds": 7.41
         },
@@ -414,6 +410,14 @@
         {
           "name": "live_tests_item_options::options_are_priced_frozen_and_returned_per_option_set",
           "estimated_seconds": 5.0
+        },
+        {
+          "name": "live_tests_tables_kitchen::the_table_plan_is_kept_by_the_owner_and_read_by_staff",
+          "estimated_seconds": 8
+        },
+        {
+          "name": "email::live_tests::dispatch_local_success_sends_real_message_and_purges",
+          "estimated_seconds": 1.723
         }
       ]
     },
@@ -460,10 +464,6 @@
         {
           "name": "domain::transaction_date::tests::historical_terms_receipts_deposit_advance_children_and_role_boundaries",
           "estimated_seconds": 2.789
-        },
-        {
-          "name": "email::live_tests::binding_mismatch_deadletters_without_send",
-          "estimated_seconds": 1.746
         },
         {
           "name": "email::live_tests::concurrent_first_reservations_single_winner",
@@ -836,6 +836,10 @@
         {
           "name": "live_tests_lifecycle::live::inspect_and_status_are_safe_and_minimal",
           "estimated_seconds": 2.403
+        },
+        {
+          "name": "live_tests_validation::validation_end_to_end_guards_and_statements",
+          "estimated_seconds": 5.97
         }
       ]
     },
@@ -1068,10 +1072,6 @@
           "estimated_seconds": 3.448
         },
         {
-          "name": "live_tests_validation::validation_end_to_end_guards_and_statements",
-          "estimated_seconds": 5.97
-        },
-        {
           "name": "live_tests::numeric_sql_roundtrip_through_postgres",
           "estimated_seconds": 2.314
         },
@@ -1130,10 +1130,6 @@
         {
           "name": "live_tests_purchase_order_paging::purchase_order_pages_filter_search_sort_and_count_on_the_server",
           "estimated_seconds": 2.9
-        },
-        {
-          "name": "email::live_tests::dispatch_local_success_sends_real_message_and_purges",
-          "estimated_seconds": 1.723
         },
         {
           "name": "live_tests_phase4_posting_transfers::zero_variance_approval_requires_open_period",
@@ -1218,6 +1214,10 @@
         {
           "name": "domain::ledger::document_snapshot::tests::sale_service_facts_are_frozen_with_daily_order_numbers",
           "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_tables_kitchen::kitchen_tickets_follow_a_held_order_to_its_sale",
+          "estimated_seconds": 10
         }
       ]
     },
@@ -1648,6 +1648,14 @@
         {
           "name": "live_tests_item_options::option_groups_save_link_and_archive",
           "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_credentials::live::legacy_password_change_race_has_one_winner",
+          "estimated_seconds": 4.0
+        },
+        {
+          "name": "email::live_tests::binding_mismatch_deadletters_without_send",
+          "estimated_seconds": 1.746
         }
       ]
     }

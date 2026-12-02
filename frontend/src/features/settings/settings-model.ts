@@ -16,6 +16,7 @@ export type SettingsSection =
   | "locations"
   | "warranty"
   | "quick-keys"
+  | "tables"
   | "documents"
   | "team"
   | "system"
@@ -38,6 +39,8 @@ type SettingsAudience = {
   warrantiesEnabled?: boolean
   /** Signed in with an email account (support and data need one). */
   managed?: boolean
+  /** The shop serves tables (Features). Tables shows only when true. */
+  tableServiceEnabled?: boolean
 }
 
 function allows(audience: SettingsAudience, capability: string): boolean {
@@ -49,7 +52,9 @@ function allows(audience: SettingsAudience, capability: string): boolean {
  * Sections this person can use. View-only shop policy is hidden (rule 10).
  * Warranty is owner and accountant while that retail capability is on
  * (accountants manage policies; shop defaults stay owner-only). Quick keys
- * are for people who manage items. Readiness stays owner-only.
+ * are for people who manage items. Tables (the table plan) is for people who
+ * configure the business while table service is on. Readiness stays
+ * owner-only.
  */
 export function settingsSectionVisible(
   section: SettingsSection,
@@ -76,6 +81,11 @@ export function settingsSectionVisible(
       return allows(audience, "member_manage")
     case "quick-keys":
       return allows(audience, "catalog_write")
+    case "tables":
+      return (
+        audience.tableServiceEnabled === true &&
+        allows(audience, "business_configure")
+      )
     case "warranty":
     case "locations":
     case "documents":

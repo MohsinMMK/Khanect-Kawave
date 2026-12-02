@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Calendar03Icon,
@@ -7,8 +7,10 @@ import {
   ChefHatIcon,
   LeftToRightListBulletIcon,
   Money03Icon,
+  Location01Icon,
   Settings02Icon,
   ShoppingCart01Icon,
+  UserGroupIcon,
   UserIcon,
 } from "@hugeicons/core-free-icons"
 
@@ -38,11 +40,17 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { discardPosHeldCart } from "@/lib/api"
+import { discardPosHeldCart, fetchDiningTables } from "@/lib/api"
 import { formatCount } from "@/lib/money"
 import { formatShopPostedOn } from "@/lib/posted-on"
 import { keys } from "@/lib/query-keys"
-import type { OrderType, PosHeldCartSummary } from "@/lib/types"
+import { STALE } from "@/lib/query-policy"
+import type {
+  DiningTable,
+  HeldKitchenStatus,
+  OrderType,
+  PosHeldCartSummary,
+} from "@/lib/types"
 import { useBusinessMutation } from "@/lib/use-business-mutation"
 
 import { tableTitle } from "./kitchen-note"
@@ -57,9 +65,53 @@ const HELD_ORDERS_STORAGE_KEY = "kawave.held-orders.views.v1"
 
 const heldCartId = (cart: Cart) => cart.id
 const heldCartName = (cart: Cart) => cart.party_name ?? "Walk-in customer"
-/** An open order is known by its table first, then its customer. */
+/** An open order is known by its number and table, then its customer. */
 const heldOrderName = (cart: Cart) =>
-  cart.table_label ? tableTitle(cart.table_label) : heldCartName(cart)
+  [
+    cart.order_number ? `#${cart.order_number}` : "",
+    cart.table_label ? tableTitle(cart.table_label) : heldCartName(cart),
+  ]
+    .filter(Boolean)
+    .join(" · ")
+
+/** Where the order is in the kitchen: sent, ready to serve or served. */
+const KITCHEN_STATUS: readonly (DatabaseOption & {
+  value: HeldKitchenStatus
+})[] = [
+  { value: "sent", label: "In the kitchen", tone: databaseTone("warning") },
+  { value: "ready", label: "Ready", tone: databaseTone("success") },
+  { value: "served", label: "Served", tone: databaseTone("muted") },
+]
+
+/**
+ * Open orders in table plan order (Settings › Tables): by area as the plan
+ * lists them, then by table; orders for a table not on the plan, and
+ * takeaway orders, follow in the order they came.
+ */
+function inPlanOrder(carts: readonly Cart[], plan: readonly DiningTable[]) {
+  const position = new Map(
+    plan.map((table, index) => [table.label.toLowerCase(), index])
+  )
+  const areaRank = new Map<string, number>()
+  for (const table of plan) {
+    const area = table.area ?? ""
+    if (!areaRank.has(area)) areaRank.set(area, areaRank.size)
+  }
+  const rank = (cart: Cart) => {
+    const index = cart.table_label
+      ? position.get(cart.table_label.trim().toLowerCase())
+      : undefined
+    if (index === undefined) return [Number.MAX_SAFE_INTEGER, 0] as const
+    return [areaRank.get(plan[index]!.area ?? "") ?? 0, index] as const
+  }
+  return carts
+    .map((cart, order) => ({ cart, order, rank: rank(cart) }))
+    .sort(
+      (a, b) =>
+        a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.order - b.order
+    )
+    .map(({ cart }) => cart)
+}
 
 const ORDER_TYPE_OPTIONS: readonly (DatabaseOption & { value: OrderType })[] = [
   { value: "dine_in", label: "Dine in", tone: databaseTone("primary") },
@@ -85,11 +137,14 @@ function heldColumns({
   activeId,
   actions,
   tables,
+  areaOf,
 }: {
   booksRole: boolean
   activeId: string | undefined
   actions: (cart: Cart) => ReactNode
   tables: boolean
+  /** The plan's area for an order's table ("" when it has none). */
+  areaOf: (cart: Cart) => string
 }): DatabaseColumn<Cart>[] {
   const nameOf = tables ? heldOrderName : heldCartName
   const statusOf = (cart: Cart) => (cart.id === activeId ? "active" : "held")
@@ -131,6 +186,52 @@ function heldColumns({
     },
     ...(tables
       ? [
+          {
+            id: "kitchen",
+            label: "Kitchen",
+            icon: ChefHatIcon,
+            width: 150,
+            type: "status",
+            options: KITCHEN_STATUS,
+            value: (cart: Cart) => cart.kitchen_status,
+            cell: (cart: Cart, wrapped: boolean) =>
+              cart.kitchen_status ? (
+                <DatabaseSelectCell
+                  readOnly
+                  value={cart.kitchen_status}
+                  label="Kitchen"
+                  options={KITCHEN_STATUS}
+                  wrapped={wrapped}
+                />
+              ) : (
+                <DatabaseReadCell wrapped={wrapped}>—</DatabaseReadCell>
+              ),
+          } satisfies DatabaseColumn<Cart>,
+          {
+            id: "area",
+            label: "Area",
+            icon: Location01Icon,
+            width: 140,
+            type: "text",
+            value: (cart: Cart) => areaOf(cart) || null,
+            cell: (cart: Cart, wrapped: boolean) => (
+              <DatabaseReadCell wrapped={wrapped}>
+                <bdi className="truncate">{areaOf(cart) || "—"}</bdi>
+              </DatabaseReadCell>
+            ),
+          } satisfies DatabaseColumn<Cart>,
+          {
+            id: "guests",
+            label: "Guests",
+            icon: UserGroupIcon,
+            width: 100,
+            type: "quantity",
+            numeric: true,
+            value: (cart: Cart) => cart.guests,
+            cell: (cart: Cart) => (
+              <DatabaseReadCell numeric>{cart.guests ?? "—"}</DatabaseReadCell>
+            ),
+          } satisfies DatabaseColumn<Cart>,
           {
             id: "orderType",
             label: "Order type",
@@ -277,7 +378,25 @@ export function HeldCartsList({
       await queryClient.invalidateQueries({ queryKey: keys.posHeldCarts })
     },
   })
-  const items = pages.data?.pages.flatMap((page) => page.items) ?? []
+  // Table service: the plan orders the rows by area and gives each its area.
+  const plan = useQuery({
+    queryKey: keys.diningTables,
+    queryFn: fetchDiningTables,
+    staleTime: STALE.reference,
+    enabled: tables,
+  })
+  const areas = new Map(
+    (plan.data ?? []).map((table) => [
+      table.label.toLowerCase(),
+      table.area ?? "",
+    ])
+  )
+  const areaOf = (cart: Cart) =>
+    cart.table_label
+      ? (areas.get(cart.table_label.trim().toLowerCase()) ?? "")
+      : ""
+  const loaded = pages.data?.pages.flatMap((page) => page.items) ?? []
+  const items = tables ? inPlanOrder(loaded, plan.data ?? []) : loaded
   // A failed Load more keeps the held sales already shown on screen.
   const loadFailed = pages.isError && !pages.isFetchNextPageError
   const actionsLocked = locked || deletion.isPending
@@ -285,6 +404,7 @@ export function HeldCartsList({
     booksRole,
     activeId,
     tables,
+    areaOf,
     actions: (cart) => (
       <span className="flex items-center gap-2">
         <Button

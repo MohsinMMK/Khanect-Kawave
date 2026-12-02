@@ -23,6 +23,37 @@ vi.mock("@/components/ui/sidebar", async () =>
 registerSellWorkspaceTestHooks()
 
 describe("persisted held sales", () => {
+  /** The ticket the API makes for a first send: every line, station Kitchen. */
+  function kitchenTicketFor(
+    content: import("@/lib/types").PosHeldCartContent
+  ): import("@/lib/types").KitchenTicket {
+    return {
+      id: "ticket-1",
+      station: "kitchen",
+      status: "new",
+      order_number: 1,
+      order_type: content.order_type ?? null,
+      table_label: content.table_label ?? null,
+      guests: null,
+      customer_name: null,
+      held_cart_id: "held",
+      document_id: null,
+      created_by_name: "Owner",
+      created_at: "2026-09-15T10:00:00Z",
+      ready_at: null,
+      done_at: null,
+      lines: content.lines.map((line) => ({
+        label: "Setup",
+        local_label: null,
+        options: "",
+        quantity: line.quantity ?? "1",
+        note: line.note ?? "",
+        added: true,
+        note_changed: false,
+      })),
+    }
+  }
+
   function heldFixture(
     options: {
       holdResponse?: () => Promise<Response>
@@ -86,6 +117,7 @@ describe("persisted held sales", () => {
         ) as {
           content: import("@/lib/types").PosHeldCartContent
           idempotency_key: string
+          send_to_kitchen?: boolean
         }
         holds.push(body)
         saved ??= {
@@ -102,6 +134,11 @@ describe("persisted held sales", () => {
           party_name: null,
           line_count: 1,
           estimated_gross: "50.00",
+          order_number: null,
+          order_business_date: null,
+          kitchen_sent_at: null,
+          kitchen_status: null,
+          kitchen_tickets: [],
           created_by_user_id: "owner",
           created_by_name: "Owner",
           updated_by_user_id: "owner",
@@ -114,7 +151,18 @@ describe("persisted held sales", () => {
         }
         if (holds.length === 1 && options.holdResponse)
           return options.holdResponse()
-        return json(saved, 201)
+        // Like the API: the first send numbers the order and returns the
+        // tickets it made; reads return none.
+        return json(
+          body.send_to_kitchen
+            ? {
+                ...saved,
+                order_number: 1,
+                kitchen_tickets: [kitchenTicketFor(body.content)],
+              }
+            : saved,
+          201
+        )
       }
       if (input.endsWith("/api/pos-held-carts/held")) {
         if (init?.method === "PUT") {
@@ -132,6 +180,7 @@ describe("persisted held sales", () => {
             content: body.content,
           }
         }
+        // Nothing changed for the kitchen since the last send.
         return json(saved)
       }
       if (input.endsWith("/api/sales") && init?.method === "POST") {
@@ -155,6 +204,7 @@ describe("persisted held sales", () => {
                 ...saved,
                 order_type: saved.content.order_type ?? null,
                 table_label: saved.content.table_label ?? null,
+                guests: saved.content.guests ?? null,
               },
             ]
           : [],
@@ -378,7 +428,7 @@ describe("persisted held sales", () => {
     })
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
     expect(document.querySelector(".kitchen-ticket-root")?.textContent).toMatch(
-      /Table 4 · Dine in.*1 ×Setup.*No ice/
+      /#1 · Table 4 · Dine in.*1 ×Setup.*No ice/
     )
     window.dispatchEvent(new Event("afterprint"))
 

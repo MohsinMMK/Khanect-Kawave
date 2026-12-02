@@ -2350,17 +2350,27 @@ export type PosHeldCartSummary = {
   estimated_gross: string | null
   order_type: OrderType | null
   table_label: string | null
+  guests: number | null
+  /** The order number, taken when the order first went to the kitchen. */
+  order_number: number | null
+  kitchen_status: HeldKitchenStatus | null
   created_by_user_id: string
   created_by_name: string
   created_at: string
   updated_at: string
 }
+/** Where a held order's kitchen tickets stand (0121); null before any send. */
+export type HeldKitchenStatus = "sent" | "ready" | "served"
 /** The full held cart; the order type and table live in `content`. */
 export type PosHeldCartView = Omit<
   PosHeldCartSummary,
-  "order_type" | "table_label"
+  "order_type" | "table_label" | "guests"
 > & {
   content: PosHeldCartContent
+  order_business_date: string | null
+  kitchen_sent_at: string | null
+  /** The tickets this save sent to the kitchen, to print; empty on reads. */
+  kitchen_tickets: KitchenTicket[]
   updated_by_user_id: string
   consumed_document_id: string | null
   consumed_document_number: string | null
@@ -2393,4 +2403,55 @@ export type PosQuickKeys = {
   pages: PosQuickKeyPage[]
   version: number
   can_edit: boolean
+}
+
+/** The shop's table plan (0121). */
+export type DiningTable = {
+  id: string
+  label: string
+  area: string | null
+  seats: number | null
+  sort_order: number
+  updated_at: string
+}
+export type DiningTableWrite = {
+  label: string
+  area: string | null
+  seats: number | null
+  sort_order?: number
+}
+
+export const KITCHEN_STATIONS = ["kitchen", "bar", "counter"] as const
+export type KitchenStation = (typeof KITCHEN_STATIONS)[number]
+export type KitchenTicketStatus = "new" | "ready" | "done"
+/** Positive quantity: make this many (more). Negative: stop. Zero: note changed. */
+export type KitchenTicketLine = {
+  label: string
+  local_label: string | null
+  options: string
+  quantity: string
+  note: string
+  added: boolean
+  note_changed: boolean
+}
+export type KitchenTicket = {
+  id: string
+  station: KitchenStation
+  status: KitchenTicketStatus
+  held_cart_id: string | null
+  document_id: string | null
+  order_number: number | null
+  order_type: OrderType | null
+  table_label: string | null
+  guests: number | null
+  customer_name: string | null
+  created_by_name: string
+  created_at: string
+  ready_at: string | null
+  done_at: string | null
+  lines: KitchenTicketLine[]
+}
+export type KitchenBoard = {
+  open: KitchenTicket[]
+  done: KitchenTicket[]
 }

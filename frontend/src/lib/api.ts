@@ -82,6 +82,12 @@ import type {
   InventoryLocation,
   LabelPrinter,
   LabelPrinterWrite,
+  DiningTable,
+  DiningTableWrite,
+  KitchenBoard,
+  KitchenStation,
+  KitchenTicket,
+  KitchenTicketStatus,
   LedgerLine,
   Party,
   PartyEntityType,
@@ -904,6 +910,53 @@ export function patchInventoryLocation(
   return apiRequest<InventoryLocation>(
     "PATCH",
     `/api/inventory/locations/${id}`,
+    { body }
+  )
+}
+
+export function fetchDiningTables() {
+  return apiRequest<DiningTable[]>("GET", "/api/dining-tables")
+}
+
+export function createDiningTable(body: DiningTableWrite) {
+  return apiRequest<DiningTable>("POST", "/api/dining-tables", { body })
+}
+
+export function replaceDiningTable(id: string, body: DiningTableWrite) {
+  return apiRequest<DiningTable>(
+    "PUT",
+    `/api/dining-tables/${encodeURIComponent(id)}`,
+    { body }
+  )
+}
+
+export function removeDiningTable(id: string) {
+  return apiRequest<void>(
+    "DELETE",
+    `/api/dining-tables/${encodeURIComponent(id)}`
+  )
+}
+
+export function fetchKitchenBoard(station?: KitchenStation | null) {
+  const query = station ? `?station=${encodeURIComponent(station)}` : ""
+  return apiRequest<KitchenBoard>("GET", `/api/kitchen/board${query}`)
+}
+
+/** The tickets a sale made when it posted, to print. */
+export function fetchSaleKitchenTickets(documentId: string) {
+  return apiRequest<KitchenTicket[]>(
+    "GET",
+    `/api/kitchen/tickets?document_id=${encodeURIComponent(documentId)}`
+  )
+}
+
+export function moveKitchenTicket(
+  id: string,
+  body: { from: KitchenTicketStatus; to: "ready" | "done" | "back" }
+) {
+  return apiRequest<KitchenTicket>(
+    "POST",
+    `/api/kitchen/tickets/${encodeURIComponent(id)}/move`,
     { body }
   )
 }
@@ -2492,6 +2545,8 @@ export function patchWarrantyClaim(
 export function createPosHeldCart(body: {
   idempotency_key: string
   content: PosHeldCartContent
+  /** Send what is new to the kitchen with this save (table service). */
+  send_to_kitchen?: boolean
 }) {
   return apiRequest<PosHeldCartView>("POST", "/api/pos-held-carts", { body })
 }
@@ -2511,6 +2566,7 @@ export function updatePosHeldCart(
   body: {
     expected_version: number
     content: PosHeldCartContent
+    send_to_kitchen?: boolean
   }
 ) {
   return apiRequest<PosHeldCartView>(

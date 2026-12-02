@@ -158,7 +158,7 @@ Owner decision of 18 October 2026:
 ## Café order facts
 
 - Owner decision D2 (2 Dec 2026): a table-service sale keeps how it was served (dine in, takeaway or delivery), its table and guests, and an order number, frozen on the sale and printed on its receipt. A sale without them prints exactly as before.
-- The server gives the order number when the sale posts: 1, 2, 3… for each business date (the sale's transaction date), never reused or changed. An open order on hold has no number yet, so a kitchen ticket printed on hold carries the table, not the number.
+- The server gives the order number when the sale posts: 1, 2, 3… for each business date (the sale's transaction date), never reused or changed. With table service an open order takes its number at its first send to the kitchen (on the shop's business date that day) and the sale keeps that number and date; an order paid without being sent gets its number at payment. A number once given is never taken back, even when the order is discarded.
 - A table and guests (1 to 99) belong to dine in only. Order facts are refused while table service is off and on a sale that fulfils an accepted quotation.
 - Order facts are display only: no ledger, stock or report rule reads them.
 

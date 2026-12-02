@@ -23,6 +23,7 @@ export function useHeldCart(onGuardChange: (guarded: boolean) => void) {
   const createAttempt = useRef<{
     idempotency_key: string
     content: PosHeldCartContent
+    send_to_kitchen?: boolean
   } | null>(null)
   const unknownCreate = useRef(false)
   const [pending, setPending] = useState(false)
@@ -33,8 +34,13 @@ export function useHeldCart(onGuardChange: (guarded: boolean) => void) {
   function isRetained() {
     return pendingRef.current || createAttempt.current !== null
   }
+  /**
+   * Saves the held cart. With `sendToKitchen` (table service) the API also
+   * sends what is new since the last send and returns those tickets.
+   */
   async function save(
-    content: PosHeldCartContent
+    content: PosHeldCartContent,
+    { sendToKitchen = false }: { sendToKitchen?: boolean } = {}
   ): Promise<PosHeldCartView | null> {
     if (
       pendingRef.current ||
@@ -50,12 +56,14 @@ export function useHeldCart(onGuardChange: (guarded: boolean) => void) {
       createAttempt.current = {
         idempotency_key: newIdempotencyKey("held"),
         content: structuredClone(content),
+        ...(sendToKitchen ? { send_to_kitchen: true } : {}),
       }
     try {
       const result = active
         ? await updatePosHeldCart(active.id, {
             expected_version: active.version,
             content,
+            ...(sendToKitchen ? { send_to_kitchen: true } : {}),
           })
         : await createPosHeldCart(createAttempt.current!)
       if (sessionRuntime.getSnapshot().epoch !== epoch.current) return null
@@ -75,6 +83,8 @@ export function useHeldCart(onGuardChange: (guarded: boolean) => void) {
       setUncertain(false)
       setReloadRequired(false)
       void queryClient.invalidateQueries({ queryKey: keys.posHeldCarts })
+      if (result.kitchen_tickets?.length)
+        void queryClient.invalidateQueries({ queryKey: keys.kitchen })
       if (result.status !== "open") {
         // A closed replay acknowledges the save. Returning null preserves the
         // caller's local lines and prevents checkout using the closed link.

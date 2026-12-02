@@ -7,6 +7,7 @@ import {
   Mail01Icon,
   PaletteIcon,
   PrinterIcon,
+  RestaurantTableIcon,
   Settings01Icon,
   Shield01Icon,
   StoreLocation01Icon,
@@ -104,6 +105,12 @@ export const SECTION_OPTIONS: SectionOption[] = [
     icon: GridViewIcon,
   },
   {
+    value: "tables",
+    label: "settings.section.tables",
+    group: "Shop",
+    icon: RestaurantTableIcon,
+  },
+  {
     value: "team",
     label: "settings.section.team",
     group: "Shop",
@@ -168,6 +175,7 @@ export function useSettingsSections() {
       )
         return false
       if (section.value === "warranty") return warrantiesEnabled !== false
+      if (section.value === "tables") return false
       return true
     }
     return settingsSectionVisible(section.value, {
@@ -175,6 +183,7 @@ export function useSettingsSections() {
       capabilities: user.capabilities,
       warrantiesEnabled,
       managed: user.identity?.kind === "managed",
+      tableServiceEnabled: settings.data?.capabilities.table_service,
     })
   })
   const sectionsIn = (group: SectionGroupName) =>

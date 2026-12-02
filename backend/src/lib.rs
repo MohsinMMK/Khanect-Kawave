@@ -136,6 +136,8 @@ mod live_tests_stock_docs;
 #[cfg(test)]
 mod live_tests_stocktakes;
 #[cfg(test)]
+mod live_tests_tables_kitchen;
+#[cfg(test)]
 mod live_tests_tenancy;
 #[cfg(test)]
 mod live_tests_upgrade;

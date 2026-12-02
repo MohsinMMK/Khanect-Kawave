@@ -1,0 +1,523 @@
+//! Tables and kitchen tickets (café step P3, 0121) on owned disposable
+//! databases only. Never execute these against a developer or production
+//! database.
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+use crate::bootstrap_owner;
+use crate::domain::pos_held_carts::{HeldCartLink, HeldCartPostingLink};
+use crate::domain::sale::{SaleCommand, post_sale_authorized_command};
+use crate::domain::transaction_date::DateInput;
+use crate::test_support::{
+    LIVE_DB, OwnedTestPostgres, SessionCookies, cookies_from, json_body, json_request, send,
+    wait_until_ready,
+};
+
+async fn call(
+    router: &axum::Router,
+    method: Method,
+    path: &str,
+    body: Value,
+    cookies: &SessionCookies,
+) -> (StatusCode, Value) {
+    let response = send(
+        router.clone(),
+        json_request(method, path, body, Some(cookies), true),
+    )
+    .await;
+    let status = response.status();
+    (status, json_body(response).await)
+}
+
+async fn login(router: &axum::Router, username: &str, password: &str) -> SessionCookies {
+    let response = send(
+        router.clone(),
+        json_request(
+            Method::POST,
+            "/api/auth/login",
+            json!({"username": username, "password": password}),
+            None,
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    cookies_from(&response)
+}
+
+/// An owner and a cashier in a restaurant with table service on.
+async fn restaurant(
+    router: &axum::Router,
+    pool: &PgPool,
+) -> (SessionCookies, SessionCookies, String) {
+    bootstrap_owner(pool, "kitchen_owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE shop_settings SET business_profile = 'restaurant',
+                capability_device_identity = FALSE, capability_trade_ins = FALSE,
+                capability_warranties = FALSE, capability_table_service = TRUE
+          WHERE id = 1",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let owner = login(router, "kitchen_owner", "correct-horse-battery").await;
+    let (status, created) = call(
+        router,
+        Method::POST,
+        "/api/users",
+        json!({"username": "kitchen_cashier", "password": "kitchen-password-1", "role": "cashier"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let cashier = login(router, "kitchen_cashier", "kitchen-password-1").await;
+    let id = sqlx::query_scalar("SELECT id FROM users WHERE username = 'kitchen_owner'")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    (owner, cashier, id)
+}
+
+fn labels(tables: &Value) -> Vec<String> {
+    tables
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|table| table["label"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn the_table_plan_is_kept_by_the_owner_and_read_by_staff() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    let (owner, cashier, _) = restaurant(&router, &pool).await;
+
+    let mut ids = Vec::new();
+    for (label, area, seats) in [
+        (" T1 ", json!("Terrace"), json!(4)),
+        ("T2", json!("  "), Value::Null),
+        ("Bar 1", json!("Inside"), json!(2)),
+    ] {
+        let (status, created) = call(
+            &router,
+            Method::POST,
+            "/api/dining-tables",
+            json!({"label": label, "area": area, "seats": seats}),
+            &owner,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        ids.push(created["id"].as_str().unwrap().to_owned());
+    }
+    let (status, listed) = call(
+        &router,
+        Method::GET,
+        "/api/dining-tables",
+        Value::Null,
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(labels(&listed), ["T1", "T2", "Bar 1"]);
+    assert_eq!(listed[0]["area"], "Terrace");
+    assert_eq!(listed[1]["area"], Value::Null, "a blank area is no area");
+    assert_eq!(listed[2]["sort_order"], json!(2));
+
+    // Names are unique whatever their case; seats are 1 to 99.
+    for (body, expected) in [
+        (json!({"label": "t1"}), StatusCode::CONFLICT),
+        (json!({"label": "T9", "seats": 0}), StatusCode::BAD_REQUEST),
+        (
+            json!({"label": "T9", "seats": 100}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (json!({"label": "   "}), StatusCode::BAD_REQUEST),
+        (json!({"label": "x".repeat(41)}), StatusCode::BAD_REQUEST),
+    ] {
+        let (status, error) = call(&router, Method::POST, "/api/dining-tables", body, &owner).await;
+        assert_eq!(status, expected, "{error}");
+    }
+
+    // Staff who sell read the plan but do not change it.
+    let (status, _) = call(
+        &router,
+        Method::POST,
+        "/api/dining-tables",
+        json!({"label": "T5"}),
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let path = format!("/api/dining-tables/{}", ids[1]);
+    let (status, _) = call(&router, Method::DELETE, &path, Value::Null, &cashier).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The owner renames, moves and removes tables.
+    let (status, changed) = call(
+        &router,
+        Method::PUT,
+        &path,
+        json!({"label": "T2", "area": "Terrace", "seats": 6, "sort_order": 0}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["seats"], json!(6));
+    let (status, _) = call(
+        &router,
+        Method::PUT,
+        &path,
+        json!({"label": "BAR 1"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, listed) = call(
+        &router,
+        Method::GET,
+        "/api/dining-tables",
+        Value::Null,
+        &owner,
+    )
+    .await;
+    assert_eq!(
+        labels(&listed),
+        ["T1", "T2", "Bar 1"],
+        "ties keep their names in order"
+    );
+    let first = format!("/api/dining-tables/{}", ids[0]);
+    let (status, _) = call(&router, Method::DELETE, &first, Value::Null, &owner).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(&router, Method::DELETE, &first, Value::Null, &owner).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, listed) = call(
+        &router,
+        Method::GET,
+        "/api/dining-tables",
+        Value::Null,
+        &owner,
+    )
+    .await;
+    assert_eq!(labels(&listed), ["T2", "Bar 1"]);
+    let audits: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE entity_type = 'dining_table'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(audits, 5, "three adds, one change and one removal");
+}
+
+async fn menu_item(
+    router: &axum::Router,
+    owner: &SessionCookies,
+    name: &str,
+    station: &str,
+) -> String {
+    let (status, product) = call(
+        router,
+        Method::POST,
+        "/api/products",
+        json!({"name": name, "station": station}),
+        owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{product}");
+    let path = format!("/api/products/{}/variants", product["id"].as_str().unwrap());
+    let (status, variant) = call(
+        router,
+        Method::POST,
+        &path,
+        json!({"sku": format!("MTO-{name}"), "name": "Regular", "tracking_mode": "quantity",
+               "condition_default": "new", "reference_cost": "2.00",
+               "stock_mode": "made_to_order"}),
+        owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{variant}");
+    variant["id"].as_str().unwrap().to_owned()
+}
+
+fn line(id: &str, variant: &str, quantity: &str, note: Option<&str>) -> Value {
+    let mut line = json!({"client_line_id": id, "kind": "accessory", "variant_id": variant,
+                          "quantity": quantity, "unit_price": "10.00"});
+    if let Some(note) = note {
+        line["note"] = json!(note);
+    }
+    line
+}
+
+fn order(lines: Vec<Value>) -> Value {
+    json!({"schema_version": 1, "party_id": "kitchen-customer", "order_type": "dine_in",
+           "table_label": "T4", "guests": 2, "lines": lines})
+}
+
+fn by_station<'a>(tickets: &'a Value, station: &str) -> &'a Value {
+    tickets
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|ticket| ticket["station"] == station)
+        .unwrap_or_else(|| panic!("no {station} ticket in {tickets}"))
+}
+
+async fn move_ticket(
+    router: &axum::Router,
+    cookies: &SessionCookies,
+    id: &Value,
+    from: &str,
+    to: &str,
+) -> (StatusCode, Value) {
+    call(
+        router,
+        Method::POST,
+        &format!("/api/kitchen/tickets/{}/move", id.as_str().unwrap()),
+        json!({"from": from, "to": to}),
+        cookies,
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    let (owner, cashier, owner_id) = restaurant(&router, &pool).await;
+    sqlx::raw_sql(
+        "INSERT INTO accounting_periods (id, name, starts_on, ends_on, status)
+         VALUES ('kitchen-period', 'Kitchen', '1900-01-01', '2200-12-31', 'open');
+         INSERT INTO parties (id, display_name, is_customer, is_supplier, is_active)
+         VALUES ('kitchen-customer', 'Kitchen Customer', TRUE, FALSE, TRUE);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let burger = menu_item(&router, &owner, "Burger", "kitchen").await;
+    let latte = menu_item(&router, &owner, "Latte", "bar").await;
+
+    // Holding without sending tells the kitchen nothing and takes no number.
+    let (status, held) = call(
+        &router,
+        Method::POST,
+        "/api/pos-held-carts",
+        json!({"idempotency_key": "kitchen-order",
+               "content": order(vec![line("l1", &burger, "1", Some("No onions"))])}),
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{held}");
+    assert_eq!(held["order_number"], Value::Null);
+    assert_eq!(held["kitchen_tickets"], json!([]));
+    let held_path = format!("/api/pos-held-carts/{}", held["id"].as_str().unwrap());
+
+    // The first send takes order number 1 and makes one ticket per station.
+    let (status, sent) = call(
+        &router,
+        Method::PUT,
+        &held_path,
+        json!({"expected_version": 1, "send_to_kitchen": true,
+               "content": order(vec![line("l1", &burger, "1", Some("No onions")),
+                                     line("l2", &latte, "2", None)])}),
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    assert_eq!(sent["order_number"], json!(1));
+    let tickets = &sent["kitchen_tickets"];
+    assert_eq!(tickets.as_array().unwrap().len(), 2, "{tickets}");
+    let kitchen = by_station(tickets, "kitchen").clone();
+    let bar = by_station(tickets, "bar").clone();
+    assert_eq!(kitchen["order_number"], json!(1));
+    assert_eq!(kitchen["table_label"], "T4");
+    assert_eq!(kitchen["guests"], json!(2));
+    assert_eq!(kitchen["customer_name"], "Kitchen Customer");
+    assert_eq!(kitchen["lines"][0]["label"], "Burger · Regular");
+    assert_eq!(kitchen["lines"][0]["quantity"], "1");
+    assert_eq!(kitchen["lines"][0]["note"], "No onions");
+    assert_eq!(kitchen["lines"][0]["added"], json!(true));
+    assert_eq!(bar["lines"][0]["quantity"], "2");
+
+    // A second send carries only what changed: one more burger, the lattes stopped.
+    let (status, resent) = call(
+        &router,
+        Method::PUT,
+        &held_path,
+        json!({"expected_version": 2, "send_to_kitchen": true,
+               "content": order(vec![line("l1", &burger, "2", Some("No onions"))])}),
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{resent}");
+    assert_eq!(
+        resent["order_number"],
+        json!(1),
+        "the order keeps its number"
+    );
+    let more = by_station(&resent["kitchen_tickets"], "kitchen").clone();
+    let stop = by_station(&resent["kitchen_tickets"], "bar").clone();
+    assert_eq!(more["lines"][0]["quantity"], "1");
+    assert_eq!(more["lines"][0]["added"], json!(false));
+    assert_eq!(stop["lines"][0]["quantity"], "-2");
+    // Sending again with nothing changed makes no ticket.
+    let (status, quiet) = call(
+        &router,
+        Method::PUT,
+        &held_path,
+        json!({"expected_version": 3, "send_to_kitchen": true,
+               "content": order(vec![line("l1", &burger, "2", Some("No onions"))])}),
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{quiet}");
+    assert_eq!(quiet["kitchen_tickets"], json!([]));
+
+    // The board shows open tickets oldest first, per station on request.
+    let (status, board) = call(
+        &router,
+        Method::GET,
+        "/api/kitchen/board",
+        Value::Null,
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{board}");
+    assert_eq!(board["open"].as_array().unwrap().len(), 4);
+    assert_eq!(board["done"], json!([]));
+    let (_, bar_board) = call(
+        &router,
+        Method::GET,
+        "/api/kitchen/board?station=bar",
+        Value::Null,
+        &cashier,
+    )
+    .await;
+    assert_eq!(bar_board["open"].as_array().unwrap().len(), 2);
+    let (status, _) = call(
+        &router,
+        Method::GET,
+        "/api/kitchen/board?station=grill",
+        Value::Null,
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Tickets move new -> ready -> done and step back; a stale screen is refused.
+    let (status, ready) = move_ticket(&router, &cashier, &kitchen["id"], "new", "ready").await;
+    assert_eq!(status, StatusCode::OK, "{ready}");
+    assert_eq!(ready["status"], "ready");
+    let (status, stale) = move_ticket(&router, &owner, &kitchen["id"], "new", "ready").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{stale}");
+    let (status, _) = move_ticket(&router, &cashier, &kitchen["id"], "ready", "ready").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, served) = move_ticket(&router, &cashier, &kitchen["id"], "ready", "done").await;
+    assert_eq!(served["status"], "done");
+    let (_, back) = move_ticket(&router, &cashier, &kitchen["id"], "done", "back").await;
+    assert_eq!(
+        back["status"], "ready",
+        "a served ticket steps back to ready"
+    );
+    let (_, back) = move_ticket(&router, &cashier, &kitchen["id"], "ready", "back").await;
+    assert_eq!(back["status"], "new");
+    assert_eq!(back["ready_at"], Value::Null);
+    // The lattes' stop is acknowledged straight to done; back goes to new.
+    let (_, got) = move_ticket(&router, &cashier, &stop["id"], "new", "done").await;
+    assert_eq!(got["status"], "done");
+    let (_, back) = move_ticket(&router, &cashier, &stop["id"], "done", "back").await;
+    assert_eq!(back["status"], "new");
+    let (_, _) = move_ticket(&router, &cashier, &stop["id"], "new", "done").await;
+    let (_, board) = call(
+        &router,
+        Method::GET,
+        "/api/kitchen/board",
+        Value::Null,
+        &cashier,
+    )
+    .await;
+    assert_eq!(board["open"].as_array().unwrap().len(), 3);
+    assert_eq!(board["done"][0]["id"], stop["id"]);
+    // Open orders show how far the kitchen is.
+    let (_, page) = call(
+        &router,
+        Method::GET,
+        "/api/pos-held-carts/page",
+        Value::Null,
+        &owner,
+    )
+    .await;
+    assert_eq!(page["items"][0]["order_number"], json!(1), "{page}");
+    assert_eq!(page["items"][0]["kitchen_status"], "sent", "{page}");
+
+    // The sale keeps the order number and tells the kitchen only what it lacks:
+    // a third burger.
+    let posted = post_sale_authorized_command(
+        &pool,
+        &owner_id,
+        true,
+        true,
+        SaleCommand {
+            request: serde_json::from_value(json!({
+                "idempotency_key": "kitchen-sale",
+                "period_id": "kitchen-period",
+                "party_id": "kitchen-customer",
+                "service": {"order_type": "dine_in", "table_label": "T4", "guests": 2},
+                "lines": [{"kind": "accessory", "variant_id": burger,
+                           "quantity": "3", "unit_price": "10.00"}],
+                "settlements": [{"method": "bank_transfer", "amount": "30.00"}],
+            }))
+            .unwrap(),
+            date_input: DateInput::default(),
+            draft: None,
+            held_cart: Some(HeldCartPostingLink {
+                link: HeldCartLink {
+                    held_cart_id: held["id"].as_str().unwrap().into(),
+                    held_cart_version: 4,
+                },
+                sees_all: true,
+            }),
+        },
+    )
+    .await
+    .expect("the held order posts");
+    let path = format!("/api/kitchen/tickets?document_id={}", posted.id);
+    let (status, sale_tickets) = call(&router, Method::GET, &path, Value::Null, &cashier).await;
+    assert_eq!(status, StatusCode::OK, "{sale_tickets}");
+    let sale_ticket = by_station(&sale_tickets, "kitchen");
+    assert_eq!(sale_tickets.as_array().unwrap().len(), 1, "{sale_tickets}");
+    assert_eq!(sale_ticket["order_number"], json!(1));
+    assert_eq!(sale_ticket["lines"][0]["quantity"], "1");
+    let number: Option<i32> = sqlx::query_scalar(
+        "SELECT order_number FROM document_issue_service_facts WHERE document_id = $1",
+    )
+    .bind(&posted.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(number, Some(1));
+
+    // Tickets keep what they say and are never removed.
+    for statement in [
+        "UPDATE kitchen_tickets SET table_label = 'T9'",
+        "DELETE FROM kitchen_tickets",
+        "UPDATE kitchen_ticket_lines SET quantity = 5",
+    ] {
+        assert!(
+            sqlx::query(statement).execute(&pool).await.is_err(),
+            "{statement}"
+        );
+    }
+    let held_number = sqlx::query("UPDATE pos_held_carts SET order_number = 7 WHERE id = $1")
+        .bind(held["id"].as_str().unwrap())
+        .execute(&pool)
+        .await;
+    assert!(held_number.is_err(), "a held order keeps its number");
+}

@@ -3,11 +3,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
-import { discardPosHeldCart, fetchPosHeldCartPage } from "@/lib/api"
+import {
+  discardPosHeldCart,
+  fetchDiningTables,
+  fetchPosHeldCartPage,
+} from "@/lib/api"
 import type { PosHeldCartSummary } from "@/lib/types"
 import { HeldCartsList } from "./held-carts-list"
 vi.mock("@/lib/api", () => ({
   discardPosHeldCart: vi.fn(),
+  fetchDiningTables: vi.fn(),
   fetchPosHeldCartPage: vi.fn(),
 }))
 const cart: PosHeldCartSummary = {
@@ -20,12 +25,15 @@ const cart: PosHeldCartSummary = {
   estimated_gross: "30.00",
   order_type: null,
   table_label: null,
+  guests: null,
+  order_number: null,
+  kitchen_status: null,
   created_by_user_id: "cashier",
   created_by_name: "Cashier name",
   created_at: "2026-10-09T22:50:43Z",
   updated_at: "2026-10-10T09:00:00Z",
 }
-function setup(booksRole: boolean, locked = false) {
+function setup(booksRole: boolean, locked = false, tables = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -39,6 +47,7 @@ function setup(booksRole: boolean, locked = false) {
       locked={locked}
       isLocked={() => locked}
       onResume={onResume}
+      tables={tables}
     />,
     { wrapper }
   )
@@ -49,6 +58,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ items: [cart], next_cursor: null })
   vi.mocked(discardPosHeldCart).mockReset().mockResolvedValue(undefined)
+  vi.mocked(fetchDiningTables).mockReset().mockResolvedValue([])
 })
 describe("held list scope, paging and history-safe discard", () => {
   it("labels server scope and only shows the creator to books roles", async () => {
@@ -150,5 +160,51 @@ describe("held list scope, paging and history-safe discard", () => {
       "No held sales yet. Hold a sale to save it here and come back to it later."
     )
     expect(empty.closest('[data-slot="database-empty"]')).not.toBeNull()
+  })
+
+  it("lists open orders in table plan order with number, area and kitchen state", async () => {
+    const plan = [
+      { label: "T1", area: "Terrace", sort_order: 0 },
+      { label: "T2", area: "Inside", sort_order: 1 },
+      { label: "T3", area: "Terrace", sort_order: 2 },
+    ].map((table, index) => ({
+      id: `table-${index}`,
+      seats: 4,
+      updated_at: "2026-12-02T09:00:00Z",
+      ...table,
+    }))
+    vi.mocked(fetchDiningTables).mockResolvedValue(plan)
+    const order = (
+      id: string,
+      table: string | null,
+      number: number | null
+    ) => ({
+      ...cart,
+      id,
+      order_type: "dine_in" as const,
+      table_label: table,
+      order_number: number,
+      guests: 2,
+      kitchen_status: number ? ("sent" as const) : null,
+    })
+    vi.mocked(fetchPosHeldCartPage).mockResolvedValue({
+      items: [
+        order("walk-in", null, null),
+        order("t2", "T2", 7),
+        order("t3", "t3", 8),
+        order("t1", "T1", null),
+      ],
+      next_cursor: null,
+    })
+    setup(false, false, true)
+    await screen.findByRole("rowheader", { name: "#7 · Table T2" })
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("rowheader").map((cell) => cell.textContent)
+      ).toEqual(["Table T1", "#8 · Table t3", "#7 · Table T2", "Customer"])
+    )
+    expect(screen.getAllByText("Terrace")).toHaveLength(2)
+    expect(screen.getByText("Inside")).toBeInTheDocument()
+    expect(screen.getAllByText("In the kitchen")).toHaveLength(2)
   })
 })

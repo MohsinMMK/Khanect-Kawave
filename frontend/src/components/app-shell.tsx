@@ -38,6 +38,7 @@ import {
   DeliveryReturn01Icon,
   GridViewIcon,
   Home01Icon,
+  ChefHatIcon,
   FileDollarIcon,
   Invoice01Icon,
   Money01Icon,
@@ -139,6 +140,7 @@ type AppPath =
   | "/sell"
   | "/invoices"
   | "/quotes"
+  | "/kitchen"
   | "/catalog"
   | "/stock-movements"
   | "/stocktakes"
@@ -163,6 +165,11 @@ type NavDestination = {
   icon: typeof Home01Icon
   roles: Role[]
   capability?: keyof RetailCapabilities
+  /**
+   * The capability is off unless the shop turned it on (table service), so
+   * the page stays hidden until the shop's settings say it is on.
+   */
+  optIn?: true
   /** False keeps the page out of its section's phone dock. */
   dock?: false
 }
@@ -265,6 +272,14 @@ const NAV_PANELS: NavPanel[] = [
         label: "nav.quotes",
         icon: FileDollarIcon,
         roles: ALL_ROLES,
+      },
+      {
+        to: "/kitchen",
+        label: "nav.kitchen",
+        icon: ChefHatIcon,
+        roles: ALL_ROLES,
+        capability: "table_service",
+        optIn: true,
       },
       {
         to: "/warranties",
@@ -603,7 +618,9 @@ function canAccessDestination(
   return (
     canRole(role, destination.roles) &&
     (!destination.capability ||
-      capabilities?.[destination.capability] !== false)
+      (destination.optIn
+        ? capabilities?.[destination.capability] === true
+        : capabilities?.[destination.capability] !== false))
   )
 }
 
@@ -1807,6 +1824,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     pathname === "/quotes" ||
     pathname.startsWith("/quotes/") ||
     pathname === "/money" ||
+    pathname === "/kitchen" ||
     pathname === "/accounting" ||
     pathname === "/reports" ||
     pathname === "/lots" ||

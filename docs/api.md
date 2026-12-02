@@ -916,10 +916,10 @@ Server-saved Sell working state, separate from invoice drafts and legacy `sales_
 
 | Method | Route | Request → response |
 | --- | --- | --- |
-| POST | `/api/pos-held-carts` | `{idempotency_key, content}` → 201 `PosHeldCartView` |
+| POST | `/api/pos-held-carts` | `{idempotency_key, content, send_to_kitchen?}` → 201 `PosHeldCartView` |
 | GET | `/api/pos-held-carts/page?mine=&search=&cursor=&limit=` | `{items: PosHeldCartSummary[], next_cursor}`; open only; default 50, 1–100 |
 | GET | `/api/pos-held-carts/{id}` | `PosHeldCartView`, including closed states |
-| PUT | `/api/pos-held-carts/{id}` | `{expected_version, content}` → version + 1; `409 pos_held_cart_changed` / `pos_held_cart_closed` |
+| PUT | `/api/pos-held-carts/{id}` | `{expected_version, content, send_to_kitchen?}` → version + 1; `409 pos_held_cart_changed` / `pos_held_cart_closed` |
 | DELETE | `/api/pos-held-carts/{id}?expected_version=` | Soft discard → 204; stale `409 pos_held_cart_changed`; consumed `409 pos_held_cart_closed` |
 
 ```json
@@ -942,6 +942,33 @@ Server-saved Sell working state, separate from invoice drafts and legacy `sales_
 - On resume, refresh labels, pack conversion and prices; keep a saved till only if it is still open and permitted.
 
 `PosHeldCartView` mirrors `InvoiceDraftView`. `PosHeldCartSummary`: `id, status, version, party_id, party_name, line_count, estimated_gross, created_by_user_id, created_by_name, created_at, updated_at`.
+
+Tables and kitchen (café step P3, migration 0121):
+
+- Content may also keep `guests` (1–99, dine in only, like `table_label`). `send_to_kitchen: true` on a create or update saves the order, then makes one kitchen ticket per station (Kitchen, Bar, Counter; a product with station `none` goes to Kitchen) holding only what changed since the kitchen tickets already made for this order: accessory lines added or raised, lowered or removed (negative quantities) and changed notes (quantity 0). Service and device lines never go to the kitchen. Refused (`400`) while table service is off. The first send that has something to send gives the order the next 0120 order number for the shop's business date; later sends and the sale keep it. A send with nothing new makes no ticket. A retried create with the same key returns the tickets the first request made.
+- `PosHeldCartView` adds `guests`, `order_number`, `order_business_date`, `kitchen_sent_at`, `kitchen_status` (`sent` while any ticket is new, `ready` while any is ready, `served` when all are done; `null` before any send) and `kitchen_tickets` (the tickets this request made, to print; empty on reads). `PosHeldCartSummary` adds `guests`, `order_number` and `kitchen_status`.
+- A sale that posts with `service` makes tickets for what the kitchen does not have yet: everything for a direct sale, or only what the held order it completes (the `held_cart` link) never sent. It keeps the held order's number and date when it had one.
+
+#### Dining tables
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/dining-tables` | Owner, accountant or cashier; `DiningTable[]` in plan order (`sort_order`, then name) |
+| POST | `/api/dining-tables` | `business_configure`; `{label, area?, seats?, sort_order?}` → 201 `DiningTable`; a new table goes last when `sort_order` is absent |
+| PUT | `/api/dining-tables/{id}` | `business_configure`; same body, replaces the table (an absent `sort_order` keeps its place) → `DiningTable`; missing → `404` "Table not found." |
+| DELETE | `/api/dining-tables/{id}` | `business_configure`; removes the table → 204; missing → `404` |
+
+`DiningTable`: `id, label, area, seats, sort_order, updated_at`. `label` is trimmed, 1–40 characters and unique ignoring case (`409` "Another table already has this name."); a blank `area` is none, otherwise 1–40 characters; `seats` is 1–99 or `null`; at most 300 tables. Held orders and sales keep the table as text, so changing or removing a table changes nothing they say. Each change is audited (`dining_table`).
+
+#### Kitchen tickets
+
+| Method | Route | Request → response |
+| --- | --- | --- |
+| GET | `/api/kitchen/board?station=` | `sales_document_read`; `{open, done}`: up to 200 new and ready tickets oldest first, and the 30 most recently done; `station` (`kitchen`, `bar`, `counter`) narrows both, anything else `400` "Choose kitchen, bar or counter." |
+| GET | `/api/kitchen/tickets?document_id=` | `sales_document_read`; the tickets that sale made, to reprint |
+| POST | `/api/kitchen/tickets/{id}/move` | `sales_document_write`; `{from, to}` → `KitchenTicket`. `to` is `ready` (from new), `done` (from new or ready) or `back` (ready → new; done → ready if it had been ready, else new). `from` must be the ticket's current status, else `409` "Someone else already moved this ticket."; any other move `400` "This ticket cannot move there."; missing `404` |
+
+`KitchenTicket`: `id, station, status (new|ready|done), held_cart_id, document_id, order_number, order_type, table_label, guests, customer_name, created_by_name, created_at, ready_at, done_at, lines`. Each line: `label` (item and size, frozen), `local_label` (second-language name or `null`), `options` (frozen text), `quantity` (decimal string: positive to make, negative to stop, `0` for a changed note), `note`, `added` (new to the kitchen), `note_changed`. Tickets and their lines never change apart from the status and its stamps, and are never deleted. Moves are audited (`kitchen_ticket`).
 
 ### Sales work (quotations, orders, held carts)
 
