@@ -234,6 +234,28 @@ pub async fn create_label_printer(
         tx.commit().await?;
         return Ok(printer);
     }
+    // The key may belong to a printer added and then removed: its row is
+    // gone but its create audit keeps the key, so a late retry does not add
+    // the printer again.
+    let removed_hash: Option<String> = sqlx::query_scalar(
+        "SELECT payload ->> 'request_hash' FROM audit_events
+         WHERE entity_type = 'label_printer' AND action = 'label_printer.create'
+           AND actor_user_id = $1 AND payload ->> 'idempotency_key' = $2
+         LIMIT 1",
+    )
+    .bind(actor_id)
+    .bind(key)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
+    if let Some(removed_hash) = removed_hash {
+        if removed_hash != hash {
+            return Err(AppError::idempotency_mismatch());
+        }
+        return Err(AppError::conflict(
+            "This printer was added and has since been removed. Add it again as a new printer.",
+        ));
+    }
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM label_printers")
         .fetch_one(&mut *tx)
         .await?;
@@ -264,7 +286,7 @@ pub async fn create_label_printer(
         actor_id,
         "label_printer.create",
         &id,
-        serde_json::json!({ "after": printer }),
+        serde_json::json!({ "after": printer, "idempotency_key": key, "request_hash": hash }),
     )
     .await?;
     tx.commit().await?;

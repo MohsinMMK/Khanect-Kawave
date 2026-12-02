@@ -400,8 +400,17 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
                 brand_has_logo: row.try_get("brand_has_logo")?,
                 category_name: row.try_get("category_name")?,
                 // Specs only describe the item; a product with unreadable
-                // saved attributes still sells.
-                attributes: serde_json::from_value(row.try_get("attributes")?).unwrap_or_default(),
+                // saved attributes still sells, and the log names it.
+                attributes: serde_json::from_value(row.try_get("attributes")?).unwrap_or_else(
+                    |error| {
+                        tracing::warn!(
+                            product_id = row.try_get::<String, _>("product_id").unwrap_or_default(),
+                            %error,
+                            "sell variant attributes could not be read"
+                        );
+                        Default::default()
+                    },
+                ),
             })
         })
         .collect()

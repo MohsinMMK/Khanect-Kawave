@@ -1739,6 +1739,27 @@ fn refuse_purchasing_source(role: Role, source: Option<&PropertySource>) -> Resu
     Ok(())
 }
 
+/// Refuses a lookup or rollup that reads a field the role cannot see: the
+/// value would stay hidden from the person who chose it.
+async fn refuse_hidden_source(
+    tx: &mut Transaction<'_, Postgres>,
+    role: Role,
+    source: Option<&PropertySource>,
+) -> Result<(), AppError> {
+    let Some(crate::domain::property_lookups::SourceField::Property(field_id)) =
+        source.and_then(|source| source.field.as_ref())
+    else {
+        return Ok(());
+    };
+    let field = load_property(tx, field_id).await?;
+    if !field.visible_to(role) {
+        return Err(AppError::validation(
+            "You cannot read that field, so it cannot be looked up. Choose another field.",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn create_custom_property(
     pool: &PgPool,
     actor_id: &str,
@@ -1766,6 +1787,7 @@ pub async fn create_custom_property(
     )
     .await?;
     refuse_purchasing_source(role, source.as_ref())?;
+    refuse_hidden_source(&mut tx, role, source.as_ref()).await?;
     let hash = create_hash(
         &write,
         &name,
@@ -1872,6 +1894,9 @@ pub async fn change_custom_property(
         (None, kept) => kept.clone(),
     };
     refuse_purchasing_source(role, source.as_ref())?;
+    if write.source.is_some() {
+        refuse_hidden_source(&mut tx, role, source.as_ref()).await?;
+    }
     if new_type != before.property_type {
         require_no_readers(&mut tx, id).await?;
         let changed = change_type(

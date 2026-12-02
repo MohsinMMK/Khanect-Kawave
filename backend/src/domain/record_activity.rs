@@ -16,6 +16,9 @@ use crate::error::AppError;
 
 /// The most changes one read returns.
 pub const RECORD_ACTIVITY_LIMIT: i64 = 100;
+/// Rows read to fill one page after the role's filters drop some; a cashier
+/// can lose many rows to hidden actions, so the scan reads further back.
+const RECORD_ACTIVITY_SCAN: i64 = RECORD_ACTIVITY_LIMIT * 5;
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct ActivityActor {
@@ -55,9 +58,10 @@ const ACTIVITY_SQL: &str = concat!(
      LEFT JOIN users u ON u.id = a.actor_user_id
      LEFT JOIN custom_properties p
        ON a.entity_type = 'custom_property' AND p.id = a.entity_id
-     WHERE (a.entity_type = $1 AND a.entity_id = $2)
+     WHERE ((a.entity_type = $1 AND a.entity_id = $2)
         OR (a.entity_type = 'custom_property' AND a.action = 'custom_property.set_value'
-            AND a.payload ->> 'record_id' = $2 AND a.payload ->> 'record_kind' = $3)
+            AND a.payload ->> 'record_id' = $2 AND a.payload ->> 'record_kind' = $3
+            AND a.entity_id <> ALL($5)))
      ORDER BY a.occurred_at DESC, a.id DESC
      LIMIT $4"
 );
@@ -75,21 +79,28 @@ pub async fn record_activity(
     if found == 0 {
         return Err(AppError::not_found("Record not found."));
     }
-    let rows = sqlx::query(ACTIVITY_SQL)
-        .bind(kind.entity_type())
-        .bind(record_id)
-        .bind(kind.as_str())
-        .bind(RECORD_ACTIVITY_LIMIT)
-        .fetch_all(pool)
-        .await?;
     // A value edit on a property hidden from the role is left out whole.
     let mut hidden = crate::domain::custom_properties::hidden_property_ids(pool, role).await?;
     if role == Role::Cashier {
         // Nor does a cashier see links to purchases or purchase orders.
         hidden.extend(crate::domain::custom_properties::purchasing_link_property_ids(pool).await?);
     }
-    let mut activity = Vec::with_capacity(rows.len());
+    // Hidden properties are left out in SQL; the remaining role filters run
+    // below, so the scan reads past the page size and the page is cut after
+    // filtering. Otherwise hidden rows would use up the page.
+    let rows = sqlx::query(ACTIVITY_SQL)
+        .bind(kind.entity_type())
+        .bind(record_id)
+        .bind(kind.as_str())
+        .bind(RECORD_ACTIVITY_SCAN)
+        .bind(&hidden)
+        .fetch_all(pool)
+        .await?;
+    let mut activity = Vec::with_capacity(rows.len().min(RECORD_ACTIVITY_LIMIT as usize));
     for row in rows {
+        if activity.len() >= RECORD_ACTIVITY_LIMIT as usize {
+            break;
+        }
         let action: String = row.try_get("action")?;
         if role == Role::Cashier && hidden_from_cashier(&action) {
             continue;
@@ -126,9 +137,16 @@ pub async fn record_activity(
                 continue;
             }
             if role == Role::Cashier {
-                mine.into_iter()
+                let visible: Vec<FieldChange> = mine
+                    .into_iter()
                     .filter(|change| !hidden_field_from_cashier(&change.field))
-                    .collect()
+                    .collect();
+                // An edit only to fields a cashier may not read is left out,
+                // not shown as an edit with no changes.
+                if changed && visible.is_empty() {
+                    continue;
+                }
+                visible
             } else {
                 mine
             }

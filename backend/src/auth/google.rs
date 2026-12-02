@@ -46,6 +46,8 @@ const MAX_TOKEN_AGE_SECS: i64 = CONFIRM_WINDOW_SECS;
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 const MAX_ID_TOKEN_BYTES: usize = 16 * 1024;
 const JWKS_MIN_REFETCH: Duration = Duration::from_secs(30);
+/// How long a failed key fetch is trusted before Google is called again.
+const JWKS_FAILURE_BACKOFF: Duration = Duration::from_secs(5);
 const JWKS_DEFAULT_TTL: Duration = Duration::from_secs(3600);
 const JWKS_MAX_TTL: Duration = Duration::from_secs(24 * 3600);
 const PURGE_BATCH: i64 = 500;
@@ -157,8 +159,10 @@ struct GoogleClient {
     /// network call, so sign-ins with known keys never wait on Google.
     jwks: tokio::sync::Mutex<Option<JwksCache>>,
     /// One key fetch at a time (AUTH-3): waiters re-read the cache the
-    /// first fetch filled instead of calling Google again.
-    jwks_fetch: tokio::sync::Mutex<()>,
+    /// first fetch filled instead of calling Google again. It also keeps
+    /// when the last fetch failed, so waiters behind a failed fetch do not
+    /// each call Google again in turn.
+    jwks_fetch: tokio::sync::Mutex<Option<Instant>>,
 }
 
 impl std::fmt::Debug for GoogleConfig {
@@ -219,7 +223,7 @@ impl GoogleConfig {
                 jwks_endpoint: JWKS_ENDPOINT.to_string(),
                 http,
                 jwks: tokio::sync::Mutex::new(None),
-                jwks_fetch: tokio::sync::Mutex::new(()),
+                jwks_fetch: tokio::sync::Mutex::new(None),
             }),
         }))
     }
@@ -248,7 +252,7 @@ impl GoogleConfig {
                 jwks_endpoint,
                 http: crate::outbound::bounded_client(false).expect("test client builds"),
                 jwks: tokio::sync::Mutex::new(None),
-                jwks_fetch: tokio::sync::Mutex::new(()),
+                jwks_fetch: tokio::sync::Mutex::new(None),
             }),
         }
     }
@@ -402,18 +406,30 @@ impl GoogleConfig {
         // One fetch at a time, outside the cache lock. A caller that waited
         // here re-reads the cache first: the fetch it waited on may have
         // answered it, which keeps refetches to at most one per window.
-        let _fetching = self.inner.jwks_fetch.lock().await;
+        let mut last_failure = self.inner.jwks_fetch.lock().await;
         if let Some(answer) = self.cached_key(kid).await {
             return answer;
         }
-        match self.fetch_jwks().await {
+        // A fetch that failed moments ago is not retried by every waiter.
+        let recent_failure =
+            last_failure.is_some_and(|failed| failed.elapsed() < JWKS_FAILURE_BACKOFF);
+        let fetched = if recent_failure {
+            Err(GoogleError::Unavailable("key endpoint recently failed"))
+        } else {
+            self.fetch_jwks().await
+        };
+        match fetched {
             Ok(fetched) => {
+                *last_failure = None;
                 let key = fetched.keys.get(kid).cloned();
                 *self.inner.jwks.lock().await = Some(fetched);
                 key.ok_or(GoogleError::Rejected("unknown key"))
             }
             // Google unreachable: a stale set still verifies keys it knows.
             Err(error) => {
+                if !recent_failure {
+                    *last_failure = Some(Instant::now());
+                }
                 let cache = self.inner.jwks.lock().await;
                 cache
                     .as_ref()
