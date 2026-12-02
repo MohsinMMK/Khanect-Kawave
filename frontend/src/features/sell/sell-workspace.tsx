@@ -34,6 +34,7 @@ import {
   type RefObject,
   type KeyboardEvent,
 } from "react"
+import { flushSync } from "react-dom"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
@@ -102,6 +103,7 @@ import {
   fetchCashSessions,
   fetchParties,
   fetchOpenPeriods,
+  fetchPosQuickKeys,
   fetchServices,
   fetchVariantUnitProfiles,
   fetchSellVariants,
@@ -143,6 +145,7 @@ import type {
   DocumentView,
   OrderType,
   Party,
+  PosQuickKey,
   ResolvedPrice,
   SellCustomer,
   SellService,
@@ -151,7 +154,9 @@ import type {
 
 import { SellCart, type CartLine, type ConversionPreview } from "./sell-cart"
 import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
+import { SellQuickKeys } from "./sell-quick-keys"
 import {
+  accessoryLineAtPrice,
   ARCHIVED_PRODUCT_ITEM_MESSAGE,
   cartDeviceIds,
   resolveLinePrice,
@@ -171,6 +176,7 @@ import {
   repeatedServiceMessage,
   prepareServiceLine,
   repriceLinesForCustomer,
+  serviceLineAtPrice,
   validateAccessoryDraft,
   validateServiceDraft,
 } from "./sale-item-lookup"
@@ -295,7 +301,8 @@ export function SellWorkspace({
   )
   const [checkoutStep, setCheckoutStep] = useState(0)
   const previousSheetView = useRef<number | "posted">(0)
-  const [itemTab, setItemTab] = useState("device")
+  // Untouched (null), the till opens on Keys when the shop has quick keys.
+  const [itemTab, setItemTab] = useState<string | null>(null)
   const capabilities = useShopCapabilities()
   // Table service: the order's type and table travel with the held cart, and
   // "Send to kitchen" prints what changed since the order was last saved.
@@ -315,12 +322,29 @@ export function SellWorkspace({
     (type) =>
       type !== "delivery" || capabilities.delivery || orderType === "delivery"
   )
-  // With device tracking off the Device tab is gone; a remembered "device"
-  // choice falls back to the item tab.
+  // The shop's quick keys. Sell works without them: a failed read only
+  // leaves the Keys tab out.
+  const quickKeys = useQuery({
+    queryKey: keys.posQuickKeys,
+    queryFn: fetchPosQuickKeys,
+    staleTime: STALE.reference,
+  })
+  const quickKeyPages = useMemo(
+    () => (quickKeys.data?.pages ?? []).filter((page) => page.keys.length),
+    [quickKeys.data]
+  )
+  const hasQuickKeys = quickKeyPages.length > 0
+  // With device tracking off the Device tab is gone and without quick keys
+  // the Keys tab is; a remembered choice falls back to the item tab.
+  const chosenItemTab = itemTab ?? (hasQuickKeys ? "keys" : "device")
   const shownItemTab =
-    itemTab === "device" && !capabilities.device_identity
-      ? "accessory"
-      : itemTab
+    chosenItemTab === "keys" && !hasQuickKeys
+      ? capabilities.device_identity
+        ? "device"
+        : "accessory"
+      : chosenItemTab === "device" && !capabilities.device_identity
+        ? "accessory"
+        : chosenItemTab
   const [addedItemMessage, setAddedItemMessage] = useState("")
   const periods = useQuery({
     queryKey: keys.openPeriods,
@@ -1285,6 +1309,146 @@ export function SellWorkspace({
     }
   }
 
+  // Quick key taps run one after another, each against the cart the one
+  // before left, so fast taps on one key add up instead of racing.
+  const quickKeyQueue = useRef<Promise<void>>(Promise.resolve())
+  const [quickKeysBusy, setQuickKeysBusy] = useState(0)
+  const [quickKeyError, setQuickKeyError] = useState<string | null>(null)
+
+  function quickKeyAvailable(key: PosQuickKey) {
+    if (!key.available) return false
+    if (key.kind === "variant") return !itemLeftSell(variants.data, key.id)
+    return (
+      services.data === undefined ||
+      services.data.some(
+        (service) => service.id === key.id && service.is_active
+      )
+    )
+  }
+
+  function tapQuickKey(key: PosQuickKey) {
+    setAddedItemMessage("")
+    setQuickKeyError(null)
+    if (cartBusy) {
+      setQuickKeyError("Wait for the cart to update, then tap again.")
+      return
+    }
+    const customerId = partyId
+    const sequence = customerChangeSequence.current
+    setQuickKeysBusy((count) => count + 1)
+    quickKeyQueue.current = quickKeyQueue.current
+      .then(() => addQuickKey(key, customerId, sequence))
+      .finally(() => setQuickKeysBusy((count) => count - 1))
+  }
+
+  /** Opens a key's item in its own tab to enter its amount or price. */
+  function openQuickKeyInForm(key: PosQuickKey) {
+    if (key.kind === "variant") {
+      setItemTab("accessory")
+      selectAccessory(key.id, true)
+    } else {
+      setItemTab("service")
+      selectService(key.id)
+    }
+  }
+
+  /**
+   * Adds one of the key's item at its saved price for the customer: a
+   * repeat joins the item's line, a service already in the cart is refused.
+   * A weighed item or one with no saved price opens its form instead.
+   */
+  async function addQuickKey(
+    key: PosQuickKey,
+    customerId: string,
+    sequence: number
+  ): Promise<void> {
+    const customerChanged = () => customerChangeSequence.current !== sequence
+    try {
+      const precision =
+        key.kind === "variant" ? await scannedItemPrecision(key.id) : null
+      if (precision === "measured") {
+        if (customerChanged()) setQuickKeyError(CART_CHANGED_DURING_ADD_MESSAGE)
+        else openQuickKeyInForm(key)
+        return
+      }
+      const resolved = await resolvePrice(
+        key.kind,
+        key.id,
+        customerId || undefined
+      )
+      if (customerChanged()) {
+        setQuickKeyError(CART_CHANGED_DURING_ADD_MESSAGE)
+        return
+      }
+      if (!resolved.price) {
+        openQuickKeyInForm(key)
+        return
+      }
+      const priced = { resolved, unitPrice: resolved.price, overridden: false }
+      const cart = committedLines.current
+      if (key.kind === "service") {
+        if (
+          cart.some(
+            (line) => line.kind === "service" && line.service_id === key.id
+          )
+        ) {
+          setQuickKeyError(repeatedServiceMessage(key.name))
+          return
+        }
+        const line = serviceLineAtPrice({
+          serviceId: key.id,
+          priced,
+          serviceName:
+            services.data?.find((service) => service.id === key.id)?.name ??
+            key.name,
+        })
+        flushSync(() => setLines((current) => [...current, line]))
+      } else {
+        const title = itemTitles.get(key.id) ?? key.name
+        const repeat = planAccessoryRepeat({
+          lines: cart,
+          variantId: key.id,
+          packVersionId: undefined,
+          quantity: "1",
+          unitPrice: resolved.price,
+          title,
+        })
+        if (repeat.kind === "refused") {
+          setQuickKeyError(repeat.message)
+          return
+        }
+        if (repeat.kind === "merge") {
+          flushSync(() =>
+            setLines((current) =>
+              current.map((item) =>
+                item === repeat.line
+                  ? { ...item, quantity: repeat.quantity }
+                  : item
+              )
+            )
+          )
+        } else {
+          const line = accessoryLineAtPrice({
+            variantId: key.id,
+            quantity: "1",
+            priced,
+            variant: variants.data?.find((variant) => variant.id === key.id),
+            title,
+            stockPrecisionClass: precision,
+          })
+          flushSync(() => setLines((current) => [...current, line]))
+        }
+      }
+      setAddedItemMessage(ADDED_ITEM_MESSAGE)
+    } catch (error) {
+      setQuickKeyError(
+        error instanceof ApiRequestError
+          ? error.message
+          : "Could not add this key. Try again."
+      )
+    }
+  }
+
   /**
    * Posts the sale with the payment, period label and held-sale link fixed
    * when Complete sale was pressed; state set since then is not read yet.
@@ -1482,7 +1646,8 @@ export function SellWorkspace({
     [lines, partyId, canOverridePrice, setLines]
   )
 
-  const checkoutPending =
+  // Anything saving or changing the cart; a quick key tap waits for it.
+  const cartBusy =
     held.pending ||
     held.uncertain ||
     resumePending ||
@@ -1493,6 +1658,9 @@ export function SellWorkspace({
     accessoryAddPending ||
     serviceAddPending ||
     cartEditPending
+  // Taps still being priced hold checkout, so Hold, Send to kitchen, Continue
+  // and cart edits never act on a cart missing a tapped item.
+  const checkoutPending = cartBusy || quickKeysBusy > 0
   const { markTouched: markTillTouched } = useDefaultSaleTill({
     sessions: cash.data,
     value: settlement.cash_session_id,
@@ -2694,6 +2862,7 @@ export function SellWorkspace({
                     onValueChange={(value) => {
                       setItemTab(value)
                       setAddedItemMessage("")
+                      setQuickKeyError(null)
                     }}
                   >
                     <TabsList
@@ -2701,6 +2870,9 @@ export function SellWorkspace({
                       aria-label="Item to add"
                       className="mb-4"
                     >
+                      {hasQuickKeys ? (
+                        <TabsTrigger value="keys">Keys</TabsTrigger>
+                      ) : null}
                       {capabilities.device_identity ? (
                         <TabsTrigger value="device">Device</TabsTrigger>
                       ) : null}
@@ -2709,6 +2881,17 @@ export function SellWorkspace({
                       </TabsTrigger>
                       <TabsTrigger value="service">Service</TabsTrigger>
                     </TabsList>
+                    {hasQuickKeys ? (
+                      <TabsContent value="keys" variant="form">
+                        <SellQuickKeys
+                          pages={quickKeyPages}
+                          isAvailable={quickKeyAvailable}
+                          busy={quickKeysBusy > 0}
+                          error={quickKeyError}
+                          onTap={tapQuickKey}
+                        />
+                      </TabsContent>
+                    ) : null}
                     <TabsContent value="device" variant="form">
                       <FieldGroup density="form">
                         <Field>

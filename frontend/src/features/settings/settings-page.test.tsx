@@ -370,6 +370,7 @@ describe("Settings pages", () => {
         "Locations",
         "Invoices & quotes",
         "Warranty",
+        "Quick keys",
         "Team",
         "Features",
         "Setup checklist",

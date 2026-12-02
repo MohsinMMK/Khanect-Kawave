@@ -11,6 +11,7 @@ import {
   fetchParty,
   fetchPeriods,
   fetchPosBootstrap,
+  fetchPosQuickKeys,
   fetchSellBootstrap,
   fetchProducts,
   fetchServices,
@@ -97,6 +98,13 @@ async function prefetchPosPieces(queryClient: QueryClient) {
 }
 
 export async function prefetchSell(queryClient: QueryClient) {
+  // Read beside the till's lists so Sell opens on Keys without a jump; a
+  // failure only leaves the Keys tab out.
+  const quickKeys = queryClient.prefetchQuery({
+    queryKey: keys.posQuickKeys,
+    queryFn: fetchPosQuickKeys,
+    staleTime: STALE.reference,
+  })
   const ready = [
     keys.sellCustomers,
     keys.sellVariants,
@@ -104,7 +112,7 @@ export async function prefetchSell(queryClient: QueryClient) {
     keys.openPeriods,
     keys.sellCash,
   ].every((key) => isFresh(queryClient, key))
-  if (ready) return
+  if (ready) return quickKeys
   try {
     const boot = await fetchSellBootstrap()
     queryClient.setQueryData(keys.sellCustomers, boot.customers)
@@ -115,6 +123,7 @@ export async function prefetchSell(queryClient: QueryClient) {
   } catch {
     // The sell screen falls back to the existing list endpoints.
   }
+  await quickKeys
 }
 
 export async function prefetchPosWorkspace(queryClient: QueryClient) {

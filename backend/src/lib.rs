@@ -100,6 +100,8 @@ mod live_tests_phase4_posting_transfers;
 #[cfg(test)]
 mod live_tests_pos_held_carts;
 #[cfg(test)]
+mod live_tests_pos_quick_keys;
+#[cfg(test)]
 mod live_tests_pricing;
 #[cfg(test)]
 mod live_tests_purchase_order_paging;

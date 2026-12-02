@@ -10,6 +10,7 @@ const ALL: SettingsSection[] = [
   "locations",
   "documents",
   "warranty",
+  "quick-keys",
   "team",
   "capabilities",
   "system",
@@ -51,6 +52,10 @@ describe("settingsSectionVisible", () => {
       "system",
     ])
     expect(visible("accountant", [], false)).not.toContain("warranty")
+
+    // catalog_write opens Quick keys.
+    expect(visible("cashier", ["catalog_write"])).toContain("quick-keys")
+    expect(visible("accountant", [])).not.toContain("quick-keys")
 
     // member_manage opens Team; business_configure opens shop policy.
     expect(visible("cashier", ["member_manage"])).toContain("team")

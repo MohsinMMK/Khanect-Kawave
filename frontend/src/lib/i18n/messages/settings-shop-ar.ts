@@ -143,4 +143,33 @@ export const settingsShopAr: Record<keyof typeof settingsShopEn, string> = {
   "settings.warranty.policiesLink": "إدارة شروط الضمان",
   "settings.warranty.ownerOnly":
     "المالك وحده يمكنه تغيير إعدادات المتجر الافتراضية هذه. يمكنك إدارة شروط الضمان.",
+  // Quick keys page
+  "settings.quickKeys.addPage": "إضافة صفحة",
+  "settings.quickKeys.newPage": "صفحة {number}",
+  "settings.quickKeys.pageName": "اسم الصفحة",
+  "settings.quickKeys.removePage": "إزالة الصفحة",
+  "settings.quickKeys.addKey": "إضافة زر",
+  "settings.quickKeys.addKeyPlaceholder": "صنف أو خدمة",
+  "settings.quickKeys.showChoices": "عرض الأصناف والخدمات",
+  "settings.quickKeys.noMatch": "لا يوجد صنف أو خدمة مطابقة",
+  "settings.quickKeys.keysLabel": "أزرار {name}",
+  "settings.quickKeys.noKeys": "لا توجد أزرار في هذه الصفحة بعد.",
+  "settings.quickKeys.emptyTitle": "لا توجد أزرار سريعة بعد",
+  "settings.quickKeys.emptyDescription":
+    "أضف صفحة، ثم الأصناف الأكثر مبيعًا. تظهر أولًا في البيع.",
+  "settings.quickKeys.service": "خدمة",
+  "settings.quickKeys.notSelling": "غير معروض للبيع",
+  "settings.quickKeys.moveUp": "نقل {name} لأعلى",
+  "settings.quickKeys.moveDown": "نقل {name} لأسفل",
+  "settings.quickKeys.remove": "إزالة {name}",
+  "settings.quickKeys.nameLength": "استخدم من 1 إلى {max} حرفًا.",
+  "settings.quickKeys.nameTaken": "صفحة أخرى تحمل هذا الاسم.",
+  "settings.quickKeys.nameHidden": "احذف الأحرف المخفية.",
+  "settings.quickKeys.pageFull": "تتسع الصفحة لـ {max} زرًا كحد أقصى.",
+  "settings.quickKeys.viewOnly":
+    "يمكن فقط لمن يدير الأصناف تغيير الأزرار السريعة.",
+  "settings.quickKeys.save": "حفظ الأزرار السريعة",
+  "settings.quickKeys.savedToast": "تم حفظ الأزرار السريعة",
+  "settings.quickKeys.unavailable": "الأزرار السريعة غير متاحة",
+  "settings.quickKeys.notSavedReason": "لم يُحفظ. {reason}",
 }

@@ -158,7 +158,7 @@ In the action table below, a Y can be narrowed per person by the capability name
 | `POST /api/parties/imports/preview`, `/commit` [`party_write`] | Y | Y | N |
 | `POST /api/parties/{id}/archive`, `/restore` | Y | N | N |
 | Catalog reads (`GET /api/products…`, `/api/variants…`, `/api/brands…`, `/api/catalog/…`, `/api/services…`) | Y | Y | Y |
-| Catalog writes (products, variants, trims, brands, images, categories, base units, packs, unit profiles, services, catalog imports, label printers) and `POST /api/catalog/lookup` with `GET /api/catalog/lookup/photo` (Add item's Scan to fill; saves nothing) [`catalog_write`] | Y | Y | N |
+| Catalog writes (products, variants, trims, brands, images, categories, base units, packs, unit profiles, services, catalog imports, label printers, saving quick keys) and `POST /api/catalog/lookup` with `GET /api/catalog/lookup/photo` (Add item's Scan to fill; saves nothing) [`catalog_write`] | Y | Y | N |
 | `GET /api/variants/{id}/suppliers` | Y | Y | N |
 | Pricing reads (`GET /api/pricing/groups`, `/api/customer-groups`, `/api/pricing/items/{kind}/{id}`, `/api/pricing/resolve`, `/api/promotions…`, `POST /api/promotions/preview`) | Y | Y | Y |
 | Pricing writes (`POST/PATCH` pricing groups, customer groups, promotions; `PUT /api/pricing/items/{kind}/{id}`) [`catalog_write`] | Y | Y | N |
@@ -739,6 +739,15 @@ The shop's label printers and the rolls loaded in each, offered as sizes in Prin
 | PUT/DELETE | `/api/label-printers/{id}` | Replace with the create body plus `expected_version` (audited `label_printer.update`), or remove with `{expected_version}` → `204` (audited `label_printer.remove`). A stale version is `409` |
 
 `LabelPrinter` is `{id, brand, model, print_width_mm, rolls, version, created_at, updated_at}`; millimetres are numbers.
+
+### Quick keys
+
+The shop's one-tap keys in Sell, one layout shared by every till (migration 0116). Reads are staff; saves need `catalog_write`.
+
+| Method | Route | Notes |
+| --- | --- | --- |
+| GET | `/api/pos-quick-keys` | `{pages: [{name, keys: [{kind, id, name, available}]}], version, can_edit}`. `kind` is `variant` (an item sold by quantity) or `service`; `name` is the service's current name, or the item's with its product as the item pickers show it (`Latte · Small`), and `available` is false once it is archived. Keys whose item or service no longer exists are left out. Before the first save: `{pages: [], version: 0}`. `can_edit` says whether the reader has `catalog_write` |
+| PUT | `/api/pos-quick-keys` | `{pages: [{name, keys: [{kind, id}]}], expected_version}` → `{version}`. Replaces the whole layout. `expected_version` is `null` for the first save, else the version read; any other version (or a second first save) is `409` "The quick keys changed on another device. Reload to see them." At most 8 pages and 48 keys a page; a page name is 1–24 characters after trimming, has no control characters and is unique ignoring case; a key appears once on a page. A device item (sold by IMEI or serial) or an unknown item or service is refused; an archived one may stay. An empty list clears the layout. Audited `pos_quick_keys.save` |
 
 ### Custom properties
 

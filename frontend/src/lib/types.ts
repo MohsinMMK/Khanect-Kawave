@@ -2289,3 +2289,20 @@ export type PosHeldCartPage = {
   items: PosHeldCartSummary[]
   next_cursor: string | null
 }
+
+/** One-tap Sell key: an item sold by quantity or a service. */
+export type PosQuickKeyKind = "variant" | "service"
+export type PosQuickKeyRef = { kind: PosQuickKeyKind; id: string }
+export type PosQuickKey = PosQuickKeyRef & {
+  /** The item or service name now. */
+  name: string
+  /** False while the item or service is archived. */
+  available: boolean
+}
+export type PosQuickKeyPage = { name: string; keys: PosQuickKey[] }
+/** The shop's quick-key layout; version 0 until someone saves one. */
+export type PosQuickKeys = {
+  pages: PosQuickKeyPage[]
+  version: number
+  can_edit: boolean
+}

@@ -62,6 +62,10 @@ export const buttonVariants = cva(
         "menu-row": "min-h-10 w-full gap-2.5 px-2.5",
         "summary-card":
           "h-auto min-h-16 w-full gap-1 p-3 max-sm:gap-0.5 max-sm:p-2",
+        // A Sell quick key: a tile that wraps its name onto two lines, 56px
+        // tall on phones and 48px from 768px.
+        "quick-key":
+          "h-auto min-h-14 w-full flex-col items-start justify-center gap-0.5 px-3 py-2 text-start whitespace-normal md:min-h-12",
         // A sortable column heading button: a 28px header button; an
         // invisible 44px-tall hit area on phones.
         "column-sort":

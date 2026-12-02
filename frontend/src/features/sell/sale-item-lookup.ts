@@ -364,14 +364,15 @@ export async function prepareAccessoryLine({
   return {
     conversion,
     line: {
-      key,
-      kind: "accessory",
-      variant_id: variantId,
-      label: title ?? variant?.name ?? variantId,
-      ...(variant ? { item_code: variant.sku } : {}),
-      quantity,
-      base_unit_symbol: variant?.base_unit_symbol ?? null,
-      stock_precision_class: stockPrecisionClass,
+      ...accessoryLineAtPrice({
+        variantId,
+        quantity,
+        priced,
+        variant,
+        title,
+        stockPrecisionClass,
+        key,
+      }),
       ...(packVersionId
         ? {
             pack_version_id: packVersionId,
@@ -379,11 +380,43 @@ export async function prepareAccessoryLine({
             conversion: conversion ?? undefined,
           }
         : {}),
-      unit_price: priced.unitPrice,
-      price_source: priced.resolved,
-      price_overridden: priced.overridden,
-      price_needs_confirmation: false,
     },
+  }
+}
+
+/** A new accessory line in the item's base unit at an already priced amount. */
+export function accessoryLineAtPrice({
+  variantId,
+  quantity,
+  priced,
+  variant,
+  title,
+  stockPrecisionClass,
+  key = crypto.randomUUID(),
+}: {
+  variantId: string
+  quantity: string
+  priced: PricedItem
+  variant:
+    | { sku: string; name: string; base_unit_symbol?: string | null }
+    | undefined
+  title?: string
+  stockPrecisionClass: "whole" | "measured" | null
+  key?: string
+}): AccessoryCartLine {
+  return {
+    key,
+    kind: "accessory",
+    variant_id: variantId,
+    label: title ?? variant?.name ?? variantId,
+    ...(variant ? { item_code: variant.sku } : {}),
+    quantity,
+    base_unit_symbol: variant?.base_unit_symbol ?? null,
+    stock_precision_class: stockPrecisionClass,
+    unit_price: priced.unitPrice,
+    price_source: priced.resolved,
+    price_overridden: priced.overridden,
+    price_needs_confirmation: false,
   }
 }
 
@@ -410,6 +443,21 @@ export async function prepareServiceLine({
     customerId,
     canOverridePrice,
   })
+  return serviceLineAtPrice({ serviceId, priced, serviceName, key })
+}
+
+/** A new service line at an already priced amount. */
+export function serviceLineAtPrice({
+  serviceId,
+  priced,
+  serviceName,
+  key = crypto.randomUUID(),
+}: {
+  serviceId: string
+  priced: PricedItem
+  serviceName: string | undefined
+  key?: string
+}): ServiceCartLine {
   return {
     key,
     kind: "service",

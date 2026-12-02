@@ -137,7 +137,8 @@ export type SettingDef = {
  * Settings rows the person can use, matching the Settings rail. Profile is
  * there for everyone. Team needs
  * `member_manage`. Shop profile and Features need `business_configure`. Warranty
- * is owner and accountant while that retail capability is on, and the Setup
+ * is owner and accountant while that retail capability is on. Quick keys need
+ * `catalog_write`. The Setup
  * checklist stays owner-only. Contact support needs an email sign-in, and
  * Your data is also owner-only.
  */
@@ -155,6 +156,7 @@ export function settingDefs(
     { value: "locations", label: "Locations" },
     { value: "documents", label: "Invoices & quotes" },
     { value: "warranty", label: "Warranty" },
+    { value: "quick-keys", label: "Quick keys" },
     { value: "team", label: "Team" },
     { value: "capabilities", label: "Features" },
     { value: "readiness", label: "Setup checklist" },

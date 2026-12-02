@@ -1203,7 +1203,7 @@
     },
     {
       "index": 3,
-      "estimated_seconds": 406.598,
+      "estimated_seconds": 411.598,
       "tests": [
         {
           "name": "document_delivery::live_tests::stalled_admission_times_out_without_claim_attempt_render_or_send",
@@ -1620,6 +1620,10 @@
         {
           "name": "live_tests::image_etag_from_sql_matches_the_rust_sha256_format",
           "estimated_seconds": 3.0
+        },
+        {
+          "name": "live_tests_pos_quick_keys::the_shop_keeps_one_quick_key_layout_every_till_reads",
+          "estimated_seconds": 5.0
         }
       ]
     }

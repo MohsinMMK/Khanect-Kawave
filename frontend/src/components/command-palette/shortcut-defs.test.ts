@@ -117,6 +117,7 @@ describe("settingDefs", () => {
       "settings-locations",
       "settings-documents",
       "settings-warranty",
+      "settings-quick-keys",
       "settings-team",
       "settings-capabilities",
       "settings-readiness",

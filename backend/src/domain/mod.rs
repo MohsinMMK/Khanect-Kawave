@@ -47,6 +47,7 @@ pub mod payments;
 pub mod period;
 pub mod plan_limits;
 pub mod pos_held_carts;
+pub mod pos_quick_keys;
 pub mod posting;
 pub mod pricing;
 pub mod promotions;

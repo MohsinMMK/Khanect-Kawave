@@ -81,6 +81,7 @@ import { DataSection } from "./settings-data"
 import { SupportSection } from "./settings-support"
 import { SystemSection } from "./settings-system"
 import { TeamSection } from "./settings-team"
+import { QuickKeysSection } from "./settings-quick-keys"
 import { WarrantySection } from "./settings-warranty"
 
 /**
@@ -416,6 +417,8 @@ export function SettingsPage({
                         settings={settings.data}
                         canEdit={isOwnerUser}
                       />
+                    ) : section === "quick-keys" ? (
+                      <QuickKeysSection canEdit={can(user, "catalog_write")} />
                     ) : section === "documents" ? (
                       <DocumentSettingsSection
                         settings={settings.data}

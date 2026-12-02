@@ -1,6 +1,7 @@
 import {
   CustomerSupportIcon,
   DatabaseExportIcon,
+  GridViewIcon,
   Invoice03Icon,
   LockPasswordIcon,
   Mail01Icon,
@@ -95,6 +96,12 @@ export const SECTION_OPTIONS: SectionOption[] = [
     label: "settings.section.warranty",
     group: "Shop",
     icon: Shield01Icon,
+  },
+  {
+    value: "quick-keys",
+    label: "settings.section.quickKeys",
+    group: "Shop",
+    icon: GridViewIcon,
   },
   {
     value: "team",

@@ -43,6 +43,7 @@ mod parties;
 mod periods;
 mod pos;
 mod pos_held_carts;
+mod pos_quick_keys;
 mod pricing;
 mod purchase_orders;
 pub(crate) mod quote_approval;
@@ -750,6 +751,10 @@ pub(crate) fn router_with_document_dependencies(
             axum::routing::put(reorder::upsert).delete(reorder::delete),
         )
         .route("/api/sales", post(business::create_sale))
+        .route(
+            "/api/pos-quick-keys",
+            get(pos_quick_keys::get).put(pos_quick_keys::save),
+        )
         .route("/api/pos-held-carts", post(pos_held_carts::create))
         .route("/api/pos-held-carts/page", get(pos_held_carts::page))
         .route(

@@ -17,6 +17,8 @@ import type {
   PosHeldCartContent,
   PosHeldCartView,
   PosHeldCartPage,
+  PosQuickKeyRef,
+  PosQuickKeys,
   Account,
   ActivityEvent,
   InvoiceShareLink,
@@ -2488,6 +2490,18 @@ export function updatePosHeldCart(
     `/api/pos-held-carts/${encodeURIComponent(id)}`,
     { body }
   )
+}
+export function fetchPosQuickKeys() {
+  return apiRequest<PosQuickKeys>("GET", "/api/pos-quick-keys")
+}
+/** Saves the whole layout over `expectedVersion` (null for the first save). */
+export function savePosQuickKeys(
+  pages: { name: string; keys: PosQuickKeyRef[] }[],
+  expectedVersion: number | null
+) {
+  return apiRequest<{ version: number }>("PUT", "/api/pos-quick-keys", {
+    body: { pages, expected_version: expectedVersion },
+  })
 }
 export function discardPosHeldCart(id: string, version: number) {
   return apiRequest<void>(

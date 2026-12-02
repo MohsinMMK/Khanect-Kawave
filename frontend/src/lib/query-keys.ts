@@ -12,6 +12,9 @@ export const keys = {
   get posHeldCarts() {
     return businessQueryKey(["pos-held-carts"] as const)
   },
+  get posQuickKeys() {
+    return businessQueryKey(["pos-quick-keys"] as const)
+  },
   me: ["auth", "me"] as const,
   /** Whether sign-up and Google sign-in are open; public, not per shop. */
   publicLifecycleStatus: ["public", "lifecycle-status"] as const,

@@ -144,4 +144,33 @@ export const settingsShopEn = {
   "settings.warranty.policiesLink": "Manage warranty terms",
   "settings.warranty.ownerOnly":
     "Only the owner can change these shop defaults. You can manage warranty terms.",
+  // Quick keys page
+  "settings.quickKeys.addPage": "Add page",
+  "settings.quickKeys.newPage": "Page {number}",
+  "settings.quickKeys.pageName": "Page name",
+  "settings.quickKeys.removePage": "Remove page",
+  "settings.quickKeys.addKey": "Add a key",
+  "settings.quickKeys.addKeyPlaceholder": "Item or service",
+  "settings.quickKeys.showChoices": "Show items and services",
+  "settings.quickKeys.noMatch": "No matching item or service",
+  "settings.quickKeys.keysLabel": "Keys on {name}",
+  "settings.quickKeys.noKeys": "No keys on this page yet.",
+  "settings.quickKeys.emptyTitle": "No quick keys yet",
+  "settings.quickKeys.emptyDescription":
+    "Add a page, then the items you sell most. They show first in Sell.",
+  "settings.quickKeys.service": "Service",
+  "settings.quickKeys.notSelling": "Not selling",
+  "settings.quickKeys.moveUp": "Move {name} up",
+  "settings.quickKeys.moveDown": "Move {name} down",
+  "settings.quickKeys.remove": "Remove {name}",
+  "settings.quickKeys.nameLength": "Use 1 to {max} characters.",
+  "settings.quickKeys.nameTaken": "Another page has this name.",
+  "settings.quickKeys.nameHidden": "Remove the hidden characters.",
+  "settings.quickKeys.pageFull": "A page holds up to {max} keys.",
+  "settings.quickKeys.viewOnly":
+    "Only people who manage items can change quick keys.",
+  "settings.quickKeys.save": "Save quick keys",
+  "settings.quickKeys.savedToast": "Quick keys saved",
+  "settings.quickKeys.unavailable": "Quick keys are unavailable",
+  "settings.quickKeys.notSavedReason": "Not saved. {reason}",
 } satisfies Record<string, string>

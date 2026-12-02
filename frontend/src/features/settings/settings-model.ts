@@ -15,6 +15,7 @@ export type SettingsSection =
   | "shop"
   | "locations"
   | "warranty"
+  | "quick-keys"
   | "documents"
   | "team"
   | "system"
@@ -47,8 +48,8 @@ function allows(audience: SettingsAudience, capability: string): boolean {
 /**
  * Sections this person can use. View-only shop policy is hidden (rule 10).
  * Warranty is owner and accountant while that retail capability is on
- * (accountants manage policies; shop defaults stay owner-only). Readiness
- * stays owner-only.
+ * (accountants manage policies; shop defaults stay owner-only). Quick keys
+ * are for people who manage items. Readiness stays owner-only.
  */
 export function settingsSectionVisible(
   section: SettingsSection,
@@ -73,6 +74,8 @@ export function settingsSectionVisible(
       return allows(audience, "business_configure")
     case "team":
       return allows(audience, "member_manage")
+    case "quick-keys":
+      return allows(audience, "catalog_write")
     case "warranty":
     case "locations":
     case "documents":
