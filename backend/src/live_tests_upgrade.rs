@@ -43,6 +43,12 @@ const SAVED_SHOPS: &[SavedShop] = &[
         owner: "sandbox_owner",
         password: "disposable-test-password",
     },
+    SavedShop {
+        business_migration: 114,
+        sql: include_str!("../fixtures/upgrade/shop-0114.sql"),
+        owner: "sandbox_owner",
+        password: "disposable-test-password",
+    },
 ];
 
 /// Tables whose saved rows an upgrade is allowed to change, each with the
