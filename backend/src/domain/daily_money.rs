@@ -68,6 +68,8 @@ pub struct DailyReconciliationView {
     pub opening_cash: String,
     pub cash_movements_in: String,
     pub cash_movements_out: String,
+    /// Tips owed to staff paid from this till (0123).
+    pub tips_paid_out: String,
     pub cash_settlements_in: String,
     pub cash_settlements_out: String,
     pub expected_cash: String,
@@ -285,7 +287,8 @@ pub async fn reconciliation(
     let movements = sqlx::query(
         "SELECT
             COALESCE(SUM(amount) FILTER (WHERE movement_kind='in'),0) AS cash_in,
-            COALESCE(SUM(amount) FILTER (WHERE movement_kind='out'),0) AS cash_out
+            COALESCE(SUM(amount) FILTER (WHERE movement_kind='out'),0) AS cash_out,
+            COALESCE(SUM(amount) FILTER (WHERE movement_kind='tip_payout'),0) AS tips_paid_out
          FROM cash_session_movements m
          WHERE session_id=$1 AND NOT EXISTS (
             SELECT 1 FROM documents rev WHERE rev.originating_document_id=m.document_id
@@ -313,15 +316,17 @@ pub async fn reconciliation(
     let opening: Decimal = session.try_get("opening_cash")?;
     let movement_in: Decimal = movements.try_get("cash_in")?;
     let movement_out: Decimal = movements.try_get("cash_out")?;
+    let tips_paid_out: Decimal = movements.try_get("tips_paid_out")?;
     let settlement_in: Decimal = settlements.try_get("inbound")?;
     let settlement_out: Decimal = settlements.try_get("outbound")?;
-    let expected = opening + movement_in - movement_out + settlement_in - settlement_out;
+    let expected =
+        opening + movement_in - movement_out - tips_paid_out + settlement_in - settlement_out;
     let counted: Option<Decimal> = session.try_get("counted_cash")?;
     let variance: Option<Decimal> = counted.map(|value| value - expected);
 
     let movement_sources = sqlx::query(
         "SELECT d.id AS document_id, d.doc_number, d.doc_type,
-                m.movement_kind AS direction, m.amount
+                m.movement_kind, m.amount
          FROM cash_session_movements m JOIN documents d ON d.id=m.document_id
          WHERE m.session_id=$1 AND d.status='posted' AND NOT EXISTS (
             SELECT 1 FROM documents rev WHERE rev.originating_document_id=d.id
@@ -350,12 +355,19 @@ pub async fn reconciliation(
     let mut sources = movement_sources
         .into_iter()
         .map(|row| {
+            let kind: String = row.try_get("movement_kind")?;
+            let tip_payout = kind == "tip_payout";
             Ok(ReconciliationSource {
                 document_id: row.try_get("document_id")?,
                 doc_number: row.try_get("doc_number")?,
                 doc_type: row.try_get("doc_type")?,
-                method: "cash_movement".into(),
-                direction: row.try_get("direction")?,
+                method: if tip_payout {
+                    "tip_payout"
+                } else {
+                    "cash_movement"
+                }
+                .into(),
+                direction: if kind == "in" { "in" } else { "out" }.into(),
                 amount: money_string(row.try_get("amount")?),
             })
         })
@@ -444,6 +456,7 @@ pub async fn reconciliation(
         opening_cash: money_string(opening),
         cash_movements_in: money_string(movement_in),
         cash_movements_out: money_string(movement_out),
+        tips_paid_out: money_string(tips_paid_out),
         cash_settlements_in: money_string(settlement_in),
         cash_settlements_out: money_string(settlement_out),
         expected_cash: money_string(expected),

@@ -224,6 +224,8 @@ export const keys = {
   },
   cashReconciliation: (id: string) =>
     businessQueryKey(["cash-sessions", id, "reconciliation"] as const),
+  cashZReport: (id: string) =>
+    businessQueryKey(["cash-sessions", id, "z-report"] as const),
   get expenseCategories() {
     return businessQueryKey(["expense-categories"] as const)
   },

@@ -959,6 +959,10 @@ pub(crate) fn router_with_document_dependencies(
             post(business::cash_move),
         )
         .route("/api/cash-sessions/{id}/close", post(business::cash_close))
+        .route(
+            "/api/cash-sessions/{id}/z-report",
+            get(business::cash_z_report),
+        )
         .route("/api/card-settlements", post(business::card_settle))
         .route(
             "/api/reports/trial-balance",

@@ -1631,6 +1631,7 @@ export type DailyReconciliation = {
   opening_cash: string
   cash_movements_in: string
   cash_movements_out: string
+  tips_paid_out: string
   cash_settlements_in: string
   cash_settlements_out: string
   expected_cash: string
@@ -1644,6 +1645,53 @@ export type DailyReconciliation = {
   card_sources: ReconciliationSource[]
   correction_policy: string
 }
+
+export type ZCountAmount = { count: number; amount: string }
+
+/** One till shift's day-close figures, frozen when the till closes. */
+export type ZReport = {
+  version: number
+  session_id: string
+  z_number: number | null
+  opened_at: string
+  opened_by_user_id: string
+  until: string
+  closed_by_user_id: string | null
+  sales: {
+    count: number
+    items: string
+    discounts: string
+    service_charge: string
+    tips: string
+    net_sales: string
+    total: string
+    average_bill: string | null
+  }
+  order_types: {
+    order_type: "dine_in" | "takeaway" | "delivery" | "other"
+    count: number
+    total: string
+    guests: number
+  }[]
+  payments: { method: string; amount: string }[]
+  returns: ZCountAmount
+  cancellations: ZCountAmount
+  cash: {
+    opening: string
+    brought_in: string
+    taken_out: string
+    tips_paid_out: string
+    cash_payments: string
+    expected: string
+    counted: string | null
+    variance: string | null
+  }
+}
+
+/** Live while the till is open, final once closed, unavailable for tills closed before Z reports. */
+export type ZReportView =
+  | { status: "live" | "final"; report: ZReport }
+  | { status: "unavailable"; report: null }
 
 export type ExpenseCategory = {
   id: string

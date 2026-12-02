@@ -38,6 +38,8 @@ export function CashShiftSuccess({
   onNext,
   onPrint,
   printOnShow = false,
+  printReady = true,
+  report,
 }: {
   title: string
   description: string
@@ -48,15 +50,19 @@ export function CashShiftSuccess({
   onPrint?: () => void
   /** Close and print: print the close summary once it is on screen. */
   printOnShow?: boolean
+  /** False while the Z report loads, so the print waits for it. */
+  printReady?: boolean
+  /** The closed till's Z report, shown and printed under the count. */
+  report?: ReactNode
 }) {
   const closed = outcome === "closed" && tillClose
   const headingRef = useRef<HTMLHeadingElement>(null)
   const printed = useRef(false)
   useEffect(() => {
-    if (!printOnShow || !closed || printed.current) return
+    if (!printOnShow || !closed || !printReady || printed.current) return
     printed.current = true
     onPrint?.()
-  }, [printOnShow, closed, onPrint])
+  }, [printOnShow, closed, printReady, onPrint])
   // The Open or Close button that had focus is gone. Move focus here so
   // keyboard users hear the result and can tab to the next action.
   useLayoutEffect(() => {
@@ -79,6 +85,7 @@ export function CashShiftSuccess({
             counted={tillClose.counted}
             difference={tillClose.difference}
           />
+          {report}
           <div className="flex flex-wrap gap-3 print:hidden">
             <Button type="button" variant="outline" onClick={onPrint}>
               Print

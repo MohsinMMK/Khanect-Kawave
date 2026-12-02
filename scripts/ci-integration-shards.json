@@ -418,6 +418,10 @@
         {
           "name": "email::live_tests::dispatch_local_success_sends_real_message_and_purges",
           "estimated_seconds": 1.723
+        },
+        {
+          "name": "email::live_tests::tampered_envelope_deadletters_without_send",
+          "estimated_seconds": 1.745
         }
       ]
     },
@@ -1136,10 +1140,6 @@
           "estimated_seconds": 3.151
         },
         {
-          "name": "email::live_tests::tampered_envelope_deadletters_without_send",
-          "estimated_seconds": 1.745
-        },
-        {
           "name": "live_tests_console::account_commands_make_reset_and_turn_accounts_off_and_on",
           "estimated_seconds": 6.0
         },
@@ -1222,6 +1222,10 @@
         {
           "name": "live_tests_sale_charges::a_sale_carries_the_service_charge_and_a_tip",
           "estimated_seconds": 3.2
+        },
+        {
+          "name": "live_tests_z_report::closing_a_till_freezes_its_z_report_and_tips_are_paid_out",
+          "estimated_seconds": 3.7
         }
       ]
     },

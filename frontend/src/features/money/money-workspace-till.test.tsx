@@ -206,6 +206,7 @@ describe("MoneyWorkspace explicit till lifecycle", () => {
             opening_cash: session.opening_cash,
             cash_movements_in: "0.00",
             cash_movements_out: "0.00",
+            tips_paid_out: "0.00",
             cash_settlements_in: "0.00",
             cash_settlements_out: "0.00",
             expected_cash: session.opening_cash,

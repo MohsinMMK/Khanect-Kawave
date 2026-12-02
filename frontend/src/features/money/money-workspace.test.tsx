@@ -364,6 +364,7 @@ describe("MoneyWorkspace", () => {
             opening_cash: "100.00",
             cash_movements_in: "20.00",
             cash_movements_out: "5.00",
+            tips_paid_out: "0.00",
             cash_settlements_in: "50.00",
             cash_settlements_out: "25.00",
             expected_cash: "140.00",

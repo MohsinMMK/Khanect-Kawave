@@ -107,6 +107,7 @@ import {
   GENERIC_FAILURE_MESSAGE,
   UNCERTAIN_OUTCOME_MESSAGE,
 } from "@/lib/plain-messages"
+import { useShopCapabilities } from "@/lib/settings-query"
 import { formatShop } from "@/lib/shop-time"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
@@ -134,6 +135,8 @@ import { NewSaleContext } from "@/features/sell/use-new-sale"
 
 import { ExpenseCategoryFields } from "./expense-category-fields"
 import { DueQueueTable, SourcesTable, TillsTable } from "./money-tables"
+import { ZReportPanel, ZReportSection } from "./z-report"
+import { useZReport } from "./z-report-query"
 import {
   closedTillSummary,
   differenceKind,
@@ -233,6 +236,10 @@ export function MoneyWorkspace({
   const showErrors =
     submittedAction !== null && submittedAction === selectedActionId
   const [completion, setCompletion] = useState<MoneyCompletion | null>(null)
+  // The closed till's frozen Z report, printed with the close summary.
+  const closedZReport = useZReport(
+    completion?.shift === "closed" ? (completion.sessionId ?? null) : null
+  )
   const sessions = useQuery({ queryKey: keys.cash, queryFn: fetchCashSessions })
   const [selectedSessionId, setSelectedSessionId] = useState("")
   const [hasSelectedSession, setHasSelectedSession] = useState(false)
@@ -527,7 +534,11 @@ export function MoneyWorkspace({
         setMoveReason("")
         setMovePeriod("")
         resetMovePeriodDefault()
-        toast.success("Bank deposit or withdrawal saved.")
+        toast.success(
+          command.body.kind === "tip_payout"
+            ? "Tips paid out."
+            : "Bank deposit or withdrawal saved."
+        )
         finishTask()
       } else if (closedSummary) {
         closeKey.rotate()
@@ -541,6 +552,7 @@ export function MoneyWorkspace({
           description: "The cash count is saved.",
           shift: "closed",
           tillClose: closedSummary,
+          sessionId: command.sessionId,
         })
         toast.success("Till closed.")
       }
@@ -1153,7 +1165,10 @@ export function MoneyWorkspace({
         isRetrying={reconciliation.isFetching}
       >
         {reconciliation.data ? (
-          <TillReconciliation reconciliation={reconciliation.data} />
+          <div className="flex flex-col gap-4">
+            <TillReconciliation reconciliation={reconciliation.data} />
+            <ZReportSection sessionId={selectedSessionId} />
+          </div>
         ) : null}
       </QueryGate>
     ) : null
@@ -1316,6 +1331,12 @@ export function MoneyWorkspace({
           }}
           onPrint={() => window.print()}
           printOnShow={completion.shift === "closed"}
+          printReady={!closedZReport.isLoading}
+          report={
+            closedZReport.data ? (
+              <ZReportPanel view={closedZReport.data} />
+            ) : null
+          }
         />
       )
     } else {
@@ -1407,7 +1428,13 @@ export function MoneyWorkspace({
               : null
         task = (
           <fieldset disabled={lifecycleLocked} className="contents">
-            <RecordFieldSection title="Bank deposit or withdrawal">
+            <RecordFieldSection
+              title={
+                moveKind === "tip_payout"
+                  ? "Pay out tips"
+                  : "Bank deposit or withdrawal"
+              }
+            >
               <RecordFieldRow
                 label="Cash"
                 htmlFor="move-kind"
@@ -1432,11 +1459,14 @@ export function MoneyWorkspace({
                   <ToggleGroupItem value="out">
                     Take to the bank
                   </ToggleGroupItem>
+                  <TipPayoutItem />
                 </ToggleGroup>
                 {/* The till's money only moves to or from the bank account
                     here; an expense paid from the till must not land in it. */}
                 <FieldDescription id="move-kind-hint">
-                  Only for cash going to or from the bank, not expenses.
+                  {moveKind === "tip_payout"
+                    ? "Up to the tips customers left that are still owed to staff."
+                    : "Only for cash going to or from the bank, not expenses."}
                 </FieldDescription>
                 {expenseAvailable ? (
                   <div>
@@ -1510,12 +1540,18 @@ export function MoneyWorkspace({
             summary={
               lifecycleLocked || !moveHint
                 ? validMoveAmount
-                  ? `${moveKind === "out" ? "To the bank" : "From the bank"} ${formatMoney(validMoveAmount)}`
+                  ? `${moveKind === "tip_payout" ? "Tips paid out" : moveKind === "out" ? "To the bank" : "From the bank"} ${formatMoney(validMoveAmount)}`
                   : null
                 : moveHint
             }
           >
-            {saveButton("Save deposit or withdrawal", movePending, moveBlocked)}
+            {saveButton(
+              moveKind === "tip_payout"
+                ? "Pay out tips"
+                : "Save deposit or withdrawal",
+              movePending,
+              moveBlocked
+            )}
           </RecordAddFooter>
         )
       } else if (cashMode === "close") {
@@ -2217,6 +2253,17 @@ function CardAmountRow({
   )
 }
 
+/**
+ * Tips are only taken where table service is on, so only there are they paid
+ * out from the till. Its own component so settings load only for this form.
+ */
+function TipPayoutItem() {
+  const tableService = useShopCapabilities().table_service
+  return tableService ? (
+    <ToggleGroupItem value="tip_payout">Pay out tips</ToggleGroupItem>
+  ) : null
+}
+
 /** What should be in the till, the shop-wide card totals and their records. */
 function TillReconciliation({
   reconciliation,
@@ -2238,6 +2285,9 @@ function TillReconciliation({
             ["Starting cash", reconciliation.opening_cash],
             ["Brought from the bank", reconciliation.cash_movements_in],
             ["Taken to the bank", reconciliation.cash_movements_out],
+            ...(moneyEqual(reconciliation.tips_paid_out, zeroMoney())
+              ? []
+              : ([["Tips paid out", reconciliation.tips_paid_out]] as const)),
             ["Cash received", reconciliation.cash_settlements_in],
             ["Cash paid out", reconciliation.cash_settlements_out],
             ["Should be in the till", reconciliation.expected_cash],

@@ -148,6 +148,7 @@ import type {
   WarrantySnapshotPageRecord,
   WarrantyPolicy,
   BusinessProfile,
+  ZReportView,
 } from "@/lib/types"
 
 export type { HealthResponse, ReadyResponse } from "./api-probes"
@@ -2294,6 +2295,10 @@ export function fetchCashReconciliation(id: string) {
     "GET",
     `/api/cash-sessions/${id}/reconciliation`
   )
+}
+
+export function fetchCashZReport(id: string) {
+  return apiRequest<ZReportView>("GET", `/api/cash-sessions/${id}/z-report`)
 }
 
 export function openCashSession(body: {

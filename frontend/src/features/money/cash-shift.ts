@@ -184,7 +184,9 @@ const METHOD_LABELS: Record<string, string> = {
   card: "Card",
   card_terminal: "Card",
   bank: "Bank transfer",
+  bank_transfer: "Bank transfer",
   on_account: "On account",
+  tip_payout: "Tips paid out",
 }
 
 /** Canonical shop-currency amount, zero or more. Empty, negative and partial amounts are rejected. */

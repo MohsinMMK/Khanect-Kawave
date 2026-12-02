@@ -997,6 +997,21 @@ pub async fn cash_reconciliation(
     ))
 }
 
+pub async fn cash_z_report(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let __tenant_pool = user.tenant_pool(&state)?;
+    staff(&user)?;
+    let pool = &__tenant_pool;
+    let cashier_scope = (user.role == Role::Cashier).then_some(user.id.as_str());
+    Ok(Json(
+        serde_json::to_value(crate::domain::z_report::z_report(pool, &id, cashier_scope).await?)
+            .unwrap(),
+    ))
+}
+
 pub async fn expense_categories_list(
     State(state): State<AppState>,
     user: AuthUser,

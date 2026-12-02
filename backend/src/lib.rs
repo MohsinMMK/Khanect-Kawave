@@ -152,6 +152,8 @@ mod live_tests_warranty_lifecycle;
 #[cfg(test)]
 mod live_tests_warranty_snapshot_paging;
 #[cfg(test)]
+mod live_tests_z_report;
+#[cfg(test)]
 mod property_tests;
 #[cfg(test)]
 mod test_random;

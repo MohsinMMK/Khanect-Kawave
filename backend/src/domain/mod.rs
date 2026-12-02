@@ -83,3 +83,4 @@ pub mod transfers;
 pub mod users;
 pub mod warranty;
 pub(crate) mod working_state;
+pub mod z_report;

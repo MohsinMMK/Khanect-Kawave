@@ -242,6 +242,31 @@ pub async fn move_cash(
     let cash = account_by_purpose(&mut tx, "cash").await?;
     let bank = account_by_purpose(&mut tx, "bank").await?;
     let (lines, kind) = match request.kind.as_str() {
+        // Tips owed to staff (0122) leave the till; 0123. The till lock
+        // above keeps two payouts from both passing the check.
+        "tip_payout" => {
+            let tips = account_by_purpose(&mut tx, "tips_payable").await?;
+            let owed: Decimal = sqlx::query_scalar(
+                "SELECT COALESCE(SUM(jl.credit_amount - jl.debit_amount), 0)
+                 FROM journal_lines jl WHERE jl.account_id = $1",
+            )
+            .bind(&tips)
+            .fetch_one(&mut *tx)
+            .await?;
+            if amount > owed {
+                return Err(AppError::validation(format!(
+                    "Tips owed to staff are {}. Pay out that much or less.",
+                    money_string(owed.max(Decimal::ZERO))
+                )));
+            }
+            (
+                vec![
+                    debit(tips, amount, None, "tips paid out"),
+                    credit(cash, amount, None, "tips paid out"),
+                ],
+                "tip_payout",
+            )
+        }
         // Memos and the error follow the Money task's labels; the accounts
         // and amounts are the same as before.
         "in" => (
@@ -260,7 +285,7 @@ pub async fn move_cash(
         ),
         _ => {
             return Err(AppError::validation(
-                "Choose Bring from the bank or Take to the bank.",
+                "Choose Bring from the bank, Take to the bank or Pay out tips.",
             ));
         }
     };
@@ -276,7 +301,13 @@ pub async fn move_cash(
             originating_document_id: None,
             linked_document_id: None,
             offset_amount: None,
-            memo: request.memo.clone().unwrap_or_default(),
+            memo: request.memo.clone().unwrap_or_else(|| {
+                if kind == "tip_payout" {
+                    "Tips paid out".into()
+                } else {
+                    String::new()
+                }
+            }),
             lines,
             reversal_of_journal_id: None,
             source: "cash_movement",
@@ -340,65 +371,25 @@ pub async fn close_session(
     // Period before till, the order every sale and payment uses; the period is
     // still checked below, after the till checks.
     super::period::lock_period_row(&mut tx, &request.period_id).await?;
-    let row =
-        sqlx::query("SELECT status, opening_cash FROM cash_sessions WHERE id = $1 FOR UPDATE")
-            .bind(session_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| AppError::not_found("Till not found."))?;
+    let row = sqlx::query("SELECT status FROM cash_sessions WHERE id = $1 FOR UPDATE")
+        .bind(session_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("Till not found."))?;
     let status: String = row.try_get("status")?;
     if status != "open" {
         return Err(AppError::conflict("This till is already closed."));
     }
-    let opening: Decimal = row.try_get("opening_cash")?;
     let counted = parse_money(&request.counted_cash)
         .map_err(|_| AppError::validation("Enter a valid counted cash amount."))?;
     if counted < Decimal::ZERO {
         return Err(AppError::validation("Counted cash cannot be below zero."));
     }
-    let moved: Decimal = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(CASE WHEN movement_kind = 'in' THEN amount ELSE -amount END), 0)
-         FROM cash_session_movements m
-         WHERE session_id = $1
-           AND NOT EXISTS (
-                SELECT 1 FROM documents rev
-                WHERE rev.originating_document_id = m.document_id
-                  AND rev.doc_type = 'reversal'
-                  AND rev.status = 'posted'
-           )",
-    )
-    .bind(session_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let net_sales: Decimal = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(
-            CASE
-              WHEN d.doc_type IN (
-                    'sale', 'customer_receipt', 'customer_deposit',
-                    'purchase_return', 'supplier_advance_refund'
-              ) THEN rs.amount
-              WHEN d.doc_type IN (
-                    'sale_return', 'supplier_payment', 'supplier_advance',
-                    'customer_deposit_refund', 'cash_expense', 'supplier_purchase',
-                    'customer_purchase'
-              ) THEN -rs.amount
-              ELSE 0
-            END
-         ), 0)
-         FROM recorded_settlements rs
-         JOIN documents d ON d.id = rs.document_id
-         WHERE rs.cash_session_id = $1 AND rs.method = 'cash'
-           AND NOT EXISTS (
-                SELECT 1 FROM documents rev
-                WHERE rev.originating_document_id = d.id
-                  AND rev.doc_type = 'reversal'
-                  AND rev.status = 'posted'
-           )",
-    )
-    .bind(session_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let expected = opening + moved + net_sales;
+    // The Z report (0123) adds up the shift; expected cash comes from it so
+    // the frozen report and the till never disagree.
+    let figures =
+        super::z_report::build_report(&mut tx, session_id, Some(counted), Some(actor_id)).await?;
+    let expected = figures.expected;
     let variance = counted - expected;
     // A zero-variance close posts nothing, so check the period here to keep closing
     // inside an open period like every other cash posting.
@@ -468,6 +459,7 @@ pub async fn close_session(
     .bind(request.notes.clone().unwrap_or_default())
     .execute(&mut *tx)
     .await?;
+    super::z_report::freeze_report(&mut tx, figures.report).await?;
     tx.commit().await?;
     get_session(pool, session_id).await
 }

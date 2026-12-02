@@ -44,6 +44,8 @@ export type MoneyCompletion = {
     counted: string
     difference: string
   }
+  /** The till that closed, for its Z report. Present only when `shift` is closed. */
+  sessionId?: string
 }
 
 type MoneyAction = {
