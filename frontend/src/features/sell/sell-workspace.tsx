@@ -202,6 +202,8 @@ import { useSalePosting } from "./use-sale-posting"
 import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
 import {
   buildSaleCommand,
+  parseSaleGuests,
+  saleService,
   clearResolvedRepeats,
   isCreditLimitRejection,
   isStalePromotionPreview,
@@ -243,6 +245,7 @@ import {
 import { useSaleShortcuts } from "./use-sale-shortcuts"
 import { fetchPosHeldCart } from "@/lib/api"
 import { sessionRuntime } from "@/lib/session-runtime"
+import { orderServiceText } from "@/features/documents/invoice-labels"
 import { heldCartContent, resumeHeldCart } from "./held-cart-content"
 import { tableTitle } from "./kitchen-note"
 import {
@@ -330,6 +333,8 @@ export function SellWorkspace({
   const orderType: OrderType | "" =
     orderTypeChoice ?? (tableService ? "dine_in" : "")
   const [tableLabel, setTableLabel] = useState("")
+  // Dine-in guests as typed (digits only); blank leaves it off the receipt.
+  const [guests, setGuests] = useState("")
   // The lines the order had when it was last saved (empty for a new order).
   const [kitchenSent, setKitchenSent] = useState<CartLine[]>([])
   // Lines whose note field holds a refused note, so Send can stop first.
@@ -1640,6 +1645,11 @@ export function SellWorkspace({
         lines,
         settlements,
         heldCartLink: fixed.heldCartLink,
+        // Order facts (0120) go only while table service is on; the server
+        // gives the order number when the sale posts.
+        service: tableService
+          ? saleService(orderType, tableLabel, guests)
+          : null,
       })
       const review = saleReviewItems(command, {
         reviewDate: transactionDate.reviewDate,
@@ -2245,6 +2255,7 @@ export function SellWorkspace({
         : {}),
       orderType,
       tableLabel,
+      guests: orderType === "dine_in" ? parseSaleGuests(guests) : null,
     })
   }
   function heldActionsLocked() {
@@ -2340,6 +2351,7 @@ export function SellWorkspace({
       setMemo(cart.content.memo ?? "")
       setOrderType(cart.content.order_type ?? "")
       setTableLabel(cart.content.table_label ?? "")
+      setGuests(cart.content.guests ? String(cart.content.guests) : "")
       setKitchenSent(restored.lines)
       setCreditOverrideReason("")
       setCreditReasonRequested(false)
@@ -2533,6 +2545,18 @@ export function SellWorkspace({
           <bdi dir="ltr">
             <AmountFigure>{formatMoney(changeDue)}</AmountFigure>
           </bdi>
+        </p>
+      ) : null}
+      {/* Café orders are called out by the number the server gave (0120). */}
+      {postedSale.render_document?.service ? (
+        <p className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Order</span>
+          <AmountFigure>
+            {postedSale.render_document.service.order_number}
+          </AmountFigure>
+          <span className="text-sm text-muted-foreground">
+            {orderServiceText(postedSale.render_document.service)}
+          </span>
         </p>
       ) : null}
       <Alert>
@@ -2919,6 +2943,22 @@ export function SellWorkspace({
                       autoComplete="off"
                       disabled={held.pending || resumePending}
                       onChange={(event) => setTableLabel(event.target.value)}
+                    />
+                  </Field>
+                ) : null}
+                {orderType === "dine_in" ? (
+                  <Field className="w-20">
+                    <FieldLabel htmlFor="sell-guests">Guests</FieldLabel>
+                    <Input
+                      id="sell-guests"
+                      value={guests}
+                      inputMode="numeric"
+                      maxLength={2}
+                      autoComplete="off"
+                      disabled={held.pending || resumePending}
+                      onChange={(event) =>
+                        setGuests(event.target.value.replace(/\D/g, ""))
+                      }
                     />
                   </Field>
                 ) : null}

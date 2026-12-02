@@ -1,7 +1,7 @@
 //! Display adapter only; shared canonical facts and hash stay S2-owned.
 use super::contract::*;
 use crate::domain::ledger::document_snapshot::{
-    DocumentIdentity, IdentityProvenance, RenderDocument, render_document_sha256,
+    DocumentIdentity, IdentityProvenance, RenderDocument, RenderService, render_document_sha256,
 };
 
 pub fn from_render_document(
@@ -265,9 +265,47 @@ pub fn from_render_document(
         customer_note: None,
         // Frozen at sale issue only; other document types never capture it.
         issuer_presentation: document.issuer_presentation.clone(),
+        service: document
+            .service
+            .as_ref()
+            .map(service_facts)
+            .unwrap_or_default(),
     };
     snapshot.validate()?;
     Ok(snapshot)
+}
+
+/// "Order 12", "Dine in", "Table 4", "2 guests" as labelled facts (0120).
+pub fn service_facts(service: &RenderService) -> Vec<DisplayFact> {
+    let mut facts = vec![
+        DisplayFact {
+            label: "Order".into(),
+            value: service.order_number.to_string(),
+        },
+        DisplayFact {
+            label: "Served".into(),
+            value: match service.order_type.as_str() {
+                "dine_in" => "Dine in",
+                "takeaway" => "Takeaway",
+                "delivery" => "Delivery",
+                other => other,
+            }
+            .into(),
+        },
+    ];
+    if let Some(table) = &service.table_label {
+        facts.push(DisplayFact {
+            label: "Table".into(),
+            value: table.clone(),
+        });
+    }
+    if let Some(guests) = service.guests {
+        facts.push(DisplayFact {
+            label: "Guests".into(),
+            value: guests.to_string(),
+        });
+    }
+    facts
 }
 
 pub struct LedgerSnapshotSource;

@@ -109,6 +109,10 @@ describe("held content boundaries and fresh resume", () => {
       order_type: "dine_in",
       table_label: "Terrace 4",
     })
+    expect(content).not.toHaveProperty("guests")
+    expect(
+      heldCartContent({ ...fields, orderType: "dine_in", guests: 3 })
+    ).toMatchObject({ guests: 3 })
     expect(content.lines[0]).toMatchObject({ note: "Extra hot" })
     expect(
       heldCartContent({

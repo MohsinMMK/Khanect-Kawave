@@ -210,6 +210,7 @@ async fn cancelling_a_sale_voids_its_warranty_and_keeps_claims() {
         &actor_id,
         true,
         SaleRequest {
+            service: None,
             customer_reference: None,
             customer_notes: None,
             idempotency_key: "wc-sale".into(),
@@ -336,6 +337,7 @@ async fn cancelling_a_sale_voids_its_warranty_and_keeps_claims() {
         &actor_id,
         true,
         SaleRequest {
+            service: None,
             customer_reference: None,
             customer_notes: None,
             idempotency_key: "wc-sale-2".into(),

@@ -688,6 +688,7 @@ pub fn canonical_quote_document(
         transaction_date_source: None,
         presentation: None,
         issuer_presentation: snapshot.issuer_presentation.clone(),
+        service: None,
     })
 }
 

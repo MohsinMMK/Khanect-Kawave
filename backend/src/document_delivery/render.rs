@@ -164,6 +164,14 @@ pub fn render_html_with_logo(
         }
     }
     html.push_str("</section>");
+    // Café sale facts (0120) print on every template; absent, nothing changes.
+    if !snapshot.service.is_empty() {
+        html.push_str("<section><h2>Order</h2>");
+        for fact in &snapshot.service {
+            fact_html(&mut html, &fact.label, &fact.value);
+        }
+        html.push_str("</section>");
+    }
     let visible_facts: Vec<_> = snapshot
         .references
         .iter()

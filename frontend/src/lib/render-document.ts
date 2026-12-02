@@ -82,6 +82,12 @@ export type RenderDocument = {
   } | null
   /** Frozen payment details, footer, return policy and logo (0079); absent when unset. */
   issuer_presentation?: RenderIssuerPresentation | null
+  /**
+   * Table-service order facts frozen at posting (0120): the server's order
+   * number for the business date, how it was served, table and guests.
+   * Absent on every other sale, which keeps its paper unchanged.
+   */
+  service?: RenderService | null
   /** S2 frozen date v1: absent/null on old snapshots; never derive from issued_at. */
   transaction_date?: string | null
   transaction_date_source?: "explicit" | "server_today" | null
@@ -90,4 +96,11 @@ export type RenderDocument = {
     linked_document_id: string | null
   }
 }
+export type RenderService = {
+  order_number: number
+  order_type: "dine_in" | "takeaway" | "delivery"
+  table_label: string | null
+  guests: number | null
+}
+
 export type DocumentTemplate = "simple" | "detailed"

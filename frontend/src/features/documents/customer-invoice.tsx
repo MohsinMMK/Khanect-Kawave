@@ -6,6 +6,7 @@ import {
   invoiceIssuerName,
   invoiceIdentityNote,
   invoiceRecordedAccount,
+  orderServiceText,
 } from "./invoice-labels"
 import type { DocumentTemplate } from "@/lib/render-document"
 
@@ -115,6 +116,7 @@ export function CustomerInvoice({
         />
       </PaperMeta>
       <p className="invoice-paper-note">{invoiceIdentityNote(document)}</p>
+      <OrderServiceFacts document={document} />
       {template === "detailed" && document.render_document ? (
         <InvoiceSnapshotDetails document={document} />
       ) : null}
@@ -205,6 +207,23 @@ export function CustomerInvoice({
         </div>
       </footer>
     </article>
+  )
+}
+
+/** Café order facts frozen at posting (0120), on both templates. */
+function OrderServiceFacts({ document }: { document: DocumentView }) {
+  const service = document.render_document?.service
+  if (!service) return null
+  return (
+    <section
+      className="invoice-paper-meta invoice-paper-details"
+      aria-label="Order"
+    >
+      <div>
+        <strong>Order {service.order_number}</strong>
+        <p dir="auto">{orderServiceText(service)}</p>
+      </div>
+    </section>
   )
 }
 

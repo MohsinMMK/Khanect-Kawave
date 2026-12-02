@@ -69,6 +69,10 @@ type RenderDocument = {
     payment_details?: string; footer_text?: string; return_policy?: string
     receipt_shows_reference_notes?: true       // sales only; omitted when false
   }
+  service?: {                                  // 0120; table-service sales only
+    order_number: number                       // 1, 2, 3… per business date
+    order_type: 'dine_in' | 'takeaway' | 'delivery'
+    table_label: string | null; guests: number | null }
 }
 ```
 
@@ -107,6 +111,7 @@ type RenderDocument = {
 | 0079 | `business_logo_assets` (immutable) and `document_issue_snapshots.issuer_presentation`; builder appends `issuer_presentation`. |
 | 0081 | `document_payment_terms_overrides` (immutable); builder reads overrides and line discounts. |
 | 0084 | `document_corrections` and `document_render_revisions` (both immutable); the loader returns the newest revision. |
+| 0120 | `document_issue_service_facts` (immutable; insert only for an issued, unsealed sale) and per-date `service_order_counters`; builder appends `service`. The PDF and the browser paper print an Order section on every template only when it is present. |
 
 - Each builder migration replaces `build_document_render_snapshot` with the previous builder plus one trailing optional member.
 - `load_render_document(tx, document_id)` is a pure read: stored `render_document`, or the builder for unsealed/legacy rows. GET never backfills.

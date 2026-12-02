@@ -26,7 +26,8 @@ registerSellWorkspaceTestHooks()
 
 function a3Fixture(
   openDocuments?: (partyId: string) => Promise<Response>,
-  role: "cashier" | "owner" = "cashier"
+  role: "cashier" | "owner" = "cashier",
+  postedExtra: Record<string, unknown> = {}
 ) {
   const commands: Record<string, unknown>[] = []
   const customers = [
@@ -110,7 +111,10 @@ function a3Fixture(
       commands.push(
         JSON.parse(typeof init.body === "string" ? init.body : "{}")
       )
-      return json({ id: "sale", doc_number: "SI-42", party_id: null }, 201)
+      return json(
+        { id: "sale", doc_number: "SI-42", party_id: null, ...postedExtra },
+        201
+      )
     }
     return json([])
   })
@@ -320,6 +324,8 @@ describe("Sell simplified checkout", () => {
     expect(sheets[0]).toContainElement(title)
     await waitFor(() => expect(title).toHaveFocus())
     expect(within(sheets[0]!).getByText("SI-42 is saved")).toBeInTheDocument()
+    // Only a café order with server-given facts shows an order number.
+    expect(within(sheets[0]!).queryByText("Order")).toBeNull()
     const newSale = within(sheets[0]!).getByRole("button", {
       name: "New sale",
     })
@@ -340,6 +346,34 @@ describe("Sell simplified checkout", () => {
     )
     expect(await screen.findByLabelText("IMEI or serial")).toBeInTheDocument()
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
+  })
+
+  it("shows the café order number the server gave on Sale complete", async () => {
+    a3Fixture(undefined, "cashier", {
+      render_document: {
+        service: {
+          order_number: 7,
+          order_type: "dine_in",
+          table_label: "4",
+          guests: 2,
+        },
+      },
+    })
+    const user = userEvent.setup()
+    await a3Payment(user)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    await screen.findByRole("heading", { name: "Sale complete" })
+    const sheet = screen.getByRole("dialog")
+    expect(within(sheet).getByText("Order")).toBeInTheDocument()
+    expect(within(sheet).getByText("7")).toBeInTheDocument()
+    expect(
+      within(sheet).getByText("Dine in · Table 4 · 2 guests")
+    ).toBeInTheDocument()
   })
 
   it("carries the typed create-row name into quick create and attaches the saved customer", async () => {

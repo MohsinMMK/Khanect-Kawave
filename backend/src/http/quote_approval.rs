@@ -951,6 +951,7 @@ fn render_quote_snapshot(
         transaction_date: None,
         transaction_date_source: None,
         issuer_presentation: document.issuer_presentation.clone(),
+        service: Vec::new(),
     };
     render.validate().map_err(delivery_error)?;
     Ok(render)

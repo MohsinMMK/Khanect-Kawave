@@ -138,6 +138,16 @@ pub struct RenderPresentation {
     pub customer_notes: Option<String>,
 }
 
+/// Café sale facts (0120): dine in, takeaway or delivery, the table and
+/// guests when given, and the order number of the sale's business date.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct RenderService {
+    pub order_number: i32,
+    pub order_type: String,
+    pub table_label: Option<String>,
+    pub guests: Option<i32>,
+}
+
 /// Frozen reference to an immutable `business_logo_assets` row (0079). The
 /// renderer loads exactly this asset and checks its hash; it never follows the
 /// business's current logo.
@@ -296,6 +306,11 @@ pub struct RenderDocument {
     /// omitted when none was configured so existing digests are unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issuer_presentation: Option<RenderIssuerPresentation>,
+    /// Additive v1 extension (0120, owner decision D2): how a table-service
+    /// sale was served and its server-given order number. Omitted when the
+    /// sale captured none, so existing digests are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<RenderService>,
 }
 
 fn deserialize_render_transaction_date<'de, D: serde::Deserializer<'de>>(

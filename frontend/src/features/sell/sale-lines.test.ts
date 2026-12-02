@@ -4,6 +4,8 @@ import { EMPTY_SETTLEMENT } from "@/lib/settlement"
 import type { ResolvedPrice } from "@/lib/types"
 import {
   buildSaleCommand,
+  parseSaleGuests,
+  saleService,
   clearResolvedRepeats,
   flagRepeatedLines,
   REPEATED_LINE_ATTENTION,
@@ -205,6 +207,37 @@ describe("sale command", () => {
     expect(
       buildSaleCommand({ ...commandInput, discount: "1.234" }).discount_amount
     ).toBe("1.234")
+  })
+
+  it("sends café order facts only when given; never an order number", () => {
+    const counter = buildSaleCommand(commandInput)
+    expect(counter).not.toHaveProperty("service")
+    expect(
+      JSON.stringify(buildSaleCommand({ ...commandInput, service: null }))
+    ).toBe(JSON.stringify(counter))
+    const service = saleService("dine_in", " Terrace 4 ", "02")
+    expect(service).toEqual({
+      order_type: "dine_in",
+      table_label: "Terrace 4",
+      guests: 2,
+    })
+    const command = buildSaleCommand({ ...commandInput, service })
+    expect(command.service).toEqual(service)
+    expect(Object.isFrozen(command.service)).toBe(true)
+    // A table and guests belong to dine in; blank or out-of-range guests drop.
+    expect(saleService("takeaway", "4", "2")).toEqual({
+      order_type: "takeaway",
+    })
+    expect(saleService("dine_in", "  ", "0")).toEqual({ order_type: "dine_in" })
+    expect(saleService("", "4", "2")).toBeNull()
+    expect(["", "0", "100", "2a", "1.5"].map(parseSaleGuests)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+    ])
+    expect(["1", " 99 "].map(parseSaleGuests)).toEqual([1, 99])
   })
 
   it("adds held/draft links, reference and notes only when supplied and preserves unlinked serialization", () => {

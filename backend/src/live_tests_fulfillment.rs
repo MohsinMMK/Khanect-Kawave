@@ -163,6 +163,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
         &actor_id,
         true,
         SaleRequest {
+            service: None,
             customer_reference: None,
             customer_notes: None,
             idempotency_key: "fulfillment-sale".into(),
@@ -230,6 +231,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
         &actor_id,
         true,
         SaleRequest {
+            service: None,
             customer_reference: None,
             customer_notes: None,
             idempotency_key: "fulfillment-second-sale".into(),

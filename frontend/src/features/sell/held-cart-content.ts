@@ -52,6 +52,7 @@ export function heldCartContent({
   plannedAmount,
   orderType = "",
   tableLabel = "",
+  guests = null,
 }: {
   lines: readonly CartLine[]
   partyId: string
@@ -65,6 +66,8 @@ export function heldCartContent({
   /** Restaurant orders only; empty values are left out of the content. */
   orderType?: OrderType | ""
   tableLabel?: string
+  /** Dine-in guests, 1 to 99; null leaves it out. */
+  guests?: number | null
 }): PosHeldCartContent {
   const tender = { ...settlement }
   if (plannedMethod && plannedAmount?.trim()) {
@@ -122,6 +125,7 @@ export function heldCartContent({
       })),
     ...(orderType ? { order_type: orderType } : {}),
     ...(tableLabel.trim() ? { table_label: tableLabel.trim() } : {}),
+    ...(guests ? { guests } : {}),
   }
 }
 

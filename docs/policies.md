@@ -155,6 +155,13 @@ Owner decision of 18 October 2026:
 - Required groups and the at-most rule are checked whenever a line sends options. Sell always asks; the invoice editor, a duplicated invoice and an older held sale carry no options and are not checked.
 - Turning a group or a choice off removes it from Sell; a held sale that holds it marks that line for removal, and posted sales keep it.
 
+## Café order facts
+
+- Owner decision D2 (2 Dec 2026): a table-service sale keeps how it was served (dine in, takeaway or delivery), its table and guests, and an order number, frozen on the sale and printed on its receipt. A sale without them prints exactly as before.
+- The server gives the order number when the sale posts: 1, 2, 3… for each business date (the sale's transaction date), never reused or changed. An open order on hold has no number yet, so a kitchen ticket printed on hold carries the table, not the number.
+- A table and guests (1 to 99) belong to dine in only. Order facts are refused while table service is off and on a sale that fulfils an accepted quotation.
+- Order facts are display only: no ledger, stock or report rule reads them.
+
 ## Internal transfers
 
 - Same-business transfers only; ownership continues in transit. Transit cannot be sold or reserved.

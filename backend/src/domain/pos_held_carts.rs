@@ -54,6 +54,9 @@ pub struct PosHeldCartContent {
     pub order_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_label: Option<String>,
+    /// Guests at a dine-in table (0120), 1 to 99; omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guests: Option<i32>,
 }
 
 /// A saved line retains its client identity and price; unavailable IDs stay editable.
@@ -312,6 +315,14 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
         MAX_TABLE_LABEL_CHARS,
         false,
     )?;
+    if let Some(guests) = content.guests
+        && !(1..=super::sale_service::MAX_GUESTS).contains(&guests)
+    {
+        return Err(AppError::validation(format!(
+            "Enter 1 to {} guests.",
+            super::sale_service::MAX_GUESTS
+        )));
+    }
     if content.schema_version != 1 {
         return Err(AppError::validation(
             "This held sale was saved by a different version of the app. Reload and try again.",
@@ -1089,7 +1100,7 @@ mod tests {
         // Content saved before table service serializes without the new keys.
         let earlier: PosHeldCartContent = serde_json::from_value(content_value()).unwrap();
         let serialized = serde_json::to_value(&earlier).unwrap();
-        for key in ["order_type", "table_label"] {
+        for key in ["order_type", "table_label", "guests"] {
             assert!(serialized.get(key).is_none(), "{key}");
         }
         assert!(serialized["lines"][0].get("note").is_none());
@@ -1097,6 +1108,7 @@ mod tests {
         let mut table = content_value();
         table["order_type"] = json!("dine_in");
         table["table_label"] = json!("Terrace 4");
+        table["guests"] = json!(3);
         table["lines"][1]["note"] = json!("No ice");
         let facts = checked(table.clone()).unwrap();
         assert_eq!(facts.order_type.as_deref(), Some("dine_in"));
@@ -1107,6 +1119,8 @@ mod tests {
             ("table_label", json!("")),
             ("table_label", json!(" 4")),
             ("table_label", json!("T".repeat(41))),
+            ("guests", json!(0)),
+            ("guests", json!(100)),
         ] {
             let mut bad = table.clone();
             bad[path] = value;

@@ -20,6 +20,7 @@ import {
 import { shopCurrency } from "@/lib/shop-location"
 import type { TransactionDateInput } from "@/lib/transaction-date"
 import type {
+  OrderType,
   ResolvedPrice,
   SaleLineInput,
   SalePaymentTermsOverride,
@@ -85,6 +86,42 @@ export type SaleCommand = TransactionDateInput & {
   draft_version?: number
   held_cart_id?: string
   held_cart_version?: number
+  /** Table service (0120): how the order was served; the server numbers it. */
+  service?: SaleService
+}
+
+/** A table and guests belong to dine in; the order number is never sent. */
+export type SaleService = {
+  order_type: OrderType
+  table_label?: string
+  guests?: number
+}
+
+export const MAX_SALE_GUESTS = 99
+
+/** "2" → 2; blank, zero or over 99 → null. */
+export function parseSaleGuests(text: string): number | null {
+  const trimmed = text.trim()
+  if (!/^\d{1,2}$/.test(trimmed)) return null
+  const guests = Number(trimmed)
+  return guests >= 1 && guests <= MAX_SALE_GUESTS ? guests : null
+}
+
+/** The order facts Sell sends, or null without an order type. */
+export function saleService(
+  orderType: OrderType | "",
+  tableLabel: string,
+  guestsText: string
+): SaleService | null {
+  if (!orderType) return null
+  if (orderType !== "dine_in") return { order_type: orderType }
+  const table = tableLabel.trim()
+  const guests = parseSaleGuests(guestsText)
+  return {
+    order_type: orderType,
+    ...(table ? { table_label: table } : {}),
+    ...(guests ? { guests } : {}),
+  }
 }
 
 /** Invoice draft linked to a posting; the server consumes it atomically. */
@@ -381,6 +418,7 @@ export function buildSaleCommand({
   paymentTerms = null,
   draftLink = null,
   heldCartLink = null,
+  service = null,
 }: {
   transactionDate: TransactionDateInput
   idempotencyKey: string
@@ -401,6 +439,8 @@ export function buildSaleCommand({
   paymentTerms?: SalePaymentTermsOverride | null
   draftLink?: SaleDraftLink | null
   heldCartLink?: SaleDraftLink | null
+  /** Table service only; omitted when null so other sales keep their payload. */
+  service?: SaleService | null
 }): Readonly<SaleCommand> {
   const command: SaleCommand = {
     ...transactionDate,
@@ -439,6 +479,7 @@ export function buildSaleCommand({
     ...(draftLink
       ? { draft_id: draftLink.id, draft_version: draftLink.version }
       : {}),
+    ...(service ? { service: Object.freeze({ ...service }) } : {}),
   }
   command.lines.forEach(Object.freeze)
   command.settlements.forEach(Object.freeze)

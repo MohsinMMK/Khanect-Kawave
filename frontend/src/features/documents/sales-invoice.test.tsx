@@ -265,6 +265,46 @@ describe("CustomerInvoice", () => {
     expect(receiptFacts).toHaveTextContent("Customer referencePO-7781")
     expect(receiptFacts).toHaveTextContent("NotesCall first.")
   })
+
+  it("prints frozen café order facts on both templates and nothing without them", () => {
+    const plain = render(<CustomerInvoice document={frozenInvoice()} />)
+    const withoutService = plain.container.innerHTML
+    plain.unmount()
+    const nulled = frozenInvoice()
+    nulled.render_document!.service = null
+    const nulledPaper = render(<CustomerInvoice document={nulled} />)
+    expect(nulledPaper.container.innerHTML).toBe(withoutService)
+    nulledPaper.unmount()
+
+    const dineIn = frozenInvoice()
+    dineIn.render_document!.service = {
+      order_number: 12,
+      order_type: "dine_in",
+      table_label: "Terrace 4",
+      guests: 2,
+    }
+    for (const template of ["simple", "detailed"] as const) {
+      const paper = render(
+        <CustomerInvoice document={dineIn} template={template} />
+      )
+      expect(screen.getByRole("region", { name: "Order" })).toHaveTextContent(
+        "Order 12Dine in · Table Terrace 4 · 2 guests"
+      )
+      paper.unmount()
+    }
+
+    const takeaway = frozenInvoice()
+    takeaway.render_document!.service = {
+      order_number: 3,
+      order_type: "takeaway",
+      table_label: null,
+      guests: null,
+    }
+    render(<CustomerInvoice document={takeaway} template="simple" />)
+    expect(screen.getByRole("region", { name: "Order" })).toHaveTextContent(
+      /^Order 3Takeaway$/
+    )
+  })
 })
 
 const PAPER_OPTION_NAMES = {

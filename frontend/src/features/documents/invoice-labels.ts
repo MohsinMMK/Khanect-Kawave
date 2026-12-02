@@ -1,4 +1,5 @@
 import type { DocumentView } from "@/lib/types"
+import type { RenderService } from "@/lib/render-document"
 
 export function invoiceCustomerLabel(document: DocumentView) {
   return document.render_document?.customer?.entity_type === "company"
@@ -48,4 +49,23 @@ export function invoiceRecordedAccount(document: DocumentView) {
     document.render_document?.original_on_account ??
     document.original_on_account
   )
+}
+
+const SERVED_LABELS: Record<RenderService["order_type"], string> = {
+  dine_in: "Dine in",
+  takeaway: "Takeaway",
+  delivery: "Delivery",
+}
+
+/** "Dine in · Table 4 · 2 guests": how a frozen café order was served. */
+export function orderServiceText(service: RenderService): string {
+  return [
+    SERVED_LABELS[service.order_type] ?? service.order_type,
+    service.table_label ? `Table ${service.table_label}` : null,
+    service.guests
+      ? `${service.guests} ${service.guests === 1 ? "guest" : "guests"}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ")
 }

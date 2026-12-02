@@ -387,6 +387,7 @@ impl Day {
         settlements: Vec<SettlementInput>,
     ) -> SaleRequest {
         SaleRequest {
+            service: None,
             customer_reference: None,
             customer_notes: None,
             idempotency_key: key,

@@ -99,6 +99,11 @@ pub struct SaleRequest {
     /// business date up to 3650 days later).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_on: Option<String>,
+    /// Table service (0120): dine in, takeaway or delivery, with the table and
+    /// guests. The server adds the order number. Omitted when absent so
+    /// existing idempotency hashes hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<super::sale_service::SaleServiceInput>,
 }
 
 /// Trimmed customer-visible presentation; blank values mean none.
@@ -582,6 +587,20 @@ pub async fn post_sale_tx_with_reservation_owner(
         ));
     }
     let presentation = sale_presentation(&request)?;
+    // Café order facts belong to a direct table-service sale.
+    let service = request
+        .service
+        .as_ref()
+        .map(super::sale_service::clean_sale_service)
+        .transpose()?;
+    if service.is_some() {
+        if reservation_owner.is_some() {
+            return Err(AppError::validation(
+                "Order facts can only be added to a direct sale.",
+            ));
+        }
+        super::sale_service::require_table_service_tx(tx).await?;
+    }
     // Accepted offers carry their own terms and frozen prices/discounts, and
     // internal allocations are never discounted again.
     if reservation_owner.is_some()
@@ -1494,6 +1513,15 @@ pub async fn post_sale_tx_with_reservation_owner(
         .bind(&presentation.customer_reference)
         .bind(&presentation.customer_notes)
         .execute(&mut **tx)
+        .await?;
+    }
+    if let Some(service) = service.as_ref() {
+        super::sale_service::capture_sale_service_tx(
+            tx,
+            &posted.document_id,
+            date_context.transaction_date,
+            service,
+        )
         .await?;
     }
 

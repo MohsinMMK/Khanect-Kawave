@@ -1214,6 +1214,10 @@
         {
           "name": "live_tests_cafe_menu::a_made_to_order_item_sells_and_returns_without_stock",
           "estimated_seconds": 4.5
+        },
+        {
+          "name": "domain::ledger::document_snapshot::tests::sale_service_facts_are_frozen_with_daily_order_numbers",
+          "estimated_seconds": 3.5
         }
       ]
     },

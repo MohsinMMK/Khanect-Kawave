@@ -254,6 +254,7 @@ mod tests {
         .await
         .expect("home service");
         let sale = |key: &str, price: &str| SaleRequest {
+            service: None,
             customer_reference: None,
             customer_notes: None,
             idempotency_key: key.into(),

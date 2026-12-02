@@ -167,6 +167,7 @@ fn credit_allowance_original_ar_uses_signed_on_account_evidence() {
 
 fn request(key: &str) -> SaleRequest {
     SaleRequest {
+        service: None,
         customer_reference: None,
         customer_notes: None,
         idempotency_key: key.into(),
@@ -1114,5 +1115,206 @@ async fn sale_presentation_is_frozen_into_the_issued_invoice() {
     assert_eq!(
         body["render_document"]["presentation"],
         serde_json::json!({"customer_reference":"PO-HTTP","customer_notes":"Thank you"})
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test document_snapshot -- --ignored --test-threads=1"]
+async fn sale_service_facts_are_frozen_with_daily_order_numbers() {
+    use crate::domain::sale_service::SaleServiceInput;
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (_router, pool) = postgres.router().await;
+    crate::bootstrap_owner(&pool, "owner", "correct-horse-battery")
+        .await
+        .unwrap();
+    let actor: String = sqlx::query_scalar("SELECT id FROM users WHERE username='owner'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for sql in [
+        "INSERT INTO accounting_periods(id,name,starts_on,ends_on,status) VALUES('s2-period','S2 service','1900-01-01','2200-12-31','open')",
+        "INSERT INTO parties(id,display_name,is_customer) VALUES('s2-party','Café guest',true)",
+        "INSERT INTO services(id,name) VALUES('s2-service','Café service')",
+    ] {
+        sqlx::query(sql).execute(&pool).await.unwrap();
+    }
+    let served = |key: &str, order_type: &str, table: Option<&str>, guests: Option<i32>| {
+        let mut sale = request(key);
+        sale.service = Some(SaleServiceInput {
+            order_type: order_type.into(),
+            table_label: table.map(str::to_string),
+            guests,
+        });
+        sale
+    };
+    let documents = |pool: sqlx::PgPool| async move {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM documents")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+
+    // Table service off: the facts are refused and nothing posts.
+    let before = documents(pool.clone()).await;
+    assert_eq!(
+        post_sale(&pool, &actor, true, served("off", "takeaway", None, None))
+            .await
+            .unwrap_err()
+            .code,
+        "validation_failed"
+    );
+    assert_eq!(documents(pool.clone()).await, before);
+    sqlx::query("UPDATE shop_settings SET capability_table_service=true WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Order numbers count 1, 2... per business date; a replay keeps its number.
+    let first = post_sale(
+        &pool,
+        &actor,
+        true,
+        served("first", "dine_in", Some(" 4 "), Some(2)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        first.render_document.service,
+        Some(RenderService {
+            order_number: 1,
+            order_type: "dine_in".into(),
+            table_label: Some("4".into()),
+            guests: Some(2),
+        })
+    );
+    let second = post_sale(
+        &pool,
+        &actor,
+        true,
+        served("second", "takeaway", None, None),
+    )
+    .await
+    .unwrap();
+    let second_service = second.render_document.service.clone().unwrap();
+    assert_eq!(second_service.order_number, 2);
+    assert_eq!(second_service.table_label, None);
+    let replay = post_sale(
+        &pool,
+        &actor,
+        true,
+        served("second", "takeaway", None, None),
+    )
+    .await
+    .unwrap();
+    assert_eq!(replay.id, second.id);
+    assert_eq!(replay.render_document.service, Some(second_service));
+    let stored: serde_json::Value = sqlx::query_scalar(
+        "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+    )
+    .bind(&first.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored["service"]["order_number"], 1);
+    assert_eq!(stored["service"]["table_label"], "4");
+    let reloaded = load_document_pool(&pool, &first.id).await.unwrap();
+    assert_eq!(reloaded.render_document, first.render_document);
+    assert_eq!(
+        reloaded.render_document_sha256,
+        first.render_document_sha256
+    );
+    let (business_date, last): (chrono::NaiveDate, i32) =
+        sqlx::query_as("SELECT business_date,last_number FROM service_order_counters")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(Some(business_date), first.transaction_date);
+    assert_eq!(last, 2);
+
+    // A sale without facts has no service key, no row and takes no number.
+    let plain = post_sale(&pool, &actor, true, request("plain"))
+        .await
+        .unwrap();
+    assert!(plain.render_document.service.is_none());
+    let plain_stored: serde_json::Value = sqlx::query_scalar(
+        "SELECT render_document FROM document_render_snapshots WHERE document_id=$1",
+    )
+    .bind(&plain.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(plain_stored.get("service").is_none());
+    assert_eq!(
+        plain.render_document_sha256,
+        render_document_sha256(&plain.render_document).unwrap()
+    );
+
+    // Invalid facts and order fulfillment write nothing and take no number.
+    let before = documents(pool.clone()).await;
+    for bad in [
+        served("bad-type", "pickup", None, None),
+        served("bad-table", "takeaway", Some("4"), None),
+        served("bad-guests", "dine_in", None, Some(100)),
+    ] {
+        assert_eq!(
+            post_sale(&pool, &actor, true, bad).await.unwrap_err().code,
+            "validation_failed"
+        );
+    }
+    let mut tx = pool.begin().await.unwrap();
+    crate::domain::transaction_date::admit_today(&mut tx, &actor)
+        .await
+        .unwrap();
+    let error = crate::domain::sale::post_sale_tx_with_reservation_owner(
+        &mut tx,
+        &actor,
+        true,
+        false,
+        served("fulfillment", "takeaway", None, None),
+        None,
+        None,
+        None,
+        false,
+        false,
+        false,
+        Some("any-order"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, "validation_failed");
+    tx.rollback().await.unwrap();
+    assert_eq!(documents(pool.clone()).await, before);
+    let last: i32 = sqlx::query_scalar("SELECT last_number FROM service_order_counters")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(last, 2);
+
+    // Ordinary SQL guard: sealed facts are immutable; no late capture.
+    for (sql, id) in [
+        (
+            "UPDATE document_issue_service_facts SET table_label='9' WHERE document_id=$1",
+            &first.id,
+        ),
+        (
+            "DELETE FROM document_issue_service_facts WHERE document_id=$1",
+            &first.id,
+        ),
+        (
+            "INSERT INTO document_issue_service_facts(document_id,business_date,order_number,order_type) VALUES($1,'2026-01-01',90,'takeaway')",
+            &plain.id,
+        ),
+    ] {
+        assert!(
+            sqlx::query(sql).bind(id).execute(&pool).await.is_err(),
+            "{sql}"
+        );
+    }
+    assert!(
+        sqlx::raw_sql("TRUNCATE document_issue_service_facts")
+            .execute(&pool)
+            .await
+            .is_err()
     );
 }

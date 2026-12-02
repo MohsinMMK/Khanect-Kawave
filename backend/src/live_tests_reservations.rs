@@ -113,6 +113,7 @@ async fn accept_order(
 
 fn direct_sale(key: &str, variant: &str, quantity: &str, price: &str, total: &str) -> SaleRequest {
     SaleRequest {
+        service: None,
         customer_reference: None,
         customer_notes: None,
         idempotency_key: key.into(),
@@ -633,6 +634,7 @@ async fn sales_order_reservations_hold_atp_consume_expire_and_release() {
         &actor_id,
         true,
         SaleRequest {
+            service: None,
             customer_reference: None,
             customer_notes: None,
             idempotency_key: "rsv-direct-device-blocked".into(),

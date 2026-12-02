@@ -2335,6 +2335,8 @@ export type PosHeldCartContent = {
   /** Restaurant orders (table service on); left out when unset. */
   order_type?: OrderType | null
   table_label?: string | null
+  /** Guests at a dine-in table, 1 to 99 (0120). */
+  guests?: number | null
 }
 export const ORDER_TYPES = ["dine_in", "takeaway", "delivery"] as const
 export type OrderType = (typeof ORDER_TYPES)[number]
