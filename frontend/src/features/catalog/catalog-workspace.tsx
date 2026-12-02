@@ -1444,6 +1444,7 @@ export function CatalogWorkspace({
             onSaved={async (trim) => {
               await Promise.all([
                 queryClient.invalidateQueries({ queryKey: keys.products }),
+                queryClient.invalidateQueries({ queryKey: keys.sellVariants }),
                 queryClient.invalidateQueries({
                   queryKey: businessQueryKey([
                     "catalog",
@@ -1468,6 +1469,7 @@ export function CatalogWorkspace({
                   queryKey: keys.catalogBaseUnits,
                 }),
                 queryClient.invalidateQueries({ queryKey: keys.variants }),
+                queryClient.invalidateQueries({ queryKey: keys.sellVariants }),
                 queryClient.invalidateQueries({
                   queryKey: keys.catalogUnitProfiles,
                 }),
@@ -1481,6 +1483,7 @@ export function CatalogWorkspace({
               await Promise.all([
                 queryClient.invalidateQueries({ queryKey: keys.products }),
                 queryClient.invalidateQueries({ queryKey: keys.variants }),
+                queryClient.invalidateQueries({ queryKey: keys.sellVariants }),
               ])
             }}
           />
@@ -1492,6 +1495,7 @@ export function CatalogWorkspace({
               await Promise.all([
                 queryClient.invalidateQueries({ queryKey: keys.products }),
                 queryClient.invalidateQueries({ queryKey: keys.variants }),
+                queryClient.invalidateQueries({ queryKey: keys.sellVariants }),
               ])
               // Opens the saved model, where Add item is the next step.
               const saved = queryClient

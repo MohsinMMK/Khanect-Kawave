@@ -1,4 +1,5 @@
 import { sessionRuntime } from "@/lib/session-runtime"
+import { ONBOARDING_STEPS } from "./onboarding-model"
 import type { AuthUser } from "@/lib/types"
 
 /** Incomplete managed owners cannot stay in the staff shell. Legacy owners and staff can. */
@@ -144,7 +145,7 @@ export function onboardingGate(
   if (user.role !== "owner") return "/"
   if (user.onboarding?.managed === true && user.onboarding.complete === true) {
     if (!handoffAllows(user)) return "/"
-    if (!completionSettled || search?.step === 5) return null
+    if (!completionSettled || search?.step === ONBOARDING_STEPS) return null
     return "/"
   }
   return null

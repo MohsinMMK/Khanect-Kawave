@@ -651,6 +651,10 @@ function WizardEditor({
     !(blocked && step === PROFILE_STEP)
   const contactValid = !emailError && !(blocked && step === CONTACT_STEP)
   const documentsValid = !(blocked && step === DOCUMENTS_STEP)
+  const savedShopType = shopTypeFor(saved.settings.business_profile)
+  const savedShopLabel = savedShopType
+    ? t(savedShopType.label)
+    : saved.settings.business_profile
 
   return (
     <div className="flex flex-col gap-6 lg:min-h-0 lg:flex-1">
@@ -892,10 +896,7 @@ function WizardEditor({
               </RadioGroup>
               {comparing && profile !== saved.settings.business_profile ? (
                 <FieldDescription>
-                  Currently saved:{" "}
-                  {saved.settings.business_profile === "electronics"
-                    ? "Electronics"
-                    : "General retail"}
+                  Currently saved: {savedShopLabel}
                 </FieldDescription>
               ) : null}
             </FieldSet>

@@ -113,6 +113,8 @@ function useBrandSave() {
     await Promise.all([
       client.invalidateQueries({ queryKey: keys.brands }),
       client.invalidateQueries({ queryKey: keys.products }),
+      // The till shows each item's brand.
+      client.invalidateQueries({ queryKey: keys.sellVariants }),
       // A lookup on another record may show the brand's name.
       client.invalidateQueries({ queryKey: keys.allCustomProperties }),
     ])

@@ -28,7 +28,9 @@ export function onboardingSearch(search: Record<string, unknown>): {
   step?: number
 } {
   const step = Number(search.step)
-  return Number.isInteger(step) && step >= 1 && step <= 5 ? { step } : {}
+  return Number.isInteger(step) && step >= 1 && step <= ONBOARDING_STEPS
+    ? { step }
+    : {}
 }
 
 export const Route = createFileRoute("/onboarding")({

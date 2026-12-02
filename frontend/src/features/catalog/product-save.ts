@@ -29,6 +29,8 @@ async function refreshCatalog(client: QueryClient) {
   try {
     await Promise.all([
       client.invalidateQueries({ queryKey: keys.products }),
+      // The till names and filters items by their model.
+      client.invalidateQueries({ queryKey: keys.sellVariants }),
       // A lookup on another record may show the model's name.
       client.invalidateQueries({ queryKey: keys.allCustomProperties }),
     ])

@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch"
 import { patchSettings } from "@/lib/api"
 import { useT, type MessageKey } from "@/lib/i18n/i18n"
 import { keys } from "@/lib/query-keys"
+import { businessQueryKey } from "@/lib/session-runtime"
 import type { RetailCapabilities, ShopSettings } from "@/lib/types"
 
 import { useReportSettingsDirty } from "./settings-dirty"
@@ -140,6 +141,11 @@ export function CapabilitiesSection({
         })
       )
       await queryClient.invalidateQueries({ queryKey: keys.settings })
+      // The save moved the configuration version; Shop profile must reload
+      // it or its next save is refused as a conflict.
+      queryClient.removeQueries({
+        queryKey: businessQueryKey(["business", "configuration"]),
+      })
       setSaved(true)
       toast.success(t("settings.capabilities.savedToast"))
     } catch (error) {
