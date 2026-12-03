@@ -78,8 +78,8 @@ function SellRoute() {
       view={view}
       onViewChange={(next) =>
         void navigate({
-          // Typing a search replaces the entry; a new section or filter is
-          // a step Back can return to.
+          // Typing a search or a price replaces the entry; a new section or
+          // filter is a step Back can return to.
           search: (current) => ({
             ...current,
             section: next.section,
@@ -91,7 +91,7 @@ function SellRoute() {
             max: next.max,
             sort: next.sort,
           }),
-          replace: next.q !== q,
+          replace: next.q !== q || next.min !== min || next.max !== max,
         })
       }
       onArrived={() =>
