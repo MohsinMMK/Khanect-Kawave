@@ -12,6 +12,8 @@ import {
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
   sellVariantList,
+  chooseService,
+  openEntry,
 } from "./sell-workspace.test-support"
 import type { CashSessionView } from "@/lib/types"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
@@ -120,9 +122,7 @@ describe("cashier sale review", () => {
     user: ReturnType<typeof userEvent.setup>,
     reviewEnabled = true
   ) {
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await chooseService(user, "Setup")
     const fee = screen.getByLabelText("Fee (QAR)")
     await waitFor(() => expect(fee).toHaveValue("150.00"))
     await user.click(fee)
@@ -273,7 +273,7 @@ describe("cashier sale review", () => {
     expect(identifier).toBeEnabled()
     expect(identifier).toHaveAttribute("readonly")
     expect(identifier).toHaveAttribute("aria-busy", "true")
-    await user.click(screen.getByRole("tab", { name: "Service" }))
+    await openEntry(user, "service")
     const focused = document.activeElement
     await act(async () => {
       movedAway.resolve(device("SERIAL-4"))

@@ -7,6 +7,8 @@ import {
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
   sellVariantList,
+  openEntry,
+  openedEntry,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -80,7 +82,7 @@ function stubPhoneShop() {
 }
 
 async function browse(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("tab", { name: "Browse" }))
+  await openEntry(user, "browse")
   return screen.findByRole("group", { name: "All items" })
 }
 
@@ -108,12 +110,7 @@ describe("sell photo cards", () => {
     const grid = await browse(user)
     await user.click(within(grid).getByRole("button", { name: /iPhone 16/ }))
 
-    await waitFor(() =>
-      expect(screen.getByRole("tab", { name: "Device" })).toHaveAttribute(
-        "aria-selected",
-        "true"
-      )
-    )
+    await waitFor(() => expect(openedEntry()).toBe("device"))
     expect(screen.getByText(/Units of/)).toHaveTextContent("Units of iPhone 16")
     // A tracked unit is never priced as a counted item.
     expect(

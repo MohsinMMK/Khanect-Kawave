@@ -10,6 +10,8 @@ import {
   json,
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
+  chooseService,
+  entryOffered,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -213,9 +215,7 @@ describe("persisted held sales", () => {
     return { holds, sales, updates }
   }
   async function addSetup(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await chooseService(user, "Setup")
     await waitFor(() =>
       expect(screen.getByLabelText("Fee (QAR)")).toHaveValue("50.00")
     )
@@ -388,7 +388,7 @@ describe("persisted held sales", () => {
     heldFixture({ tableService: true, services: false })
     renderSellWorkspace("owner")
     expect(await screen.findByRole("radio", { name: "Dine in" })).toBeChecked()
-    expect(screen.queryByRole("tab", { name: "Service" })).toBeNull()
+    expect(entryOffered("service")).toBe(false)
   })
 
   it("sends a table order to the kitchen, prints only changes and lists it by table", async () => {
@@ -402,9 +402,7 @@ describe("persisted held sales", () => {
     await user.click(screen.getByRole("radio", { name: "Dine in" }))
     expect(screen.getByRole("radio", { name: "Dine in" })).toBeChecked()
     await user.type(screen.getByLabelText("Table"), "4")
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await chooseService(user, "Setup")
     await waitFor(() =>
       expect(screen.getByLabelText("Fee (QAR)")).toHaveValue("50.00")
     )

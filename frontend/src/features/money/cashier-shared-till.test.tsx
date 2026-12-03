@@ -21,6 +21,7 @@ import {
   json,
   restoreViewport,
 } from "./money-workspace-test-support"
+import { chooseService } from "@/features/sell/sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
 vi.mock("@/lib/auth", () => ({
@@ -235,9 +236,7 @@ describe("cashier cash attribution to the shop till", () => {
     const { posts } = stubCashier([ownerTill])
     renderCashier(true)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await chooseService(user, "Setup")
     const fee = screen.getByLabelText("Fee (QAR)")
     await waitFor(() => expect(fee).toHaveValue("150.00"))
     await user.click(fee)

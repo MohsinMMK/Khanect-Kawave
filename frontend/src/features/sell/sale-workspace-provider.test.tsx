@@ -26,6 +26,7 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import { SaleWorkspaceProvider } from "./sale-workspace-provider"
 import { SellPage } from "./sell-page"
 import { useNewSale } from "./use-new-sale"
+import { chooseService, findEntryOffered } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
 // The first load of the lazy workspace takes a moment, as a first download
@@ -205,9 +206,7 @@ async function startService(user: ReturnType<typeof userEvent.setup>) {
   if (!screen.queryByRole("region", { name: "New sale" })) {
     await user.click(await screen.findByRole("button", { name: "Launch sale" }))
   }
-  await user.click(await screen.findByRole("tab", { name: "Service" }))
-  await user.click(screen.getByRole("combobox", { name: "Service" }))
-  await user.click(await screen.findByRole("option", { name: "Setup" }))
+  await chooseService(user, "Setup")
   await waitFor(() =>
     expect(screen.getByLabelText("Fee (QAR)")).toHaveValue("50.00")
   )
@@ -245,7 +244,7 @@ describe("global sale workspace", () => {
       attributes: true,
     })
     await user.click(launch)
-    expect(await screen.findByRole("tab", { name: "Service" })).toBeVisible()
+    await findEntryOffered("service")
     observer.disconnect()
     expect(sawLoading).toBe(true)
     expect(history.location.pathname).toBe("/sell")

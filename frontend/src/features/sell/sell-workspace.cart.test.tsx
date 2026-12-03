@@ -16,6 +16,8 @@ import {
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
   sellVariantList,
+  chooseService,
+  openEntry,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -128,7 +130,7 @@ function validateCableConversion(
 }
 
 async function chooseCase(user: User) {
-  await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+  await openEntry(user, "item")
   await pickAccessory(user, "CASE")
   await waitFor(() =>
     expect(screen.getByLabelText("Unit price (QAR)")).toHaveValue("20.00")
@@ -141,7 +143,7 @@ async function addCase(user: User) {
 }
 
 async function addCableBox(user: User) {
-  await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+  await openEntry(user, "item")
   await pickAccessory(user, "CAB-1")
   await user.click(await screen.findByRole("combobox", { name: "Unit" }))
   await user.click(await screen.findByRole("option", { name: /Box \(box\)/ }))
@@ -605,9 +607,7 @@ describe("sale cart", () => {
     // retires the posting task, so the click would otherwise send nothing.
     renderSellWorkspace("owner")
     const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await chooseService(user, "Setup")
     await user.type(screen.getByLabelText("Fee (QAR)"), "50")
     await user.click(screen.getByRole("button", { name: "Add service" }))
     await openCart(user, 1)

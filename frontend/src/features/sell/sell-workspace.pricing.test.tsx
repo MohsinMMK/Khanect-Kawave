@@ -30,6 +30,10 @@ import {
   renderSellWorkspace,
   sellVariant,
   sellVariantList,
+  chooseService,
+  entryOffered,
+  findEntryOffered,
+  openEntry,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -155,9 +159,9 @@ describe("sequential sale", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
 
-    await screen.findByRole("tab", { name: "Device" })
+    await findEntryOffered("device")
     expect(screen.queryByRole("button", { name: "Find barcode" })).toBeNull()
-    await user.click(screen.getByRole("tab", { name: "Accessory" }))
+    await openEntry(user, "item")
     const scannerInput = screen.getByRole("textbox", { name: "Scan to fill" })
     const camera = screen.getByRole("button", {
       name: "Scan accessory barcode with camera",
@@ -201,8 +205,8 @@ describe("sequential sale", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
 
-    await screen.findByRole("tab", { name: "Device" })
-    await user.click(screen.getByRole("tab", { name: "Accessory" }))
+    await findEntryOffered("device")
+    await openEntry(user, "item")
     const scannerInput = screen.getByRole("textbox", { name: "Scan to fill" })
     await user.type(scannerInput, `${label}{Enter}`)
 
@@ -233,8 +237,8 @@ describe("sequential sale", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
 
-    await screen.findByRole("tab", { name: "Device" })
-    await user.click(screen.getByRole("tab", { name: "Accessory" }))
+    await findEntryOffered("device")
+    await openEntry(user, "item")
     await user.type(
       screen.getByRole("textbox", { name: "Scan to fill" }),
       `${first12}${ean13CheckDigit(first12)}{Enter}`
@@ -267,8 +271,8 @@ describe("sequential sale", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
 
-    await screen.findByRole("tab", { name: "Device" })
-    await user.click(screen.getByRole("tab", { name: "Accessory" }))
+    await findEntryOffered("device")
+    await openEntry(user, "item")
     const scannerInput = screen.getByRole("textbox", { name: "Scan to fill" })
     const cart = () => screen.getByRole("list", { name: "Cart items" })
 
@@ -385,16 +389,12 @@ describe("sequential sale", () => {
     expect(policyHelp).toHaveFocus()
     expect(screen.getByLabelText("IMEI or serial")).toBeInTheDocument()
     expect(screen.queryByLabelText("Amount paid")).not.toBeInTheDocument()
-    await user.click(screen.getByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await chooseService(user, "Setup")
     await user.type(screen.getByLabelText("Fee (QAR)"), "50")
     await user.click(screen.getByRole("button", { name: "Add service" }))
     await openCart(user, 1)
     await continueToPayment(user)
-    expect(
-      screen.queryByRole("tab", { name: "Service" })
-    ).not.toBeInTheDocument()
+    expect(entryOffered("service")).toBe(false)
     expect(screen.getByText("Amount due")).toBeInTheDocument()
     await openMoreDetails(user)
     await user.click(screen.getByLabelText("Accounting period"))
@@ -531,9 +531,7 @@ describe("sequential sale", () => {
     )
     renderSellWorkspace()
     const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await chooseService(user, "Setup")
     await user.type(screen.getByLabelText("Fee (QAR)"), "50")
     await user.click(screen.getByRole("button", { name: "Add service" }))
     await openCart(user, 1)
@@ -615,9 +613,7 @@ describe("sequential sale", () => {
 
     renderSellWorkspace()
     const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await chooseService(user, "Setup")
     await waitFor(() =>
       expect(screen.getByLabelText("Fee (QAR)")).toHaveValue("90.00")
     )
@@ -690,9 +686,7 @@ describe("sequential sale", () => {
 
     renderSellWorkspace()
     const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await chooseService(user, "Setup")
     await user.click(screen.getByRole("button", { name: "Add service" }))
     await openCart(user, 1)
     await continueToPayment(user)
@@ -986,7 +980,7 @@ describe("sequential sale", () => {
     resolveCalls = 0
     renderSellWorkspace()
     const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await openEntry(user, "item")
     await pickAccessory(user, "CASE")
     // A pick from the list starts at Quantity.
     await waitFor(() => expect(screen.getByLabelText("Quantity")).toHaveFocus())
@@ -1046,9 +1040,7 @@ describe("sequential sale", () => {
 
     renderSellWorkspace()
     const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Service" }))
-    await user.click(screen.getByRole("combobox", { name: "Service" }))
-    await user.click(await screen.findByRole("option", { name: "Setup" }))
+    await chooseService(user, "Setup")
     await waitFor(() =>
       expect(screen.getByLabelText("Fee (QAR)")).toHaveValue("50.00")
     )
@@ -1134,7 +1126,7 @@ describe("sequential sale", () => {
 
     renderSellWorkspace()
     const user = userEvent.setup()
-    await user.click(await screen.findByRole("tab", { name: "Accessory" }))
+    await openEntry(user, "item")
     await pickAccessory(user, "CAB-1")
     await user.click(await screen.findByRole("combobox", { name: "Unit" }))
     await user.click(await screen.findByRole("option", { name: /Box \(box\)/ }))

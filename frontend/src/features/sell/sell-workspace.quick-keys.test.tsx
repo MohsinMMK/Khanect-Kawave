@@ -8,6 +8,10 @@ import {
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
   sellVariantList,
+  entryOffered,
+  findEntryOffered,
+  openEntry,
+  openedEntry,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -119,10 +123,7 @@ describe("sell quick keys", () => {
     stubCafe()
     renderSellWorkspace()
     const user = userEvent.setup()
-    expect(await screen.findByRole("tab", { name: "Keys" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
+    await waitFor(() => expect(openedEntry()).toBe("keys"))
     // A page without keys is not offered, so one page shows no page tabs.
     expect(screen.queryByRole("tablist", { name: "Quick key page" })).toBeNull()
 
@@ -185,16 +186,11 @@ describe("sell quick keys", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     await user.click(await keyButton("Cheddar"))
-    await waitFor(() =>
-      expect(screen.getByRole("tab", { name: "Accessory" })).toHaveAttribute(
-        "aria-selected",
-        "true"
-      )
-    )
+    await waitFor(() => expect(openedEntry()).toBe("item"))
     expect(
       await screen.findByRole("button", { name: /^Change accessory, Cheddar/ })
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("tab", { name: "Keys" }))
+    await openEntry(user, "keys")
     await user.click(await keyButton("Cake"))
     expect(
       await screen.findByRole("button", { name: /^Change accessory, Cake/ })
@@ -237,9 +233,7 @@ describe("sell quick keys", () => {
         : undefined
     )
     renderSellWorkspace()
-    expect(
-      await screen.findByRole("tab", { name: "Accessory" })
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("tab", { name: "Keys" })).toBeNull()
+    await findEntryOffered("item")
+    expect(entryOffered("keys")).toBe(false)
   })
 })

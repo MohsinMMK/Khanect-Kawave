@@ -23,6 +23,7 @@ import {
   removePaymentIfApplied,
   renderSellWorkspace,
   sellVariantList,
+  openEntry,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -115,11 +116,7 @@ describe("sale outcome recovery", () => {
     itemKind: "service" | "accessory" = "service"
   ) {
     const accessory = itemKind === "accessory"
-    await user.click(
-      await screen.findByRole("tab", {
-        name: accessory ? "Accessory" : "Service",
-      })
-    )
+    await openEntry(user, accessory ? "item" : "service")
     if (accessory) await pickAccessory(user, "CASE")
     else {
       await user.click(screen.getByRole("combobox", { name: "Service" }))

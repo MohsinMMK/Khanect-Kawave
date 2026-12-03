@@ -210,3 +210,50 @@ export function salePage(name: string | RegExp) {
 export function findSalePage(name: string | RegExp) {
   return screen.findByRole("region", { name })
 }
+
+/**
+ * The ways into adding an item, named by what the seller means to do, so a
+ * test does not depend on how the sale lays them out.
+ */
+export type SaleEntry = "device" | "item" | "service" | "keys" | "browse"
+
+const ENTRY_TABS: Record<SaleEntry, string> = {
+  device: "Device",
+  item: "Accessory",
+  service: "Service",
+  keys: "Keys",
+  browse: "Browse",
+}
+
+/** Opens one way into adding an item: a device, a counted item, a service… */
+export async function openEntry(user: User, entry: SaleEntry) {
+  await user.click(await screen.findByRole("tab", { name: ENTRY_TABS[entry] }))
+}
+
+/** Opens the service entry and chooses a service by name. */
+export async function chooseService(user: User, name: string) {
+  await openEntry(user, "service")
+  await user.click(screen.getByRole("combobox", { name: "Service" }))
+  await user.click(await screen.findByRole("option", { name }))
+}
+
+/** Which way into adding an item the sale shows now, if any. */
+export function openedEntry(): SaleEntry | null {
+  const entries = Object.entries(ENTRY_TABS) as [SaleEntry, string][]
+  const shown = entries.find(
+    ([, name]) =>
+      screen.queryByRole("tab", { name })?.getAttribute("aria-selected") ===
+      "true"
+  )
+  return shown ? shown[0] : null
+}
+
+/** Whether the sale offers this way into adding an item. */
+export function entryOffered(entry: SaleEntry) {
+  return screen.queryByRole("tab", { name: ENTRY_TABS[entry] }) !== null
+}
+
+/** Waits until the sale offers this way into adding an item. */
+export async function findEntryOffered(entry: SaleEntry) {
+  await screen.findByRole("tab", { name: ENTRY_TABS[entry] })
+}
