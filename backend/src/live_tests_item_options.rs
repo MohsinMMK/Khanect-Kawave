@@ -129,6 +129,28 @@ async fn group(menu: &Menu, body: Value) -> Value {
     group
 }
 
+/// Whether Sell marks the menu's latte as asking for options.
+async fn sells_with_options(menu: &Menu) -> bool {
+    let (status, sell) = call(
+        &menu.router,
+        Method::GET,
+        "/api/pos/sell-variants",
+        Value::Null,
+        &menu.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sell}");
+    let item = sell
+        .as_array()
+        .or_else(|| sell["variants"].as_array())
+        .expect("sell items")
+        .iter()
+        .find(|item| item["id"] == menu.latte.as_str())
+        .expect("the latte sells")
+        .clone();
+    item["has_options"].as_bool().expect("has_options")
+}
+
 fn choice(group: &Value, index: usize) -> String {
     group["choices"][index]["id"].as_str().unwrap().to_owned()
 }
@@ -172,6 +194,7 @@ async fn option_groups_save_link_and_archive() {
     )
     .await;
     assert_eq!(milk["product_ids"], json!([menu.product]));
+    assert!(sells_with_options(&menu).await);
 
     // Names are unique among live groups, and limits must make sense.
     let (status, error) = call(
@@ -255,6 +278,7 @@ async fn option_groups_save_link_and_archive() {
     )
     .await;
     assert_eq!(list["groups"], json!([]));
+    assert!(!sells_with_options(&menu).await);
     // A dropped name is free again.
     group(
         &menu,

@@ -170,6 +170,21 @@ async fn locations(router: axum::Router, user: &SessionCookies) -> serde_json::V
     json_body(get_authed(router, "/api/inventory/locations", user).await).await
 }
 
+/// What Sell shows on hand for an item: only stock at the shop's current
+/// location counts, never transit or another branch.
+async fn sell_on_hand(router: axum::Router, user: &SessionCookies, variant: &str) -> String {
+    let sell = json_body(get_authed(router, "/api/pos/sell-variants", user).await).await;
+    sell.as_array()
+        .or_else(|| sell["variants"].as_array())
+        .expect("sell items")
+        .iter()
+        .find(|item| item["id"] == variant)
+        .expect("the item sells")["on_hand"]
+        .as_str()
+        .expect("a counted item shows its stock")
+        .to_owned()
+}
+
 fn location_id(list: &serde_json::Value, code: &str) -> String {
     list.as_array()
         .unwrap()
@@ -741,6 +756,10 @@ async fn standalone_adjustments_and_transfer_lifecycle_conserve_value() {
     let (dest_qty, dest_value) = pool_qty(&pool, &variant, &branch).await;
     assert_eq!(dest_qty, Decimal::new(15, 1));
     assert_eq!(dest_value, Decimal::new(1500, 2));
+    assert_eq!(
+        sell_on_hand(router.clone(), &owner, &variant).await,
+        "4.0000"
+    );
 
     // Over-receipt beyond the undelivered remainder is rejected.
     let over = post(
@@ -1049,6 +1068,11 @@ async fn device_transfers_move_atomically_with_location() {
     assert_eq!(at_dest.0, "available");
     assert_eq!(at_dest.1, branch);
     assert_eq!(at_dest.2, Decimal::new(50000, 2));
+    // Available at the branch is not sellable at this till.
+    assert_eq!(
+        sell_on_hand(router.clone(), &owner, &variant).await,
+        "0.0000"
+    );
 
     let before: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM stock_cost_events), (SELECT COUNT(*) FROM journals)",

@@ -668,4 +668,25 @@ async fn run_profile(profile: &str) {
         assert_eq!(on_hand, "3.0000".parse().unwrap());
         assert_eq!(warranty_count, 0);
     }
+
+    // Sell shows what the cashier can sell now: the returned device on hold
+    // is not counted, the counted stock is.
+    let response = get_authed(router.clone(), "/api/pos/sell-variants", &cashier).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let sell = json_body(response).await;
+    let item = sell
+        .as_array()
+        .or_else(|| sell["variants"].as_array())
+        .expect("sell items")
+        .iter()
+        .find(|item| item["id"] == variant_id)
+        .expect("the pilot item sells")
+        .clone();
+    let expected = if profile == "electronics" {
+        "1.0000"
+    } else {
+        "3.0000"
+    };
+    assert_eq!(item["on_hand"], expected);
+    assert_eq!(item["has_options"], false);
 }

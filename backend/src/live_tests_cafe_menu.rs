@@ -287,6 +287,8 @@ async fn a_cafe_menu_item_needs_no_brand_and_sold_out_stops_the_sale() {
     assert_eq!(item["sold_out"], json!(true));
     assert_eq!(item["station"], "bar");
     assert_eq!(item["image_id"], Value::Null);
+    // Nothing was bought in yet, so a counted item shows none on hand.
+    assert_eq!(item["on_hand"], "0.0000");
 
     let sale = |key: &str| SaleCommand {
         request: serde_json::from_value(json!({
@@ -409,6 +411,8 @@ async fn a_made_to_order_item_sells_and_returns_without_stock() {
         .expect("the latte sells")
         .clone();
     assert_eq!(sell_item["stock_mode"], "made_to_order");
+    // A made-to-order item has no stock count to show.
+    assert_eq!(sell_item["on_hand"], Value::Null);
 
     // Nothing can put stock on it.
     let (status, error) = call(

@@ -2271,6 +2271,10 @@ export type SellVariant = {
   sold_out?: boolean
   /** The item's main picture, when it has one. */
   image_id?: string | null
+  /** Sellable units at the current location; null for made-to-order. */
+  on_hand?: string | null
+  /** Adding the item asks for option choices. */
+  has_options?: boolean
 }
 
 export type SellService = {

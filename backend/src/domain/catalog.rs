@@ -4,7 +4,7 @@ use sqlx::{PgPool, Row};
 
 use crate::error::AppError;
 use crate::ids::new_id;
-use crate::money::money_string;
+use crate::money::{money_string, quantity_string};
 
 #[derive(Debug, Serialize)]
 pub struct Product {
@@ -183,14 +183,14 @@ pub async fn variant_stock(pool: &PgPool, variant_id: &str) -> Result<VariantSto
             location_id,
             location_name: row.try_get("name")?,
             is_current: row.try_get("is_current")?,
-            quantity: crate::money::quantity_string(quantity),
+            quantity: quantity_string(quantity),
         });
     }
     Ok(VariantStock {
         variant_id: variant.id,
         base_unit_symbol: variant.base_unit_symbol,
-        total: crate::money::quantity_string(total),
-        in_transit: crate::money::quantity_string(in_transit),
+        total: quantity_string(total),
+        in_transit: quantity_string(in_transit),
         locations,
     })
 }
@@ -405,6 +405,13 @@ pub struct SellVariant {
     pub station: String,
     pub sold_out: bool,
     pub image_id: Option<String>,
+    /// Units the till can sell now at the shop's current location: the
+    /// counted quantity for quantity items, the available devices for
+    /// serialized items, and none for made-to-order items. Reservations and
+    /// expired lots are not taken off; posting still refuses them.
+    pub on_hand: Option<String>,
+    /// The product has live option groups, so adding it asks for choices.
+    pub has_options: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -428,13 +435,28 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
                 p.local_name, p.station, p.sold_out,
                 (SELECT i.id FROM product_images i
                   WHERE i.variant_id = v.id AND i.is_active
-                  ORDER BY i.is_primary DESC, i.position, i.id LIMIT 1) AS image_id
+                  ORDER BY i.is_primary DESC, i.position, i.id LIMIT 1) AS image_id,
+                COALESCE(q.quantity, 0) AS counted_quantity,
+                COALESCE(d.units, 0) AS available_devices,
+                EXISTS (SELECT 1 FROM product_option_groups l
+                          JOIN option_groups g ON g.id = l.group_id AND g.is_active
+                         WHERE l.product_id = p.id) AS has_options
          FROM variants v
          JOIN products p ON p.id = v.product_id
          LEFT JOIN catalog_base_units u ON u.id = v.base_unit_id
          LEFT JOIN product_trims t ON t.id = v.trim_id
          LEFT JOIN brands b ON b.id = p.brand_id
          LEFT JOIN catalog_categories c ON c.id = p.category_id
+         LEFT JOIN (SELECT e.variant_id, SUM(e.quantity) AS quantity
+                      FROM stock_cost_events e
+                      JOIN shop_settings h ON h.id = 1 AND e.location_id = h.current_location_id
+                     WHERE e.device_id IS NULL
+                     GROUP BY e.variant_id) q ON q.variant_id = v.id
+         LEFT JOIN (SELECT x.variant_id, COUNT(*) AS units
+                      FROM devices x
+                      JOIN shop_settings h ON h.id = 1 AND x.location_id = h.current_location_id
+                     WHERE x.status = 'available'
+                     GROUP BY x.variant_id) d ON d.variant_id = v.id
          WHERE v.is_active AND p.is_active
          ORDER BY v.sku",
     )
@@ -442,19 +464,30 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
     .await?;
     rows.into_iter()
         .map(|row| {
+            let tracking_mode: String = row.try_get("tracking_mode")?;
+            let stock_mode: String = row.try_get("stock_mode")?;
+            let on_hand = if stock_mode == "made_to_order" {
+                None
+            } else if tracking_mode == "serialized" {
+                Some(quantity_string(rust_decimal::Decimal::from(
+                    row.try_get::<i64, _>("available_devices")?,
+                )))
+            } else {
+                Some(quantity_string(row.try_get("counted_quantity")?))
+            };
             Ok(SellVariant {
                 id: row.try_get("id")?,
                 sku: row.try_get("sku")?,
                 barcode: row.try_get("barcode")?,
                 name: row.try_get("name")?,
-                tracking_mode: row.try_get("tracking_mode")?,
+                tracking_mode,
                 base_selling_price: row
                     .try_get::<Option<rust_decimal::Decimal>, _>("base_selling_price")?
                     .map(money_string),
                 reference_cost: row
                     .try_get::<Option<rust_decimal::Decimal>, _>("reference_cost")?
                     .map(money_string),
-                stock_mode: row.try_get("stock_mode")?,
+                stock_mode,
                 base_unit_symbol: row.try_get("base_unit_symbol")?,
                 is_active: true,
                 product_id: row.try_get("product_id")?,
@@ -472,6 +505,8 @@ pub async fn list_sell_variants(pool: &PgPool) -> Result<Vec<SellVariant>, AppEr
                 station: row.try_get("station")?,
                 sold_out: row.try_get("sold_out")?,
                 image_id: row.try_get("image_id")?,
+                on_hand,
+                has_options: row.try_get("has_options")?,
                 // Specs only describe the item; a product with unreadable
                 // saved attributes still sells, and the log names it.
                 attributes: serde_json::from_value(row.try_get("attributes")?).unwrap_or_else(
