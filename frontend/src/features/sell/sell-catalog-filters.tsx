@@ -278,6 +278,7 @@ export function SellCatalogFilters({
           aria-label="Brand"
           variant="choice-chip"
           size="choice-chip"
+          scrollOnPhone
           value={[view.brand ?? ALL_BRANDS]}
           onValueChange={(next: string[]) => {
             // Pressing the chosen brand again keeps it; All is how to clear.
