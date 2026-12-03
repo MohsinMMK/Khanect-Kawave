@@ -31,7 +31,6 @@ import {
   useRef,
   useState,
   type ReactNode,
-  type RefObject,
   type KeyboardEvent,
 } from "react"
 import { flushSync } from "react-dom"
@@ -68,13 +67,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { RecordAddFooter, RecordAddSheet } from "@/components/record-add-sheet"
+import { RecordAddFooter } from "@/components/record-add-sheet"
 import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
-import { SheetMoreMenu } from "@/components/record-sheet-parts"
-import {
-  DropdownMenuGroup,
-  DropdownMenuItem,
-} from "@/components/ui/dropdown-menu"
 import { AmountFigure, MoneyText } from "@/components/money-text"
 import { SectionTitle } from "@/components/workspace-heading"
 import {
@@ -241,7 +235,8 @@ import { SaleChargeFields } from "./sale-charge-fields"
 import { SaleSplitBill } from "./sale-split-bill"
 import { SalePaymentFields } from "./sale-payment-fields"
 import { useDefaultSaleTill } from "./use-default-sale-till"
-import { SaleLoadingBody, SaleLoadingFooter } from "./sale-sheet-parts"
+import { SaleLoadingBody } from "./sale-sheet-parts"
+import { SellPageSurface } from "./sell-page-surface"
 import {
   applySalePayment,
   manualDiscountReasonNeeded,
@@ -284,22 +279,19 @@ const ORDER_TYPES_SHOWN: readonly OrderType[] = [
 
 export function SellWorkspace({
   open,
-  onOpenChange,
   onStartAnother,
   onCompleted,
   initialReplacementFor,
   customerRequest,
-  returnFocusRef,
   onGuardChange,
 }: {
+  /** Whether the Sell page shows; the draft is kept while it does not. */
   open: boolean
-  onOpenChange: (open: boolean) => void
   onStartAnother: () => void
   onCompleted: () => void
   initialReplacementFor?: string
   /** A customer chosen before the cart, e.g. New sale from a customer. */
   customerRequest?: { id: number; partyId: string }
-  returnFocusRef?: RefObject<HTMLElement | null>
   onGuardChange?: (guarded: boolean) => void
 }) {
   const { user } = useAuth()
@@ -936,25 +928,20 @@ export function SellWorkspace({
     applyCustomerRequest(customerRequest.partyId)
   }, [customerRequest])
 
-  // The posted result replaces the review in the same sheet, so it moves
+  // The posted result replaces the review on the same page, so it moves
   // focus to the title like a step change.
   const sheetView = postedSale ? "posted" : checkoutStep
   useEffect(() => {
     if (!open || previousSheetView.current === sheetView) return
     previousSheetView.current = sheetView
     const frame = window.requestAnimationFrame(() => {
-      const sheet = document.querySelector<HTMLElement>(
-        '[data-slot="sheet-content"], [data-slot="drawer-popup"]'
+      const page = document.querySelector<HTMLElement>(
+        '[data-slot="sell-page"]'
       )
-      sheet
-        ?.querySelector<HTMLElement>(
-          '[data-slot="sheet-title"], [data-slot="drawer-title"]'
-        )
+      page
+        ?.querySelector<HTMLElement>('[data-slot="workspace-title"]')
         ?.focus({ preventScroll: true })
-      const body = sheet?.querySelector<HTMLElement>(
-        '[data-slot="form-sheet-body"]'
-      )
-      if (body) body.scrollTop = 0
+      page?.scrollIntoView?.({ block: "start" })
     })
     return () => window.cancelAnimationFrame(frame)
   }, [open, sheetView])
@@ -2186,19 +2173,6 @@ export function SellWorkspace({
     onHelp: () => setShortcutsOpen(true),
   })
 
-  function changeOpen(next: boolean) {
-    if (
-      !next &&
-      (checkoutPending ||
-        salePosting.isRetained() ||
-        held.isRetained() ||
-        resumeInFlight.current)
-    )
-      return
-    if (!next) setCheckoutStep(0)
-    onOpenChange(next)
-  }
-
   useEffect(() => {
     if (!open || loading || checkoutStep !== 0 || postedSale) return
     const frame = window.requestAnimationFrame(() => {
@@ -2211,37 +2185,21 @@ export function SellWorkspace({
     return () => window.cancelAnimationFrame(frame)
   }, [open, loading, checkoutStep, postedSale])
 
-  function statusPanel(content: ReactNode, footer: ReactNode) {
+  function statusPanel(content: ReactNode) {
     return (
-      <RecordAddSheet
+      <SellPageSurface
         open={open}
-        onOpenChange={changeOpen}
         title="New sale"
         icon={ShoppingCart01Icon}
-        counter={{
-          // One width from the first key press on: the sheet never widens as
-          // the first item lands, so the keys stay where the hand expects.
-          size: "xl",
-          phoneSizing: "content",
-        }}
         pending={checkoutPending}
-        returnFocusRef={returnFocusRef}
-        showMobileClose={false}
-        footer={footer}
       >
         {content}
-      </RecordAddSheet>
+      </SellPageSurface>
     )
   }
 
   if (loading && !attemptedReview && !postedSale)
-    return statusPanel(
-      <SaleLoadingBody label="Loading new sale" />,
-      <SaleLoadingFooter
-        disabled={checkoutPending}
-        onClose={() => changeOpen(false)}
-      />
-    )
+    return statusPanel(<SaleLoadingBody label="Loading new sale" />)
   const loadError =
     periods.error ||
     parties.error ||
@@ -2273,14 +2231,7 @@ export function SellWorkspace({
           cash.isFetching ||
           settings.isFetching
         }
-      />,
-      <Button
-        variant="outline"
-        disabled={checkoutPending}
-        onClick={() => changeOpen(false)}
-      >
-        Close
-      </Button>
+      />
     )
   }
 
@@ -2572,14 +2523,6 @@ export function SellWorkspace({
           </Button>
           <Button
             type="button"
-            variant="outline"
-            disabled={checkoutPending}
-            onClick={() => changeOpen(false)}
-          >
-            Close
-          </Button>
-          <Button
-            type="button"
             variant="ghost"
             disabled={checkoutPending}
             onClick={() => setDiscardOpen(true)}
@@ -2648,7 +2591,6 @@ export function SellWorkspace({
           <Link
             to="/documents/$documentId"
             params={{ documentId: postedSale.id }}
-            onClick={() => changeOpen(false)}
           />
         }
       >
@@ -2833,14 +2775,11 @@ export function SellWorkspace({
   if (heldListOpen)
     return (
       <>
-        <RecordAddSheet
+        <SellPageSurface
           open={open}
-          onOpenChange={changeOpen}
           title={tableService ? "Open orders" : "Held sales"}
           icon={PauseIcon}
-          counter={{ size: "xl" }}
           pending={checkoutPending}
-          returnFocusRef={returnFocusRef}
           footer={
             <Button
               variant="outline"
@@ -2883,22 +2822,30 @@ export function SellWorkspace({
               if (id === held.active?.id) onStartAnother()
             }}
           />
-        </RecordAddSheet>
+        </SellPageSurface>
         {resumeConfirmation}
       </>
     )
   return (
     <>
       {resumeConfirmation}
-      <RecordAddSheet
+      <SellPageSurface
         open={open}
-        onOpenChange={changeOpen}
         title={checkoutTitle}
         description={postedSale?.doc_number}
-        // The posted sale's number always shows.
-        descriptionFit="keep"
         icon={checkoutIcon}
-        headerActions={
+        moreActions={
+          postedSale
+            ? []
+            : [
+                {
+                  label: "Keyboard shortcuts",
+                  icon: KeyboardIcon,
+                  onSelect: () => setShortcutsOpen(true),
+                },
+              ]
+        }
+        actions={
           postedSale ? undefined : (
             <>
               {/* Waiting held sales stay in sight for the cashier. */}
@@ -2921,29 +2868,11 @@ export function SellWorkspace({
                     : ""}
                 </Button>
               ) : null}
-              <SheetMoreMenu label="More sale actions">
-                <DropdownMenuGroup>
-                  <DropdownMenuItem onClick={() => setShortcutsOpen(true)}>
-                    <HugeiconsIcon icon={KeyboardIcon} aria-hidden="true" />
-                    Keyboard shortcuts
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </SheetMoreMenu>
             </>
           )
         }
         footer={completionFooter ?? checkoutFooter}
-        counter={{
-          // One width from the first key press on: the sheet never widens as
-          // the first item lands, so the keys stay where the hand expects.
-          size: "xl",
-          phoneSizing: checkoutStep === 0 ? "content" : "fill",
-        }}
-        // Review and the posted result already fill the footer; the header
-        // close avoids a second full-width footer row on phones.
-        showMobileClose={checkoutStep !== 0 || Boolean(postedSale)}
         pending={checkoutPending}
-        returnFocusRef={returnFocusRef}
       >
         {completionBody ?? (
           <div
@@ -4273,7 +4202,7 @@ export function SellWorkspace({
             </fieldset>
           </div>
         )}
-      </RecordAddSheet>
+      </SellPageSurface>
       <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
         <DialogContent>
           <DialogHeader>

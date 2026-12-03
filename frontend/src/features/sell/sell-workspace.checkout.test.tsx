@@ -307,7 +307,7 @@ describe("Sell simplified checkout", () => {
     ])
   })
 
-  it("shows Sale complete in the same sheet with New sale as the one primary action", async () => {
+  it("shows Sale complete on the same page with New sale as the one primary action", async () => {
     const { commands } = a3Fixture()
     const user = userEvent.setup()
     await a3Payment(user)
@@ -318,9 +318,9 @@ describe("Sell simplified checkout", () => {
     )
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     const title = await screen.findByRole("heading", { name: "Sale complete" })
-    // No second sheet or dialog opens over the sale.
-    const sheets = screen.getAllByRole("dialog")
-    expect(sheets).toHaveLength(1)
+    // No sheet or dialog opens over the sale.
+    expect(screen.queryByRole("dialog")).toBeNull()
+    const sheets = [screen.getByRole("region", { name: "Sale complete" })]
     expect(sheets[0]).toContainElement(title)
     await waitFor(() => expect(title).toHaveFocus())
     expect(within(sheets[0]!).getByText("SI-42 is saved")).toBeInTheDocument()
@@ -345,7 +345,7 @@ describe("Sell simplified checkout", () => {
       ).toBeNull()
     )
     expect(await screen.findByLabelText("IMEI or serial")).toBeInTheDocument()
-    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 
   it("shows the café order number the server gave on Sale complete", async () => {
@@ -368,7 +368,7 @@ describe("Sell simplified checkout", () => {
     )
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await screen.findByRole("heading", { name: "Sale complete" })
-    const sheet = screen.getByRole("dialog")
+    const sheet = screen.getByRole("region", { name: "Sale complete" })
     expect(within(sheet).getByText("Order")).toBeInTheDocument()
     expect(within(sheet).getByText("7")).toBeInTheDocument()
     expect(

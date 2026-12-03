@@ -90,21 +90,14 @@ export function registerSellWorkspaceTestHooks() {
 }
 
 function SaleTestHarness() {
-  const [open, setOpen] = useState(true)
   const [generation, setGeneration] = useState(0)
   return (
-    <>
-      <button type="button" onClick={() => setOpen(true)}>
-        Resume sale
-      </button>
-      <SellWorkspace
-        key={generation}
-        open={open}
-        onOpenChange={setOpen}
-        onCompleted={() => undefined}
-        onStartAnother={() => setGeneration((current) => current + 1)}
-      />
-    </>
+    <SellWorkspace
+      key={generation}
+      open
+      onCompleted={() => undefined}
+      onStartAnother={() => setGeneration((current) => current + 1)}
+    />
   )
 }
 
@@ -149,9 +142,6 @@ export function renderSellWorkspace(requiredRole?: "cashier" | "owner") {
 }
 
 export async function openCart(user: User, itemCount: number) {
-  if (!screen.queryByRole("button", { name: /^Open cart,/ })) {
-    await user.click(screen.getByRole("button", { name: "Resume sale" }))
-  }
   const itemLabel = itemCount === 1 ? "item" : "items"
   await user.click(
     await screen.findByRole("button", {
@@ -160,7 +150,7 @@ export async function openCart(user: User, itemCount: number) {
   )
 }
 
-// The cart closes and the sale sheet takes focus on the next frame; wait for
+// The cart closes and the sale page takes focus on the next frame; wait for
 // it so the next interaction does not lose focus to that move.
 export async function continueToPayment(user: User) {
   // Continue waits for the cart's last save, as it does for a seller.
@@ -207,4 +197,16 @@ export async function removePaymentIfApplied(user: User, name: string) {
     name: new RegExp(`^Remove ${name} payment`),
   })
   if (remove) await user.click(remove)
+}
+
+/**
+ * The sale's page frame on the Sell page, by its title: "New sale",
+ * "Review sale", "Sale complete" or "Held sales".
+ */
+export function salePage(name: string | RegExp) {
+  return screen.getByRole("region", { name })
+}
+
+export function findSalePage(name: string | RegExp) {
+  return screen.findByRole("region", { name })
 }

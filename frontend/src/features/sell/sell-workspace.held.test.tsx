@@ -366,7 +366,7 @@ describe("persisted held sales", () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Keep current sale" }))
     expect(
-      screen.getByRole("dialog", { name: "Held sales" })
+      screen.getByRole("heading", { level: 1, name: "Held sales" })
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Back to sale" }))
     await screen.findByRole("button", { name: "Open cart, 1 item" })

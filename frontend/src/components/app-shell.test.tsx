@@ -27,6 +27,7 @@ import {
 } from "@/lib/appearance"
 import { AppDirectionProvider } from "@/lib/direction-context"
 import type { AuthUser, RetailCapabilities, Role } from "@/lib/types"
+import { SellPage } from "@/features/sell/sell-page"
 import { useNewSale } from "@/features/sell/use-new-sale"
 
 import { AppShell } from "./app-shell"
@@ -214,9 +215,7 @@ function renderShell({
     component: () => (
       <>
         <p>Sell body</p>
-        <Link to="/documents/$documentId" params={{ documentId: "sale-1" }}>
-          Open invoice
-        </Link>
+        <SellPage />
       </>
     ),
   })
@@ -1292,17 +1291,17 @@ describe("AppShell Sales mobile dock", () => {
       await user.click(
         await screen.findByRole("menuitem", { name: "New sale" })
       )
+      // New sale opens the Sell page; the draft stays while staff move on.
       expect(
-        await screen.findByRole("dialog", { name: "New sale" })
+        await screen.findByRole("region", { name: "New sale" })
       ).toBeInTheDocument()
-      expect(history.location.pathname).toBe("/warranties")
+      expect(history.location.pathname).toBe("/sell")
       await user.type(
         await screen.findByRole("textbox", { name: "IMEI or serial" }),
         "Saved draft"
       )
-      await user.click(screen.getByRole("button", { name: "Close" }))
-      expect(history.location.pathname).toBe("/warranties")
-      await user.click(within(dock).getByRole("link", { name: "Quotes" }))
+      act(() => history.push("/quotes"))
+      expect(await screen.findByText("Quotes body")).toBeInTheDocument()
       await user.click(screen.getByRole("button", { name: "Create in Sales" }))
       await user.click(
         await screen.findByRole("menuitem", { name: "New sale" })
@@ -1310,7 +1309,7 @@ describe("AppShell Sales mobile dock", () => {
       expect(
         await screen.findByRole("textbox", { name: "IMEI or serial" })
       ).toHaveValue("Saved draft")
-      expect(history.location.pathname).toBe("/quotes")
+      expect(history.location.pathname).toBe("/sell")
     }
     cleanup()
     window.localStorage.clear()

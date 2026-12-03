@@ -16,7 +16,7 @@ function setup(enabled = true) {
     const region = useRef<HTMLDivElement>(null)
     useSaleShortcuts({ region, enabled, ...actions })
     return (
-      <div role="dialog" data-open="">
+      <section aria-label="New sale">
         <div ref={region}>
           <button>Sale action</button>
           <input aria-label="Typing" />
@@ -32,7 +32,7 @@ function setup(enabled = true) {
             Editing
           </div>
         </div>
-      </div>
+      </section>
     )
   }
   render(<Harness />)
@@ -59,7 +59,7 @@ describe("Sell keyboard guards", () => {
       cleanup()
     }
   })
-  it("ignores each Alt+code binding inside inputs, a child dialog, composition and repeats", () => {
+  it("ignores each Alt+code binding inside inputs, an open dialog, composition and repeats", () => {
     for (const { code } of bindings) {
       const actions = setup()
       const event = { code, altKey: true }

@@ -1,10 +1,8 @@
-import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /**
  * Stands in for the empty sale while it loads: customer row, item tabs and
- * the two item fields, so a content-sized phone drawer opens at the height
- * the sale keeps.
+ * the two item fields, the shape the sale keeps once it arrives.
  */
 export function SaleLoadingBody({ label }: { label: string }) {
   return (
@@ -29,27 +27,6 @@ function SaleLoadingField() {
     <div className="flex flex-col gap-3">
       <Skeleton className="h-4.75 w-28" />
       <Skeleton className="h-9 w-full" />
-    </div>
-  )
-}
-
-/** The empty sale's footer shape (subtotal, then actions) with a live Close. */
-export function SaleLoadingFooter({
-  onClose,
-  disabled = false,
-}: {
-  onClose: () => void
-  disabled?: boolean
-}) {
-  return (
-    <div className="flex w-full flex-col gap-2 py-3">
-      <Skeleton className="h-19.5 w-full" />
-      <div className="flex items-center gap-2">
-        <Skeleton className="h-9 min-w-0 flex-1" />
-        <Button variant="outline" disabled={disabled} onClick={onClose}>
-          Close
-        </Button>
-      </div>
     </div>
   )
 }

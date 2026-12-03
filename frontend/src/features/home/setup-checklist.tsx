@@ -36,7 +36,7 @@ const LINKS: Record<RowLink, ReactElement> = {
   purchase: <Link to="/purchases" search={{ create: true }} />,
   // Starting stock is entered as opening balances.
   opening: <Link to="/accounting" search={{ view: "opening" }} />,
-  sale: <Link to="/sell" search={{ replacementFor: undefined }} />,
+  sale: <Link to="/sell" />,
   team: <Link to="/settings/$section" params={{ section: "team" }} />,
 }
 

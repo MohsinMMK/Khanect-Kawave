@@ -1,5 +1,4 @@
 import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
-import { useEffect, useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createMemoryHistory,
@@ -9,6 +8,7 @@ import {
   Outlet,
   RouterProvider,
   useNavigate,
+  useSearch,
 } from "@tanstack/react-router"
 import {
   act,
@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { keys } from "@/lib/query-keys"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { SaleWorkspaceProvider } from "./sale-workspace-provider"
+import { SellPage } from "./sell-page"
 import { useNewSale } from "./use-new-sale"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -102,18 +103,11 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-function BackgroundPage() {
+function SaleControls() {
   const { openSale, sellTo } = useNewSale()
   const navigate = useNavigate()
-  const [filter, setFilter] = useState("Invoice 123")
   return (
-    <main>
-      <h1>Background register</h1>
-      <input
-        aria-label="Register search"
-        value={filter}
-        onChange={(event) => setFilter(event.target.value)}
-      />
+    <nav aria-label="Test pages">
       <button type="button" onClick={() => openSale()}>
         Launch sale
       </button>
@@ -126,16 +120,37 @@ function BackgroundPage() {
       <button type="button" onClick={() => void navigate({ to: "/reports" })}>
         Other page
       </button>
+    </nav>
+  )
+}
+
+function BackgroundPage() {
+  return (
+    <main>
+      <h1>Background register</h1>
+      <SaleControls />
     </main>
   )
 }
 
-function DirectSaleEntry() {
-  const { openSale } = useNewSale()
-  useEffect(() => {
-    openSale()
-  }, [openSale])
-  return <BackgroundPage />
+// The Sell route as the app has it: links pass a customer or a replaced sale
+// once, then the page takes them out of the address.
+function SellRoutePage() {
+  const search = useSearch({ strict: false }) as {
+    customer?: string
+    replacementFor?: string
+  }
+  const navigate = useNavigate()
+  return (
+    <main>
+      <SaleControls />
+      <SellPage
+        customer={search.customer}
+        replacementFor={search.replacementFor}
+        onArrived={() => void navigate({ to: "/sell", replace: true })}
+      />
+    </main>
+  )
 }
 
 function renderWorkspace(path = "/invoices?q=keep-context") {
@@ -157,10 +172,10 @@ function renderWorkspace(path = "/invoices?q=keep-context") {
     path: "/",
     component: BackgroundPage,
   })
-  const direct = createRoute({
+  const sell = createRoute({
     getParentRoute: () => root,
     path: "/sell",
-    component: DirectSaleEntry,
+    component: SellRoutePage,
   })
   const sales = createRoute({
     getParentRoute: () => root,
@@ -179,7 +194,7 @@ function renderWorkspace(path = "/invoices?q=keep-context") {
   })
   const history = createMemoryHistory({ initialEntries: [path] })
   const router = createRouter({
-    routeTree: root.addChildren([home, direct, sales, reports, receipt]),
+    routeTree: root.addChildren([home, sell, sales, reports, receipt]),
     history,
   })
   render(<RouterProvider router={router} />)
@@ -187,7 +202,7 @@ function renderWorkspace(path = "/invoices?q=keep-context") {
 }
 
 async function startService(user: ReturnType<typeof userEvent.setup>) {
-  if (!screen.queryByRole("dialog", { name: "New sale" })) {
+  if (!screen.queryByRole("region", { name: "New sale" })) {
     await user.click(await screen.findByRole("button", { name: "Launch sale" }))
   }
   await user.click(await screen.findByRole("tab", { name: "Service" }))
@@ -209,22 +224,20 @@ async function startService(user: ReturnType<typeof userEvent.setup>) {
 
 describe("global sale workspace", () => {
   // First in the file, so the lazy workspace is still loading when it opens.
-  it("keeps the new sale sheet one width from loading to ready", async () => {
-    renderWorkspace()
+  it("opens the Sell page with its loading frame, then the sale", async () => {
+    const { history } = renderWorkspace()
     const user = userEvent.setup()
     const launch = await screen.findByRole("button", { name: "Launch sale" })
-    // The loading sheet can come and go within one update, so record every
-    // sheet the DOM shows rather than polling for it.
-    const widths = new Set<string>()
+    // The loading frame can come and go within one update, so record what
+    // the DOM shows rather than polling for it.
     let sawLoading = false
     const observer = new MutationObserver(() => {
-      for (const sheet of document.querySelectorAll(
-        '[data-slot="sheet-content"]'
-      )) {
-        widths.add(sheet.getAttribute("data-size") ?? "")
-        if (sheet.querySelector('[aria-label="Preparing new sale"]'))
-          sawLoading = true
-      }
+      if (
+        document.querySelector(
+          '[data-slot="sell-page"] [aria-label="Preparing new sale"]'
+        )
+      )
+        sawLoading = true
     })
     observer.observe(document.body, {
       subtree: true,
@@ -235,7 +248,9 @@ describe("global sale workspace", () => {
     expect(await screen.findByRole("tab", { name: "Service" })).toBeVisible()
     observer.disconnect()
     expect(sawLoading).toBe(true)
-    expect([...widths]).toEqual(["xl"])
+    expect(history.location.pathname).toBe("/sell")
+    expect(screen.getByRole("region", { name: "New sale" })).toBeInTheDocument()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("starts a sale for a customer chosen first and keeps them on the draft", async () => {
@@ -256,23 +271,24 @@ describe("global sale workspace", () => {
         return baseFetch(input, init)
       })
     )
-    renderWorkspace()
+    const { history } = renderWorkspace()
     const user = userEvent.setup()
     await user.click(
       await screen.findByRole("button", { name: "Sell to Maya" })
     )
-    // The lazy workspace replaces the loading sheet, so query the page.
     expect(
       await screen.findByText("Maya Stores", { selector: "bdi" })
     ).toBeInTheDocument()
-    await user.keyboard("{Escape}")
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    )
-    await user.click(screen.getByRole("button", { name: "Launch sale" }))
-    const reopened = await screen.findByRole("dialog", { name: "New sale" })
+    expect(history.location.pathname).toBe("/sell")
+    await user.click(screen.getByRole("button", { name: "Other page" }))
+    await waitFor(() => expect(history.location.pathname).toBe("/reports"))
     expect(
-      within(reopened).getByText("Maya Stores", { selector: "bdi" })
+      screen.queryByRole("region", { name: "New sale" })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Launch sale" }))
+    const reopened = await screen.findByRole("region", { name: "New sale" })
+    expect(
+      await within(reopened).findByText("Maya Stores", { selector: "bdi" })
     ).toBeInTheDocument()
     await user.click(
       within(reopened).getByRole("button", { name: "Remove customer" })
@@ -284,30 +300,49 @@ describe("global sale workspace", () => {
     )
   })
 
-  it("keeps one cart and tender across pages without changing background filters or URL", async () => {
+  it("uses a customer link once and takes it out of the address", async () => {
+    const baseFetch = fetch
+    const maya = {
+      id: "maya",
+      display_name: "Maya Stores",
+      is_customer: true,
+      is_supplier: false,
+      is_active: true,
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/pos/sell-bootstrap"))
+          return json({ ...bootstrap, customers: [maya] })
+        if (input.endsWith("/api/parties")) return json([maya])
+        return baseFetch(input, init)
+      })
+    )
+    const { history } = renderWorkspace("/sell?customer=maya")
+    expect(
+      await screen.findByText("Maya Stores", { selector: "bdi" })
+    ).toBeInTheDocument()
+    await waitFor(() => expect(history.location.search).toBe(""))
+    expect(history.location.pathname).toBe("/sell")
+  })
+
+  it("keeps one cart and tender while staff visit other pages", async () => {
     const { history } = renderWorkspace()
     const user = userEvent.setup()
     await startService(user)
-    expect(screen.getAllByRole("dialog")).toHaveLength(1)
-    expect(history.location.pathname).toBe("/invoices")
-    expect(history.location.search).toBe("?q=keep-context")
-    await user.keyboard("{Escape}")
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    )
-    expect(
-      screen.getByRole("textbox", { name: "Register search" })
-    ).toHaveValue("Invoice 123")
+    expect(history.location.pathname).toBe("/sell")
     await user.click(screen.getByRole("button", { name: "Other page" }))
-    await user.click(screen.getByRole("button", { name: "Launch sale" }))
+    await waitFor(() => expect(history.location.pathname).toBe("/reports"))
     expect(
-      await screen.findByRole("button", { name: "Open cart, 1 item" })
+      screen.getByRole("heading", { name: "Background register" })
     ).toBeInTheDocument()
-    await user.click(
-      screen.getByRole("button", { name: "Continue to payment" })
-    )
+    await user.click(screen.getByRole("button", { name: "Launch sale" }))
+    // The sale comes back where staff left it: on Review, tender kept.
+    expect(
+      await screen.findByRole("region", { name: "Review sale" })
+    ).toBeInTheDocument()
     expect(screen.getByLabelText("Amount paid")).toHaveValue("50")
-    expect(history.location.pathname).toBe("/reports")
+    expect(history.location.pathname).toBe("/sell")
     expect(postedKeys).toHaveLength(0)
   })
 
@@ -335,7 +370,7 @@ describe("global sale workspace", () => {
       await screen.findByLabelText("IMEI or serial"),
       "saved identifier"
     )
-    await user.keyboard("{Escape}")
+    await user.click(screen.getByRole("button", { name: "Other page" }))
     await user.click(
       await screen.findByRole("button", { name: "Replacement sale" })
     )
@@ -343,11 +378,9 @@ describe("global sale workspace", () => {
       "Start a replacement sale?"
     )
     await user.click(screen.getByRole("button", { name: "Keep draft" }))
-    await user.click(screen.getByRole("button", { name: "Launch sale" }))
     expect(await screen.findByLabelText("IMEI or serial")).toHaveValue(
       "saved identifier"
     )
-    await user.keyboard("{Escape}")
     await user.click(
       await screen.findByRole("button", { name: "Replacement sale" })
     )
@@ -360,7 +393,7 @@ describe("global sale workspace", () => {
     expect(screen.getByLabelText("IMEI or serial")).toHaveValue("")
   })
 
-  it("blocks closing while posting and starts a fresh draft only after the posted result", async () => {
+  it("keeps staff on the Sell page while posting and starts a fresh draft only after the posted result", async () => {
     const { client, history } = renderWorkspace()
     const user = userEvent.setup()
     let finishPost!: (response: Response) => void
@@ -373,18 +406,14 @@ describe("global sale workspace", () => {
         screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Complete sale" })
-      ).toBeEnabled()
-    )
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     expect(
       await screen.findByRole("button", { name: /Completing/ })
     ).toBeDisabled()
-    await user.keyboard("{Escape}")
+    await user.click(screen.getByRole("button", { name: "Other page" }))
+    expect(history.location.pathname).toBe("/sell")
     expect(
-      screen.getByRole("dialog", { name: "Review sale" })
+      screen.getByRole("region", { name: "Review sale" })
     ).toBeInTheDocument()
     expect(postedKeys).toHaveLength(1)
     finishPost(json({ id: "sale-1", doc_number: "SI-1", party_id: null }))
@@ -392,11 +421,11 @@ describe("global sale workspace", () => {
       await screen.findByRole("heading", { name: "Sale complete" })
     ).toBeInTheDocument()
     expect(client.getQueryState(keys.homeSummary)?.isInvalidated).toBe(true)
-    expect(history.location.pathname).toBe("/invoices")
+    expect(history.location.pathname).toBe("/sell")
     await user.click(
-      await within(screen.getByRole("dialog")).findByRole("button", {
-        name: "New sale",
-      })
+      await within(
+        screen.getByRole("region", { name: "Sale complete" })
+      ).findByRole("button", { name: "New sale" })
     )
     expect(
       await screen.findByRole("button", { name: "Open cart, 0 items" })
@@ -406,27 +435,23 @@ describe("global sale workspace", () => {
     ).toBeDisabled()
     expect(postedKeys).toHaveLength(1)
   })
-  it("returns a closed direct sale link to Home with its draft and opens the committed receipt", async () => {
+
+  it("keeps a direct Sell link's draft across pages and opens the committed receipt", async () => {
     const { history } = renderWorkspace("/sell")
     const user = userEvent.setup()
     await user.type(
       await screen.findByLabelText("IMEI or serial"),
       "draft from link"
     )
-    await user.keyboard("{Escape}")
-    await waitFor(() => expect(history.location.pathname).toBe("/"))
+    await user.click(screen.getByRole("button", { name: "Other page" }))
+    await waitFor(() => expect(history.location.pathname).toBe("/reports"))
     await user.click(await screen.findByRole("button", { name: "Launch sale" }))
     expect(await screen.findByLabelText("IMEI or serial")).toHaveValue(
       "draft from link"
     )
-    expect(history.location.pathname).toBe("/")
+    expect(history.location.pathname).toBe("/sell")
     await user.clear(screen.getByLabelText("IMEI or serial"))
     await startService(user)
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Complete sale" })
-      ).toBeEnabled()
-    )
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Complete sale" })
@@ -439,8 +464,8 @@ describe("global sale workspace", () => {
     expect(history.location.pathname).toBe("/documents/sale-1")
   })
 
-  it("blocks external replacement and reopening during pending and unknown sale outcomes", async () => {
-    renderWorkspace()
+  it("blocks replacement, reopening and leaving during pending and unknown sale outcomes", async () => {
+    const { history } = renderWorkspace()
     const user = userEvent.setup()
     let rejectPost!: (reason: Error) => void
     holdPost = new Promise<Response>((_resolve, reject) => {
@@ -470,10 +495,11 @@ describe("global sale workspace", () => {
     await screen.findByText("We couldn’t confirm the sale was saved")
     fireEvent.click(replacement)
     fireEvent.click(launch)
-    await user.keyboard("{Escape}")
+    await user.click(screen.getByRole("button", { name: "Other page" }))
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(history.location.pathname).toBe("/sell")
     expect(
-      screen.getByRole("dialog", { name: "Review sale" })
+      screen.getByRole("region", { name: "Review sale" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
     holdPost = null

@@ -422,7 +422,6 @@ describe("sale cart", () => {
     expect(
       screen.getByRole("button", { name: "Continue to payment" })
     ).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled()
     expect(
       screen.queryByRole("button", { name: "Complete sale" })

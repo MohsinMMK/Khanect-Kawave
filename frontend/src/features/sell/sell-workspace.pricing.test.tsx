@@ -182,11 +182,10 @@ describe("sequential sale", () => {
     })
     expect(chosen).toHaveTextContent("Clear case")
     expect(chosen).toHaveTextContent("CASE-001")
-    // The field clears and keeps focus for the next scan; the sale sheet is
-    // the only dialog.
+    // The field clears and keeps focus for the next scan; no dialog opens.
     await waitFor(() => expect(scannerInput).toHaveValue(""))
     expect(scannerInput).toHaveFocus()
-    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+    expect(screen.queryByRole("dialog")).toBeNull()
     expect(fetch).not.toHaveBeenCalledWith(
       "/api/sales",
       expect.objectContaining({ method: "POST" })
@@ -377,7 +376,9 @@ describe("sequential sale", () => {
     ).toBeDisabled()
     const policyHelp = screen.getByRole("button", { name: "Sale policies" })
     expect(screen.queryByText("Tax information")).not.toBeInTheDocument()
-    await user.click(policyHelp)
+    // The trigger also opens on hover; the keyboard avoids racing its delay.
+    policyHelp.focus()
+    await user.keyboard("{Enter}")
     expect(await screen.findByText("Tax information")).toBeInTheDocument()
     expect(screen.getByText(/No tax is currently applied/)).toBeInTheDocument()
     await user.keyboard("{Escape}")
@@ -416,7 +417,7 @@ describe("sequential sale", () => {
         screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await user.keyboard("{Escape}")
+    await user.click(screen.getByRole("button", { name: "Back" }))
     expect(screen.queryByText("Amount due")).not.toBeInTheDocument()
     await openCart(user, 1)
     expect(

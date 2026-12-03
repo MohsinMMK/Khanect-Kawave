@@ -127,7 +127,6 @@ function renderCashier(showSell = false) {
             {showSell ? (
               <SellWorkspace
                 open
-                onOpenChange={vi.fn()}
                 onCompleted={vi.fn()}
                 onStartAnother={vi.fn()}
               />

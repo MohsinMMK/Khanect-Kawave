@@ -176,7 +176,7 @@ describe("sale outcome recovery", () => {
       await user.click(screen.getByRole("button", { name: "Back" }))
       await user.keyboard("{Escape}")
       expect(
-        screen.getByRole("dialog", { name: "Review sale" })
+        screen.getByRole("region", { name: "Review sale" })
       ).toBeInTheDocument()
       expect(
         screen.queryByRole("button", { name: "Discard" })
@@ -403,14 +403,11 @@ describe("sale outcome recovery", () => {
     )
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await waitFor(() => expect(commands).toHaveLength(1))
-    // An open task keeps the sheet it opened in across the 768px breakpoint.
+    // The sale keeps its page and review across the 768px breakpoint.
     resize(390)
     expect(
-      document.querySelector('[data-slot="sheet-content"]')
+      screen.getByRole("region", { name: "Review sale" })
     ).toBeInTheDocument()
-    expect(
-      document.querySelector('[data-slot="drawer-popup"]')
-    ).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
     expect(screen.getByRole("button", { name: /Completing/ })).toBeDisabled()
     expect(
@@ -422,7 +419,7 @@ describe("sale outcome recovery", () => {
     await screen.findByText("We couldn’t confirm the sale was saved")
     resize(1440)
     expect(
-      document.querySelector('[data-slot="sheet-content"]')
+      screen.getByRole("region", { name: "Review sale" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
     expect(

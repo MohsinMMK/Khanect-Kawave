@@ -11,7 +11,10 @@ import { CommandPaletteMount } from "@/components/command-palette/command-palett
 import { SessionAccessGate } from "@/components/session-access"
 import { usePageArrival } from "@/lib/page-arrival"
 import { useNewSale } from "@/features/sell/use-new-sale"
-import { SaleWorkspaceProvider } from "@/features/sell/sale-workspace-provider"
+import {
+  SaleWorkspaceMount,
+  SaleWorkspaceProvider,
+} from "@/features/sell/sale-workspace-provider"
 import type { GettingStartedGuide as LoadedGuide } from "@/components/getting-started-guide"
 import { OnboardingHost } from "@/components/onboarding/onboarding-host"
 import "@/components/mobile-section-dock.css"
@@ -436,6 +439,8 @@ function panelDestinations(panel: NavPanel): NavDestination[] {
  * that was showing.
  */
 function panelForPath(pathname: string): PanelId | null {
+  // The Sell page belongs to Home: its sections list in Home's sidebar.
+  if (pathIsActive(pathname, "/sell")) return "home"
   return (
     NAV_PANELS.find(
       (panel) =>
@@ -1892,7 +1897,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </main>
         </div>
       ) : user ? (
-        <SaleWorkspaceProvider>
+        <SaleWorkspaceProvider separateMount>
           <RecordPeekProvider>
             <SkipLink />
             <AppFrame
@@ -1973,6 +1978,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               />
               <ShopNoticesBar />
               {children}
+              {/* The sale keeps its state here and draws on the Sell page;
+                  inside the frame, so its page sees the sidebar. */}
+              <SaleWorkspaceMount />
             </AppFrame>
           </RecordPeekProvider>
         </SaleWorkspaceProvider>

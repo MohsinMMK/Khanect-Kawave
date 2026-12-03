@@ -1,0 +1,36 @@
+import { useEffect, useRef } from "react"
+
+import { useSellPageEntry } from "./sell-page-slot"
+
+/**
+ * The Sell page in Home (owner decision, 3 Dec 2026): a real page beside the
+ * sidebar, not a sheet over another page. The sale itself lives in
+ * `SaleWorkspaceProvider`, so its cart is kept while staff visit other pages;
+ * this page only gives it a place to draw and says who arrived.
+ *
+ * `replacementFor` and `customer` come from a link (a document's replacement
+ * sale, a customer's Sell to). They are used once: `onArrived` takes them out
+ * of the address, so Back or a section change never applies them again.
+ */
+export function SellPage({
+  replacementFor,
+  customer,
+  onArrived,
+}: {
+  replacementFor?: string
+  customer?: string
+  onArrived?: () => void
+}) {
+  const { setSlot, enterSale } = useSellPageEntry()
+  // Only a new link request starts anything; the route's callback is new on
+  // each render.
+  const arrived = useRef(onArrived)
+  useEffect(() => {
+    arrived.current = onArrived
+  })
+  useEffect(() => {
+    enterSale(replacementFor, customer)
+    if (replacementFor || customer) arrived.current?.()
+  }, [enterSale, replacementFor, customer])
+  return <div ref={setSlot} className="flex min-w-0 flex-col gap-4" />
+}

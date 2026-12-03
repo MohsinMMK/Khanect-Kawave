@@ -28,12 +28,14 @@ export function useSaleShortcuts(handlers: SaleShortcutHandlers) {
       return
     if (event.target instanceof Element && event.target.closest(EDITABLE))
       return
-    const saleDialog = handlers.region.current?.closest('[role="dialog"]')
-    if (!saleDialog) return
-    const overlays = document.querySelectorAll(
-      '[role="dialog"][data-open], [role="alertdialog"][data-open]'
+    // Only while the sale is on screen, and no dialog is open over it.
+    if (!handlers.region.current?.isConnected) return
+    if (
+      document.querySelector(
+        '[role="dialog"][data-open], [role="alertdialog"][data-open]'
+      )
     )
-    if (Array.from(overlays).some((overlay) => overlay !== saleDialog)) return
+      return
     let action: (() => void) | undefined
     if (event.altKey && !event.shiftKey) {
       action = {

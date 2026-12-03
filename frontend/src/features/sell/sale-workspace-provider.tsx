@@ -1,6 +1,8 @@
 import {
+  createContext,
   lazy,
   Suspense,
+  useContext,
   useCallback,
   useEffect,
   useMemo,
@@ -10,9 +12,8 @@ import {
 } from "react"
 import { ShoppingCart01Icon } from "@hugeicons/core-free-icons"
 import { useQueryClient } from "@tanstack/react-query"
-import { useNavigate, useRouterState } from "@tanstack/react-router"
+import { useBlocker, useNavigate, useRouterState } from "@tanstack/react-router"
 
-import { RecordAddSheet } from "@/components/record-add-sheet"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,23 +24,50 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { SaleLoadingBody, SaleLoadingFooter } from "./sale-sheet-parts"
+import { SaleLoadingBody } from "./sale-sheet-parts"
+import { SellPageEntryContext, SellPageSlotContext } from "./sell-page-slot"
+import { SellPageSurface } from "./sell-page-surface"
 import { NewSaleContext } from "./use-new-sale"
 import { prefetchSell } from "@/lib/prefetch"
+import { toast } from "@/lib/toast"
 
 const loadWorkspace = () => import("@/features/sell/sell-workspace")
 const SaleWorkspace = lazy(() =>
   loadWorkspace().then((module) => ({ default: module.SellWorkspace }))
 )
 
-/** One state owner survives closing the overlay and changing the background page. */
-export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
+const SaleWorkspaceMountContext = createContext<ReactNode>(undefined)
+
+/**
+ * Where a provider with `separateMount` keeps the sale mounted. The sale's
+ * page draws through a portal, which keeps the contexts of where it is
+ * mounted, so the app places this inside its frame (sidebar, record peek).
+ */
+export function SaleWorkspaceMount() {
+  return useContext(SaleWorkspaceMountContext)
+}
+
+/**
+ * One state owner for the sale: the draft survives leaving the Sell page and
+ * coming back, and draws on that page only while it shows. With
+ * `separateMount`, the sale stays mounted at `SaleWorkspaceMount` instead of
+ * here.
+ */
+export function SaleWorkspaceProvider({
+  children,
+  separateMount = false,
+}: {
+  children: ReactNode
+  separateMount?: boolean
+}) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   })
-  const [open, setOpen] = useState(false)
+  // The Sell page's body, while the page shows.
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const open = pathname === "/sell" && slot !== null
   const [draft, setDraft] = useState<{
     generation: number
     replacementFor?: string
@@ -56,7 +84,6 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
     saleGuard.current = guarded
   }, [])
   const resetOnNextOpen = useRef(false)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
 
   const warmSale = useCallback(() => {
     // Module loading is also awaited by Suspense; prefetch has endpoint fallback.
@@ -78,13 +105,9 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
     partyId: string
   } | null>(null)
 
-  const startSale = useCallback(
+  const enterSale = useCallback(
     (replacementFor?: string, customerId?: string) => {
       if (saleGuard.current) return
-      returnFocusRef.current =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null
       const current = draftRef.current
       if (
         replacementFor &&
@@ -111,32 +134,49 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
           partyId: customerId,
         })
       }
-      setOpen(true)
       warmSale()
     },
     [warmSale]
   )
   const openSale = useCallback(
-    (replacementFor?: string) => startSale(replacementFor),
-    [startSale]
+    (replacementFor?: string) => {
+      enterSale(replacementFor)
+      void navigate({ to: "/sell" })
+    },
+    [enterSale, navigate]
   )
   const sellTo = useCallback(
-    (customerId: string) => startSale(undefined, customerId),
-    [startSale]
+    (customerId: string) => {
+      enterSale(undefined, customerId)
+      void navigate({ to: "/sell" })
+    },
+    [enterSale, navigate]
   )
 
-  // Opening the sheet re-renders this provider; a stable value keeps every
+  // Arriving on Sell re-renders this provider; a stable value keeps every
   // "New sale" button below it from re-rendering too.
   const newSale = useMemo(
     () => ({ openSale, sellTo, warmSale }),
     [openSale, sellTo, warmSale]
   )
+  const sellPageEntry = useMemo(() => ({ setSlot, enterSale }), [enterSale])
 
-  function changeOpen(next: boolean) {
-    if (!next && saleGuard.current) return
-    setOpen(next)
-    if (!next && pathname === "/sell") void navigate({ to: "/", replace: true })
-  }
+  // A sale that is saving, or a held sale that is opening, finishes on its
+  // page: its answer must not land on a page nobody is looking at.
+  useBlocker({
+    shouldBlockFn: ({ current, next }) => {
+      if (
+        !saleGuard.current ||
+        current.pathname !== "/sell" ||
+        next.pathname === "/sell"
+      )
+        return false
+      toast.info("Wait for the sale to finish saving")
+      return true
+    },
+    enableBeforeUnload: () => saleGuard.current,
+    withResolver: false,
+  })
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
@@ -171,60 +211,53 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", handleShortcut)
   }, [openSale])
 
+  const workspace = draft ? (
+    <Suspense
+      fallback={
+        // The same frame the empty sale gives way to.
+        <SellPageSurface open={open} title="New sale" icon={ShoppingCart01Icon}>
+          <SaleLoadingBody label="Preparing new sale" />
+        </SellPageSurface>
+      }
+    >
+      <SaleWorkspace
+        key={draft.generation}
+        open={open}
+        initialReplacementFor={draft.replacementFor}
+        customerRequest={
+          customerRequest?.generation === draft.generation
+            ? customerRequest
+            : undefined
+        }
+        onGuardChange={handleGuardChange}
+        onCompleted={() => {
+          resetOnNextOpen.current = true
+        }}
+        onStartAnother={() => {
+          if (saleGuard.current) return
+          resetOnNextOpen.current = false
+          setDraft((current) => ({
+            generation: (current?.generation ?? 0) + 1,
+          }))
+        }}
+      />
+    </Suspense>
+  ) : null
+
   return (
     <NewSaleContext.Provider value={newSale}>
-      {children}
-      {draft ? (
-        <Suspense
-          fallback={
-            // Matches the empty sale it gives way to (width, phone height,
-            // header and footer), so the sheet keeps its size once it loads.
-            <RecordAddSheet
-              open={open}
-              onOpenChange={changeOpen}
-              title="New sale"
-              icon={ShoppingCart01Icon}
-              counter={{ size: "xl", phoneSizing: "content" }}
-              returnFocusRef={returnFocusRef}
-              footer={<SaleLoadingFooter onClose={() => changeOpen(false)} />}
-              showMobileClose={false}
-            >
-              <SaleLoadingBody label="Preparing new sale" />
-            </RecordAddSheet>
-          }
-        >
-          <SaleWorkspace
-            key={draft.generation}
-            open={open}
-            onOpenChange={changeOpen}
-            initialReplacementFor={draft.replacementFor}
-            customerRequest={
-              customerRequest?.generation === draft.generation
-                ? customerRequest
-                : undefined
-            }
-            returnFocusRef={returnFocusRef}
-            onGuardChange={handleGuardChange}
-            onCompleted={() => {
-              resetOnNextOpen.current = true
-            }}
-            onStartAnother={() => {
-              if (saleGuard.current) return
-              resetOnNextOpen.current = false
-              setDraft((current) => ({
-                generation: (current?.generation ?? 0) + 1,
-              }))
-            }}
-          />
-        </Suspense>
-      ) : null}
+      <SellPageEntryContext.Provider value={sellPageEntry}>
+        <SellPageSlotContext.Provider value={slot}>
+          <SaleWorkspaceMountContext.Provider value={workspace}>
+            {children}
+          </SaleWorkspaceMountContext.Provider>
+          {separateMount ? null : workspace}
+        </SellPageSlotContext.Provider>
+      </SellPageEntryContext.Provider>
       <AlertDialog
         open={replacementRequest !== null}
         onOpenChange={(next) => {
-          if (!next) {
-            setReplacementRequest(null)
-            changeOpen(false)
-          }
+          if (!next) setReplacementRequest(null)
         }}
       >
         <AlertDialogContent size="sm">
@@ -247,7 +280,6 @@ export function SaleWorkspaceProvider({ children }: { children: ReactNode }) {
                   generation: (current?.generation ?? 0) + 1,
                   replacementFor,
                 }))
-                setOpen(true)
               }}
             >
               Discard and start replacement
