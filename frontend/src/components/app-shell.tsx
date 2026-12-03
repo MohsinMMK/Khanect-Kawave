@@ -25,6 +25,7 @@ import {
   SERVICES_SECTION,
 } from "@/features/sell/sell-catalog"
 import { fetchPosQuickKeys, fetchSellVariants } from "@/lib/api"
+import { prefetchSell } from "@/lib/prefetch"
 import { keys } from "@/lib/query-keys"
 import "@/components/mobile-section-dock.css"
 import {
@@ -39,7 +40,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import { cn } from "cn"
 import {
@@ -805,11 +806,18 @@ function SellPanelGroup({
   onNavigate: () => void
 }) {
   const t = useT()
+  const queryClient = useQueryClient()
   const variants = useQuery({
     queryKey: keys.sellVariants,
     queryFn: fetchSellVariants,
     enabled: false,
   })
+  const loaded = variants.data !== undefined
+  // Warm the till's lists now rather than after the sale's own short wait,
+  // so the group is there when Home opens instead of pushing Pinned down.
+  useEffect(() => {
+    if (!loaded) void prefetchSell(queryClient)
+  }, [loaded, queryClient])
   const quickKeys = useQuery({
     queryKey: keys.posQuickKeys,
     queryFn: fetchPosQuickKeys,

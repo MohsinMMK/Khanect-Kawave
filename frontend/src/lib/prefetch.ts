@@ -97,7 +97,21 @@ async function prefetchPosPieces(queryClient: QueryClient) {
   ])
 }
 
-export async function prefetchSell(queryClient: QueryClient) {
+// One warm-up at a time per client: Home's Sell group and the sale's own
+// warm-up can both ask while the first read is still on its way.
+const sellWarming = new WeakMap<QueryClient, Promise<void>>()
+
+export function prefetchSell(queryClient: QueryClient): Promise<void> {
+  const running = sellWarming.get(queryClient)
+  if (running) return running
+  const warming = warmSell(queryClient).finally(() => {
+    sellWarming.delete(queryClient)
+  })
+  sellWarming.set(queryClient, warming)
+  return warming
+}
+
+async function warmSell(queryClient: QueryClient) {
   // Read beside the till's lists so Sell opens on Keys without a jump; a
   // failure only leaves the Keys tab out.
   const quickKeys = queryClient.prefetchQuery({
