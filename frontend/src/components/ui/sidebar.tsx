@@ -31,7 +31,27 @@ const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3.5rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
+/**
+ * A sidebar whose open width can be dragged on a computer: its width in rem,
+ * the range, and where a finished drag or key press is saved.
+ */
+type SidebarResize = {
+  width: number
+  min: number
+  max: number
+  onWidthChange: (width: number) => void
+}
+
+/**
+ * The CSS width of a dragged sidebar: never more than half the window. The
+ * frame sets it as `--sidebar-width`; a drag updates it in place.
+ */
+function resizableSidebarWidth(width: number): string {
+  return `min(${width}rem, 50vw)`
+}
+
 type SidebarContextProps = {
+  resize: SidebarResize | null
   state: "expanded" | "collapsed"
   open: boolean
   setOpen: (open: boolean) => void
@@ -62,6 +82,7 @@ function SidebarProvider({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
+  resize = null,
   className,
   style,
   children,
@@ -70,6 +91,8 @@ function SidebarProvider({
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** Lets the rail drag the open sidebar's width (it sets `--sidebar-width`). */
+  resize?: SidebarResize | null
 }) {
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
@@ -120,6 +143,7 @@ function SidebarProvider({
 
   const contextValue = React.useMemo<SidebarContextProps>(
     () => ({
+      resize,
       state,
       open,
       setOpen,
@@ -128,7 +152,16 @@ function SidebarProvider({
       setOpenMobile,
       toggleSidebar,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
+    [
+      resize,
+      state,
+      open,
+      setOpen,
+      isMobile,
+      openMobile,
+      setOpenMobile,
+      toggleSidebar,
+    ]
   )
 
   return (
@@ -237,7 +270,7 @@ function Sidebar({
       <div
         data-slot="sidebar-gap"
         className={cn(
-          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-(--duration-moderate) ease-(--ease-standard)",
+          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-(--duration-moderate) ease-(--ease-standard) in-data-resizing:transition-none",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
@@ -249,7 +282,7 @@ function Sidebar({
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-(--duration-moderate) ease-(--ease-standard) data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
+          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-(--duration-moderate) ease-(--ease-standard) in-data-resizing:transition-none data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
@@ -306,25 +339,178 @@ function SidebarTrigger({
   )
 }
 
-function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
-  const { toggleSidebar } = useSidebar()
+/** How far a press may move before it counts as a drag instead of a click. */
+const RAIL_DRAG_THRESHOLD_PX = 3
+/** One arrow-key press on the resize handle, in rem. */
+const RAIL_KEY_STEP = 1
+
+function rootFontSizePx(): number {
+  const size = Number.parseFloat(
+    window.getComputedStyle(document.documentElement).fontSize
+  )
+  return Number.isFinite(size) && size > 0 ? size : 16
+}
+
+/** The widest a dragged sidebar may be in this window, in rem. */
+function railMaxWidth(resize: SidebarResize): number {
+  const halfWindow = window.innerWidth / 2 / rootFontSizePx()
+  return Math.max(resize.min, Math.min(resize.max, halfWindow))
+}
+
+function clampRailWidth(resize: SidebarResize, width: number): number {
+  const stepped = Math.round(width * 4) / 4
+  return Math.min(railMaxWidth(resize), Math.max(resize.min, stepped))
+}
+
+/**
+ * The sidebar's edge. A click opens or closes the sidebar. Where the frame
+ * lets the width be dragged (`SidebarProvider resize`), the open sidebar's
+ * edge is also a window splitter: drag it, or focus it and press ←/→ (Home
+ * and End for the narrowest and widest); Enter still opens and closes.
+ */
+function SidebarRail({ className, ...props }: React.ComponentProps<"div">) {
+  const { toggleSidebar, resize, state } = useSidebar()
   const t = useT()
+  const drag = React.useRef<{
+    startX: number
+    startWidth: number
+    width: number
+    moved: boolean
+    wrapper: HTMLElement | null
+    direction: 1 | -1
+  } | null>(null)
+  const suppressClick = React.useRef(false)
+  // The edge's place and hover line, shared by the click and drag forms.
+  const railClasses =
+    "absolute inset-y-0 z-20 hidden w-4 transition-all ease-(--ease-standard) group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2"
+
+  if (!resize || state === "collapsed") {
+    return (
+      <button
+        data-sidebar="rail"
+        data-slot="sidebar-rail"
+        aria-label={t("shell.sidebarToggle")}
+        tabIndex={-1}
+        onClick={toggleSidebar}
+        title={t("shell.sidebarToggle")}
+        className={cn(
+          railClasses,
+          "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize rtl:in-data-[side=left]:cursor-e-resize rtl:in-data-[side=right]:cursor-w-resize",
+          "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize rtl:[[data-side=left][data-state=collapsed]_&]:cursor-w-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize rtl:[[data-side=right][data-state=collapsed]_&]:cursor-e-resize",
+          "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:start-full hover:group-data-[collapsible=offcanvas]:bg-sidebar rtl:group-data-[collapsible=offcanvas]:-translate-x-0",
+          "[[data-side=left][data-collapsible=offcanvas]_&]:-end-2",
+          "[[data-side=right][data-collapsible=offcanvas]_&]:-start-2",
+          className
+        )}
+        {...(props as React.ComponentProps<"button">)}
+      />
+    )
+  }
+
+  const showWidth = (wrapper: HTMLElement | null, width: number) => {
+    wrapper?.style.setProperty("--sidebar-width", resizableSidebarWidth(width))
+  }
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    const side = event.currentTarget
+      .closest("[data-slot=sidebar]")
+      ?.getAttribute("data-side")
+    drag.current = {
+      startX: event.clientX,
+      startWidth: resize.width,
+      width: resize.width,
+      moved: false,
+      wrapper: event.currentTarget.closest<HTMLElement>(
+        "[data-slot=sidebar-wrapper]"
+      ),
+      direction: side === "right" ? -1 : 1,
+    }
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+  }
+
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const current = drag.current
+    if (!current) return
+    const deltaPx = event.clientX - current.startX
+    if (!current.moved && Math.abs(deltaPx) < RAIL_DRAG_THRESHOLD_PX) return
+    if (!current.moved) {
+      current.moved = true
+      current.wrapper?.setAttribute("data-resizing", "")
+    }
+    current.width = clampRailWidth(
+      resize,
+      current.startWidth + (current.direction * deltaPx) / rootFontSizePx()
+    )
+    showWidth(current.wrapper, current.width)
+  }
+
+  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const current = drag.current
+    drag.current = null
+    if (!current) return
+    event.currentTarget.releasePointerCapture?.(event.pointerId)
+    if (!current.moved) return
+    current.wrapper?.removeAttribute("data-resizing")
+    // The click that ends a drag must not also close the sidebar.
+    suppressClick.current = true
+    if (current.width !== resize.width) resize.onWidthChange(current.width)
+  }
+
+  const onClick = () => {
+    if (suppressClick.current) {
+      suppressClick.current = false
+      return
+    }
+    toggleSidebar()
+  }
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const side = event.currentTarget
+      .closest("[data-slot=sidebar]")
+      ?.getAttribute("data-side")
+    // ArrowRight widens a left sidebar; on the right (Arabic) it narrows.
+    const outward = side === "right" ? "ArrowLeft" : "ArrowRight"
+    const inward = side === "right" ? "ArrowRight" : "ArrowLeft"
+    let next: number | null = null
+    if (event.key === outward) next = resize.width + RAIL_KEY_STEP
+    else if (event.key === inward) next = resize.width - RAIL_KEY_STEP
+    else if (event.key === "Home") next = resize.min
+    else if (event.key === "End") next = railMaxWidth(resize)
+    else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault()
+      toggleSidebar()
+      return
+    }
+    if (next === null) return
+    event.preventDefault()
+    const width = clampRailWidth(resize, next)
+    if (width !== resize.width) resize.onWidthChange(width)
+  }
 
   return (
-    <button
+    <div
       data-sidebar="rail"
       data-slot="sidebar-rail"
-      aria-label={t("shell.sidebarToggle")}
-      tabIndex={-1}
-      onClick={toggleSidebar}
-      title={t("shell.sidebarToggle")}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t("shell.sidebarResize")}
+      aria-valuenow={resize.width}
+      aria-valuemin={resize.min}
+      aria-valuemax={resize.max}
+      tabIndex={0}
+      title={t("shell.sidebarResize")}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
       className={cn(
-        "absolute inset-y-0 z-20 hidden w-4 transition-all ease-(--ease-standard) group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
-        "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize rtl:in-data-[side=left]:cursor-e-resize rtl:in-data-[side=right]:cursor-w-resize",
-        "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize rtl:[[data-side=left][data-state=collapsed]_&]:cursor-w-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize rtl:[[data-side=right][data-state=collapsed]_&]:cursor-e-resize",
-        "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:start-full hover:group-data-[collapsible=offcanvas]:bg-sidebar rtl:group-data-[collapsible=offcanvas]:-translate-x-0",
-        "[[data-side=left][data-collapsible=offcanvas]_&]:-end-2",
-        "[[data-side=right][data-collapsible=offcanvas]_&]:-start-2",
+        railClasses,
+        "cursor-col-resize touch-none outline-hidden",
+        // A grip pill on hover, focus and while dragging.
+        "before:absolute before:start-1/2 before:top-1/2 before:hidden before:h-8 before:w-1 before:-translate-x-1/2 before:-translate-y-1/2 before:rounded-full before:bg-sidebar-border hover:before:block focus-visible:before:block focus-visible:after:bg-sidebar-ring in-data-resizing:before:block in-data-resizing:after:bg-sidebar-border rtl:before:translate-x-1/2",
         className
       )}
       {...props}
@@ -358,7 +544,7 @@ function SidebarInset({
       <div
         data-slot="sidebar-frame"
         aria-hidden="true"
-        className="no-print pointer-events-none fixed inset-y-0 start-(--sidebar-frame-start) end-0 z-30 hidden overflow-hidden transition-[inset-inline-start] duration-(--duration-moderate) ease-(--ease-standard)"
+        className="no-print pointer-events-none fixed inset-y-0 start-(--sidebar-frame-start) end-0 z-30 hidden overflow-hidden transition-[inset-inline-start] duration-(--duration-moderate) ease-(--ease-standard) in-data-resizing:transition-none"
       >
         {/* No hairline: it showed as a grey line along the top and bottom, so the gutter alone draws the edge. */}
         <div className="absolute inset-y-2 start-0 end-2 rounded-xl shadow-[0_0_0_100vmax_var(--sidebar)]" />
@@ -639,6 +825,7 @@ export {
   SidebarRail,
   SidebarTrigger,
   SIDEBAR_WIDTH_ICON,
+  resizableSidebarWidth,
   useSidebar,
   useSidebarFolded,
 }

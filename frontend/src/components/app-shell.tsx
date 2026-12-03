@@ -1897,6 +1897,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <SkipLink />
             <AppFrame
               width="20rem"
+              resizable
               closedWidth="var(--sidebar-closed-width)"
               sidebar={
                 <AppSidebar

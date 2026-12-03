@@ -1,4 +1,5 @@
 import {
+  useMemo,
   useState,
   type ComponentProps,
   type CSSProperties,
@@ -7,10 +8,12 @@ import {
 } from "react"
 
 import {
+  resizableSidebarWidth,
   SIDEBAR_WIDTH_ICON,
   SidebarInset,
   SidebarProvider,
 } from "@/components/ui/sidebar"
+import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "@/lib/appearance"
 import { useAppearance } from "@/lib/appearance-context"
 import { cn } from "@/lib/utils"
 
@@ -25,6 +28,7 @@ import { cn } from "@/lib/utils"
 export function AppFrame({
   sidebar,
   width,
+  resizable = false,
   closedWidth = SIDEBAR_WIDTH_ICON,
   insetVariant,
   insetOverflow = "hidden",
@@ -37,6 +41,11 @@ export function AppFrame({
   sidebar: ReactNode
   /** The open sidebar's width, e.g. `19rem`. */
   width: string
+  /**
+   * Lets staff drag the open sidebar's width on a computer (the shop app);
+   * the dragged width, saved per device, replaces `width`.
+   */
+  resizable?: boolean
   /** The closed sidebar's width, when it holds more than one icon column. */
   closedWidth?: string
   insetVariant?: ComponentProps<typeof SidebarInset>["variant"]
@@ -53,7 +62,20 @@ export function AppFrame({
   after?: ReactNode
   children: ReactNode
 }) {
-  const { preferences } = useAppearance()
+  const { preferences, setPreferences } = useAppearance()
+  const resize = useMemo(
+    () =>
+      resizable
+        ? {
+            width: preferences.sidebarWidth,
+            min: SIDEBAR_WIDTH_MIN,
+            max: SIDEBAR_WIDTH_MAX,
+            onWidthChange: (sidebarWidth: number) =>
+              setPreferences((current) => ({ ...current, sidebarWidth })),
+          }
+        : null,
+    [resizable, preferences.sidebarWidth, setPreferences]
+  )
   const [sidebarState, setSidebarState] = useState({
     preference: preferences.sidebar,
     open: preferences.sidebar === "expanded",
@@ -75,10 +97,13 @@ export function AppFrame({
     <SidebarProvider
       style={
         {
-          "--sidebar-width": width,
+          "--sidebar-width": resize
+            ? resizableSidebarWidth(resize.width)
+            : width,
           "--sidebar-width-icon": closedWidth,
         } as CSSProperties
       }
+      resize={resize}
       open={panelHidden ? foldedPage.open : sidebarState.open}
       onOpenChange={(open) =>
         panelHidden

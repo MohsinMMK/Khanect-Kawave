@@ -20,6 +20,8 @@ export type AppearancePreferences = {
   weekStart: AppearanceWeekStart
   dateFormat: DateFormat
   clock: ClockFormat
+  /** The open desktop sidebar's width in rem, rail included (dragged). */
+  sidebarWidth: number
 }
 
 export const APPEARANCE_STORAGE_KEY = "khanect-appearance-v1"
@@ -34,6 +36,19 @@ export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
   weekStart: "sunday",
   dateFormat: "medium",
   clock: "24h",
+  sidebarWidth: 20,
+}
+
+/** The range the desktop sidebar can be dragged to, in rem. */
+export const SIDEBAR_WIDTH_MIN = 18
+export const SIDEBAR_WIDTH_MAX = 30
+
+/** A width inside the drag range, on a quarter-rem step. */
+export function clampSidebarWidth(value: number): number {
+  if (!Number.isFinite(value))
+    return DEFAULT_APPEARANCE_PREFERENCES.sidebarWidth
+  const stepped = Math.round(value * 4) / 4
+  return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, stepped))
 }
 
 const THEME_VALUES: AppearanceTheme[] = ["light", "dark", "system"]
@@ -81,7 +96,9 @@ export function isAppearancePreferences(
     includesValue(SIDEBAR_VALUES, candidate.sidebar) &&
     includesValue(WEEK_START_VALUES, candidate.weekStart) &&
     includesValue(DATE_FORMAT_VALUES, candidate.dateFormat) &&
-    includesValue(CLOCK_VALUES, candidate.clock)
+    includesValue(CLOCK_VALUES, candidate.clock) &&
+    typeof candidate.sidebarWidth === "number" &&
+    candidate.sidebarWidth === clampSidebarWidth(candidate.sidebarWidth)
   )
 }
 
@@ -97,7 +114,9 @@ export function directionForLanguage(
  * - before the language choice they carried a separate direction; direction
  *   now follows the language, so they start in English;
  * - before the date preferences they had no week start, date format or
- *   clock; those start at the defaults.
+ *   clock; those start at the defaults;
+ * - before the draggable sidebar they had no width; it starts at the
+ *   default, and a saved width outside the range is brought inside it.
  */
 export function upgradeStoredPreferences(value: unknown): unknown {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -111,6 +130,10 @@ export function upgradeStoredPreferences(value: unknown): unknown {
   for (const key of ["weekStart", "dateFormat", "clock"] as const) {
     if (!(key in upgraded)) upgraded[key] = DEFAULT_APPEARANCE_PREFERENCES[key]
   }
+  upgraded.sidebarWidth =
+    typeof upgraded.sidebarWidth === "number"
+      ? clampSidebarWidth(upgraded.sidebarWidth)
+      : DEFAULT_APPEARANCE_PREFERENCES.sidebarWidth
   return upgraded
 }
 
