@@ -76,6 +76,9 @@ const capabilitiesMock = vi.hoisted(() => ({
   } as RetailCapabilities,
 }))
 
+// The till's items the sale warms, for Home's Sell group.
+const sellMock = vi.hoisted(() => ({ variants: [] as unknown[] }))
+
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   fetchOpenPeriods: async () => [],
@@ -86,7 +89,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   fetchCashSessions: async () => [],
   fetchSellBootstrap: async () => ({
     customers: [],
-    variants: [],
+    variants: sellMock.variants,
     services: [],
     open_periods: [],
     cash_sessions: [],
@@ -840,6 +843,67 @@ describe("AppShell rail and panel", () => {
     await user.click(screen.getByRole("button", { name: "Take payment" }))
     await waitFor(() => expect(history.location.pathname).toBe("/money"))
     expect(history.location.search).toContain("customer-payment")
+  })
+
+  it("lists the till's sections under Sell in Home and opens the Sell page on one", async () => {
+    setViewport(1024)
+    const section = (id: string, name: string, order: number) => ({
+      id: `${id}-item`,
+      is_active: true,
+      category_id: id,
+      category_name: name,
+      category_sort_order: order,
+      category_icon: null,
+    })
+    sellMock.variants = [
+      section("cat-cases", "Cases", 2),
+      section("cat-phones", "Phones", 1),
+      { ...section("cat-phones", "Phones", 1), id: "phone-2" },
+    ]
+    try {
+      const user = userEvent.setup()
+      const { history } = renderShell({ role: "owner" })
+      const phones = await screen.findByRole(
+        "link",
+        { name: "Phones (2)" },
+        { timeout: 3000 }
+      )
+      const sell = phones.closest('[data-slot="sidebar-group"]') as HTMLElement
+      expect(within(sell).getByText("Sell")).toBeInTheDocument()
+      // Menu order, then Services, which this shop sells.
+      expect(
+        within(sell)
+          .getAllByRole("link")
+          .map((link) => link.textContent)
+      ).toEqual(["All items", "Phones (2)", "Cases (1)", "Services"])
+
+      await user.click(phones)
+      await waitFor(() => expect(history.location.pathname).toBe("/sell"))
+      expect(history.location.search).toContain("section=cat-phones")
+      expect(screen.getByRole("link", { name: "Phones (2)" })).toHaveAttribute(
+        "aria-current",
+        "page"
+      )
+    } finally {
+      sellMock.variants = []
+    }
+  })
+
+  it("starts a sale from New sale and anything else from its menu", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    const { history } = renderShell({ role: "owner" })
+    await user.click(
+      await screen.findByRole("button", { name: "Create in Home" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "Add customer" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("menuitem", { name: "New quote" }))
+    await waitFor(() => expect(history.location.pathname).toBe("/quotes/new"))
+
+    await user.click(screen.getByRole("button", { name: "New sale" }))
+    await waitFor(() => expect(history.location.pathname).toBe("/sell"))
   })
 
   it("pins a page to Home and unpins it", async () => {

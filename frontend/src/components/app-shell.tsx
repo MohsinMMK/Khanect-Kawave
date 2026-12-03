@@ -17,11 +17,21 @@ import {
 } from "@/features/sell/sale-workspace-provider"
 import type { GettingStartedGuide as LoadedGuide } from "@/components/getting-started-guide"
 import { OnboardingHost } from "@/components/onboarding/onboarding-host"
+import { menuSectionIcon } from "@/features/catalog/menu-sections"
+import {
+  ALL_SECTION,
+  catalogSections,
+  KEYS_SECTION,
+  SERVICES_SECTION,
+} from "@/features/sell/sell-catalog"
+import { fetchPosQuickKeys, fetchSellVariants } from "@/lib/api"
+import { keys } from "@/lib/query-keys"
 import "@/components/mobile-section-dock.css"
 import {
   lazy,
   Suspense,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
@@ -62,6 +72,9 @@ import {
   UserGroupIcon,
   UserIcon,
   DeliveryTruck01Icon,
+  DashboardSquare01Icon,
+  Layers01Icon,
+  Wrench01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -778,6 +791,109 @@ function FoldingGroup({
   )
 }
 
+/**
+ * Home's Sell group (owner decision, 3 Dec 2026): the till's sections as
+ * links into the Sell page. It reads the lists the app warms for a sale, so
+ * it asks for nothing; a role that cannot sell never has them and sees no
+ * group.
+ */
+function SellPanelGroup({
+  servicesOn,
+  onNavigate,
+}: {
+  servicesOn: boolean
+  onNavigate: () => void
+}) {
+  const t = useT()
+  const variants = useQuery({
+    queryKey: keys.sellVariants,
+    queryFn: fetchSellVariants,
+    enabled: false,
+  })
+  const quickKeys = useQuery({
+    queryKey: keys.posQuickKeys,
+    queryFn: fetchPosQuickKeys,
+    enabled: false,
+  })
+  // The page's section, or null away from the Sell page.
+  const onSellSection = useRouterState({
+    select: (state): string | null => {
+      if (state.location.pathname !== "/sell") return null
+      const section: unknown = (state.location.search as { section?: unknown })
+        .section
+      return typeof section === "string" ? section : ""
+    },
+  })
+  const sections = useMemo(
+    () => catalogSections(variants.data ?? []),
+    [variants.data]
+  )
+  if (!variants.data) return null
+  // As on the page: service keys go when Services are switched off.
+  const hasKeys = (quickKeys.data?.pages ?? []).some((page) =>
+    page.keys.some((key) => servicesOn || key.kind !== "service")
+  )
+  // With no section chosen the page opens on Keys when the shop has them.
+  const shown = onSellSection || (hasKeys ? KEYS_SECTION : undefined)
+  const rows: { id: string; label: string; icon: typeof Add01Icon }[] = [
+    ...(hasKeys
+      ? [
+          {
+            id: KEYS_SECTION,
+            label: t("shell.sellKeys"),
+            icon: DashboardSquare01Icon,
+          },
+        ]
+      : []),
+    { id: ALL_SECTION, label: t("shell.sellAll"), icon: Layers01Icon },
+    ...sections.map((section) => ({
+      id: section.id,
+      label: `${section.name} (${section.count})`,
+      icon: menuSectionIcon(section.icon),
+    })),
+    ...(servicesOn
+      ? [
+          {
+            id: SERVICES_SECTION,
+            label: t("shell.sellServices"),
+            icon: Wrench01Icon,
+          },
+        ]
+      : []),
+  ]
+  return (
+    <SidebarGroup size="compact">
+      <PanelGroupLabel>{t("shell.sell")}</PanelGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu>
+          {rows.map((row) => {
+            const active = onSellSection !== null && shown === row.id
+            return (
+              <SidebarMenuItem key={row.id}>
+                <SidebarMenuButton
+                  render={<Link to="/sell" search={{ section: row.id }} />}
+                  size="panel"
+                  tooltip={{ children: row.label, side: "inline-end" }}
+                  isActive={active}
+                  aria-current={active ? "page" : undefined}
+                  onClick={onNavigate}
+                >
+                  <HugeiconsIcon
+                    icon={row.icon}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                  <span dir="auto">{row.label}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )
+          })}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  )
+}
+
 function AppSidebar({
   role,
   rtl,
@@ -908,11 +1024,19 @@ function AppSidebar({
     label: string
     onSelect: () => void
     warm?: boolean
+    /** The rest of what this section can start, under the row's ▾. */
+    menu?: ReactNode
   } | null =
     shownPanel.id === "home" || shownPanel.id === "sales"
       ? {
           label: t("shell.newSale"),
           warm: true,
+          menu: (
+            <SalesCreateItems
+              canAddParty={can(user, "party_write")}
+              onChosen={closeMobile}
+            />
+          ),
           onSelect: () => {
             openSale()
             closeMobile()
@@ -1154,6 +1278,34 @@ function AppSidebar({
                       />
                       <span>{panelAction.label}</span>
                     </SidebarMenuButton>
+                    {panelAction.menu ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <SidebarMenuAction
+                              aria-label={t("shell.dock.create", {
+                                section: t(shownPanel.label),
+                              })}
+                              onPointerEnter={
+                                panelAction.warm ? warmSale : undefined
+                              }
+                            />
+                          }
+                        >
+                          <HugeiconsIcon
+                            icon={ArrowDown01Icon}
+                            strokeWidth={2}
+                            aria-hidden="true"
+                          />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                          align={rtl ? "start" : "end"}
+                          className="w-56"
+                        >
+                          {panelAction.menu}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
                   </SidebarMenuItem>
                 </SidebarMenu>
               ) : null}
@@ -1256,6 +1408,10 @@ function AppSidebar({
                     ) : null}
                     {shownPanel.id === "home" ? (
                       <>
+                        <SellPanelGroup
+                          servicesOn={Boolean(capabilities?.immediate_services)}
+                          onNavigate={closeMobile}
+                        />
                         <SidebarGroup size="compact">
                           <PanelGroupLabel>{t("shell.pinned")}</PanelGroupLabel>
                           <SidebarGroupContent>
@@ -1372,7 +1528,7 @@ function MobileSectionDock({
   rtl: boolean
 }) {
   const t = useT()
-  const { openSale, warmSale } = useNewSale()
+  const { warmSale } = useNewSale()
   const { isMobile } = useSidebar()
   const navigate = useNavigate()
   const isSales = section === "sales"
@@ -1525,51 +1681,7 @@ function MobileSectionDock({
           rtl={rtl}
           onWarm={warmSale}
         >
-          <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => openSale()}>
-              <HugeiconsIcon
-                icon={ShoppingCart01Icon}
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-              {t("shell.newSale")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void navigate(newInvoiceLink())}>
-              <HugeiconsIcon
-                icon={Invoice01Icon}
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-              {t("shell.newInvoice")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => void navigate({ to: "/quotes/new", search: {} })}
-            >
-              <HugeiconsIcon
-                icon={FileDollarIcon}
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-              {t("shell.newQuote")}
-            </DropdownMenuItem>
-            {canAddParty ? (
-              <DropdownMenuItem
-                onClick={() =>
-                  void navigate({
-                    to: "/customers",
-                    search: { create: true },
-                  })
-                }
-              >
-                <HugeiconsIcon
-                  icon={UserGroupIcon}
-                  strokeWidth={1.8}
-                  aria-hidden="true"
-                />
-                {t("shell.addCustomer")}
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuGroup>
+          <SalesCreateItems canAddParty={canAddParty} />
         </DockCreateMenu>
       ) : isFinance ? (
         financeActions.length === 0 && !canRole(role, BOOKS_ROLES) ? null : (
@@ -1751,6 +1863,71 @@ function MobileSectionDock({
 }
 
 /** The dock's round + button and the menu of what it creates. */
+/**
+ * What Sales can start, for the phone dock's + and the sidebar's New ▾, so
+ * the two lists never drift apart.
+ */
+function SalesCreateItems({
+  canAddParty,
+  onChosen,
+}: {
+  canAddParty: boolean
+  /** Runs after a choice, as closing the phone sheet. */
+  onChosen?: () => void
+}) {
+  const t = useT()
+  const navigate = useNavigate()
+  const { openSale } = useNewSale()
+  const choose = (go: () => void) => () => {
+    go()
+    onChosen?.()
+  }
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuItem onClick={choose(() => openSale())}>
+        <HugeiconsIcon
+          icon={ShoppingCart01Icon}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        {t("shell.newSale")}
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={choose(() => void navigate(newInvoiceLink()))}>
+        <HugeiconsIcon
+          icon={Invoice01Icon}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        {t("shell.newInvoice")}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onClick={choose(() => void navigate({ to: "/quotes/new", search: {} }))}
+      >
+        <HugeiconsIcon
+          icon={FileDollarIcon}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        {t("shell.newQuote")}
+      </DropdownMenuItem>
+      {canAddParty ? (
+        <DropdownMenuItem
+          onClick={choose(
+            () => void navigate({ to: "/customers", search: { create: true } })
+          )}
+        >
+          <HugeiconsIcon
+            icon={UserGroupIcon}
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          {t("shell.addCustomer")}
+        </DropdownMenuItem>
+      ) : null}
+    </DropdownMenuGroup>
+  )
+}
+
 function DockCreateMenu({
   label,
   rtl,
