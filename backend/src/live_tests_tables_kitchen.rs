@@ -521,3 +521,138 @@ async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
         .await;
     assert!(held_number.is_err(), "a held order keeps its number");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs Docker; cargo test -- --ignored --test-threads=1"]
+async fn a_sent_order_keeps_its_facts_after_tables_are_turned_off() {
+    let _guard = LIVE_DB.lock().await;
+    let postgres = OwnedTestPostgres::spawn();
+    let (router, pool) = postgres.router().await;
+    wait_until_ready(&router).await;
+    let (owner, cashier, owner_id) = restaurant(&router, &pool).await;
+    sqlx::raw_sql(
+        "INSERT INTO accounting_periods (id, name, starts_on, ends_on, status)
+         VALUES ('kitchen-period', 'Kitchen', '1900-01-01', '2200-12-31', 'open');
+         INSERT INTO parties (id, display_name, is_customer, is_supplier, is_active)
+         VALUES ('kitchen-customer', 'Kitchen Customer', TRUE, FALSE, TRUE);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let burger = menu_item(&router, &owner, "Burger", "kitchen").await;
+
+    // A dine-in order is sent to the kitchen and takes order number 1.
+    let (status, held) = call(
+        &router,
+        Method::POST,
+        "/api/pos-held-carts",
+        json!({"idempotency_key": "late-order",
+               "content": order(vec![line("l1", &burger, "1", Some("No onions"))])}),
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{held}");
+    let held_id = held["id"].as_str().unwrap().to_owned();
+    let (status, sent) = call(
+        &router,
+        Method::PUT,
+        &format!("/api/pos-held-carts/{held_id}"),
+        json!({"expected_version": 1, "send_to_kitchen": true,
+               "content": order(vec![line("l1", &burger, "1", Some("No onions"))])}),
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    assert_eq!(sent["order_number"], json!(1));
+
+    // The owner turns tables off before the order is paid.
+    sqlx::query("UPDATE shop_settings SET capability_table_service = FALSE WHERE id = 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let sale = |key: &str, service: Option<Value>, version: i32| SaleCommand {
+        request: serde_json::from_value({
+            let mut body = json!({
+                "idempotency_key": key,
+                "period_id": "kitchen-period",
+                "party_id": "kitchen-customer",
+                "lines": [{"kind": "accessory", "variant_id": burger, "quantity": "2",
+                           "unit_price": "10.00", "note": "No onions"}],
+                "charges": {"tip_amount": "5.00"},
+                "settlements": [{"method": "bank_transfer", "amount": "25.00"}],
+            });
+            if let Some(service) = service {
+                body["service"] = service;
+            }
+            body
+        })
+        .unwrap(),
+        date_input: DateInput::default(),
+        draft: None,
+        held_cart: Some(HeldCartPostingLink {
+            link: HeldCartLink {
+                held_cart_id: held_id.clone(),
+                held_cart_version: version,
+            },
+            sees_all: true,
+        }),
+    };
+    // New order facts are refused while tables are off...
+    let refused = post_sale_authorized_command(
+        &pool,
+        &owner_id,
+        true,
+        true,
+        sale(
+            "late-sale-typed",
+            Some(json!({"order_type": "dine_in", "table_label": "T4", "guests": 2})),
+            2,
+        ),
+    )
+    .await;
+    assert!(refused.is_err(), "tables are off");
+    // ...but Sell, which sends none, pays the sent order with a second burger,
+    // its note and a tip, and the sale keeps the number, type and table the
+    // kitchen saw.
+    let posted =
+        post_sale_authorized_command(&pool, &owner_id, true, true, sale("late-sale", None, 2))
+            .await
+            .expect("the sent order posts after tables are turned off");
+    let facts: (i32, String, Option<String>, Option<i32>) = sqlx::query_as(
+        "SELECT order_number, order_type, table_label, guests
+           FROM document_issue_service_facts WHERE document_id = $1",
+    )
+    .bind(&posted.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(facts, (1, "dine_in".into(), Some("T4".into()), Some(2)));
+    let charges: Vec<(String, rust_decimal::Decimal)> = sqlx::query_as(
+        "SELECT memo, line_amount FROM document_lines
+         WHERE document_id = $1 AND line_kind = 'charge' ORDER BY line_no",
+    )
+    .bind(&posted.id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        charges,
+        [("tip".to_owned(), rust_decimal::Decimal::new(500, 2))]
+    );
+    // The kitchen gets only the burger added at the till, with its note.
+    let (status, tickets) = call(
+        &router,
+        Method::GET,
+        &format!("/api/kitchen/tickets?document_id={}", posted.id),
+        Value::Null,
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{tickets}");
+    assert_eq!(tickets.as_array().unwrap().len(), 1, "{tickets}");
+    let ticket = by_station(&tickets, "kitchen");
+    assert_eq!(ticket["order_number"], json!(1));
+    assert_eq!(ticket["table_label"], "T4");
+    assert_eq!(ticket["lines"][0]["quantity"], "1");
+    assert_eq!(ticket["lines"][0]["note"], "No onions");
+}

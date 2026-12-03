@@ -382,16 +382,37 @@ async fn delivery_channels_are_kept_by_the_owner_and_frozen_on_sales() {
     .unwrap();
     assert_eq!(refused, 2, "refused sales post nothing");
 
-    // A channel is turned off, never deleted, so frozen sales keep their app.
-    let deleted = sqlx::query("DELETE FROM sales_channels WHERE id = $1")
-        .bind(&own_id)
-        .execute(&pool)
-        .await;
-    assert!(deleted.is_err(), "a channel cannot be deleted");
-    let emptied = sqlx::query("TRUNCATE sales_channels CASCADE")
-        .execute(&pool)
-        .await;
-    assert!(emptied.is_err(), "the channels cannot be emptied");
+    // A channel is turned off, never deleted, so frozen sales keep their app:
+    // even one no sale used is refused by its guard, not by a reference.
+    let (status, unused) = call(
+        &router,
+        Method::POST,
+        "/api/sales-channels",
+        json!({"name": "Unused app", "commission_percent": "5"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{unused}");
+    let guarded = |result: Result<sqlx::postgres::PgQueryResult, sqlx::Error>| {
+        let error = result.expect_err("the guard refuses it");
+        let database = error.as_database_error().expect("a database error");
+        assert_eq!(database.code().as_deref(), Some("23514"), "{database}");
+        assert!(
+            database.message().contains("turned off, never deleted"),
+            "{database}"
+        );
+    };
+    guarded(
+        sqlx::query("DELETE FROM sales_channels WHERE id = $1")
+            .bind(unused["id"].as_str().unwrap())
+            .execute(&pool)
+            .await,
+    );
+    guarded(
+        sqlx::query("TRUNCATE sales_channels CASCADE")
+            .execute(&pool)
+            .await,
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

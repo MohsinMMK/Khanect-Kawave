@@ -412,16 +412,16 @@
           "estimated_seconds": 8
         },
         {
-          "name": "email::live_tests::tampered_envelope_deadletters_without_send",
-          "estimated_seconds": 1.745
-        },
-        {
           "name": "live_tests_recipes::a_sale_uses_its_recipe_at_average_cost_and_never_below_zero",
           "estimated_seconds": 5.0
         },
         {
           "name": "live_tests_sales_channels::an_app_payout_clears_its_sales_with_the_commission_as_an_expense",
           "estimated_seconds": 3.5
+        },
+        {
+          "name": "live_tests_tables_kitchen::a_sent_order_keeps_its_facts_after_tables_are_turned_off",
+          "estimated_seconds": 3.4
         }
       ]
     },
@@ -1688,6 +1688,10 @@
         {
           "name": "live_tests_sales_channels::delivery_channels_are_kept_by_the_owner_and_frozen_on_sales",
           "estimated_seconds": 3.5
+        },
+        {
+          "name": "email::live_tests::tampered_envelope_deadletters_without_send",
+          "estimated_seconds": 1.745
         }
       ]
     }
