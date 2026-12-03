@@ -217,17 +217,36 @@ export function findSalePage(name: string | RegExp) {
  */
 export type SaleEntry = "device" | "item" | "service" | "keys" | "browse"
 
-const ENTRY_TABS: Record<SaleEntry, string> = {
+// Forms opened by hand are chips; keys and cards are sections of the page.
+const ENTRY_CHIPS: Partial<Record<SaleEntry, string>> = {
   device: "Device",
   item: "Accessory",
   service: "Service",
-  keys: "Keys",
-  browse: "Browse",
 }
+const ENTRY_SECTIONS: Partial<Record<SaleEntry, string>> = {
+  keys: "Keys",
+  browse: "All items",
+}
+// The region each way in shows once open.
+const ENTRY_REGIONS: [SaleEntry, RegExp][] = [
+  ["keys", /^Quick keys$/],
+  ["browse", /^Browse items$/],
+  ["device", /^Enter a device$/],
+  ["item", /^Enter an (accessory|item)$/],
+  ["service", /^Enter a service$/],
+]
 
 /** Opens one way into adding an item: a device, a counted item, a service… */
 export async function openEntry(user: User, entry: SaleEntry) {
-  await user.click(await screen.findByRole("tab", { name: ENTRY_TABS[entry] }))
+  const chip = ENTRY_CHIPS[entry]
+  if (chip) {
+    await user.click(await screen.findByRole("button", { name: chip }))
+    return
+  }
+  await user.click(await screen.findByRole("combobox", { name: "Section" }))
+  await user.click(
+    await screen.findByRole("option", { name: ENTRY_SECTIONS[entry] })
+  )
 }
 
 /** Opens the service entry and chooses a service by name. */
@@ -239,21 +258,23 @@ export async function chooseService(user: User, name: string) {
 
 /** Which way into adding an item the sale shows now, if any. */
 export function openedEntry(): SaleEntry | null {
-  const entries = Object.entries(ENTRY_TABS) as [SaleEntry, string][]
-  const shown = entries.find(
-    ([, name]) =>
-      screen.queryByRole("tab", { name })?.getAttribute("aria-selected") ===
-      "true"
+  const shown = ENTRY_REGIONS.find(
+    ([, name]) => screen.queryByRole("region", { name }) !== null
   )
   return shown ? shown[0] : null
 }
 
-/** Whether the sale offers this way into adding an item. */
+/**
+ * Whether the sale offers this way into adding an item: its chip, or for
+ * keys and cards, the section showing.
+ */
 export function entryOffered(entry: SaleEntry) {
-  return screen.queryByRole("tab", { name: ENTRY_TABS[entry] }) !== null
+  const chip = ENTRY_CHIPS[entry]
+  if (chip) return screen.queryByRole("button", { name: chip }) !== null
+  return openedEntry() === entry
 }
 
 /** Waits until the sale offers this way into adding an item. */
 export async function findEntryOffered(entry: SaleEntry) {
-  await screen.findByRole("tab", { name: ENTRY_TABS[entry] })
+  await waitFor(() => expect(entryOffered(entry)).toBe(true))
 }

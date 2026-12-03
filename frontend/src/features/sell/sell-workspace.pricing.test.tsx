@@ -798,7 +798,7 @@ describe("sequential sale", () => {
         })
       renderSellWorkspace()
       const user = userEvent.setup()
-      await user.click(await screen.findByRole("tab", { name: form.tab }))
+      await openEntry(user, form.tab === "Accessory" ? "item" : "service")
       const accessory = form.tab === "Accessory"
       // An accessory's price shows only once one is chosen, so look it up
       // each time.
@@ -940,7 +940,7 @@ describe("sequential sale", () => {
       resetBetweenRenders()
       renderSellWorkspace()
       const user = userEvent.setup()
-      await user.click(await screen.findByRole("tab", { name: row.tab }))
+      await openEntry(user, row.tab === "Accessory" ? "item" : "service")
       if (row.tab === "Accessory") await pickAccessory(user, row.option)
       else {
         await user.click(screen.getByRole("combobox", { name: row.tab }))

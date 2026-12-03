@@ -26,6 +26,8 @@ import {
   ALL_SECTION,
   catalogBrands,
   hasStock,
+  KEYS_SECTION,
+  SERVICES_SECTION,
   SELL_CATALOG_SORTS,
   type SellCatalogSection,
   type SellCatalogSort,
@@ -61,20 +63,61 @@ function useAddressField(
 }
 
 /**
- * The Sell page's filter row (owner decision, 3 Dec 2026): search, the
- * section (for when the sidebar is closed), sort, then a Filters popover
- * with In stock, Available and a price range. A section selling two or
- * more brands shows them as chips with their logos under the row.
+ * The Sell page's section, for when Home's sidebar is closed: the shop's
+ * quick keys, all items, each section of the menu, then services. `value`
+ * is the section shown, which may be the page's default rather than one
+ * in the address.
+ */
+export function SellSectionSelect({
+  value,
+  sections,
+  keys,
+  services,
+  onChange,
+}: {
+  value: string | undefined
+  sections: readonly SellCatalogSection[]
+  /** Whether the shop has quick keys to offer as a section. */
+  keys: boolean
+  /** Whether services are sold, so they show as a section. */
+  services: boolean
+  onChange: (section: string) => void
+}) {
+  const id = useId()
+  return (
+    <AppSelect
+      id={id}
+      aria-label="Section"
+      width="fit"
+      placeholder="Choose a section"
+      value={value ?? ""}
+      onChange={onChange}
+      options={[
+        ...(keys ? [{ value: KEYS_SECTION, label: "Keys" }] : []),
+        { value: ALL_SECTION, label: "All items" },
+        ...sections.map((section) => ({
+          value: section.id,
+          label: `${section.name} (${section.count})`,
+        })),
+        ...(services ? [{ value: SERVICES_SECTION, label: "Services" }] : []),
+      ]}
+    />
+  )
+}
+
+/**
+ * The Sell page's filter row (owner decision, 3 Dec 2026): search, sort,
+ * then a Filters popover with In stock, Available and a price range. A
+ * section selling two or more brands shows them as chips with their logos
+ * under the row.
  */
 export function SellCatalogFilters({
   view,
-  sections,
   sectionItems,
   shown,
   onChange,
 }: {
   view: SellCatalogView
-  sections: readonly SellCatalogSection[]
   /** The section's items before the filters, for its brands and stock. */
   sectionItems: readonly SellVariant[]
   /** How many items the filters leave. */
@@ -82,7 +125,6 @@ export function SellCatalogFilters({
   /** Gets only the keys that changed. */
   onChange: (patch: Partial<SellCatalogView>) => void
 }) {
-  const sectionId = useId()
   const sortId = useId()
   const minId = useId()
   const maxId = useId()
@@ -122,26 +164,6 @@ export function SellCatalogFilters({
           onChange={search.onChange}
           onClear={() => search.type("")}
         />
-        {sections.length ? (
-          <AppSelect
-            id={sectionId}
-            aria-label="Section"
-            width="fit"
-            placeholder="All items"
-            value={view.section ?? ALL_SECTION}
-            onChange={(section) =>
-              // A new section starts with its own brands.
-              change({ section, brand: undefined })
-            }
-            options={[
-              { value: ALL_SECTION, label: "All items" },
-              ...sections.map((section) => ({
-                value: section.id,
-                label: `${section.name} (${section.count})`,
-              })),
-            ]}
-          />
-        ) : null}
         <AppSelect
           id={sortId}
           aria-label="Sort"

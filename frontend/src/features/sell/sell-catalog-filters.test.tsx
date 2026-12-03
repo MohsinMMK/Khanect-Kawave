@@ -11,7 +11,6 @@ describe("SellCatalogFilters", () => {
     render(
       <SellCatalogFilters
         view={{ section: "phones" }}
-        sections={[]}
         sectionItems={[]}
         shown={0}
         onChange={onChange}
@@ -30,7 +29,6 @@ describe("SellCatalogFilters", () => {
     render(
       <SellCatalogFilters
         view={{}}
-        sections={[]}
         sectionItems={[]}
         shown={0}
         onChange={onChange}
