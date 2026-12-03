@@ -469,10 +469,12 @@ export function SettingsSaveBar({
           {summary}
         </p>
         {visible ? (
+          // On a phone the buttons take their own full-width row, so a long
+          // save label ("Save service charge") never covers the count.
           <div
             role="group"
             aria-label={t("settings.saveBar.label")}
-            className="flex flex-1 justify-end gap-2 sm:flex-none"
+            className="flex flex-1 justify-end gap-2 max-sm:basis-full sm:flex-none"
           >
             <Button
               type="button"

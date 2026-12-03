@@ -21,7 +21,7 @@ export function IngredientPicker({
   disabled = false,
   invalid = false,
   clearable = false,
-  placeholder = "Ingredient name or item code",
+  placeholder = "Name or item code",
 }: {
   id: string
   ingredients: readonly Variant[]

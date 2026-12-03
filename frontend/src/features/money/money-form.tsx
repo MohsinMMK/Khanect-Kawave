@@ -621,7 +621,7 @@ export function MoneyForm({
             ) : null}
             {partyChannel ? (
               <RecordFieldRow
-                label={`Commission kept by ${partyChannel.name}`}
+                label="Commission"
                 htmlFor={`${fieldId}-commission`}
                 invalid={commissionError != null}
               >

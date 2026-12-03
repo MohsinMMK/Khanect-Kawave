@@ -546,9 +546,7 @@ describe("MoneyForm allocation", () => {
     const app = renderForm(onSubmit, false, true)
     await chooseCustomer(user)
     // A turned-off app still pays out what it owes.
-    const commission = await screen.findByLabelText(
-      "Commission kept by Talabat"
-    )
+    const commission = await screen.findByLabelText("Commission")
     await user.type(screen.getByLabelText("Cash QAR"), "82")
     await user.type(commission, "-1")
     expect(
@@ -587,9 +585,7 @@ describe("MoneyForm allocation", () => {
     // Other payment tasks never offer it.
     renderForm(onSubmit)
     await chooseCustomer(user)
-    expect(
-      screen.queryByLabelText("Commission kept by Talabat")
-    ).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Commission")).not.toBeInTheDocument()
   })
 
   it("sends a typed Note trimmed and leaves a blank Note out", async () => {
