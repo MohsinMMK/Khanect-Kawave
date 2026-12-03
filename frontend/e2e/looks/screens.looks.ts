@@ -128,4 +128,27 @@ for (const theme of themes) {
       }
     })
   })
+
+  // Desktop only: phones open the sidebar as a sheet of fixed width.
+  test.describe(`a dragged sidebar, ${theme}`, () => {
+    test.beforeEach(async ({ page }) => {
+      await useLook(page, {
+        name: theme,
+        language: "en",
+        theme,
+        sidebarWidth: 30,
+      })
+      await pinTheDay(page)
+    })
+
+    test.afterEach(async ({ page }) => {
+      await page.unrouteAll({ behavior: "wait" })
+    })
+
+    test("the Sell page beside the widest sidebar", async ({ page }) => {
+      await page.goto("/sell")
+      await expect(page.getByRole("region", { name: "New sale" })).toBeVisible()
+      await pictured(page, "sell-wide-sidebar")
+    })
+  })
 }

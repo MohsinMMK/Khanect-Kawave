@@ -97,6 +97,34 @@ test.describe("the large shop stays quick to use @phone", () => {
     ).toBeDisabled()
   })
 
+  test("Sell's All items draws only the cards on screen", async ({ page }) => {
+    const sale = page.getByRole("region", { name: "New sale" })
+    const cards = sale.locator('[data-slot="sell-item-card"]')
+    await timed(
+      "Sell All items opens",
+      SCREEN_LIMIT,
+      async () => {
+        await page.goto("/sell?section=all")
+      },
+      cards.first()
+    )
+    const count = sale.getByText(/^\d+ items$/)
+    await expect(count).toBeVisible()
+    const total = Number.parseInt((await count.innerText()).trim(), 10)
+    // The large shop has thousands of items; only the rows on screen, and
+    // so only their photos, are drawn.
+    expect(total).toBeGreaterThan(500)
+    expect(await cards.count()).toBeLessThan(total / 4)
+    // Passed as text: these files are checked without the browser's types.
+    await page.evaluate(
+      "window.scrollTo({ top: document.documentElement.scrollHeight })"
+    )
+    await expect
+      .poll(() => cards.count(), { message: "rows drawn at the end" })
+      .toBeGreaterThan(0)
+    expect(await cards.count()).toBeLessThan(total / 4)
+  })
+
   for (const register of registers) {
     test(`${register.title} opens and finds a record`, async ({ page }) => {
       await timed(

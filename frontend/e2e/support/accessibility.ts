@@ -18,12 +18,15 @@ const APPEARANCE_DEFAULTS = {
   weekStart: "sunday",
   dateFormat: "medium",
   clock: "24h",
+  sidebarWidth: 20,
 }
 
 export type Look = {
   name: string
   language: "en" | "ar"
   theme: "light" | "dark"
+  /** The open sidebar's dragged width in rem; 20 when left out. */
+  sidebarWidth?: number
 }
 
 /** The looks every screen is checked in. Only the first also runs on a phone. */
@@ -42,6 +45,9 @@ export async function useLook(page: Page, look: Look): Promise<void> {
     ...APPEARANCE_DEFAULTS,
     language: look.language,
     theme: look.theme,
+    ...(look.sidebarWidth === undefined
+      ? {}
+      : { sidebarWidth: look.sidebarWidth }),
   })
   // Passed as text: these files are checked without the browser's types.
   await page.addInitScript(
