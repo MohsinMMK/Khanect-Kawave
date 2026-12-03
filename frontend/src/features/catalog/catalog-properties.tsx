@@ -517,16 +517,17 @@ export function ItemProperties({
     )),
     // A menu item made when it sells holds no stock (owner decision D1).
     // The server refuses the switch while stock, holds or batches remain.
+    // "Made fresh": two words fit the 120px phone label column (DESIGN.md).
     ...(restaurant && counted
       ? [
           ownColumn<CatalogItemRow>(
             "made_to_order",
-            "Made to order",
+            "Made fresh",
             CookingPotIcon,
             () => (
               <DatabaseCheckboxCell
                 value={variant.stock_mode === "made_to_order"}
-                label="Made to order"
+                label="Made fresh"
                 onSave={
                   canWrite
                     ? (next) =>

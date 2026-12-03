@@ -218,7 +218,8 @@ function AccessorySearch({
       <FinderSearch
         id={searchId}
         label={`Find ${noun.one === "item" ? "an item" : "an accessory"}`}
-        placeholder="Name, brand, type, item code or barcode"
+        // Short enough for a phone; type has its own filter below.
+        placeholder="Name, brand, code or barcode"
         triggerLabel={`Show ${noun.many}`}
         listLabel={capitalized(noun.many)}
         shown={shown}
