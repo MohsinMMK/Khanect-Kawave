@@ -223,7 +223,8 @@ export function SaleDeviceFinder({
       <FinderSearch
         id={searchId}
         label="Find a device"
-        placeholder="Model, brand, type or part of the IMEI"
+        // Short enough for a 360px phone; any part of the IMEI still matches.
+        placeholder="Model, brand, type or IMEI"
         triggerLabel="Show devices in stock"
         listLabel="Devices in stock"
         shown={shown}
