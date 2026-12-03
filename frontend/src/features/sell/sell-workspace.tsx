@@ -284,6 +284,14 @@ import { useHeldCartPages } from "./use-held-cart-pages"
 const ADDED_ITEM_MESSAGE =
   "Added to cart. Add the next item, or open the cart to continue."
 
+/** A form for entering an item by hand: a device, a counted item, a service. */
+type SaleEntryKind = "device" | "accessory" | "service"
+type SaleEntry = {
+  kind: SaleEntryKind
+  /** A device item whose card was tapped: the form lists only its units. */
+  unitsOf?: { id: string; title: string }
+}
+
 const ORDER_TYPES_SHOWN: readonly OrderType[] = [
   "dine_in",
   "takeaway",
@@ -341,8 +349,9 @@ export function SellWorkspace({
   )
   const [checkoutStep, setCheckoutStep] = useState(0)
   const previousSheetView = useRef<number | "posted">(0)
-  // Untouched (null), the till opens on Keys when the shop has quick keys.
-  const [itemTab, setItemTab] = useState<string | null>(null)
+  // The form staff opened to enter an item by hand, or null when the page
+  // shows its section (keys, cards, or a form when the shop has neither).
+  const [entry, setEntry] = useState<SaleEntry | null>(null)
   const capabilities = useShopCapabilities()
   // Table service: the order's type and table travel with the held cart, and
   // "Send to kitchen" prints what changed since the order was last saved.
@@ -393,17 +402,15 @@ export function SellWorkspace({
     [quickKeys.data, servicesOn]
   )
   const hasQuickKeys = quickKeyPages.length > 0
-  // With device tracking off the Device tab is gone and without quick keys
-  // the Keys tab is; a remembered choice falls back to the item tab.
-  // The Sell page's section (Home's sidebar, the filter row) picks the tab
-  // until staff choose another; a new section takes over again.
+  // The Sell page's section (Home's sidebar, the filter row) picks what the
+  // page shows; a new section closes the open form and leaves the cart.
   const { view: catalogView, change: changeCatalogView } = useSellCatalogView()
   const [seenSection, setSeenSection] = useState(catalogView.section)
   if (seenSection !== catalogView.section) {
     setSeenSection(catalogView.section)
-    setItemTab(null)
+    setEntry(null)
   }
-  const sectionTab =
+  const sectionBody =
     catalogView.section === KEYS_SECTION
       ? "keys"
       : catalogView.section === SERVICES_SECTION
@@ -411,13 +418,15 @@ export function SellWorkspace({
         : catalogView.section
           ? "catalog"
           : null
-  // A device item's card lists only its units in the Device tab.
-  const [deviceUnitsOf, setDeviceUnitsOf] = useState<{
-    id: string
-    title: string
-  } | null>(null)
-  const chosenItemTab =
-    itemTab ?? sectionTab ?? (hasQuickKeys ? "keys" : "device")
+  // Without a section the till opens on Keys when the shop has quick keys,
+  // else on the device form.
+  const pageBody = sectionBody ?? (hasQuickKeys ? "keys" : "device")
+  // A device item's card lists only its units in the device form.
+  const deviceUnitsOf =
+    entry?.kind === "device" ? (entry.unitsOf ?? null) : null
+  const chosenItemTab = entry?.kind ?? pageBody
+  // With device tracking off the device form is gone and without quick keys
+  // the keys are; either falls back to the item form.
   const shownItemTab =
     chosenItemTab === "keys" && !hasQuickKeys
       ? capabilities.device_identity
@@ -1206,7 +1215,7 @@ export function SellWorkspace({
         setBarcodeScanError(SOLD_OUT_ITEM_MESSAGE)
         return
       }
-      setItemTab("accessory")
+      setEntry({ kind: "accessory" })
       selectAccessory(variantId)
       if (scaleLabel) {
         setAccessoryQty(scaleLabel.quantity)
@@ -1610,10 +1619,12 @@ export function SellWorkspace({
    */
   function pickCatalogItem(variant: SellVariant) {
     if (variant.tracking_mode !== "quantity") {
-      setItemTab("device")
-      setDeviceUnitsOf({
-        id: variant.id,
-        title: itemTitles.get(variant.id) ?? variant.product_name,
+      setEntry({
+        kind: "device",
+        unitsOf: {
+          id: variant.id,
+          title: itemTitles.get(variant.id) ?? variant.product_name,
+        },
       })
       setAddedItemMessage("")
       setQuickKeyError(null)
@@ -1643,10 +1654,10 @@ export function SellWorkspace({
   /** Opens a key's item in its own tab to enter its amount or price. */
   function openQuickKeyInForm(key: PosQuickKey) {
     if (key.kind === "variant") {
-      setItemTab("accessory")
+      setEntry({ kind: "accessory" })
       selectAccessory(key.id, true)
     } else {
-      setItemTab("service")
+      setEntry({ kind: "service" })
       selectService(key.id)
     }
   }
@@ -3225,8 +3236,17 @@ export function SellWorkspace({
                     className="mt-3 md:mt-4"
                     value={shownItemTab}
                     onValueChange={(value) => {
-                      setItemTab(value)
-                      setDeviceUnitsOf(null)
+                      if (value === "keys" || value === "catalog") {
+                        setEntry(null)
+                        if (pageBody !== value)
+                          changeCatalogView({
+                            section:
+                              value === "keys" ? KEYS_SECTION : ALL_SECTION,
+                            brand: undefined,
+                          })
+                      } else {
+                        setEntry({ kind: value as SaleEntryKind })
+                      }
                       setAddedItemMessage("")
                       setQuickKeyError(null)
                     }}
@@ -3357,7 +3377,7 @@ export function SellWorkspace({
                           existingDeviceIds={cartDeviceIds(lines)}
                           disabled={deviceAddPending}
                           item={deviceUnitsOf}
-                          onShowAll={() => setDeviceUnitsOf(null)}
+                          onShowAll={() => setEntry({ kind: "device" })}
                           onPick={(device) => {
                             setLookup(deviceLookupCode(device))
                             setLookupError(null)
