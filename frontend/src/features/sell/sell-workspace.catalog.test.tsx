@@ -202,6 +202,24 @@ describe("sell photo cards", () => {
     expect(screen.getByText(/Barcode not found/)).toBeInTheDocument()
   })
 
+  it("offers Discard in the sale's More menu on a phone, not its footer", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 375,
+    })
+    stubPhoneShop()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await findPageScan()
+    await user.click(screen.getByRole("button", { name: "More sale actions" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Discard sale" })
+    )
+    expect(
+      await screen.findByRole("alertdialog", { name: /discard/i })
+    ).toBeInTheDocument()
+  })
+
   it("adds what the camera reads from the scan field", async () => {
     stubPhoneShop()
     renderSellWorkspace()

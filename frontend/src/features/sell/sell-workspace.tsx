@@ -7,6 +7,7 @@ import {
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import type { TransactionDateInput } from "@/lib/transaction-date"
 import { cn } from "@/lib/utils"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
   Collapsible,
@@ -616,6 +617,7 @@ export function SellWorkspace({
   const [pageScan, setPageScan] = useState("")
   const [pageScanError, setPageScanError] = useState<string | null>(null)
   const [pageCameraOpen, setPageCameraOpen] = useState(false)
+  const phone = useIsMobile()
   const [barcodeScanPending, setBarcodeScanPending] = useState(false)
   const barcodeScanInFlight = useRef(false)
   const [price, setPrice] = useState("")
@@ -2645,17 +2647,19 @@ export function SellWorkspace({
   )
   const checkoutFooter =
     checkoutStep === 0 ? (
-      <div className="flex w-full flex-col gap-2 py-3">
+      // On a phone the subtotal and Continue share one row, so the band
+      // leaves the cards room; Discard moves to the sale's More menu below md.
+      <div className="flex w-full flex-col gap-2 py-3 max-sm:flex-row max-sm:flex-wrap max-sm:items-center">
         <RecordPanel
           variant="muted"
           padding="sm"
           spacing="compact"
-          className="flex items-center justify-between"
+          className="flex items-center justify-between gap-2 max-sm:min-w-0 max-sm:flex-1"
           aria-live="polite"
         >
           <div className="min-w-0">
             <p className="text-sm font-medium">Subtotal</p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground max-sm:truncate">
               {cartReady
                 ? `${lines.length} ${lines.length === 1 ? "item" : "items"} in cart`
                 : "Add at least one valid item to continue"}
@@ -2665,13 +2669,13 @@ export function SellWorkspace({
             {draftGross ? <MoneyText value={draftGross} /> : "—"}
           </strong>
         </RecordPanel>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 max-sm:contents">
           {holdAction}
           {/* Keeps its label width so a long hold action wraps the row
               on a phone instead of squeezing Continue. */}
           <Button
             type="button"
-            className="flex-1"
+            className="flex-1 max-sm:flex-none"
             aria-label="Continue to payment"
             disabled={!cartReady || checkoutPending}
             onClick={() => setCheckoutStep(1)}
@@ -2686,6 +2690,7 @@ export function SellWorkspace({
           <Button
             type="button"
             variant="ghost"
+            className="max-md:hidden"
             disabled={checkoutPending}
             onClick={() => setDiscardOpen(true)}
           >
@@ -3143,6 +3148,17 @@ export function SellWorkspace({
                   icon: KeyboardIcon,
                   onSelect: () => setShortcutsOpen(true),
                 },
+                // The footer's Discard, which a phone's footer leaves out.
+                ...(phone && checkoutStep === 0
+                  ? [
+                      {
+                        label: "Discard sale",
+                        variant: "destructive" as const,
+                        disabled: checkoutPending,
+                        onSelect: () => setDiscardOpen(true),
+                      },
+                    ]
+                  : []),
               ]
         }
         actions={
