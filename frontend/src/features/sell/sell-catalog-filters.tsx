@@ -1,4 +1,4 @@
-import { useId } from "react"
+import { type ChangeEvent, useId, useState } from "react"
 import {
   FilterIcon,
   PackageIcon,
@@ -33,6 +33,32 @@ import {
 } from "./sell-catalog"
 
 const ALL_BRANDS = "__all_brands__"
+
+/**
+ * A filter typed into the address. While it has focus it shows what staff
+ * type, because the address catches up a moment later and would otherwise
+ * drop keys typed in between; without focus it shows the address, so Back
+ * and Clear filters still reach it.
+ */
+function useAddressField(
+  value: string | undefined,
+  commit: (next: string | undefined) => void
+) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const type = (next: string) => {
+    setDraft((typing) => (typing === null ? null : next))
+    commit(next || undefined)
+  }
+  return {
+    value: draft ?? value ?? "",
+    onFocus: () => setDraft(value ?? ""),
+    onBlur: () => setDraft(null),
+    onChange: (event: ChangeEvent<HTMLInputElement>) =>
+      type(event.target.value),
+    /** Sets the field from a control beside it, such as its clear button. */
+    type,
+  }
+}
 
 /**
  * The Sell page's filter row (owner decision, 3 Dec 2026): search, the
@@ -79,6 +105,9 @@ export function SellCatalogFilters({
     max: view.max,
   })
   const change = onChange
+  const search = useAddressField(view.q, (q) => change({ q }))
+  const lowest = useAddressField(view.min, (min) => change({ min }))
+  const highest = useAddressField(view.max, (max) => change({ max }))
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -87,9 +116,11 @@ export function SellCatalogFilters({
           className="min-w-40 flex-1 sm:w-auto"
           aria-label="Search items"
           placeholder="Search items"
-          value={view.q ?? ""}
-          onChange={(event) => change({ q: event.target.value || undefined })}
-          onClear={() => change({ q: undefined })}
+          value={search.value}
+          onFocus={search.onFocus}
+          onBlur={search.onBlur}
+          onChange={search.onChange}
+          onClear={() => search.type("")}
         />
         {sections.length ? (
           <AppSelect
@@ -178,20 +209,20 @@ export function SellCatalogFilters({
                     aria-label="Lowest price"
                     placeholder="Min"
                     inputMode="decimal"
-                    value={view.min ?? ""}
-                    onChange={(event) =>
-                      change({ min: event.target.value || undefined })
-                    }
+                    value={lowest.value}
+                    onFocus={lowest.onFocus}
+                    onBlur={lowest.onBlur}
+                    onChange={lowest.onChange}
                   />
                   <Input
                     id={maxId}
                     aria-label="Highest price"
                     placeholder="Max"
                     inputMode="decimal"
-                    value={view.max ?? ""}
-                    onChange={(event) =>
-                      change({ max: event.target.value || undefined })
-                    }
+                    value={highest.value}
+                    onFocus={highest.onFocus}
+                    onBlur={highest.onBlur}
+                    onChange={highest.onChange}
                   />
                 </div>
               </FilterSection>

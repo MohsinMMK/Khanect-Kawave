@@ -24,4 +24,26 @@ describe("SellCatalogFilters", () => {
 
     expect(onChange.mock.calls).toEqual([[{ min: "1" }], [{ max: "9" }]])
   })
+
+  it("keeps every key typed before the address catches up", async () => {
+    const onChange = vi.fn()
+    render(
+      <SellCatalogFilters
+        view={{}}
+        sections={[]}
+        sectionItems={[]}
+        shown={0}
+        onChange={onChange}
+      />
+    )
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText("Search items"), "usb")
+    expect(screen.getByLabelText("Search items")).toHaveValue("usb")
+    await user.click(screen.getByRole("button", { name: "Filters" }))
+    await user.type(await screen.findByLabelText("Lowest price"), "12")
+
+    expect(screen.getByLabelText("Lowest price")).toHaveValue("12")
+    expect(onChange).toHaveBeenCalledWith({ q: "usb" })
+    expect(onChange).toHaveBeenLastCalledWith({ min: "12" })
+  })
 })
