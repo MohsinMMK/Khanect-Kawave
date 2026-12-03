@@ -906,7 +906,7 @@ One name per concept, identical in the sidebar, page title, button, field label,
 | People | Team (list), Staff member (a person), Who / By (column) | Actor, Staff user, member |
 | Customers and suppliers | Customer or supplier; nav "Customers" and "Suppliers"; "Also a supplier" / "Also a customer" for a record with both roles | Party, Party ID, Add party |
 | Catalog | Product (brand and model), Item (what is sold), Device (has IMEI or serial number), Accessory (counted by quantity), Unit, Pack | Variant, Serialized, Individual device, Quantity item, Sellable option, Stock unit |
-| Identifier | IMEI or serial number | Identifier, Identifier type |
+| Identifier | IMEI or serial number; IMEI/serial as a column or property label, which must fit the 120px phone label column | Identifier, Identifier type |
 | Item code | Item code | SKU, Product code, Stock code |
 | Model edition (Pro, Pro Max) | Edition | Trim |
 | Stock count and correction | Stock count; Stock correction | Stocktake, Adjustment, Count correction |
