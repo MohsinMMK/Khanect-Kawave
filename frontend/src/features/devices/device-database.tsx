@@ -272,7 +272,8 @@ export function deviceColumns({
     },
     {
       id: "identifiers",
-      label: "IMEI or serial",
+      // "IMEI/serial" fits the 120px phone label column (DESIGN.md).
+      label: "IMEI/serial",
       icon: BarCode01Icon,
       width: 200,
       type: "identifier",

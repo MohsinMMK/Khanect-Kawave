@@ -583,9 +583,9 @@ describe("useCustomProperties", () => {
         },
       },
     })
-    expect(await screen.findByText("Created time")).toBeTruthy()
+    expect(await screen.findByText("Created")).toBeTruthy()
     expect(screen.getByTestId("stamp-created_by").textContent).toContain("Sara")
-    expect(screen.getByText("Last edited by")).toBeTruthy()
+    expect(screen.getByText("Edited by")).toBeTruthy()
     // Kawave's own changes name nobody.
     expect(screen.getByTestId("stamp-edited_by").textContent).not.toContain(
       "Sara"

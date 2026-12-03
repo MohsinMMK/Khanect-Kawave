@@ -857,7 +857,8 @@ function stampColumns<R>(
     propertyColumn<R>({
       type: "date",
       id: stampColumnId("created_at"),
-      label: "Created time",
+      // Short labels fit the 120px phone label column (DESIGN.md).
+      label: "Created",
       width: 180,
       sortable: true,
       read: (row) => stampOf(row)?.created_at,
@@ -872,7 +873,7 @@ function stampColumns<R>(
     propertyColumn<R>({
       type: "date",
       id: stampColumnId("edited_at"),
-      label: "Last edited time",
+      label: "Edited",
       width: 180,
       sortable: true,
       read: (row) => stampOf(row)?.edited_at,
@@ -881,7 +882,7 @@ function stampColumns<R>(
     propertyColumn<R>({
       type: "person",
       id: stampColumnId("edited_by"),
-      label: "Last edited by",
+      label: "Edited by",
       read: (row) => person(row, stampOf(row)?.edited_by),
     }),
   ]

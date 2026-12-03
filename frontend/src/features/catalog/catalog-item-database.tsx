@@ -378,7 +378,8 @@ export function catalogItemColumns(
     column({
       type: "text",
       id: "ident",
-      label: "IMEI or serial",
+      // "IMEI/serial" fits the 120px phone label column (DESIGN.md).
+      label: "IMEI/serial",
       icon: IdIcon,
       width: 150,
       read: identifierText,
