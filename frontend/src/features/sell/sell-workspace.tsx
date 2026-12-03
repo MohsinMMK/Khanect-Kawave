@@ -295,6 +295,8 @@ type SaleEntry = {
 
 /** A body of the Sell page: the keys, the cards, or a form. */
 const ENTRY_BODY = "flex flex-col gap-4 text-sm md:gap-6"
+/** The scan field above keys and cards, where a scanner types on arrival. */
+const PAGE_SCAN_ID = "sell-page-scan"
 
 const ORDER_TYPES_SHOWN: readonly OrderType[] = [
   "dine_in",
@@ -406,6 +408,12 @@ export function SellWorkspace({
     [quickKeys.data, servicesOn]
   )
   const hasQuickKeys = quickKeyPages.length > 0
+  // The till's items carry their product name, brand, type and specs, so
+  // Sell reads no catalog or product list.
+  const variants = useQuery<SellVariant[]>({
+    queryKey: keys.sellVariants,
+    queryFn: fetchSellVariants,
+  })
   // The Sell page's section (Home's sidebar, the filter row) picks what the
   // page shows; a new section closes the open form and leaves the cart.
   const { view: catalogView, change: changeCatalogView } = useSellCatalogView()
@@ -423,8 +431,16 @@ export function SellWorkspace({
           ? "catalog"
           : null
   // Without a section the till opens on Keys when the shop has quick keys,
-  // else on the device form.
-  const pageBody = sectionBody ?? (hasQuickKeys ? "keys" : "device")
+  // else on its cards (loading ones too, so focus does not jump when they
+  // arrive); a shop with no items, or whose items failed, opens on the
+  // device form.
+  const pageBody =
+    sectionBody ??
+    (hasQuickKeys
+      ? "keys"
+      : variants.isPending || (variants.data?.length ?? 0) > 0
+        ? "catalog"
+        : "device")
   // A device item's card lists only its units in the device form.
   const deviceUnitsOf =
     entry?.kind === "device" ? (entry.unitsOf ?? null) : null
@@ -448,12 +464,6 @@ export function SellWorkspace({
   const parties = useQuery<(SellCustomer | Party)[]>({
     queryKey: keys.sellCustomers,
     queryFn: fetchParties,
-  })
-  // The till's items carry their product name, brand, type and specs, so
-  // Sell reads no catalog or product list.
-  const variants = useQuery<SellVariant[]>({
-    queryKey: keys.sellVariants,
-    queryFn: fetchSellVariants,
   })
   const catalogSectionList = useMemo(
     () => catalogSections(variants.data ?? []),
@@ -594,6 +604,8 @@ export function SellWorkspace({
   const [barcodeScan, setBarcodeScan] = useState("")
   const [barcodeCameraOpen, setBarcodeCameraOpen] = useState(false)
   const [barcodeScanError, setBarcodeScanError] = useState<string | null>(null)
+  const [pageScan, setPageScan] = useState("")
+  const [pageScanError, setPageScanError] = useState<string | null>(null)
   const [barcodeScanPending, setBarcodeScanPending] = useState(false)
   const barcodeScanInFlight = useRef(false)
   const [price, setPrice] = useState("")
@@ -1177,12 +1189,13 @@ export function SellWorkspace({
     void add()
   }
 
-  async function scanBarcode(code: string = barcodeScan) {
-    if (barcodeScanInFlight.current) return
+  /** Looks up a scanned barcode and opens its item's form; true when found. */
+  async function scanBarcode(code: string = barcodeScan): Promise<boolean> {
+    if (barcodeScanInFlight.current) return false
     const barcode = code.trim()
     if (!barcode) {
       setBarcodeScanError(EMPTY_BARCODE_MESSAGE)
-      return
+      return false
     }
 
     barcodeScanInFlight.current = true
@@ -1206,18 +1219,18 @@ export function SellWorkspace({
             : null
         if (scale?.status !== "found") {
           setBarcodeScanError(scale?.message ?? result.message)
-          return
+          return false
         }
         variantId = scale.variant.id
         scaleLabel = { quantity: scale.quantity, price: scale.price }
       }
       if (await scannedItemLeftSell(variantId)) {
         setBarcodeScanError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
-        return
+        return false
       }
       if (itemSoldOut(variants.data, variantId)) {
         setBarcodeScanError(SOLD_OUT_ITEM_MESSAGE)
-        return
+        return false
       }
       setEntry({ kind: "accessory" })
       selectAccessory(variantId)
@@ -1226,39 +1239,50 @@ export function SellWorkspace({
         scaleLabelDraft.current = { variantId, ...scaleLabel }
       }
       setBarcodeScan("")
+      return true
     } finally {
       barcodeScanInFlight.current = false
       setBarcodeScanPending(false)
     }
   }
 
-  async function addDevice() {
-    if (deviceAddInFlight.current) return
+  /**
+   * Adds the device whose IMEI or serial was typed in the device form, or,
+   * given `scanned`, one scanned on the page at its saved price. Says how
+   * it went, so a page scan no device has can try a barcode next.
+   */
+  async function addDevice(
+    scanned?: string
+  ): Promise<"added" | "not_found" | "refused"> {
+    if (deviceAddInFlight.current) return "refused"
+    const fromPage = scanned !== undefined
     setLookupError(null)
     setAddedItemMessage("")
-    const code = lookup.trim()
+    const code = (scanned ?? lookup).trim()
     if (!code) {
       setLookupError(EMPTY_IDENTIFIER_MESSAGE)
-      return
+      return "refused"
     }
     deviceAddInFlight.current = true
-    const restoreFocus = retainItemEntryFocus("imei-lookup")
+    const restoreFocus = retainItemEntryFocus(
+      fromPage ? PAGE_SCAN_ID : "imei-lookup"
+    )
     setDeviceAddPending(true)
     try {
       const found = await lookupSellableDevice(code, cartDeviceIds(lines))
       if (found.status === "rejected") {
         setLookupError(found.message)
-        return
+        return found.reason === "not_found" ? "not_found" : "refused"
       }
       const device = found.value
       if (await scannedItemLeftSell(device.variant_id)) {
         setLookupError(ARCHIVED_PRODUCT_ITEM_MESSAGE)
-        return
+        return "refused"
       }
       const priced = await resolveLinePrice({
         kind: "variant",
         id: device.variant_id,
-        enteredPrice: price,
+        enteredPrice: fromPage ? "" : price,
         customerId: partyId,
         canOverridePrice,
       })
@@ -1272,13 +1296,17 @@ export function SellWorkspace({
               ?.name
         ),
       ])
-      setLookup("")
-      setPrice("")
+      if (!fromPage) {
+        setLookup("")
+        setPrice("")
+      }
       setAddedItemMessage(ADDED_ITEM_MESSAGE)
+      return "added"
     } catch (error) {
       // resolveLinePrice throws plain Errors with staff-facing text (no saved
       // price, price change not allowed); API errors carry theirs too.
       setLookupError(error instanceof Error ? error.message : "Lookup failed")
+      return "refused"
     } finally {
       deviceAddInFlight.current = false
       setDeviceAddPending(false)
@@ -2763,6 +2791,116 @@ export function SellWorkspace({
     void services.refetch()
   }
 
+  /**
+   * A code scanned above the keys or cards: a device's IMEI or serial is
+   * added at its saved price, else a barcode opens its item's form. A code
+   * that is refused opens the form it belongs to, with the reason there.
+   */
+  async function scanOnPage() {
+    const code = pageScan.trim()
+    setPageScanError(null)
+    if (!code) {
+      setPageScanError(EMPTY_BARCODE_MESSAGE)
+      return
+    }
+    if (capabilities.device_identity) {
+      const device = await addDevice(code)
+      if (device === "added") {
+        setPageScan("")
+        return
+      }
+      if (device === "refused") {
+        setPageScan("")
+        setEntry({ kind: "device" })
+        setLookup(code)
+        focusOpenedEntry("imei-lookup")
+        return
+      }
+      setLookupError(null)
+    }
+    setPageScan("")
+    if (!(await scanBarcode(code))) {
+      setEntry({ kind: "accessory" })
+      setBarcodeScan(code)
+      focusOpenedEntry("sell-barcode-scan")
+    }
+  }
+
+  /**
+   * Moves focus into the form a page scan opened, since the scan field left
+   * with the cards; focus the seller put somewhere else meanwhile stays.
+   */
+  function focusOpenedEntry(fieldId: string) {
+    setItemEntryFocusRequest({
+      restore: () => {
+        if (document.activeElement && document.activeElement !== document.body)
+          return
+        document.getElementById(fieldId)?.focus()
+      },
+    })
+  }
+
+  const pageScanPending = deviceAddPending || barcodeScanPending
+  const pageScanField = (
+    <Field data-invalid={Boolean(pageScanError)}>
+      <InputGroup>
+        <InputGroupAddon align="inline-start">
+          <HugeiconsIcon icon={BarcodeScanIcon} aria-hidden="true" />
+        </InputGroupAddon>
+        <InputGroupInput
+          id={PAGE_SCAN_ID}
+          aria-label="Scan"
+          value={pageScan}
+          autoComplete="off"
+          spellCheck={false}
+          dir="ltr"
+          enterKeyHint="search"
+          placeholder={
+            capabilities.device_identity
+              ? "Scan IMEI, serial or barcode"
+              : "Scan barcode"
+          }
+          aria-invalid={Boolean(pageScanError)}
+          aria-describedby={pageScanError ? "sell-page-scan-note" : undefined}
+          onChange={(event) => {
+            setPageScan(event.target.value)
+            setPageScanError(null)
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.repeat) return
+            if (pageScanPending) {
+              if (event.key === "Enter") event.preventDefault()
+              return
+            }
+            const submit = shouldSubmitKeyboardWedge({
+              key: event.key,
+              suffix: readKeyboardWedgeConfig().suffix,
+              value: pageScan,
+              shiftKey: event.shiftKey,
+              altKey: event.altKey,
+              ctrlKey: event.ctrlKey,
+              metaKey: event.metaKey,
+            })
+            if (event.key === "Enter" || submit) event.preventDefault()
+            if (submit || (event.key === "Enter" && pageScan.trim()))
+              void scanOnPage()
+          }}
+          // Read-only, not disabled, so focus stays for the next scan.
+          readOnly={pageScanPending}
+          aria-busy={pageScanPending}
+        />
+        {pageScanPending ? (
+          <InputGroupAddon align="inline-end">
+            <Spinner aria-hidden="true" />
+          </InputGroupAddon>
+        ) : null}
+      </InputGroup>
+      {pageScanError ? (
+        <FieldError id="sell-page-scan-note">{pageScanError}</FieldError>
+      ) : null}
+    </Field>
+  )
+
   // Scan to fill: a scanner, the camera or a typed code and Enter finds the
   // accessory in place, with no dialog over the sale sheet.
   const accessoryBarcodeField = (
@@ -3318,6 +3456,7 @@ export function SellWorkspace({
                         data-sell-body=""
                         className={ENTRY_BODY}
                       >
+                        {pageScanField}
                         <SellQuickKeys
                           pages={quickKeyPages}
                           isAvailable={quickKeyAvailable}
@@ -3334,6 +3473,7 @@ export function SellWorkspace({
                         data-sell-body=""
                         className={ENTRY_BODY}
                       >
+                        {pageScanField}
                         <div className="flex min-w-0 flex-col gap-4">
                           <SellCatalogFilters
                             view={browsedView}

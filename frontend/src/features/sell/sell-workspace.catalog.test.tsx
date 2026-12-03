@@ -7,6 +7,7 @@ import {
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
   sellVariantList,
+  findPageScan,
   openEntry,
   openedEntry,
 } from "./sell-workspace.test-support"
@@ -24,9 +25,31 @@ registerSellWorkspaceTestHooks()
 const phones = { category_id: "phones", category_name: "Phones" }
 const cases = { category_id: "cases", category_name: "Cases" }
 
-// A phone shop: a serialized phone, a priced case and a sold-out case.
+// A phone shop: a serialized phone, a priced case and a sold-out case. Its
+// phone has IMEI 356000000000001 in stock and its case barcode CASE-BC.
 function stubPhoneShop() {
   const fetchMock = vi.fn(async (input: string) => {
+    if (input.includes("/api/devices?imei=356000000000001"))
+      return json([
+        {
+          id: "unit-1",
+          variant_id: "iphone",
+          status: "available",
+          identifiers: [{ kind: "imei", value: "356000000000001" }],
+        },
+      ])
+    if (input.endsWith("/api/catalog/barcodes/CASE-BC"))
+      return json({
+        id: "case",
+        product_id: "case-product",
+        sku: "CASE",
+        barcode: "CASE-BC",
+        name: "Clear case",
+        tracking_mode: "quantity",
+        is_active: true,
+      })
+    if (input.includes("/api/catalog/barcodes/"))
+      return json({ error: { code: "not_found", message: "Not found" } }, 404)
     if (input.endsWith("/api/transaction-date"))
       return json(foundationDateReadiness("2026-09-15"))
     if (input.endsWith("/api/auth/me"))
@@ -124,6 +147,37 @@ describe("sell photo cards", () => {
 
     await user.click(screen.getByRole("button", { name: "All devices" }))
     expect(screen.queryByText(/Units of/)).toBeNull()
+  })
+
+  it("opens on the cards and adds a scanned phone, or opens a scanned barcode's item", async () => {
+    stubPhoneShop()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    const scan = await findPageScan()
+    await waitFor(() => expect(scan).toHaveFocus())
+    expect(openedEntry()).toBe("browse")
+
+    // A phone's IMEI adds that unit at its saved price, staying on the cards.
+    await user.keyboard("356000000000001{Enter}")
+    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    expect(openedEntry()).toBe("browse")
+    await waitFor(() => expect(scan).toHaveFocus())
+    expect(scan).toHaveValue("")
+
+    // A code no device has is tried as a barcode, opening its item's form.
+    await user.keyboard("CASE-BC{Enter}")
+    await waitFor(() => expect(openedEntry()).toBe("item"))
+    expect(
+      screen.getByRole("button", { name: /^Change accessory, Clear case/ })
+    ).toBeInTheDocument()
+
+    // A code nothing has opens the item form with the reason, ready to rescan.
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    await user.type(await findPageScan(), "NOPE{Enter}")
+    const barcode = await screen.findByLabelText("Scan to fill")
+    await waitFor(() => expect(barcode).toHaveFocus())
+    expect(barcode).toHaveValue("NOPE")
+    expect(screen.getByText(/Barcode not found/)).toBeInTheDocument()
   })
 
   it("narrows the cards by section and search", async () => {

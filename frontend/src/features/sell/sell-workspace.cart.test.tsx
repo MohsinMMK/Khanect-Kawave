@@ -371,6 +371,7 @@ describe("sale cart", () => {
     })
     renderSellWorkspace()
     const user = userEvent.setup()
+    await openEntry(user, "device")
     await user.type(await screen.findByLabelText("IMEI or serial"), "123456")
     await user.click(screen.getByRole("button", { name: "Add device" }))
     await screen.findByRole("button", { name: "Open cart, 1 item" })
@@ -548,6 +549,7 @@ describe("sale cart", () => {
     })
     renderSellWorkspace()
     const user = userEvent.setup()
+    await openEntry(user, "device")
     const identifier = await screen.findByLabelText("IMEI or serial")
     await user.type(identifier, "001234")
     // Shifted, composing and repeated suffix keys are not a scan.

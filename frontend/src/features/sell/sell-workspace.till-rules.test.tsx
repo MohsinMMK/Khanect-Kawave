@@ -12,6 +12,7 @@ import {
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
   sellVariantList,
+  findArrivalScanner,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -115,8 +116,7 @@ function phoneFixture({
 }
 
 async function typeImei(user: ReturnType<typeof userEvent.setup>) {
-  const scanner = await screen.findByLabelText("IMEI or serial")
-  await waitFor(() => expect(scanner).toHaveFocus())
+  const scanner = await findArrivalScanner()
   await user.type(scanner, `${IMEI}{Enter}`)
 }
 

@@ -12,6 +12,7 @@ import {
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
   sellVariantList,
+  findPageScan,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -124,7 +125,7 @@ function a3Fixture(
 }
 
 async function scanA3Item(user: ReturnType<typeof userEvent.setup>) {
-  const scanner = await screen.findByLabelText("IMEI or serial")
+  const scanner = await findPageScan()
   await waitFor(() => expect(scanner).toHaveFocus())
   await user.type(scanner, "356000000000001{Enter}")
   await waitFor(() =>
@@ -344,7 +345,7 @@ describe("Sell simplified checkout", () => {
         screen.queryByRole("heading", { name: "Sale complete" })
       ).toBeNull()
     )
-    expect(await screen.findByLabelText("IMEI or serial")).toBeInTheDocument()
+    expect(await findPageScan()).toBeInTheDocument()
     expect(screen.queryByRole("dialog")).toBeNull()
   })
 
@@ -639,7 +640,7 @@ describe("Sell simplified checkout", () => {
     const { commands } = a3Fixture()
     const user = userEvent.setup()
     await scanA3Item(user)
-    const scanner = screen.getByLabelText("IMEI or serial")
+    const scanner = await findPageScan()
     fireEvent.keyDown(scanner, { code: "KeyP", altKey: true })
     expect(screen.queryByText("Amount due")).not.toBeInTheDocument()
     fireEvent.keyDown(window, { code: "Enter", altKey: true })

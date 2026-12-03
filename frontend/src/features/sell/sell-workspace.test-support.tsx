@@ -236,6 +236,28 @@ const ENTRY_REGIONS: [SaleEntry, RegExp][] = [
   ["service", /^Enter a service$/],
 ]
 
+/**
+ * The scan field above the keys and cards, where the sale puts focus on
+ * arrival: an IMEI, serial or barcode typed there and Enter adds the item.
+ */
+export function findPageScan() {
+  return screen.findByRole("textbox", { name: "Scan" })
+}
+
+/**
+ * The field a scanner types into on arrival: the page's scan field, or the
+ * device form's when the shop has no items to show as cards.
+ */
+export async function findArrivalScanner() {
+  return waitFor(() => {
+    const scanner =
+      screen.queryByRole("textbox", { name: "Scan" }) ??
+      screen.queryByLabelText("IMEI or serial")
+    expect(scanner).toHaveFocus()
+    return scanner as HTMLElement
+  })
+}
+
 /** Opens one way into adding an item: a device, a counted item, a service… */
 export async function openEntry(user: User, entry: SaleEntry) {
   const chip = ENTRY_CHIPS[entry]

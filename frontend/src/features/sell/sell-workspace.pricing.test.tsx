@@ -1181,6 +1181,7 @@ describe("sequential sale", () => {
 
       renderSellWorkspace()
       const user = userEvent.setup()
+      await openEntry(user, "device")
       const identifier = await screen.findByLabelText("IMEI or serial")
       await user.type(identifier, "123456")
       // The read-only device preview looks the typed code up 300 ms after typing.

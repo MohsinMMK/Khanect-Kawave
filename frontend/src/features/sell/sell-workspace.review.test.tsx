@@ -14,6 +14,7 @@ import {
   sellVariantList,
   chooseService,
   openEntry,
+  findPageScan,
 } from "./sell-workspace.test-support"
 import type { CashSessionView } from "@/lib/types"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
@@ -143,7 +144,7 @@ describe("cashier sale review", () => {
     const posts: Record<string, unknown>[] = []
     const fetchMock = stubSale({ tills: () => tills, posts })
     const client = renderSellWorkspace("owner")
-    await screen.findByLabelText("IMEI or serial")
+    await findPageScan()
     act(() => {
       client.setQueryData(keys.sellCash, [], {
         updatedAt: Date.now() - 120_000,
@@ -230,8 +231,9 @@ describe("cashier sale review", () => {
       ])
     renderSellWorkspace("owner")
     const user = userEvent.setup()
+    await openEntry(user, "device")
     const identifier = await screen.findByLabelText("IMEI or serial")
-    await waitFor(() => expect(identifier).toHaveFocus())
+    await user.click(identifier)
     await user.keyboard("SERIAL-1{Enter}")
     await waitFor(() =>
       expect(
