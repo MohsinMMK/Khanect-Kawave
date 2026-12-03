@@ -107,7 +107,7 @@ export function SellSectionSelect({
 
 /**
  * The Sell page's filter row (owner decision, 3 Dec 2026): search, sort,
- * then a Filters popover with In stock, Available and a price range. A
+ * then a Filters popover with In stock, Hide sold out and a price range. A
  * section selling two or more brands shows them as chips with their logos
  * under the row.
  */
