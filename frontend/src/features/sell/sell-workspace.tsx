@@ -2653,8 +2653,8 @@ export function SellWorkspace({
         <RecordPanel
           variant="muted"
           padding="sm"
-          spacing="compact"
-          className="flex items-center justify-between gap-2 max-sm:min-w-0 max-sm:flex-1"
+          spacing="tight"
+          className="flex items-center justify-between max-sm:min-w-0 max-sm:flex-1"
           aria-live="polite"
         >
           <div className="min-w-0">
