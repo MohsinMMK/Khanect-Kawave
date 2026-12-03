@@ -884,6 +884,15 @@ describe("AppShell rail and panel", () => {
         "aria-current",
         "page"
       )
+
+      // Without quick keys or a chosen section the page shows all items.
+      history.push("/sell")
+      await waitFor(() =>
+        expect(screen.getByRole("link", { name: "All items" })).toHaveAttribute(
+          "aria-current",
+          "page"
+        )
+      )
     } finally {
       sellMock.variants = []
     }

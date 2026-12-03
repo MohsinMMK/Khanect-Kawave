@@ -3477,7 +3477,11 @@ export function SellWorkspace({
                       <SellSectionSelect
                         value={
                           catalogView.section ??
-                          (pageBody === "keys" ? KEYS_SECTION : undefined)
+                          (pageBody === "keys"
+                            ? KEYS_SECTION
+                            : pageBody === "catalog"
+                              ? ALL_SECTION
+                              : undefined)
                         }
                         sections={catalogSectionList}
                         keys={hasQuickKeys}

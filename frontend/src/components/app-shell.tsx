@@ -841,8 +841,15 @@ function SellPanelGroup({
   const hasKeys = (quickKeys.data?.pages ?? []).some((page) =>
     page.keys.some((key) => servicesOn || key.kind !== "service")
   )
-  // With no section chosen the page opens on Keys when the shop has them.
-  const shown = onSellSection || (hasKeys ? KEYS_SECTION : undefined)
+  // With no section chosen the page opens on Keys when the shop has them,
+  // else on all its items (a shop with none opens on the device form).
+  const shown =
+    onSellSection ||
+    (hasKeys
+      ? KEYS_SECTION
+      : variants.data.length > 0
+        ? ALL_SECTION
+        : undefined)
   const rows: { id: string; label: string; icon: typeof Add01Icon }[] = [
     ...(hasKeys
       ? [
