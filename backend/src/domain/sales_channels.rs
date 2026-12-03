@@ -214,7 +214,16 @@ pub async fn replace_sales_channel(
     optional_id(Some(id), "channel_id", MAX_ID_CHARS)?;
     let checked = check(&write)?;
     let mut tx = pool.begin().await?;
-    require_channel_customer(&mut tx, checked.customer_id.as_deref()).await?;
+    // Only a newly chosen customer is checked, so a channel whose customer
+    // was later closed can still be renamed or turned off.
+    let current: Option<Option<String>> =
+        sqlx::query_scalar("SELECT customer_id FROM sales_channels WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if current.as_ref() != Some(&checked.customer_id) {
+        require_channel_customer(&mut tx, checked.customer_id.as_deref()).await?;
+    }
     let updated = sqlx::query(
         "UPDATE sales_channels
          SET name = $2, commission_percent = $3, customer_id = $4,

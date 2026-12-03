@@ -190,6 +190,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
                     discount_amount: None,
                     discount_percent: None,
                     options: None,
+                    note: None,
                 },
                 SaleLineInput {
                     kind: "accessory".into(),
@@ -204,6 +205,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
                     discount_amount: None,
                     discount_percent: None,
                     options: None,
+                    note: None,
                 },
                 SaleLineInput {
                     kind: "service".into(),
@@ -218,6 +220,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
                     discount_amount: None,
                     discount_percent: None,
                     options: None,
+                    note: None,
                 },
             ],
             settlements: on_account("125.00"),
@@ -259,6 +262,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
                     discount_amount: None,
                     discount_percent: None,
                     options: None,
+                    note: None,
                 },
                 SaleLineInput {
                     kind: "accessory".into(),
@@ -273,6 +277,7 @@ async fn posted_fulfillment_and_after_sales_are_versioned_capped_and_nonfinancia
                     discount_amount: None,
                     discount_percent: None,
                     options: None,
+                    note: None,
                 },
             ],
             settlements: on_account("15.00"),

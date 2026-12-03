@@ -2350,6 +2350,8 @@ export function SellWorkspace({
       tableLabel,
       guests: orderType === "dine_in" ? parseSaleGuests(guests) : null,
       channelId: saleChannel?.id,
+      serviceChargeOff: serviceChargeRemoved,
+      tip,
     })
   }
   function heldActionsLocked() {
@@ -2468,8 +2470,8 @@ export function SellWorkspace({
       setChannelChoice(cart.content.channel_id ?? "")
       setTableLabel(cart.content.table_label ?? "")
       setGuests(cart.content.guests ? String(cart.content.guests) : "")
-      setServiceChargeRemoved(false)
-      setTip("")
+      setServiceChargeRemoved(cart.content.service_charge_off === true)
+      setTip(cart.content.tip ?? "")
       setKitchenSent(restored.lines)
       setCreditOverrideReason("")
       setCreditReasonRequested(false)

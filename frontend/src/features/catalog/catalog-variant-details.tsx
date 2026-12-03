@@ -696,7 +696,8 @@ function SheetBody({
           )}
         </TabsContent>
         {madeToOrder ? (
-          <TabsContent value="recipe" className={content}>
+          // Kept mounted so unsaved recipe rows survive a look at another tab.
+          <TabsContent value="recipe" className={content} keepMounted>
             <CatalogVariantRecipe
               variant={variant}
               variants={variants}

@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select"
 import { createCatalogCategory, updateCatalogCategory } from "@/lib/api"
 import type { CatalogCategory, CategoryColour } from "@/lib/types"
+import { useIsRestaurant } from "@/lib/settings-query"
 import { useBusinessMutation as useMutation } from "@/lib/use-business-mutation"
 import {
   MENU_SECTION_COLOURS,
@@ -36,7 +37,8 @@ const NONE = "none"
 
 /**
  * Add category as a record sheet, like Add brand: Name, then the optional
- * Colour and Icon a café's menu section shows in Sell (owner decision D5),
+ * Colour and Icon a café’s menu section shows in Sell (owner decision D5;
+ * other shops do not see them),
  * Save category in the footer band, and the name's error only after the
  * first save. With `category` the same sheet edits it. Categories have no
  * profile, so a saved one closes the sheet.
@@ -59,6 +61,8 @@ export function CatalogCategorySheet({
   const [name, setName] = useState(savedName)
   const [colour, setColour] = useState<CategoryColour | null>(savedColour)
   const [icon, setIcon] = useState<string | null>(savedIcon)
+  // Only a café shows menu sections, so only it picks a colour and icon.
+  const restaurant = useIsRestaurant()
   const unchanged =
     name.trim() === savedName && colour === savedColour && icon === savedIcon
   const [submitted, setSubmitted] = useState(false)
@@ -142,71 +146,86 @@ export function CatalogCategorySheet({
               </FieldError>
             ) : null}
           </RecordFieldRow>
-          <RecordFieldRow label="Colour" htmlFor="catalog-category-colour">
-            <Select
-              value={colour ?? NONE}
-              onValueChange={(next) =>
-                setColour(next === NONE ? null : (next as CategoryColour))
-              }
-              items={[
-                { value: NONE, label: "None" },
-                ...MENU_SECTION_COLOURS.map((value) => ({
-                  value,
-                  label: MENU_SECTION_COLOUR_NAMES[value],
-                })),
-              ]}
-              disabled={create.isPending}
-            >
-              <SelectTrigger id="catalog-category-colour" className="w-full">
-                {colour ? (
-                  <Badge variant={colour} size="swatch" aria-hidden="true" />
-                ) : null}
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="start" alignItemWithTrigger={false}>
-                <SelectItem value={NONE}>None</SelectItem>
-                {MENU_SECTION_COLOURS.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    <Badge variant={value} size="swatch" aria-hidden="true" />
-                    {MENU_SECTION_COLOUR_NAMES[value]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </RecordFieldRow>
-          <RecordFieldRow label="Icon" htmlFor="catalog-category-icon">
-            <Select
-              value={icon ?? NONE}
-              onValueChange={(next) => setIcon(next === NONE ? null : next)}
-              items={[
-                { value: NONE, label: "None" },
-                ...MENU_SECTION_ICONS.map((entry) => ({
-                  value: entry.name,
-                  label: entry.label,
-                })),
-              ]}
-              disabled={create.isPending}
-            >
-              <SelectTrigger id="catalog-category-icon" className="w-full">
-                {icon ? (
-                  <HugeiconsIcon
-                    icon={menuSectionIcon(icon)}
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="start" alignItemWithTrigger={false}>
-                <SelectItem value={NONE}>None</SelectItem>
-                {MENU_SECTION_ICONS.map((entry) => (
-                  <SelectItem key={entry.name} value={entry.name}>
-                    <HugeiconsIcon icon={entry.icon} aria-hidden="true" />
-                    {entry.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </RecordFieldRow>
+          {restaurant ? (
+            <>
+              <RecordFieldRow label="Colour" htmlFor="catalog-category-colour">
+                <Select
+                  value={colour ?? NONE}
+                  onValueChange={(next) =>
+                    setColour(next === NONE ? null : (next as CategoryColour))
+                  }
+                  items={[
+                    { value: NONE, label: "None" },
+                    ...MENU_SECTION_COLOURS.map((value) => ({
+                      value,
+                      label: MENU_SECTION_COLOUR_NAMES[value],
+                    })),
+                  ]}
+                  disabled={create.isPending}
+                >
+                  <SelectTrigger
+                    id="catalog-category-colour"
+                    className="w-full"
+                  >
+                    {colour ? (
+                      <Badge
+                        variant={colour}
+                        size="swatch"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="start" alignItemWithTrigger={false}>
+                    <SelectItem value={NONE}>None</SelectItem>
+                    {MENU_SECTION_COLOURS.map((value) => (
+                      <SelectItem key={value} value={value}>
+                        <Badge
+                          variant={value}
+                          size="swatch"
+                          aria-hidden="true"
+                        />
+                        {MENU_SECTION_COLOUR_NAMES[value]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </RecordFieldRow>
+              <RecordFieldRow label="Icon" htmlFor="catalog-category-icon">
+                <Select
+                  value={icon ?? NONE}
+                  onValueChange={(next) => setIcon(next === NONE ? null : next)}
+                  items={[
+                    { value: NONE, label: "None" },
+                    ...MENU_SECTION_ICONS.map((entry) => ({
+                      value: entry.name,
+                      label: entry.label,
+                    })),
+                  ]}
+                  disabled={create.isPending}
+                >
+                  <SelectTrigger id="catalog-category-icon" className="w-full">
+                    {icon ? (
+                      <HugeiconsIcon
+                        icon={menuSectionIcon(icon)}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="start" alignItemWithTrigger={false}>
+                    <SelectItem value={NONE}>None</SelectItem>
+                    {MENU_SECTION_ICONS.map((entry) => (
+                      <SelectItem key={entry.name} value={entry.name}>
+                        <HugeiconsIcon icon={entry.icon} aria-hidden="true" />
+                        {entry.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </RecordFieldRow>
+            </>
+          ) : null}
         </RecordFieldSection>
         {error ? (
           <Alert variant="destructive">

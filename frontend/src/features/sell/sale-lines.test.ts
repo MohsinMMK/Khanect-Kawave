@@ -174,6 +174,16 @@ describe("sale command", () => {
     )
   })
 
+  it("sends kitchen notes only for a table-service sale", () => {
+    const noted = { ...accessory, note: " no sugar " }
+    expect(toSaleLineInputs([noted])[0]).not.toHaveProperty("note")
+    expect(
+      toSaleLineInputs([noted, { ...service, note: "x" }], {
+        kitchenNotes: true,
+      }).map((line) => line.note)
+    ).toEqual(["no sugar", undefined])
+  })
+
   const commandInput = {
     transactionDate: {},
     idempotencyKey: "si-1",

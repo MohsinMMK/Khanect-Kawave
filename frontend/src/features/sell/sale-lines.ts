@@ -431,8 +431,14 @@ export function promotionPreviewLines(lines: readonly CartLine[]): ({
   }))
 }
 
-/** Canonical `POST /api/sales` line payloads for the cart. */
-export function toSaleLineInputs(lines: readonly CartLine[]): SaleLineInput[] {
+/**
+ * Canonical `POST /api/sales` line payloads for the cart. A table-service
+ * sale also sends each item's kitchen note for the ticket it posts.
+ */
+export function toSaleLineInputs(
+  lines: readonly CartLine[],
+  { kitchenNotes = false }: { kitchenNotes?: boolean } = {}
+): SaleLineInput[] {
   return lines.map((line) => {
     if (line.kind === "device") {
       return {
@@ -453,6 +459,9 @@ export function toSaleLineInputs(lines: readonly CartLine[]): SaleLineInput[] {
           : {}),
         ...(line.options
           ? { options: line.options.map((option) => option.id) }
+          : {}),
+        ...(kitchenNotes && line.note?.trim()
+          ? { note: line.note.trim() }
           : {}),
         ...lineDiscountFields(line),
       }
@@ -547,7 +556,7 @@ export function buildSaleCommand({
           held_cart_version: heldCartLink.version,
         }
       : {}),
-    lines: toSaleLineInputs(lines),
+    lines: toSaleLineInputs(lines, { kitchenNotes: Boolean(service) }),
     settlements,
     ...(draftLink
       ? { draft_id: draftLink.id, draft_version: draftLink.version }

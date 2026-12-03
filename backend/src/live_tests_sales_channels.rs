@@ -381,6 +381,17 @@ async fn delivery_channels_are_kept_by_the_owner_and_frozen_on_sales() {
     .await
     .unwrap();
     assert_eq!(refused, 2, "refused sales post nothing");
+
+    // A channel is turned off, never deleted, so frozen sales keep their app.
+    let deleted = sqlx::query("DELETE FROM sales_channels WHERE id = $1")
+        .bind(&own_id)
+        .execute(&pool)
+        .await;
+    assert!(deleted.is_err(), "a channel cannot be deleted");
+    let emptied = sqlx::query("TRUNCATE sales_channels CASCADE")
+        .execute(&pool)
+        .await;
+    assert!(emptied.is_err(), "the channels cannot be emptied");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -486,37 +497,6 @@ async fn an_app_payout_clears_its_sales_with_the_commission_as_an_expense() {
         );
     }
 
-    // Talabat pays 27.20 for 32.00 of orders and keeps 4.80.
-    let (status, payout) = call(
-        &router,
-        Method::POST,
-        "/api/receipts",
-        receipt(
-            "ch-r-payout",
-            "ch-talabat",
-            "27.20",
-            "4.80",
-            json!([{"document_id": sales[0], "amount": "16.00"},
-                   {"document_id": sales[1], "amount": "16.00"}]),
-        ),
-        &owner,
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED, "{payout}");
-    let payout_id = payout["id"].as_str().unwrap().to_owned();
-    assert_eq!(
-        net_on(&pool, "channel_commission", &payout_id).await,
-        decimal("4.80")
-    );
-    assert_eq!(net_on(&pool, "ar", &payout_id).await, decimal("-32.00"));
-    assert_eq!(
-        open_amount(&pool, &payout_id).await,
-        (decimal("-32.00"), decimal("0.00"))
-    );
-    for sale in &sales {
-        assert_eq!(open_amount(&pool, sale).await.1, decimal("0.00"));
-    }
-
     // An unapplied payout with a commission is cancelled whole.
     let (status, spare) = call(
         &router,
@@ -551,6 +531,48 @@ async fn an_app_payout_clears_its_sales_with_the_commission_as_an_expense() {
         net_on(&pool, "ar", &spare_id).await + net_on(&pool, "ar", &reversal_id).await,
         Decimal::ZERO
     );
+
+    // Talabat pays 27.20 for 32.00 of orders and keeps 4.80.
+    let (status, payout) = call(
+        &router,
+        Method::POST,
+        "/api/receipts",
+        receipt(
+            "ch-r-payout",
+            "ch-talabat",
+            "27.20",
+            "4.80",
+            json!([{"document_id": sales[0], "amount": "16.00"},
+                   {"document_id": sales[1], "amount": "16.00"}]),
+        ),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{payout}");
+    let payout_id = payout["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        net_on(&pool, "channel_commission", &payout_id).await,
+        decimal("4.80")
+    );
+    assert_eq!(net_on(&pool, "ar", &payout_id).await, decimal("-32.00"));
+    assert_eq!(
+        open_amount(&pool, &payout_id).await,
+        (decimal("-32.00"), decimal("0.00"))
+    );
+    for sale in &sales {
+        assert_eq!(open_amount(&pool, sale).await.1, decimal("0.00"));
+    }
+
+    // Nothing is owed now, so no commission can be kept.
+    let (status, refused) = call(
+        &router,
+        Method::POST,
+        "/api/receipts",
+        receipt("ch-r-nothing", "ch-talabat", "10.00", "0.01", json!([])),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
 
     // Sales by channel: the frozen name and percent, and what is left.
     let (status, report) = call(

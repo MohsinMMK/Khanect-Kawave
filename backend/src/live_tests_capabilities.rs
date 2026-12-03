@@ -96,6 +96,7 @@ fn accessory_sale(key: &str) -> SaleRequest {
             discount_amount: None,
             discount_percent: None,
             options: None,
+            note: None,
         }],
         settlements: on_account("10.00"),
         due_on: None,

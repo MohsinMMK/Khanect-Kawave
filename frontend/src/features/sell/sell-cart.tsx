@@ -58,7 +58,7 @@ export type CartLine = CartLineDiscount & {
   held_conversion_attention?: boolean
   /** Set on a restored held-cart line whose item appears more than once. */
   repeated_attention?: boolean
-  /** A note for the kitchen (table service); held, printed, never posted. */
+  /** A note for the kitchen (table service); held, printed, never stored on the sale. */
   note?: string
 } & (
     | {

@@ -39,7 +39,6 @@ import { shopMoneyScale } from "@/lib/shop-location"
 import { UNCERTAIN_OUTCOME_MESSAGE } from "@/lib/plain-messages"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { sessionRuntime } from "@/lib/session-runtime"
-import { useShopCapabilities } from "@/lib/settings-query"
 import {
   buildSettlements,
   EMPTY_SETTLEMENT,
@@ -179,12 +178,12 @@ export function MoneyForm({
       fetchPartyOpenDocuments(partyId, allocateKind ?? "receivable"),
     enabled: allowAllocations && Boolean(partyId && allocateKind),
   })
-  // Channels exist only where the shop takes delivery orders.
-  const delivery = useShopCapabilities().delivery
+  // An app still pays out what it owes after delivery is turned off, so the
+  // channels load whatever the shop's capabilities are.
   const salesChannels = useQuery({
     queryKey: keys.salesChannels,
     queryFn: fetchSalesChannels,
-    enabled: allowCommission && partyMode === "customer" && delivery,
+    enabled: allowCommission && partyMode === "customer",
   })
   // Turned-off apps still pay out what they owe, so any channel counts.
   const partyChannel = allowCommission

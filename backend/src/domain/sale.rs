@@ -64,6 +64,11 @@ pub struct SaleLineInput {
     /// idempotency hashes hold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<String>>,
+    /// A kitchen note on a table-service item, printed on the ticket the
+    /// sale posts. Not stored on the sale. Omitted when absent so existing
+    /// idempotency hashes hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -658,11 +663,18 @@ async fn post_sale_tx_inner(
     }
     let presentation = sale_presentation(&request)?;
     // Café order facts belong to a direct table-service sale.
-    let service = request
+    let mut service = request
         .service
         .as_ref()
         .map(super::sale_service::clean_sale_service)
         .transpose()?;
+    // A held order already sent to the kitchen keeps its number and facts,
+    // even when tables were turned off before it was paid.
+    let kitchen_order = service.is_none() && held_order.is_some_and(|held| held.service.is_some());
+    if kitchen_order {
+        service = held_order.and_then(|held| held.service.clone());
+    }
+    super::kitchen::check_sale_line_notes(&request.lines, service.is_some())?;
     let kitchen_items = if service.is_some() {
         super::kitchen::sale_kitchen_items(&request.lines)
     } else {
@@ -674,7 +686,9 @@ async fn post_sale_tx_inner(
                 "Order facts can only be added to a direct sale.",
             ));
         }
-        super::sale_service::require_table_service_tx(tx).await?;
+        if !kitchen_order {
+            super::sale_service::require_table_service_tx(tx).await?;
+        }
     }
     // A delivery channel (0125) must be on, and an app that pays as a
     // customer takes the sale as that customer.
@@ -2289,6 +2303,7 @@ mod tests {
             discount_amount: amount.map(str::to_owned),
             discount_percent: percent.map(str::to_owned),
             options: None,
+            note: None,
         }
     }
 

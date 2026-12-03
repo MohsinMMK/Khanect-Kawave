@@ -99,6 +99,7 @@ impl Fixture {
                 discount_amount: None,
                 discount_percent: None,
                 options: None,
+                note: None,
             }],
             settlements: vec![tender("on_account", "100.00")],
             due_on: None,

@@ -91,6 +91,7 @@ fn sale(
             discount_amount: None,
             discount_percent: None,
             options: None,
+            note: None,
         }],
         settlements: on_account("100.00"),
         due_on: None,

@@ -54,6 +54,8 @@ export function heldCartContent({
   tableLabel = "",
   guests = null,
   channelId = "",
+  serviceChargeOff = false,
+  tip = "",
 }: {
   lines: readonly CartLine[]
   partyId: string
@@ -71,8 +73,15 @@ export function heldCartContent({
   guests?: number | null
   /** Delivery orders only; the server refuses it on any other order type. */
   channelId?: string
+  /** The shop's service charge taken off this order. */
+  serviceChargeOff?: boolean
+  /** A tip as typed; blank or zero is left out. */
+  tip?: string
 }): PosHeldCartContent {
   const tender = { ...settlement }
+  const dineIn = orderType === "" || orderType === "dine_in"
+  const typedTip = tip.trim() ? parseStaffMoney(tip) : null
+  const heldTip = typedTip && moneyPositive(typedTip) ? typedTip : null
   if (plannedMethod && plannedAmount?.trim()) {
     // The next unapplied payment is intent only; never record received cash.
     const current = parseStaffMoney(tender[plannedMethod] || zeroMoney())
@@ -127,9 +136,12 @@ export function heldCartContent({
           : {}),
       })),
     ...(orderType ? { order_type: orderType } : {}),
-    ...(tableLabel.trim() ? { table_label: tableLabel.trim() } : {}),
-    ...(guests ? { guests } : {}),
+    // A table and guests belong to dine in (or a cart not typed yet).
+    ...(dineIn && tableLabel.trim() ? { table_label: tableLabel.trim() } : {}),
+    ...(dineIn && guests ? { guests } : {}),
     ...(orderType === "delivery" && channelId ? { channel_id: channelId } : {}),
+    ...(serviceChargeOff ? { service_charge_off: true } : {}),
+    ...(heldTip ? { tip: heldTip } : {}),
   }
 }
 

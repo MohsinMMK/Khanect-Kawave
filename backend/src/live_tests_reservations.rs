@@ -138,6 +138,7 @@ fn direct_sale(key: &str, variant: &str, quantity: &str, price: &str, total: &st
             discount_amount: None,
             discount_percent: None,
             options: None,
+            note: None,
         }],
         settlements: on_account(total),
         due_on: None,
@@ -660,6 +661,7 @@ async fn sales_order_reservations_hold_atp_consume_expire_and_release() {
                 discount_amount: None,
                 discount_percent: None,
                 options: None,
+                note: None,
             }],
             settlements: vec![SettlementInput {
                 method: "cash".into(),

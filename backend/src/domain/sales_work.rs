@@ -2023,6 +2023,7 @@ pub async fn fulfill_sales_work_authorized(
             discount_amount: None,
             discount_percent: None,
             options: None,
+            note: None,
         });
         fulfillment_amounts.push(amount);
         fulfillment_net_entitlements.push(net_amount);

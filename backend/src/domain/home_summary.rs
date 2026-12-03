@@ -103,7 +103,8 @@ async fn table_service_summary(
     // written twice ("T1", "t1") is one table, as the order list shows it.
     let open_tables: i64 = sqlx::query_scalar(
         "SELECT COUNT(DISTINCT lower(table_label)) FROM pos_held_carts
-         WHERE status = 'open' AND table_label IS NOT NULL",
+         WHERE status = 'open' AND table_label IS NOT NULL
+           AND (order_type IS NULL OR order_type = 'dine_in')",
     )
     .fetch_one(pool)
     .await?;
@@ -364,6 +365,7 @@ mod tests {
                 discount_amount: None,
                 discount_percent: None,
                 options: None,
+                note: None,
             }],
             settlements: vec![SettlementInput {
                 method: "on_account".into(),

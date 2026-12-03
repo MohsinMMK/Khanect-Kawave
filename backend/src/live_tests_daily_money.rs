@@ -248,6 +248,7 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
                 discount_amount: None,
                 discount_percent: None,
                 options: None,
+                note: None,
             }],
             settlements: vec![
                 SettlementInput {
@@ -416,6 +417,7 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
                 discount_amount: None,
                 discount_percent: None,
                 options: None,
+                note: None,
             }],
             settlements: vec![SettlementInput {
                 method: "card_terminal".into(),
@@ -1085,6 +1087,7 @@ async fn money_postings_lock_the_period_before_till_and_card_clearing() {
             discount_amount: None,
             discount_percent: None,
             options: None,
+            note: None,
         }],
         settlements,
         due_on: None,

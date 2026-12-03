@@ -806,20 +806,8 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(ledger(&mut second).await.unwrap(), before_second);
-        // The latest migration (0125) provisions the delivery commission
-        // account and nothing else; every other record count is unchanged.
-        let (parties, users, documents, journals, cost_events, accounts) = first_counts;
-        assert_eq!(
-            record_counts(&mut first).await,
-            (
-                parties,
-                users,
-                documents,
-                journals,
-                cost_events,
-                accounts + 1
-            )
-        );
+        // The latest migration (0126) changes no records.
+        assert_eq!(record_counts(&mut first).await, first_counts);
         assert_eq!(record_counts(&mut second).await, second_counts);
         let party_name: String =
             sqlx::query_scalar("SELECT display_name FROM parties WHERE id='existing-party'")

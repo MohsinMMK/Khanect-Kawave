@@ -1581,6 +1581,11 @@ export type SaleLineInput = {
    * required groups are checked.
    */
   options?: string[]
+  /**
+   * A kitchen note on a table-service item (at most 140 characters, never a
+   * card number), printed on the ticket the sale posts and not stored.
+   */
+  note?: string
 }
 
 /**
@@ -2442,6 +2447,10 @@ export type PosHeldCartContent = {
   guests?: number | null
   /** Delivery orders only: the delivery app or own riders (0125). */
   channel_id?: string | null
+  /** The shop's service charge taken off this order (0122); left out when it applies. */
+  service_charge_off?: boolean
+  /** A tip typed before the order was held (0122); left out when empty. */
+  tip?: string | null
 }
 export const ORDER_TYPES = ["dine_in", "takeaway", "delivery"] as const
 export type OrderType = (typeof ORDER_TYPES)[number]

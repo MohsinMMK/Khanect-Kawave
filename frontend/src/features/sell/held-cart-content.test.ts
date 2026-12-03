@@ -95,6 +95,23 @@ describe("held content boundaries and fresh resume", () => {
       ).toEqual(heldCartContent(fields).lines)
     }
   })
+  it("keeps a table and guests only on dine in", () => {
+    const takeaway = heldCartContent({
+      ...fields,
+      orderType: "takeaway",
+      tableLabel: "4",
+      guests: 2,
+    })
+    expect(takeaway).not.toHaveProperty("table_label")
+    expect(takeaway).not.toHaveProperty("guests")
+  })
+  it("keeps a removed service charge and a typed tip", () => {
+    expect(heldCartContent(fields)).not.toHaveProperty("service_charge_off")
+    expect(heldCartContent({ ...fields, tip: "0" })).not.toHaveProperty("tip")
+    expect(
+      heldCartContent({ ...fields, serviceChargeOff: true, tip: "5" })
+    ).toMatchObject({ service_charge_off: true, tip: "5.00" })
+  })
   it("keeps the order type, table and kitchen notes only when set", async () => {
     expect(heldCartContent(fields)).not.toHaveProperty("order_type")
     expect(heldCartContent(fields)).not.toHaveProperty("table_label")

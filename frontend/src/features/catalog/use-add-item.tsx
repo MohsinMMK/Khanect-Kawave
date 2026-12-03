@@ -1411,8 +1411,10 @@ export function useAddItem({
           // Only the owner may send it; the API refuses it from anyone else.
           ...(canonicalCost ? { reference_cost: canonicalCost } : {}),
           // A restaurant's menu item is made when it sells (owner decision
-          // D1); the item's record switches it back to counted stock.
-          ...(brandOptional && kind === "accessory"
+          // D1); the item's record switches it back to counted stock. An
+          // item added while buying is stock the shop receives, so it stays
+          // counted.
+          ...(brandOptional && kind === "accessory" && purpose !== "purchase"
             ? { stock_mode: "made_to_order" as const }
             : {}),
         })

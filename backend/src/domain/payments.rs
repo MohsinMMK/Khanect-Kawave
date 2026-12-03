@@ -642,6 +642,23 @@ async fn post_money(
                     "A commission goes only on a payout from a delivery channel's customer.",
                 ));
             }
+            // The app keeps its commission out of what it owes, so it can
+            // never clear more than that and leave credit no money paid for.
+            if amount > Decimal::ZERO {
+                let owed: Decimal = sqlx::query_scalar(
+                    "SELECT COALESCE(SUM(open_amount), 0) FROM subledger_entries
+                     WHERE party_id = $1 AND entry_kind = 'receivable'",
+                )
+                .bind(&request.party_id)
+                .fetch_one(&mut *tx)
+                .await?;
+                if amount > owed {
+                    return Err(AppError::validation(format!(
+                        "The commission is more than the {} this app still owes.",
+                        money_string(owed.max(Decimal::ZERO))
+                    )));
+                }
+            }
             amount
         }
     };

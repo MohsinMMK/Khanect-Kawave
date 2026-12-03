@@ -758,6 +758,7 @@ mod tests {
                 discount_amount: None,
                 discount_percent: None,
                 options: None,
+                note: None,
             }],
             settlements: vec![SettlementInput {
                 method: "on_account".into(),

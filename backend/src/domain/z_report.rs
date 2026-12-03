@@ -141,8 +141,11 @@ macro_rules! with_shift_sales {
     };
 }
 
-/// Builds the report for a till from its open to `until` (the close
-/// transaction's time, or now). `counted` is set only at close.
+/// Builds the report for a till from its open to `until`. `until` is the
+/// clock time when this runs, not the transaction's start: at close the
+/// period lock is already held, so a sale that committed while the close
+/// waited for it still falls inside the window. `counted` is set only at
+/// close.
 pub async fn build_report(
     conn: &mut PgConnection,
     session_id: &str,
@@ -150,7 +153,7 @@ pub async fn build_report(
     closed_by_user_id: Option<&str>,
 ) -> Result<ZFigures, AppError> {
     let session = sqlx::query(
-        "SELECT opened_at, opened_by_user_id, opening_cash, now() AS until
+        "SELECT opened_at, opened_by_user_id, opening_cash, clock_timestamp() AS until
          FROM cash_sessions WHERE id = $1",
     )
     .bind(session_id)

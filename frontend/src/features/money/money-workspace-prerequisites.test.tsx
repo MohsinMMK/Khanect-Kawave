@@ -194,6 +194,8 @@ describe("Money prerequisite recovery", () => {
         "/api/periods/open": () => json(januaryPeriod),
         "/api/cash-sessions": () => json([]),
         "/api/expense-categories": () => json([]),
+        // A customer receipt checks for a delivery app's commission.
+        "/api/sales-channels": () => json([]),
         "/api/parties": partyResponse,
         "/api/parties/cust1/open-documents": documentResponse,
       },
@@ -207,6 +209,7 @@ describe("Money prerequisite recovery", () => {
           path: "/api/expense-categories",
           query: "?include_inactive=true",
         },
+        { method: "GET", path: "/api/sales-channels", query: "" },
         { method: "GET", path: "/api/parties", query: "" },
         {
           method: "GET",

@@ -61,6 +61,13 @@ pub struct PosHeldCartContent {
     /// The delivery channel (0125) of a delivery order; omitted when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel_id: Option<String>,
+    /// The shop's service charge (0122) taken off this order; omitted when
+    /// it applies.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub service_charge_off: bool,
+    /// A tip (0122) typed before the order was held; omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip: Option<String>,
 }
 
 /// A saved line retains its client identity and price; unavailable IDs stay editable.
@@ -225,7 +232,7 @@ pub fn held_cart_closed() -> AppError {
 }
 
 /// Detect a card-number-length digit run, allowing spaces and dashes within it.
-fn reject_card_number(value: Option<&str>) -> Result<(), AppError> {
+pub(crate) fn reject_card_number(value: Option<&str>) -> Result<(), AppError> {
     let mut digits = 0;
     for character in value
         .unwrap_or_default()
@@ -319,6 +326,7 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
     )?;
     reject_card_number(content.manual_discount_reason.as_deref())?;
     optional_money(content.discount_amount.as_deref(), "discount_amount")?;
+    optional_money(content.tip.as_deref(), "tip")?;
     if let Some(order_type) = content.order_type.as_deref()
         && !ORDER_TYPES.contains(&order_type)
     {
@@ -343,6 +351,16 @@ pub fn validate_content(content: &PosHeldCartContent) -> Result<HeldCartDerivedF
     if content.channel_id.is_some() && content.order_type.as_deref() != Some("delivery") {
         return Err(AppError::validation(
             "A delivery channel belongs to delivery orders.",
+        ));
+    }
+    if content
+        .order_type
+        .as_deref()
+        .is_some_and(|order_type| order_type != "dine_in")
+        && (content.table_label.is_some() || content.guests.is_some())
+    {
+        return Err(AppError::validation(
+            "A table and guests belong to dine in.",
         ));
     }
     if let Some(guests) = content.guests
@@ -1422,6 +1440,39 @@ mod tests {
         assert!(checked(no_type).is_err());
         delivery["channel_id"] = json!("c".repeat(MAX_ID_CHARS + 1));
         assert!(checked(delivery).is_err());
+    }
+
+    #[test]
+    fn held_content_keeps_a_table_only_on_dine_in_and_the_till_choices() {
+        let earlier = serde_json::to_value(
+            serde_json::from_value::<PosHeldCartContent>(content_value()).unwrap(),
+        )
+        .unwrap();
+        assert!(earlier.get("service_charge_off").is_none());
+        assert!(earlier.get("tip").is_none());
+
+        for (order_type, key, value) in [
+            ("takeaway", "table_label", json!("Terrace 4")),
+            ("delivery", "guests", json!(2)),
+        ] {
+            let mut bad = content_value();
+            bad["order_type"] = json!(order_type);
+            bad[key] = value;
+            assert!(checked(bad).is_err(), "{order_type} {key}");
+        }
+        let mut no_type = content_value();
+        no_type["table_label"] = json!("Terrace 4");
+        assert!(checked(no_type).is_ok(), "an untyped order is dine in");
+
+        let mut choices = content_value();
+        choices["service_charge_off"] = json!(true);
+        choices["tip"] = json!("5.00");
+        let content: PosHeldCartContent = serde_json::from_value(choices.clone()).unwrap();
+        assert!(content.service_charge_off);
+        assert_eq!(content.tip.as_deref(), Some("5.00"));
+        assert!(validate_content(&content).is_ok());
+        choices["tip"] = json!("five");
+        assert!(checked(choices).is_err());
     }
 
     #[test]

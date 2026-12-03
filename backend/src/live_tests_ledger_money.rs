@@ -125,6 +125,7 @@ impl Fixture {
                 discount_amount: None,
                 discount_percent: None,
                 options: None,
+                note: None,
             }],
             settlements,
             due_on: None,

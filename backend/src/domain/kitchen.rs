@@ -156,6 +156,10 @@ fn stop(line: &SentLine, quantity: Decimal) -> KitchenChange {
     }
 }
 
+/// An item the order now holds: variant, options key, option ids, quantity
+/// and its distinct notes.
+type WantedLine = (String, String, Vec<String>, Decimal, Vec<String>);
+
 /// What a posting sale must still tell the kitchen: its items less what the
 /// held order already sent, counted by item and options (sale lines have no
 /// held line ids).
@@ -176,24 +180,35 @@ pub fn posting_changes(sent: &[SentLine], current: &[KitchenItem]) -> Vec<Kitche
             None => had.push((variant_id, line.options_key.clone(), line.quantity, line)),
         }
     }
-    let mut wanted: Vec<(String, String, Vec<String>, Decimal)> = Vec::new();
+    let mut wanted: Vec<WantedLine> = Vec::new();
     for item in current.iter().filter(|item| item.quantity > Decimal::ZERO) {
         let key = options_key(&item.option_ids);
+        let note = item.note.trim();
         match wanted
             .iter_mut()
             .find(|entry| entry.0 == item.variant_id && entry.1 == key)
         {
-            Some(entry) => entry.3 += item.quantity,
+            Some(entry) => {
+                entry.3 += item.quantity;
+                if !note.is_empty() && !entry.4.iter().any(|known| known == note) {
+                    entry.4.push(note.to_string());
+                }
+            }
             None => wanted.push((
                 item.variant_id.clone(),
                 key,
                 item.option_ids.clone(),
                 item.quantity,
+                if note.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![note.to_string()]
+                },
             )),
         }
     }
     let mut changes = Vec::new();
-    for (variant_id, key, option_ids, quantity) in wanted {
+    for (variant_id, key, option_ids, quantity, notes) in wanted {
         let position = had
             .iter()
             .position(|entry| entry.0 == variant_id && entry.1 == key);
@@ -209,7 +224,8 @@ pub fn posting_changes(sent: &[SentLine], current: &[KitchenItem]) -> Vec<Kitche
                 option_ids,
                 options_key: key,
                 quantity: delta,
-                note: String::new(),
+                // A ticket line note holds at most 500 characters.
+                note: notes.join("; ").chars().take(500).collect(),
                 added: previous_quantity.is_zero(),
                 note_changed: false,
                 sent: None,
@@ -773,28 +789,83 @@ pub async fn move_kitchen_ticket(
     view.pop().ok_or_else(AppError::internal)
 }
 
-/// The held order a sale completes: its id and the order number it took.
+/// The held order a sale completes: its id, the order number it took and,
+/// once numbered, the order facts it was sent to the kitchen with.
+/// A held order's date, number, order type, table and guests as stored.
+type HeldOrderRow = (
+    Option<NaiveDate>,
+    Option<i32>,
+    Option<String>,
+    Option<String>,
+    Option<i32>,
+);
+
 #[derive(Debug, Clone)]
 pub struct HeldOrder {
     pub held_cart_id: String,
     pub number: Option<(NaiveDate, i32)>,
+    pub service: Option<super::sale_service::SaleService>,
 }
 
-/// Reads the locked held order's number for the sale that completes it.
+/// Reads the locked held order's number and facts for the sale that
+/// completes it.
 pub async fn held_order_tx(
     tx: &mut Transaction<'_, Postgres>,
     held_cart_id: &str,
 ) -> Result<HeldOrder, AppError> {
-    let (date, number): (Option<NaiveDate>, Option<i32>) = sqlx::query_as(
-        "SELECT order_business_date, order_number FROM pos_held_carts WHERE id = $1",
+    let (date, number, order_type, table_label, guests): HeldOrderRow = sqlx::query_as(
+        "SELECT order_business_date, order_number, order_type, table_label, guests
+         FROM pos_held_carts WHERE id = $1",
     )
     .bind(held_cart_id)
     .fetch_one(&mut **tx)
     .await?;
+    let number = date.zip(number);
+    // A numbered order without a type was sent as dine in, Sell's default.
+    let order_type = order_type.unwrap_or_else(|| "dine_in".to_string());
+    let dine_in = order_type == "dine_in";
+    let service = number.map(|_| super::sale_service::SaleService {
+        table_label: table_label.filter(|_| dine_in),
+        guests: guests.filter(|_| dine_in),
+        order_type,
+        channel_id: None,
+    });
     Ok(HeldOrder {
         held_cart_id: held_cart_id.to_string(),
-        number: date.zip(number),
+        number,
+        service,
     })
+}
+
+/// Kitchen notes on a sale's lines: only on a table-service sale's items,
+/// within the held-line limit and never a card number.
+pub fn check_sale_line_notes(
+    lines: &[super::sale::SaleLineInput],
+    table_service: bool,
+) -> Result<(), AppError> {
+    for note in lines.iter().filter_map(|line| {
+        line.note
+            .as_deref()
+            .map(|note| (line.kind.as_str(), note.trim()))
+    }) {
+        let (kind, text) = note;
+        if text.is_empty() {
+            continue;
+        }
+        if !table_service || kind != "accessory" {
+            return Err(AppError::validation(
+                "Kitchen notes go only on items of a table-service order.",
+            ));
+        }
+        if text.chars().count() > super::pos_held_carts::MAX_LINE_NOTE_CHARS {
+            return Err(AppError::validation(format!(
+                "A kitchen note can be at most {} characters.",
+                super::pos_held_carts::MAX_LINE_NOTE_CHARS
+            )));
+        }
+        super::pos_held_carts::reject_card_number(Some(text))?;
+    }
+    Ok(())
 }
 
 /// The kitchen items of a sale request: accessory lines with an item and a
@@ -813,7 +884,7 @@ pub fn sale_kitchen_items(lines: &[super::sale::SaleLineInput]) -> Vec<KitchenIt
                     .as_deref()
                     .and_then(|value| value.parse::<Decimal>().ok())
                     .filter(|quantity| *quantity > Decimal::ZERO)?,
-                note: String::new(),
+                note: line.note.as_deref().unwrap_or_default().trim().to_string(),
             })
         })
         .collect()
@@ -1043,6 +1114,27 @@ mod tests {
         );
         assert!(posting_changes(&[], &[]).is_empty());
         assert!(posting_changes(&[], &posted[..1])[0].added);
+    }
+
+    #[test]
+    fn posting_keeps_the_kitchen_notes_of_what_it_sends() {
+        let mut posted = vec![
+            item("x", "tea", 1, "no sugar"),
+            item("y", "tea", 1, " no sugar "),
+            item("z", "tea", 1, "hot"),
+            item("w", "cake", 1, ""),
+        ];
+        for line in &mut posted {
+            line.client_line_id = None;
+        }
+        let changes = posting_changes(&[], &posted);
+        assert_eq!(
+            summary(&changes),
+            vec![
+                ("tea".into(), 3, "no sugar; hot".into(), true, false),
+                ("cake".into(), 1, "".into(), true, false),
+            ]
+        );
     }
 
     #[test]
