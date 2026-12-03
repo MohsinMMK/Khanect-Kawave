@@ -13,9 +13,13 @@ import { SellItemCard } from "./sell-item-card"
 
 /** Past this many cards, only the rows on screen are drawn. */
 export const SELL_GRID_WINDOW_FROM = 60
-/** A card's narrowest width (11rem) and the gap between cards (gap-3). */
+/**
+ * A card's narrowest width (11rem) and the gap between cards (gap-3). A
+ * page narrower than two such cards (a phone) still shows two a row.
+ */
 const CARD_MIN = 176
 const CARD_GAP = 12
+const MIN_COLUMNS = 2
 /** The words under a card's square photo, for the first estimate. */
 const CARD_WORDS = 128
 
@@ -23,7 +27,7 @@ type Frame = { width: number; top: number }
 
 /**
  * The Sell page's photo cards (owner decision, 3 Dec 2026). They fill the
- * page's width at 11rem or wider, so the grid reflows as the sidebar is
+ * page's width at 11rem or wider (two a row on a phone), so the grid reflows as the sidebar is
  * dragged or the cart column comes and goes. A long section ("All", a big
  * Accessories) draws only the rows on screen, so photos load as staff
  * scroll; the page itself scrolls, not the grid.
@@ -71,8 +75,11 @@ export function SellCatalogGrid({
 
   const windowed = long && frame !== null && frame.width > 0
   const columns = windowed
-    ? Math.max(1, Math.floor((frame.width + CARD_GAP) / (CARD_MIN + CARD_GAP)))
-    : 1
+    ? Math.max(
+        MIN_COLUMNS,
+        Math.floor((frame.width + CARD_GAP) / (CARD_MIN + CARD_GAP))
+      )
+    : MIN_COLUMNS
   const rows: SellVariant[][] = []
   if (windowed)
     for (let start = 0; start < items.length; start += columns)
@@ -106,7 +113,7 @@ export function SellCatalogGrid({
         role="group"
         aria-label={label}
         aria-busy={busy || undefined}
-        className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3"
+        className="grid grid-cols-[repeat(auto-fill,minmax(min(11rem,calc(50%-0.375rem)),1fr))] gap-3"
       >
         {/* A long section shows its first rows until the grid is measured. */}
         {(long ? items.slice(0, SELL_GRID_WINDOW_FROM) : items).map(card)}
