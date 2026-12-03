@@ -76,22 +76,13 @@ function SellRoute() {
       replacementFor={replacementFor}
       customer={customer}
       view={view}
-      onViewChange={(next) =>
+      onViewChange={(patch) =>
         void navigate({
+          // Only the changed keys are written over the address as it is now.
           // Typing a search or a price replaces the entry; a new section or
           // filter is a step Back can return to.
-          search: (current) => ({
-            ...current,
-            section: next.section,
-            q: next.q || undefined,
-            brand: next.brand,
-            stock: next.stock,
-            available: next.available,
-            min: next.min,
-            max: next.max,
-            sort: next.sort,
-          }),
-          replace: next.q !== q || next.min !== min || next.max !== max,
+          search: (current) => ({ ...current, ...patch }),
+          replace: "q" in patch || "min" in patch || "max" in patch,
         })
       }
       onArrived={() =>

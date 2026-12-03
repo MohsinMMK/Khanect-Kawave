@@ -25,7 +25,7 @@ export function SellPage({
   onArrived?: () => void
   /** The catalog section, search, filters and sort from the address. */
   view?: SellCatalogView
-  onViewChange?: (next: SellCatalogView) => void
+  onViewChange?: (patch: Partial<SellCatalogView>) => void
 }) {
   const { setSlot, enterSale, setCatalog } = useSellPageEntry()
   const viewChange = useRef(onViewChange)
@@ -37,7 +37,8 @@ export function SellPage({
       view
         ? {
             view,
-            change: (next: SellCatalogView) => viewChange.current?.(next),
+            change: (patch: Partial<SellCatalogView>) =>
+              viewChange.current?.(patch),
           }
         : null,
     [view]

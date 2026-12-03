@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react"
+import { createContext, useCallback, useContext, useState } from "react"
 
 import type { SellCatalogView } from "./sell-catalog"
 
@@ -43,7 +43,11 @@ export function useSellPageEntry() {
  */
 export type SellCatalogControl = {
   view: SellCatalogView
-  change: (next: SellCatalogView) => void
+  /**
+   * Changes only the keys given. A whole view built from a copy one render
+   * old would undo a key typed a moment before (a Min, then a Max at once).
+   */
+  change: (patch: Partial<SellCatalogView>) => void
 }
 
 export const SellCatalogContext = createContext<SellCatalogControl | null>(null)
@@ -51,6 +55,11 @@ export const SellCatalogContext = createContext<SellCatalogControl | null>(null)
 /** The page's catalog view, or one kept in memory when no page shares one. */
 export function useSellCatalogView(): SellCatalogControl {
   const shared = useContext(SellCatalogContext)
-  const [view, change] = useState<SellCatalogView>({})
+  const [view, setView] = useState<SellCatalogView>({})
+  const change = useCallback(
+    (patch: Partial<SellCatalogView>) =>
+      setView((current) => ({ ...current, ...patch })),
+    []
+  )
   return shared ?? { view, change }
 }

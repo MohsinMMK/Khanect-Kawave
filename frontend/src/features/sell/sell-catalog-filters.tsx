@@ -53,7 +53,8 @@ export function SellCatalogFilters({
   sectionItems: readonly SellVariant[]
   /** How many items the filters leave. */
   shown: number
-  onChange: (next: SellCatalogView) => void
+  /** Gets only the keys that changed. */
+  onChange: (patch: Partial<SellCatalogView>) => void
 }) {
   const sectionId = useId()
   const sortId = useId()
@@ -77,8 +78,7 @@ export function SellCatalogFilters({
     min: view.min,
     max: view.max,
   })
-  const change = (patch: Partial<SellCatalogView>) =>
-    onChange({ ...view, ...patch })
+  const change = onChange
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
