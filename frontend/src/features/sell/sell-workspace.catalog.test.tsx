@@ -19,6 +19,28 @@ vi.mock("@/lib/api", async (importOriginal) =>
 vi.mock("@/components/ui/sidebar", async () =>
   (await import("./sell-workspace.test-mocks")).sidebarMock()
 )
+// The camera reads the phone's IMEI as soon as it opens.
+vi.mock("./identifier-camera-scanner", () => ({
+  IdentifierCameraScanner: ({
+    title,
+    onScan,
+    onOpenChange,
+  }: {
+    title?: string
+    onScan?: (code: string) => void
+    onOpenChange: (open: boolean) => void
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        onScan?.("356000000000001")
+        onOpenChange(false)
+      }}
+    >
+      Read code in {title}
+    </button>
+  ),
+}))
 
 registerSellWorkspaceTestHooks()
 
@@ -178,6 +200,21 @@ describe("sell photo cards", () => {
     await waitFor(() => expect(barcode).toHaveFocus())
     expect(barcode).toHaveValue("NOPE")
     expect(screen.getByText(/Barcode not found/)).toBeInTheDocument()
+  })
+
+  it("adds what the camera reads from the scan field", async () => {
+    stubPhoneShop()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await findPageScan()
+    await user.click(screen.getByRole("button", { name: "Scan with camera" }))
+    await user.click(
+      screen.getByRole("button", {
+        name: "Read code in Scan IMEI, serial or barcode",
+      })
+    )
+    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    expect(openedEntry()).toBe("browse")
   })
 
   it("narrows the cards by section and search", async () => {

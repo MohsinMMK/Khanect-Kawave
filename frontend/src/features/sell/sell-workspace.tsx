@@ -39,6 +39,7 @@ import {
   Add01Icon,
   ArrowLeft01Icon,
   BarcodeScanIcon,
+  Camera01Icon,
   CheckmarkCircle02Icon,
   CircleQuestionMarkIcon,
   Invoice01Icon,
@@ -614,6 +615,7 @@ export function SellWorkspace({
   const [barcodeScanError, setBarcodeScanError] = useState<string | null>(null)
   const [pageScan, setPageScan] = useState("")
   const [pageScanError, setPageScanError] = useState<string | null>(null)
+  const [pageCameraOpen, setPageCameraOpen] = useState(false)
   const [barcodeScanPending, setBarcodeScanPending] = useState(false)
   const barcodeScanInFlight = useRef(false)
   const [price, setPrice] = useState("")
@@ -2806,8 +2808,8 @@ export function SellWorkspace({
    * added at its saved price, else a barcode opens its item's form. A code
    * that is refused opens the form it belongs to, with the reason there.
    */
-  async function scanOnPage() {
-    const code = pageScan.trim()
+  async function scanOnPage(scanned: string = pageScan) {
+    const code = scanned.trim()
     setPageScanError(null)
     if (!code) {
       setPageScanError(EMPTY_BARCODE_MESSAGE)
@@ -2899,14 +2901,42 @@ export function SellWorkspace({
           readOnly={pageScanPending}
           aria-busy={pageScanPending}
         />
-        {pageScanPending ? (
-          <InputGroupAddon align="inline-end">
-            <Spinner aria-hidden="true" />
-          </InputGroupAddon>
-        ) : null}
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label={pageScanPending ? "Finding item" : "Scan with camera"}
+            aria-haspopup="dialog"
+            aria-expanded={pageCameraOpen}
+            disabled={pageScanPending}
+            onClick={() => setPageCameraOpen(true)}
+          >
+            {pageScanPending ? (
+              <Spinner aria-hidden="true" />
+            ) : (
+              <HugeiconsIcon icon={Camera01Icon} aria-hidden="true" />
+            )}
+          </InputGroupButton>
+        </InputGroupAddon>
       </InputGroup>
       {pageScanError ? (
         <FieldError id="sell-page-scan-note">{pageScanError}</FieldError>
+      ) : null}
+      {pageCameraOpen ? (
+        <IdentifierCameraScanner
+          title={
+            capabilities.device_identity
+              ? "Scan IMEI, serial or barcode"
+              : "Scan barcode"
+          }
+          description="Point the camera at the code on the device or box."
+          onOpenChange={setPageCameraOpen}
+          onScan={(code) => {
+            setPageScan(code.trim())
+            void scanOnPage(code)
+          }}
+        />
       ) : null}
     </Field>
   )
