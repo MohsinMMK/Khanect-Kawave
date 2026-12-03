@@ -132,7 +132,9 @@ export function CatalogCategorySheet({
               value={name}
               autoComplete="off"
               dir="auto"
-              placeholder="Phones, Cases or Chargers"
+              placeholder={
+                restaurant ? "Hot Drinks or Desserts" : "Phones or Chargers"
+              }
               disabled={create.isPending}
               aria-invalid={nameProblem ? true : undefined}
               aria-describedby={

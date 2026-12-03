@@ -2554,9 +2554,11 @@ export function SellWorkspace({
         </RecordPanel>
         <div className="flex flex-wrap items-center gap-2">
           {holdAction}
+          {/* Keeps its label width so a long hold action wraps the row
+              on a phone instead of squeezing Continue. */}
           <Button
             type="button"
-            className="min-w-0 flex-1"
+            className="flex-1"
             aria-label="Continue to payment"
             disabled={!cartReady || checkoutPending}
             onClick={() => setCheckoutStep(1)}
