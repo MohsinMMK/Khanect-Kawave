@@ -398,9 +398,9 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "SidebarMenuAction: peer-data-[active=true]/menu-button:text-sidebar-accent-foreground",
       "SidebarMenuAction: peer-data-[size=default]/menu-button:top-1.5",
       "SidebarMenuAction: peer-data-[size=lg]/menu-button:top-2.5",
-      "SidebarMenuAction: peer-data-[size=sm]/menu-button:top-1",
       "SidebarMenuAction: right-1",
       "SidebarMenuAction: top-1.5",
+      "SidebarMenuAction: w-5",
       "SidebarMenuBadge (part removed)",
       "SidebarMenuButton: data-active",
       "SidebarMenuButton: data-sidebar",
@@ -428,7 +428,8 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "sidebarMenuButtonVariants: p-2",
       "sidebarMenuButtonVariants: shadow-[0_0_0_1px_hsl(var(--sidebar-border))]",
     ],
-    reason: "keeps the app's frame, account row and 44px navigation rows",
+    reason:
+      "keeps the app's frame, account row and 44px navigation rows, with 24px row actions",
   },
   "table.tsx": {
     missing: ["TableCell: leading-none"],
