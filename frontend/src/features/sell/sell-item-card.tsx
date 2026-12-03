@@ -91,14 +91,14 @@ export const SellItemCard = memo(function SellItemCard({
         {variant.has_options ? (
           <span className="text-xs text-muted-foreground">Options</span>
         ) : null}
-        <span className="mt-auto flex items-center justify-between gap-2 pt-1">
-          <span
-            className={cn("truncate text-xs", stock && STOCK_TONE[stock.tone])}
-          >
+        <span className="mt-auto flex flex-wrap items-center gap-x-2 pt-1">
+          {/* On a narrow card the price drops under the stock words rather
+              than cutting them. */}
+          <span className={cn("text-xs", stock && STOCK_TONE[stock.tone])}>
             {stock?.text}
           </span>
           {variant.base_selling_price ? (
-            <span className="shrink-0 font-medium tabular-nums">
+            <span className="ms-auto font-medium tabular-nums">
               {formatMoney(variant.base_selling_price)}
             </span>
           ) : null}
