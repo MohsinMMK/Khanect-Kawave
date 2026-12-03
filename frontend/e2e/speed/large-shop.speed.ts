@@ -78,14 +78,19 @@ const registers: ReadonlyArray<Register> = [
 
 test.describe("the large shop stays quick to use @phone", () => {
   test("Sell opens ready for a sale", async ({ page }) => {
-    const sale = page.getByRole("dialog", { name: "New sale" })
+    const sale = page.getByRole("region", { name: "New sale" })
+    // Usable once its quick keys or first item cards show.
+    const firstChoice = sale
+      .getByRole("region", { name: /^(Quick keys|Browse items)$/ })
+      .getByRole("button")
+      .first()
     await timed(
       "Sell opens",
       SCREEN_LIMIT,
       async () => {
         await page.goto("/sell")
       },
-      sale.getByRole("status").filter({ hasText: "in stock" })
+      firstChoice
     )
     await expect(
       sale.getByRole("button", { name: "Continue to payment" })

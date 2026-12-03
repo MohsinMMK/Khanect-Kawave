@@ -61,9 +61,9 @@ for (const theme of themes) {
       await pictured(page, "home")
     })
 
-    test("the sale sheet", async ({ page }) => {
+    test("the Sell page", async ({ page }) => {
       await page.goto("/sell")
-      await expect(page.getByRole("dialog").first()).toBeVisible()
+      await expect(page.getByRole("region", { name: "New sale" })).toBeVisible()
       await pictured(page, "sell")
     })
 

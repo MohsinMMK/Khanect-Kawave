@@ -31,7 +31,7 @@ test.describe("every main screen opens @phone", () => {
 
   test("the counter opens ready for a sale", async ({ page }) => {
     await page.goto("/sell")
-    const sale = page.getByRole("dialog", { name: "New sale" })
+    const sale = page.getByRole("region", { name: "New sale" })
     await expect(sale).toBeVisible()
     await expect(
       sale.getByRole("button", { name: "Continue to payment" })
