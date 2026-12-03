@@ -118,6 +118,7 @@ export const SellCart = memo(function SellCart({
   devicesShown = true,
   onSaveNote,
   onNoteInvalid,
+  beside = false,
 }: {
   lines: CartLine[]
   lineAmount: (line: CartLine) => string | null
@@ -138,6 +139,11 @@ export const SellCart = memo(function SellCart({
   onSaveNote?: (key: string, note: string) => void
   /** A line's note field holds a refused note (true) or no longer does. */
   onNoteInvalid?: (key: string, invalid: boolean) => void
+  /**
+   * The cart sits in a column beside the items, so its lines may take the
+   * column's height instead of showing three and scrolling.
+   */
+  beside?: boolean
 }) {
   const panelRef = useRef<HTMLElement | null>(null)
   // Lines save on their own; checkout stays locked while any of them is
@@ -171,7 +177,28 @@ export const SellCart = memo(function SellCart({
     const footer = overlay?.querySelector(
       '[data-slot="drawer-footer"], [data-slot="sheet-footer"]'
     )
+    const page = panel.closest('[data-slot="sell-page"]')
+    const pageFooter = page?.querySelector('[data-slot="sell-page-footer"]')
+    const pageBand = page?.firstElementChild
     const updateHeight = () => {
+      if (beside) {
+        // The column sticks under the page's band and above its footer; the
+        // lines take what is left, keeping at least one whole line.
+        const first = list.firstElementChild?.getBoundingClientRect().height
+        const heading =
+          panel.previousElementSibling?.getBoundingClientRect().height ?? 44
+        const fill =
+          window.innerHeight -
+          (pageBand?.getBoundingClientRect().height ?? 0) -
+          (pageFooter?.getBoundingClientRect().height ?? 0) -
+          heading -
+          64
+        panel.style.setProperty(
+          "--sell-cart-max-height",
+          `${Math.ceil(Math.max(first ?? 0, fill))}px`
+        )
+        return
+      }
       const rows = Array.from(list.children).slice(0, 3)
       const heights = rows.map((row) => row.getBoundingClientRect().height)
       const gap = Number.parseFloat(getComputedStyle(list).rowGap) || 8
@@ -211,12 +238,13 @@ export const SellCart = memo(function SellCart({
     if (entry) observer?.observe(entry)
     if (header) observer?.observe(header)
     if (footer) observer?.observe(footer)
+    if (beside && pageFooter) observer?.observe(pageFooter)
     window.addEventListener("resize", updateHeight)
     return () => {
       observer?.disconnect()
       window.removeEventListener("resize", updateHeight)
     }
-  }, [lines])
+  }, [lines, beside])
 
   if (lines.length === 0) return null
 

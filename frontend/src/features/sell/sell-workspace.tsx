@@ -250,6 +250,7 @@ import {
   SERVICES_SECTION,
 } from "./sell-catalog"
 import { SellCatalogFilters, SellSectionSelect } from "./sell-catalog-filters"
+import { useCartBeside } from "./use-cart-beside"
 import { SellCatalogGrid } from "./sell-catalog-grid"
 import {
   applySalePayment,
@@ -337,6 +338,13 @@ export function SellWorkspace({
   } | null>(null)
   const cartRef = useRef<HTMLHeadingElement | null>(null)
   const saleRegionRef = useRef<HTMLDivElement>(null)
+  // The sale's grid, measured so its cart sits beside the items when wide.
+  const [saleRegion, setSaleRegion] = useState<HTMLDivElement | null>(null)
+  const attachSaleRegion = useCallback((region: HTMLDivElement | null) => {
+    saleRegionRef.current = region
+    setSaleRegion(region)
+  }, [])
+  const cartBeside = useCartBeside(saleRegion)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [shortcutFocus, setShortcutFocus] = useState<string | null>(null)
   const [paymentMethod, setPaymentMethod] = useState<SalePaymentMethod>("cash")
@@ -3136,14 +3144,17 @@ export function SellWorkspace({
       >
         {completionBody ?? (
           <div
-            ref={saleRegionRef}
+            ref={attachSaleRegion}
+            data-cart-beside={cartBeside || undefined}
             className={cn(
               "grid min-w-0 gap-6",
-              checkoutStep === 0 && "lg:grid-cols-2"
+              checkoutStep === 0 &&
+                cartBeside &&
+                "grid-cols-[minmax(0,1fr)_22rem]"
             )}
           >
             {promotionReviewRequired ? (
-              <Alert className="lg:col-span-full">
+              <Alert className="col-span-full">
                 <AlertTitle>Promotion changed. Check the total.</AlertTitle>
                 <Button
                   type="button"
@@ -3160,7 +3171,7 @@ export function SellWorkspace({
               </Alert>
             ) : null}
             {initialReplacementFor ? (
-              <Alert className="lg:col-span-full">
+              <Alert className="col-span-full">
                 <AlertTitle>Separate replacement sale</AlertTitle>
                 <AlertDescription>
                   This is a new replacement sale. Record any return separately;
@@ -3210,14 +3221,14 @@ export function SellWorkspace({
             ) : null}
             {checkoutStep === 0 ? (
               <OnboardingTip
-                className="lg:col-span-full"
+                className="col-span-full"
                 mark="tip.sell"
                 text="onboarding.tip.sell.text"
                 title="onboarding.tip.sell.title"
               />
             ) : null}
             {checkoutStep === 0 && tableService ? (
-              <div className="flex min-w-0 flex-wrap items-end gap-3 lg:col-span-full">
+              <div className="col-span-full flex min-w-0 flex-wrap items-end gap-3">
                 <Field className="w-auto">
                   <FieldLabel id="sell-order-type-label">Order</FieldLabel>
                   <RadioGroup
@@ -3321,7 +3332,7 @@ export function SellWorkspace({
               </div>
             ) : null}
             {checkoutStep === 0 && partyId ? (
-              <div className="flex min-w-0 items-center justify-between gap-3 lg:col-span-full">
+              <div className="col-span-full flex min-w-0 items-center justify-between gap-3">
                 <p className="min-w-0 truncate text-sm">
                   <span className="text-muted-foreground">Selling to </span>
                   <bdi className="font-medium">
@@ -3376,13 +3387,13 @@ export function SellWorkspace({
                       </Button>
                     </div>
                   </div>
-                  {/* Wide screens show the cart beside the keys, so the line is
-                      only heard there; showing it would push the keys down. */}
+                  {/* A wide sale shows the cart beside the items, so the line
+                      is only heard there; showing it would push the cards down. */}
                   <p
                     role="status"
                     className={cn(
                       "text-xs font-medium text-muted-foreground",
-                      checkoutStep === 0 && "lg:sr-only"
+                      checkoutStep === 0 && cartBeside && "sr-only"
                     )}
                   >
                     {addedItemMessage}
@@ -4044,12 +4055,15 @@ export function SellWorkspace({
               // A cart line saving on its own keeps its fields, and the
               // seller's focus; everything else waits on checkoutPending.
               disabled={checkoutPending && !cartEditPending}
-              // An empty cart keeps its column on wide screens (so nothing
-              // moves when the first item lands) and stays out of the way on
-              // narrow ones.
+              // An empty cart keeps its column beside the items (so nothing
+              // moves when the first item lands) and stays out of the way
+              // under them.
               className={cn(
                 "min-w-0",
-                checkoutStep === 0 && lines.length === 0 && "max-lg:hidden"
+                checkoutStep === 0 &&
+                  (cartBeside
+                    ? "sticky top-4 self-start border-s border-border ps-6"
+                    : lines.length === 0 && "hidden")
               )}
             >
               {checkoutStep === 0 ? (
@@ -4087,6 +4101,7 @@ export function SellWorkspace({
                       devicesShown={capabilities.device_identity}
                       onSaveNote={tableService ? saveLineNote : undefined}
                       onNoteInvalid={tableService ? markNoteInvalid : undefined}
+                      beside={cartBeside}
                     />
                   )}
                 </section>

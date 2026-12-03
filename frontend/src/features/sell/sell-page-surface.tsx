@@ -58,7 +58,10 @@ export function SellPageSurface({
       />
       <div className="min-w-0">{children}</div>
       {footer ? (
-        <div className="sticky bottom-0 z-10 border-t border-border bg-background">
+        <div
+          data-slot="sell-page-footer"
+          className="sticky bottom-0 z-10 border-t border-border bg-background"
+        >
           {footer}
         </div>
       ) : null}
