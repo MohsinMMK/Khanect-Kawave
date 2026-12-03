@@ -376,9 +376,8 @@ describe("sequential sale", () => {
     ).toBeDisabled()
     const policyHelp = screen.getByRole("button", { name: "Sale policies" })
     expect(screen.queryByText("Tax information")).not.toBeInTheDocument()
-    // The trigger also opens on hover; the keyboard avoids racing its delay.
-    policyHelp.focus()
-    await user.keyboard("{Enter}")
+    // The trigger also opens on hover; a bare click avoids racing its delay.
+    fireEvent.click(policyHelp)
     expect(await screen.findByText("Tax information")).toBeInTheDocument()
     expect(screen.getByText(/No tax is currently applied/)).toBeInTheDocument()
     await user.keyboard("{Escape}")

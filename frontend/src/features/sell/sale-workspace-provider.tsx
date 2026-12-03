@@ -25,7 +25,12 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { SaleLoadingBody } from "./sale-sheet-parts"
-import { SellPageEntryContext, SellPageSlotContext } from "./sell-page-slot"
+import {
+  SellCatalogContext,
+  SellPageEntryContext,
+  SellPageSlotContext,
+  type SellCatalogControl,
+} from "./sell-page-slot"
 import { SellPageSurface } from "./sell-page-surface"
 import { NewSaleContext } from "./use-new-sale"
 import { prefetchSell } from "@/lib/prefetch"
@@ -67,6 +72,8 @@ export function SaleWorkspaceProvider({
   })
   // The Sell page's body, while the page shows.
   const [slot, setSlot] = useState<HTMLElement | null>(null)
+  // The page's catalog view, while the page shows.
+  const [catalog, setCatalog] = useState<SellCatalogControl | null>(null)
   const open = pathname === "/sell" && slot !== null
   const [draft, setDraft] = useState<{
     generation: number
@@ -159,7 +166,10 @@ export function SaleWorkspaceProvider({
     () => ({ openSale, sellTo, warmSale }),
     [openSale, sellTo, warmSale]
   )
-  const sellPageEntry = useMemo(() => ({ setSlot, enterSale }), [enterSale])
+  const sellPageEntry = useMemo(
+    () => ({ setSlot, enterSale, setCatalog }),
+    [enterSale]
+  )
 
   // A sale that is saving, or a held sale that is opening, finishes on its
   // page: its answer must not land on a page nobody is looking at.
@@ -248,10 +258,12 @@ export function SaleWorkspaceProvider({
     <NewSaleContext.Provider value={newSale}>
       <SellPageEntryContext.Provider value={sellPageEntry}>
         <SellPageSlotContext.Provider value={slot}>
-          <SaleWorkspaceMountContext.Provider value={workspace}>
-            {children}
-          </SaleWorkspaceMountContext.Provider>
-          {separateMount ? null : workspace}
+          <SellCatalogContext.Provider value={catalog}>
+            <SaleWorkspaceMountContext.Provider value={workspace}>
+              {children}
+            </SaleWorkspaceMountContext.Provider>
+            {separateMount ? null : workspace}
+          </SellCatalogContext.Provider>
         </SellPageSlotContext.Provider>
       </SellPageEntryContext.Provider>
       <AlertDialog

@@ -1,4 +1,6 @@
-import { createContext, useContext } from "react"
+import { createContext, useContext, useState } from "react"
+
+import type { SellCatalogView } from "./sell-catalog"
 
 /**
  * Where the open sale draws itself: the Sell page's body. `undefined` means
@@ -24,10 +26,31 @@ export const SellPageEntryContext = createContext<{
    * kept cart.
    */
   enterSale: (replacementFor?: string, customerId?: string) => void
+  /** The page's catalog view and how to change it, or null when it leaves. */
+  setCatalog: (catalog: SellCatalogControl | null) => void
 } | null>(null)
 
 export function useSellPageEntry() {
   const context = useContext(SellPageEntryContext)
   if (!context) throw new Error("The Sell page requires SaleWorkspaceProvider")
   return context
+}
+
+/**
+ * The Sell page's catalog view (section, search, filters, sort), kept in the
+ * page's address. The page hands it to the provider, which passes it on to
+ * the sale drawn in its body.
+ */
+export type SellCatalogControl = {
+  view: SellCatalogView
+  change: (next: SellCatalogView) => void
+}
+
+export const SellCatalogContext = createContext<SellCatalogControl | null>(null)
+
+/** The page's catalog view, or one kept in memory when no page shares one. */
+export function useSellCatalogView(): SellCatalogControl {
+  const shared = useContext(SellCatalogContext)
+  const [view, change] = useState<SellCatalogView>({})
+  return shared ?? { view, change }
 }

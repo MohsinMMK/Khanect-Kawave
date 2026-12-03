@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useMemo, useRef } from "react"
 
+import type { SellCatalogView } from "./sell-catalog"
 import { useSellPageEntry } from "./sell-page-slot"
 
 /**
@@ -16,12 +17,35 @@ export function SellPage({
   replacementFor,
   customer,
   onArrived,
+  view,
+  onViewChange,
 }: {
   replacementFor?: string
   customer?: string
   onArrived?: () => void
+  /** The catalog section, search, filters and sort from the address. */
+  view?: SellCatalogView
+  onViewChange?: (next: SellCatalogView) => void
 }) {
-  const { setSlot, enterSale } = useSellPageEntry()
+  const { setSlot, enterSale, setCatalog } = useSellPageEntry()
+  const viewChange = useRef(onViewChange)
+  useEffect(() => {
+    viewChange.current = onViewChange
+  })
+  const catalog = useMemo(
+    () =>
+      view
+        ? {
+            view,
+            change: (next: SellCatalogView) => viewChange.current?.(next),
+          }
+        : null,
+    [view]
+  )
+  useEffect(() => {
+    setCatalog(catalog)
+    return () => setCatalog(null)
+  }, [setCatalog, catalog])
   // Only a new link request starts anything; the route's callback is new on
   // each render.
   const arrived = useRef(onArrived)

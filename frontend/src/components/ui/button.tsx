@@ -66,6 +66,9 @@ export const buttonVariants = cva(
         // tall on phones and 48px from 768px.
         "quick-key":
           "h-auto min-h-14 w-full flex-col items-start justify-center gap-0.5 px-3 py-2 text-start whitespace-normal md:min-h-12",
+        // A Sell item card: photo on top, words below; its height follows
+        // the words, its width the grid's column.
+        "item-card": "h-auto w-full flex-col items-stretch gap-0 p-0",
         // A sortable column heading button: a 28px header button; an
         // invisible 44px-tall hit area on phones.
         "column-sort":
@@ -121,6 +124,10 @@ export const buttonVariants = cva(
           "justify-start border-transparent text-foreground hover:bg-accent focus-visible:bg-accent aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground data-pressed:bg-accent *:data-[slot=button-loading-indicator]:text-foreground",
         // Register summary card that doubles as a pressed filter (aria-pressed).
         "summary-card": `${outlineSurface} flex-col items-stretch justify-start rounded-xl text-start whitespace-normal text-foreground before:rounded-[calc(var(--radius-xl)-1px)] hover:bg-accent/50 aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary *:data-[slot=button-loading-indicator]:text-foreground dark:hover:bg-input/64 dark:aria-pressed:bg-primary/15`,
+        // A Sell item card (owner decision, 3 Dec 2026): a hairline outline
+        // with no shadow, a soft fill on hover, never a filled button.
+        "item-card":
+          "justify-start overflow-hidden rounded-xl border-border bg-card text-start font-normal whitespace-normal text-foreground before:rounded-[calc(var(--radius-xl)-1px)] hover:bg-accent/50 data-pressed:bg-accent/50 *:data-[slot=button-loading-indicator]:text-foreground",
         // A sortable column heading: keeps the heading's own type and colour,
         // with no fill on hover (headings are labels, not records).
         "column-sort":

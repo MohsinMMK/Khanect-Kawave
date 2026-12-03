@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { AppSelect } from "@/components/app-select"
+import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { CatalogBrandTile } from "@/features/catalog/catalog-registers"
 import { fetchAllDevices } from "@/lib/api"
@@ -92,11 +93,19 @@ export function SaleDeviceFinder({
   existingDeviceIds,
   disabled,
   onPick,
+  item: unitsOf,
+  onShowAll,
 }: {
   identifier: string
   existingDeviceIds: readonly string[]
   disabled?: boolean
   onPick: (device: DeviceView) => void
+  /**
+   * The item whose units to list, when staff tapped its card on the Sell
+   * page; `onShowAll` lists every device in stock again.
+   */
+  item?: { id: string; title: string } | null
+  onShowAll?: () => void
 }) {
   const searchId = useId()
   const typeId = useId()
@@ -115,9 +124,11 @@ export function SaleDeviceFinder({
   const choices = useMemo(
     () =>
       (available.data?.devices ?? []).filter(
-        (device) => !existingDeviceIds.includes(device.id)
+        (device) =>
+          !existingDeviceIds.includes(device.id) &&
+          (!unitsOf || device.variant_id === unitsOf.id)
       ),
-    [available.data, existingDeviceIds]
+    [available.data, existingDeviceIds, unitsOf]
   )
   const code = identifier.trim().toLocaleLowerCase()
   const matched = code
@@ -220,6 +231,18 @@ export function SaleDeviceFinder({
       aria-labelledby={`${searchId}-label`}
       className="flex min-w-0 flex-col gap-3"
     >
+      {unitsOf ? (
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 text-sm" dir="auto">
+            Units of <span className="font-medium">{unitsOf.title}</span>
+          </p>
+          {onShowAll ? (
+            <Button type="button" variant="ghost" size="sm" onClick={onShowAll}>
+              All devices
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <FinderSearch
         id={searchId}
         label="Find a device"

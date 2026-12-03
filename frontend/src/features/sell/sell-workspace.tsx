@@ -237,6 +237,19 @@ import { SalePaymentFields } from "./sale-payment-fields"
 import { useDefaultSaleTill } from "./use-default-sale-till"
 import { SaleLoadingBody } from "./sale-sheet-parts"
 import { SellPageSurface } from "./sell-page-surface"
+import { useSellCatalogView } from "./sell-page-slot"
+import {
+  ALL_SECTION,
+  cartCounts,
+  catalogSectionName,
+  catalogSections,
+  filterCatalog,
+  KEYS_SECTION,
+  sectionItems,
+  SERVICES_SECTION,
+} from "./sell-catalog"
+import { SellCatalogFilters } from "./sell-catalog-filters"
+import { SellCatalogGrid } from "./sell-catalog-grid"
 import {
   applySalePayment,
   manualDiscountReasonNeeded,
@@ -382,7 +395,29 @@ export function SellWorkspace({
   const hasQuickKeys = quickKeyPages.length > 0
   // With device tracking off the Device tab is gone and without quick keys
   // the Keys tab is; a remembered choice falls back to the item tab.
-  const chosenItemTab = itemTab ?? (hasQuickKeys ? "keys" : "device")
+  // The Sell page's section (Home's sidebar, the filter row) picks the tab
+  // until staff choose another; a new section takes over again.
+  const { view: catalogView, change: changeCatalogView } = useSellCatalogView()
+  const [seenSection, setSeenSection] = useState(catalogView.section)
+  if (seenSection !== catalogView.section) {
+    setSeenSection(catalogView.section)
+    setItemTab(null)
+  }
+  const sectionTab =
+    catalogView.section === KEYS_SECTION
+      ? "keys"
+      : catalogView.section === SERVICES_SECTION
+        ? "service"
+        : catalogView.section
+          ? "catalog"
+          : null
+  // A device item's card lists only its units in the Device tab.
+  const [deviceUnitsOf, setDeviceUnitsOf] = useState<{
+    id: string
+    title: string
+  } | null>(null)
+  const chosenItemTab =
+    itemTab ?? sectionTab ?? (hasQuickKeys ? "keys" : "device")
   const shownItemTab =
     chosenItemTab === "keys" && !hasQuickKeys
       ? capabilities.device_identity
@@ -407,6 +442,27 @@ export function SellWorkspace({
     queryKey: keys.sellVariants,
     queryFn: fetchSellVariants,
   })
+  const catalogSectionList = useMemo(
+    () => catalogSections(variants.data ?? []),
+    [variants.data]
+  )
+  // Keys and Services are tabs of their own; any other section is browsed.
+  const browsedView = useMemo(
+    () =>
+      catalogView.section === KEYS_SECTION ||
+      catalogView.section === SERVICES_SECTION
+        ? { ...catalogView, section: ALL_SECTION }
+        : catalogView,
+    [catalogView]
+  )
+  const browsedSection = useMemo(
+    () => sectionItems(variants.data ?? [], browsedView.section),
+    [variants.data, browsedView.section]
+  )
+  const browsedItems = useMemo(
+    () => filterCatalog(variants.data ?? [], browsedView),
+    [variants.data, browsedView]
+  )
   const itemTitles = useMemo<ReadonlyMap<string, string>>(
     () =>
       new Map(
@@ -568,6 +624,8 @@ export function SellWorkspace({
   const [servicePriceSource, setServicePriceSource] =
     useState<ResolvedPrice | null>(null)
   const [lines, setLines] = useState<CartLine[]>([])
+  // How much of each item the sale holds, for the cards' "n in sale".
+  const catalogInCart = useMemo(() => cartCounts(lines), [lines])
   const [optionsPrompt, setOptionsPrompt] = useState<{
     id: number
     title: string
@@ -1545,6 +1603,42 @@ export function SellWorkspace({
       .then(() => addQuickKey(key, customerId, sequence))
       .finally(() => setQuickKeysBusy((count) => count - 1))
   }
+
+  /**
+   * A card on the Sell page: an item counted by quantity adds like its quick
+   * key would; a device item lists its units in stock to pick one.
+   */
+  function pickCatalogItem(variant: SellVariant) {
+    if (variant.tracking_mode !== "quantity") {
+      setItemTab("device")
+      setDeviceUnitsOf({
+        id: variant.id,
+        title: itemTitles.get(variant.id) ?? variant.product_name,
+      })
+      setAddedItemMessage("")
+      setQuickKeyError(null)
+      return
+    }
+    tapQuickKey({
+      kind: "variant",
+      id: variant.id,
+      name: itemTitles.get(variant.id) ?? variant.product_name,
+      available: variant.is_active,
+      price: variant.base_selling_price,
+      image_id: variant.image_id,
+      sold_out: variant.sold_out,
+    })
+  }
+  // Cards are memoized; one stable callback keeps a cart change from
+  // redrawing every card.
+  const pickCatalogItemRef = useRef(pickCatalogItem)
+  useEffect(() => {
+    pickCatalogItemRef.current = pickCatalogItem
+  })
+  const onPickCatalogItem = useCallback(
+    (variant: SellVariant) => pickCatalogItemRef.current(variant),
+    []
+  )
 
   /** Opens a key's item in its own tab to enter its amount or price. */
   function openQuickKeyInForm(key: PosQuickKey) {
@@ -3132,6 +3226,7 @@ export function SellWorkspace({
                     value={shownItemTab}
                     onValueChange={(value) => {
                       setItemTab(value)
+                      setDeviceUnitsOf(null)
                       setAddedItemMessage("")
                       setQuickKeyError(null)
                     }}
@@ -3143,6 +3238,9 @@ export function SellWorkspace({
                     >
                       {hasQuickKeys ? (
                         <TabsTrigger value="keys">Keys</TabsTrigger>
+                      ) : null}
+                      {catalogSectionList.length || browsedSection.length ? (
+                        <TabsTrigger value="catalog">Browse</TabsTrigger>
                       ) : null}
                       {capabilities.device_identity ? (
                         <TabsTrigger value="device">Device</TabsTrigger>
@@ -3166,6 +3264,38 @@ export function SellWorkspace({
                         />
                       </TabsContent>
                     ) : null}
+                    <TabsContent value="catalog" variant="form">
+                      <div className="flex min-w-0 flex-col gap-4">
+                        <SellCatalogFilters
+                          view={browsedView}
+                          sections={catalogSectionList}
+                          sectionItems={browsedSection}
+                          shown={browsedItems.length}
+                          onChange={changeCatalogView}
+                        />
+                        {quickKeyError ? (
+                          <FieldError>{quickKeyError}</FieldError>
+                        ) : null}
+                        {browsedItems.length ? (
+                          <SellCatalogGrid
+                            label={catalogSectionName(
+                              catalogSectionList,
+                              browsedView.section
+                            )}
+                            items={browsedItems}
+                            inCart={catalogInCart}
+                            busy={quickKeysBusy > 0}
+                            onPick={onPickCatalogItem}
+                          />
+                        ) : (
+                          <p className="text-sm text-muted-foreground">
+                            {variants.isPending
+                              ? "Loading items…"
+                              : "No items match. Clear a filter to see more."}
+                          </p>
+                        )}
+                      </div>
+                    </TabsContent>
                     <TabsContent value="device" variant="form">
                       <FieldGroup density="form">
                         <Field>
@@ -3226,6 +3356,8 @@ export function SellWorkspace({
                           identifier={lookup}
                           existingDeviceIds={cartDeviceIds(lines)}
                           disabled={deviceAddPending}
+                          item={deviceUnitsOf}
+                          onShowAll={() => setDeviceUnitsOf(null)}
                           onPick={(device) => {
                             setLookup(deviceLookupCode(device))
                             setLookupError(null)

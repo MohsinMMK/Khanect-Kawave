@@ -1,0 +1,325 @@
+import { compareMoney, isMoneyString, parseStaffMoney } from "@/lib/money"
+import type { CategoryColour, SellVariant } from "@/lib/types"
+
+/**
+ * What the Sell page shows (owner decision, 3 Dec 2026): a section of the
+ * shop's catalog as photo cards, narrowed by the filter row. The Sell page
+ * keeps it in its address, so Home's sidebar links straight to a section.
+ */
+export type SellCatalogSort = "menu" | "name" | "price_asc" | "price_desc"
+
+export type SellCatalogView = {
+  /** A catalog section's id, `all`, `none` (no section), `keys` or `services`. */
+  section?: string
+  q?: string
+  /** A brand's name, as the cards show it. */
+  brand?: string
+  /** Only items with stock on hand (made-to-order items always show). */
+  stock?: boolean
+  /** Hides items marked sold out. */
+  available?: boolean
+  min?: string
+  max?: string
+  sort?: SellCatalogSort
+}
+
+export const SELL_CATALOG_SORTS: readonly {
+  value: SellCatalogSort
+  label: string
+}[] = [
+  { value: "menu", label: "Menu order" },
+  { value: "name", label: "Name" },
+  { value: "price_asc", label: "Price, low to high" },
+  { value: "price_desc", label: "Price, high to low" },
+]
+
+export const ALL_SECTION = "all"
+export const NO_SECTION = "none"
+export const KEYS_SECTION = "keys"
+export const SERVICES_SECTION = "services"
+
+export type SellCatalogSection = {
+  id: string
+  name: string
+  icon: string | null
+  colour: CategoryColour | null
+  count: number
+}
+
+/**
+ * The shop's catalog sections in menu order, each with how many items it
+ * sells. Items without a section gather under Other, after the rest.
+ */
+export function catalogSections(
+  variants: readonly SellVariant[]
+): SellCatalogSection[] {
+  const sections = new Map<string, SellCatalogSection & { order: number }>()
+  let unsorted = 0
+  for (const variant of variants) {
+    if (!variant.is_active) continue
+    if (!variant.category_id) {
+      unsorted += 1
+      continue
+    }
+    const found = sections.get(variant.category_id)
+    if (found) {
+      found.count += 1
+      continue
+    }
+    sections.set(variant.category_id, {
+      id: variant.category_id,
+      name: variant.category_name ?? "Section",
+      icon: variant.category_icon ?? null,
+      colour: variant.category_colour ?? null,
+      count: 1,
+      order: variant.category_sort_order ?? Number.MAX_SAFE_INTEGER,
+    })
+  }
+  const ordered = [...sections.values()]
+    .sort(
+      (left, right) =>
+        left.order - right.order || left.name.localeCompare(right.name)
+    )
+    .map(({ order: _order, ...section }) => section)
+  if (unsorted && ordered.length)
+    ordered.push({
+      id: NO_SECTION,
+      name: "Other",
+      icon: null,
+      colour: null,
+      count: unsorted,
+    })
+  return ordered
+}
+
+/** The section's name for the page title. */
+export function catalogSectionName(
+  sections: readonly SellCatalogSection[],
+  section: string | undefined
+): string {
+  if (!section || section === ALL_SECTION) return "All items"
+  return sections.find((found) => found.id === section)?.name ?? "All items"
+}
+
+function inSection(variant: SellVariant, section: string | undefined) {
+  if (!section || section === ALL_SECTION) return true
+  if (section === NO_SECTION) return !variant.category_id
+  return variant.category_id === section
+}
+
+/** The words a search matches: names, brand, code and barcode. */
+function searchText(variant: SellVariant): string {
+  return [
+    variant.product_name,
+    variant.name,
+    variant.trim_name,
+    variant.local_name,
+    variant.brand_name,
+    variant.sku,
+    variant.barcode,
+    ...variant.attributes.map((attribute) => attribute.value),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLocaleLowerCase()
+}
+
+/**
+ * A typed amount as a comparable price at the shop's minor units, or null
+ * while it is not one ("12." mid-typing, a word).
+ */
+function priceBound(value: string | undefined): string | null {
+  if (!value?.trim()) return null
+  return parseStaffMoney(value)
+}
+
+/** Whether an item has stock to sell now; made-to-order items always do. */
+export function hasStock(variant: SellVariant): boolean {
+  if (variant.stock_mode === "made_to_order") return true
+  if (variant.on_hand === null || variant.on_hand === undefined) return true
+  return Number(variant.on_hand) > 0
+}
+
+/** The section's items before brand, stock and price narrow them. */
+export function sectionItems(
+  variants: readonly SellVariant[],
+  section: string | undefined
+): SellVariant[] {
+  return variants.filter(
+    (variant) => variant.is_active && inSection(variant, section)
+  )
+}
+
+/** The brands in a set of items, by name, most items first. */
+export function catalogBrands(
+  variants: readonly SellVariant[]
+): { name: string; brandId: string | null; hasLogo: boolean }[] {
+  const brands = new Map<
+    string,
+    { name: string; brandId: string | null; hasLogo: boolean; count: number }
+  >()
+  for (const variant of variants) {
+    const name = variant.brand_name.trim()
+    if (!name) continue
+    const key = name.toLocaleLowerCase()
+    const found = brands.get(key)
+    if (found) found.count += 1
+    else
+      brands.set(key, {
+        name,
+        brandId: variant.brand_id,
+        hasLogo: variant.brand_has_logo,
+        count: 1,
+      })
+  }
+  return [...brands.values()]
+    .sort(
+      (left, right) =>
+        right.count - left.count || left.name.localeCompare(right.name)
+    )
+    .map(({ count: _count, ...brand }) => brand)
+}
+
+/** The section's items after the filter row, in the chosen order. */
+export function filterCatalog(
+  variants: readonly SellVariant[],
+  view: SellCatalogView
+): SellVariant[] {
+  const tokens = (view.q ?? "").toLocaleLowerCase().split(/\s+/).filter(Boolean)
+  const brand = view.brand?.toLocaleLowerCase()
+  const min = priceBound(view.min)
+  const max = priceBound(view.max)
+  const shown = sectionItems(variants, view.section).filter((variant) => {
+    if (brand && variant.brand_name.trim().toLocaleLowerCase() !== brand)
+      return false
+    if (view.stock && !hasStock(variant)) return false
+    if (view.available && variant.sold_out) return false
+    if (min || max) {
+      const price = variant.base_selling_price
+      if (!price || !isMoneyString(price)) return false
+      if (min && compareMoney(price, min) < 0) return false
+      if (max && compareMoney(price, max) > 0) return false
+    }
+    if (tokens.length) {
+      const text = searchText(variant)
+      if (!tokens.every((token) => text.includes(token))) return false
+    }
+    return true
+  })
+  return sortCatalog(shown, view.sort ?? "menu")
+}
+
+function byMenu(left: SellVariant, right: SellVariant) {
+  return (
+    (left.category_sort_order ?? Number.MAX_SAFE_INTEGER) -
+    (right.category_sort_order ?? Number.MAX_SAFE_INTEGER)
+  )
+}
+
+function byName(left: SellVariant, right: SellVariant) {
+  return (
+    left.product_name.localeCompare(right.product_name) ||
+    left.name.localeCompare(right.name)
+  )
+}
+
+/** Items without a price sort last whichever way prices run. */
+function byPrice(direction: 1 | -1) {
+  return (left: SellVariant, right: SellVariant) => {
+    const a = left.base_selling_price
+    const b = right.base_selling_price
+    const aPriced = Boolean(a && isMoneyString(a))
+    const bPriced = Boolean(b && isMoneyString(b))
+    if (!aPriced || !bPriced) return aPriced ? -1 : bPriced ? 1 : 0
+    return direction * compareMoney(a!, b!)
+  }
+}
+
+export function sortCatalog(
+  variants: SellVariant[],
+  sort: SellCatalogSort
+): SellVariant[] {
+  // The till's list comes in menu order, so a stable sort keeps it within
+  // a section.
+  const compare =
+    sort === "name"
+      ? byName
+      : sort === "price_asc"
+        ? byPrice(1)
+        : sort === "price_desc"
+          ? byPrice(-1)
+          : byMenu
+  return [...variants].sort(compare)
+}
+
+/** How many filters the row has narrowing the section now. */
+export function activeFilterCount(view: SellCatalogView): number {
+  return [
+    view.q?.trim(),
+    view.brand,
+    view.stock,
+    view.available,
+    priceBound(view.min),
+    priceBound(view.max),
+  ].filter(Boolean).length
+}
+
+/**
+ * The card's second line: the item's own name when it says more than the
+ * product's (a storage or colour), else its attributes.
+ */
+export function itemSpec(variant: SellVariant): string {
+  const product = variant.product_name.trim().toLocaleLowerCase()
+  const own = variant.name.trim()
+  const parts: string[] = []
+  if (variant.trim_name) parts.push(variant.trim_name)
+  if (own && own.toLocaleLowerCase() !== product) {
+    const lower = own.toLocaleLowerCase()
+    parts.push(
+      lower.startsWith(product) ? own.slice(product.length).trim() : own
+    )
+  }
+  if (!parts.length)
+    parts.push(...variant.attributes.map((attribute) => attribute.value))
+  return parts.filter(Boolean).join(" · ")
+}
+
+/** The stock line: "4 in stock", "Last 1", "Sold out" or nothing. */
+export function stockNote(
+  variant: SellVariant
+): { text: string; tone: "muted" | "warning" | "destructive" } | null {
+  if (variant.sold_out) return { text: "Sold out", tone: "destructive" }
+  if (variant.stock_mode === "made_to_order") return null
+  if (variant.on_hand === null || variant.on_hand === undefined) return null
+  const count = Number(variant.on_hand)
+  if (!Number.isFinite(count)) return null
+  if (count <= 0) return { text: "Out of stock", tone: "destructive" }
+  const shown = Number.isInteger(count) ? String(count) : variant.on_hand
+  if (count === 1) return { text: "Last 1", tone: "warning" }
+  return { text: `${shown} in stock`, tone: "muted" }
+}
+
+/**
+ * How much of each item the sale holds, by item id, for the cards' "n in
+ * sale": an item line's quantity (a weighed line counts once) and one per
+ * device.
+ */
+export function cartCounts(
+  lines: readonly (
+    | { kind: "device"; variant_id: string }
+    | { kind: "accessory"; variant_id: string; quantity: string }
+    | { kind: "service" }
+  )[]
+): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const line of lines) {
+    if (line.kind === "service") continue
+    let amount = 1
+    if (line.kind === "accessory") {
+      const quantity = Number(line.quantity)
+      amount = Number.isInteger(quantity) && quantity > 0 ? quantity : 1
+    }
+    counts.set(line.variant_id, (counts.get(line.variant_id) ?? 0) + amount)
+  }
+  return counts
+}
