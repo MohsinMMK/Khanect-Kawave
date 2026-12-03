@@ -2394,6 +2394,8 @@ export function SellWorkspace({
   }
 
   const cartReady = Boolean(lines.length > 0 && draftGross)
+  // Off the cart step, the items beside it are shown but cannot be changed.
+  const itemsLocked = checkoutStep !== 0 || Boolean(postedSale)
   const checkoutTitle = postedSale
     ? "Sale complete"
     : checkoutStep === 1
@@ -3142,15 +3144,15 @@ export function SellWorkspace({
         footer={completionFooter ?? checkoutFooter}
         pending={checkoutPending}
       >
-        {completionBody ?? (
+        {completionBody && !cartBeside ? (
+          completionBody
+        ) : (
           <div
             ref={attachSaleRegion}
             data-cart-beside={cartBeside || undefined}
             className={cn(
               "grid min-w-0 gap-6",
-              checkoutStep === 0 &&
-                cartBeside &&
-                "grid-cols-[minmax(0,1fr)_22rem]"
+              cartBeside && "grid-cols-[minmax(0,1fr)_22rem]"
             )}
           >
             {promotionReviewRequired ? (
@@ -3214,8 +3216,11 @@ export function SellWorkspace({
                 ) : null}
               </Alert>
             ) : null}
-            {held.active && checkoutStep === 1 ? (
-              <p role="status" className="text-sm text-muted-foreground">
+            {held.active && checkoutStep === 1 && !postedSale ? (
+              <p
+                role="status"
+                className="col-span-full text-sm text-muted-foreground"
+              >
                 Resumed sale — review payment and till before continuing.
               </p>
             ) : null}
@@ -3352,12 +3357,21 @@ export function SellWorkspace({
                 </Button>
               </div>
             ) : null}
-            {checkoutStep === 0 ? (
+            {checkoutStep === 0 || cartBeside ? (
               <fieldset
-                disabled={held.pending || held.uncertain || resumePending}
+                disabled={
+                  held.pending || held.uncertain || resumePending || itemsLocked
+                }
+                // Beside the cart the items stay in sight through Review and
+                // Sale complete, but out of reach, so the sale cannot change
+                // under its payment.
+                inert={itemsLocked}
                 ref={itemEntryRef}
                 aria-label="Add sale items"
-                className="flex min-w-0 flex-col gap-4"
+                className={cn(
+                  "flex min-w-0 flex-col gap-4",
+                  itemsLocked && "opacity-60"
+                )}
               >
                 <RecordPanel
                   aria-labelledby="sell-add-heading"
@@ -3393,7 +3407,7 @@ export function SellWorkspace({
                     role="status"
                     className={cn(
                       "text-xs font-medium text-muted-foreground",
-                      checkoutStep === 0 && cartBeside && "sr-only"
+                      cartBeside && "sr-only"
                     )}
                   >
                     {addedItemMessage}
@@ -4058,15 +4072,21 @@ export function SellWorkspace({
               // An empty cart keeps its column beside the items (so nothing
               // moves when the first item lands) and stays out of the way
               // under them.
+              // Review and Sale complete may be taller than the screen, so
+              // only the cart sticks.
               className={cn(
                 "min-w-0",
-                checkoutStep === 0 &&
-                  (cartBeside
-                    ? "sticky top-4 self-start border-s border-border ps-6"
-                    : lines.length === 0 && "hidden")
+                cartBeside
+                  ? cn(
+                      "self-start border-s border-border ps-6",
+                      checkoutStep === 0 && !postedSale && "sticky top-4"
+                    )
+                  : checkoutStep === 0 && lines.length === 0 && "hidden"
               )}
             >
-              {checkoutStep === 0 ? (
+              {postedSale ? (
+                completionBody
+              ) : checkoutStep === 0 ? (
                 <section
                   aria-labelledby="sale-cart-heading"
                   className="flex min-w-0 flex-col gap-4"
@@ -4106,7 +4126,7 @@ export function SellWorkspace({
                   )}
                 </section>
               ) : null}
-              {checkoutStep === 1 ? (
+              {checkoutStep === 1 && !postedSale ? (
                 <section className="flex flex-col gap-4">
                   {!attemptedReview ? (
                     <PostingDateNotice date={transactionDate} />
