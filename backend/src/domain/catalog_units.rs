@@ -195,16 +195,22 @@ pub fn convert_pack_quantity_to_stock(
     Ok(converted.normalize())
 }
 
+/// Whether `quantity` is a fraction of an item counted in whole units.
+fn breaks_whole_units(quantity: Decimal, precision: Option<&str>) -> Result<bool, AppError> {
+    let Some(precision) = precision else {
+        return Ok(false);
+    };
+    Ok(
+        StockPrecisionClass::parse(precision)? == StockPrecisionClass::Whole
+            && quantity.fract() != Decimal::ZERO,
+    )
+}
+
 fn validate_quantity_for_precision(
     quantity: Decimal,
     precision: Option<&str>,
 ) -> Result<(), AppError> {
-    let Some(precision) = precision else {
-        return Ok(());
-    };
-    if StockPrecisionClass::parse(precision)? == StockPrecisionClass::Whole
-        && quantity.fract() != Decimal::ZERO
-    {
+    if breaks_whole_units(quantity, precision)? {
         return Err(AppError::validation(
             "This item is counted in whole units. Enter a whole number.",
         ));
@@ -224,6 +230,56 @@ pub async fn validate_stock_quantity(
         .ok_or_else(|| AppError::not_found("Item not found."))?;
     let precision: Option<String> = row.try_get("stock_precision_class")?;
     validate_quantity_for_precision(quantity, precision.as_deref())
+}
+
+/// An item's name as the catalog shows it: "Americano · Medium", or just the
+/// product when the variant name adds nothing (the frontend's
+/// `catalogItemTitle` follows the same rule).
+fn item_title(product: &str, variant: &str) -> String {
+    let product = product.trim();
+    let variant = variant.trim();
+    let lower_product = product.to_lowercase();
+    let lower_variant = variant.to_lowercase();
+    if product.is_empty() {
+        variant.to_owned()
+    } else if variant.is_empty() || lower_variant == lower_product {
+        product.to_owned()
+    } else if lower_variant.contains(&lower_product) {
+        variant.to_owned()
+    } else {
+        format!("{product} · {variant}")
+    }
+}
+
+/// `validate_stock_quantity` for a recipe line or an option choice's
+/// ingredient: a recipe lists several items, so the message names the one
+/// that needs a whole number ("Paper cup · Standard is counted in whole units…").
+pub async fn validate_ingredient_quantity(
+    tx: &mut Transaction<'_, Postgres>,
+    variant_id: &str,
+    quantity: Decimal,
+) -> Result<(), AppError> {
+    let row = sqlx::query(
+        "SELECT v.stock_precision_class, p.name AS product_name, v.name AS variant_name
+         FROM variants v
+         JOIN products p ON p.id = v.product_id
+         WHERE v.id = $1
+         FOR SHARE OF v",
+    )
+    .bind(variant_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Item not found."))?;
+    let precision: Option<String> = row.try_get("stock_precision_class")?;
+    if breaks_whole_units(quantity, precision.as_deref())? {
+        let product: String = row.try_get("product_name")?;
+        let variant: String = row.try_get("variant_name")?;
+        let name = item_title(&product, &variant);
+        return Err(AppError::validation(format!(
+            "{name} is counted in whole units. Enter a whole number for it."
+        )));
+    }
+    Ok(())
 }
 
 /// Returns obey precision captured by their original document, never a later catalog change.
@@ -1071,11 +1127,23 @@ fn map_pack(row: sqlx::postgres::PgRow) -> Result<CatalogPackVersion, AppError> 
 #[cfg(test)]
 mod tests {
     use super::{
-        StockPrecisionClass, convert_pack_quantity_to_stock, validate_historical_return_quantity,
-        validate_quantity_for_precision,
+        StockPrecisionClass, convert_pack_quantity_to_stock, item_title,
+        validate_historical_return_quantity, validate_quantity_for_precision,
     };
     use rust_decimal::Decimal;
     use std::str::FromStr;
+
+    #[test]
+    fn item_title_matches_the_catalog_name() {
+        assert_eq!(item_title("Americano", "Medium"), "Americano · Medium");
+        assert_eq!(
+            item_title("Orange juice", "Standard"),
+            "Orange juice · Standard"
+        );
+        assert_eq!(item_title("Paper cup", " paper cup "), "Paper cup");
+        assert_eq!(item_title("Paper cup", ""), "Paper cup");
+        assert_eq!(item_title("Cup", "Large cup"), "Large cup");
+    }
 
     #[test]
     fn box_of_twelve_converts_exactly_to_whole_stock() {

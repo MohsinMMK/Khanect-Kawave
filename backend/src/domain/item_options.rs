@@ -345,7 +345,7 @@ pub async fn save_option_group(
     .await?;
     // An item counted in whole units is used in whole units.
     for (ingredient, quantity) in group.choices.iter().filter_map(|c| c.ingredient.as_ref()) {
-        super::catalog_units::validate_stock_quantity(&mut tx, ingredient, *quantity).await?;
+        super::catalog_units::validate_ingredient_quantity(&mut tx, ingredient, *quantity).await?;
     }
     for (position, choice) in group.choices.iter().enumerate() {
         let sort_order = i32::try_from(position).unwrap_or(i32::MAX);

@@ -350,6 +350,12 @@ async fn recipes_are_kept_on_made_to_order_items_only() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    // A recipe lists several items, so the message names the one to fix.
+    assert_eq!(
+        error["error"]["message"],
+        "Orange juice · Standard is counted in whole units. Enter a whole number for it.",
+        "{error}"
+    );
     let (status, saved) = save_recipe(
         &kitchen,
         &kitchen.toast,

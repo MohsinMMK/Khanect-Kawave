@@ -183,7 +183,7 @@ pub async fn save_recipe(
     }
     // An item counted in whole units is used in whole units.
     for (ingredient, quantity) in &lines {
-        super::catalog_units::validate_stock_quantity(&mut tx, ingredient, *quantity).await?;
+        super::catalog_units::validate_ingredient_quantity(&mut tx, ingredient, *quantity).await?;
     }
     sqlx::query("DELETE FROM recipe_lines WHERE variant_id = $1")
         .bind(variant_id)
