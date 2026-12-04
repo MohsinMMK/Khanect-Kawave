@@ -67,6 +67,20 @@ for (const theme of themes) {
       await pictured(page, "sell")
     })
 
+    test("the Sell page as a list", async ({ page }) => {
+      await page.goto("/sell")
+      await expect(page.getByRole("region", { name: "New sale" })).toBeVisible()
+      // The view is kept in this browser only; nothing reaches the server.
+      await page
+        .getByRole("group", { name: "View" })
+        .getByRole("button", { name: "List" })
+        .click()
+      await expect(
+        page.locator('[role="group"][data-layout="list"]').first()
+      ).toBeVisible()
+      await pictured(page, "sell-list")
+    })
+
     for (const [path, title] of screens) {
       test(`${title} at ${path}`, async ({ page }) => {
         await page.goto(path)
