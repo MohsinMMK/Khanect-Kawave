@@ -20,11 +20,23 @@ import { OnboardingHost } from "@/components/onboarding/onboarding-host"
 import { menuSectionIcon } from "@/features/catalog/menu-sections"
 import {
   ALL_SECTION,
+  arrangedMenuOrder,
   catalogSections,
   KEYS_SECTION,
+  movedTo,
+  NO_SECTION,
   SERVICES_SECTION,
 } from "@/features/sell/sell-catalog"
-import { fetchPosQuickKeys, fetchSellVariants } from "@/lib/api"
+import {
+  fetchCatalogCategories,
+  fetchPosQuickKeys,
+  fetchSellVariants,
+  reorderCatalogCategories,
+} from "@/lib/api"
+import { useSortableDrag } from "@/components/database/use-sortable-drag"
+import { errorMessage } from "@/components/form-utils"
+import { toast } from "@/lib/toast"
+import { useBusinessAction } from "@/lib/use-business-action"
 import { prefetchSell } from "@/lib/prefetch"
 import { keys } from "@/lib/query-keys"
 import "@/components/mobile-section-dock.css"
@@ -47,6 +59,7 @@ import {
   Analytics01Icon,
   Add01Icon,
   ArrowDown01Icon,
+  ArrowUp01Icon,
   Calendar03Icon,
   CardExchange01Icon,
   DeliveryReturn01Icon,
@@ -76,6 +89,9 @@ import {
   DashboardSquare01Icon,
   Layers01Icon,
   Wrench01Icon,
+  DragDropVerticalIcon,
+  ViewIcon,
+  ViewOffIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -149,7 +165,7 @@ import { useDirectionSetting } from "@/lib/direction-context"
 import { settingsQueryOptions } from "@/lib/settings-query"
 import { can } from "@/lib/permissions"
 import { canRole } from "@/lib/roles"
-import type { RetailCapabilities, Role } from "@/lib/types"
+import type { RetailCapabilities, Role, SellVariant } from "@/lib/types"
 
 type AppPath =
   | "/"
@@ -793,20 +809,27 @@ function FoldingGroup({
 }
 
 /**
- * Home's Sell group (owner decision, 3 Dec 2026): the till's sections as
- * links into the Sell page. It reads the lists the app warms for a sale, so
- * it asks for nothing; a role that cannot sell never has them and sees no
- * group.
+ * Home's Sell group (owner decisions, 3 and 4 Dec 2026): the till's sections
+ * as links into the Sell page. It reads the lists the app warms for a sale,
+ * so it asks for nothing; a role that cannot sell never has them and sees no
+ * group. People who edit the catalog arrange the sections for the whole shop
+ * (drag, or Move up and down in a row's menu); everyone can hide sections
+ * from their own sidebar and show them again from Hidden.
  */
 function SellPanelGroup({
   servicesOn,
+  canArrange,
   onNavigate,
 }: {
   servicesOn: boolean
+  canArrange: boolean
   onNavigate: () => void
 }) {
   const t = useT()
   const queryClient = useQueryClient()
+  const businessAction = useBusinessAction()
+  const memory = useNavMemory()
+  const folded = useSidebarFolded()
   const variants = useQuery({
     queryKey: keys.sellVariants,
     queryFn: fetchSellVariants,
@@ -836,6 +859,82 @@ function SellPanelGroup({
     () => catalogSections(variants.data ?? []),
     [variants.data]
   )
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const hiddenSet = new Set(memory.hiddenSell)
+  // The open section stays in the group even when it is hidden.
+  const shownSections = sections.filter(
+    (section) => !hiddenSet.has(section.id) || onSellSection === section.id
+  )
+  const hiddenSections = sections.filter(
+    (section) => hiddenSet.has(section.id) && onSellSection !== section.id
+  )
+  // Only real sections move; Other always closes the list.
+  const movable = shownSections
+    .map((section) => section.id)
+    .filter((id) => id !== NO_SECTION)
+
+  /** Saves the shop's menu with the shown sections in this order. */
+  async function arrange(order: string[]) {
+    const before = queryClient.getQueryData<SellVariant[]>(keys.sellVariants)
+    const known = sections
+      .map((section) => section.id)
+      .filter((id) => id !== NO_SECTION)
+    const places = new Map(
+      arrangedMenuOrder(known, order).map((id, place) => [id, place])
+    )
+    // Show the new order at once; the shop's whole menu is saved below.
+    queryClient.setQueryData<SellVariant[]>(keys.sellVariants, (items) =>
+      items?.map((item) =>
+        item.category_id && places.has(item.category_id)
+          ? { ...item, category_sort_order: places.get(item.category_id) }
+          : item
+      )
+    )
+    try {
+      const categories = await queryClient.fetchQuery({
+        queryKey: keys.catalogCategories,
+        queryFn: fetchCatalogCategories,
+        staleTime: 0,
+      })
+      const full = [...categories]
+        .sort(
+          (left, right) =>
+            (left.sort_order ?? 0) - (right.sort_order ?? 0) ||
+            left.name.localeCompare(right.name)
+        )
+        .map((category) => category.id)
+      await businessAction(() =>
+        reorderCatalogCategories(arrangedMenuOrder(full, order))
+      )
+      void queryClient.invalidateQueries({ queryKey: keys.catalogCategories })
+      void queryClient.invalidateQueries({ queryKey: keys.sellVariants })
+    } catch (error) {
+      queryClient.setQueryData(keys.sellVariants, before)
+      toast.error(errorMessage(error, t("shell.sellOrderFailed")))
+    }
+  }
+
+  function move(id: string, by: -1 | 1) {
+    const from = movable.indexOf(id)
+    const to = from + by
+    if (from < 0 || to < 0 || to >= movable.length) return
+    void arrange(movedTo(movable, from, to))
+  }
+
+  const drag = useSortableDrag<string>({
+    axis: "y",
+    keys: movable,
+    getGroup: (id) => {
+      const row = listRef.current?.querySelector<HTMLElement>(
+        `[data-sell-section="${CSS.escape(id)}"]`
+      )
+      return row ? [row] : []
+    },
+    onDrop: (id, to, order) =>
+      void arrange(movedTo(order, order.indexOf(id), to)),
+  })
+
   if (!variants.data) return null
   // As on the page: service keys go when Services are switched off.
   const hasKeys = (quickKeys.data?.pages ?? []).some((page) =>
@@ -850,7 +949,12 @@ function SellPanelGroup({
       : variants.data.length > 0
         ? ALL_SECTION
         : undefined)
-  const rows: { id: string; label: string; icon: typeof Add01Icon }[] = [
+  const rows: {
+    id: string
+    label: string
+    icon: typeof Add01Icon
+    name?: string
+  }[] = [
     ...(hasKeys
       ? [
           {
@@ -861,10 +965,11 @@ function SellPanelGroup({
         ]
       : []),
     { id: ALL_SECTION, label: t("shell.sellAll"), icon: Layers01Icon },
-    ...sections.map((section) => ({
+    ...shownSections.map((section) => ({
       id: section.id,
       label: `${section.name} (${section.count})`,
       icon: menuSectionIcon(section.icon),
+      name: section.name,
     })),
     ...(servicesOn
       ? [
@@ -880,11 +985,17 @@ function SellPanelGroup({
     <SidebarGroup size="compact">
       <PanelGroupLabel>{t("shell.sell")}</PanelGroupLabel>
       <SidebarGroupContent>
-        <SidebarMenu>
+        <SidebarMenu ref={listRef}>
           {rows.map((row) => {
             const active = onSellSection !== null && shown === row.id
+            const place = movable.indexOf(row.id)
+            const arrangeable = canArrange && place >= 0
             return (
-              <SidebarMenuItem key={row.id}>
+              <SidebarMenuItem
+                key={row.id}
+                data-sell-section={row.id}
+                held={drag.heldKey === row.id}
+              >
                 <SidebarMenuButton
                   render={<Link to="/sell" search={{ section: row.id }} />}
                   size="panel"
@@ -900,9 +1011,137 @@ function SellPanelGroup({
                   />
                   <span dir="auto">{row.label}</span>
                 </SidebarMenuButton>
+                {row.name !== undefined ? (
+                  <DropdownMenu
+                    open={menuFor === row.id}
+                    onOpenChange={(open) => setMenuFor(open ? row.id : null)}
+                  >
+                    <DropdownMenuTrigger
+                      render={
+                        <SidebarMenuAction
+                          showOnHover
+                          aria-label={t("shell.sellSectionMenu", {
+                            section: row.name,
+                          })}
+                          className={arrangeable ? "cursor-grab" : undefined}
+                          onPointerDownCapture={
+                            arrangeable
+                              ? (event) => {
+                                  // Touch keeps the plain menu; a mouse
+                                  // drags, and a press opens the menu.
+                                  if (event.pointerType === "touch") return
+                                  drag.start(event, row.id, () =>
+                                    setMenuFor(row.id)
+                                  )
+                                }
+                              : undefined
+                          }
+                        />
+                      }
+                    >
+                      <HugeiconsIcon
+                        icon={
+                          arrangeable
+                            ? DragDropVerticalIcon
+                            : MoreHorizontalIcon
+                        }
+                        strokeWidth={1.8}
+                        aria-hidden="true"
+                      />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent className="w-52">
+                      {arrangeable ? (
+                        <DropdownMenuGroup>
+                          <DropdownMenuItem
+                            disabled={place === 0}
+                            onClick={() => move(row.id, -1)}
+                          >
+                            <HugeiconsIcon
+                              icon={ArrowUp01Icon}
+                              strokeWidth={1.8}
+                              aria-hidden="true"
+                            />
+                            {t("shell.sellMoveUp")}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={place === movable.length - 1}
+                            onClick={() => move(row.id, 1)}
+                          >
+                            <HugeiconsIcon
+                              icon={ArrowDown01Icon}
+                              strokeWidth={1.8}
+                              aria-hidden="true"
+                            />
+                            {t("shell.sellMoveDown")}
+                          </DropdownMenuItem>
+                        </DropdownMenuGroup>
+                      ) : null}
+                      {/* The open section shows even when hidden; it can
+                          be shown again from here. */}
+                      {hiddenSet.has(row.id) ? (
+                        <DropdownMenuItem
+                          onClick={() => memory.setSellHidden(row.id, false)}
+                        >
+                          <HugeiconsIcon
+                            icon={ViewIcon}
+                            strokeWidth={1.8}
+                            aria-hidden="true"
+                          />
+                          {t("shell.sellShowInSidebar")}
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem
+                          onClick={() => memory.setSellHidden(row.id, true)}
+                        >
+                          <HugeiconsIcon
+                            icon={ViewOffIcon}
+                            strokeWidth={1.8}
+                            aria-hidden="true"
+                          />
+                          {t("shell.sellHide")}
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
               </SidebarMenuItem>
             )
           })}
+          {hiddenSections.length > 0 && !folded ? (
+            <SidebarMenuItem>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<SidebarMenuButton size="panel" />}
+                >
+                  <HugeiconsIcon
+                    icon={ViewOffIcon}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {t("shell.sellHidden", { count: hiddenSections.length })}
+                  </span>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-56">
+                  {hiddenSections.map((section) => (
+                    <DropdownMenuItem
+                      key={section.id}
+                      onClick={() => memory.setSellHidden(section.id, false)}
+                    >
+                      <HugeiconsIcon
+                        icon={ViewIcon}
+                        strokeWidth={1.8}
+                        aria-hidden="true"
+                      />
+                      <span dir="auto">
+                        {t("shell.sellShow", { section: section.name })}
+                      </span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </SidebarMenuItem>
+          ) : null}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
@@ -1425,6 +1664,7 @@ function AppSidebar({
                       <>
                         <SellPanelGroup
                           servicesOn={Boolean(capabilities?.immediate_services)}
+                          canArrange={can(user, "catalog_write")}
                           onNavigate={closeMobile}
                         />
                         <SidebarGroup size="compact">

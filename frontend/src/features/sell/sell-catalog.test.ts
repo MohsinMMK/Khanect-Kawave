@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test"
 import type { SellVariant } from "@/lib/types"
 
 import {
+  arrangedMenuOrder,
+  movedTo,
   activeFilterCount,
   catalogBrands,
   catalogSectionName,
@@ -309,5 +311,33 @@ describe("Sell product cards", () => {
     expect(sellGridColumns(343)).toBe(2)
     expect(sellGridColumns(540)).toBe(3)
     expect(sellGridColumns(2400)).toBe(6)
+  })
+})
+
+describe("Home's Sell group order", () => {
+  it("moves one entry, clamped to the list", () => {
+    expect(movedTo(["a", "b", "c"], 0, 2)).toEqual(["b", "c", "a"])
+    expect(movedTo(["a", "b", "c"], 2, -1)).toEqual(["c", "a", "b"])
+    expect(movedTo(["a", "b", "c"], 5, 0)).toEqual(["a", "b", "c"])
+  })
+
+  it("puts the shown sections in their new order, in the places they held", () => {
+    // b is hidden and e has nothing to sell; both keep their places.
+    const full = ["a", "b", "c", "d", "e"]
+    expect(arrangedMenuOrder(full, ["d", "a", "c"])).toEqual([
+      "d",
+      "b",
+      "a",
+      "c",
+      "e",
+    ])
+    expect(arrangedMenuOrder(full, ["c", "a", "gone", "c"])).toEqual([
+      "c",
+      "b",
+      "a",
+      "d",
+      "e",
+    ])
+    expect(arrangedMenuOrder(full, [])).toEqual(full)
   })
 })

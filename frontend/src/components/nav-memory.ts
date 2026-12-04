@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react"
 import { useAuth } from "@/lib/auth"
 
 /**
- * Browser-only memory for the sidebar's Pinned and Recent lists.
+ * Browser-only memory for the sidebar's Pinned and Recent lists, and the
+ * Sell sections each person hides from Home's Sell group (4 Dec 2026).
  *
  * Entries live in `localStorage` under a key scoped by the signed-in user and
  * the current shop, so nothing is shared between staff or across businesses
@@ -31,10 +32,14 @@ export type NavMemoryEntry = {
 type NavMemoryState = {
   pinned: NavMemoryEntry[]
   recent: NavMemoryEntry[]
+  /** Sell section ids hidden from Home's Sell group, in hiding order. */
+  hiddenSell: string[]
 }
 
 export const NAV_MEMORY_PINNED_MAX = 12
 export const NAV_MEMORY_RECENT_MAX = 8
+/** More than any shop's sections; a stale id only wastes a slot. */
+export const NAV_MEMORY_HIDDEN_MAX = 100
 
 const STORAGE_PREFIX = "kawave.nav-memory"
 const KINDS: ReadonlySet<string> = new Set<NavMemoryKind>([
@@ -50,6 +55,7 @@ const KINDS: ReadonlySet<string> = new Set<NavMemoryKind>([
 const EMPTY_STATE: NavMemoryState = Object.freeze({
   pinned: [] as NavMemoryEntry[],
   recent: [] as NavMemoryEntry[],
+  hiddenSell: [] as string[],
 })
 
 const listeners = new Set<() => void>()
@@ -118,16 +124,28 @@ function sanitizeList(value: unknown, max: number): NavMemoryEntry[] {
   return entries
 }
 
+function sanitizeIds(value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) return []
+  const ids = new Set<string>()
+  for (const item of value) {
+    if (typeof item !== "string" || item.trim() === "") continue
+    ids.add(item)
+    if (ids.size === max) break
+  }
+  return [...ids]
+}
+
 function parseState(raw: string | null): NavMemoryState {
   if (!raw) return EMPTY_STATE
   try {
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
       return EMPTY_STATE
-    const { pinned, recent } = parsed as Record<string, unknown>
+    const { pinned, recent, hiddenSell } = parsed as Record<string, unknown>
     return {
       pinned: sanitizeList(pinned, NAV_MEMORY_PINNED_MAX),
       recent: sanitizeList(recent, NAV_MEMORY_RECENT_MAX),
+      hiddenSell: sanitizeIds(hiddenSell, NAV_MEMORY_HIDDEN_MAX),
     }
   } catch {
     return EMPTY_STATE
@@ -208,7 +226,23 @@ function withVisit(
       ? { ...item, label: entry.label, kind: entry.kind }
       : item
   )
-  return { pinned, recent }
+  return { ...state, pinned, recent }
+}
+
+function withSellHidden(
+  state: NavMemoryState,
+  id: string,
+  hidden: boolean
+): NavMemoryState {
+  const has = state.hiddenSell.includes(id)
+  if (has === hidden) return state
+  if (hidden && state.hiddenSell.length >= NAV_MEMORY_HIDDEN_MAX) return state
+  return {
+    ...state,
+    hiddenSell: hidden
+      ? [...state.hiddenSell, id]
+      : state.hiddenSell.filter((item) => item !== id),
+  }
 }
 
 /** The storage scope for the signed-in user and current shop, or null. */
@@ -229,6 +263,9 @@ export function useNavMemory(): {
   unpin: (href: string) => void
   /** Moves the entry to the front of Recent and refreshes a matching pin's label. */
   recordVisit: (entry: NavMemoryEntry) => void
+  /** Sell section ids this person hid from Home's Sell group. */
+  hiddenSell: string[]
+  setSellHidden: (id: string, hidden: boolean) => void
 } {
   const scope = useNavMemoryScope()
   const getSnapshot = useCallback(
@@ -238,6 +275,7 @@ export function useNavMemory(): {
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
   const pinned = state.pinned
   const recent = state.recent
+  const hiddenSell = state.hiddenSell
 
   const isPinned = useCallback(
     (href: string) => pinned.some((item) => item.href === href),
@@ -265,9 +303,35 @@ export function useNavMemory(): {
     [scope]
   )
 
+  const setSellHidden = useCallback(
+    (id: string, hidden: boolean) => {
+      if (!scope) return
+      updateState(scope, (current) => withSellHidden(current, id, hidden))
+    },
+    [scope]
+  )
+
   return useMemo(
-    () => ({ pinned, recent, isPinned, pin, unpin, recordVisit }),
-    [pinned, recent, isPinned, pin, unpin, recordVisit]
+    () => ({
+      pinned,
+      recent,
+      isPinned,
+      pin,
+      unpin,
+      recordVisit,
+      hiddenSell,
+      setSellHidden,
+    }),
+    [
+      pinned,
+      recent,
+      isPinned,
+      pin,
+      unpin,
+      recordVisit,
+      hiddenSell,
+      setSellHidden,
+    ]
   )
 }
 

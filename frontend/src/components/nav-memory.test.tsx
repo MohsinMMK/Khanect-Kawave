@@ -152,6 +152,47 @@ describe("useNavMemory", () => {
     expect(fresh.result.current.recent[0]?.label).toBe("Maya Trading")
   })
 
+  it("hides and shows Sell sections per person, keeping them hidden through visits", () => {
+    const user = signIn()
+    const hook = renderHook(() => useNavMemory())
+    expect(hook.result.current.hiddenSell).toEqual([])
+    act(() => {
+      hook.result.current.setSellHidden("hot", true)
+      hook.result.current.setSellHidden("cold", true)
+      hook.result.current.setSellHidden("hot", true)
+      hook.result.current.pin(page)
+      hook.result.current.recordVisit(customer)
+      hook.result.current.unpin(page.href)
+    })
+    expect(hook.result.current.hiddenSell).toEqual(["hot", "cold"])
+    act(() => hook.result.current.setSellHidden("hot", false))
+    expect(hook.result.current.hiddenSell).toEqual(["cold"])
+    expect(
+      JSON.parse(localStorage.getItem(storageKeyFor(user))!)
+    ).toMatchObject({
+      hiddenSell: ["cold"],
+    })
+
+    localStorage.setItem(
+      storageKeyFor(user),
+      JSON.stringify({
+        pinned: [],
+        recent: [],
+        hiddenSell: ["a", 4, "", "a", "b"],
+      })
+    )
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: storageKeyFor(user) })
+      )
+    })
+    expect(hook.result.current.hiddenSell).toEqual(["a", "b"])
+
+    signIn()
+    hook.rerender()
+    expect(hook.result.current.hiddenSell).toEqual([])
+  })
+
   it("is empty while signed out and keeps lists separate per user and per shop", () => {
     const hook = renderHook(() => useNavMemory())
     act(() => {

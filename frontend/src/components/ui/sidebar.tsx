@@ -675,12 +675,23 @@ function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
   )
 }
 
-function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
+function SidebarMenuItem({
+  className,
+  held = false,
+  ...props
+}: React.ComponentProps<"li"> & {
+  /** Being dragged to a new place: see-through and above its neighbours. */
+  held?: boolean
+}) {
   return (
     <li
       data-slot="sidebar-menu-item"
       data-sidebar="menu-item"
-      className={cn("group/menu-item relative", className)}
+      data-held={held || undefined}
+      className={cn(
+        "group/menu-item relative data-held:z-10 data-held:opacity-50",
+        className
+      )}
       {...props}
     />
   )

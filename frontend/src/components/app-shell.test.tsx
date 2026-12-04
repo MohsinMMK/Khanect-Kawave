@@ -29,6 +29,7 @@ import { AppDirectionProvider } from "@/lib/direction-context"
 import type { AuthUser, RetailCapabilities, Role } from "@/lib/types"
 import { SellPage } from "@/features/sell/sell-page"
 import { useNewSale } from "@/features/sell/use-new-sale"
+import { toast } from "@/lib/toast"
 
 import { AppShell } from "./app-shell"
 import { paletteListening } from "./command-palette/palette-bus"
@@ -77,7 +78,11 @@ const capabilitiesMock = vi.hoisted(() => ({
 }))
 
 // The till's items the sale warms, for Home's Sell group.
-const sellMock = vi.hoisted(() => ({ variants: [] as unknown[] }))
+const sellMock = vi.hoisted(() => ({
+  variants: [] as unknown[],
+  categories: [] as unknown[],
+  reorder: vi.fn<(ids: string[]) => Promise<unknown>>(async () => []),
+}))
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -85,6 +90,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   fetchParties: async () => [],
   fetchVariants: async () => [],
   fetchSellVariants: async () => [],
+  fetchCatalogCategories: async () => sellMock.categories,
+  reorderCatalogCategories: (ids: string[]) => sellMock.reorder(ids),
   fetchServices: async () => [],
   fetchCashSessions: async () => [],
   fetchSellBootstrap: async () => ({
@@ -895,6 +902,144 @@ describe("AppShell rail and panel", () => {
       )
     } finally {
       sellMock.variants = []
+    }
+  })
+
+  it("lets a catalog editor reorder the shop's sections and anyone hide their own", async () => {
+    setViewport(1024)
+    const section = (id: string, name: string, order: number) => ({
+      id: `${id}-item`,
+      is_active: true,
+      category_id: id,
+      category_name: name,
+      category_sort_order: order,
+      category_icon: null,
+    })
+    sellMock.variants = [
+      section("cat-phones", "Phones", 0),
+      section("cat-cases", "Cases", 2),
+      section("cat-cables", "Cables", 3),
+    ]
+    // Empty sits between Phones and Cases with nothing to sell.
+    sellMock.categories = [
+      { id: "cat-cables", name: "Cables", is_active: true, sort_order: 3 },
+      { id: "cat-empty", name: "Empty", is_active: true, sort_order: 1 },
+      { id: "cat-cases", name: "Cases", is_active: true, sort_order: 2 },
+      { id: "cat-phones", name: "Phones", is_active: true, sort_order: 0 },
+    ]
+    sellMock.reorder.mockClear()
+    try {
+      const user = userEvent.setup()
+      renderShell({ role: "owner" })
+      const phones = await screen.findByRole(
+        "link",
+        { name: "Phones (1)" },
+        { timeout: 3000 }
+      )
+      const sell = phones.closest('[data-slot="sidebar-group"]') as HTMLElement
+      const order = () =>
+        within(sell)
+          .getAllByRole("link")
+          .map((link) => link.textContent)
+
+      await user.click(
+        within(sell).getByRole("button", { name: "More for Phones" })
+      )
+      expect(
+        await screen.findByRole("menuitem", { name: "Move up" })
+      ).toHaveAttribute("aria-disabled", "true")
+      await user.click(screen.getByRole("menuitem", { name: "Move down" }))
+      // The group moves at once, and the shop's whole menu is saved with
+      // Empty kept in its place.
+      expect(order()).toEqual([
+        "All items",
+        "Cases (1)",
+        "Phones (1)",
+        "Cables (1)",
+        "Services",
+      ])
+      await waitFor(() =>
+        expect(sellMock.reorder).toHaveBeenCalledWith([
+          "cat-cases",
+          "cat-empty",
+          "cat-phones",
+          "cat-cables",
+        ])
+      )
+
+      await user.click(
+        within(sell).getByRole("button", { name: "More for Cables" })
+      )
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Hide from sidebar" })
+      )
+      expect(order()).toEqual([
+        "All items",
+        "Cases (1)",
+        "Phones (1)",
+        "Services",
+      ])
+      await user.click(within(sell).getByRole("button", { name: "Hidden (1)" }))
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Show Cables" })
+      )
+      expect(order()).toContain("Cables (1)")
+      expect(
+        within(sell).queryByRole("button", { name: /Hidden/ })
+      ).not.toBeInTheDocument()
+    } finally {
+      sellMock.variants = []
+      sellMock.categories = []
+    }
+  })
+
+  it("puts back the group's order and says so when the save fails", async () => {
+    setViewport(1024)
+    sellMock.variants = [
+      {
+        id: "a-item",
+        is_active: true,
+        category_id: "cat-a",
+        category_name: "Alpha",
+        category_sort_order: 0,
+      },
+      {
+        id: "b-item",
+        is_active: true,
+        category_id: "cat-b",
+        category_name: "Beta",
+        category_sort_order: 1,
+      },
+    ]
+    sellMock.categories = [
+      { id: "cat-a", name: "Alpha", is_active: true, sort_order: 0 },
+      { id: "cat-b", name: "Beta", is_active: true, sort_order: 1 },
+    ]
+    sellMock.reorder.mockRejectedValueOnce(new Error("Try again."))
+    const failed = vi.spyOn(toast, "error").mockImplementation(() => "")
+    try {
+      const user = userEvent.setup()
+      renderShell({ role: "owner" })
+      const alpha = await screen.findByRole(
+        "link",
+        { name: "Alpha (1)" },
+        { timeout: 3000 }
+      )
+      const sell = alpha.closest('[data-slot="sidebar-group"]') as HTMLElement
+      await user.click(
+        within(sell).getByRole("button", { name: "More for Beta" })
+      )
+      await user.click(await screen.findByRole("menuitem", { name: "Move up" }))
+      await waitFor(() => expect(failed).toHaveBeenCalledWith("Try again."))
+      expect(
+        within(sell)
+          .getAllByRole("link")
+          .map((link) => link.textContent)
+      ).toEqual(["All items", "Alpha (1)", "Beta (1)", "Services"])
+    } finally {
+      failed.mockRestore()
+      sellMock.variants = []
+      sellMock.categories = []
     }
   })
 

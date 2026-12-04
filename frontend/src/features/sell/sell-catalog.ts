@@ -457,3 +457,31 @@ export function sellGridColumns(width: number): number {
 export function quickKeyCardId(key: { kind: string; id: string }): string {
   return `key-${key.kind}-${key.id}`
 }
+
+/** A list with one entry moved to a 0-based place, clamped to the list. */
+export function movedTo<T>(list: readonly T[], from: number, to: number): T[] {
+  const next = [...list]
+  if (from < 0 || from >= next.length) return next
+  const place = Math.min(Math.max(to, 0), next.length - 1)
+  const [entry] = next.splice(from, 1)
+  next.splice(place, 0, entry!)
+  return next
+}
+
+/**
+ * The shop's whole menu order after Home's Sell group rearranged the
+ * sections it shows (owner decision, 4 Dec 2026). The shown sections take
+ * the places they held, in their new order, so sections the group leaves
+ * out (hidden by this person, or with nothing to sell) keep theirs. `full`
+ * is every section id in menu order; ids not in it are ignored.
+ */
+export function arrangedMenuOrder(
+  full: readonly string[],
+  shown: readonly string[]
+): string[] {
+  const known = new Set(full)
+  const moving = [...new Set(shown)].filter((id) => known.has(id))
+  const moved = new Set(moving)
+  let next = 0
+  return full.map((id) => (moved.has(id) ? moving[next++]! : id))
+}
