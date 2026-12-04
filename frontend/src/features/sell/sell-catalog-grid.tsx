@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react"
 import { useWindowVirtualizer } from "@tanstack/react-virtual"
 
@@ -19,7 +20,7 @@ import {
   sellGridColumns,
   type SellProduct,
 } from "./sell-catalog"
-import { SellProductCard } from "./sell-item-card"
+import { SellProductCard, type SellAddons } from "./sell-item-card"
 
 /** The card's inner padding on each side (p-3). */
 const CARD_PADDING = 12
@@ -35,7 +36,9 @@ type Frame = { width: number; top: number }
  * card per product, its sizes on the card, two to six a row as the page's
  * width allows, so the grid reflows as the sidebar is dragged or the cart
  * column comes and goes. Only the rows on screen are drawn, so photos load
- * as staff scroll; the page itself scrolls, not the grid.
+ * as staff scroll; the page itself scrolls, not the grid. An open add-on
+ * panel spans the whole width under its card's row and pushes the rows
+ * below it down; it is part of that row, so the row is measured with it.
  */
 export function SellCatalogGrid({
   label,
@@ -44,9 +47,13 @@ export function SellCatalogGrid({
   inSale,
   plain,
   busy = false,
+  addons,
+  openProduct = null,
+  renderPanel,
   onChoose,
   onAdd,
   onStep,
+  onAddons,
 }: {
   /** The section's name, for the group. */
   label: string
@@ -58,9 +65,20 @@ export function SellCatalogGrid({
   /** Each item's plain line quantity, by item id. */
   plain: ReadonlyMap<string, string>
   busy?: boolean
+  /** Products with add-ons, by product id. */
+  addons?: ReadonlyMap<string, Exclude<SellAddons, "none">>
+  /** The product whose add-on panel is open. */
+  openProduct?: string | null
+  /** The open panel, for the product's chosen size and the row's width. */
+  renderPanel?: (
+    product: SellProduct,
+    chosen: SellVariant,
+    width: number
+  ) => ReactNode
   onChoose: (productId: string, variantId: string) => void
   onAdd: (variant: SellVariant) => void
   onStep: (variant: SellVariant, direction: 1 | -1) => void
+  onAddons?: (productId: string) => void
 }) {
   const gridRef = useRef<HTMLDivElement>(null)
   const [frame, setFrame] = useState<Frame | null>(null)
@@ -112,10 +130,14 @@ export function SellCatalogGrid({
     scrollMargin: frame?.top ?? 0,
   })
 
-  const card = (product: SellProduct) => {
+  const sizeOf = (product: SellProduct) => {
     const chosenId = chosen.get(product.id)
-    const size =
+    return (
       product.sizes.find((item) => item.id === chosenId) ?? defaultSize(product)
+    )
+  }
+  const card = (product: SellProduct) => {
+    const size = sizeOf(product)
     return (
       <SellProductCard
         key={product.id}
@@ -125,12 +147,22 @@ export function SellCatalogGrid({
         quantity={plain.get(size.id) ?? null}
         width={Math.floor(cardWidth - 2 * CARD_PADDING)}
         brandShown={brandShown}
+        addons={addons?.get(product.id) ?? "none"}
+        open={openProduct === product.id}
         onChoose={onChoose}
         onAdd={onAdd}
         onStep={onStep}
+        onAddons={onAddons}
       />
     )
   }
+  // The open panel, across the whole row, after the cards it belongs to.
+  const panel = (product: SellProduct) =>
+    openProduct === product.id && renderPanel ? (
+      <div key={`panel-${product.id}`} className="col-span-full">
+        {renderPanel(product, sizeOf(product), frame?.width ?? 0)}
+      </div>
+    ) : null
 
   const group = {
     ref: gridRef,
@@ -143,10 +175,13 @@ export function SellCatalogGrid({
     return (
       <div
         {...group}
-        className="grid grid-cols-[repeat(auto-fill,minmax(min(10.5rem,calc(50%-0.375rem)),1fr))] gap-3"
+        className="grid grid-flow-dense grid-cols-[repeat(auto-fill,minmax(min(10.5rem,calc(50%-0.375rem)),1fr))] gap-3"
       >
-        {/* The first cards show until the grid is measured. */}
-        {products.slice(0, FIRST_CARDS).map(card)}
+        {/* The first cards show until the grid is measured; an open panel
+            follows its card, and the cards after it fill the row first. */}
+        {products
+          .slice(0, FIRST_CARDS)
+          .flatMap((product) => [card(product), panel(product)])}
       </div>
     )
 
@@ -182,6 +217,7 @@ export function SellCatalogGrid({
           className="grid grid-cols-(--columns) gap-3 pb-3"
         >
           {rows[row.index]?.map(card)}
+          {rows[row.index]?.map(panel)}
         </div>
       ))}
       <div

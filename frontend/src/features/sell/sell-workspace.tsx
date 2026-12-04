@@ -156,13 +156,18 @@ import type {
 
 import { SellCart, type CartLine, type ConversionPreview } from "./sell-cart"
 import {
+  addonDraft,
+  addonsComplete,
+  addonsRequired,
+  chosenOptions,
   optionsKey,
   optionsTotal,
   productOptionGroups,
   withOptionsPrice,
+  type AddonDraft,
   type CartLineOption,
 } from "./item-options"
-import { ItemOptionsDialog } from "./item-options-dialog"
+import { SellAddonPanel } from "./sell-addon-panel"
 import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
 import { SellQuickKeys } from "./sell-quick-keys"
 import { SellTablePicker } from "./sell-table-picker"
@@ -250,7 +255,10 @@ import {
   KEYS_SECTION,
   sectionItems,
   SERVICES_SECTION,
+  sizeLabel,
+  type SellProduct,
 } from "./sell-catalog"
+import { SellSizePicker } from "./sell-item-card"
 import { SellCatalogFilters, SellSectionSelect } from "./sell-catalog-filters"
 import { useCartBeside } from "./use-cart-beside"
 import { SellCatalogGrid } from "./sell-catalog-grid"
@@ -290,8 +298,30 @@ const ADDED_ITEM_MESSAGE =
 
 /** A form for entering an item by hand: a device, a counted item, a service. */
 type SaleEntryKind = "device" | "accessory" | "service"
-/** Add-ons already chosen on a card, so adding asks nothing more. */
-type QuickKeyPreset = { options: CartLineOption[] }
+/**
+ * Add-ons already chosen (none for a card's plain Add) and how many to add,
+ * so adding asks nothing more unless the menu now needs a choice.
+ */
+type QuickKeyPreset = { options: CartLineOption[]; quantity?: string }
+/**
+ * An open add-on panel (owner decision, 4 Dec 2026): under a card's row, or
+ * at the top of the page for a quick key or the item form. Only one is
+ * open; `cancel` settles whoever is waiting for it, `confirm` adds.
+ */
+type AddonsOpen = {
+  token: number
+  place: "card" | "page"
+  productId: string
+  title: string
+  basePrice: string | null
+  groups: OptionGroup[]
+  draft: AddonDraft
+  withQuantity: boolean
+  confirm: (options: CartLineOption[], quantity: string) => void
+  cancel: () => void
+  /** Whether the panel has taken focus since it opened. */
+  focused: boolean
+}
 type SaleEntry = {
   kind: SaleEntryKind
   /** A device item whose card was tapped: the form lists only its units. */
@@ -688,14 +718,77 @@ export function SellWorkspace({
   const chooseSize = useCallback((productId: string, variantId: string) => {
     setChosenSizes((current) => new Map(current).set(productId, variantId))
   }, [])
-  const [optionsPrompt, setOptionsPrompt] = useState<{
-    id: number
-    title: string
-    basePrice: string | null
-    groups: OptionGroup[]
-    settle: (options: CartLineOption[] | null) => void
-  } | null>(null)
-  const optionsPromptId = useRef(0)
+  // The made-to-order items' add-on groups, for the cards' Add-ons chevron.
+  // Adding reads the menu fresh again, so a new required group is not missed.
+  const optionMenu = useQuery({
+    queryKey: keys.optionGroups,
+    queryFn: fetchOptionGroups,
+    staleTime: 30_000,
+  })
+  const cardAddons = useMemo(() => {
+    const found = new Map<string, "optional" | "required">()
+    for (const variant of variants.data ?? []) {
+      if (variant.stock_mode !== "made_to_order") continue
+      const groups = productOptionGroups(
+        optionMenu.data?.groups,
+        variant.product_id
+      )
+      if (groups.length)
+        found.set(
+          variant.product_id,
+          addonsRequired(groups) ? "required" : "optional"
+        )
+    }
+    return found
+  }, [optionMenu.data, variants.data])
+  const [addons, setAddons] = useState<AddonsOpen | null>(null)
+  const addonsRef = useRef<AddonsOpen | null>(null)
+  const addonsToken = useRef(0)
+  /** The open panel has taken focus, so drawn again it does not. */
+  const markAddonsFocused = useCallback(() => {
+    const current = addonsRef.current
+    if (!current || current.focused) return
+    const next = { ...current, focused: true }
+    addonsRef.current = next
+    setAddons(next)
+  }, [])
+  /**
+   * Opens a panel (closing any other, whose waiter hears a cancel) or with
+   * null closes the open one. `settled` closes without a cancel, after an
+   * add.
+   */
+  function showAddons(
+    next: Omit<AddonsOpen, "token" | "focused"> | null,
+    settled = false
+  ) {
+    const previous = addonsRef.current
+    addonsToken.current += 1
+    const opened = next
+      ? { ...next, token: addonsToken.current, focused: false }
+      : null
+    addonsRef.current = opened
+    setAddons(opened)
+    if (previous && !settled) previous.cancel()
+    // Closing a card's panel puts the keyboard back on its chevron, unless
+    // something else (another panel, the cart) has taken it meanwhile.
+    if (!next && previous?.place === "card")
+      requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (active && active !== document.body && active.isConnected) return
+        document
+          .getElementById(`sell-addons-toggle-${previous.productId}`)
+          ?.focus({ preventScroll: true })
+      })
+  }
+  function changeAddonDraft(draft: AddonDraft) {
+    const current = addonsRef.current
+    if (!current) return
+    const next = { ...current, draft }
+    addonsRef.current = next
+    setAddons(next)
+  }
+  // Leaving Sell answers a waiting form with a cancel.
+  useEffect(() => () => addonsRef.current?.cancel(), [])
   // The committed cart, read after an await so a slow add never works from
   // the cart as it was when the add started.
   const committedLines = useRef<CartLine[]>(lines)
@@ -1371,16 +1464,17 @@ export function SellWorkspace({
     const groups = productOptionGroups(menu.groups, variant.product_id)
     if (groups.length === 0) return undefined
     return new Promise((resolve) => {
-      optionsPromptId.current += 1
-      setOptionsPrompt({
-        id: optionsPromptId.current,
+      showAddons({
+        place: "page",
+        productId: variant.product_id,
         title,
         basePrice,
         groups,
-        settle: (options) => {
-          setOptionsPrompt(null)
-          resolve(options)
-        },
+        draft: addonDraft(),
+        // The form has its own quantity.
+        withQuantity: false,
+        confirm: (options) => resolve(options),
+        cancel: () => resolve(null),
       })
     })
   }
@@ -1748,14 +1842,97 @@ export function SellWorkspace({
       else flushSync(() => removeLine(line.key))
     })
   }
+  /** The open card's panel, drawn by the grid under the card's row. */
+  function cardAddonPanel(
+    product: SellProduct,
+    chosen: SellVariant,
+    width: number
+  ) {
+    const open = addons
+    if (open?.place !== "card" || open.productId !== product.id) return null
+    const title =
+      product.sizes.length > 1
+        ? `${chosen.product_name} ${sizeLabel(chosen)}`
+        : chosen.product_name
+    // The panel's padding, and its two columns from sm up.
+    const room = width >= 640 ? width / 2 - 38 : width - 32
+    return (
+      <SellAddonPanel
+        id={`sell-addons-${product.id}`}
+        title={title}
+        basePrice={chosen.base_selling_price}
+        groups={open.groups}
+        draft={open.draft}
+        onDraftChange={changeAddonDraft}
+        autoFocus={!open.focused}
+        onFocused={markAddonsFocused}
+        sizes={
+          product.sizes.length > 1 ? (
+            <SellSizePicker
+              product={product}
+              chosen={chosen}
+              width={Math.floor(room)}
+              onChoose={chooseSize}
+            />
+          ) : undefined
+        }
+        withQuantity
+        onCancel={() => showAddons(null)}
+        onConfirm={(options, quantity) => {
+          showAddons(null, true)
+          pickCatalogItem(chosen, { options, quantity })
+        }}
+      />
+    )
+  }
+  /** A card's Add-ons chevron: opens its panel under the row, or closes it. */
+  function toggleCardAddons(productId: string) {
+    const open = addonsRef.current
+    if (open?.place === "card" && open.productId === productId) {
+      showAddons(null)
+      return
+    }
+    const groups = productOptionGroups(optionMenu.data?.groups, productId)
+    if (!groups.length) return
+    setAddedItemMessage("")
+    setQuickKeyError(null)
+    showAddons({
+      place: "card",
+      productId,
+      title:
+        variants.data?.find((item) => item.product_id === productId)
+          ?.product_name ?? "",
+      // The card's chosen size gives the price and the item.
+      basePrice: null,
+      groups,
+      draft: addonDraft(),
+      withQuantity: true,
+      confirm: () => {},
+      cancel: () => {},
+    })
+  }
   // Cards are memoized; stable callbacks keep a cart change from redrawing
   // every card.
-  const catalogActions = useRef({ pickCatalogItem, stepCatalogItem })
-  useEffect(() => {
-    catalogActions.current = { pickCatalogItem, stepCatalogItem }
+  const catalogActions = useRef({
+    pickCatalogItem,
+    stepCatalogItem,
+    toggleCardAddons,
   })
+  useEffect(() => {
+    catalogActions.current = {
+      pickCatalogItem,
+      stepCatalogItem,
+      toggleCardAddons,
+    }
+  })
+  // A card's Add adds the size alone; its add-ons come from its panel.
   const onPickCatalogItem = useCallback(
-    (variant: SellVariant) => catalogActions.current.pickCatalogItem(variant),
+    (variant: SellVariant) =>
+      catalogActions.current.pickCatalogItem(variant, { options: [] }),
+    []
+  )
+  const onCardAddons = useCallback(
+    (productId: string) => catalogActions.current.toggleCardAddons(productId),
     []
   )
   const onStepCatalogItem = useCallback(
@@ -1769,6 +1946,7 @@ export function SellWorkspace({
    * page shows its section again. The cart is never touched.
    */
   function openEntry(kind: SaleEntryKind | null) {
+    if (addonsRef.current) showAddons(null)
     setEntry(kind ? { kind } : null)
     setAddedItemMessage("")
     setQuickKeyError(null)
@@ -1841,13 +2019,52 @@ export function SellWorkspace({
         flushSync(() => setLines((current) => [...current, line]))
       } else {
         const title = itemTitles.get(key.id) ?? key.name
-        // A card's own add-ons (none for its Add) skip the question.
-        const options = preset
-          ? preset.options.length
-            ? preset.options
-            : undefined
-          : await pickItemOptions(key.id, title, resolved.price)
-        if (options === null) return
+        const quantity = preset?.quantity ?? "1"
+        let options: CartLineOption[] | undefined = preset?.options.length
+          ? preset.options
+          : undefined
+        const variant = variants.data?.find((item) => item.id === key.id)
+        if (variant?.stock_mode === "made_to_order") {
+          // The menu is read fresh enough that a new required group, or a
+          // choice taken off it, is never skipped.
+          const menu = await queryClient.fetchQuery({
+            queryKey: keys.optionGroups,
+            queryFn: fetchOptionGroups,
+            staleTime: 30_000,
+          })
+          const groups = productOptionGroups(menu.groups, variant.product_id)
+          if (groups.length) {
+            const draft = addonDraft(preset?.options, groups)
+            const current = chosenOptions(groups, draft.selected)
+            // A key asks every time; a card's choices ask only when they
+            // no longer fit the menu.
+            if (
+              !preset ||
+              current.length !== preset.options.length ||
+              !addonsComplete(groups, draft.selected)
+            ) {
+              if (customerChanged()) {
+                setQuickKeyError(CART_CHANGED_DURING_ADD_MESSAGE)
+                return
+              }
+              showAddons({
+                place: "page",
+                productId: variant.product_id,
+                title,
+                basePrice: resolved.price,
+                groups,
+                draft: { ...draft, quantity: Number(quantity) || 1 },
+                withQuantity: true,
+                confirm: (chosen, count) =>
+                  tapQuickKey(key, { options: chosen, quantity: count }),
+                cancel: () => {},
+              })
+              return
+            }
+            // The menu's own names and prices, in its order.
+            options = current.length ? current : undefined
+          }
+        }
         if (customerChanged()) {
           setQuickKeyError(CART_CHANGED_DURING_ADD_MESSAGE)
           return
@@ -1856,7 +2073,7 @@ export function SellWorkspace({
           lines: committedLines.current,
           variantId: key.id,
           packVersionId: undefined,
-          quantity: "1",
+          quantity,
           unitPrice: options
             ? addMoney(resolved.price, optionsTotal(options))
             : resolved.price,
@@ -1882,9 +2099,9 @@ export function SellWorkspace({
         } else {
           const line = accessoryLineAtPrice({
             variantId: key.id,
-            quantity: "1",
+            quantity,
             priced,
-            variant: variants.data?.find((variant) => variant.id === key.id),
+            variant,
             title,
             stockPrecisionClass: precision,
           })
@@ -3600,6 +3817,25 @@ export function SellWorkspace({
                         ) : null}
                       </ToggleGroup>
                     </div>
+                    {addons?.place === "page" ? (
+                      <SellAddonPanel
+                        id="sell-addons-page"
+                        title={addons.title}
+                        basePrice={addons.basePrice}
+                        groups={addons.groups}
+                        draft={addons.draft}
+                        onDraftChange={changeAddonDraft}
+                        autoFocus={!addons.focused}
+                        onFocused={markAddonsFocused}
+                        withQuantity={addons.withQuantity}
+                        onCancel={() => showAddons(null)}
+                        onConfirm={(options, quantity) => {
+                          const open = addons
+                          showAddons(null, true)
+                          open.confirm(options, quantity)
+                        }}
+                      />
+                    ) : null}
                     {shownItemTab === "keys" ? (
                       <section
                         aria-label="Quick keys"
@@ -3645,9 +3881,17 @@ export function SellWorkspace({
                               inSale={catalogCounts.inSale}
                               plain={catalogCounts.plain}
                               busy={quickKeysBusy > 0}
+                              addons={cardAddons}
+                              openProduct={
+                                addons?.place === "card"
+                                  ? addons.productId
+                                  : null
+                              }
+                              renderPanel={cardAddonPanel}
                               onChoose={chooseSize}
                               onAdd={onPickCatalogItem}
                               onStep={onStepCatalogItem}
+                              onAddons={onCardAddons}
                             />
                           ) : (
                             <p className="text-sm text-muted-foreground">
@@ -4803,17 +5047,6 @@ export function SellWorkspace({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {optionsPrompt ? (
-        <ItemOptionsDialog
-          key={optionsPrompt.id}
-          open
-          title={optionsPrompt.title}
-          basePrice={optionsPrompt.basePrice}
-          groups={optionsPrompt.groups}
-          onCancel={() => optionsPrompt.settle(null)}
-          onConfirm={(options) => optionsPrompt.settle(options)}
-        />
-      ) : null}
     </>
   )
 }

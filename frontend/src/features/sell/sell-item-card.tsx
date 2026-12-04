@@ -1,5 +1,5 @@
 import { memo } from "react"
-import { PlusSignIcon } from "@hugeicons/core-free-icons"
+import { ArrowDown01Icon, PlusSignIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { IconTile } from "@/components/icon-tile"
@@ -138,13 +138,18 @@ export function SellSizePicker({
   )
 }
 
+/** Whether a product has add-ons, and whether one must be chosen. */
+export type SellAddons = "none" | "optional" | "required"
+
 /**
  * One product on the Sell page (owner decision, 4 Dec 2026). Every card is
  * the same size, its parts always in the same place: a 4:3 cover with its
  * stock and "in sale" chips, one line for the second-language name or the
  * brand, a name two lines tall, the chosen size's price, the sizes, and Add,
  * which turns into a stepper once the size is in the sale. Tapping the
- * cover adds one, as Add does.
+ * cover adds one, as Add does. A product with add-ons has a chevron beside
+ * Add that opens its add-on panel under the card's row; when a choice is
+ * required, Add opens the panel too.
  */
 export const SellProductCard = memo(function SellProductCard({
   product,
@@ -153,9 +158,12 @@ export const SellProductCard = memo(function SellProductCard({
   quantity,
   width,
   brandShown,
+  addons = "none",
+  open = false,
   onChoose,
   onAdd,
   onStep,
+  onAddons,
 }: {
   product: SellProduct
   /** The size the card shows. */
@@ -168,9 +176,13 @@ export const SellProductCard = memo(function SellProductCard({
   width: number
   /** Whether the list mixes brands, so the brand says something. */
   brandShown: boolean
+  addons?: SellAddons
+  /** Whether the card's add-on panel is open under its row. */
+  open?: boolean
   onChoose: (productId: string, variantId: string) => void
   onAdd: (variant: SellVariant) => void
   onStep: (variant: SellVariant, direction: 1 | -1) => void
+  onAddons?: (productId: string) => void
 }) {
   const stock = stockNote(chosen)
   const soldOut = Boolean(chosen.sold_out)
@@ -178,11 +190,15 @@ export const SellProductCard = memo(function SellProductCard({
   const meta = chosen.local_name?.trim() || brand
   const name = chosen.product_name
   const title = product.sizes.length > 1 ? `${name} ${sizeLabel(chosen)}` : name
+  // A required choice cannot be skipped, so Add asks for it first.
+  const add = () =>
+    addons === "required" && onAddons ? onAddons(product.id) : onAdd(chosen)
   return (
     <RecordPanel
       variant="item"
       data-slot="sell-item-card"
       data-product={product.id}
+      data-open={open || undefined}
       className="flex flex-col"
     >
       <div className="relative aspect-4/3 overflow-hidden bg-muted">
@@ -193,7 +209,7 @@ export const SellProductCard = memo(function SellProductCard({
           tabIndex={-1}
           aria-hidden="true"
           disabled={soldOut}
-          onClick={() => onAdd(chosen)}
+          onClick={add}
           className="flex size-full cursor-pointer items-center justify-center disabled:cursor-default"
         >
           <SellItemPicture variant={chosen} />
@@ -223,13 +239,13 @@ export const SellProductCard = memo(function SellProductCard({
           {name}
         </span>
         <span className="mt-1 flex h-5 min-w-0 items-baseline gap-2 text-sm leading-5">
-          <span className="font-semibold tabular-nums">
+          <span className="shrink-0 font-semibold whitespace-nowrap tabular-nums">
             {chosen.base_selling_price
               ? formatMoney(chosen.base_selling_price)
               : null}
           </span>
           {stock?.tone === "muted" ? (
-            <span className="truncate text-xs text-muted-foreground">
+            <span className="min-w-0 truncate text-xs text-muted-foreground">
               {stock.text}
             </span>
           ) : null}
@@ -242,7 +258,26 @@ export const SellProductCard = memo(function SellProductCard({
             onChoose={onChoose}
           />
         </div>
-        <div className="mt-2 flex h-8 min-w-0 items-center md:h-7">
+        <div className="mt-2 flex h-8 min-w-0 items-center gap-2 md:h-7">
+          {addons !== "none" && onAddons ? (
+            <Button
+              type="button"
+              variant={open ? "secondary" : "outline"}
+              size="icon-sm"
+              id={`sell-addons-toggle-${product.id}`}
+              aria-label={`Add-ons for ${name}`}
+              aria-expanded={open}
+              aria-controls={open ? `sell-addons-${product.id}` : undefined}
+              disabled={soldOut}
+              onClick={() => onAddons(product.id)}
+            >
+              <HugeiconsIcon
+                icon={ArrowDown01Icon}
+                aria-hidden="true"
+                className={open ? "rotate-180" : undefined}
+              />
+            </Button>
+          ) : null}
           {quantity !== null ? (
             <CountStepper
               label={title}
@@ -254,10 +289,10 @@ export const SellProductCard = memo(function SellProductCard({
               type="button"
               variant="outline"
               size="sm"
-              className="w-full"
+              className="min-w-0 flex-1"
               aria-label={`Add ${title}`}
               disabled={soldOut}
-              onClick={() => onAdd(chosen)}
+              onClick={add}
             >
               <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
               {soldOut ? "Sold out" : "Add"}

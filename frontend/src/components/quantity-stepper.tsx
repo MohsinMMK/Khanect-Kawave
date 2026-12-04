@@ -135,15 +135,22 @@ export function CountStepper({
   count,
   onStep,
   disabled,
+  removes = true,
 }: {
   /** The item's name, for the group's and buttons' accessible names. */
   label: string
   count: string
   onStep: (direction: 1 | -1) => void
   disabled?: boolean
+  /**
+   * Whether stepping down from one removes the item (a card's line). A
+   * count still being chosen (an add-on panel's) stops at one instead.
+   */
+  removes?: boolean
 }) {
   const t = useT()
-  const last = Number(count) <= 1
+  const atOne = Number(count) <= 1
+  const last = removes && atOne
   return (
     <div
       role="group"
@@ -160,7 +167,7 @@ export function CountStepper({
             ? t("shell.quantity.remove", { label })
             : t("shell.quantity.decrease", { label })
         }
-        disabled={disabled}
+        disabled={disabled || (atOne && !removes)}
         onClick={() => onStep(-1)}
       >
         <HugeiconsIcon

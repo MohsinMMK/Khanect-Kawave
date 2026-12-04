@@ -1,0 +1,249 @@
+import { foundationDateReadiness } from "@/test/transaction-date-fixtures"
+import { screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
+import {
+  json,
+  registerSellWorkspaceTestHooks,
+  renderSellWorkspace,
+  sellVariantList,
+  openEntry,
+} from "./sell-workspace.test-support"
+import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
+
+vi.mock("@/lib/api", async (importOriginal) =>
+  (await import("./sell-workspace.test-mocks")).saleApiMock(importOriginal)
+)
+vi.mock("@/components/ui/sidebar", async () =>
+  (await import("./sell-workspace.test-mocks")).sidebarMock()
+)
+
+registerSellWorkspaceTestHooks()
+
+// The size segments watch their own width.
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+})
+
+const coffee = { category_id: "coffee", category_name: "Coffee" }
+const made = {
+  tracking_mode: "quantity",
+  stock_mode: "made_to_order",
+  base_unit_symbol: "ea",
+  ...coffee,
+}
+
+// A café: Americano in two sizes needs a milk and may take extras; a flat
+// white may take extras; water has none.
+function stubCafe({ milkRequired = true } = {}) {
+  const fetchMock = vi.fn(async (input: string) => {
+    if (input.endsWith("/api/transaction-date"))
+      return json(foundationDateReadiness("2026-12-04"))
+    if (input.endsWith("/api/auth/me"))
+      return json({ id: "owner", username: "owner", role: "owner" })
+    if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
+    if (input.endsWith("/api/option-groups"))
+      return json({
+        can_edit: false,
+        groups: [
+          {
+            id: "milk",
+            name: "Milk",
+            min_choices: milkRequired ? 1 : 0,
+            max_choices: 1,
+            product_ids: ["americano"],
+            choices: [
+              { id: "whole", name: "Whole", price: "0.00" },
+              { id: "oat", name: "Oat", price: "2.00" },
+            ],
+          },
+          {
+            id: "extras",
+            name: "Extras",
+            min_choices: 0,
+            max_choices: 2,
+            product_ids: ["americano", "flat-white"],
+            choices: [
+              { id: "shot", name: "Extra shot", price: "3.00" },
+              { id: "syrup", name: "Syrup", price: "2.00" },
+              { id: "cream", name: "Cream", price: "1.00" },
+            ],
+          },
+        ],
+      })
+    if (input.endsWith("/api/pos/sell-variants"))
+      return sellVariantList([
+        {
+          id: "americano-s",
+          product_id: "americano",
+          sku: "AM-S",
+          name: "Small",
+          product_name: "Americano",
+          base_selling_price: "12.00",
+          ...made,
+        },
+        {
+          id: "americano-m",
+          product_id: "americano",
+          sku: "AM-M",
+          name: "Medium",
+          product_name: "Americano",
+          base_selling_price: "15.00",
+          ...made,
+        },
+        {
+          id: "flat-white",
+          product_id: "flat-white",
+          sku: "FW",
+          name: "Flat white",
+          product_name: "Flat white",
+          base_selling_price: "16.00",
+          ...made,
+        },
+        {
+          id: "water",
+          product_id: "water",
+          sku: "WATER",
+          name: "Water",
+          product_name: "Water",
+          tracking_mode: "quantity",
+          base_unit_symbol: "ea",
+          base_selling_price: "3.00",
+          on_hand: "20",
+          ...coffee,
+        },
+      ])
+    if (input.includes("/api/pricing/resolve")) {
+      const price = input.includes("americano-m")
+        ? "15.00"
+        : input.includes("flat-white")
+          ? "16.00"
+          : input.includes("water")
+            ? "3.00"
+            : "12.00"
+      return json({
+        price,
+        source_type: "base",
+        source_label: "Base selling price",
+        price_group_id: null,
+      })
+    }
+    return json([])
+  })
+  vi.stubGlobal("fetch", fetchMock)
+  return fetchMock
+}
+
+async function browse(user: ReturnType<typeof userEvent.setup>) {
+  await openEntry(user, "browse")
+  return screen.findByRole("group", { name: "All items" })
+}
+
+function card(grid: HTMLElement, name: string) {
+  return within(grid)
+    .getByRole("button", { name: `Add-ons for ${name}` })
+    .closest<HTMLElement>('[data-slot="sell-item-card"]')!
+}
+
+describe("sell add-on panel", () => {
+  it("opens under the card for a required choice and adds what was chosen", async () => {
+    stubCafe()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    const grid = await browse(user)
+    await within(grid).findByRole("button", { name: "Add-ons for Americano" })
+
+    // Add asks for the milk first, in place: no pop-up.
+    await user.click(
+      within(grid).getByRole("button", { name: "Add Americano Small" })
+    )
+    const panel = await within(grid).findByRole("region", {
+      name: "Add-ons for Americano Small",
+    })
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(panel).toHaveFocus()
+    expect(
+      within(grid).getByRole("button", { name: "Add-ons for Americano" })
+    ).toHaveAttribute("aria-expanded", "true")
+
+    // Nothing is added until the milk is chosen.
+    await user.click(within(panel).getByRole("button", { name: /Add to sale/ }))
+    expect(within(panel).getByText("Choose Milk.")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open cart, 0 items" })
+    ).toBeInTheDocument()
+
+    await user.click(within(panel).getByRole("button", { name: /Oat/ }))
+    await user.click(within(panel).getByRole("button", { name: /Extra shot/ }))
+    // The panel's own count: two of them.
+    await user.click(
+      within(panel).getByRole("button", {
+        name: "Increase quantity for Americano Small",
+      })
+    )
+    // (12.00 + 2.00 + 3.00) × 2
+    const confirm = within(panel).getByRole("button", { name: /Add to sale/ })
+    expect(confirm).toHaveTextContent("34.00")
+    await user.click(confirm)
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Open cart, 1 item" })
+      ).toBeInTheDocument()
+    )
+    expect(within(grid).queryByRole("region")).toBeNull()
+    expect(card(grid, "Americano")).toHaveTextContent("2 in sale")
+    await waitFor(() =>
+      expect(
+        within(grid).getByRole("button", { name: "Add-ons for Americano" })
+      ).toHaveFocus()
+    )
+  })
+
+  it("adds the item alone from Add, and the chevron opens and Escape closes its panel", async () => {
+    stubCafe()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    const grid = await browse(user)
+    const toggle = await within(grid).findByRole("button", {
+      name: "Add-ons for Flat white",
+    })
+    // Water has no add-ons, so no chevron.
+    expect(
+      within(grid).queryByRole("button", { name: "Add-ons for Water" })
+    ).toBeNull()
+
+    await user.click(
+      within(grid).getByRole("button", { name: "Add Flat white" })
+    )
+    await waitFor(() =>
+      expect(
+        within(card(grid, "Flat white")).getByText("1 in sale")
+      ).toBeInTheDocument()
+    )
+    expect(within(grid).queryByRole("region")).toBeNull()
+
+    await user.click(toggle)
+    const panel = await within(grid).findByRole("region", {
+      name: "Add-ons for Flat white",
+    })
+    // Two extras at most: the third waits.
+    await user.click(within(panel).getByRole("button", { name: /Extra shot/ }))
+    await user.click(within(panel).getByRole("button", { name: /Syrup/ }))
+    expect(within(panel).getByRole("button", { name: /Cream/ })).toBeDisabled()
+
+    await user.keyboard("{Escape}")
+    expect(within(grid).queryByRole("region")).toBeNull()
+    await waitFor(() => expect(toggle).toHaveFocus())
+    expect(
+      screen.getByRole("button", { name: "Open cart, 1 item" })
+    ).toBeInTheDocument()
+  })
+})

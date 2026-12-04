@@ -169,3 +169,42 @@ export function restoreHeldOptions(
   }
   return { options, missing }
 }
+
+/**
+ * What staff have chosen so far in an add-on panel: each group's choices,
+ * how many to add, and whether they have tried to add yet (so a missing
+ * required choice shows its words only after a try).
+ */
+export type AddonDraft = {
+  selected: Readonly<Record<string, readonly string[]>>
+  quantity: number
+  tried: boolean
+}
+
+/** A fresh panel's draft, starting from choices already made, if any. */
+export function addonDraft(
+  options: readonly { id: string }[] = [],
+  groups: readonly OptionGroup[] = []
+): AddonDraft {
+  const selected: Record<string, string[]> = {}
+  for (const option of options) {
+    const group = groups.find((candidate) =>
+      candidate.choices.some((choice) => choice.id === option.id)
+    )
+    if (group) selected[group.id] = [...(selected[group.id] ?? []), option.id]
+  }
+  return { selected, quantity: 1, tried: false }
+}
+
+/** Whether every group has what it needs, so the choices can be added. */
+export function addonsComplete(
+  groups: readonly OptionGroup[],
+  selected: Readonly<Record<string, readonly string[]>>
+): boolean {
+  return groups.every((group) => groupNeeds(group, selected[group.id]) === null)
+}
+
+/** Whether any group must be chosen before the item can be added. */
+export function addonsRequired(groups: readonly OptionGroup[]): boolean {
+  return groups.some((group) => group.min_choices > 0)
+}
