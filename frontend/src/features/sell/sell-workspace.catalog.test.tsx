@@ -10,6 +10,9 @@ import {
   findPageScan,
   openEntry,
   openedEntry,
+  cartPane,
+  showCart,
+  showItems,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -145,7 +148,7 @@ describe("sell photo cards", () => {
     ).toBeDisabled()
 
     await user.click(addCase)
-    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart, 1 item" })
     await waitFor(() => expect(caseCard).toHaveTextContent("1 in sale"))
     // Add turns into a stepper that changes the same line.
     await user.click(
@@ -163,7 +166,7 @@ describe("sell photo cards", () => {
         name: "Remove Clear case from the sale",
       })
     )
-    await screen.findByRole("button", { name: "Open cart, 0 items" })
+    await screen.findByRole("button", { name: "Cart, 0 items" })
     expect(
       within(grid).getByRole("button", { name: "Add Clear case" })
     ).toBeInTheDocument()
@@ -187,7 +190,7 @@ describe("sell photo cards", () => {
       )
     ).toBe(false)
     expect(
-      screen.getByRole("button", { name: "Open cart, 0 items" })
+      screen.getByRole("button", { name: "Cart, 0 items" })
     ).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "All devices" }))
@@ -204,7 +207,7 @@ describe("sell photo cards", () => {
 
     // A phone's IMEI adds that unit at its saved price, staying on the cards.
     await user.keyboard("356000000000001{Enter}")
-    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart, 1 item" })
     expect(openedEntry()).toBe("browse")
     await waitFor(() => expect(scan).toHaveFocus())
     expect(scan).toHaveValue("")
@@ -225,7 +228,7 @@ describe("sell photo cards", () => {
     expect(screen.getByText(/Barcode not found/)).toBeInTheDocument()
   })
 
-  it("offers Discard in the sale's More menu on a phone, not its footer", async () => {
+  it("opens the cart in the items' place on a phone, with Discard in its bar", async () => {
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
       value: 375,
@@ -234,13 +237,25 @@ describe("sell photo cards", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     await findPageScan()
-    await user.click(screen.getByRole("button", { name: "More sale actions" }))
+    // A phone opens on the items, the cart closed, its bar nowhere.
+    expect(screen.queryByRole("region", { name: "Cart" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull()
+
+    await showCart(user)
+    expect(cartPane()).toBeInTheDocument()
+    expect(screen.queryByRole("textbox", { name: "Scan" })).toBeNull()
     await user.click(
-      await screen.findByRole("menuitem", { name: "Discard sale" })
+      within(cartPane()).getByRole("button", { name: "Discard" })
     )
     expect(
       await screen.findByRole("alertdialog", { name: /discard/i })
     ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Keep editing" }))
+
+    // Closing the cart brings the same items back.
+    await showItems(user)
+    expect(screen.queryByRole("region", { name: "Cart" })).toBeNull()
+    expect(await findPageScan()).toBeInTheDocument()
   })
 
   it("adds what the camera reads from the scan field", async () => {
@@ -254,7 +269,7 @@ describe("sell photo cards", () => {
         name: "Read code in Scan IMEI, serial or barcode",
       })
     )
-    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart, 1 item" })
     expect(openedEntry()).toBe("browse")
   })
 

@@ -31,9 +31,9 @@ import {
   sellVariant,
   sellVariantList,
   chooseService,
-  entryOffered,
   findEntryOffered,
   openEntry,
+  reviewBack,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -372,15 +372,16 @@ describe("sequential sale", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     expect(
-      await screen.findByRole("button", { name: "Open cart, 0 items" })
+      await screen.findByRole("button", { name: "Cart, 0 items" })
     ).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Open cart, 0 items" }))
+    await openCart(user, 0)
     expect(
       screen.getByRole("button", { name: "Continue to payment" })
     ).toBeDisabled()
     const policyHelp = screen.getByRole("button", { name: "Sale policies" })
     expect(screen.queryByText("Tax information")).not.toBeInTheDocument()
     // The trigger also opens on hover; a bare click avoids racing its delay.
+    policyHelp.focus()
     fireEvent.click(policyHelp)
     expect(await screen.findByText("Tax information")).toBeInTheDocument()
     expect(screen.getByText(/No tax is currently applied/)).toBeInTheDocument()
@@ -394,7 +395,10 @@ describe("sequential sale", () => {
     await user.click(screen.getByRole("button", { name: "Add service" }))
     await openCart(user, 1)
     await continueToPayment(user)
-    expect(entryOffered("service")).toBe(false)
+    // Wide, the items stay in sight beside the review but out of reach.
+    expect(
+      screen.getByRole("group", { name: "Add sale items", hidden: true })
+    ).toHaveAttribute("inert")
     expect(screen.getByText("Amount due")).toBeInTheDocument()
     await openMoreDetails(user)
     await user.click(screen.getByLabelText("Accounting period"))
@@ -416,7 +420,7 @@ describe("sequential sale", () => {
         screen.getByRole("button", { name: "Complete sale" })
       ).toBeEnabled()
     )
-    await user.click(screen.getByRole("button", { name: "Back" }))
+    await user.click(reviewBack())
     expect(screen.queryByText("Amount due")).not.toBeInTheDocument()
     await openCart(user, 1)
     expect(
@@ -697,7 +701,7 @@ describe("sequential sale", () => {
     )
 
     await waitFor(() => expect(customer).toBeDisabled())
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    expect(reviewBack()).toBeDisabled()
     expect(screen.getByText("Refreshing customer pricing…")).toBeInTheDocument()
     finishRepricing?.(
       json({
@@ -970,7 +974,7 @@ describe("sequential sale", () => {
       await user.click(add)
       await openCart(user, 1)
       expect(
-        screen.getByRole("button", { name: "Open cart, 1 item" })
+        screen.getByRole("button", { name: "Cart, 1 item" })
       ).toBeInTheDocument()
     }
 
@@ -1060,7 +1064,7 @@ describe("sequential sale", () => {
     })
     await openCart(user, 1)
     expect(
-      screen.getByRole("button", { name: "Open cart, 1 item" })
+      screen.getByRole("button", { name: "Cart, 1 item" })
     ).toBeInTheDocument()
     expect(resolveCalls).toBe(2)
   })
@@ -1213,7 +1217,7 @@ describe("sequential sale", () => {
       })
       await openCart(user, 1)
       expect(
-        screen.getByRole("button", { name: "Open cart, 1 item" })
+        screen.getByRole("button", { name: "Cart, 1 item" })
       ).toBeInTheDocument()
       expect(deviceRequests).toBe(2)
     }

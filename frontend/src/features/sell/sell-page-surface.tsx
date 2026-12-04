@@ -6,14 +6,18 @@ import {
   WorkspaceToolbar,
   type WorkspaceToolbarMoreAction,
 } from "@/components/workspace-toolbar"
+import { cn } from "@/lib/utils"
+
 import { useSellPageSlot } from "./sell-page-slot"
 
 /**
  * The sale's page frame on the Sell page: the shared title band (the task's
- * name, its icon and the posted number), the body, then the footer band with
- * the total and the sale's one main action. It draws into the Sell page's
- * body, so the sale keeps its state while staff visit other pages and shows
- * again when they come back.
+ * name, its icon and the posted number) over a body that fills the rest of
+ * the screen. The band never scrolls (owner direction, 4 Dec 2026). A
+ * `scroll` body scrolls itself (held sales, loading); a `fill` body lays out
+ * its own panes, as the sale does with its items and its cart. It draws into
+ * the Sell page's body, so the sale keeps its state while staff visit other
+ * pages and shows again when they come back.
  */
 export function SellPageSurface({
   open,
@@ -22,7 +26,7 @@ export function SellPageSurface({
   icon,
   actions,
   moreActions,
-  footer,
+  body = "scroll",
   pending = false,
   children,
 }: {
@@ -32,7 +36,7 @@ export function SellPageSurface({
   icon: IconSvgElement
   actions?: ReactNode
   moreActions?: readonly WorkspaceToolbarMoreAction[]
-  footer?: ReactNode
+  body?: "scroll" | "fill"
   pending?: boolean
   children: ReactNode
 }) {
@@ -43,7 +47,7 @@ export function SellPageSurface({
       aria-label={title}
       aria-busy={pending || undefined}
       data-slot="sell-page"
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-4"
     >
       <WorkspaceToolbar
         titleBand
@@ -56,15 +60,16 @@ export function SellPageSurface({
         moreActions={moreActions}
         moreLabel="More sale actions"
       />
-      <div className="min-w-0">{children}</div>
-      {footer ? (
-        <div
-          data-slot="sell-page-footer"
-          className="sticky bottom-0 z-10 border-t border-border bg-background"
-        >
-          {footer}
-        </div>
-      ) : null}
+      <div
+        data-slot="sell-page-body"
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col",
+          body === "scroll" &&
+            "no-scrollbar scroll-fade-y gap-4 overflow-y-auto overscroll-contain pb-6"
+        )}
+      >
+        {children}
+      </div>
     </section>
   )
   return slot === undefined ? page : createPortal(page, slot)

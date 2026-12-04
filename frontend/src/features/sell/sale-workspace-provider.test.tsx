@@ -26,7 +26,13 @@ import { sessionRuntime } from "@/lib/session-runtime"
 import { SaleWorkspaceProvider } from "./sale-workspace-provider"
 import { SellPage } from "./sell-page"
 import { useNewSale } from "./use-new-sale"
-import { chooseService, findEntryOffered } from "./sell-workspace.test-support"
+import {
+  chooseService,
+  findEntryOffered,
+  layOutSale,
+  restoreSaleLayout,
+  reviewBack,
+} from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
 // The first load of the lazy workspace takes a moment, as a first download
@@ -65,6 +71,7 @@ beforeEach(() => {
   postedKeys = []
   holdPost = null
   Element.prototype.scrollIntoView = vi.fn()
+  layOutSale()
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -102,7 +109,10 @@ beforeEach(() => {
     })
   )
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  restoreSaleLayout()
+  vi.unstubAllGlobals()
+})
 
 function SaleControls() {
   const { openSale, sellTo } = useNewSale()
@@ -427,7 +437,7 @@ describe("global sale workspace", () => {
       ).findByRole("button", { name: "New sale" })
     )
     expect(
-      await screen.findByRole("button", { name: "Open cart, 0 items" })
+      await screen.findByRole("button", { name: "Cart, 0 items" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Continue to payment" })
@@ -500,7 +510,7 @@ describe("global sale workspace", () => {
     expect(
       screen.getByRole("region", { name: "Review sale" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    expect(reviewBack()).toBeDisabled()
     holdPost = null
     await user.click(screen.getByRole("button", { name: "Try again" }))
     await screen.findByRole("heading", { name: "Sale complete" })

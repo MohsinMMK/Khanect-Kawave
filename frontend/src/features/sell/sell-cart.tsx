@@ -121,7 +121,6 @@ export const SellCart = memo(function SellCart({
   devicesShown = true,
   onSaveNote,
   onNoteInvalid,
-  beside = false,
   images,
   addonItems,
   addonsOpenKey = null,
@@ -147,11 +146,6 @@ export const SellCart = memo(function SellCart({
   onSaveNote?: (key: string, note: string) => void
   /** A line's note field holds a refused note (true) or no longer does. */
   onNoteInvalid?: (key: string, invalid: boolean) => void
-  /**
-   * The cart sits in a column beside the items, so its lines may take the
-   * column's height instead of showing three and scrolling.
-   */
-  beside?: boolean
   /** Each item's photo, by item id, for the line's thumbnail. */
   images?: ReadonlyMap<string, string>
   /** Items with add-ons, whose lines can change them in place. */
@@ -161,7 +155,6 @@ export const SellCart = memo(function SellCart({
   addonPanel?: ReactNode
   onAddons?: (key: string) => void
 }) {
-  const panelRef = useRef<HTMLElement | null>(null)
   // Lines save on their own; checkout stays locked while any of them is
   // saving, and the cart's own lock does not take their fields away.
   const savingKeys = useRef(new Set<string>())
@@ -176,101 +169,11 @@ export const SellCart = memo(function SellCart({
     [onEditPendingChange]
   )
   const fieldsLocked = locked && savingCount === 0
-  useLayoutEffect(() => {
-    const panel = panelRef.current
-    if (!panel || lines.length === 0) return
-    const list = panel.querySelector("ul")
-    if (!list) return
-    const entry = panel
-      .closest('[data-slot="form-sheet-body"]')
-      ?.querySelector('[aria-label="Add sale items"]')
-    const overlay = panel.closest(
-      '[data-slot="drawer-popup"], [data-slot="sheet-content"]'
-    )
-    const header = overlay?.querySelector(
-      '[data-slot="drawer-header"], [data-slot="sheet-header"]'
-    )
-    const footer = overlay?.querySelector(
-      '[data-slot="drawer-footer"], [data-slot="sheet-footer"]'
-    )
-    const page = panel.closest('[data-slot="sell-page"]')
-    const pageFooter = page?.querySelector('[data-slot="sell-page-footer"]')
-    const pageBand = page?.firstElementChild
-    const updateHeight = () => {
-      if (beside) {
-        // The column sticks under the page's band and above its footer; the
-        // lines take what is left, keeping at least one whole line.
-        const first = list.firstElementChild?.getBoundingClientRect().height
-        const heading =
-          panel.previousElementSibling?.getBoundingClientRect().height ?? 44
-        const fill =
-          window.innerHeight -
-          (pageBand?.getBoundingClientRect().height ?? 0) -
-          (pageFooter?.getBoundingClientRect().height ?? 0) -
-          heading -
-          64
-        panel.style.setProperty(
-          "--sell-cart-max-height",
-          `${Math.ceil(Math.max(first ?? 0, fill))}px`
-        )
-        return
-      }
-      const rows = Array.from(list.children).slice(0, 3)
-      const heights = rows.map((row) => row.getBoundingClientRect().height)
-      const gap = Number.parseFloat(getComputedStyle(list).rowGap) || 8
-      // Measure actual rows so long identifiers, packs and price confirmation
-      // remain readable; the third row provides the scroll hint.
-      const rowCap =
-        heights.length >= 3
-          ? heights[0]! + heights[1]! + heights[2]! / 2 + gap * 2
-          : heights.reduce((total, height) => total + height, 0) +
-            gap * Math.max(0, heights.length - 1)
-      const cartHeading =
-        panel.previousElementSibling?.getBoundingClientRect().height ?? 44
-      const entryHeight =
-        window.innerWidth < 1024
-          ? (entry?.getBoundingClientRect().height ?? 0)
-          : 0
-      const available =
-        window.innerHeight * 0.94 -
-        (header?.getBoundingClientRect().height ?? 0) -
-        (footer?.getBoundingClientRect().height ?? 0) -
-        entryHeight -
-        cartHeading -
-        72
-      // Short screens still allow one complete row; the form body remains
-      // scrollable when even the entry form cannot fit above the footer.
-      const cap = Math.min(rowCap, Math.max(heights[0] ?? 0, available))
-      panel.style.setProperty("--sell-cart-max-height", `${Math.ceil(cap)}px`)
-    }
-    updateHeight()
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(updateHeight)
-    Array.from(list.children)
-      .slice(0, 3)
-      .forEach((row) => observer?.observe(row))
-    if (entry) observer?.observe(entry)
-    if (header) observer?.observe(header)
-    if (footer) observer?.observe(footer)
-    if (beside && pageFooter) observer?.observe(pageFooter)
-    window.addEventListener("resize", updateHeight)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener("resize", updateHeight)
-    }
-  }, [lines, beside])
 
   if (lines.length === 0) return null
 
   return (
-    <section
-      ref={panelRef}
-      tabIndex={0}
-      aria-label="Cart contents"
-      className="sell-cart-panel min-w-0"
-    >
+    <section aria-label="Cart contents" className="min-w-0">
       <ul aria-label="Cart items" className="flex flex-col gap-2">
         {lines.map((line) => (
           <RecordPanel

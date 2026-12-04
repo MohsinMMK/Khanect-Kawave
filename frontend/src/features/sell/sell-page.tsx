@@ -57,5 +57,7 @@ export function SellPage({
     enterSale(replacementFor, customer)
     if (replacementFor || customer) arrived.current?.()
   }, [enterSale, replacementFor, customer])
-  return <div ref={setSlot} className="flex min-w-0 flex-col gap-4" />
+  // Fills the page frame's height (see index.css), so the sale lays out its
+  // own scrolling panes under a title band that stays put.
+  return <div ref={setSlot} className="flex min-h-0 min-w-0 flex-1 flex-col" />
 }

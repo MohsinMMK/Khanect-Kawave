@@ -15,6 +15,7 @@ import {
   chooseService,
   openEntry,
   findPageScan,
+  cartPane,
 } from "./sell-workspace.test-support"
 import type { CashSessionView } from "@/lib/types"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
@@ -237,7 +238,7 @@ describe("cashier sale review", () => {
     await user.keyboard("SERIAL-1{Enter}")
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Open cart, 1 item" })
+        screen.getByRole("button", { name: "Cart, 1 item" })
       ).toBeInTheDocument()
     )
     await waitFor(() => expect(identifier).toHaveFocus())
@@ -245,7 +246,7 @@ describe("cashier sale review", () => {
     await user.keyboard("SERIAL-2{Enter}")
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Open cart, 2 items" })
+        screen.getByRole("button", { name: "Cart, 2 items" })
       ).toBeInTheDocument()
     )
     expect(identifier).toHaveFocus()
@@ -265,7 +266,7 @@ describe("cashier sale review", () => {
     await waitFor(() => expect(identifier).toHaveFocus())
     expect(identifier).toHaveValue("")
     expect(
-      screen.getByRole("button", { name: "Open cart, 3 items" })
+      screen.getByRole("button", { name: "Cart, 3 items" })
     ).toBeInTheDocument()
 
     // Focus the cashier moves on purpose during a lookup stays put.
@@ -282,7 +283,7 @@ describe("cashier sale review", () => {
     })
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Open cart, 4 items" })
+        screen.getByRole("button", { name: "Cart, 4 items" })
       ).toBeInTheDocument()
     )
     expect(document.activeElement).toBe(focused)
@@ -392,10 +393,12 @@ describe("cashier sale review", () => {
     })
     await user.click(await screen.findByRole("button", { name: "Try again" }))
     await screen.findByRole("heading", { name: "Sale complete" })
-    const changeDue = screen.getByRole("status")
+    // The items beside the cart are inert, so a browser leaves their
+    // added-item note out; jsdom does not, so look in the cart.
+    const changeDue = within(cartPane()).getByRole("status")
     expect(changeDue).toHaveTextContent("Change due QAR 50.00")
     expect(changeDue).toHaveAttribute("aria-atomic", "true")
-    expect(screen.getAllByRole("status")).toHaveLength(1)
+    expect(within(cartPane()).getAllByRole("status")).toHaveLength(1)
     expect(within(changeDue).getByText("QAR 50.00")).toHaveClass(
       "text-xl",
       "tabular-nums"

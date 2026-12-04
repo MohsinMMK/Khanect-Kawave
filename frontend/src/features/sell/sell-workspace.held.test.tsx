@@ -232,12 +232,12 @@ describe("persisted held sales", () => {
     await user.click(screen.getByRole("button", { name: "Hold sale" }))
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Open cart, 0 items" })
+        screen.getByRole("button", { name: "Cart, 0 items" })
       ).toBeInTheDocument()
     )
     await openHeldSales(user)
     await user.click(await screen.findByRole("button", { name: "Resume" }))
-    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart, 1 item" })
   }
   async function reviewHeld(user: ReturnType<typeof userEvent.setup>) {
     await continueToPayment(user)
@@ -300,7 +300,7 @@ describe("persisted held sales", () => {
     await user.click(screen.getByRole("button", { name: "Hold sale" }))
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Open cart, 0 items" })
+        screen.getByRole("button", { name: "Cart, 0 items" })
       ).toBeInTheDocument()
     )
     // A fresh React tree/query cache models reload; persisted state lives in the API fixture.
@@ -310,7 +310,7 @@ describe("persisted held sales", () => {
     await openHeldSales(user)
     expect(await screen.findByText("Everyone’s held sales")).toBeInTheDocument()
     await user.click(await screen.findByRole("button", { name: "Resume" }))
-    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart, 1 item" })
     await reviewHeld(user)
     await user.click(
       await screen.findByRole("button", { name: "Complete sale" })
@@ -333,14 +333,14 @@ describe("persisted held sales", () => {
     await addSetup(user)
     await user.click(screen.getByRole("button", { name: "Hold sale" }))
     expect(
-      screen.getByRole("button", { name: "Open cart, 1 item" })
+      screen.getByRole("button", { name: "Cart, 1 item" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled()
     act(() => response.reject(new TypeError("Lost response")))
     await user.click(await screen.findByRole("button", { name: "Try again" }))
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Open cart, 0 items" })
+        screen.getByRole("button", { name: "Cart, 0 items" })
       ).toBeInTheDocument()
     )
     expect(fixture.holds).toHaveLength(2)
@@ -369,7 +369,7 @@ describe("persisted held sales", () => {
       screen.getByRole("heading", { level: 1, name: "Held sales" })
     ).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Back to sale" }))
-    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart, 1 item" })
     await reviewHeld(user)
     await user.click(
       await screen.findByRole("button", { name: "Complete sale" })
@@ -433,7 +433,7 @@ describe("persisted held sales", () => {
     await user.click(await screen.findByRole("button", { name: /^Orders/ }))
     expect(await screen.findByText("Table 4")).toBeInTheDocument()
     await user.click(await screen.findByRole("button", { name: "Resume" }))
-    await screen.findByRole("button", { name: "Open cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart, 1 item" })
     expect(screen.getByLabelText("Table")).toHaveValue("4")
     await user.click(screen.getByRole("button", { name: "Reprint ticket" }))
     await waitFor(() => expect(print).toHaveBeenCalledTimes(2))

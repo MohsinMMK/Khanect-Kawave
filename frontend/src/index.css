@@ -465,11 +465,24 @@ body {
   position: relative;
 }
 
-.sell-cart-panel {
-  max-block-size: var(--sell-cart-max-height, 24rem);
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
+/*
+ * The Sell page (owner direction, 4 Dec 2026): the window does not scroll.
+ * The shell's inset is one screen tall and the page frame, the Sell page and
+ * the sale share what is left under the shop notices, so the title band
+ * stays put while the items and the cart each scroll in their own pane. The
+ * cart's bar rests on the screen's bottom edge, so the frame drops its
+ * bottom padding. Unlayered, so it beats the frame's utility padding.
+ */
+[data-slot="sidebar-inset"]:has(> .page-frame [data-slot="sell-page"]) {
+  height: 100dvh;
+}
+.page-frame:has([data-slot="sell-page"]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0;
 }
 
 @media print {

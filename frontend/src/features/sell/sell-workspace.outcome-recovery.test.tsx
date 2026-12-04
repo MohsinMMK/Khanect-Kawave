@@ -24,6 +24,7 @@ import {
   renderSellWorkspace,
   sellVariantList,
   openEntry,
+  reviewBack,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
@@ -169,8 +170,8 @@ describe("sale outcome recovery", () => {
         await screen.findByText("We couldn’t confirm the sale was saved")
       ).toBeInTheDocument()
       expect(hasRetainedPosting()).toBe(true)
-      expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
-      await user.click(screen.getByRole("button", { name: "Back" }))
+      expect(reviewBack()).toBeDisabled()
+      await user.click(reviewBack())
       await user.keyboard("{Escape}")
       expect(
         screen.getByRole("region", { name: "Review sale" })
@@ -249,7 +250,7 @@ describe("sale outcome recovery", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
     )
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    expect(reviewBack()).toBeDisabled()
     expect(
       screen.getByText("We couldn’t confirm the sale was saved")
     ).toBeInTheDocument()
@@ -294,8 +295,8 @@ describe("sale outcome recovery", () => {
     expect(
       screen.getByRole("button", { name: /^Remove Bank transfer payment/ })
     ).toBeEnabled()
-    expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
-    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(reviewBack()).toBeEnabled()
+    await user.click(reviewBack())
     const price = screen.getByLabelText("Unit price for Case")
     expect(price).toBeEnabled()
     await user.clear(price)
@@ -320,9 +321,7 @@ describe("sale outcome recovery", () => {
     )
     await user.click(screen.getByRole("button", { name: "Complete sale" }))
     await screen.findByText("Sale rejected")
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Back" })).toBeEnabled()
-    )
+    await waitFor(() => expect(reviewBack()).toBeEnabled())
     expect(
       screen.queryByText("We couldn’t confirm the sale was saved")
     ).not.toBeInTheDocument()
@@ -405,7 +404,7 @@ describe("sale outcome recovery", () => {
     expect(
       screen.getByRole("region", { name: "Review sale" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    expect(reviewBack()).toBeDisabled()
     expect(screen.getByRole("button", { name: /Completing/ })).toBeDisabled()
     expect(
       screen.getByText("Payment 1 · Bank transfer").nextElementSibling
@@ -418,7 +417,7 @@ describe("sale outcome recovery", () => {
     expect(
       screen.getByRole("region", { name: "Review sale" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    expect(reviewBack()).toBeDisabled()
     expect(
       screen.getByText("Payment 1 · Bank transfer").nextElementSibling
     ).toHaveTextContent("QAR 50.00")
@@ -439,7 +438,7 @@ describe("sale outcome recovery", () => {
       fireEvent.click(post)
     })
     await waitFor(() => expect(commands).toHaveLength(1))
-    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled()
+    expect(reviewBack()).toBeDisabled()
     pending.resolve(json({ id: "sale", doc_number: "SI-ONCE" }))
     await screen.findByRole("heading", { name: "Sale complete" })
     expect(commands).toHaveLength(1)

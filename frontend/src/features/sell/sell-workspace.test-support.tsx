@@ -64,6 +64,43 @@ export function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+let measureSale: { mockRestore: () => void } | null = null
+
+/**
+ * Lays the sale out as a browser would at the window's width. jsdom lays
+ * nothing out, so the sale measures the window: wide (cart beside the
+ * items) unless a test sets a phone's width. The cart's resize handle sits
+ * off to the side: at jsdom's 0×0 it would cover every pointer press, as
+ * the panels library hit-tests by rect. `restoreSaleLayout` undoes it.
+ */
+export function layOutSale() {
+  // jsdom has no ResizeObserver; the sale, the segmented controls (sizes,
+  // the Gallery/List switch) and the panels observe their boxes.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+  measureSale = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.slot === "sell-sale")
+        return new DOMRect(0, 0, window.innerWidth, 800)
+      if (this.dataset.slot === "resizable-handle")
+        return new DOMRect(-10_000, -10_000, 1, 1)
+      // The spy shadows Element's own measure, which stays as jsdom has it.
+      return Element.prototype.getBoundingClientRect.call(this)
+    })
+}
+
+export function restoreSaleLayout() {
+  measureSale?.mockRestore()
+  measureSale = null
+}
+
 export function registerSellWorkspaceTestHooks() {
   const originalInnerWidth = Object.getOwnPropertyDescriptor(
     window,
@@ -72,19 +109,9 @@ export function registerSellWorkspaceTestHooks() {
   beforeAll(() => {
     Element.prototype.scrollIntoView = vi.fn()
   })
-  // jsdom has no ResizeObserver; the segmented controls (sizes, the
-  // Gallery/List switch) observe their segments.
-  beforeEach(() => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      }
-    )
-  })
+  beforeEach(() => layOutSale())
   afterEach(() => {
+    restoreSaleLayout()
     vi.mocked(fetchPosHeldCartPage).mockReset()
     vi.mocked(fetchPosHeldCartPage).mockResolvedValue({
       items: [],
@@ -153,18 +180,45 @@ export function renderSellWorkspace(requiredRole?: "cashier" | "owner") {
   return queryClient
 }
 
+// Opens the cart with the header's Cart toggle, whatever it holds; on a
+// phone's width the cart then takes the items' place.
+export async function showCart(user: User) {
+  const toggle = await screen.findByRole("button", { name: /^Cart, / })
+  if (toggle.getAttribute("aria-pressed") !== "true") await user.click(toggle)
+}
+
+// Closes the cart; on a phone's width the items come back.
+export async function showItems(user: User) {
+  const toggle = await screen.findByRole("button", { name: /^Cart, / })
+  if (toggle.getAttribute("aria-pressed") === "true") await user.click(toggle)
+}
+
+// Opens the cart with the header's Cart toggle; an open cart stays open.
 export async function openCart(user: User, itemCount: number) {
   const itemLabel = itemCount === 1 ? "item" : "items"
-  await user.click(
-    await screen.findByRole("button", {
-      name: `Open cart, ${itemCount} ${itemLabel}`,
-    })
-  )
+  const toggle = await screen.findByRole("button", {
+    name: `Cart, ${itemCount} ${itemLabel}`,
+  })
+  if (toggle.getAttribute("aria-pressed") !== "true") await user.click(toggle)
+}
+
+/** The open cart, beside the items or in their place. */
+export function cartPane() {
+  return screen.getByRole("region", { name: "Cart" })
+}
+
+/**
+ * The review's Back in the cart's bar. The items beside the cart are inert
+ * through review, so a browser hides their own Back; jsdom does not.
+ */
+export function reviewBack() {
+  return within(cartPane()).getByRole("button", { name: "Back" })
 }
 
 // The cart closes and the sale page takes focus on the next frame; wait for
 // it so the next interaction does not lose focus to that move.
 export async function continueToPayment(user: User) {
+  await showCart(user)
   // Continue waits for the cart's last save, as it does for a seller.
   const next = screen.getByRole("button", { name: "Continue to payment" })
   await waitFor(() => expect(next).toBeEnabled())

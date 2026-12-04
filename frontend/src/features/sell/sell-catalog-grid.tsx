@@ -8,7 +8,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react"
-import { useWindowVirtualizer } from "@tanstack/react-virtual"
+import { useVirtualizer } from "@tanstack/react-virtual"
 
 import type { SellVariant } from "@/lib/types"
 
@@ -27,6 +27,7 @@ import {
   type SellAddons,
   type SellLayout,
 } from "./sell-item-card"
+import { useSellScroller } from "./sell-scroller"
 
 /** The card's inner padding on each side (p-3). */
 const CARD_PADDING = 12
@@ -44,9 +45,9 @@ type Frame = { width: number; top: number }
 /**
  * The Sell page's cards (owner decisions, 3 and 4 Dec 2026): two to six a
  * row as the page's width allows, so the grid reflows as the sidebar is
- * dragged or the cart column comes and goes. Only the rows on screen are
- * drawn, so photos load as staff scroll; the page itself scrolls, not the
- * grid. An open add-on panel spans the whole width under its card's row and
+ * dragged or the cart pane opens, closes or is resized. Only the rows in
+ * sight are drawn, so photos load as staff scroll; the rows scroll in the
+ * Sell items pane, not the grid or the window. An open add-on panel spans the whole width under its card's row and
  * pushes the rows below it down; it is part of that row, so the row is
  * measured with it. Products and quick keys share it. In List it is one
  * column of short rows, and a panel opens under its row.
@@ -76,6 +77,7 @@ export function SellCardGrid<Entry>({
   renderPanel?: (entry: Entry, width: number) => ReactNode
 }) {
   const gridRef = useRef<HTMLDivElement>(null)
+  const scroller = useSellScroller()
   const [frame, setFrame] = useState<Frame | null>(null)
   const [, setResized] = useState(0)
 
@@ -83,11 +85,14 @@ export function SellCardGrid<Entry>({
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- measures layout after every render on purpose
   useLayoutEffect(() => {
     const grid = gridRef.current
-    if (!grid) return
+    if (!grid || !scroller) return
     const rect = grid.getBoundingClientRect()
+    // The grid's place in the items pane's scrolled content.
     const next = {
       width: Math.round(rect.width),
-      top: Math.round(rect.top + window.scrollY),
+      top: Math.round(
+        rect.top - scroller.getBoundingClientRect().top + scroller.scrollTop
+      ),
     }
     if (!frame || frame.width !== next.width || frame.top !== next.top)
       setFrame(next)
@@ -100,7 +105,7 @@ export function SellCardGrid<Entry>({
     return () => observer.disconnect()
   }, [])
 
-  const measured = frame !== null && frame.width > 0
+  const measured = scroller !== null && frame !== null && frame.width > 0
   const list = layout === "list"
   const columns = list
     ? 1
@@ -117,10 +122,11 @@ export function SellCardGrid<Entry>({
   if (measured)
     for (let start = 0; start < entries.length; start += columns)
       rows.push(entries.slice(start, start + columns))
-  // oxlint-disable-next-line react/incompatible-library -- the window's measurements change on scroll; this component is not memoized by design
-  const virtualizer = useWindowVirtualizer({
+  // oxlint-disable-next-line react/incompatible-library -- the pane's measurements change on scroll; this component is not memoized by design
+  const virtualizer = useVirtualizer({
     count: rows.length,
     enabled: measured,
+    getScrollElement: () => scroller,
     estimateSize: () =>
       list
         ? (innerWidth >= SELL_ROW_WIDE ? ROW_HEIGHT.wide : ROW_HEIGHT.narrow) +
@@ -173,7 +179,7 @@ export function SellCardGrid<Entry>({
     )
 
   const drawn = virtualizer.getVirtualItems()
-  const margin = frame.top
+  const margin = frame?.top ?? 0
   const total = virtualizer.getTotalSize()
   const spaceBefore = drawn.length ? drawn[0].start - margin : 0
   const spaceAfter = drawn.length
@@ -190,8 +196,8 @@ export function SellCardGrid<Entry>({
         } as CSSProperties
       }
     >
-      {/* Room for the rows above and below the window, so the page keeps
-          the whole section's length. */}
+      {/* Room for the rows above and below the ones drawn, so the pane
+          keeps the whole section's length. */}
       <div
         aria-hidden="true"
         className="h-(--space)"

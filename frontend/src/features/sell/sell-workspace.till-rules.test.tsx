@@ -152,7 +152,7 @@ describe("Sell till rules", () => {
       await screen.findByText(ARCHIVED_PRODUCT_ITEM_MESSAGE)
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Open cart, 0 items" })
+      screen.getByRole("button", { name: "Cart, 0 items" })
     ).toBeInTheDocument()
   })
 

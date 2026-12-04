@@ -128,11 +128,7 @@ async function scanA3Item(user: ReturnType<typeof userEvent.setup>) {
   const scanner = await findPageScan()
   await waitFor(() => expect(scanner).toHaveFocus())
   await user.type(scanner, "356000000000001{Enter}")
-  await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Continue to payment" })
-    ).toBeEnabled()
-  )
+  await screen.findByRole("button", { name: "Cart, 1 item" })
 }
 
 async function a3Payment(user: ReturnType<typeof userEvent.setup>) {
@@ -350,48 +346,33 @@ describe("Sell simplified checkout", () => {
   })
 
   it("keeps the items in sight but out of reach through Review and Sale complete when wide", async () => {
-    // The sale measures 1000 px: wide enough for its cart beside the items.
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      }
-    )
-    const rect = vi
-      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockReturnValue(new DOMRect(0, 0, 1000, 0))
-    try {
-      a3Fixture()
-      const user = userEvent.setup()
-      await a3Payment(user)
-      const items = screen.getByRole("group", {
-        name: "Add sale items",
-        hidden: true,
-      })
-      const sale = items.parentElement!
-      expect(sale).toHaveAttribute("data-cart-beside")
-      expect(items).toHaveAttribute("inert")
-      expect(items).toBeDisabled()
-      expect(sale).toContainElement(screen.getByLabelText("Amount paid"))
-      expect(items).not.toContainElement(screen.getByLabelText("Amount paid"))
+    // The harness's sale takes the window's 1024 px: the cart sits beside.
+    a3Fixture()
+    const user = userEvent.setup()
+    await a3Payment(user)
+    const items = screen.getByRole("group", {
+      name: "Add sale items",
+      hidden: true,
+    })
+    const sale = items.closest<HTMLElement>('[data-slot="sell-sale"]')!
+    expect(sale).toHaveAttribute("data-cart-beside")
+    expect(items).toHaveAttribute("inert")
+    expect(items).toBeDisabled()
+    expect(sale).toContainElement(screen.getByLabelText("Amount paid"))
+    expect(items).not.toContainElement(screen.getByLabelText("Amount paid"))
 
-      await waitFor(() =>
-        expect(
-          screen.getByRole("button", { name: "Complete sale" })
-        ).toBeEnabled()
-      )
-      await user.click(screen.getByRole("button", { name: "Complete sale" }))
-      await screen.findByRole("heading", { name: "Sale complete" })
-      const saved = screen.getByText("SI-42 is saved")
-      expect(sale).toContainElement(saved)
-      expect(items).not.toContainElement(saved)
-      expect(items).toHaveAttribute("inert")
-      expect(screen.queryByLabelText("Amount paid")).toBeNull()
-    } finally {
-      rect.mockRestore()
-    }
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Complete sale" })
+      ).toBeEnabled()
+    )
+    await user.click(screen.getByRole("button", { name: "Complete sale" }))
+    await screen.findByRole("heading", { name: "Sale complete" })
+    const saved = screen.getByText("SI-42 is saved")
+    expect(sale).toContainElement(saved)
+    expect(items).not.toContainElement(saved)
+    expect(items).toHaveAttribute("inert")
+    expect(screen.queryByLabelText("Amount paid")).toBeNull()
   })
 
   it("shows the café order number the server gave on Sale complete", async () => {
