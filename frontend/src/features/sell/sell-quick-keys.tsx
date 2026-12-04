@@ -105,17 +105,15 @@ export function SellQuickKeys({
       {pages.length > 1 ? (
         <Tabs defaultValue={pages[0].name}>
           <div className="flex min-w-0 items-center gap-2">
-            <TabsList
-              variant="scroll"
-              aria-label="Quick key page"
-              className="min-w-0 flex-1"
-            >
-              {pages.map((page) => (
-                <TabsTrigger key={page.name} value={page.name}>
-                  {page.name}
-                </TabsTrigger>
-              ))}
-            </TabsList>
+            <div className="min-w-0 flex-1">
+              <TabsList variant="scroll" aria-label="Quick key page">
+                {pages.map((page) => (
+                  <TabsTrigger key={page.name} value={page.name}>
+                    {page.name}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
             {viewSwitch}
           </div>
           {pages.map((page) => (

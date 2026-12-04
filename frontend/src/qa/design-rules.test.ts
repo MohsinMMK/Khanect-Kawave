@@ -491,6 +491,12 @@ const NATIVE_EXCEPTIONS: readonly {
     control: "table",
     reason: "Printed document lines, styled by the paper's own stylesheet.",
   },
+  {
+    file: "features/sell/sell-item-card.tsx",
+    control: "button",
+    reason:
+      "The photo cover: a larger tap target for Add, hidden from screen readers and Tab, with no look of its own.",
+  },
 ]
 
 describe("coss controls in feature code", () => {

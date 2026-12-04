@@ -240,17 +240,15 @@ function SellCardFrame({
         <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden bg-muted [&_[data-slot=icon-tile]]:size-8">
           {coverButton}
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm leading-5 font-medium">
-              {name}
-            </span>
+            <span className="truncate text-sm font-medium">{name}</span>
             {inSale > 0 ? (
               <Badge className="shrink-0">{inSale} in sale</Badge>
             ) : null}
           </span>
           <span className="flex h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
-            <span className="shrink-0 text-sm font-semibold whitespace-nowrap text-foreground tabular-nums">
+            <span className="shrink-0 text-sm font-medium whitespace-nowrap text-foreground tabular-nums">
               {price ? formatMoney(price) : null}
             </span>
             {stock && stock.tone !== "muted" ? (
@@ -306,17 +304,14 @@ function SellCardFrame({
         ) : null}
       </div>
       <div className="flex min-w-0 flex-col p-3">
-        <span
-          dir="auto"
-          className="h-4 truncate text-xs leading-4 text-muted-foreground"
-        >
+        <span dir="auto" className="h-4 truncate text-xs text-muted-foreground">
           {meta}
         </span>
-        <span className="mt-0.5 line-clamp-2 h-10 text-sm leading-5 font-medium break-words">
+        <span className="mt-0.5 line-clamp-2 h-10 text-sm font-medium break-words">
           {name}
         </span>
-        <span className="mt-1 flex h-5 min-w-0 items-baseline gap-2 text-sm leading-5">
-          <span className="shrink-0 font-semibold whitespace-nowrap tabular-nums">
+        <span className="mt-1 flex h-5 min-w-0 items-baseline gap-2 text-sm">
+          <span className="shrink-0 font-medium whitespace-nowrap tabular-nums">
             {price ? formatMoney(price) : null}
           </span>
           {stock?.tone === "muted" ? (
