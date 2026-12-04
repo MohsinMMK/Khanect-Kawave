@@ -21,7 +21,11 @@ import {
   json,
   restoreViewport,
 } from "./money-workspace-test-support"
-import { chooseService } from "@/features/sell/sell-workspace.test-support"
+import {
+  chooseService,
+  layOutSale,
+  restoreSaleLayout,
+} from "@/features/sell/sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
 vi.mock("@/lib/auth", () => ({
@@ -147,6 +151,7 @@ function renderCashier(showSell = false) {
   return { openSale, queryClient }
 }
 afterEach(() => {
+  restoreSaleLayout()
   vi.unstubAllGlobals()
   restoreViewport()
 })
@@ -232,6 +237,9 @@ describe("cashier cash attribution to the shop till", () => {
 
   it("preselects the owner's till in cashier Sell and carries its ID in the posted cash command", async () => {
     installViewport(1440)
+    // jsdom lays nothing out: measure the sale at the window's width, as
+    // the Sell suites do, so the cart sits beside the items.
+    layOutSale()
     Element.prototype.scrollIntoView = vi.fn()
     const { posts } = stubCashier([ownerTill])
     renderCashier(true)
