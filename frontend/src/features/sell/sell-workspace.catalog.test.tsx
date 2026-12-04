@@ -322,4 +322,23 @@ describe("sell photo cards", () => {
     )
     expect(screen.getByText("1 item")).toBeInTheDocument()
   })
+
+  it("holds the item controls above the cards as they scroll", async () => {
+    stubPhoneShop()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await browse(user)
+    // jsdom lays nothing out, so this checks what sits in the pinned block.
+    const pin = document.querySelector('[data-slot="sell-items-pin"]')
+    expect(pin).toHaveClass("sticky")
+    for (const control of [
+      screen.getByRole("combobox", { name: "Section" }),
+      await findPageScan(),
+      screen.getByLabelText("Search items"),
+    ])
+      expect(pin).toContainElement(control)
+    expect(pin).not.toContainElement(
+      screen.getByRole("group", { name: "All items" })
+    )
+  })
 })

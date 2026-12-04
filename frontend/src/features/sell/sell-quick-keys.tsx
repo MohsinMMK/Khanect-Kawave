@@ -104,7 +104,9 @@ export function SellQuickKeys({
       <FieldError>{error}</FieldError>
       {pages.length > 1 ? (
         <Tabs defaultValue={pages[0].name}>
-          <div className="flex min-w-0 items-center gap-2">
+          {/* Pinned just under the Sell page's own controls as the keys
+              scroll; the background hides the keys passing beneath. */}
+          <div className="sticky top-(--sell-items-pin,0px) z-10 flex min-w-0 items-center gap-2 bg-background pb-3">
             <div className="min-w-0 flex-1">
               <TabsList variant="scroll" aria-label="Quick key page">
                 {pages.map((page) => (
@@ -117,7 +119,7 @@ export function SellQuickKeys({
             {viewSwitch}
           </div>
           {pages.map((page) => (
-            <TabsContent key={page.name} value={page.name} className="mt-3">
+            <TabsContent key={page.name} value={page.name}>
               {grid(page)}
             </TabsContent>
           ))}
