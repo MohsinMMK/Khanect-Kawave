@@ -300,26 +300,136 @@ export function stockNote(
 }
 
 /**
- * How much of each item the sale holds, by item id, for the cards' "n in
- * sale": an item line's quantity (a weighed line counts once) and one per
- * device.
+ * One product on the Sell page (owner decision, 4 Dec 2026): its sizes
+ * share one card instead of a card each. `sizes` are the product's items
+ * in this list, cheapest first.
  */
-export function cartCounts(
+export type SellProduct = { id: string; sizes: readonly SellVariant[] }
+
+/**
+ * The list's items as products, in the order each product first appears,
+ * so the section's sort still holds.
+ */
+export function groupSellProducts(
+  items: readonly SellVariant[]
+): SellProduct[] {
+  const byProduct = new Map<string, SellVariant[]>()
+  for (const item of items) {
+    const sizes = byProduct.get(item.product_id)
+    if (sizes) sizes.push(item)
+    else byProduct.set(item.product_id, [item])
+  }
+  return Array.from(byProduct, ([id, sizes]) => ({
+    id,
+    sizes: sizes.length > 1 ? [...sizes].sort(byPrice(1)) : sizes,
+  }))
+}
+
+/** A size's name on its card: the item's own words, else its name. */
+export function sizeLabel(variant: SellVariant): string {
+  return itemSpec(variant) || variant.name.trim() || variant.product_name
+}
+
+/** The size a card starts on: the first that can still be sold. */
+export function defaultSize(product: SellProduct): SellVariant {
+  return (
+    product.sizes.find(
+      (size) => !size.sold_out && stockNote(size)?.tone !== "destructive"
+    ) ?? product.sizes[0]
+  )
+}
+
+/** Width of one character and a segment's padding, for the fit estimate. */
+const SEGMENT_CHAR = 7.5
+const SEGMENT_PAD = 16
+const SEGMENT_FRAME = 4
+const SEGMENTS_MAX = 4
+
+/**
+ * How a card shows its sizes in `width` pixels: every name in equal
+ * segments, the names' first letters when each is one word with its own
+ * letter (S · M · L on a phone), else a menu. Five or more always use the
+ * menu.
+ */
+export function sizePickerKind(
+  labels: readonly string[],
+  width: number
+): "names" | "initials" | "menu" {
+  if (labels.length > SEGMENTS_MAX) return "menu"
+  const fits = (words: readonly string[]) =>
+    words.length *
+      (Math.max(...words.map((word) => word.length)) * SEGMENT_CHAR +
+        SEGMENT_PAD) +
+      SEGMENT_FRAME <=
+    width
+  if (fits(labels)) return "names"
+  const initials = labels.map((label) =>
+    /\s/.test(label.trim()) ? "" : label.trim().charAt(0).toLocaleUpperCase()
+  )
+  if (
+    initials.every(Boolean) &&
+    new Set(initials).size === initials.length &&
+    fits(initials)
+  )
+    return "initials"
+  return "menu"
+}
+
+/**
+ * The sale's lines by product, for the cards: how much of each product the
+ * sale holds (every size and add-on together), and the quantity of each
+ * item's plain line (counted, no add-ons, no pack), which the card's
+ * stepper changes.
+ */
+export function productCounts(
   lines: readonly (
     | { kind: "device"; variant_id: string }
-    | { kind: "accessory"; variant_id: string; quantity: string }
+    | {
+        kind: "accessory"
+        variant_id: string
+        quantity: string
+        pack_version_id?: string | null
+        options?: readonly unknown[]
+      }
     | { kind: "service" }
-  )[]
-): Map<string, number> {
-  const counts = new Map<string, number>()
+  )[],
+  productOf: (variantId: string) => string | undefined
+): { inSale: Map<string, number>; plain: Map<string, string> } {
+  const inSale = new Map<string, number>()
+  const plain = new Map<string, string>()
   for (const line of lines) {
     if (line.kind === "service") continue
     let amount = 1
     if (line.kind === "accessory") {
       const quantity = Number(line.quantity)
-      amount = Number.isInteger(quantity) && quantity > 0 ? quantity : 1
+      const whole = Number.isInteger(quantity) && quantity > 0
+      amount = whole ? quantity : 1
+      // A weighed line keeps its own quantity field in the cart.
+      if (whole && !line.pack_version_id && !line.options?.length)
+        plain.set(line.variant_id, String(quantity))
     }
-    counts.set(line.variant_id, (counts.get(line.variant_id) ?? 0) + amount)
+    const product = productOf(line.variant_id) ?? line.variant_id
+    inSale.set(product, (inSale.get(product) ?? 0) + amount)
   }
-  return counts
+  return { inSale, plain }
+}
+
+/**
+ * A Sell card's narrowest width (10.5rem) and the gap between cards
+ * (gap-3). The grid shows two to six cards a row.
+ */
+export const SELL_CARD_MIN = 168
+export const SELL_CARD_GAP = 12
+export const SELL_MIN_COLUMNS = 2
+const SELL_MAX_COLUMNS = 6
+
+/** How many Sell cards fit a row in `width` pixels. */
+export function sellGridColumns(width: number): number {
+  return Math.min(
+    SELL_MAX_COLUMNS,
+    Math.max(
+      SELL_MIN_COLUMNS,
+      Math.floor((width + SELL_CARD_GAP) / (SELL_CARD_MIN + SELL_CARD_GAP))
+    )
+  )
 }

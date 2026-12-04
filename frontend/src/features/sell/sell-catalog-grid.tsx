@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -9,54 +10,72 @@ import { useWindowVirtualizer } from "@tanstack/react-virtual"
 
 import type { SellVariant } from "@/lib/types"
 
-import { SellItemCard } from "./sell-item-card"
+import {
+  SELL_CARD_GAP,
+  SELL_CARD_MIN,
+  SELL_MIN_COLUMNS,
+  defaultSize,
+  groupSellProducts,
+  sellGridColumns,
+  type SellProduct,
+} from "./sell-catalog"
+import { SellProductCard } from "./sell-item-card"
 
-/** Past this many cards, only the rows on screen are drawn. */
-export const SELL_GRID_WINDOW_FROM = 60
-/**
- * A card's narrowest width (11rem) and the gap between cards (gap-3). A
- * page narrower than two such cards (a phone) still shows two a row.
- */
-const CARD_MIN = 176
-const CARD_GAP = 12
-const MIN_COLUMNS = 2
-/** The words under a card's square photo, for the first estimate. */
-const CARD_WORDS = 128
+/** The card's inner padding on each side (p-3). */
+const CARD_PADDING = 12
+/** The fixed parts under a card's 4:3 cover, for the first estimate. */
+const CARD_BODY = 188
+/** Cards drawn before the grid has measured its width. */
+const FIRST_CARDS = 24
 
 type Frame = { width: number; top: number }
 
 /**
- * The Sell page's photo cards (owner decision, 3 Dec 2026). They fill the
- * page's width at 11rem or wider (two a row on a phone), so the grid reflows as the sidebar is
- * dragged or the cart column comes and goes. A long section ("All", a big
- * Accessories) draws only the rows on screen, so photos load as staff
- * scroll; the page itself scrolls, not the grid.
+ * The Sell page's product cards (owner decisions, 3 and 4 Dec 2026): one
+ * card per product, its sizes on the card, two to six a row as the page's
+ * width allows, so the grid reflows as the sidebar is dragged or the cart
+ * column comes and goes. Only the rows on screen are drawn, so photos load
+ * as staff scroll; the page itself scrolls, not the grid.
  */
 export function SellCatalogGrid({
   label,
   items,
-  inCart,
+  chosen,
+  inSale,
+  plain,
   busy = false,
-  onPick,
+  onChoose,
+  onAdd,
+  onStep,
 }: {
   /** The section's name, for the group. */
   label: string
   items: readonly SellVariant[]
-  /** Quantity of each item already in the sale, by item id. */
-  inCart: ReadonlyMap<string, number>
+  /** The size each product's card shows, by product id. */
+  chosen: ReadonlyMap<string, string>
+  /** How much of each product the sale holds, by product id. */
+  inSale: ReadonlyMap<string, number>
+  /** Each item's plain line quantity, by item id. */
+  plain: ReadonlyMap<string, string>
   busy?: boolean
-  onPick: (variant: SellVariant) => void
+  onChoose: (productId: string, variantId: string) => void
+  onAdd: (variant: SellVariant) => void
+  onStep: (variant: SellVariant, direction: 1 | -1) => void
 }) {
   const gridRef = useRef<HTMLDivElement>(null)
   const [frame, setFrame] = useState<Frame | null>(null)
   const [, setResized] = useState(0)
-  const long = items.length > SELL_GRID_WINDOW_FROM
+  const products = useMemo(() => groupSellProducts(items), [items])
+  const brandShown = useMemo(
+    () => new Set(items.map((item) => item.brand_name.trim())).size > 1,
+    [items]
+  )
 
   // Measure after every render (cheap); the update is guarded so it settles.
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- measures layout after every render on purpose
   useLayoutEffect(() => {
     const grid = gridRef.current
-    if (!grid || !long) return
+    if (!grid) return
     const rect = grid.getBoundingClientRect()
     const next = {
       width: Math.round(rect.width),
@@ -67,56 +86,67 @@ export function SellCatalogGrid({
   })
   useEffect(() => {
     const grid = gridRef.current
-    if (!grid || !long || typeof ResizeObserver === "undefined") return
+    if (!grid || typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(() => setResized((n) => n + 1))
     observer.observe(grid)
     return () => observer.disconnect()
-  }, [long])
+  }, [])
 
-  const windowed = long && frame !== null && frame.width > 0
-  const columns = windowed
-    ? Math.max(
-        MIN_COLUMNS,
-        Math.floor((frame.width + CARD_GAP) / (CARD_MIN + CARD_GAP))
-      )
-    : MIN_COLUMNS
-  const rows: SellVariant[][] = []
-  if (windowed)
-    for (let start = 0; start < items.length; start += columns)
-      rows.push(items.slice(start, start + columns))
-  const cardWidth = windowed
-    ? (frame.width - CARD_GAP * (columns - 1)) / columns
-    : CARD_MIN
+  const measured = frame !== null && frame.width > 0
+  const columns = measured ? sellGridColumns(frame.width) : SELL_MIN_COLUMNS
+  const cardWidth = measured
+    ? (frame.width - SELL_CARD_GAP * (columns - 1)) / columns
+    : SELL_CARD_MIN
+  const rows: SellProduct[][] = []
+  if (measured)
+    for (let start = 0; start < products.length; start += columns)
+      rows.push(products.slice(start, start + columns))
   // oxlint-disable-next-line react/incompatible-library -- the window's measurements change on scroll; this component is not memoized by design
   const virtualizer = useWindowVirtualizer({
     count: rows.length,
-    enabled: windowed,
-    estimateSize: () => Math.round(cardWidth + CARD_WORDS + CARD_GAP),
+    enabled: measured,
+    estimateSize: () =>
+      Math.round((cardWidth * 3) / 4 + CARD_BODY + SELL_CARD_GAP),
     getItemKey: (index) => rows[index]?.[0]?.id ?? index,
     overscan: 3,
     scrollMargin: frame?.top ?? 0,
   })
 
-  const card = (variant: SellVariant) => (
-    <SellItemCard
-      key={variant.id}
-      variant={variant}
-      inCart={inCart.get(variant.id) ?? 0}
-      onPick={onPick}
-    />
-  )
+  const card = (product: SellProduct) => {
+    const chosenId = chosen.get(product.id)
+    const size =
+      product.sizes.find((item) => item.id === chosenId) ?? defaultSize(product)
+    return (
+      <SellProductCard
+        key={product.id}
+        product={product}
+        chosen={size}
+        inSale={inSale.get(product.id) ?? 0}
+        quantity={plain.get(size.id) ?? null}
+        width={Math.floor(cardWidth - 2 * CARD_PADDING)}
+        brandShown={brandShown}
+        onChoose={onChoose}
+        onAdd={onAdd}
+        onStep={onStep}
+      />
+    )
+  }
 
-  if (!windowed)
+  const group = {
+    ref: gridRef,
+    role: "group",
+    "aria-label": label,
+    "aria-busy": busy || undefined,
+  } as const
+
+  if (!measured)
     return (
       <div
-        ref={gridRef}
-        role="group"
-        aria-label={label}
-        aria-busy={busy || undefined}
-        className="grid grid-cols-[repeat(auto-fill,minmax(min(11rem,calc(50%-0.375rem)),1fr))] gap-3"
+        {...group}
+        className="grid grid-cols-[repeat(auto-fill,minmax(min(10.5rem,calc(50%-0.375rem)),1fr))] gap-3"
       >
-        {/* A long section shows its first rows until the grid is measured. */}
-        {(long ? items.slice(0, SELL_GRID_WINDOW_FROM) : items).map(card)}
+        {/* The first cards show until the grid is measured. */}
+        {products.slice(0, FIRST_CARDS).map(card)}
       </div>
     )
 
@@ -129,10 +159,8 @@ export function SellCatalogGrid({
     : total
   return (
     <div
-      ref={gridRef}
-      role="group"
-      aria-label={label}
-      aria-busy={busy || undefined}
+      {...group}
+      data-columns={columns}
       style={
         {
           "--columns": `repeat(${columns}, minmax(0, 1fr))`,

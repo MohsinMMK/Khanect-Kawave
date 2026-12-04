@@ -137,15 +137,36 @@ describe("sell photo cards", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     const grid = await browse(user)
-    const caseCard = within(grid).getByRole("button", { name: /Clear case/ })
+    const addCase = within(grid).getByRole("button", { name: "Add Clear case" })
+    const caseCard = addCase.closest('[data-slot="sell-item-card"]')
     expect(caseCard).toHaveTextContent("5 in stock")
     expect(
-      within(grid).getByRole("button", { name: /Leather case/ })
+      within(grid).getByRole("button", { name: /Add Leather case/ })
     ).toBeDisabled()
 
-    await user.click(caseCard)
+    await user.click(addCase)
     await screen.findByRole("button", { name: "Open cart, 1 item" })
     await waitFor(() => expect(caseCard).toHaveTextContent("1 in sale"))
+    // Add turns into a stepper that changes the same line.
+    await user.click(
+      within(grid).getByRole("button", { name: /Increase.*Clear case/i })
+    )
+    await waitFor(() => expect(caseCard).toHaveTextContent("2 in sale"))
+    expect(
+      within(grid).getByRole("group", { name: "Quantity for Clear case" })
+    ).toHaveTextContent("2")
+    await user.click(
+      within(grid).getByRole("button", { name: /Decrease.*Clear case/i })
+    )
+    await user.click(
+      await within(grid).findByRole("button", {
+        name: "Remove Clear case from the sale",
+      })
+    )
+    await screen.findByRole("button", { name: "Open cart, 0 items" })
+    expect(
+      within(grid).getByRole("button", { name: "Add Clear case" })
+    ).toBeInTheDocument()
   })
 
   it("opens the device picker for a phone instead of adding it", async () => {
@@ -153,7 +174,9 @@ describe("sell photo cards", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     const grid = await browse(user)
-    await user.click(within(grid).getByRole("button", { name: /iPhone 16/ }))
+    await user.click(
+      within(grid).getByRole("button", { name: /^Add iPhone 16/ })
+    )
 
     await waitFor(() => expect(openedEntry()).toBe("device"))
     expect(screen.getByText(/Units of/)).toHaveTextContent("Units of iPhone 16")
@@ -243,7 +266,9 @@ describe("sell photo cards", () => {
     await user.type(screen.getByLabelText("Search items"), "clear")
     const grid = screen.getByRole("group", { name: "All items" })
     await waitFor(() =>
-      expect(within(grid).getAllByRole("button")).toHaveLength(1)
+      expect(
+        grid.querySelectorAll('[data-slot="sell-item-card"]')
+      ).toHaveLength(1)
     )
     expect(screen.getByText("1 item")).toBeInTheDocument()
   })

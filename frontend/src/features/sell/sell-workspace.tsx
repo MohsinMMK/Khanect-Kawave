@@ -243,7 +243,7 @@ import { SellPageSurface } from "./sell-page-surface"
 import { useSellCatalogView } from "./sell-page-slot"
 import {
   ALL_SECTION,
-  cartCounts,
+  productCounts,
   catalogSectionName,
   catalogSections,
   filterCatalog,
@@ -290,6 +290,8 @@ const ADDED_ITEM_MESSAGE =
 
 /** A form for entering an item by hand: a device, a counted item, a service. */
 type SaleEntryKind = "device" | "accessory" | "service"
+/** Add-ons already chosen on a card, so adding asks nothing more. */
+type QuickKeyPreset = { options: CartLineOption[] }
 type SaleEntry = {
   kind: SaleEntryKind
   /** A device item whose card was tapped: the form lists only its units. */
@@ -496,6 +498,11 @@ export function SellWorkspace({
     () => filterCatalog(variants.data ?? [], browsedView),
     [variants.data, browsedView]
   )
+  // A card is a product, its sizes together, so the count is of cards.
+  const browsedProducts = useMemo(
+    () => new Set(browsedItems.map((item) => item.product_id)).size,
+    [browsedItems]
+  )
   const itemTitles = useMemo<ReadonlyMap<string, string>>(
     () =>
       new Map(
@@ -661,8 +668,26 @@ export function SellWorkspace({
   const [servicePriceSource, setServicePriceSource] =
     useState<ResolvedPrice | null>(null)
   const [lines, setLines] = useState<CartLine[]>([])
-  // How much of each item the sale holds, for the cards' "n in sale".
-  const catalogInCart = useMemo(() => cartCounts(lines), [lines])
+  // How much of each product the sale holds, for the cards' "n in sale",
+  // and each item's plain line, which a card's stepper changes.
+  const productOfItem = useMemo<ReadonlyMap<string, string>>(
+    () =>
+      new Map(
+        (variants.data ?? []).map((variant) => [variant.id, variant.product_id])
+      ),
+    [variants.data]
+  )
+  const catalogCounts = useMemo(
+    () => productCounts(lines, (id) => productOfItem.get(id)),
+    [lines, productOfItem]
+  )
+  // The size each product's card shows, once staff pick one.
+  const [chosenSizes, setChosenSizes] = useState<ReadonlyMap<string, string>>(
+    () => new Map()
+  )
+  const chooseSize = useCallback((productId: string, variantId: string) => {
+    setChosenSizes((current) => new Map(current).set(productId, variantId))
+  }, [])
   const [optionsPrompt, setOptionsPrompt] = useState<{
     id: number
     title: string
@@ -1642,7 +1667,7 @@ export function SellWorkspace({
     )
   }
 
-  function tapQuickKey(key: PosQuickKey) {
+  function tapQuickKey(key: PosQuickKey, preset?: QuickKeyPreset) {
     setAddedItemMessage("")
     setQuickKeyError(null)
     if (cartBusy) {
@@ -1653,7 +1678,7 @@ export function SellWorkspace({
     const sequence = customerChangeSequence.current
     setQuickKeysBusy((count) => count + 1)
     quickKeyQueue.current = quickKeyQueue.current
-      .then(() => addQuickKey(key, customerId, sequence))
+      .then(() => addQuickKey(key, customerId, sequence, preset))
       .finally(() => setQuickKeysBusy((count) => count - 1))
   }
 
@@ -1661,7 +1686,7 @@ export function SellWorkspace({
    * A card on the Sell page: an item counted by quantity adds like its quick
    * key would; a device item lists its units in stock to pick one.
    */
-  function pickCatalogItem(variant: SellVariant) {
+  function pickCatalogItem(variant: SellVariant, preset?: QuickKeyPreset) {
     if (variant.tracking_mode !== "quantity") {
       setEntry({
         kind: "device",
@@ -1674,24 +1699,68 @@ export function SellWorkspace({
       setQuickKeyError(null)
       return
     }
-    tapQuickKey({
-      kind: "variant",
-      id: variant.id,
-      name: itemTitles.get(variant.id) ?? variant.product_name,
-      available: variant.is_active,
-      price: variant.base_selling_price,
-      image_id: variant.image_id,
-      sold_out: variant.sold_out,
+    tapQuickKey(
+      {
+        kind: "variant",
+        id: variant.id,
+        name: itemTitles.get(variant.id) ?? variant.product_name,
+        available: variant.is_active,
+        price: variant.base_selling_price,
+        image_id: variant.image_id,
+        sold_out: variant.sold_out,
+      },
+      preset
+    )
+  }
+
+  /**
+   * A card's stepper: up adds one more to the item's plain line, down takes
+   * one off it, and at one removes it. Steps queue behind any add still on
+   * its way, so fast taps add up.
+   */
+  function stepCatalogItem(variant: SellVariant, direction: 1 | -1) {
+    if (direction === 1) {
+      pickCatalogItem(variant, { options: [] })
+      return
+    }
+    setAddedItemMessage("")
+    setQuickKeyError(null)
+    quickKeyQueue.current = quickKeyQueue.current.then(() => {
+      const line = committedLines.current.find(
+        (item): item is Extract<CartLine, { kind: "accessory" }> =>
+          item.kind === "accessory" &&
+          item.variant_id === variant.id &&
+          !item.pack_version_id &&
+          !item.options?.length
+      )
+      if (!line) return
+      const quantity = Number(line.quantity)
+      if (Number.isInteger(quantity) && quantity > 1)
+        flushSync(() =>
+          setLines((current) =>
+            current.map((item) =>
+              item.key === line.key
+                ? { ...item, quantity: String(quantity - 1) }
+                : item
+            )
+          )
+        )
+      else flushSync(() => removeLine(line.key))
     })
   }
-  // Cards are memoized; one stable callback keeps a cart change from
-  // redrawing every card.
-  const pickCatalogItemRef = useRef(pickCatalogItem)
+  // Cards are memoized; stable callbacks keep a cart change from redrawing
+  // every card.
+  const catalogActions = useRef({ pickCatalogItem, stepCatalogItem })
   useEffect(() => {
-    pickCatalogItemRef.current = pickCatalogItem
+    catalogActions.current = { pickCatalogItem, stepCatalogItem }
   })
   const onPickCatalogItem = useCallback(
-    (variant: SellVariant) => pickCatalogItemRef.current(variant),
+    (variant: SellVariant) => catalogActions.current.pickCatalogItem(variant),
+    []
+  )
+  const onStepCatalogItem = useCallback(
+    (variant: SellVariant, direction: 1 | -1) =>
+      catalogActions.current.stepCatalogItem(variant, direction),
     []
   )
 
@@ -1724,7 +1793,8 @@ export function SellWorkspace({
   async function addQuickKey(
     key: PosQuickKey,
     customerId: string,
-    sequence: number
+    sequence: number,
+    preset?: QuickKeyPreset
   ): Promise<void> {
     const customerChanged = () => customerChangeSequence.current !== sequence
     try {
@@ -1771,7 +1841,12 @@ export function SellWorkspace({
         flushSync(() => setLines((current) => [...current, line]))
       } else {
         const title = itemTitles.get(key.id) ?? key.name
-        const options = await pickItemOptions(key.id, title, resolved.price)
+        // A card's own add-ons (none for its Add) skip the question.
+        const options = preset
+          ? preset.options.length
+            ? preset.options
+            : undefined
+          : await pickItemOptions(key.id, title, resolved.price)
         if (options === null) return
         if (customerChanged()) {
           setQuickKeyError(CART_CHANGED_DURING_ADD_MESSAGE)
@@ -3553,7 +3628,7 @@ export function SellWorkspace({
                           <SellCatalogFilters
                             view={browsedView}
                             sectionItems={browsedSection}
-                            shown={browsedItems.length}
+                            shown={browsedProducts}
                             onChange={changeCatalogView}
                           />
                           {quickKeyError ? (
@@ -3566,9 +3641,13 @@ export function SellWorkspace({
                                 browsedView.section
                               )}
                               items={browsedItems}
-                              inCart={catalogInCart}
+                              chosen={chosenSizes}
+                              inSale={catalogCounts.inSale}
+                              plain={catalogCounts.plain}
                               busy={quickKeysBusy > 0}
-                              onPick={onPickCatalogItem}
+                              onChoose={chooseSize}
+                              onAdd={onPickCatalogItem}
+                              onStep={onStepCatalogItem}
                             />
                           ) : (
                             <p className="text-sm text-muted-foreground">

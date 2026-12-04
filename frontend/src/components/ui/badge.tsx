@@ -38,6 +38,13 @@ export const badgeVariants = cva(
           "bg-secondary text-secondary-foreground [button&,a&]:hover:bg-secondary/90",
         success: "bg-success/8 text-success-foreground dark:bg-success/16",
         warning: "bg-warning/8 text-warning-foreground dark:bg-warning/16",
+        // On a photo (a Sell card's cover): a near-solid chip that reads
+        // over any picture, in the status's text colour.
+        photo: "bg-background/92 text-foreground shadow-xs/5 backdrop-blur-sm",
+        "photo-warning":
+          "bg-background/92 text-warning-foreground shadow-xs/5 backdrop-blur-sm",
+        "photo-destructive":
+          "bg-background/92 text-destructive-foreground shadow-xs/5 backdrop-blur-sm",
         // Count bubble on a control (applied filters); pops in when the
         // number changes.
         count:

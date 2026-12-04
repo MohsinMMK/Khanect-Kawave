@@ -4,12 +4,17 @@ import type { SellVariant } from "@/lib/types"
 
 import {
   activeFilterCount,
-  cartCounts,
   catalogBrands,
   catalogSectionName,
   catalogSections,
+  defaultSize,
   filterCatalog,
+  groupSellProducts,
   itemSpec,
+  productCounts,
+  sellGridColumns,
+  sizeLabel,
+  sizePickerKind,
   stockNote,
 } from "./sell-catalog"
 
@@ -205,15 +210,101 @@ describe("item card facts", () => {
     ).toBeNull()
   })
 
-  it("counts each item's quantity in the sale", () => {
-    const counts = cartCounts([
-      { kind: "accessory", variant_id: "case", quantity: "2" },
-      { kind: "accessory", variant_id: "case", quantity: "1" },
-      { kind: "accessory", variant_id: "rice", quantity: "0.750" },
-      { kind: "device", variant_id: "iphone" },
-      { kind: "device", variant_id: "iphone" },
-      { kind: "service" },
+  it("counts each product in the sale and each item's plain line", () => {
+    const productOf = (id: string) =>
+      ({ small: "latte", large: "latte", rice: "rice", iphone: "iphone" })[id]
+    const { inSale, plain } = productCounts(
+      [
+        { kind: "accessory", variant_id: "small", quantity: "2" },
+        {
+          kind: "accessory",
+          variant_id: "large",
+          quantity: "1",
+          options: [{ option_id: "shot" }],
+        },
+        { kind: "accessory", variant_id: "rice", quantity: "0.750" },
+        { kind: "device", variant_id: "iphone" },
+        { kind: "device", variant_id: "iphone" },
+        { kind: "service" },
+      ],
+      productOf
+    )
+    expect(Object.fromEntries(inSale)).toEqual({ latte: 3, rice: 1, iphone: 2 })
+    // A line with add-ons, or a weighed one, has no card stepper.
+    expect(Object.fromEntries(plain)).toEqual({ small: "2" })
+  })
+})
+
+describe("Sell product cards", () => {
+  const sizes = [
+    variant({
+      id: "large",
+      product_id: "latte",
+      product_name: "Latte",
+      name: "Latte Large",
+      base_selling_price: "18.00",
+    }),
+    variant({
+      id: "small",
+      product_id: "latte",
+      product_name: "Latte",
+      name: "Latte Small",
+      base_selling_price: "12.00",
+      sold_out: true,
+    }),
+    variant({
+      id: "cookie",
+      product_id: "cookie",
+      product_name: "Cookie",
+      name: "Cookie",
+      base_selling_price: "6.00",
+    }),
+    variant({
+      id: "medium",
+      product_id: "latte",
+      product_name: "Latte",
+      name: "Latte Medium",
+      base_selling_price: "15.00",
+    }),
+  ]
+
+  it("puts a product's sizes on one card, cheapest first", () => {
+    const products = groupSellProducts(sizes)
+    expect(products.map((product) => product.id)).toEqual(["latte", "cookie"])
+    expect(products[0].sizes.map((size) => size.id)).toEqual([
+      "small",
+      "medium",
+      "large",
     ])
-    expect(Object.fromEntries(counts)).toEqual({ case: 3, rice: 1, iphone: 2 })
+    expect(products[0].sizes.map(sizeLabel)).toEqual([
+      "Small",
+      "Medium",
+      "Large",
+    ])
+    expect(sizeLabel(products[1].sizes[0])).toBe("Cookie")
+  })
+
+  it("starts a card on the first size that can be sold", () => {
+    const [latte, cookie] = groupSellProducts(sizes)
+    expect(defaultSize(latte).id).toBe("medium")
+    expect(defaultSize(cookie).id).toBe("cookie")
+    const allGone = { id: "x", sizes: [latte.sizes[0]] }
+    expect(defaultSize(allGone).id).toBe("small")
+  })
+
+  it("shows names, first letters or a menu as the room allows", () => {
+    expect(sizePickerKind(["Small", "Medium", "Large"], 260)).toBe("names")
+    expect(sizePickerKind(["Small", "Medium", "Large"], 140)).toBe("initials")
+    expect(sizePickerKind(["Single", "Double"], 140)).toBe("names")
+    expect(sizePickerKind(["One scoop", "Two scoops"], 140)).toBe("menu")
+    expect(sizePickerKind(["Small", "Smaller"], 60)).toBe("menu")
+    expect(sizePickerKind(["A", "B", "C", "D", "E"], 900)).toBe("menu")
+  })
+
+  it("fits two to six cards a row", () => {
+    expect(sellGridColumns(0)).toBe(2)
+    expect(sellGridColumns(343)).toBe(2)
+    expect(sellGridColumns(540)).toBe(3)
+    expect(sellGridColumns(2400)).toBe(6)
   })
 })

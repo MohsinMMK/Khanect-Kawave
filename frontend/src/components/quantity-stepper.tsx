@@ -1,6 +1,12 @@
 import type { FocusEvent, KeyboardEvent } from "react"
-import { MinusSignIcon, PlusSignIcon } from "@hugeicons/core-free-icons"
+import {
+  Delete02Icon,
+  MinusSignIcon,
+  PlusSignIcon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+
+import { Button } from "@/components/ui/button"
 
 import {
   InputGroup,
@@ -115,5 +121,69 @@ export function QuantityStepper({
         </InputGroupButton>
       </InputGroupAddon>
     </InputGroup>
+  )
+}
+
+/**
+ * A count with decrease and increase buttons and no typing, for a card
+ * that already holds the item (Sell cards, owner decision 4 Dec 2026): Add
+ * turns into this in place. At one, decrease becomes Remove. It fills its
+ * row, so the buttons stay a full touch size on a two-column phone grid.
+ */
+export function CountStepper({
+  label,
+  count,
+  onStep,
+  disabled,
+}: {
+  /** The item's name, for the group's and buttons' accessible names. */
+  label: string
+  count: string
+  onStep: (direction: 1 | -1) => void
+  disabled?: boolean
+}) {
+  const t = useT()
+  const last = Number(count) <= 1
+  return (
+    <div
+      role="group"
+      aria-label={t("shell.quantity.field", { label })}
+      data-slot="count-stepper"
+      className="flex h-8 w-full min-w-0 items-center justify-between rounded-lg border border-input bg-background md:h-7"
+    >
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label={
+          last
+            ? t("shell.quantity.remove", { label })
+            : t("shell.quantity.decrease", { label })
+        }
+        disabled={disabled}
+        onClick={() => onStep(-1)}
+      >
+        <HugeiconsIcon
+          icon={last ? Delete02Icon : MinusSignIcon}
+          aria-hidden="true"
+        />
+      </Button>
+      <span
+        aria-live="polite"
+        className="min-w-0 truncate text-sm font-medium tabular-nums"
+      >
+        {count}
+      </span>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label={t("shell.quantity.increase", { label })}
+        disabled={disabled}
+        onClick={() => onStep(1)}
+      >
+        <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
+      </Button>
+    </div>
   )
 }

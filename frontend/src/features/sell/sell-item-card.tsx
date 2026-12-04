@@ -1,109 +1,270 @@
 import { memo } from "react"
+import { PlusSignIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { IconTile } from "@/components/icon-tile"
+import { CountStepper } from "@/components/quantity-stepper"
+import { SegmentedChoice } from "@/components/segmented-choice"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { RecordPanel } from "@/components/ui/record-panel"
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { menuSectionIcon } from "@/features/catalog/menu-sections"
 import { brandLogoUrl, variantImageUrl } from "@/lib/api"
 import { formatMoney } from "@/lib/money"
 import type { SellVariant } from "@/lib/types"
-import { cn } from "@/lib/utils"
 
-import { itemSpec, stockNote } from "./sell-catalog"
+import {
+  itemSpec,
+  sizeLabel,
+  sizePickerKind,
+  stockNote,
+  type SellProduct,
+} from "./sell-catalog"
 
-const STOCK_TONE = {
-  muted: "text-muted-foreground",
-  warning: "text-warning-foreground",
-  destructive: "text-destructive-foreground",
+const STOCK_BADGE = {
+  muted: "photo",
+  warning: "photo-warning",
+  destructive: "photo-destructive",
 } as const
 
 /**
- * One item on the Sell page (owner decision, 3 Dec 2026): its photo, else
- * its brand's logo or its section's icon, then the brand, name, spec line,
- * stock and price. A tap adds it; one sold out says so and does not add.
- * `inCart` counts the item's quantity already in the sale.
+ * The cover of a Sell card or row: the item's photo, else its brand's logo,
+ * else its section's icon.
  */
-export const SellItemCard = memo(function SellItemCard({
-  variant,
-  inCart,
-  onPick,
-}: {
-  variant: SellVariant
-  inCart: number
-  onPick: (variant: SellVariant) => void
-}) {
-  const spec = itemSpec(variant)
-  const stock = stockNote(variant)
-  const brand = variant.brand_name.trim()
+export function SellItemPicture({ variant }: { variant: SellVariant }) {
+  if (variant.image_id)
+    return (
+      <img
+        src={variantImageUrl(variant.id, variant.image_id)}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        className="size-full object-cover"
+      />
+    )
+  if (variant.brand_has_logo && variant.brand_id)
+    return (
+      <img
+        src={brandLogoUrl(variant.brand_id)}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        className="size-1/3 object-contain"
+      />
+    )
   return (
-    <Button
-      type="button"
-      variant="item-card"
-      size="item-card"
-      disabled={Boolean(variant.sold_out)}
+    <IconTile size="lg" aria-hidden="true" className="bg-background">
+      <HugeiconsIcon icon={menuSectionIcon(variant.category_icon)} />
+    </IconTile>
+  )
+}
+
+/**
+ * How a product shows its sizes: equal segments with their names (or first
+ * letters when names do not fit), a menu when there are many or long ones,
+ * and a single size's own spec words.
+ */
+export function SellSizePicker({
+  product,
+  chosen,
+  width,
+  onChoose,
+}: {
+  product: SellProduct
+  chosen: SellVariant
+  /** The room the picker has, in pixels. */
+  width: number
+  onChoose: (productId: string, variantId: string) => void
+}) {
+  const name = chosen.product_name
+  if (product.sizes.length < 2) {
+    const spec = itemSpec(chosen)
+    return (
+      <span className="truncate text-xs text-muted-foreground">{spec}</span>
+    )
+  }
+  const labels = product.sizes.map(sizeLabel)
+  const kind = sizePickerKind(labels, width)
+  if (kind === "menu")
+    return (
+      <Select
+        items={product.sizes.map((size, index) => ({
+          value: size.id,
+          label: labels[index],
+        }))}
+        value={chosen.id}
+        onValueChange={(value) => {
+          if (typeof value === "string") onChoose(product.id, value)
+        }}
+      >
+        <SelectTrigger
+          size="md"
+          aria-label={`Size of ${name}`}
+          className="min-w-0"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          {product.sizes.map((size, index) => (
+            <SelectItem key={size.id} value={size.id}>
+              {labels[index]}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    )
+  return (
+    <SegmentedChoice
+      label={`Size of ${name}`}
+      value={chosen.id}
+      fill
+      options={product.sizes.map((size, index) => ({
+        value: size.id,
+        text:
+          kind === "initials"
+            ? labels[index].trim().charAt(0).toLocaleUpperCase()
+            : labels[index],
+        name: kind === "initials" ? labels[index] : undefined,
+      }))}
+      onValueChange={(value) => onChoose(product.id, value)}
+    />
+  )
+}
+
+/**
+ * One product on the Sell page (owner decision, 4 Dec 2026). Every card is
+ * the same size, its parts always in the same place: a 4:3 cover with its
+ * stock and "in sale" chips, one line for the second-language name or the
+ * brand, a name two lines tall, the chosen size's price, the sizes, and Add,
+ * which turns into a stepper once the size is in the sale. Tapping the
+ * cover adds one, as Add does.
+ */
+export const SellProductCard = memo(function SellProductCard({
+  product,
+  chosen,
+  inSale,
+  quantity,
+  width,
+  brandShown,
+  onChoose,
+  onAdd,
+  onStep,
+}: {
+  product: SellProduct
+  /** The size the card shows. */
+  chosen: SellVariant
+  /** How much of the product the sale holds, all sizes together. */
+  inSale: number
+  /** The chosen size's quantity on its plain line, when it has one. */
+  quantity: string | null
+  /** The card's inner width, for the size picker. */
+  width: number
+  /** Whether the list mixes brands, so the brand says something. */
+  brandShown: boolean
+  onChoose: (productId: string, variantId: string) => void
+  onAdd: (variant: SellVariant) => void
+  onStep: (variant: SellVariant, direction: 1 | -1) => void
+}) {
+  const stock = stockNote(chosen)
+  const soldOut = Boolean(chosen.sold_out)
+  const brand = brandShown ? chosen.brand_name.trim() : ""
+  const meta = chosen.local_name?.trim() || brand
+  const name = chosen.product_name
+  const title = product.sizes.length > 1 ? `${name} ${sizeLabel(chosen)}` : name
+  return (
+    <RecordPanel
+      variant="item"
       data-slot="sell-item-card"
-      onClick={() => onPick(variant)}
+      data-product={product.id}
+      className="flex flex-col"
     >
-      <span className="relative flex aspect-square w-full items-center justify-center bg-muted">
-        {variant.image_id ? (
-          <img
-            src={variantImageUrl(variant.id, variant.image_id)}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className="size-full object-cover"
-          />
-        ) : variant.brand_has_logo && variant.brand_id ? (
-          <img
-            src={brandLogoUrl(variant.brand_id)}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className="size-1/3 object-contain"
-          />
-        ) : (
-          <IconTile size="lg" aria-hidden="true" className="bg-background">
-            <HugeiconsIcon icon={menuSectionIcon(variant.category_icon)} />
-          </IconTile>
-        )}
-        {inCart > 0 ? (
-          <Badge className="absolute end-2 top-2">{inCart} in sale</Badge>
+      <div className="relative aspect-4/3 overflow-hidden bg-muted">
+        {/* A tap on the photo adds one, as Add does; screen readers and
+            keyboards use Add, so the photo is not a second control. */}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          disabled={soldOut}
+          onClick={() => onAdd(chosen)}
+          className="flex size-full cursor-pointer items-center justify-center disabled:cursor-default"
+        >
+          <SellItemPicture variant={chosen} />
+        </button>
+        {stock && stock.tone !== "muted" ? (
+          <Badge
+            variant={STOCK_BADGE[stock.tone]}
+            className="pointer-events-none absolute start-2 top-2"
+          >
+            {stock.text}
+          </Badge>
         ) : null}
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-1 p-3">
-        {brand ? (
-          <span className="truncate text-xs text-muted-foreground">
-            {brand}
-          </span>
+        {inSale > 0 ? (
+          <Badge className="pointer-events-none absolute end-2 top-2">
+            {inSale} in sale
+          </Badge>
         ) : null}
-        <span className="line-clamp-2 font-medium break-words">
-          {variant.product_name}
+      </div>
+      <div className="flex min-w-0 flex-col p-3">
+        <span
+          dir="auto"
+          className="h-4 truncate text-xs leading-4 text-muted-foreground"
+        >
+          {meta}
         </span>
-        {variant.local_name ? (
-          <span dir="auto" className="truncate text-xs text-muted-foreground">
-            {variant.local_name}
+        <span className="mt-0.5 line-clamp-2 h-10 text-sm leading-5 font-medium break-words">
+          {name}
+        </span>
+        <span className="mt-1 flex h-5 min-w-0 items-baseline gap-2 text-sm leading-5">
+          <span className="font-semibold tabular-nums">
+            {chosen.base_selling_price
+              ? formatMoney(chosen.base_selling_price)
+              : null}
           </span>
-        ) : null}
-        {spec ? (
-          <span className="truncate text-xs text-muted-foreground">{spec}</span>
-        ) : null}
-        {variant.has_options ? (
-          <span className="text-xs text-muted-foreground">Options</span>
-        ) : null}
-        <span className="mt-auto flex flex-wrap items-center gap-x-2 pt-1">
-          {/* On a narrow card the price drops under the stock words rather
-              than cutting them. */}
-          <span className={cn("text-xs", stock && STOCK_TONE[stock.tone])}>
-            {stock?.text}
-          </span>
-          {variant.base_selling_price ? (
-            <span className="ms-auto font-medium tabular-nums">
-              {formatMoney(variant.base_selling_price)}
+          {stock?.tone === "muted" ? (
+            <span className="truncate text-xs text-muted-foreground">
+              {stock.text}
             </span>
           ) : null}
         </span>
-      </span>
-    </Button>
+        <div className="mt-2 flex h-8 min-w-0 items-center md:h-7">
+          <SellSizePicker
+            product={product}
+            chosen={chosen}
+            width={width}
+            onChoose={onChoose}
+          />
+        </div>
+        <div className="mt-2 flex h-8 min-w-0 items-center md:h-7">
+          {quantity !== null ? (
+            <CountStepper
+              label={title}
+              count={quantity}
+              onStep={(direction) => onStep(chosen, direction)}
+            />
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-full"
+              aria-label={`Add ${title}`}
+              disabled={soldOut}
+              onClick={() => onAdd(chosen)}
+            >
+              <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
+              {soldOut ? "Sold out" : "Add"}
+            </Button>
+          )}
+        </div>
+      </div>
+    </RecordPanel>
   )
 })
