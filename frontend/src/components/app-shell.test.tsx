@@ -854,8 +854,10 @@ describe("AppShell rail and panel", () => {
 
   it("lists the till's sections under Sell in Home and opens the Sell page on one", async () => {
     setViewport(1024)
+    // Named, so a Sell page the test opens can title them.
     const section = (id: string, name: string, order: number) => ({
       id: `${id}-item`,
+      name: `${name} item`,
       is_active: true,
       category_id: id,
       category_name: name,
@@ -907,8 +909,10 @@ describe("AppShell rail and panel", () => {
 
   it("lets a catalog editor reorder the shop's sections and anyone hide their own", async () => {
     setViewport(1024)
+    // Named, so a Sell page the test opens can title them.
     const section = (id: string, name: string, order: number) => ({
       id: `${id}-item`,
+      name: `${name} item`,
       is_active: true,
       category_id: id,
       category_name: name,
