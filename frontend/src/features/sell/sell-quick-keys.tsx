@@ -6,7 +6,7 @@ import type { PosQuickKey, PosQuickKeyPage, SellVariant } from "@/lib/types"
 
 import { quickKeyCardId } from "./sell-catalog"
 import { SellCardGrid } from "./sell-catalog-grid"
-import { SellKeyCard, type SellAddons } from "./sell-item-card"
+import { SellKeyCard, type SellAddons, type SellLayout } from "./sell-item-card"
 
 /**
  * The shop's quick keys in Sell (owner decision, 4 Dec 2026): each key is
@@ -27,6 +27,8 @@ export function SellQuickKeys({
   busy,
   error,
   openId = null,
+  layout = "gallery",
+  viewSwitch,
   renderPanel,
   onAdd,
   onStep,
@@ -51,12 +53,15 @@ export function SellQuickKeys({
   error: string | null
   /** The key card whose add-on panel is open. */
   openId?: string | null
+  layout?: SellLayout
+  /** The Gallery/List switch, at the end of the page tabs. */
+  viewSwitch?: ReactNode
   renderPanel?: (key: PosQuickKey, width: number) => ReactNode
   onAdd: (key: PosQuickKey) => void
   onStep: (key: PosQuickKey, direction: 1 | -1) => void
   onAddons: (key: PosQuickKey) => void
 }) {
-  const card = (key: PosQuickKey) => {
+  const card = (key: PosQuickKey, width: number) => {
     const item = key.kind === "variant" ? items.get(key.id) : undefined
     const id = quickKeyCardId(key)
     const keyAddons = item ? (addons.get(item.product_id) ?? "none") : "none"
@@ -74,6 +79,8 @@ export function SellQuickKeys({
         soldOut={isSoldOut(key)}
         addons={keyAddons}
         open={openId === id}
+        layout={layout}
+        width={width}
         onAdd={onAdd}
         onStep={onStep}
         onAddons={keyAddons === "none" ? undefined : onAddons}
@@ -85,6 +92,7 @@ export function SellQuickKeys({
       label={page.name}
       entries={page.keys}
       idOf={quickKeyCardId}
+      layout={layout}
       busy={busy}
       openId={openId}
       renderCard={card}
@@ -96,13 +104,20 @@ export function SellQuickKeys({
       <FieldError>{error}</FieldError>
       {pages.length > 1 ? (
         <Tabs defaultValue={pages[0].name}>
-          <TabsList variant="scroll" aria-label="Quick key page">
-            {pages.map((page) => (
-              <TabsTrigger key={page.name} value={page.name}>
-                {page.name}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+          <div className="flex min-w-0 items-center gap-2">
+            <TabsList
+              variant="scroll"
+              aria-label="Quick key page"
+              className="min-w-0 flex-1"
+            >
+              {pages.map((page) => (
+                <TabsTrigger key={page.name} value={page.name}>
+                  {page.name}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            {viewSwitch}
+          </div>
           {pages.map((page) => (
             <TabsContent key={page.name} value={page.name} className="mt-3">
               {grid(page)}
@@ -110,7 +125,12 @@ export function SellQuickKeys({
           ))}
         </Tabs>
       ) : (
-        grid(pages[0])
+        <>
+          {viewSwitch ? (
+            <div className="flex justify-end">{viewSwitch}</div>
+          ) : null}
+          {grid(pages[0])}
+        </>
       )}
     </div>
   )

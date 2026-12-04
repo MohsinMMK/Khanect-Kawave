@@ -31,7 +31,7 @@ describe("appearance preference storage", () => {
     }
 
     expect(readAppearancePreferences(storage)).toEqual({
-      preferences: { ...stored, sidebarWidth: 20 },
+      preferences: { ...stored, sidebarWidth: 20, sellView: "gallery" },
       storageAvailable: true,
     })
 
@@ -60,6 +60,7 @@ describe("appearance preference storage", () => {
         dateFormat: "medium",
         clock: "24h",
         sidebarWidth: 20,
+        sellView: "gallery",
       },
       storageAvailable: true,
     })
@@ -76,7 +77,20 @@ describe("appearance preference storage", () => {
       weekStart: "sunday",
       clock: "24h",
       sidebarWidth: 20,
+      sellView: "gallery",
     })
+  })
+
+  it("remembers Sell's List view and drops an unknown one", () => {
+    const read = (sellView: unknown) =>
+      readAppearancePreferences({
+        getItem: (key: string) =>
+          key === APPEARANCE_STORAGE_KEY
+            ? JSON.stringify({ ...DEFAULT_APPEARANCE_PREFERENCES, sellView })
+            : null,
+      }).preferences
+    expect(read("list").sellView).toBe("list")
+    expect(read("tiles")).toEqual(DEFAULT_APPEARANCE_PREFERENCES)
   })
 
   it("keeps a dragged sidebar width inside its range", () => {

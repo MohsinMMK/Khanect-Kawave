@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import type userEvent from "@testing-library/user-event"
-import { afterEach, beforeAll, expect, vi } from "vite-plus/test"
+import { afterEach, beforeAll, beforeEach, expect, vi } from "vite-plus/test"
 import { AuthProvider, useAuth } from "@/lib/auth"
 import { fetchPosHeldCartPage, previewPromotions } from "@/lib/api"
 import { SellWorkspace } from "./sell-workspace"
@@ -71,6 +71,18 @@ export function registerSellWorkspaceTestHooks() {
   )
   beforeAll(() => {
     Element.prototype.scrollIntoView = vi.fn()
+  })
+  // jsdom has no ResizeObserver; the segmented controls (sizes, the
+  // Gallery/List switch) observe their segments.
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
   })
   afterEach(() => {
     vi.mocked(fetchPosHeldCartPage).mockReset()

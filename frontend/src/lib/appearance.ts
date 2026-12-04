@@ -7,6 +7,8 @@ export type AppearanceDensity = "comfortable" | "compact"
 export type AppearanceTextSize = "default" | "larger"
 export type AppearanceMotion = "system" | "reduce"
 export type AppearanceSidebar = "expanded" | "collapsed"
+/** How Sell shows items: cards in a grid, or short rows (4 Dec 2026). */
+export type AppearanceSellView = "gallery" | "list"
 /** First column of every date picker. */
 export type AppearanceWeekStart = "sunday" | "saturday" | "monday"
 
@@ -22,6 +24,7 @@ export type AppearancePreferences = {
   clock: ClockFormat
   /** The open desktop sidebar's width in rem, rail included (dragged). */
   sidebarWidth: number
+  sellView: AppearanceSellView
 }
 
 export const APPEARANCE_STORAGE_KEY = "khanect-appearance-v1"
@@ -37,6 +40,7 @@ export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = {
   dateFormat: "medium",
   clock: "24h",
   sidebarWidth: 20,
+  sellView: "gallery",
 }
 
 /** The range the desktop sidebar can be dragged to, in rem. */
@@ -57,6 +61,7 @@ const DENSITY_VALUES: AppearanceDensity[] = ["comfortable", "compact"]
 const TEXT_SIZE_VALUES: AppearanceTextSize[] = ["default", "larger"]
 const MOTION_VALUES: AppearanceMotion[] = ["system", "reduce"]
 const SIDEBAR_VALUES: AppearanceSidebar[] = ["expanded", "collapsed"]
+const SELL_VIEW_VALUES: AppearanceSellView[] = ["gallery", "list"]
 const WEEK_START_VALUES: AppearanceWeekStart[] = [
   "sunday",
   "saturday",
@@ -97,6 +102,7 @@ export function isAppearancePreferences(
     includesValue(WEEK_START_VALUES, candidate.weekStart) &&
     includesValue(DATE_FORMAT_VALUES, candidate.dateFormat) &&
     includesValue(CLOCK_VALUES, candidate.clock) &&
+    includesValue(SELL_VIEW_VALUES, candidate.sellView) &&
     typeof candidate.sidebarWidth === "number" &&
     candidate.sidebarWidth === clampSidebarWidth(candidate.sidebarWidth)
   )
@@ -116,7 +122,8 @@ export function directionForLanguage(
  * - before the date preferences they had no week start, date format or
  *   clock; those start at the defaults;
  * - before the draggable sidebar they had no width; it starts at the
- *   default, and a saved width outside the range is brought inside it.
+ *   default, and a saved width outside the range is brought inside it;
+ * - before Sell's List view they had no Sell view; it starts as Gallery.
  */
 export function upgradeStoredPreferences(value: unknown): unknown {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -127,7 +134,7 @@ export function upgradeStoredPreferences(value: unknown): unknown {
     upgraded.language = DEFAULT_APPEARANCE_PREFERENCES.language
     delete upgraded.direction
   }
-  for (const key of ["weekStart", "dateFormat", "clock"] as const) {
+  for (const key of ["weekStart", "dateFormat", "clock", "sellView"] as const) {
     if (!(key in upgraded)) upgraded[key] = DEFAULT_APPEARANCE_PREFERENCES[key]
   }
   upgraded.sidebarWidth =

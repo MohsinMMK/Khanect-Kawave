@@ -21,12 +21,21 @@ import {
   sellGridColumns,
   type SellProduct,
 } from "./sell-catalog"
-import { SellProductCard, type SellAddons } from "./sell-item-card"
+import {
+  SELL_ROW_WIDE,
+  SellProductCard,
+  type SellAddons,
+  type SellLayout,
+} from "./sell-item-card"
 
 /** The card's inner padding on each side (p-3). */
 const CARD_PADDING = 12
 /** The fixed parts under a card's 4:3 cover, for the first estimate. */
 const CARD_BODY = 188
+/** A list row's inner padding on each side (p-2). */
+const ROW_PADDING = 8
+/** A list row's height, one line or with its controls under it. */
+const ROW_HEIGHT = { wide: 64, narrow: 106 } as const
 /** Cards drawn before the grid has measured its width. */
 const FIRST_CARDS = 24
 
@@ -39,12 +48,14 @@ type Frame = { width: number; top: number }
  * drawn, so photos load as staff scroll; the page itself scrolls, not the
  * grid. An open add-on panel spans the whole width under its card's row and
  * pushes the rows below it down; it is part of that row, so the row is
- * measured with it. Products and quick keys share it.
+ * measured with it. Products and quick keys share it. In List it is one
+ * column of short rows, and a panel opens under its row.
  */
 export function SellCardGrid<Entry>({
   label,
   entries,
   idOf,
+  layout = "gallery",
   busy = false,
   openId = null,
   renderCard,
@@ -55,10 +66,11 @@ export function SellCardGrid<Entry>({
   entries: readonly Entry[]
   /** Each card's id, unique in the grid. */
   idOf: (entry: Entry) => string
+  layout?: SellLayout
   busy?: boolean
   /** The card whose add-on panel is open. */
   openId?: string | null
-  /** A card, for its inner width. */
+  /** A card or row, for its inner width. */
   renderCard: (entry: Entry, width: number) => ReactNode
   /** The open panel, for the row's width. */
   renderPanel?: (entry: Entry, width: number) => ReactNode
@@ -89,10 +101,18 @@ export function SellCardGrid<Entry>({
   }, [])
 
   const measured = frame !== null && frame.width > 0
-  const columns = measured ? sellGridColumns(frame.width) : SELL_MIN_COLUMNS
+  const list = layout === "list"
+  const columns = list
+    ? 1
+    : measured
+      ? sellGridColumns(frame.width)
+      : SELL_MIN_COLUMNS
   const cardWidth = measured
     ? (frame.width - SELL_CARD_GAP * (columns - 1)) / columns
     : SELL_CARD_MIN
+  const innerWidth = Math.floor(
+    list ? cardWidth - 2 * ROW_PADDING : cardWidth - 2 * CARD_PADDING
+  )
   const rows: Entry[][] = []
   if (measured)
     for (let start = 0; start < entries.length; start += columns)
@@ -102,7 +122,10 @@ export function SellCardGrid<Entry>({
     count: rows.length,
     enabled: measured,
     estimateSize: () =>
-      Math.round((cardWidth * 3) / 4 + CARD_BODY + SELL_CARD_GAP),
+      list
+        ? (innerWidth >= SELL_ROW_WIDE ? ROW_HEIGHT.wide : ROW_HEIGHT.narrow) +
+          SELL_CARD_GAP
+        : Math.round((cardWidth * 3) / 4 + CARD_BODY + SELL_CARD_GAP),
     getItemKey: (index) => {
       const first = rows[index]?.[0]
       return first === undefined ? index : idOf(first)
@@ -112,9 +135,7 @@ export function SellCardGrid<Entry>({
   })
 
   const card = (entry: Entry) => (
-    <Fragment key={idOf(entry)}>
-      {renderCard(entry, Math.floor(cardWidth - 2 * CARD_PADDING))}
-    </Fragment>
+    <Fragment key={idOf(entry)}>{renderCard(entry, innerWidth)}</Fragment>
   )
   // The open panel, across the whole row, after the cards it belongs to.
   const panel = (entry: Entry) => {
@@ -137,7 +158,11 @@ export function SellCardGrid<Entry>({
     return (
       <div
         {...group}
-        className="grid grid-flow-dense grid-cols-[repeat(auto-fill,minmax(min(10.5rem,calc(50%-0.375rem)),1fr))] gap-3"
+        className={
+          list
+            ? "grid grid-cols-1 gap-3"
+            : "grid grid-flow-dense grid-cols-[repeat(auto-fill,minmax(min(10.5rem,calc(50%-0.375rem)),1fr))] gap-3"
+        }
       >
         {/* The first cards show until the grid is measured; an open panel
             follows its card, and the cards after it fill the row first. */}
@@ -158,6 +183,7 @@ export function SellCardGrid<Entry>({
     <div
       {...group}
       data-columns={columns}
+      data-layout={layout}
       style={
         {
           "--columns": `repeat(${columns}, minmax(0, 1fr))`,
@@ -202,6 +228,7 @@ export function SellCatalogGrid({
   inSale,
   plain,
   busy = false,
+  layout = "gallery",
   addons,
   openProduct = null,
   renderPanel,
@@ -220,6 +247,7 @@ export function SellCatalogGrid({
   /** Each item's plain line quantity, by item id. */
   plain: ReadonlyMap<string, string>
   busy?: boolean
+  layout?: SellLayout
   /** Products with add-ons, by product id. */
   addons?: ReadonlyMap<string, Exclude<SellAddons, "none">>
   /** The product whose add-on panel is open. */
@@ -251,6 +279,7 @@ export function SellCatalogGrid({
       label={label}
       entries={products}
       idOf={productId}
+      layout={layout}
       busy={busy}
       openId={openProduct}
       renderCard={(product, width) => {
@@ -265,6 +294,7 @@ export function SellCatalogGrid({
             brandShown={brandShown}
             addons={addons?.get(product.id) ?? "none"}
             open={openProduct === product.id}
+            layout={layout}
             onChoose={onChoose}
             onAdd={onAdd}
             onStep={onStep}

@@ -146,6 +146,27 @@ export function SellSizePicker({
 /** Whether a product has add-ons, and whether one must be chosen. */
 export type SellAddons = "none" | "optional" | "required"
 
+/** How Sell shows items: cards in a grid, or short rows (4 Dec 2026). */
+export type SellLayout = "gallery" | "list"
+
+/** A list row this wide or wider keeps its controls on its own line. */
+export const SELL_ROW_WIDE = 640
+
+/** A wide row's size and action rows (w-88), and the actions' own share (w-36 and a gap). */
+const ROW_CONTROLS = 352
+const ROW_ACTIONS = 152
+
+/** The room a card's or row's size picker has, in pixels. */
+function pickerWidth(layout: SellLayout, width: number): number {
+  if (layout === "gallery") return width
+  return (width >= SELL_ROW_WIDE ? ROW_CONTROLS : width) - ROW_ACTIONS
+}
+
+const STOCK_CHIP = {
+  warning: "warning",
+  destructive: "destructive",
+} as const
+
 /**
  * The fixed parts every Sell card keeps in the same place (owner decision,
  * 4 Dec 2026): a 4:3 cover with its stock and "in sale" chips, one line for
@@ -154,8 +175,15 @@ export type SellAddons = "none" | "optional" | "required"
  * room, so every card in a row is the same height. Tapping the cover does
  * what Add does; screen readers and keyboards use Add, so the cover is not
  * a second control.
+ *
+ * In List the same parts make a short row: a 48px thumbnail, the name on
+ * one line with its "in sale" chip, then the price, stock and second name;
+ * the size and action rows sit at the row's end, or on a line of their own
+ * when the row is narrow (a phone), so nothing scrolls sideways.
  */
 function SellCardFrame({
+  layout = "gallery",
+  width = 0,
   cardId,
   open,
   cover,
@@ -182,7 +210,77 @@ function SellCardFrame({
   price: string | null
   sizeRow: ReactNode
   actions: ReactNode
+  layout?: SellLayout
+  /** The row's inner width in List, for where its controls go. */
+  width?: number
 }) {
+  const coverButton = (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-hidden="true"
+      disabled={coverDisabled}
+      onClick={onCover}
+      className="flex size-full cursor-pointer items-center justify-center disabled:cursor-default"
+    >
+      {cover}
+    </button>
+  )
+  if (layout === "list")
+    return (
+      <RecordPanel
+        variant="item"
+        data-slot="sell-item-row"
+        data-card={cardId}
+        data-open={open || undefined}
+        padding="rowTight"
+        spacing="cartLine"
+        className="flex flex-wrap items-center"
+      >
+        <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden bg-muted [&_[data-slot=icon-tile]]:size-8">
+          {coverButton}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-sm leading-5 font-medium">
+              {name}
+            </span>
+            {inSale > 0 ? (
+              <Badge className="shrink-0">{inSale} in sale</Badge>
+            ) : null}
+          </span>
+          <span className="flex h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
+            <span className="shrink-0 text-sm font-semibold whitespace-nowrap text-foreground tabular-nums">
+              {price ? formatMoney(price) : null}
+            </span>
+            {stock && stock.tone !== "muted" ? (
+              <Badge variant={STOCK_CHIP[stock.tone]} className="shrink-0">
+                {stock.text}
+              </Badge>
+            ) : stock ? (
+              <span className="shrink-0 whitespace-nowrap">{stock.text}</span>
+            ) : null}
+            <span dir="auto" className="min-w-0 truncate">
+              {meta}
+            </span>
+          </span>
+        </div>
+        <div
+          className={
+            width >= SELL_ROW_WIDE
+              ? "flex w-88 shrink-0 items-center gap-2"
+              : "flex w-full min-w-0 items-center gap-2"
+          }
+        >
+          <div className="flex h-8 min-w-0 flex-1 items-center md:h-7">
+            {sizeRow}
+          </div>
+          <div className="flex h-8 w-36 shrink-0 items-center gap-2 md:h-7">
+            {actions}
+          </div>
+        </div>
+      </RecordPanel>
+    )
   return (
     <RecordPanel
       variant="item"
@@ -192,16 +290,7 @@ function SellCardFrame({
       className="flex flex-col"
     >
       <div className="relative aspect-4/3 overflow-hidden bg-muted">
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
-          disabled={coverDisabled}
-          onClick={onCover}
-          className="flex size-full cursor-pointer items-center justify-center disabled:cursor-default"
-        >
-          {cover}
-        </button>
+        {coverButton}
         {stock && stock.tone !== "muted" ? (
           <Badge
             variant={STOCK_BADGE[stock.tone]}
@@ -336,6 +425,7 @@ export const SellProductCard = memo(function SellProductCard({
   brandShown,
   addons = "none",
   open = false,
+  layout = "gallery",
   onChoose,
   onAdd,
   onStep,
@@ -348,13 +438,14 @@ export const SellProductCard = memo(function SellProductCard({
   inSale: number
   /** The chosen size's quantity on its plain line, when it has one. */
   quantity: string | null
-  /** The card's inner width, for the size picker. */
+  /** The card's or row's inner width, for the size picker. */
   width: number
   /** Whether the list mixes brands, so the brand says something. */
   brandShown: boolean
   addons?: SellAddons
   /** Whether the card's add-on panel is open under its row. */
   open?: boolean
+  layout?: SellLayout
   onChoose: (productId: string, variantId: string) => void
   onAdd: (variant: SellVariant) => void
   onStep: (variant: SellVariant, direction: 1 | -1) => void
@@ -369,6 +460,8 @@ export const SellProductCard = memo(function SellProductCard({
     addons === "required" && onAddons ? onAddons(product.id) : onAdd(chosen)
   return (
     <SellCardFrame
+      layout={layout}
+      width={width}
       cardId={product.id}
       open={open}
       cover={<SellItemPicture variant={chosen} />}
@@ -383,7 +476,7 @@ export const SellProductCard = memo(function SellProductCard({
         <SellSizePicker
           product={product}
           chosen={chosen}
-          width={width}
+          width={pickerWidth(layout, width)}
           onChoose={onChoose}
         />
       }
@@ -424,6 +517,8 @@ export const SellKeyCard = memo(function SellKeyCard({
   soldOut,
   addons = "none",
   open = false,
+  layout = "gallery",
+  width = 0,
   onAdd,
   onStep,
   onAddons,
@@ -443,6 +538,9 @@ export const SellKeyCard = memo(function SellKeyCard({
   soldOut: boolean
   addons?: SellAddons
   open?: boolean
+  layout?: SellLayout
+  /** The row's inner width in List. */
+  width?: number
   onAdd: (key: PosQuickKey) => void
   onStep: (key: PosQuickKey, direction: 1 | -1) => void
   onAddons?: (key: PosQuickKey) => void
@@ -460,6 +558,8 @@ export const SellKeyCard = memo(function SellKeyCard({
   )
   return (
     <SellCardFrame
+      layout={layout}
+      width={width}
       cardId={cardId}
       open={open}
       cover={cover}

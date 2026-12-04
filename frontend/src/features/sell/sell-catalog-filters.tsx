@@ -1,6 +1,8 @@
-import { type ChangeEvent, useId, useState } from "react"
+import { type ChangeEvent, type ReactNode, useId, useState } from "react"
 import {
   FilterIcon,
+  GridViewIcon,
+  ListViewIcon,
   PackageIcon,
   SaleTag02Icon,
 } from "@hugeicons/core-free-icons"
@@ -8,6 +10,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { AppSelect } from "@/components/app-select"
 import { FilterSection } from "@/components/filter-fields"
+import { SegmentedChoice } from "@/components/segmented-choice"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -21,6 +24,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import type { SellVariant } from "@/lib/types"
 
 import { BrandMark } from "./sale-brand-mark"
+import type { SellLayout } from "./sell-item-card"
 import {
   activeFilterCount,
   ALL_SECTION,
@@ -106,15 +110,41 @@ export function SellSectionSelect({
 }
 
 /**
+ * Sell's Gallery or List switch (owner decision, 4 Dec 2026): the database
+ * standard's gallery and list icons, each named on hover and to screen
+ * readers. Each device remembers the choice.
+ */
+export function SellViewSwitch({
+  value,
+  onChange,
+}: {
+  value: SellLayout
+  onChange: (view: SellLayout) => void
+}) {
+  return (
+    <SegmentedChoice
+      label="View"
+      value={value}
+      options={[
+        { value: "gallery", text: "Gallery", icon: GridViewIcon },
+        { value: "list", text: "List", icon: ListViewIcon },
+      ]}
+      onValueChange={(view) => onChange(view === "list" ? "list" : "gallery")}
+    />
+  )
+}
+
+/**
  * The Sell page's filter row (owner decision, 3 Dec 2026): search, sort,
  * then a Filters popover with In stock, Hide sold out and a price range. A
  * section selling two or more brands shows them as chips with their logos
- * under the row.
+ * under the row. The Gallery/List switch ends the row.
  */
 export function SellCatalogFilters({
   view,
   sectionItems,
   shown,
+  viewSwitch,
   onChange,
 }: {
   view: SellCatalogView
@@ -122,6 +152,8 @@ export function SellCatalogFilters({
   sectionItems: readonly SellVariant[]
   /** How many items the filters leave. */
   shown: number
+  /** The Gallery/List switch, at the row's end. */
+  viewSwitch?: ReactNode
   /** Gets only the keys that changed. */
   onChange: (patch: Partial<SellCatalogView>) => void
 }) {
@@ -272,6 +304,7 @@ export function SellCatalogFilters({
         <Badge variant="secondary" aria-live="polite">
           {shown} {shown === 1 ? "item" : "items"}
         </Badge>
+        {viewSwitch ? <div className="ms-auto">{viewSwitch}</div> : null}
       </div>
       {brands.length >= 2 ? (
         <ToggleGroup

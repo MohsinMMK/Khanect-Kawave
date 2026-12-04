@@ -7,6 +7,7 @@ import {
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import type { TransactionDateInput } from "@/lib/transaction-date"
 import { cn } from "@/lib/utils"
+import { useSellView } from "@/lib/appearance-context"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { RecordPanel } from "@/components/ui/record-panel"
 import {
@@ -262,7 +263,11 @@ import {
   type SellProduct,
 } from "./sell-catalog"
 import { SellSizePicker } from "./sell-item-card"
-import { SellCatalogFilters, SellSectionSelect } from "./sell-catalog-filters"
+import {
+  SellCatalogFilters,
+  SellSectionSelect,
+  SellViewSwitch,
+} from "./sell-catalog-filters"
 import { useCartBeside } from "./use-cart-beside"
 import { SellCatalogGrid } from "./sell-catalog-grid"
 import {
@@ -728,6 +733,9 @@ export function SellWorkspace({
       new Map((variants.data ?? []).map((variant) => [variant.id, variant])),
     [variants.data]
   )
+  // Gallery or List, remembered on this device (owner decision, 4 Dec 2026).
+  const [sellView, setSellView] = useSellView()
+  const viewSwitch = <SellViewSwitch value={sellView} onChange={setSellView} />
   // The size each product's card shows, once staff pick one.
   const [chosenSizes, setChosenSizes] = useState<ReadonlyMap<string, string>>(
     () => new Map()
@@ -4094,6 +4102,8 @@ export function SellWorkspace({
                           openId={
                             addons?.place === "card" ? addons.cardId : null
                           }
+                          layout={sellView}
+                          viewSwitch={viewSwitch}
                           renderPanel={keyAddonPanel}
                           onAdd={onAddQuickKey}
                           onStep={onStepQuickKey}
@@ -4113,6 +4123,7 @@ export function SellWorkspace({
                             view={browsedView}
                             sectionItems={browsedSection}
                             shown={browsedProducts}
+                            viewSwitch={viewSwitch}
                             onChange={changeCatalogView}
                           />
                           {quickKeyError ? (
@@ -4129,6 +4140,7 @@ export function SellWorkspace({
                               inSale={catalogCounts.inSale}
                               plain={catalogCounts.plain}
                               busy={quickKeysBusy > 0}
+                              layout={sellView}
                               addons={cardAddons}
                               openProduct={
                                 addons?.place === "card" ? addons.cardId : null

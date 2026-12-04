@@ -258,6 +258,41 @@ describe("sell photo cards", () => {
     expect(openedEntry()).toBe("browse")
   })
 
+  it("switches the cards to List rows that still add and step", async () => {
+    stubPhoneShop()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    const grid = await browse(user)
+    const view = screen.getByRole("group", { name: "View" })
+    expect(
+      within(view).getByRole("button", { name: "Gallery" })
+    ).toHaveAttribute("aria-pressed", "true")
+
+    await user.click(within(view).getByRole("button", { name: "List" }))
+    await waitFor(() =>
+      expect(grid.querySelectorAll('[data-slot="sell-item-row"]')).toHaveLength(
+        3
+      )
+    )
+    expect(grid.querySelector('[data-slot="sell-item-card"]')).toBeNull()
+    const addCase = within(grid).getByRole("button", { name: "Add Clear case" })
+    const caseRow = addCase.closest('[data-slot="sell-item-row"]')
+    expect(caseRow).toHaveTextContent("5 in stock")
+    await user.click(addCase)
+    await waitFor(() => expect(caseRow).toHaveTextContent("1 in sale"))
+    await user.click(
+      within(grid).getByRole("button", { name: /Increase.*Clear case/i })
+    )
+    await waitFor(() => expect(caseRow).toHaveTextContent("2 in sale"))
+
+    await user.click(within(view).getByRole("button", { name: "Gallery" }))
+    await waitFor(() =>
+      expect(
+        grid.querySelectorAll('[data-slot="sell-item-card"]')
+      ).toHaveLength(3)
+    )
+  })
+
   it("narrows the cards by section and search", async () => {
     stubPhoneShop()
     renderSellWorkspace()

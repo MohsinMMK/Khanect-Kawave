@@ -295,6 +295,9 @@ describe("Sell product cards", () => {
   it("shows names, first letters or a menu as the room allows", () => {
     expect(sizePickerKind(["Small", "Medium", "Large"], 260)).toBe("names")
     expect(sizePickerKind(["Small", "Medium", "Large"], 140)).toBe("initials")
+    // A List row's 200px picker: wide letters count, so Medium never clips.
+    expect(sizePickerKind(["Small", "Medium", "Large"], 200)).toBe("initials")
+    expect(sizePickerKind(["Small", "Medium", "Large"], 220)).toBe("names")
     expect(sizePickerKind(["Single", "Double"], 140)).toBe("names")
     expect(sizePickerKind(["One scoop", "Two scoops"], 140)).toBe("menu")
     expect(sizePickerKind(["Small", "Smaller"], 60)).toBe("menu")

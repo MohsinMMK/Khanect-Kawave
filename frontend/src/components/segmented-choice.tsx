@@ -1,5 +1,6 @@
 import { Toggle } from "@base-ui/react/toggle"
 import { ToggleGroup } from "@base-ui/react/toggle-group"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import {
   SegmentedControl,
@@ -13,6 +14,8 @@ export type SegmentedChoiceOption = {
   text: string
   /** The full name, when `text` is shortened (S for Small). */
   name?: string
+  /** Shows the icon alone; `text` becomes the segment's name and tooltip. */
+  icon?: IconSvgElement
   disabled?: boolean
 }
 
@@ -55,13 +58,17 @@ export function SegmentedChoice({
           key={option.value}
           value={option.value}
           disabled={option.disabled}
-          aria-label={option.name}
-          title={option.name}
+          aria-label={option.icon ? option.text : option.name}
+          title={option.icon ? option.text : option.name}
           render={
             <SegmentedControlItem className={fill ? "min-w-0 flex-1" : ""} />
           }
         >
-          <span className="truncate">{option.text}</span>
+          {option.icon ? (
+            <HugeiconsIcon icon={option.icon} aria-hidden="true" />
+          ) : (
+            <span className="truncate">{option.text}</span>
+          )}
         </Toggle>
       ))}
     </ToggleGroup>

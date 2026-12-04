@@ -13,6 +13,7 @@ import {
   weekStartsOnFor,
   writeAppearancePreferences,
   type AppearancePreferences,
+  type AppearanceSellView,
 } from "@/lib/appearance"
 import { setDateDisplay } from "@/lib/shop-time"
 
@@ -208,6 +209,31 @@ export function AppearanceProvider({
 /** The appearance context, or undefined outside `AppearanceProvider`. */
 export function useOptionalAppearance() {
   return React.useContext(AppearanceContext)
+}
+
+/**
+ * Sell's Gallery or List view (owner decision, 4 Dec 2026), remembered on
+ * this device with the other appearance choices. Outside the provider, as
+ * in a page's own tests, it lives only as long as the page.
+ */
+export function useSellView(): [
+  AppearanceSellView,
+  (view: AppearanceSellView) => void,
+] {
+  const context = React.useContext(AppearanceContext)
+  const [local, setLocal] = React.useState<AppearanceSellView>(
+    DEFAULT_APPEARANCE_PREFERENCES.sellView
+  )
+  const setPreferences = context?.setPreferences
+  const change = React.useCallback(
+    (view: AppearanceSellView) => {
+      if (setPreferences)
+        setPreferences((current) => ({ ...current, sellView: view }))
+      else setLocal(view)
+    },
+    [setPreferences]
+  )
+  return [context?.preferences.sellView ?? local, change]
 }
 
 /** The date picker's first weekday from Settings › Profile › Preferences. */

@@ -339,11 +339,29 @@ export function defaultSize(product: SellProduct): SellVariant {
   )
 }
 
-/** Width of one character and a segment's padding, for the fit estimate. */
+/**
+ * Widths for the fit estimate, measured at the segments' 14px: a narrow
+ * letter, a capital, an m or w (the widest), and a segment's padding with
+ * its border and the gap after it.
+ */
 const SEGMENT_CHAR = 7.5
-const SEGMENT_PAD = 16
+const SEGMENT_CAPITAL = 9.5
+const SEGMENT_WIDE_CHAR = 12
+const SEGMENT_PAD = 18
 const SEGMENT_FRAME = 4
 const SEGMENTS_MAX = 4
+
+/** About how wide a word is in a segment. */
+function segmentTextWidth(word: string): number {
+  let width = 0
+  for (const char of word)
+    width += /[mwMW]/.test(char)
+      ? SEGMENT_WIDE_CHAR
+      : char !== char.toLocaleLowerCase()
+        ? SEGMENT_CAPITAL
+        : SEGMENT_CHAR
+  return width
+}
 
 /**
  * How a card shows its sizes in `width` pixels: every name in equal
@@ -357,9 +375,7 @@ export function sizePickerKind(
 ): "names" | "initials" | "menu" {
   if (labels.length > SEGMENTS_MAX) return "menu"
   const fits = (words: readonly string[]) =>
-    words.length *
-      (Math.max(...words.map((word) => word.length)) * SEGMENT_CHAR +
-        SEGMENT_PAD) +
+    words.length * (Math.max(...words.map(segmentTextWidth)) + SEGMENT_PAD) +
       SEGMENT_FRAME <=
     width
   if (fits(labels)) return "names"
