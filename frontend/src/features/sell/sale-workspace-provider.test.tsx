@@ -437,7 +437,7 @@ describe("global sale workspace", () => {
       ).findByRole("button", { name: "New sale" })
     )
     expect(
-      await screen.findByRole("button", { name: "Cart, 0 items" })
+      await screen.findByRole("button", { name: "Cart 0 items" })
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Continue to payment" })

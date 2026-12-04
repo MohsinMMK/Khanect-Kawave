@@ -197,14 +197,14 @@ describe("sale cart", () => {
     const user = userEvent.setup()
     await addCase(user)
     expect(
-      await screen.findByRole("button", { name: "Cart, 1 item" })
+      await screen.findByRole("button", { name: "Cart 1 item" })
     ).toBeInTheDocument()
     await waitFor(() => expectLastPreviewGross("20.00"))
     await addCase(user)
     await waitFor(() => expectLastPreviewGross("40.00"))
     // Still one cart line, now with quantity 2.
     expect(
-      screen.getByRole("button", { name: "Cart, 1 item" })
+      screen.getByRole("button", { name: "Cart 1 item" })
     ).toBeInTheDocument()
 
     await chooseCase(user)
@@ -375,9 +375,9 @@ describe("sale cart", () => {
     await openEntry(user, "device")
     await user.type(await screen.findByLabelText("IMEI or serial"), "123456")
     await user.click(screen.getByRole("button", { name: "Add device" }))
-    await screen.findByRole("button", { name: "Cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart 1 item" })
     await addCase(user)
-    await screen.findByRole("button", { name: "Cart, 2 items" })
+    await screen.findByRole("button", { name: "Cart 2 items" })
     await addCableBox(user)
     await openCart(user, 3)
     for (const [line, price, confirm] of [
@@ -558,10 +558,10 @@ describe("sale cart", () => {
     fireEvent.keyDown(identifier, { key: "Tab", isComposing: true })
     fireEvent.keyDown(identifier, { key: "Tab", repeat: true })
     expect(
-      screen.getByRole("button", { name: "Cart, 0 items" })
+      screen.getByRole("button", { name: "Cart 0 items" })
     ).toBeInTheDocument()
     await user.keyboard("{Tab}")
-    await screen.findByRole("button", { name: "Cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart 1 item" })
     await openCart(user, 1)
     expect(screen.getByText("IMEI / serial: 001234")).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith(

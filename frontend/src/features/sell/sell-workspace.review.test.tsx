@@ -238,7 +238,7 @@ describe("cashier sale review", () => {
     await user.keyboard("SERIAL-1{Enter}")
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Cart, 1 item" })
+        screen.getByRole("button", { name: "Cart 1 item" })
       ).toBeInTheDocument()
     )
     await waitFor(() => expect(identifier).toHaveFocus())
@@ -246,7 +246,7 @@ describe("cashier sale review", () => {
     await user.keyboard("SERIAL-2{Enter}")
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Cart, 2 items" })
+        screen.getByRole("button", { name: "Cart 2 items" })
       ).toBeInTheDocument()
     )
     expect(identifier).toHaveFocus()
@@ -266,7 +266,7 @@ describe("cashier sale review", () => {
     await waitFor(() => expect(identifier).toHaveFocus())
     expect(identifier).toHaveValue("")
     expect(
-      screen.getByRole("button", { name: "Cart, 3 items" })
+      screen.getByRole("button", { name: "Cart 3 items" })
     ).toBeInTheDocument()
 
     // Focus the cashier moves on purpose during a lookup stays put.
@@ -283,7 +283,7 @@ describe("cashier sale review", () => {
     })
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Cart, 4 items" })
+        screen.getByRole("button", { name: "Cart 4 items" })
       ).toBeInTheDocument()
     )
     expect(document.activeElement).toBe(focused)

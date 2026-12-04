@@ -34,7 +34,7 @@ test.describe("every main screen opens @phone", () => {
     const sale = page.getByRole("region", { name: "New sale" })
     await expect(sale).toBeVisible()
     // A phone opens on the items; the Cart toggle shows the cart and its bar.
-    const cart = sale.getByRole("button", { name: /^Cart, / })
+    const cart = sale.getByRole("button", { name: /^Cart \d/ })
     if ((await cart.getAttribute("aria-pressed")) !== "true") await cart.click()
     await expect(
       sale.getByRole("button", { name: "Continue to payment" })

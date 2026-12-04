@@ -372,7 +372,7 @@ describe("sequential sale", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     expect(
-      await screen.findByRole("button", { name: "Cart, 0 items" })
+      await screen.findByRole("button", { name: "Cart 0 items" })
     ).toBeInTheDocument()
     await openCart(user, 0)
     expect(
@@ -974,7 +974,7 @@ describe("sequential sale", () => {
       await user.click(add)
       await openCart(user, 1)
       expect(
-        screen.getByRole("button", { name: "Cart, 1 item" })
+        screen.getByRole("button", { name: "Cart 1 item" })
       ).toBeInTheDocument()
     }
 
@@ -1064,7 +1064,7 @@ describe("sequential sale", () => {
     })
     await openCart(user, 1)
     expect(
-      screen.getByRole("button", { name: "Cart, 1 item" })
+      screen.getByRole("button", { name: "Cart 1 item" })
     ).toBeInTheDocument()
     expect(resolveCalls).toBe(2)
   })
@@ -1217,7 +1217,7 @@ describe("sequential sale", () => {
       })
       await openCart(user, 1)
       expect(
-        screen.getByRole("button", { name: "Cart, 1 item" })
+        screen.getByRole("button", { name: "Cart 1 item" })
       ).toBeInTheDocument()
       expect(deviceRequests).toBe(2)
     }

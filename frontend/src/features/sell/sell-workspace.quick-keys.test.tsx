@@ -129,7 +129,7 @@ describe("sell quick keys", () => {
     expect(screen.queryByRole("tablist", { name: "Quick key page" })).toBeNull()
 
     await user.click(await keyButton("Latte"))
-    await screen.findByRole("button", { name: "Cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart 1 item" })
     // The key's Add is now its stepper.
     const grid = screen.getByRole("group", { name: "Drinks" })
     await user.click(
@@ -139,7 +139,7 @@ describe("sell quick keys", () => {
     )
     expect(within(grid).getByText("2 in sale")).toBeInTheDocument()
     await user.click(await keyButton("Delivery"))
-    await screen.findByRole("button", { name: "Cart, 2 items" })
+    await screen.findByRole("button", { name: "Cart 2 items" })
     await openCart(user, 2)
     const cart = screen.getByRole("list", { name: "Cart items" })
     expect(within(cart).getByLabelText("Quantity for Latte")).toHaveValue("2")
@@ -168,7 +168,7 @@ describe("sell quick keys", () => {
     // Holding now would save a cart without the delivery.
     await waitFor(() => expect(hold).toBeDisabled())
     releasePrice()
-    await screen.findByRole("button", { name: "Cart, 2 items" })
+    await screen.findByRole("button", { name: "Cart 2 items" })
     await waitFor(() => expect(hold).toBeEnabled())
   })
 
@@ -177,7 +177,7 @@ describe("sell quick keys", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     await user.click(await keyButton("Delivery"))
-    await screen.findByRole("button", { name: "Cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart 1 item" })
     await user.click(await keyButton("Delivery"))
     expect(
       await screen.findByText(
@@ -185,7 +185,7 @@ describe("sell quick keys", () => {
       )
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Cart, 1 item" })
+      screen.getByRole("button", { name: "Cart 1 item" })
     ).toBeInTheDocument()
   })
 
@@ -204,7 +204,7 @@ describe("sell quick keys", () => {
       await screen.findByRole("button", { name: /^Change accessory, Cake/ })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Cart, 0 items" })
+      screen.getByRole("button", { name: "Cart 0 items" })
     ).toBeInTheDocument()
   })
 

@@ -3712,14 +3712,15 @@ export function SellWorkspace({
                   size="sm"
                   pressed={cartShown}
                   onPressedChange={setCartOpen}
-                  aria-label={`Cart, ${lines.length} ${lines.length === 1 ? "item" : "items"}`}
+                  aria-label={`Cart ${lines.length} ${lines.length === 1 ? "item" : "items"}`}
                 >
                   <HugeiconsIcon
                     icon={ShoppingCart01Icon}
                     data-icon="inline-start"
                   />
-                  Cart
-                  <Badge variant="secondary">{lines.length}</Badge>
+                  {/* The space makes the visible text "Cart 0", part of
+                      the spoken name, as the gap alone does not. */}
+                  Cart <Badge variant="secondary">{lines.length}</Badge>
                 </Toggle>
               ) : null}
             </>

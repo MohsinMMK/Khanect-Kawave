@@ -128,7 +128,7 @@ async function scanA3Item(user: ReturnType<typeof userEvent.setup>) {
   const scanner = await findPageScan()
   await waitFor(() => expect(scanner).toHaveFocus())
   await user.type(scanner, "356000000000001{Enter}")
-  await screen.findByRole("button", { name: "Cart, 1 item" })
+  await screen.findByRole("button", { name: "Cart 1 item" })
 }
 
 async function a3Payment(user: ReturnType<typeof userEvent.setup>) {

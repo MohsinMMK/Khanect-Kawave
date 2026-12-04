@@ -13,7 +13,7 @@ test("a device is sold for cash and leaves stock", async ({ page }) => {
   await page.getByRole("option").first().click()
   await sale.getByRole("textbox", { name: "Unit price (QAR)" }).fill("1500")
   await sale.getByRole("button", { name: "Add device" }).click()
-  await expect(sale.getByRole("button", { name: "Cart, 1 item" })).toBeVisible()
+  await expect(sale.getByRole("button", { name: "Cart 1 item" })).toBeVisible()
   await sale.getByRole("button", { name: "Continue to payment" }).click()
 
   const review = page.getByRole("region", { name: "Review sale" })

@@ -211,7 +211,7 @@ describe("sell add-on panel", () => {
     await user.click(within(panel).getByRole("button", { name: /Add to sale/ }))
     expect(within(panel).getByText("Choose Milk.")).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Cart, 0 items" })
+      screen.getByRole("button", { name: "Cart 0 items" })
     ).toBeInTheDocument()
 
     await user.click(within(panel).getByRole("button", { name: /Oat/ }))
@@ -229,7 +229,7 @@ describe("sell add-on panel", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Cart, 1 item" })
+        screen.getByRole("button", { name: "Cart 1 item" })
       ).toBeInTheDocument()
     )
     expect(within(grid).queryByRole("region")).toBeNull()
@@ -277,7 +277,7 @@ describe("sell add-on panel", () => {
     expect(within(grid).queryByRole("region")).toBeNull()
     await waitFor(() => expect(toggle).toHaveFocus())
     expect(
-      screen.getByRole("button", { name: "Cart, 1 item" })
+      screen.getByRole("button", { name: "Cart 1 item" })
     ).toBeInTheDocument()
   })
 
@@ -374,7 +374,7 @@ describe("sell add-on panel", () => {
     await user.click(confirm)
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Cart, 1 item" })
+        screen.getByRole("button", { name: "Cart 1 item" })
       ).toBeInTheDocument()
     )
     expect(within(grid).queryByRole("region")).toBeNull()

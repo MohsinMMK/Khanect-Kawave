@@ -183,13 +183,13 @@ export function renderSellWorkspace(requiredRole?: "cashier" | "owner") {
 // Opens the cart with the header's Cart toggle, whatever it holds; on a
 // phone's width the cart then takes the items' place.
 export async function showCart(user: User) {
-  const toggle = await screen.findByRole("button", { name: /^Cart, / })
+  const toggle = await screen.findByRole("button", { name: /^Cart \d/ })
   if (toggle.getAttribute("aria-pressed") !== "true") await user.click(toggle)
 }
 
 // Closes the cart; on a phone's width the items come back.
 export async function showItems(user: User) {
-  const toggle = await screen.findByRole("button", { name: /^Cart, / })
+  const toggle = await screen.findByRole("button", { name: /^Cart \d/ })
   if (toggle.getAttribute("aria-pressed") === "true") await user.click(toggle)
 }
 
@@ -197,7 +197,7 @@ export async function showItems(user: User) {
 export async function openCart(user: User, itemCount: number) {
   const itemLabel = itemCount === 1 ? "item" : "items"
   const toggle = await screen.findByRole("button", {
-    name: `Cart, ${itemCount} ${itemLabel}`,
+    name: `Cart ${itemCount} ${itemLabel}`,
   })
   if (toggle.getAttribute("aria-pressed") !== "true") await user.click(toggle)
 }

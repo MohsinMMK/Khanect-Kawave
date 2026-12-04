@@ -148,7 +148,7 @@ describe("sell photo cards", () => {
     ).toBeDisabled()
 
     await user.click(addCase)
-    await screen.findByRole("button", { name: "Cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart 1 item" })
     await waitFor(() => expect(caseCard).toHaveTextContent("1 in sale"))
     // Add turns into a stepper that changes the same line.
     await user.click(
@@ -166,7 +166,7 @@ describe("sell photo cards", () => {
         name: "Remove Clear case from the sale",
       })
     )
-    await screen.findByRole("button", { name: "Cart, 0 items" })
+    await screen.findByRole("button", { name: "Cart 0 items" })
     expect(
       within(grid).getByRole("button", { name: "Add Clear case" })
     ).toBeInTheDocument()
@@ -190,7 +190,7 @@ describe("sell photo cards", () => {
       )
     ).toBe(false)
     expect(
-      screen.getByRole("button", { name: "Cart, 0 items" })
+      screen.getByRole("button", { name: "Cart 0 items" })
     ).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "All devices" }))
@@ -207,7 +207,7 @@ describe("sell photo cards", () => {
 
     // A phone's IMEI adds that unit at its saved price, staying on the cards.
     await user.keyboard("356000000000001{Enter}")
-    await screen.findByRole("button", { name: "Cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart 1 item" })
     expect(openedEntry()).toBe("browse")
     await waitFor(() => expect(scan).toHaveFocus())
     expect(scan).toHaveValue("")
@@ -269,7 +269,7 @@ describe("sell photo cards", () => {
         name: "Read code in Scan IMEI, serial or barcode",
       })
     )
-    await screen.findByRole("button", { name: "Cart, 1 item" })
+    await screen.findByRole("button", { name: "Cart 1 item" })
     expect(openedEntry()).toBe("browse")
   })
 
