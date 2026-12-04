@@ -484,6 +484,16 @@ body {
   overflow: hidden;
   padding-bottom: 0;
 }
+/* As on register pages: the clipped frame is the band's scroller, so its
+ * sticky band would rest one padding low and cover the cart's top. */
+.page-frame:has([data-slot="sell-page"]) [data-slot="workspace-header"] {
+  top: -1.5rem;
+}
+@media (min-width: 40rem) {
+  .page-frame:has([data-slot="sell-page"]) [data-slot="workspace-header"] {
+    top: -2rem;
+  }
+}
 
 @media print {
   .purchase-print-receipt {
