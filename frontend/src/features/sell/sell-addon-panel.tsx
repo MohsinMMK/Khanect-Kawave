@@ -33,7 +33,8 @@ const NONE = "__none__"
  * (with None while it is optional) or several up to the group's limit, each
  * with what it adds. A card's panel also offers its sizes and how many to
  * add. Escape or Cancel closes it; Add to sale stays until every required
- * group is chosen. The draft lives with the page, so scrolling the panel out
+ * group is chosen. A cart line's panel changes the line's add-ons in place
+ * and saves them instead. The draft lives with the page, so scrolling the panel out
  * of view and back keeps the choices.
  */
 export function SellAddonPanel({
@@ -47,6 +48,9 @@ export function SellAddonPanel({
   withQuantity = false,
   autoFocus = true,
   onFocused,
+  confirmLabel = "Add to sale",
+  fixedQuantity = "1",
+  message,
   onCancel,
   onConfirm,
   className,
@@ -68,6 +72,12 @@ export function SellAddonPanel({
   autoFocus?: boolean
   /** Called once the new panel has taken focus. */
   onFocused?: () => void
+  /** The confirm button's words: Add to sale, or Save for a cart line. */
+  confirmLabel?: string
+  /** How many the total counts when staff do not choose it here. */
+  fixedQuantity?: string
+  /** Why the last confirm was refused, shown above the buttons. */
+  message?: string | null
   onCancel: () => void
   onConfirm: (options: CartLineOption[], quantity: string) => void
   className?: string
@@ -78,7 +88,12 @@ export function SellAddonPanel({
   const complete = addonsComplete(groups, draft.selected)
   const quantity = withQuantity ? Math.max(1, draft.quantity) : 1
   const unit = basePrice ? addMoney(basePrice, optionsTotal(chosen)) : null
-  const total = unit ? multiplyMoneyByQuantity(unit, String(quantity)) : null
+  const total = unit
+    ? multiplyMoneyByQuantity(
+        unit,
+        withQuantity ? String(quantity) : fixedQuantity
+      )
+    : null
 
   // Opening moves focus into the panel and brings it into view, so the
   // keyboard carries on here. A panel drawn again as the grid scrolls back
@@ -210,12 +225,13 @@ export function SellAddonPanel({
             ) : null}
           </div>
         ) : null}
+        {message ? <FieldError>{message}</FieldError> : null}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
           <Button type="submit">
-            Add to sale
+            {confirmLabel}
             {total ? (
               <span className="tabular-nums">· {formatMoney(total)}</span>
             ) : null}

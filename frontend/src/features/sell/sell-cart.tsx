@@ -7,9 +7,11 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
 } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
+  ArrowDown01Icon,
   Delete02Icon,
   Package01Icon,
   ServiceIcon,
@@ -24,6 +26,7 @@ import { RecordPanel } from "@/components/ui/record-panel"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { variantImageUrl } from "@/lib/api"
 import {
   isQuantityString,
   isWholeQuantity,
@@ -119,6 +122,11 @@ export const SellCart = memo(function SellCart({
   onSaveNote,
   onNoteInvalid,
   beside = false,
+  images,
+  addonItems,
+  addonsOpenKey = null,
+  addonPanel = null,
+  onAddons,
 }: {
   lines: CartLine[]
   lineAmount: (line: CartLine) => string | null
@@ -144,6 +152,14 @@ export const SellCart = memo(function SellCart({
    * column's height instead of showing three and scrolling.
    */
   beside?: boolean
+  /** Each item's photo, by item id, for the line's thumbnail. */
+  images?: ReadonlyMap<string, string>
+  /** Items with add-ons, whose lines can change them in place. */
+  addonItems?: ReadonlySet<string>
+  /** The line whose add-on panel is open, and the panel itself. */
+  addonsOpenKey?: string | null
+  addonPanel?: ReactNode
+  onAddons?: (key: string) => void
 }) {
   const panelRef = useRef<HTMLElement | null>(null)
   // Lines save on their own; checkout stays locked while any of them is
@@ -263,22 +279,16 @@ export const SellCart = memo(function SellCart({
             padding="sm"
             spacing="cartLine"
             render={<li />}
-            className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center sm:grid-cols-[3rem_minmax(0,1fr)_auto]"
+            className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center"
           >
-            <IconTile size="lg" className="size-8 text-foreground sm:size-12">
-              <HugeiconsIcon
-                icon={
-                  line.kind === "device"
-                    ? SmartPhone01Icon
-                    : line.kind === "accessory"
-                      ? Package01Icon
-                      : ServiceIcon
-                }
-                size={26}
-                strokeWidth={1.6}
-                aria-hidden="true"
-              />
-            </IconTile>
+            <CartLineThumbnail
+              line={line}
+              imageId={
+                line.kind === "service"
+                  ? undefined
+                  : images?.get(line.variant_id)
+              }
+            />
             <div className="min-w-0">
               <p className="text-sm font-medium break-words">{line.label}</p>
               {line.kind === "accessory" && line.options?.length ? (
@@ -346,7 +356,34 @@ export const SellCart = memo(function SellCart({
                 />
               ) : null}
             </div>
-            <div className="flex items-start justify-end self-start">
+            <div className="flex items-start justify-end gap-1 self-start">
+              {line.kind === "accessory" &&
+              onAddons &&
+              addonItems?.has(line.variant_id) ? (
+                <Button
+                  type="button"
+                  size="icon-lg"
+                  variant={addonsOpenKey === line.key ? "secondary" : "ghost"}
+                  id={`sell-line-addons-toggle-${line.key}`}
+                  aria-label={`Add-ons for ${line.label}`}
+                  aria-expanded={addonsOpenKey === line.key}
+                  aria-controls={
+                    addonsOpenKey === line.key
+                      ? `sell-line-addons-${line.key}`
+                      : undefined
+                  }
+                  disabled={locked}
+                  onClick={() => onAddons(line.key)}
+                >
+                  <HugeiconsIcon
+                    icon={ArrowDown01Icon}
+                    aria-hidden="true"
+                    className={
+                      addonsOpenKey === line.key ? "rotate-180" : undefined
+                    }
+                  />
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 size="icon-lg"
@@ -371,12 +408,54 @@ export const SellCart = memo(function SellCart({
               }
               onSavingChange={(saving) => setLineSaving(line.key, saving)}
             />
+            {addonsOpenKey === line.key && addonPanel ? (
+              <div className="col-span-full">{addonPanel}</div>
+            ) : null}
           </RecordPanel>
         ))}
       </ul>
     </section>
   )
 })
+
+/**
+ * A line's 48px thumbnail (owner decision, 4 Dec 2026): the item's photo,
+ * cropped to fill, else the icon of its kind.
+ */
+function CartLineThumbnail({
+  line,
+  imageId,
+}: {
+  line: CartLine
+  imageId: string | undefined
+}) {
+  return (
+    <IconTile size="lg" className="text-foreground">
+      {imageId && line.kind !== "service" ? (
+        <img
+          src={variantImageUrl(line.variant_id, imageId)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="size-full object-cover"
+        />
+      ) : (
+        <HugeiconsIcon
+          icon={
+            line.kind === "device"
+              ? SmartPhone01Icon
+              : line.kind === "accessory"
+                ? Package01Icon
+                : ServiceIcon
+          }
+          size={26}
+          strokeWidth={1.6}
+          aria-hidden="true"
+        />
+      )}
+    </IconTile>
+  )
+}
 
 /**
  * A line's kitchen note ("No onions"), an open field like every record

@@ -108,6 +108,31 @@ const deviceLine: CartLine = {
   price_needs_confirmation: false,
 }
 
+describe("SellCart line thumbnail", () => {
+  it("shows the item's photo, else the icon of its kind", () => {
+    const { container } = render(
+      <SellCart
+        lines={[
+          accessoryLine(),
+          accessoryLine({ key: "line-2", variant_id: "v-2", label: "Cable" }),
+        ]}
+        lineAmount={amount}
+        onRemove={() => {}}
+        onConfirm={() => {}}
+        onSaveAccessory={async () => null}
+        onSaveService={async () => null}
+        onSaveDevice={async () => null}
+        images={new Map([["v-1", "img-1"]])}
+      />
+    )
+    const pictures = container.querySelectorAll("li img")
+    expect(pictures).toHaveLength(1)
+    expect(pictures[0].getAttribute("src")).toContain("v-1")
+    expect(pictures[0].getAttribute("src")).toContain("img-1")
+    expect(container.querySelectorAll("li svg").length).toBeGreaterThan(0)
+  })
+})
+
 describe("SellCart line editing", () => {
   it("edits quantity and price in the line itself, with no edit button", async () => {
     render(<Harness initial={[accessoryLine(), deviceLine]} />)

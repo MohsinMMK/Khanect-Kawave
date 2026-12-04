@@ -160,9 +160,11 @@ import {
   addonsComplete,
   addonsRequired,
   chosenOptions,
+  lineOptionsKey,
   optionsKey,
   optionsTotal,
   productOptionGroups,
+  withChangedOptions,
   withOptionsPrice,
   type AddonDraft,
   type CartLineOption,
@@ -304,14 +306,19 @@ type SaleEntryKind = "device" | "accessory" | "service"
  */
 type QuickKeyPreset = { options: CartLineOption[]; quantity?: string }
 /**
- * An open add-on panel (owner decision, 4 Dec 2026): under a card's row, or
- * at the top of the page for a quick key or the item form. Only one is
- * open; `cancel` settles whoever is waiting for it, `confirm` adds.
+ * An open add-on panel (owner decision, 4 Dec 2026): under a card's row, at
+ * the top of the page for a quick key or the item form, or inside a cart
+ * line to change its add-ons. Only one is open; `cancel` settles whoever is
+ * waiting for it, `confirm` adds.
  */
 type AddonsOpen = {
   token: number
-  place: "card" | "page"
+  place: "card" | "page" | "line"
   productId: string
+  /** The cart line a line's panel changes. */
+  lineKey?: string
+  /** Why the line's last save was refused. */
+  message?: string | null
   title: string
   basePrice: string | null
   groups: OptionGroup[]
@@ -741,6 +748,23 @@ export function SellWorkspace({
     }
     return found
   }, [optionMenu.data, variants.data])
+  // Each item's photo, for the cart lines' thumbnails, and the items whose
+  // lines can change their add-ons.
+  const variantImages = useMemo(() => {
+    const found = new Map<string, string>()
+    for (const variant of variants.data ?? [])
+      if (variant.image_id) found.set(variant.id, variant.image_id)
+    return found
+  }, [variants.data])
+  const addonItems = useMemo(
+    () =>
+      new Set(
+        (variants.data ?? [])
+          .filter((variant) => cardAddons.has(variant.product_id))
+          .map((variant) => variant.id)
+      ),
+    [variants.data, cardAddons]
+  )
   const [addons, setAddons] = useState<AddonsOpen | null>(null)
   const addonsRef = useRef<AddonsOpen | null>(null)
   const addonsToken = useRef(0)
@@ -769,21 +793,26 @@ export function SellWorkspace({
     addonsRef.current = opened
     setAddons(opened)
     if (previous && !settled) previous.cancel()
-    // Closing a card's panel puts the keyboard back on its chevron, unless
-    // something else (another panel, the cart) has taken it meanwhile.
-    if (!next && previous?.place === "card")
+    // Closing a card's or line's panel puts the keyboard back on its
+    // chevron, unless something else (another panel, the cart) has taken it
+    // meanwhile.
+    const toggle =
+      previous?.place === "card"
+        ? `sell-addons-toggle-${previous.productId}`
+        : previous?.place === "line"
+          ? `sell-line-addons-toggle-${previous.lineKey}`
+          : null
+    if (!next && toggle)
       requestAnimationFrame(() => {
         const active = document.activeElement
         if (active && active !== document.body && active.isConnected) return
-        document
-          .getElementById(`sell-addons-toggle-${previous.productId}`)
-          ?.focus({ preventScroll: true })
+        document.getElementById(toggle)?.focus({ preventScroll: true })
       })
   }
   function changeAddonDraft(draft: AddonDraft) {
     const current = addonsRef.current
     if (!current) return
-    const next = { ...current, draft }
+    const next = { ...current, draft, message: null }
     addonsRef.current = next
     setAddons(next)
   }
@@ -1911,18 +1940,133 @@ export function SellWorkspace({
       cancel: () => {},
     })
   }
+  /** A cart line's Add-ons chevron: opens its panel in the line, or closes it. */
+  function toggleLineAddons(key: string) {
+    const open = addonsRef.current
+    if (open?.place === "line" && open.lineKey === key) {
+      showAddons(null)
+      return
+    }
+    const line = lines.find(
+      (item): item is Extract<CartLine, { kind: "accessory" }> =>
+        item.key === key && item.kind === "accessory"
+    )
+    const productId = variants.data?.find(
+      (item) => item.id === line?.variant_id
+    )?.product_id
+    const groups = productOptionGroups(optionMenu.data?.groups, productId)
+    if (!line || !productId || !groups.length) return
+    showAddons({
+      place: "line",
+      productId,
+      lineKey: key,
+      title: line.label,
+      // The line's own price without its add-ons, so a changed price keeps
+      // its change.
+      basePrice: withChangedOptions(line, []).unit_price,
+      groups,
+      draft: addonDraft(line.options, groups),
+      withQuantity: false,
+      confirm: () => {},
+      cancel: () => {},
+    })
+  }
+  /**
+   * Saves a line's new add-ons: its price follows them, and when another
+   * line already has this item with the same add-ons the two become one.
+   */
+  function saveLineAddons(key: string, options: CartLineOption[]) {
+    const line = committedLines.current.find(
+      (item): item is Extract<CartLine, { kind: "accessory" }> =>
+        item.key === key && item.kind === "accessory"
+    )
+    const open = addonsRef.current
+    if (!line || !open) {
+      showAddons(null, true)
+      return
+    }
+    const nextKey = optionsKey(options.map((option) => option.id))
+    if (nextKey === lineOptionsKey(line)) {
+      showAddons(null, true)
+      return
+    }
+    const changed = withChangedOptions(line, options)
+    const repeat = planAccessoryRepeat({
+      lines: committedLines.current.filter((item) => item.key !== key),
+      variantId: line.variant_id,
+      packVersionId: line.pack_version_id,
+      quantity: line.quantity,
+      unitPrice: changed.unit_price,
+      title: line.label,
+      optionsKey: nextKey,
+    })
+    if (repeat.kind === "refused") {
+      const next = { ...open, message: repeat.message }
+      addonsRef.current = next
+      setAddons(next)
+      return
+    }
+    if (repeat.kind === "merge") {
+      // The keyboard goes back to the line the two became.
+      addonsRef.current = { ...open, lineKey: repeat.line.key }
+      showAddons(null, true)
+      setLines((current) =>
+        current
+          .filter((item) => item.key !== key)
+          .map((item) =>
+            item.key === repeat.line.key && item.kind === "accessory"
+              ? { ...item, quantity: repeat.quantity }
+              : item
+          )
+      )
+      return
+    }
+    showAddons(null, true)
+    setLines((current) =>
+      current.map((item) => (item.key === key ? changed : item))
+    )
+  }
+  /** The open line's panel, drawn inside its cart line. */
+  function lineAddonPanel() {
+    const open = addons
+    if (open?.place !== "line") return null
+    const line = lines.find(
+      (item): item is Extract<CartLine, { kind: "accessory" }> =>
+        item.key === open.lineKey && item.kind === "accessory"
+    )
+    if (!line) return null
+    return (
+      <SellAddonPanel
+        id={`sell-line-addons-${line.key}`}
+        title={line.label}
+        basePrice={open.basePrice}
+        groups={open.groups}
+        draft={open.draft}
+        onDraftChange={changeAddonDraft}
+        autoFocus={!open.focused}
+        onFocused={markAddonsFocused}
+        confirmLabel="Save"
+        fixedQuantity={line.quantity}
+        message={open.message}
+        onCancel={() => showAddons(null)}
+        onConfirm={(options) => saveLineAddons(line.key, options)}
+      />
+    )
+  }
   // Cards are memoized; stable callbacks keep a cart change from redrawing
   // every card.
   const catalogActions = useRef({
     pickCatalogItem,
     stepCatalogItem,
     toggleCardAddons,
+    toggleLineAddons,
   })
   useEffect(() => {
     catalogActions.current = {
       pickCatalogItem,
       stepCatalogItem,
       toggleCardAddons,
+      toggleLineAddons,
     }
   })
   // A card's Add adds the size alone; its add-ons come from its panel.
@@ -1933,6 +2077,10 @@ export function SellWorkspace({
   )
   const onCardAddons = useCallback(
     (productId: string) => catalogActions.current.toggleCardAddons(productId),
+    []
+  )
+  const onLineAddons = useCallback(
+    (key: string) => catalogActions.current.toggleLineAddons(key),
     []
   )
   const onStepCatalogItem = useCallback(
@@ -4495,6 +4643,15 @@ export function SellWorkspace({
                       onSaveNote={tableService ? saveLineNote : undefined}
                       onNoteInvalid={tableService ? markNoteInvalid : undefined}
                       beside={cartBeside}
+                      images={variantImages}
+                      addonItems={addonItems}
+                      addonsOpenKey={
+                        addons?.place === "line"
+                          ? (addons.lineKey ?? null)
+                          : null
+                      }
+                      addonPanel={lineAddonPanel()}
+                      onAddons={onLineAddons}
                     />
                   )}
                 </section>

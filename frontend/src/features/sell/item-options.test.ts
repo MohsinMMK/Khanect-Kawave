@@ -13,6 +13,7 @@ import {
   productOptionGroups,
   resolvedWithOptions,
   restoreHeldOptions,
+  withChangedOptions,
   withOptionsPrice,
 } from "./item-options"
 
@@ -109,6 +110,30 @@ describe("item options", () => {
     expect(groupRule(extras)).toBe("Optional · up to 3")
     expect(groupRule(pick2)).toBe("Choose 2")
     expect(groupRule({ ...extras, min_choices: 1 })).toBe("Choose 1 to 3")
+  })
+
+  it("swaps a line's options, keeping a changed price's change", () => {
+    const oat = chosenOptions([milk], { "g-milk": ["c-oat"] })
+    const shot = chosenOptions([extras], { "g-extras": ["c-shot"] })
+    // 16.00 with oat milk (+3.00), its price changed to 18.00.
+    const line = {
+      unit_price: "18.00",
+      price_source: savedPrice("19.00"),
+      options: oat,
+    }
+    const changed = withChangedOptions(line, shot)
+    expect(changed.unit_price).toBe("19.00")
+    expect(changed.price_source.price).toBe("20.00")
+    expect(changed.options).toEqual(shot)
+    const plain = withChangedOptions(line, [])
+    expect(plain.unit_price).toBe("15.00")
+    expect(plain.options).toEqual([])
+    expect(
+      withChangedOptions(
+        { unit_price: "16.00", price_source: savedPrice(null) },
+        oat
+      ).unit_price
+    ).toBe("19.00")
   })
 
   it("adds the options to the unit and saved prices", () => {

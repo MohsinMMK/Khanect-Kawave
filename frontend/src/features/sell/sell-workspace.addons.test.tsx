@@ -7,6 +7,7 @@ import {
   registerSellWorkspaceTestHooks,
   renderSellWorkspace,
   sellVariantList,
+  openCart,
   openEntry,
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
@@ -245,5 +246,66 @@ describe("sell add-on panel", () => {
     expect(
       screen.getByRole("button", { name: "Open cart, 1 item" })
     ).toBeInTheDocument()
+  })
+
+  it("changes a cart line's add-ons in place, and joins a line that matches", async () => {
+    stubCafe()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    const grid = await browse(user)
+    const toggle = await within(grid).findByRole("button", {
+      name: "Add-ons for Americano",
+    })
+
+    // Two Americanos: one with whole milk, one with oat milk.
+    for (const milk of [/Whole/, /Oat/]) {
+      await user.click(toggle)
+      const panel = await within(grid).findByRole("region", {
+        name: "Add-ons for Americano Small",
+      })
+      await user.click(within(panel).getByRole("button", { name: milk }))
+      await user.click(
+        within(panel).getByRole("button", { name: /Add to sale/ })
+      )
+      await waitFor(() => expect(within(grid).queryByRole("region")).toBeNull())
+    }
+    await openCart(user, 2)
+    const cart = screen.getByRole("list", { name: "Cart items" })
+    const chevrons = within(cart).getAllByRole("button", {
+      name: /Add-ons for Americano/,
+    })
+    expect(chevrons).toHaveLength(2)
+
+    // The oat line takes an extra shot as well: 12.00 + 2.00 + 3.00.
+    await user.click(chevrons[1])
+    let panel = await within(cart).findByRole("region", {
+      name: /Add-ons for Americano/,
+    })
+    expect(panel).toHaveFocus()
+    await user.click(within(panel).getByRole("button", { name: /Extra shot/ }))
+    expect(
+      within(panel).getByRole("button", { name: /Save/ })
+    ).toHaveTextContent("17.00")
+    await user.click(within(panel).getByRole("button", { name: /Save/ }))
+    await waitFor(() => expect(within(cart).queryByRole("region")).toBeNull())
+    expect(within(cart).getByText("Oat, Extra shot")).toBeInTheDocument()
+    await waitFor(() => expect(chevrons[1]).toHaveFocus())
+
+    // Back to whole milk alone: it is now the first line's twin, so the two
+    // become one line of two.
+    await user.click(chevrons[1])
+    panel = await within(cart).findByRole("region", {
+      name: /Add-ons for Americano/,
+    })
+    await user.click(within(panel).getByRole("button", { name: /Whole/ }))
+    await user.click(within(panel).getByRole("button", { name: /Extra shot/ }))
+    await user.click(within(panel).getByRole("button", { name: /Save/ }))
+    await waitFor(() =>
+      expect(
+        within(cart).getAllByRole("button", { name: /Add-ons for Americano/ })
+      ).toHaveLength(1)
+    )
+    expect(within(cart).getByText("Whole")).toBeInTheDocument()
+    expect(within(cart).getByLabelText(/Quantity for/)).toHaveValue("2")
   })
 })

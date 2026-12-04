@@ -5,7 +5,7 @@
  * their ids and a unit price that includes them, and the server freezes them.
  * Pure helpers: nothing here reads React state or calls the API.
  */
-import { addMoney, moneyEqual, zeroMoney } from "@/lib/money"
+import { addMoney, moneyEqual, subMoney, zeroMoney } from "@/lib/money"
 import type { OptionGroup, ResolvedPrice } from "@/lib/types"
 
 /** A chosen option on a cart line: the choice and its group's name. */
@@ -127,6 +127,39 @@ export function withOptionsPrice<
         }
       : line.price_source,
   }
+}
+
+/**
+ * A line with its options swapped for others: the old options come off its
+ * price and saved price and the new ones go on, so a changed price keeps
+ * its change.
+ */
+export function withChangedOptions<
+  T extends {
+    unit_price: string
+    price_source: ResolvedPrice
+    options?: CartLineOption[]
+  },
+>(
+  line: T,
+  options: readonly CartLineOption[]
+): T & {
+  options: CartLineOption[]
+} {
+  const old = optionsTotal(line.options ?? [])
+  return withOptionsPrice(
+    {
+      ...line,
+      unit_price: subMoney(line.unit_price, old),
+      price_source: line.price_source.price
+        ? {
+            ...line.price_source,
+            price: subMoney(line.price_source.price, old),
+          }
+        : line.price_source,
+    },
+    options
+  )
 }
 
 /** The saved price with the line's options added, for comparing an edit. */
