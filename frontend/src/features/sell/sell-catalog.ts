@@ -433,3 +433,11 @@ export function sellGridColumns(width: number): number {
     )
   )
 }
+
+/**
+ * A quick key's card id: its kind and item, with no colon, so it can name
+ * the card's toggle and panel ids.
+ */
+export function quickKeyCardId(key: { kind: string; id: string }): string {
+  return `key-${key.kind}-${key.id}`
+}

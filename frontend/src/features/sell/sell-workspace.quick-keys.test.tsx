@@ -113,9 +113,10 @@ function stubCafe(route: Route = () => undefined) {
   return fetchMock
 }
 
+// A key is a Sell card: Add, which turns into a stepper once it is in.
 async function keyButton(name: string) {
   const grid = await screen.findByRole("group", { name: "Drinks" })
-  return within(grid).getByRole("button", { name: new RegExp(`^${name}`) })
+  return within(grid).getByRole("button", { name: `Add ${name}` })
 }
 
 describe("sell quick keys", () => {
@@ -129,7 +130,14 @@ describe("sell quick keys", () => {
 
     await user.click(await keyButton("Latte"))
     await screen.findByRole("button", { name: "Open cart, 1 item" })
-    await user.click(await keyButton("Latte"))
+    // The key's Add is now its stepper.
+    const grid = screen.getByRole("group", { name: "Drinks" })
+    await user.click(
+      await within(grid).findByRole("button", {
+        name: "Increase quantity for Latte",
+      })
+    )
+    expect(within(grid).getByText("2 in sale")).toBeInTheDocument()
     await user.click(await keyButton("Delivery"))
     await screen.findByRole("button", { name: "Open cart, 2 items" })
     await openCart(user, 2)

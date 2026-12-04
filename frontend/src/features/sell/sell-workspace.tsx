@@ -255,6 +255,7 @@ import {
   catalogSections,
   filterCatalog,
   KEYS_SECTION,
+  quickKeyCardId,
   sectionItems,
   SERVICES_SECTION,
   sizeLabel,
@@ -315,6 +316,8 @@ type AddonsOpen = {
   token: number
   place: "card" | "page" | "line"
   productId: string
+  /** The card whose panel is open: a product's id, or a key's card id. */
+  cardId?: string
   /** The cart line a line's panel changes. */
   lineKey?: string
   /** Why the line's last save was refused. */
@@ -718,6 +721,13 @@ export function SellWorkspace({
     () => productCounts(lines, (id) => productOfItem.get(id)),
     [lines, productOfItem]
   )
+  // A key is one exact item, so its card counts that item alone.
+  const itemCounts = useMemo(() => productCounts(lines, (id) => id), [lines])
+  const itemsById = useMemo<ReadonlyMap<string, SellVariant>>(
+    () =>
+      new Map((variants.data ?? []).map((variant) => [variant.id, variant])),
+    [variants.data]
+  )
   // The size each product's card shows, once staff pick one.
   const [chosenSizes, setChosenSizes] = useState<ReadonlyMap<string, string>>(
     () => new Map()
@@ -798,7 +808,7 @@ export function SellWorkspace({
     // meanwhile.
     const toggle =
       previous?.place === "card"
-        ? `sell-addons-toggle-${previous.productId}`
+        ? `sell-addons-toggle-${previous.cardId}`
         : previous?.place === "line"
           ? `sell-line-addons-toggle-${previous.lineKey}`
           : null
@@ -1846,13 +1856,22 @@ export function SellWorkspace({
       pickCatalogItem(variant, { options: [] })
       return
     }
+    takeOneOff(variant.id)
+  }
+  /** A key's Add and stepper, as a card's: one more or one fewer. */
+  function stepQuickKey(key: PosQuickKey, direction: 1 | -1) {
+    if (direction === 1) tapQuickKey(key, { options: [] })
+    else if (key.kind === "variant") takeOneOff(key.id)
+  }
+  /** Takes one off the item's plain line, removing it at one. */
+  function takeOneOff(variantId: string) {
     setAddedItemMessage("")
     setQuickKeyError(null)
     quickKeyQueue.current = quickKeyQueue.current.then(() => {
       const line = committedLines.current.find(
         (item): item is Extract<CartLine, { kind: "accessory" }> =>
           item.kind === "accessory" &&
-          item.variant_id === variant.id &&
+          item.variant_id === variantId &&
           !item.pack_version_id &&
           !item.options?.length
       )
@@ -1878,7 +1897,7 @@ export function SellWorkspace({
     width: number
   ) {
     const open = addons
-    if (open?.place !== "card" || open.productId !== product.id) return null
+    if (open?.place !== "card" || open.cardId !== product.id) return null
     const title =
       product.sizes.length > 1
         ? `${chosen.product_name} ${sizeLabel(chosen)}`
@@ -1917,7 +1936,7 @@ export function SellWorkspace({
   /** A card's Add-ons chevron: opens its panel under the row, or closes it. */
   function toggleCardAddons(productId: string) {
     const open = addonsRef.current
-    if (open?.place === "card" && open.productId === productId) {
+    if (open?.place === "card" && open.cardId === productId) {
       showAddons(null)
       return
     }
@@ -1928,6 +1947,7 @@ export function SellWorkspace({
     showAddons({
       place: "card",
       productId,
+      cardId: productId,
       title:
         variants.data?.find((item) => item.product_id === productId)
           ?.product_name ?? "",
@@ -1939,6 +1959,57 @@ export function SellWorkspace({
       confirm: () => {},
       cancel: () => {},
     })
+  }
+  /** A key's Add-ons chevron: opens its panel under the key's row, or closes it. */
+  function toggleKeyAddons(key: PosQuickKey) {
+    const cardId = quickKeyCardId(key)
+    const open = addonsRef.current
+    if (open?.place === "card" && open.cardId === cardId) {
+      showAddons(null)
+      return
+    }
+    const item = key.kind === "variant" ? itemsById.get(key.id) : undefined
+    if (!item) return
+    const groups = productOptionGroups(optionMenu.data?.groups, item.product_id)
+    if (!groups.length) return
+    setAddedItemMessage("")
+    setQuickKeyError(null)
+    showAddons({
+      place: "card",
+      productId: item.product_id,
+      cardId,
+      title: itemTitles.get(key.id) ?? key.name,
+      basePrice: key.price ?? item.base_selling_price,
+      groups,
+      draft: addonDraft(),
+      withQuantity: true,
+      confirm: (options, quantity) => tapQuickKey(key, { options, quantity }),
+      cancel: () => {},
+    })
+  }
+  /** The open key's panel, drawn by the grid under the key's row. */
+  function keyAddonPanel(key: PosQuickKey) {
+    const open = addons
+    const cardId = quickKeyCardId(key)
+    if (open?.place !== "card" || open.cardId !== cardId) return null
+    return (
+      <SellAddonPanel
+        id={`sell-addons-${cardId}`}
+        title={open.title}
+        basePrice={open.basePrice}
+        groups={open.groups}
+        draft={open.draft}
+        onDraftChange={changeAddonDraft}
+        autoFocus={!open.focused}
+        onFocused={markAddonsFocused}
+        withQuantity
+        onCancel={() => showAddons(null)}
+        onConfirm={(options, quantity) => {
+          showAddons(null, true)
+          open.confirm(options, quantity)
+        }}
+      />
+    )
   }
   /** A cart line's Add-ons chevron: opens its panel in the line, or closes it. */
   function toggleLineAddons(key: string) {
@@ -2058,14 +2129,18 @@ export function SellWorkspace({
   const catalogActions = useRef({
     pickCatalogItem,
     stepCatalogItem,
+    stepQuickKey,
     toggleCardAddons,
+    toggleKeyAddons,
     toggleLineAddons,
   })
   useEffect(() => {
     catalogActions.current = {
       pickCatalogItem,
       stepCatalogItem,
+      stepQuickKey,
       toggleCardAddons,
+      toggleKeyAddons,
       toggleLineAddons,
     }
   })
@@ -2086,6 +2161,20 @@ export function SellWorkspace({
   const onStepCatalogItem = useCallback(
     (variant: SellVariant, direction: 1 | -1) =>
       catalogActions.current.stepCatalogItem(variant, direction),
+    []
+  )
+  // A key's Add adds its item alone, as a card's does.
+  const onAddQuickKey = useCallback(
+    (key: PosQuickKey) => catalogActions.current.stepQuickKey(key, 1),
+    []
+  )
+  const onStepQuickKey = useCallback(
+    (key: PosQuickKey, direction: 1 | -1) =>
+      catalogActions.current.stepQuickKey(key, direction),
+    []
+  )
+  const onKeyAddons = useCallback(
+    (key: PosQuickKey) => catalogActions.current.toggleKeyAddons(key),
     []
   )
 
@@ -2184,8 +2273,8 @@ export function SellWorkspace({
           if (groups.length) {
             const draft = addonDraft(preset?.options, groups)
             const current = chosenOptions(groups, draft.selected)
-            // A key asks every time; a card's choices ask only when they
-            // no longer fit the menu.
+            // A card's or key's choices ask only when they no longer fit
+            // the menu (a required group added since it was drawn).
             if (
               !preset ||
               current.length !== preset.options.length ||
@@ -3993,11 +4082,22 @@ export function SellWorkspace({
                         {pageScanField}
                         <SellQuickKeys
                           pages={quickKeyPages}
+                          items={itemsById}
+                          titles={itemTitles}
+                          inSale={itemCounts.inSale}
+                          plain={itemCounts.plain}
+                          addons={cardAddons}
                           isAvailable={quickKeyAvailable}
                           isSoldOut={quickKeySoldOut}
                           busy={quickKeysBusy > 0}
                           error={quickKeyError}
-                          onTap={tapQuickKey}
+                          openId={
+                            addons?.place === "card" ? addons.cardId : null
+                          }
+                          renderPanel={keyAddonPanel}
+                          onAdd={onAddQuickKey}
+                          onStep={onStepQuickKey}
+                          onAddons={onKeyAddons}
                         />
                       </section>
                     ) : null}
@@ -4031,9 +4131,7 @@ export function SellWorkspace({
                               busy={quickKeysBusy > 0}
                               addons={cardAddons}
                               openProduct={
-                                addons?.place === "card"
-                                  ? addons.productId
-                                  : null
+                                addons?.place === "card" ? addons.cardId : null
                               }
                               renderPanel={cardAddonPanel}
                               onChoose={chooseSize}

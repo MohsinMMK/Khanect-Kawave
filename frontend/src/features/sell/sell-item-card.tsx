@@ -1,5 +1,10 @@
-import { memo } from "react"
-import { ArrowDown01Icon, PlusSignIcon } from "@hugeicons/core-free-icons"
+import { memo, type ReactNode } from "react"
+import {
+  ArrowDown01Icon,
+  Package01Icon,
+  PlusSignIcon,
+  ServiceIcon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { IconTile } from "@/components/icon-tile"
@@ -18,7 +23,7 @@ import {
 import { menuSectionIcon } from "@/features/catalog/menu-sections"
 import { brandLogoUrl, variantImageUrl } from "@/lib/api"
 import { formatMoney } from "@/lib/money"
-import type { SellVariant } from "@/lib/types"
+import type { PosQuickKey, SellVariant } from "@/lib/types"
 
 import {
   itemSpec,
@@ -142,14 +147,185 @@ export function SellSizePicker({
 export type SellAddons = "none" | "optional" | "required"
 
 /**
- * One product on the Sell page (owner decision, 4 Dec 2026). Every card is
- * the same size, its parts always in the same place: a 4:3 cover with its
- * stock and "in sale" chips, one line for the second-language name or the
- * brand, a name two lines tall, the chosen size's price, the sizes, and Add,
- * which turns into a stepper once the size is in the sale. Tapping the
- * cover adds one, as Add does. A product with add-ons has a chevron beside
- * Add that opens its add-on panel under the card's row; when a choice is
- * required, Add opens the panel too.
+ * The fixed parts every Sell card keeps in the same place (owner decision,
+ * 4 Dec 2026): a 4:3 cover with its stock and "in sale" chips, one line for
+ * the second-language name or the brand, a name two lines tall, the price,
+ * the size row and the action row. A part with nothing to say keeps its
+ * room, so every card in a row is the same height. Tapping the cover does
+ * what Add does; screen readers and keyboards use Add, so the cover is not
+ * a second control.
+ */
+function SellCardFrame({
+  cardId,
+  open,
+  cover,
+  onCover,
+  coverDisabled,
+  stock,
+  inSale,
+  meta,
+  name,
+  price,
+  sizeRow,
+  actions,
+}: {
+  /** The card's id, for the page's own lookups. */
+  cardId: string
+  open: boolean
+  cover: ReactNode
+  onCover: () => void
+  coverDisabled: boolean
+  stock: ReturnType<typeof stockNote>
+  inSale: number
+  meta: string
+  name: string
+  price: string | null
+  sizeRow: ReactNode
+  actions: ReactNode
+}) {
+  return (
+    <RecordPanel
+      variant="item"
+      data-slot="sell-item-card"
+      data-card={cardId}
+      data-open={open || undefined}
+      className="flex flex-col"
+    >
+      <div className="relative aspect-4/3 overflow-hidden bg-muted">
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          disabled={coverDisabled}
+          onClick={onCover}
+          className="flex size-full cursor-pointer items-center justify-center disabled:cursor-default"
+        >
+          {cover}
+        </button>
+        {stock && stock.tone !== "muted" ? (
+          <Badge
+            variant={STOCK_BADGE[stock.tone]}
+            className="pointer-events-none absolute start-2 top-2"
+          >
+            {stock.text}
+          </Badge>
+        ) : null}
+        {inSale > 0 ? (
+          <Badge className="pointer-events-none absolute end-2 top-2">
+            {inSale} in sale
+          </Badge>
+        ) : null}
+      </div>
+      <div className="flex min-w-0 flex-col p-3">
+        <span
+          dir="auto"
+          className="h-4 truncate text-xs leading-4 text-muted-foreground"
+        >
+          {meta}
+        </span>
+        <span className="mt-0.5 line-clamp-2 h-10 text-sm leading-5 font-medium break-words">
+          {name}
+        </span>
+        <span className="mt-1 flex h-5 min-w-0 items-baseline gap-2 text-sm leading-5">
+          <span className="shrink-0 font-semibold whitespace-nowrap tabular-nums">
+            {price ? formatMoney(price) : null}
+          </span>
+          {stock?.tone === "muted" ? (
+            <span className="min-w-0 truncate text-xs text-muted-foreground">
+              {stock.text}
+            </span>
+          ) : null}
+        </span>
+        <div className="mt-2 flex h-8 min-w-0 items-center md:h-7">
+          {sizeRow}
+        </div>
+        <div className="mt-2 flex h-8 min-w-0 items-center gap-2 md:h-7">
+          {actions}
+        </div>
+      </div>
+    </RecordPanel>
+  )
+}
+
+/**
+ * A card's action row: the Add-ons chevron when the item has add-ons, then
+ * Add, which turns into a stepper once the item's plain line is in the sale.
+ */
+function SellCardActions({
+  cardId,
+  name,
+  title,
+  addons,
+  open,
+  quantity,
+  disabled,
+  addText,
+  onAdd,
+  onStep,
+  onAddons,
+}: {
+  cardId: string
+  /** The name the chevron speaks of. */
+  name: string
+  /** The name with its size, for Add and the stepper. */
+  title: string
+  addons: SellAddons
+  open: boolean
+  quantity: string | null
+  disabled: boolean
+  /** Add's words: Add, or why it cannot. */
+  addText: string
+  onAdd: () => void
+  onStep: (direction: 1 | -1) => void
+  onAddons?: () => void
+}) {
+  return (
+    <>
+      {addons !== "none" && onAddons ? (
+        <Button
+          type="button"
+          variant={open ? "secondary" : "outline"}
+          size="icon-sm"
+          id={`sell-addons-toggle-${cardId}`}
+          aria-label={`Add-ons for ${name}`}
+          aria-expanded={open}
+          aria-controls={open ? `sell-addons-${cardId}` : undefined}
+          disabled={disabled}
+          onClick={onAddons}
+        >
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            aria-hidden="true"
+            className={open ? "rotate-180" : undefined}
+          />
+        </Button>
+      ) : null}
+      {quantity !== null ? (
+        <CountStepper label={title} count={quantity} onStep={onStep} />
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-w-0 flex-1"
+          aria-label={`Add ${title}`}
+          disabled={disabled}
+          onClick={onAdd}
+        >
+          <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
+          {addText}
+        </Button>
+      )}
+    </>
+  )
+}
+
+/**
+ * One product on the Sell page (owner decision, 4 Dec 2026), on the shared
+ * card frame: its sizes sit in the size row, and Add adds the chosen size.
+ * A product with add-ons has a chevron beside Add that opens its add-on
+ * panel under the card's row; when a choice is required, Add opens the
+ * panel too.
  */
 export const SellProductCard = memo(function SellProductCard({
   product,
@@ -184,122 +360,136 @@ export const SellProductCard = memo(function SellProductCard({
   onStep: (variant: SellVariant, direction: 1 | -1) => void
   onAddons?: (productId: string) => void
 }) {
-  const stock = stockNote(chosen)
   const soldOut = Boolean(chosen.sold_out)
   const brand = brandShown ? chosen.brand_name.trim() : ""
-  const meta = chosen.local_name?.trim() || brand
   const name = chosen.product_name
   const title = product.sizes.length > 1 ? `${name} ${sizeLabel(chosen)}` : name
   // A required choice cannot be skipped, so Add asks for it first.
   const add = () =>
     addons === "required" && onAddons ? onAddons(product.id) : onAdd(chosen)
   return (
-    <RecordPanel
-      variant="item"
-      data-slot="sell-item-card"
-      data-product={product.id}
-      data-open={open || undefined}
-      className="flex flex-col"
-    >
-      <div className="relative aspect-4/3 overflow-hidden bg-muted">
-        {/* A tap on the photo adds one, as Add does; screen readers and
-            keyboards use Add, so the photo is not a second control. */}
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
+    <SellCardFrame
+      cardId={product.id}
+      open={open}
+      cover={<SellItemPicture variant={chosen} />}
+      onCover={add}
+      coverDisabled={soldOut}
+      stock={stockNote(chosen)}
+      inSale={inSale}
+      meta={chosen.local_name?.trim() || brand}
+      name={name}
+      price={chosen.base_selling_price}
+      sizeRow={
+        <SellSizePicker
+          product={product}
+          chosen={chosen}
+          width={width}
+          onChoose={onChoose}
+        />
+      }
+      actions={
+        <SellCardActions
+          cardId={product.id}
+          name={name}
+          title={title}
+          addons={addons}
+          open={open}
+          quantity={quantity}
           disabled={soldOut}
-          onClick={add}
-          className="flex size-full cursor-pointer items-center justify-center disabled:cursor-default"
-        >
-          <SellItemPicture variant={chosen} />
-        </button>
-        {stock && stock.tone !== "muted" ? (
-          <Badge
-            variant={STOCK_BADGE[stock.tone]}
-            className="pointer-events-none absolute start-2 top-2"
-          >
-            {stock.text}
-          </Badge>
-        ) : null}
-        {inSale > 0 ? (
-          <Badge className="pointer-events-none absolute end-2 top-2">
-            {inSale} in sale
-          </Badge>
-        ) : null}
-      </div>
-      <div className="flex min-w-0 flex-col p-3">
-        <span
-          dir="auto"
-          className="h-4 truncate text-xs leading-4 text-muted-foreground"
-        >
-          {meta}
+          addText={soldOut ? "Sold out" : "Add"}
+          onAdd={add}
+          onStep={(direction) => onStep(chosen, direction)}
+          onAddons={onAddons ? () => onAddons(product.id) : undefined}
+        />
+      }
+    />
+  )
+})
+
+/**
+ * A quick key on Sell (owner decision, 4 Dec 2026): the same card as a
+ * product's, for one exact item or a service. Its size row names the key's
+ * own size; Add adds one at the key's saved price. A sold-out key says so,
+ * and an archived one reads Not selling; neither adds. A service has no
+ * stepper, so a second tap hears that it sells once per sale.
+ */
+export const SellKeyCard = memo(function SellKeyCard({
+  cardId,
+  quickKey,
+  item,
+  title,
+  inSale,
+  quantity,
+  available,
+  soldOut,
+  addons = "none",
+  open = false,
+  onAdd,
+  onStep,
+  onAddons,
+}: {
+  /** The key's card id, unique on its page. */
+  cardId: string
+  quickKey: PosQuickKey
+  /** The key's item as Sell lists it, while it is on sale. */
+  item: SellVariant | undefined
+  /** The key's name in the cart, with its size. */
+  title: string
+  /** How much of the key's item the sale holds. */
+  inSale: number
+  /** The item's quantity on its plain line, when it has one. */
+  quantity: string | null
+  available: boolean
+  soldOut: boolean
+  addons?: SellAddons
+  open?: boolean
+  onAdd: (key: PosQuickKey) => void
+  onStep: (key: PosQuickKey, direction: 1 | -1) => void
+  onAddons?: (key: PosQuickKey) => void
+}) {
+  const service = quickKey.kind === "service"
+  const name = item?.product_name ?? quickKey.name
+  const add = () =>
+    addons === "required" && onAddons ? onAddons(quickKey) : onAdd(quickKey)
+  const cover = item ? (
+    <SellItemPicture variant={item} />
+  ) : (
+    <IconTile size="lg" aria-hidden="true" className="bg-background">
+      <HugeiconsIcon icon={service ? ServiceIcon : Package01Icon} />
+    </IconTile>
+  )
+  return (
+    <SellCardFrame
+      cardId={cardId}
+      open={open}
+      cover={cover}
+      onCover={add}
+      coverDisabled={!available}
+      stock={item ? stockNote(item) : null}
+      inSale={inSale}
+      meta={item?.local_name?.trim() ?? ""}
+      name={name}
+      price={quickKey.price ?? item?.base_selling_price ?? null}
+      sizeRow={
+        <span className="truncate text-xs text-muted-foreground">
+          {item ? itemSpec(item) : service ? "Service" : ""}
         </span>
-        <span className="mt-0.5 line-clamp-2 h-10 text-sm leading-5 font-medium break-words">
-          {name}
-        </span>
-        <span className="mt-1 flex h-5 min-w-0 items-baseline gap-2 text-sm leading-5">
-          <span className="shrink-0 font-semibold whitespace-nowrap tabular-nums">
-            {chosen.base_selling_price
-              ? formatMoney(chosen.base_selling_price)
-              : null}
-          </span>
-          {stock?.tone === "muted" ? (
-            <span className="min-w-0 truncate text-xs text-muted-foreground">
-              {stock.text}
-            </span>
-          ) : null}
-        </span>
-        <div className="mt-2 flex h-8 min-w-0 items-center md:h-7">
-          <SellSizePicker
-            product={product}
-            chosen={chosen}
-            width={width}
-            onChoose={onChoose}
-          />
-        </div>
-        <div className="mt-2 flex h-8 min-w-0 items-center gap-2 md:h-7">
-          {addons !== "none" && onAddons ? (
-            <Button
-              type="button"
-              variant={open ? "secondary" : "outline"}
-              size="icon-sm"
-              id={`sell-addons-toggle-${product.id}`}
-              aria-label={`Add-ons for ${name}`}
-              aria-expanded={open}
-              aria-controls={open ? `sell-addons-${product.id}` : undefined}
-              disabled={soldOut}
-              onClick={() => onAddons(product.id)}
-            >
-              <HugeiconsIcon
-                icon={ArrowDown01Icon}
-                aria-hidden="true"
-                className={open ? "rotate-180" : undefined}
-              />
-            </Button>
-          ) : null}
-          {quantity !== null ? (
-            <CountStepper
-              label={title}
-              count={quantity}
-              onStep={(direction) => onStep(chosen, direction)}
-            />
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-w-0 flex-1"
-              aria-label={`Add ${title}`}
-              disabled={soldOut}
-              onClick={add}
-            >
-              <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
-              {soldOut ? "Sold out" : "Add"}
-            </Button>
-          )}
-        </div>
-      </div>
-    </RecordPanel>
+      }
+      actions={
+        <SellCardActions
+          cardId={cardId}
+          name={title}
+          title={title}
+          addons={addons}
+          open={open}
+          quantity={service ? null : quantity}
+          disabled={!available}
+          addText={soldOut ? "Sold out" : available ? "Add" : "Not selling"}
+          onAdd={add}
+          onStep={(direction) => onStep(quickKey, direction)}
+          onAddons={onAddons ? () => onAddons(quickKey) : undefined}
+        />
+      }
+    />
   )
 })

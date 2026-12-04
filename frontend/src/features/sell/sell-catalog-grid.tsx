@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -32,62 +33,39 @@ const FIRST_CARDS = 24
 type Frame = { width: number; top: number }
 
 /**
- * The Sell page's product cards (owner decisions, 3 and 4 Dec 2026): one
- * card per product, its sizes on the card, two to six a row as the page's
- * width allows, so the grid reflows as the sidebar is dragged or the cart
- * column comes and goes. Only the rows on screen are drawn, so photos load
- * as staff scroll; the page itself scrolls, not the grid. An open add-on
- * panel spans the whole width under its card's row and pushes the rows
- * below it down; it is part of that row, so the row is measured with it.
+ * The Sell page's cards (owner decisions, 3 and 4 Dec 2026): two to six a
+ * row as the page's width allows, so the grid reflows as the sidebar is
+ * dragged or the cart column comes and goes. Only the rows on screen are
+ * drawn, so photos load as staff scroll; the page itself scrolls, not the
+ * grid. An open add-on panel spans the whole width under its card's row and
+ * pushes the rows below it down; it is part of that row, so the row is
+ * measured with it. Products and quick keys share it.
  */
-export function SellCatalogGrid({
+export function SellCardGrid<Entry>({
   label,
-  items,
-  chosen,
-  inSale,
-  plain,
+  entries,
+  idOf,
   busy = false,
-  addons,
-  openProduct = null,
+  openId = null,
+  renderCard,
   renderPanel,
-  onChoose,
-  onAdd,
-  onStep,
-  onAddons,
 }: {
-  /** The section's name, for the group. */
+  /** The section's or key page's name, for the group. */
   label: string
-  items: readonly SellVariant[]
-  /** The size each product's card shows, by product id. */
-  chosen: ReadonlyMap<string, string>
-  /** How much of each product the sale holds, by product id. */
-  inSale: ReadonlyMap<string, number>
-  /** Each item's plain line quantity, by item id. */
-  plain: ReadonlyMap<string, string>
+  entries: readonly Entry[]
+  /** Each card's id, unique in the grid. */
+  idOf: (entry: Entry) => string
   busy?: boolean
-  /** Products with add-ons, by product id. */
-  addons?: ReadonlyMap<string, Exclude<SellAddons, "none">>
-  /** The product whose add-on panel is open. */
-  openProduct?: string | null
-  /** The open panel, for the product's chosen size and the row's width. */
-  renderPanel?: (
-    product: SellProduct,
-    chosen: SellVariant,
-    width: number
-  ) => ReactNode
-  onChoose: (productId: string, variantId: string) => void
-  onAdd: (variant: SellVariant) => void
-  onStep: (variant: SellVariant, direction: 1 | -1) => void
-  onAddons?: (productId: string) => void
+  /** The card whose add-on panel is open. */
+  openId?: string | null
+  /** A card, for its inner width. */
+  renderCard: (entry: Entry, width: number) => ReactNode
+  /** The open panel, for the row's width. */
+  renderPanel?: (entry: Entry, width: number) => ReactNode
 }) {
   const gridRef = useRef<HTMLDivElement>(null)
   const [frame, setFrame] = useState<Frame | null>(null)
   const [, setResized] = useState(0)
-  const products = useMemo(() => groupSellProducts(items), [items])
-  const brandShown = useMemo(
-    () => new Set(items.map((item) => item.brand_name.trim())).size > 1,
-    [items]
-  )
 
   // Measure after every render (cheap); the update is guarded so it settles.
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- measures layout after every render on purpose
@@ -115,54 +93,38 @@ export function SellCatalogGrid({
   const cardWidth = measured
     ? (frame.width - SELL_CARD_GAP * (columns - 1)) / columns
     : SELL_CARD_MIN
-  const rows: SellProduct[][] = []
+  const rows: Entry[][] = []
   if (measured)
-    for (let start = 0; start < products.length; start += columns)
-      rows.push(products.slice(start, start + columns))
+    for (let start = 0; start < entries.length; start += columns)
+      rows.push(entries.slice(start, start + columns))
   // oxlint-disable-next-line react/incompatible-library -- the window's measurements change on scroll; this component is not memoized by design
   const virtualizer = useWindowVirtualizer({
     count: rows.length,
     enabled: measured,
     estimateSize: () =>
       Math.round((cardWidth * 3) / 4 + CARD_BODY + SELL_CARD_GAP),
-    getItemKey: (index) => rows[index]?.[0]?.id ?? index,
+    getItemKey: (index) => {
+      const first = rows[index]?.[0]
+      return first === undefined ? index : idOf(first)
+    },
     overscan: 3,
     scrollMargin: frame?.top ?? 0,
   })
 
-  const sizeOf = (product: SellProduct) => {
-    const chosenId = chosen.get(product.id)
-    return (
-      product.sizes.find((item) => item.id === chosenId) ?? defaultSize(product)
-    )
-  }
-  const card = (product: SellProduct) => {
-    const size = sizeOf(product)
-    return (
-      <SellProductCard
-        key={product.id}
-        product={product}
-        chosen={size}
-        inSale={inSale.get(product.id) ?? 0}
-        quantity={plain.get(size.id) ?? null}
-        width={Math.floor(cardWidth - 2 * CARD_PADDING)}
-        brandShown={brandShown}
-        addons={addons?.get(product.id) ?? "none"}
-        open={openProduct === product.id}
-        onChoose={onChoose}
-        onAdd={onAdd}
-        onStep={onStep}
-        onAddons={onAddons}
-      />
-    )
-  }
+  const card = (entry: Entry) => (
+    <Fragment key={idOf(entry)}>
+      {renderCard(entry, Math.floor(cardWidth - 2 * CARD_PADDING))}
+    </Fragment>
+  )
   // The open panel, across the whole row, after the cards it belongs to.
-  const panel = (product: SellProduct) =>
-    openProduct === product.id && renderPanel ? (
-      <div key={`panel-${product.id}`} className="col-span-full">
-        {renderPanel(product, sizeOf(product), frame?.width ?? 0)}
+  const panel = (entry: Entry) => {
+    const id = idOf(entry)
+    return openId === id && renderPanel ? (
+      <div key={`panel-${id}`} className="col-span-full">
+        {renderPanel(entry, frame?.width ?? 0)}
       </div>
     ) : null
+  }
 
   const group = {
     ref: gridRef,
@@ -179,9 +141,9 @@ export function SellCatalogGrid({
       >
         {/* The first cards show until the grid is measured; an open panel
             follows its card, and the cards after it fill the row first. */}
-        {products
+        {entries
           .slice(0, FIRST_CARDS)
-          .flatMap((product) => [card(product), panel(product)])}
+          .flatMap((entry) => [card(entry), panel(entry)])}
       </div>
     )
 
@@ -228,3 +190,95 @@ export function SellCatalogGrid({
     </div>
   )
 }
+
+/**
+ * The Sell page's product cards: one card per product, its sizes on the
+ * card (owner decision, 4 Dec 2026), on the shared card grid.
+ */
+export function SellCatalogGrid({
+  label,
+  items,
+  chosen,
+  inSale,
+  plain,
+  busy = false,
+  addons,
+  openProduct = null,
+  renderPanel,
+  onChoose,
+  onAdd,
+  onStep,
+  onAddons,
+}: {
+  /** The section's name, for the group. */
+  label: string
+  items: readonly SellVariant[]
+  /** The size each product's card shows, by product id. */
+  chosen: ReadonlyMap<string, string>
+  /** How much of each product the sale holds, by product id. */
+  inSale: ReadonlyMap<string, number>
+  /** Each item's plain line quantity, by item id. */
+  plain: ReadonlyMap<string, string>
+  busy?: boolean
+  /** Products with add-ons, by product id. */
+  addons?: ReadonlyMap<string, Exclude<SellAddons, "none">>
+  /** The product whose add-on panel is open. */
+  openProduct?: string | null
+  /** The open panel, for the product's chosen size and the row's width. */
+  renderPanel?: (
+    product: SellProduct,
+    chosen: SellVariant,
+    width: number
+  ) => ReactNode
+  onChoose: (productId: string, variantId: string) => void
+  onAdd: (variant: SellVariant) => void
+  onStep: (variant: SellVariant, direction: 1 | -1) => void
+  onAddons?: (productId: string) => void
+}) {
+  const products = useMemo(() => groupSellProducts(items), [items])
+  const brandShown = useMemo(
+    () => new Set(items.map((item) => item.brand_name.trim())).size > 1,
+    [items]
+  )
+  const sizeOf = (product: SellProduct) => {
+    const chosenId = chosen.get(product.id)
+    return (
+      product.sizes.find((item) => item.id === chosenId) ?? defaultSize(product)
+    )
+  }
+  return (
+    <SellCardGrid
+      label={label}
+      entries={products}
+      idOf={productId}
+      busy={busy}
+      openId={openProduct}
+      renderCard={(product, width) => {
+        const size = sizeOf(product)
+        return (
+          <SellProductCard
+            product={product}
+            chosen={size}
+            inSale={inSale.get(product.id) ?? 0}
+            quantity={plain.get(size.id) ?? null}
+            width={width}
+            brandShown={brandShown}
+            addons={addons?.get(product.id) ?? "none"}
+            open={openProduct === product.id}
+            onChoose={onChoose}
+            onAdd={onAdd}
+            onStep={onStep}
+            onAddons={onAddons}
+          />
+        )
+      }}
+      renderPanel={
+        renderPanel
+          ? (product, width) => renderPanel(product, sizeOf(product), width)
+          : undefined
+      }
+    />
+  )
+}
+
+const productId = (product: SellProduct) => product.id

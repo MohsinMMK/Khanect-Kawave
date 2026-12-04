@@ -43,8 +43,41 @@ const made = {
 
 // A café: Americano in two sizes needs a milk and may take extras; a flat
 // white may take extras; water has none.
-function stubCafe({ milkRequired = true } = {}) {
+function stubCafe({ milkRequired = true, withKeys = false } = {}) {
   const fetchMock = vi.fn(async (input: string) => {
+    if (withKeys && input.endsWith("/api/pos-quick-keys"))
+      return json({
+        version: 1,
+        can_edit: false,
+        pages: [
+          {
+            name: "Coffee",
+            keys: [
+              {
+                kind: "variant",
+                id: "americano-s",
+                name: "Americano Small",
+                available: true,
+                price: "12.00",
+              },
+              {
+                kind: "variant",
+                id: "americano-m",
+                name: "Americano Medium",
+                available: true,
+                price: "15.00",
+              },
+              {
+                kind: "variant",
+                id: "water",
+                name: "Water",
+                available: true,
+                price: "3.00",
+              },
+            ],
+          },
+        ],
+      })
     if (input.endsWith("/api/transaction-date"))
       return json(foundationDateReadiness("2026-12-04"))
     if (input.endsWith("/api/auth/me"))
@@ -307,5 +340,52 @@ describe("sell add-on panel", () => {
     )
     expect(within(cart).getByText("Whole")).toBeInTheDocument()
     expect(within(cart).getByLabelText(/Quantity for/)).toHaveValue("2")
+  })
+
+  it("opens a key's panel under its own card, apart from another size's key", async () => {
+    stubCafe({ withKeys: true })
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    const grid = await screen.findByRole("group", { name: "Coffee" })
+    const toggles = await within(grid).findAllByRole("button", {
+      name: /^Add-ons for Americano/,
+    })
+    // One key each: the two sizes are two cards, each named with its size.
+    expect(toggles).toHaveLength(2)
+    expect(
+      within(grid).queryByRole("button", { name: /^Add-ons for Water/ })
+    ).toBeNull()
+
+    // The milk is required, so Add asks for it first, under this key only.
+    await user.click(
+      within(grid).getByRole("button", { name: /^Add Americano.*Small/ })
+    )
+    const panel = await within(grid).findByRole("region", {
+      name: /^Add-ons for Americano.*Small/,
+    })
+    expect(within(grid).getAllByRole("region")).toHaveLength(1)
+    expect(toggles[0]).toHaveAttribute("aria-expanded", "true")
+    expect(toggles[1]).toHaveAttribute("aria-expanded", "false")
+
+    await user.click(within(panel).getByRole("button", { name: /Oat/ }))
+    // 12.00 + 2.00 at the key's saved price.
+    const confirm = within(panel).getByRole("button", { name: /Add to sale/ })
+    expect(confirm).toHaveTextContent("14.00")
+    await user.click(confirm)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Open cart, 1 item" })
+      ).toBeInTheDocument()
+    )
+    expect(within(grid).queryByRole("region")).toBeNull()
+    await waitFor(() => expect(toggles[0]).toHaveFocus())
+    // Only the small one's card counts it.
+    expect(within(grid).getAllByText("1 in sale")).toHaveLength(1)
+
+    // A key without add-ons adds at once, and Add becomes its stepper.
+    await user.click(within(grid).getByRole("button", { name: /^Add Water/ }))
+    await within(grid).findByRole("button", {
+      name: /^Increase quantity for Water/,
+    })
   })
 })

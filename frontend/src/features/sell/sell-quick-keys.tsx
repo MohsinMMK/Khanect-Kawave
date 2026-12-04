@@ -1,93 +1,99 @@
-import { IconTile } from "@/components/icon-tile"
-import { Button } from "@/components/ui/button"
+import type { ReactNode } from "react"
+
 import { FieldError } from "@/components/ui/field"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { variantImageUrl } from "@/lib/api"
-import { formatMoney } from "@/lib/money"
-import { quickKeyId } from "@/lib/pos-quick-keys"
-import type { PosQuickKey, PosQuickKeyPage } from "@/lib/types"
+import type { PosQuickKey, PosQuickKeyPage, SellVariant } from "@/lib/types"
+
+import { quickKeyCardId } from "./sell-catalog"
+import { SellCardGrid } from "./sell-catalog-grid"
+import { SellKeyCard, type SellAddons } from "./sell-item-card"
 
 /**
- * The shop's quick keys in Sell: one tap adds the item or service. Pages
- * with keys only; more than one page shows a page tab row above the grid.
- * Each key shows the item's picture when it has one and its saved price; a
- * sold-out or archived key says so instead and does not add.
+ * The shop's quick keys in Sell (owner decision, 4 Dec 2026): each key is
+ * the same card as the Sell page's products, on the same grid, so Add, the
+ * stepper and add-ons work alike. Pages with keys only; more than one page
+ * shows a page tab row above the grid. A sold-out or archived key says so
+ * and does not add. A refused tap is said above the cards, where it is seen.
  */
 export function SellQuickKeys({
   pages,
+  items,
+  titles,
+  inSale,
+  plain,
+  addons,
   isAvailable,
   isSoldOut = () => false,
   busy,
   error,
-  onTap,
+  openId = null,
+  renderPanel,
+  onAdd,
+  onStep,
+  onAddons,
 }: {
   pages: PosQuickKeyPage[]
+  /** The items on sale, by item id. */
+  items: ReadonlyMap<string, SellVariant>
+  /** Each item's name in the cart, by item id. */
+  titles: ReadonlyMap<string, string>
+  /** How much of each item the sale holds, by item id. */
+  inSale: ReadonlyMap<string, number>
+  /** Each item's plain line quantity, by item id. */
+  plain: ReadonlyMap<string, string>
+  /** Products with add-ons, by product id. */
+  addons: ReadonlyMap<string, Exclude<SellAddons, "none">>
   isAvailable: (key: PosQuickKey) => boolean
   /** Sold out for now (owner decision D5): the key says so. */
   isSoldOut?: (key: PosQuickKey) => boolean
   /** True while tapped keys are still being priced and added. */
   busy: boolean
   error: string | null
-  onTap: (key: PosQuickKey) => void
+  /** The key card whose add-on panel is open. */
+  openId?: string | null
+  renderPanel?: (key: PosQuickKey, width: number) => ReactNode
+  onAdd: (key: PosQuickKey) => void
+  onStep: (key: PosQuickKey, direction: 1 | -1) => void
+  onAddons: (key: PosQuickKey) => void
 }) {
+  const card = (key: PosQuickKey) => {
+    const item = key.kind === "variant" ? items.get(key.id) : undefined
+    const id = quickKeyCardId(key)
+    const keyAddons = item ? (addons.get(item.product_id) ?? "none") : "none"
+    return (
+      <SellKeyCard
+        cardId={id}
+        quickKey={key}
+        item={item}
+        title={
+          key.kind === "variant" ? (titles.get(key.id) ?? key.name) : key.name
+        }
+        inSale={key.kind === "variant" ? (inSale.get(key.id) ?? 0) : 0}
+        quantity={key.kind === "variant" ? (plain.get(key.id) ?? null) : null}
+        available={isAvailable(key)}
+        soldOut={isSoldOut(key)}
+        addons={keyAddons}
+        open={openId === id}
+        onAdd={onAdd}
+        onStep={onStep}
+        onAddons={keyAddons === "none" ? undefined : onAddons}
+      />
+    )
+  }
   const grid = (page: PosQuickKeyPage) => (
-    <div
-      role="group"
-      aria-label={page.name}
-      aria-busy={busy}
-      className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4"
-    >
-      {page.keys.map((key) => {
-        const available = isAvailable(key)
-        const note = isSoldOut(key)
-          ? "Sold out"
-          : !available
-            ? "Not selling"
-            : key.price
-              ? formatMoney(key.price)
-              : null
-        const words = (
-          <>
-            <span className="line-clamp-2 break-words">{key.name}</span>
-            {note ? (
-              <span className="text-xs font-normal text-muted-foreground tabular-nums">
-                {note}
-              </span>
-            ) : null}
-          </>
-        )
-        return (
-          <Button
-            key={quickKeyId(key)}
-            type="button"
-            variant="outline"
-            size="quick-key"
-            disabled={!available}
-            onClick={() => onTap(key)}
-          >
-            {key.image_id && key.kind === "variant" ? (
-              <span className="flex w-full min-w-0 items-center gap-2">
-                <IconTile size="sm" aria-hidden="true">
-                  <img
-                    src={variantImageUrl(key.id, key.image_id)}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    className="size-full object-cover"
-                  />
-                </IconTile>
-                <span className="flex min-w-0 flex-1 flex-col">{words}</span>
-              </span>
-            ) : (
-              words
-            )}
-          </Button>
-        )
-      })}
-    </div>
+    <SellCardGrid
+      label={page.name}
+      entries={page.keys}
+      idOf={quickKeyCardId}
+      busy={busy}
+      openId={openId}
+      renderCard={card}
+      renderPanel={renderPanel}
+    />
   )
   return (
     <div className="flex flex-col gap-3">
+      <FieldError>{error}</FieldError>
       {pages.length > 1 ? (
         <Tabs defaultValue={pages[0].name}>
           <TabsList variant="scroll" aria-label="Quick key page">
@@ -106,7 +112,6 @@ export function SellQuickKeys({
       ) : (
         grid(pages[0])
       )}
-      <FieldError>{error}</FieldError>
     </div>
   )
 }
