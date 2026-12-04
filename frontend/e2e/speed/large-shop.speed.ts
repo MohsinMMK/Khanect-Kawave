@@ -92,6 +92,9 @@ test.describe("the large shop stays quick to use @phone", () => {
       },
       firstChoice
     )
+    // A phone opens on the items; the Cart toggle shows the cart and its bar.
+    const cart = sale.getByRole("button", { name: /^Cart, / })
+    if ((await cart.getAttribute("aria-pressed")) !== "true") await cart.click()
     await expect(
       sale.getByRole("button", { name: "Continue to payment" })
     ).toBeDisabled()
@@ -115,9 +118,10 @@ test.describe("the large shop stays quick to use @phone", () => {
     // so only their photos, are drawn.
     expect(total).toBeGreaterThan(500)
     expect(await cards.count()).toBeLessThan(total / 4)
+    // The items scroll in their own pane under the fixed title band.
     // Passed as text: these files are checked without the browser's types.
     await page.evaluate(
-      "window.scrollTo({ top: document.documentElement.scrollHeight })"
+      "(p => p.scrollTo({ top: p.scrollHeight }))(document.querySelector('[data-slot=\"sell-items-pane\"]'))"
     )
     await expect
       .poll(() => cards.count(), { message: "rows drawn at the end" })
