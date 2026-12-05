@@ -5,7 +5,7 @@ import { useRender } from "@base-ui/react/use-render"
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
-export type SegmentedControlSize = "default" | "lg" | "sm"
+export type SegmentedControlSize = "default" | "lg" | "sm" | "tile"
 
 export const segmentedControlItemSizeClassNames: Record<
   SegmentedControlSize,
@@ -14,6 +14,8 @@ export const segmentedControlItemSizeClassNames: Record<
   default: "px-[calc(--spacing(2.5)-1px)] max-md:h-8 md:h-7.5",
   lg: "px-[calc(--spacing(3)-1px)] max-md:h-9 md:h-8.5",
   sm: "px-[calc(--spacing(2)-1px)] max-md:h-7 md:h-6.5",
+  // A tall tile with its icon above a short word (Sell's order types).
+  tile: "h-auto flex-col gap-1 px-2 py-2 text-xs [&_svg:not([class*='size-'])]:size-5",
 }
 
 export const segmentedControlItemLayoutClassName =

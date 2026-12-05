@@ -65,6 +65,7 @@ describe("persisted held sales", () => {
       tenderIntent?: import("@/lib/types").PosHeldCartContent["tender_intent"]
       tableService?: boolean
       services?: boolean
+      tables?: import("@/lib/types").DiningTable[]
     } = {}
   ) {
     const holds: Record<string, unknown>[] = []
@@ -89,6 +90,8 @@ describe("persisted held sales", () => {
         return json(options.cashSessions ?? [])
       if (input.endsWith("/api/services"))
         return json([{ id: "service", name: "Setup", is_active: true }])
+      if (input.endsWith("/api/dining-tables"))
+        return json(options.tables ?? [])
       if (input.includes("/api/pricing/resolve"))
         return json({
           price: "50.00",
@@ -387,7 +390,9 @@ describe("persisted held sales", () => {
   it("leaves the Service tab out when the shop's Services switch is off", async () => {
     heldFixture({ tableService: true, services: false })
     renderSellWorkspace("owner")
-    expect(await screen.findByRole("radio", { name: "Dine in" })).toBeChecked()
+    expect(
+      await screen.findByRole("button", { name: "Dine in" })
+    ).toHaveAttribute("aria-pressed", "true")
     expect(await entryOffered("service")).toBe(false)
   })
 
@@ -396,11 +401,16 @@ describe("persisted held sales", () => {
     const print = vi.spyOn(window, "print").mockImplementation(() => {})
     const user = userEvent.setup()
     renderSellWorkspace("owner")
-    expect(await screen.findByRole("radio", { name: "Dine in" })).toBeChecked()
-    expect(screen.queryByRole("radio", { name: "Delivery" })).toBeNull()
+    expect(
+      await screen.findByRole("button", { name: "Dine in" })
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(screen.queryByRole("button", { name: "Delivery" })).toBeNull()
     // A chosen order type cannot be cleared by choosing it again.
-    await user.click(screen.getByRole("radio", { name: "Dine in" }))
-    expect(screen.getByRole("radio", { name: "Dine in" })).toBeChecked()
+    await user.click(screen.getByRole("button", { name: "Dine in" }))
+    expect(screen.getByRole("button", { name: "Dine in" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
     await user.type(screen.getByLabelText("Table"), "4")
     await chooseService(user, "Setup")
     await waitFor(() =>
@@ -444,5 +454,86 @@ describe("persisted held sales", () => {
     await user.click(screen.getByRole("button", { name: "Send to kitchen" }))
     await waitFor(() => expect(fixture.updates).toHaveLength(1))
     expect(print).toHaveBeenCalledTimes(2)
+  })
+
+  it("picks a table from the plan and counts guests with − and +", async () => {
+    const table = (
+      id: string,
+      label: string,
+      area: string | null,
+      seats: number | null
+    ) => ({ id, label, area, seats, sort_order: 0, updated_at: "" })
+    const fixture = heldFixture({
+      tableService: true,
+      tables: [
+        table("t1", "T1", "Terrace", 4),
+        table("b1", "Bar 1", null, null),
+      ],
+    })
+    vi.spyOn(window, "print").mockImplementation(() => {})
+    const user = userEvent.setup()
+    renderSellWorkspace("owner")
+    const pickTable = await screen.findByRole("button", { name: /^Table/ })
+    expect(pickTable).toHaveTextContent("Choose")
+    await user.click(pickTable)
+    expect(await screen.findByText("Terrace")).toBeInTheDocument()
+    expect(screen.getByText("Other tables")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "T1, 4 seats" }))
+    await waitFor(() =>
+      expect(screen.queryByText("Terrace")).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole("button", { name: /^Table/ })).toHaveTextContent(
+      "T1"
+    )
+    // A table that is not on the plan is typed in the same grid.
+    await user.click(screen.getByRole("button", { name: /^Table/ }))
+    await user.type(await screen.findByLabelText("Another table"), "Patio 9")
+    await user.click(screen.getByRole("button", { name: "Use" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Table/ })).toHaveTextContent(
+        "Patio 9"
+      )
+    )
+    // The typed table opens in the field again; No table clears it.
+    await user.click(screen.getByRole("button", { name: /^Table/ }))
+    expect(await screen.findByLabelText("Another table")).toHaveValue("Patio 9")
+    await user.click(screen.getByRole("button", { name: "No table" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Table/ })).toHaveTextContent(
+        "Choose"
+      )
+    )
+    await user.click(screen.getByRole("button", { name: /^Table/ }))
+    await user.click(await screen.findByRole("button", { name: "Bar 1" }))
+
+    // Guests start blank; + counts from one and − back to blank.
+    const fewer = screen.getByRole("button", { name: "One fewer: Guests" })
+    const more = screen.getByRole("button", { name: "One more: Guests" })
+    expect(fewer).toBeDisabled()
+    await user.click(more)
+    await user.click(more)
+    expect(screen.getByRole("group", { name: "Guests" })).toHaveTextContent("2")
+    await user.click(fewer)
+    await user.click(fewer)
+    expect(screen.getByRole("group", { name: "Guests" })).toHaveTextContent("–")
+    expect(fewer).toBeDisabled()
+    await user.click(more)
+    await user.click(more)
+    await user.click(more)
+
+    await chooseService(user, "Setup")
+    await waitFor(() =>
+      expect(screen.getByLabelText("Fee (QAR)")).toHaveValue("50.00")
+    )
+    await user.click(screen.getByRole("button", { name: "Add service" }))
+    await user.click(
+      await screen.findByRole("button", { name: "Send to kitchen" })
+    )
+    await waitFor(() => expect(fixture.holds).toHaveLength(1))
+    expect(fixture.holds[0]!.content).toMatchObject({
+      order_type: "dine_in",
+      table_label: "Bar 1",
+      guests: 3,
+    })
   })
 })

@@ -129,6 +129,8 @@ export function QuantityStepper({
  * that already holds the item (Sell cards, owner decision 4 Dec 2026): Add
  * turns into this in place. At one, decrease becomes Remove. It fills its
  * row, so the buttons stay a full touch size on a two-column phone grid.
+ * `counts` names something counted that is not a quantity (Sell's Guests):
+ * its buttons read "One fewer" and "One more", and `min` is where − stops.
  */
 export function CountStepper({
   label,
@@ -136,38 +138,63 @@ export function CountStepper({
   onStep,
   disabled,
   removes = true,
+  min = 1,
+  counts = false,
+  size = "default",
 }: {
   /** The item's name, for the group's and buttons' accessible names. */
   label: string
+  /** What shows between the buttons; text that is not a number is below `min`. */
   count: string
   onStep: (direction: 1 | -1) => void
   disabled?: boolean
   /**
    * Whether stepping down from one removes the item (a card's line). A
-   * count still being chosen (an add-on panel's) stops at one instead.
+   * count still being chosen (an add-on panel's) stops at `min` instead.
    */
   removes?: boolean
+  /** Where − stops when it does not remove. */
+  min?: number
+  /** Names a count, not an item's quantity, for screen readers. */
+  counts?: boolean
+  /** `field`: as tall as an input, beside form fields. */
+  size?: "default" | "field"
 }) {
   const t = useT()
   const atOne = Number(count) <= 1
+  const atMin = !(Number(count) > min)
   const last = removes && atOne
+  const names = counts
+    ? {
+        field: t("shell.count.field", { label }),
+        decrease: t("shell.count.decrease", { label }),
+        increase: t("shell.count.increase", { label }),
+      }
+    : {
+        field: t("shell.quantity.field", { label }),
+        decrease: t("shell.quantity.decrease", { label }),
+        increase: t("shell.quantity.increase", { label }),
+      }
   return (
     <div
       role="group"
-      aria-label={t("shell.quantity.field", { label })}
+      aria-label={names.field}
       data-slot="count-stepper"
-      className="flex h-8 w-full min-w-0 items-center justify-between rounded-lg border border-input bg-background md:h-7"
+      data-size={size}
+      className={
+        size === "field"
+          ? "flex h-9 w-full min-w-0 items-center justify-between rounded-lg border border-input bg-background md:h-8"
+          : "flex h-8 w-full min-w-0 items-center justify-between rounded-lg border border-input bg-background md:h-7"
+      }
     >
       <Button
         type="button"
         size="icon-sm"
         variant="ghost"
         aria-label={
-          last
-            ? t("shell.quantity.remove", { label })
-            : t("shell.quantity.decrease", { label })
+          last ? t("shell.quantity.remove", { label }) : names.decrease
         }
-        disabled={disabled || (atOne && !removes)}
+        disabled={disabled || (atMin && !removes)}
         onClick={() => onStep(-1)}
       >
         <HugeiconsIcon
@@ -185,7 +212,7 @@ export function CountStepper({
         type="button"
         size="icon-sm"
         variant="ghost"
-        aria-label={t("shell.quantity.increase", { label })}
+        aria-label={names.increase}
         disabled={disabled}
         onClick={() => onStep(1)}
       >

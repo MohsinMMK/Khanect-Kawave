@@ -1,31 +1,37 @@
+import { useState } from "react"
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 
-import {
-  Autocomplete,
-  AutocompleteInput,
-  AutocompleteItem,
-  AutocompleteList,
-  AutocompletePopup,
-} from "@/components/ui/autocomplete"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { fetchDiningTables } from "@/lib/api"
 import { keys } from "@/lib/query-keys"
 import { STALE } from "@/lib/query-policy"
 import type { DiningTable } from "@/lib/types"
 
-/** "Terrace · 4 seats" under a table's name in the list. */
-function tableHint(table: DiningTable) {
-  return [
-    table.area,
-    table.seats ? `${table.seats} ${table.seats === 1 ? "seat" : "seats"}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ")
+const TABLE_LABEL_MAX = 40
+
+/** The plan's tables by area, in plan order; tables without an area last. */
+function tablesByArea(plan: readonly DiningTable[]) {
+  const areas = new Map<string, DiningTable[]>()
+  for (const table of plan) {
+    const area = table.area ?? ""
+    areas.set(area, [...(areas.get(area) ?? []), table])
+  }
+  return [...areas.entries()].sort(([a], [b]) =>
+    a === "" ? 1 : b === "" ? -1 : 0
+  )
 }
 
 /**
- * The Table field in Sell: offers the shop's table plan (Settings › Tables)
- * and still takes any name typed, so a shop without a plan, or a table that
- * is not on it, keeps working. Orders keep the table as text.
+ * The Table control in Sell (owner direction, 5 Dec 2026). With a table plan
+ * (Settings › Tables) it is a button showing the chosen table; pressing it
+ * opens the plan's tables as chips by area, with their seats, and a field
+ * for a table that is not on the plan. Without a plan it is a plain field.
+ * Orders keep the table as text.
  */
 export function SellTablePicker({
   id,
@@ -44,39 +50,138 @@ export function SellTablePicker({
     staleTime: STALE.reference,
   })
   const plan = tables.data ?? []
-  const hints = new Map(plan.map((table) => [table.label, tableHint(table)]))
-  return (
-    <Autocomplete
-      items={plan.map((table) => table.label)}
-      value={value}
-      onValueChange={(next: string) => onChange(next)}
-    >
-      <AutocompleteInput
+  const [open, setOpen] = useState(false)
+  const [typed, setTyped] = useState("")
+
+  if (!plan.length)
+    return (
+      <Input
         id={id}
         autoComplete="off"
-        maxLength={40}
+        maxLength={TABLE_LABEL_MAX}
         dir="auto"
         disabled={disabled}
-        showTrigger={plan.length > 0}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
       />
-      {plan.length ? (
-        <AutocompletePopup>
-          <AutocompleteList>
-            {(label: string) => (
-              <AutocompleteItem key={label} value={label}>
-                <span className="flex min-w-0 flex-col">
-                  <span dir="auto">{label}</span>
-                  {hints.get(label) ? (
-                    <span className="text-xs text-muted-foreground">
-                      {hints.get(label)}
-                    </span>
-                  ) : null}
-                </span>
-              </AutocompleteItem>
-            )}
-          </AutocompleteList>
-        </AutocompletePopup>
-      ) : null}
-    </Autocomplete>
+    )
+
+  const chosen = plan.find((table) => table.label === value)
+  const areas = tablesByArea(plan)
+  const named = areas.some(([area]) => area !== "")
+  function choose(label: string) {
+    onChange(label)
+    setOpen(false)
+  }
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        // A table typed earlier that is not on the plan opens in the field.
+        if (next) setTyped(value && !chosen ? value : "")
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            id={id}
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            className="w-full min-w-0 justify-between"
+          />
+        }
+      >
+        <span
+          dir="auto"
+          className={
+            value
+              ? "min-w-0 truncate"
+              : "min-w-0 truncate text-muted-foreground"
+          }
+        >
+          {value || "Choose"}
+        </span>
+        <HugeiconsIcon icon={ArrowDown01Icon} aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverPopup align="start" className="w-72">
+        <div className="flex flex-col gap-3">
+          {areas.map(([area, inArea]) => (
+            <div key={area} className="flex flex-col gap-2">
+              {named ? (
+                <p className="text-xs text-muted-foreground">
+                  {area || "Other tables"}
+                </p>
+              ) : null}
+              <ToggleGroup
+                aria-label={area ? `Tables, ${area}` : "Tables"}
+                variant="choice-chip"
+                size="choice-chip"
+                className="flex-wrap justify-start"
+                value={chosen && (chosen.area ?? "") === area ? [value] : []}
+                onValueChange={(next: string[]) => {
+                  // Pressing the chosen table again keeps it.
+                  const label = next[0]
+                  choose(label ?? value)
+                }}
+              >
+                {inArea.map((table) => (
+                  <ToggleGroupItem
+                    key={table.id}
+                    value={table.label}
+                    aria-label={
+                      table.seats
+                        ? `${table.label}, ${table.seats} ${table.seats === 1 ? "seat" : "seats"}`
+                        : undefined
+                    }
+                  >
+                    <span dir="auto">{table.label}</span>
+                    {table.seats ? (
+                      <span className="text-xs tabular-nums opacity-72">
+                        {table.seats} {table.seats === 1 ? "seat" : "seats"}
+                      </span>
+                    ) : null}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
+          ))}
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const label = typed.trim()
+              if (label) choose(label)
+            }}
+          >
+            <Input
+              aria-label="Another table"
+              placeholder="Another table"
+              autoComplete="off"
+              dir="auto"
+              maxLength={TABLE_LABEL_MAX}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+            <Button type="submit" variant="outline" disabled={!typed.trim()}>
+              Use
+            </Button>
+          </form>
+          {value ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="self-start"
+              onClick={() => choose("")}
+            >
+              No table
+            </Button>
+          ) : null}
+        </div>
+      </PopoverPopup>
+    </Popover>
   )
 }
