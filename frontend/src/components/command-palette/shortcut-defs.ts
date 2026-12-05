@@ -197,7 +197,7 @@ export type GoTarget = {
  * the role cannot open.
  */
 export const GO_TARGETS: GoTarget[] = [
-  { letter: "h", to: "/", label: "Home" },
+  { letter: "h", to: "/", label: "Today" },
   { letter: "i", to: "/invoices", label: "Invoices" },
   { letter: "q", to: "/quotes", label: "Quotes" },
   { letter: "p", to: "/purchases", label: "Purchases" },

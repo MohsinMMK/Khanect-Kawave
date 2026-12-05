@@ -75,6 +75,7 @@ import {
   UserGroupIcon,
   UserIcon,
   DeliveryTruck01Icon,
+  DashboardCircleIcon,
   DashboardSquare01Icon,
   Layers01Icon,
   Wrench01Icon,
@@ -158,6 +159,7 @@ import type { RetailCapabilities, Role } from "@/lib/types"
 
 type AppPath =
   | "/"
+  | "/dashboard"
   | "/calendar"
   | "/sell"
   | "/invoices"
@@ -261,7 +263,17 @@ const NAV_PANELS: NavPanel[] = [
     id: "home",
     label: "nav.home",
     icon: Home01Icon,
-    items: [{ to: "/", label: "nav.home", icon: Home01Icon, roles: ALL_ROLES }],
+    // Today (the day's page) and the Dashboard's charts (owner direction,
+    // 5 Dec 2026): the panel keeps the name Home, so no link repeats it.
+    items: [
+      { to: "/", label: "nav.today", icon: Home01Icon, roles: ALL_ROLES },
+      {
+        to: "/dashboard",
+        label: "nav.dashboard",
+        icon: DashboardCircleIcon,
+        roles: ALL_ROLES,
+      },
+    ],
   },
   {
     id: "calendar",
@@ -2195,6 +2207,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hasMobilePageHeader =
     fullPage ||
     pathname === "/" ||
+    pathname === "/dashboard" ||
     pathname === "/sell" ||
     pathname === "/invoices" ||
     pathname.startsWith("/invoices/") ||

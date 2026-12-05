@@ -137,7 +137,19 @@ export function sumMoney(values: string[]): string {
 export function averageMoney(values: readonly string[]): string | null {
   if (!values.length) return null
   const total = values.reduce((sum, value) => sum + scaledMoney(value), 0n)
-  const count = BigInt(values.length)
+  return divideScaled(total, BigInt(values.length))
+}
+
+/**
+ * A total shared over `count` parts (sales over a sale count), rounded half
+ * away from zero to the shop's minor units; null for no parts.
+ */
+export function divideMoney(total: string, count: number): string | null {
+  if (!Number.isInteger(count) || count <= 0) return null
+  return divideScaled(scaledMoney(total), BigInt(count))
+}
+
+function divideScaled(total: bigint, count: bigint): string {
   const sign = total < 0n ? -1n : 1n
   const abs = total < 0n ? -total : total
   const quotient = abs / count

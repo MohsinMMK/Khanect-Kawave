@@ -323,7 +323,7 @@ export function HomePage() {
         titleBand
         role="region"
         aria-label={t("home.header.region")}
-        title={t("nav.home")}
+        title={t("nav.today")}
         titleIcon={Home01Icon}
         moreActions={[
           {

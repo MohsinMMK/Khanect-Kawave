@@ -118,6 +118,26 @@ export const homeEn = {
   "home.routeError.missingText":
     "This page or record does not exist here. It may have been removed, or the link may be wrong.",
   "home.routeError.goHome": "Go to Home",
+
+  // Dashboard: sales figures for a period, from the operational reports
+  "dashboard.region": "Sales dashboard",
+  "dashboard.period": "Period",
+  "dashboard.period.today": "Today",
+  "dashboard.period.last7": "Last 7 days",
+  "dashboard.period.last30": "Last 30 days",
+  "dashboard.netSales": "Net sales",
+  "dashboard.salesCount": "Sales",
+  "dashboard.averageSale": "Average sale",
+  "dashboard.byHour": "Sales by hour of day",
+  "dashboard.topItems": "Top items",
+  "dashboard.bySection": "By section",
+  "dashboard.byChannel": "By channel",
+  "dashboard.hourValue": "{hour}: {amount}, {count} sales",
+  "dashboard.empty": "No sales in this period.",
+  "dashboard.unavailable": "This could not be loaded.",
+  "dashboard.retry": "Try again",
+  "dashboard.more": "{count} more in Reports",
+  "dashboard.openReports": "Open Reports",
 } satisfies Record<string, string>
 
 export const homeAr: Record<keyof typeof homeEn, string> = {
@@ -237,4 +257,24 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
   "home.routeError.missingText":
     "هذه الصفحة أو هذا السجل غير موجود هنا. ربما حُذف أو أن الرابط غير صحيح.",
   "home.routeError.goHome": "الذهاب إلى الرئيسية",
+
+  // Dashboard: sales figures for a period, from the operational reports
+  "dashboard.region": "لوحة المبيعات",
+  "dashboard.period": "الفترة",
+  "dashboard.period.today": "اليوم",
+  "dashboard.period.last7": "آخر 7 أيام",
+  "dashboard.period.last30": "آخر 30 يومًا",
+  "dashboard.netSales": "صافي المبيعات",
+  "dashboard.salesCount": "المبيعات",
+  "dashboard.averageSale": "متوسط البيع",
+  "dashboard.byHour": "المبيعات حسب ساعة اليوم",
+  "dashboard.topItems": "الأصناف الأكثر مبيعًا",
+  "dashboard.bySection": "حسب القسم",
+  "dashboard.byChannel": "حسب القناة",
+  "dashboard.hourValue": "{hour}: {amount}، {count} مبيعات",
+  "dashboard.empty": "لا توجد مبيعات في هذه الفترة.",
+  "dashboard.unavailable": "تعذّر تحميل هذا.",
+  "dashboard.retry": "حاول مرة أخرى",
+  "dashboard.more": "{count} أخرى في التقارير",
+  "dashboard.openReports": "فتح التقارير",
 }

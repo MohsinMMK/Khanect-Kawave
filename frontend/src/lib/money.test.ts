@@ -5,6 +5,7 @@ import {
   addQuantity,
   allocateRemainingReceiptValue,
   averageMoney,
+  divideMoney,
   compareMoney,
   displayQuantity,
   formatCount,
@@ -181,6 +182,9 @@ describe("footer money helpers", () => {
   it("averages exactly, rounding half away from zero", () => {
     expect(averageMoney([])).toBeNull()
     expect(averageMoney(["0.10", "0.20", "0.05"])).toBe("0.12")
+    expect(divideMoney("1792.00", 24)).toBe("74.67")
+    expect(divideMoney("0.05", 2)).toBe("0.03")
+    expect(divideMoney("10.00", 0)).toBeNull()
     expect(averageMoney(["0.01", "0.02"])).toBe("0.02")
     expect(averageMoney(["-0.01", "-0.02"])).toBe("-0.02")
   })
