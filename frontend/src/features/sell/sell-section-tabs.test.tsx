@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vite-plus/test"
 
-import type { CatalogCategory } from "@/lib/types"
+import type { CatalogCategory, SellVariant } from "@/lib/types"
 
 import {
   ALL_SECTION,
@@ -13,7 +13,7 @@ import {
   type SellCatalogSection,
 } from "./sell-catalog"
 import { withEmptySections, type SellSections } from "./sell-section-order"
-import { SellSectionTabs } from "./sell-section-tabs"
+import { SellEmptySection, SellSectionTabs } from "./sell-section-tabs"
 
 const api = vi.hoisted(() => ({
   createCatalogCategory: vi.fn(),
@@ -257,5 +257,91 @@ describe("SellSectionTabs", () => {
     expect(onChange).toHaveBeenCalledWith(KEYS_SECTION)
     await user.click(within(row).getByTitle("Services"))
     expect(onChange).toHaveBeenCalledWith(SERVICES_SECTION)
+  })
+})
+
+describe("SellEmptySection", () => {
+  const item = (
+    id: string,
+    product: string,
+    category: string | null,
+    is_active = true
+  ) =>
+    ({
+      id,
+      name: `${product} ${id}`,
+      product_id: product.toLowerCase(),
+      product_name: product,
+      category_id: category,
+      category_name: category ? "Coffee" : null,
+      is_active,
+    }) as SellVariant
+
+  const items = [
+    item("small", "Latte", "coffee"),
+    item("large", "Latte", "coffee"),
+    item("one", "Muffin", null),
+    item("old", "Scone", null, false),
+    item("here", "Juice", "juice"),
+  ]
+
+  function renderEmpty(canEdit = true) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <SellEmptySection
+          sectionId="juice"
+          name="Juice"
+          items={items}
+          canEdit={canEdit}
+        />
+      </QueryClientProvider>
+    )
+    return userEvent.setup()
+  }
+
+  it("moves a whole product into the new section from Add items", async () => {
+    api.updateProduct.mockReset()
+    api.updateProduct.mockResolvedValue({})
+    const user = renderEmpty()
+    expect(screen.getByText(/No items in/)).toHaveTextContent(
+      "No items in Juice yet."
+    )
+    await user.click(screen.getByRole("button", { name: "Add items" }))
+    await screen.findByRole("combobox", {
+      name: "Find an item to move to Juice",
+    })
+    // Each product once, sizes together; not what is already there or retired.
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Lattefrom Coffee",
+      "Muffinfrom Other",
+    ])
+    await user.click(screen.getByRole("option", { name: /Latte/ }))
+    await waitFor(() =>
+      expect(api.updateProduct).toHaveBeenCalledWith("latte", {
+        category_id: "juice",
+      })
+    )
+    expect(screen.queryByRole("option", { name: /Latte/ })).toBeNull()
+  })
+
+  it("puts a product back in the list when the move fails", async () => {
+    api.updateProduct.mockReset()
+    api.updateProduct.mockRejectedValue(new Error("offline"))
+    const user = renderEmpty()
+    await user.click(screen.getByRole("button", { name: "Add items" }))
+    await user.click(await screen.findByRole("option", { name: /Muffin/ }))
+    await waitFor(() => expect(api.updateProduct).toHaveBeenCalled())
+    expect(
+      await screen.findByRole("option", { name: /Muffin/ })
+    ).toBeInTheDocument()
+  })
+
+  it("only says the section is empty to someone who cannot edit the menu", () => {
+    renderEmpty(false)
+    expect(screen.getByText(/No items in/)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add items" })).toBeNull()
   })
 })

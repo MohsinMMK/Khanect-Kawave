@@ -360,7 +360,7 @@ export function SellSectionTabs({
                 render={
                   <DatabaseBarButton
                     aria-label="Add a section"
-                    className="ms-0.5"
+                    className="ms-1"
                   />
                 }
               />
