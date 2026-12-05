@@ -536,4 +536,74 @@ describe("persisted held sales", () => {
       guests: 3,
     })
   })
+
+  it("marks tables that other open dine-in orders hold", async () => {
+    const table = (id: string, label: string, seats: number | null) => ({
+      id,
+      label,
+      area: null,
+      seats,
+      sort_order: 0,
+      updated_at: "",
+    })
+    heldFixture({
+      tableService: true,
+      tables: [
+        table("t1", "T1", 4),
+        table("t2", "T2", null),
+        table("b1", "Bar 1", null),
+      ],
+    })
+    const order = (
+      id: string,
+      table_label: string,
+      order_type: "dine_in" | "takeaway",
+      order_number: number | null
+    ) => ({
+      id,
+      status: "open" as const,
+      version: 1,
+      party_id: null,
+      party_name: null,
+      line_count: 1,
+      estimated_gross: "10.00",
+      order_type,
+      table_label,
+      guests: null,
+      order_number,
+      kitchen_status: null,
+      created_by_user_id: "owner",
+      created_by_name: "Owner",
+      created_at: "2026-09-15T10:00:00Z",
+      updated_at: "2026-09-15T10:00:00Z",
+    })
+    vi.mocked(fetchPosHeldCartPage).mockImplementation(async () => ({
+      // Matched without case; a takeaway order does not hold its table.
+      items: [
+        order("a", "t1", "dine_in", 12),
+        order("b", "T2", "dine_in", null),
+        order("c", "Bar 1", "takeaway", 3),
+      ],
+      next_cursor: null,
+    }))
+    const user = userEvent.setup()
+    renderSellWorkspace("owner")
+    await user.click(await screen.findByRole("button", { name: /^Table/ }))
+    expect(
+      await screen.findByRole("button", { name: "T1, 4 seats, order 12" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "T2, open order" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Bar 1" })).toBeInTheDocument()
+    // A held table can still be chosen, for a second order there.
+    await user.click(
+      screen.getByRole("button", { name: "T1, 4 seats, order 12" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /^Table/ })
+      ).toHaveAccessibleName("Table, T1")
+    )
+  })
 })

@@ -14,6 +14,11 @@ import type { DiningTable } from "@/lib/types"
 
 const TABLE_LABEL_MAX = 40
 
+/** What a table's chip says about an open order on it. */
+function openOrderText(orderNumber: number | null) {
+  return orderNumber === null ? "Open order" : `Order ${orderNumber}`
+}
+
 /** The plan's tables by area, in plan order; tables without an area last. */
 function tablesByArea(plan: readonly DiningTable[]) {
   const areas = new Map<string, DiningTable[]>()
@@ -30,18 +35,26 @@ function tablesByArea(plan: readonly DiningTable[]) {
  * The Table control in Sell (owner direction, 5 Dec 2026). With a table plan
  * (Settings › Tables) it is a button showing the chosen table; pressing it
  * opens the plan's tables as chips by area, with their seats, and a field
- * for a table that is not on the plan. Without a plan it is a plain field.
- * Orders keep the table as text.
+ * for a table that is not on the plan. A table with another open dine-in
+ * order says so on its chip (its order number once sent), matched without
+ * case as Home counts open tables; it can still be chosen. Without a plan
+ * it is a plain field. Orders keep the table as text.
  */
 export function SellTablePicker({
   id,
   value,
   disabled,
+  openOrders,
+  onOpen,
   onChange,
 }: {
   id: string
   value: string
   disabled?: boolean
+  /** Other open dine-in orders by lower-cased table, with their numbers. */
+  openOrders?: ReadonlyMap<string, number | null>
+  /** Runs as the list opens, to refresh the open orders. */
+  onOpen?: () => void
   onChange: (value: string) => void
 }) {
   const tables = useQuery({
@@ -80,7 +93,10 @@ export function SellTablePicker({
       onOpenChange={(next) => {
         setOpen(next)
         // A table typed earlier that is not on the plan opens in the field.
-        if (next) setTyped(value && !chosen ? value : "")
+        if (next) {
+          setTyped(value && !chosen ? value : "")
+          onOpen?.()
+        }
       }}
     >
       <PopoverTrigger
@@ -129,24 +145,41 @@ export function SellTablePicker({
                   choose(label ?? value)
                 }}
               >
-                {inArea.map((table) => (
-                  <ToggleGroupItem
-                    key={table.id}
-                    value={table.label}
-                    aria-label={
-                      table.seats
-                        ? `${table.label}, ${table.seats} ${table.seats === 1 ? "seat" : "seats"}`
-                        : undefined
-                    }
-                  >
-                    <span dir="auto">{table.label}</span>
-                    {table.seats ? (
-                      <span className="text-xs tabular-nums opacity-72">
-                        {table.seats} {table.seats === 1 ? "seat" : "seats"}
-                      </span>
-                    ) : null}
-                  </ToggleGroupItem>
-                ))}
+                {inArea.map((table) => {
+                  const seats = table.seats
+                    ? `${table.seats} ${table.seats === 1 ? "seat" : "seats"}`
+                    : null
+                  const open = openOrders?.has(table.label.toLowerCase())
+                    ? openOrderText(
+                        openOrders.get(table.label.toLowerCase()) ?? null
+                      )
+                    : null
+                  return (
+                    <ToggleGroupItem
+                      key={table.id}
+                      value={table.label}
+                      aria-label={
+                        seats || open
+                          ? [table.label, seats, open?.toLowerCase()]
+                              .filter(Boolean)
+                              .join(", ")
+                          : undefined
+                      }
+                    >
+                      <span dir="auto">{table.label}</span>
+                      {seats ? (
+                        <span className="text-xs tabular-nums opacity-72">
+                          {seats}
+                        </span>
+                      ) : null}
+                      {open ? (
+                        <span className="text-xs text-warning-foreground tabular-nums">
+                          {open}
+                        </span>
+                      ) : null}
+                    </ToggleGroupItem>
+                  )
+                })}
               </ToggleGroup>
             </div>
           ))}

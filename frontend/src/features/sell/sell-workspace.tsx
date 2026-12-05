@@ -1330,6 +1330,21 @@ export function SellWorkspace({
     (count, page) => count + (page.items?.length ?? 0),
     0
   )
+  // Tables taken by other open dine-in orders, for the Table chips; the
+  // order on the till does not count. Same rule as Home's open tables.
+  const openTableOrders = useMemo(() => {
+    const taken = new Map<string, number | null>()
+    for (const page of heldPages.data?.pages ?? [])
+      for (const order of page.items ?? []) {
+        if (order.status !== "open" || !order.table_label) continue
+        if (order.order_type && order.order_type !== "dine_in") continue
+        if (order.id === held.active?.id) continue
+        const table = order.table_label.toLowerCase()
+        if (!taken.has(table) || taken.get(table) === null)
+          taken.set(table, order.order_number)
+      }
+    return taken
+  }, [heldPages.data, held.active?.id])
   const salePosting = useSalePosting({
     onGuardChange: (guarded) => {
       postingGuard.current = guarded
@@ -4762,6 +4777,8 @@ export function SellWorkspace({
                           id="sell-table-label"
                           value={tableLabel}
                           disabled={held.pending || resumePending}
+                          openOrders={openTableOrders}
+                          onOpen={() => void heldPages.refetch()}
                           onChange={setTableLabel}
                         />
                       </Field>
