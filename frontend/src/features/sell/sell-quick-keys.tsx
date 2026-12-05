@@ -106,7 +106,7 @@ export function SellQuickKeys({
         <Tabs defaultValue={pages[0].name}>
           {/* Pinned just under the Sell page's own controls as the keys
               scroll; the background hides the keys passing beneath. */}
-          <div className="sticky top-(--sell-items-pin,0px) z-10 flex min-w-0 items-center gap-2 bg-background pb-3">
+          <div className="sticky top-(--sell-items-held,0px) z-10 flex min-w-0 items-center gap-2 bg-background pb-3">
             <div className="min-w-0 flex-1">
               <TabsList variant="scroll" aria-label="Quick key page">
                 {pages.map((page) => (

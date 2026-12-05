@@ -3839,110 +3839,115 @@ export function SellWorkspace({
                     // can pin to the items pane.
                     className="w-full min-w-0 overflow-clip"
                   >
-                    <SellItemsPin>
-                      <div className="flex min-w-0 items-center gap-2">
-                        <SectionTitle id="sell-add-heading">
-                          Add an item
-                        </SectionTitle>
-                        {policyHelp}
-                      </div>
-                      {/* With the cart open beside the items the line is only
-                      heard, since the cart shows it; showing it would push
-                      the cards down. */}
-                      <p
-                        role="status"
-                        className={cn(
-                          "text-xs font-medium text-muted-foreground",
-                          wide && cartShown && "sr-only"
-                        )}
-                      >
-                        {addedItemMessage}
-                      </p>
-                      <div className="mt-3 flex min-w-0 flex-col gap-4 md:mt-4">
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          {entry ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              onClick={() => openEntry(null)}
-                            >
-                              <HugeiconsIcon
-                                icon={ArrowLeft01Icon}
-                                data-icon="inline-start"
-                                className="rtl:rotate-180"
-                              />
-                              Back
-                            </Button>
-                          ) : null}
-                          <SellSectionSelect
-                            value={
-                              catalogView.section ??
-                              (pageBody === "keys"
-                                ? KEYS_SECTION
-                                : pageBody === "catalog"
-                                  ? ALL_SECTION
-                                  : undefined)
-                            }
-                            sections={catalogSectionList}
-                            keys={hasQuickKeys}
-                            services={servicesOn}
-                            onChange={(section) => {
-                              openEntry(null)
-                              if (section !== catalogView.section)
-                                // A new section starts with its own brands.
-                                changeCatalogView({ section, brand: undefined })
-                            }}
-                          />
-                          <ToggleGroup
-                            aria-label="Enter by hand"
-                            variant="choice-chip"
-                            size="choice-chip"
-                            className="ms-auto"
-                            value={
-                              shownItemTab === "keys" ||
-                              shownItemTab === "catalog"
-                                ? []
-                                : [shownItemTab]
-                            }
-                            onValueChange={(next: string[]) => {
-                              // Pressing the open form again keeps it open.
-                              const chosen = next[0]
-                              if (chosen !== undefined)
-                                openEntry(chosen as SaleEntryKind)
-                            }}
+                    <SellItemsPin
+                      head={
+                        <>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <SectionTitle id="sell-add-heading">
+                              Add an item
+                            </SectionTitle>
+                            {policyHelp}
+                          </div>
+                          {/* With the cart open beside the items the line is only
+                          heard, since the cart shows it; showing it would push
+                          the cards down. */}
+                          <p
+                            role="status"
+                            className={cn(
+                              "text-xs font-medium text-muted-foreground",
+                              wide && cartShown && "sr-only"
+                            )}
                           >
-                            {capabilities.device_identity ? (
-                              <ToggleGroupItem value="device">
-                                Device
-                              </ToggleGroupItem>
+                            {addedItemMessage}
+                          </p>
+                          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 md:mt-4">
+                            {entry ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => openEntry(null)}
+                              >
+                                <HugeiconsIcon
+                                  icon={ArrowLeft01Icon}
+                                  data-icon="inline-start"
+                                  className="rtl:rotate-180"
+                                />
+                                Back
+                              </Button>
                             ) : null}
-                            <ToggleGroupItem value="accessory">
-                              {capabilities.device_identity
-                                ? "Accessory"
-                                : "Item"}
-                            </ToggleGroupItem>
-                            {servicesOn ? (
-                              <ToggleGroupItem value="service">
-                                Service
+                            <SellSectionSelect
+                              value={
+                                catalogView.section ??
+                                (pageBody === "keys"
+                                  ? KEYS_SECTION
+                                  : pageBody === "catalog"
+                                    ? ALL_SECTION
+                                    : undefined)
+                              }
+                              sections={catalogSectionList}
+                              keys={hasQuickKeys}
+                              services={servicesOn}
+                              onChange={(section) => {
+                                openEntry(null)
+                                if (section !== catalogView.section)
+                                  // A new section starts with its own brands.
+                                  changeCatalogView({
+                                    section,
+                                    brand: undefined,
+                                  })
+                              }}
+                            />
+                            <ToggleGroup
+                              aria-label="Enter by hand"
+                              variant="choice-chip"
+                              size="choice-chip"
+                              className="ms-auto"
+                              value={
+                                shownItemTab === "keys" ||
+                                shownItemTab === "catalog"
+                                  ? []
+                                  : [shownItemTab]
+                              }
+                              onValueChange={(next: string[]) => {
+                                // Pressing the open form again keeps it open.
+                                const chosen = next[0]
+                                if (chosen !== undefined)
+                                  openEntry(chosen as SaleEntryKind)
+                              }}
+                            >
+                              {capabilities.device_identity ? (
+                                <ToggleGroupItem value="device">
+                                  Device
+                                </ToggleGroupItem>
+                              ) : null}
+                              <ToggleGroupItem value="accessory">
+                                {capabilities.device_identity
+                                  ? "Accessory"
+                                  : "Item"}
                               </ToggleGroupItem>
-                            ) : null}
-                          </ToggleGroup>
-                        </div>
-                        {shownItemTab === "keys" ||
-                        shownItemTab === "catalog" ? (
-                          // Part of the page body: arrival puts focus here.
-                          <div data-sell-body="">{pageScanField}</div>
-                        ) : null}
-                        {shownItemTab === "catalog" ? (
-                          <SellCatalogFilters
-                            view={browsedView}
-                            sectionItems={browsedSection}
-                            shown={browsedProducts}
-                            viewSwitch={viewSwitch}
-                            onChange={changeCatalogView}
-                          />
-                        ) : null}
-                      </div>
+                              {servicesOn ? (
+                                <ToggleGroupItem value="service">
+                                  Service
+                                </ToggleGroupItem>
+                              ) : null}
+                            </ToggleGroup>
+                          </div>
+                        </>
+                      }
+                    >
+                      {shownItemTab === "keys" || shownItemTab === "catalog" ? (
+                        // Part of the page body: arrival puts focus here.
+                        <div data-sell-body="">{pageScanField}</div>
+                      ) : null}
+                      {shownItemTab === "catalog" ? (
+                        <SellCatalogFilters
+                          view={browsedView}
+                          sectionItems={browsedSection}
+                          shown={browsedProducts}
+                          viewSwitch={viewSwitch}
+                          onChange={changeCatalogView}
+                        />
+                      ) : null}
                     </SellItemsPin>
                     <div className="flex min-w-0 flex-col gap-4">
                       {addons?.place === "page" ? (

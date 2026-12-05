@@ -340,5 +340,13 @@ describe("sell photo cards", () => {
     expect(pin).not.toContainElement(
       screen.getByRole("group", { name: "All items" })
     )
+    // On phones the head (heading and Section) scrolls away; scan and search
+    // stay.
+    const head = document.querySelector('[data-slot="sell-items-head"]')
+    expect(head).toContainElement(
+      screen.getByRole("combobox", { name: "Section" })
+    )
+    expect(head).not.toContainElement(await findPageScan())
+    expect(head).not.toContainElement(screen.getByLabelText("Search items"))
   })
 })

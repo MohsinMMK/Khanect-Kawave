@@ -41,35 +41,64 @@ const QUIET_SCROLL =
   "no-scrollbar scroll-fade-y min-h-0 overflow-y-auto overscroll-contain"
 
 /**
- * The items' own controls (heading, Section, scan, search and filters), held
- * at the top of the items pane while the items scroll under them (owner
- * direction, 4 Dec 2026). Its height is written on the pane as
- * `--sell-items-pin`: the pane's scroll padding keeps a card or panel scrolled
- * into view out from under it, and the Keys page tabs pin just below it.
+ * The items' own controls, held at the top of the items pane while the items
+ * scroll under them (owner direction, 4 Dec 2026). `head` (the heading and
+ * the Section row) is held too from tablet width up; on phones it scrolls
+ * away and only `children` (scan, search and filters) stay, so the cards
+ * keep most of the screen (owner direction, 5 Dec 2026).
+ *
+ * The heights are written on the pane: `--sell-items-pin` (the whole block)
+ * and `--sell-items-head`. The pane turns them into `--sell-items-held`, the
+ * part that stays, which its scroll padding and the Keys page tabs use.
  */
-export function SellItemsPin({ children }: { children: ReactNode }) {
+export function SellItemsPin({
+  head,
+  children,
+}: {
+  head: ReactNode
+  children?: ReactNode
+}) {
   const scroller = useSellScroller()
   const [pin, setPin] = useState<HTMLDivElement | null>(null)
+  const [headBox, setHeadBox] = useState<HTMLDivElement | null>(null)
   useLayoutEffect(() => {
-    if (!scroller || !pin) return
-    const write = () =>
+    if (!scroller || !pin || !headBox) return
+    const write = () => {
       scroller.style.setProperty("--sell-items-pin", `${pin.offsetHeight}px`)
+      scroller.style.setProperty(
+        "--sell-items-head",
+        `${headBox.offsetHeight}px`
+      )
+    }
     write()
     if (typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(write)
     observer.observe(pin)
+    observer.observe(headBox)
     return () => {
       observer.disconnect()
       scroller.style.removeProperty("--sell-items-pin")
+      scroller.style.removeProperty("--sell-items-head")
     }
-  }, [scroller, pin])
+  }, [scroller, pin, headBox])
   return (
     <div
       ref={setPin}
       data-slot="sell-items-pin"
-      className="sticky top-0 z-10 flex min-w-0 flex-col bg-background pb-4"
+      // On phones the block sticks one head above the top, so the head
+      // scrolls out of sight and the rest stays.
+      className="sticky top-[calc(var(--sell-items-head,0px)*-1)] z-10 flex min-w-0 flex-col bg-background pb-4 md:top-0"
     >
-      {children}
+      <div
+        ref={setHeadBox}
+        data-slot="sell-items-head"
+        className="flex min-w-0 flex-col"
+      >
+        {head}
+      </div>
+      <div className="flex min-w-0 flex-col gap-4 pt-4 empty:hidden">
+        {children}
+      </div>
     </div>
   )
 }
@@ -130,7 +159,8 @@ export function SellSalePanes({
       ref={setScroller}
       data-slot="sell-items-pane"
       // The pinned controls stay sharp: only the pane's bottom edge fades.
-      className={`${QUIET_SCROLL} h-full scroll-pt-(--sell-items-pin) pb-6 [--scroll-fade-t-size:0px]`}
+      // `--sell-items-held`: the pinned part still in sight (see SellItemsPin).
+      className={`${QUIET_SCROLL} h-full scroll-pt-(--sell-items-held) pb-6 [--scroll-fade-t-size:0px] [--sell-items-held:calc(var(--sell-items-pin)-var(--sell-items-head))] md:[--sell-items-held:var(--sell-items-pin)]`}
     >
       {items}
     </div>
