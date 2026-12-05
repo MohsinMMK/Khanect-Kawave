@@ -482,8 +482,8 @@ describe("persisted held sales", () => {
     await waitFor(() =>
       expect(screen.queryByText("Terrace")).not.toBeInTheDocument()
     )
-    expect(screen.getByRole("button", { name: /^Table/ })).toHaveTextContent(
-      "T1"
+    expect(screen.getByRole("button", { name: /^Table/ })).toHaveAccessibleName(
+      "Table, T1"
     )
     // A table that is not on the plan is typed in the same grid.
     await user.click(screen.getByRole("button", { name: /^Table/ }))

@@ -89,6 +89,8 @@ export function SellTablePicker({
             id={id}
             type="button"
             variant="outline"
+            // A label names a button over its text; say the chosen table too.
+            aria-label={value ? `Table, ${value}` : "Table"}
             disabled={disabled}
             className="w-full min-w-0 justify-between"
           />
