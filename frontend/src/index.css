@@ -59,6 +59,32 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+/* A bar fixed under a scrolling pane (Sell's cart bar, owner direction,
+   5 Dec 2026): no rule above it; the content passing under its top edge
+   fades into the page through a slight blur, so the bar and the list read
+   as one surface. Reduced transparency and forced colours keep the fade
+   without the blur. */
+@utility fade-bar {
+  position: relative;
+  z-index: 1;
+  &::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: 100%;
+    height: --spacing(6);
+    pointer-events: none;
+    background: linear-gradient(to top, var(--background), transparent);
+    backdrop-filter: blur(4px);
+    mask-image: linear-gradient(to top, black, transparent);
+  }
+  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    &::before {
+      backdrop-filter: none;
+    }
+  }
+}
+
 /* The phone dock's floating surface, shared by the section dock, its create
    button and a page's task action bar: the muted tone behind coss's hairline
    border and soft shadow, with the page blurred through it. Reduced

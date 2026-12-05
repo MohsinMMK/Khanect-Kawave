@@ -3305,8 +3305,8 @@ export function SellWorkspace({
   )
   const checkoutFooter =
     checkoutStep === 0 ? (
-      // The cart's bar (owner direction, 4 Dec 2026): the subtotal, then
-      // Continue across the cart, then Hold and Discard.
+      // The cart's bar (owner direction, 4 and 5 Dec 2026): the subtotal,
+      // Hold, then Discard and Continue in one row.
       <div className="flex w-full flex-col gap-2">
         <RecordPanel
           variant="muted"
@@ -3327,24 +3327,25 @@ export function SellWorkspace({
             {draftGross ? <MoneyText value={draftGross} /> : "—"}
           </strong>
         </RecordPanel>
-        <Button
-          type="button"
-          className="w-full"
-          disabled={!cartReady || checkoutPending}
-          onClick={() => setCheckoutStep(1)}
-        >
-          Continue to payment
-        </Button>
-        <div className="flex flex-wrap items-center gap-2">
-          {holdAction}
+        {/* Hold (or Send to kitchen) across the cart, then Discard and
+            Continue in one row (owner direction, 5 Dec 2026). */}
+        {holdAction ? <div className="grid">{holdAction}</div> : null}
+        <div className="flex items-center gap-2">
           <Button
             type="button"
             variant="ghost"
-            className="ms-auto"
             disabled={checkoutPending}
             onClick={() => setDiscardOpen(true)}
           >
             Discard
+          </Button>
+          <Button
+            type="button"
+            className="grow"
+            disabled={!cartReady || checkoutPending}
+            onClick={() => setCheckoutStep(1)}
+          >
+            Continue to payment
           </Button>
         </div>
       </div>

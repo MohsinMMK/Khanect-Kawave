@@ -1388,9 +1388,11 @@ function AppSidebar({
         dir={rtl ? "rtl" : "ltr"}
       >
         <div className="flex size-full min-h-0 overflow-hidden">
-          {/* The rail stays as it is open or closed: icon and name. */}
-          <div className="flex w-(--sidebar-rail-width) shrink-0 flex-col border-e border-sidebar-border pb-2">
-            <HeaderBand className="justify-center border-sidebar-border">
+          {/* The rail stays as it is open or closed: icon and name. The
+              sidebar draws no lines of its own (owner direction, 5 Dec
+              2026): its bands keep their rule's height, unseen. */}
+          <div className="flex w-(--sidebar-rail-width) shrink-0 flex-col pb-2">
+            <HeaderBand className="justify-center border-transparent">
               <SidebarTrigger />
             </HeaderBand>
             <nav
@@ -1412,7 +1414,7 @@ function AppSidebar({
             {/* The shop row lines up with the rail's toggle and each row
                 below with a rail icon: 44px rows on a 48px step. Closed, the
                 same rows show their icons alone. */}
-            <HeaderBand className="border-sidebar-border px-2">
+            <HeaderBand className="border-transparent px-2">
               <div className="min-w-0 flex-1">
                 <SidebarShopMenu
                   role={role}

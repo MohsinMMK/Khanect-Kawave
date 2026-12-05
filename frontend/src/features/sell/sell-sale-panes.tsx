@@ -193,11 +193,20 @@ export function SellSalePanes({
       data-slot="sell-cart-pane"
       className="flex h-full min-h-0 min-w-0 flex-col"
     >
-      <div className={`${QUIET_SCROLL} flex-1 pb-4`}>{cart}</div>
+      <div
+        className={
+          cartBar
+            ? // The bar's fade covers the pane's foot: no mask fade of its own.
+              `${QUIET_SCROLL} flex-1 pb-6 [--scroll-fade-b-size:0px]`
+            : `${QUIET_SCROLL} flex-1 pb-4`
+        }
+      >
+        {cart}
+      </div>
       {cartBar ? (
         <div
           data-slot="sell-cart-bar"
-          className="shrink-0 border-t border-border bg-background py-3"
+          className="fade-bar shrink-0 bg-background py-3"
         >
           {cartBar}
         </div>

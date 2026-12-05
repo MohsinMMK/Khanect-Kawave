@@ -9,9 +9,10 @@ const recordPanelVariants = cva("min-w-0", {
       outline: "rounded-2xl border border-border bg-background",
       muted: "rounded-2xl border border-transparent bg-muted/50",
       plain: "",
-      // A Sell product card: its own surface, ringed while its add-on
-      // panel is open under it (data-open).
-      item: "rounded-xl border border-border bg-card transition-[border-color,box-shadow] data-[open=true]:border-primary data-[open=true]:ring-2 data-[open=true]:ring-primary/16 motion-reduce:transition-none",
+      // A Sell product card: no outline, on the sidebar's darker tone so
+      // cards stand apart from the page (owner direction, 5 Dec 2026);
+      // ringed while its add-on panel is open under it (data-open).
+      item: "rounded-xl border border-transparent bg-sidebar transition-[border-color,box-shadow] data-[open=true]:border-primary data-[open=true]:ring-2 data-[open=true]:ring-primary/16 motion-reduce:transition-none",
     },
     size: {
       default: "text-sm",
