@@ -331,8 +331,9 @@ describe("sell photo cards", () => {
     // jsdom lays nothing out, so this checks what sits in the pinned block.
     const pin = document.querySelector('[data-slot="sell-items-pin"]')
     expect(pin).toHaveClass("sticky")
+    const sections = screen.getByRole("group", { name: "Section" })
     for (const control of [
-      screen.getByRole("combobox", { name: "Section" }),
+      sections,
       await findPageScan(),
       screen.getByLabelText("Search items"),
     ])
@@ -340,12 +341,13 @@ describe("sell photo cards", () => {
     expect(pin).not.toContainElement(
       screen.getByRole("group", { name: "All items" })
     )
-    // On phones the head (heading and Section) scrolls away; scan and search
-    // stay.
+    // On phones the head (heading and entry chips) scrolls away; the
+    // section tabs, scan and search stay.
     const head = document.querySelector('[data-slot="sell-items-head"]')
     expect(head).toContainElement(
-      screen.getByRole("combobox", { name: "Section" })
+      screen.getByRole("heading", { name: "Add an item" })
     )
+    expect(head).not.toContainElement(sections)
     expect(head).not.toContainElement(await findPageScan())
     expect(head).not.toContainElement(screen.getByLabelText("Search items"))
   })

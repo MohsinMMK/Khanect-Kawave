@@ -262,6 +262,7 @@ export function MenuNameField({
   onSave,
   onDone,
   maxLength,
+  placeholder,
 }: {
   icon: DatabaseColumn<unknown>["icon"]
   defaultValue: string
@@ -270,6 +271,8 @@ export function MenuNameField({
   onDone: () => void
   /** The longest name the field takes, such as a view's 60 characters. */
   maxLength?: number
+  /** Shown while a new name is still empty. */
+  placeholder?: string
 }) {
   // Set once Enter saved or Escape gave up, so the blur as the menu closes
   // neither saves again nor keeps an abandoned name.
@@ -284,6 +287,7 @@ export function MenuNameField({
         defaultValue={defaultValue}
         aria-label={label}
         maxLength={maxLength}
+        placeholder={placeholder}
         autoComplete="off"
         onChange={() => {
           settled.current = false

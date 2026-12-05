@@ -42,10 +42,11 @@ const QUIET_SCROLL =
 
 /**
  * The items' own controls, held at the top of the items pane while the items
- * scroll under them (owner direction, 4 Dec 2026). `head` (the heading and
- * the Section row) is held too from tablet width up; on phones it scrolls
- * away and only `children` (scan, search and filters) stay, so the cards
- * keep most of the screen (owner direction, 5 Dec 2026).
+ * scroll under them (owner direction, 4 Dec 2026). `head` (the heading, its
+ * status line and the entry chips) is held too from tablet width up; on
+ * phones it scrolls away and only `children` (the section tabs, scan, search
+ * and filters) stay, so the cards keep most of the screen (owner direction,
+ * 5 Dec 2026).
  *
  * The heights are written on the pane: `--sell-items-pin` (the whole block)
  * and `--sell-items-head`. The pane turns them into `--sell-items-held`, the
@@ -145,7 +146,16 @@ export function SellSalePanes({
   useLayoutEffect(() => {
     if (shownKey.current === itemsKey) return
     shownKey.current = itemsKey
-    if (scroller) scroller.scrollTop = 0
+    if (!scroller) return
+    // On phones the head has scrolled away while the section tabs stay:
+    // choosing a tab keeps it away, so the tabs do not jump down.
+    const phone = !window.matchMedia?.("(min-width: 48rem)")?.matches
+    const head = phone
+      ? Number.parseFloat(
+          scroller.style.getPropertyValue("--sell-items-head")
+        ) || 0
+      : 0
+    scroller.scrollTop = Math.min(scroller.scrollTop, head)
   }, [itemsKey, scroller])
   const layout = useDefaultLayout({
     id: "sell-cart-width",

@@ -331,10 +331,8 @@ export async function openEntry(user: User, entry: SaleEntry) {
     await user.click(await screen.findByRole("button", { name: chip }))
     return
   }
-  await user.click(await screen.findByRole("combobox", { name: "Section" }))
-  await user.click(
-    await screen.findByRole("option", { name: ENTRY_SECTIONS[entry] })
-  )
+  const row = await screen.findByRole("group", { name: "Section" })
+  await user.click(within(row).getByTitle(ENTRY_SECTIONS[entry] ?? ""))
 }
 
 /** Opens the service entry and chooses a service by name. */

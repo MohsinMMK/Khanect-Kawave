@@ -253,9 +253,9 @@ import {
   ALL_SECTION,
   productCounts,
   catalogSectionName,
-  catalogSections,
   filterCatalog,
   KEYS_SECTION,
+  NO_SECTION,
   quickKeyCardId,
   sectionItems,
   SERVICES_SECTION,
@@ -263,11 +263,9 @@ import {
   type SellProduct,
 } from "./sell-catalog"
 import { SellSizePicker } from "./sell-item-card"
-import {
-  SellCatalogFilters,
-  SellSectionSelect,
-  SellViewSwitch,
-} from "./sell-catalog-filters"
+import { SellCatalogFilters, SellViewSwitch } from "./sell-catalog-filters"
+import { useSellSections } from "./sell-section-order"
+import { SellEmptySection, SellSectionTabs } from "./sell-section-tabs"
 import { useCartBeside } from "./use-cart-beside"
 import { SellItemsPin, SellSalePanes } from "./sell-sale-panes"
 import { SellCatalogGrid } from "./sell-catalog-grid"
@@ -529,10 +527,21 @@ export function SellWorkspace({
     queryKey: keys.sellCustomers,
     queryFn: fetchParties,
   })
-  const catalogSectionList = useMemo(
-    () => catalogSections(variants.data ?? []),
-    [variants.data]
-  )
+  const canEditCatalog = can(user, "catalog_write")
+  // The section tabs share the sidebar's order and the person's hiding.
+  const sellSections = useSellSections({
+    openSection: catalogView.section,
+    canEdit: canEditCatalog,
+    orderFailed: "The new order was not saved.",
+  })
+  // The tab marked open, which may be the page's default.
+  const sectionTab =
+    catalogView.section ??
+    (pageBody === "keys"
+      ? KEYS_SECTION
+      : pageBody === "catalog"
+        ? ALL_SECTION
+        : undefined)
   // Keys and Services are tabs of their own; any other section is browsed.
   const browsedView = useMemo(
     () =>
@@ -546,6 +555,15 @@ export function SellWorkspace({
     () => sectionItems(variants.data ?? [], browsedView.section),
     [variants.data, browsedView.section]
   )
+  // A section with nothing to sell yet (a new one) says so and, for catalog
+  // editors, offers items to move into it.
+  const emptySection =
+    variants.data && browsedView.section && browsedSection.length === 0
+      ? sellSections.sections.find(
+          (section) =>
+            section.id === browsedView.section && section.id !== NO_SECTION
+        )
+      : undefined
   const browsedItems = useMemo(
     () => filterCatalog(variants.data ?? [], browsedView),
     [variants.data, browsedView]
@@ -3875,28 +3893,6 @@ export function SellWorkspace({
                                 Back
                               </Button>
                             ) : null}
-                            <SellSectionSelect
-                              value={
-                                catalogView.section ??
-                                (pageBody === "keys"
-                                  ? KEYS_SECTION
-                                  : pageBody === "catalog"
-                                    ? ALL_SECTION
-                                    : undefined)
-                              }
-                              sections={catalogSectionList}
-                              keys={hasQuickKeys}
-                              services={servicesOn}
-                              onChange={(section) => {
-                                openEntry(null)
-                                if (section !== catalogView.section)
-                                  // A new section starts with its own brands.
-                                  changeCatalogView({
-                                    section,
-                                    brand: undefined,
-                                  })
-                              }}
-                            />
                             <ToggleGroup
                               aria-label="Enter by hand"
                               variant="choice-chip"
@@ -3935,6 +3931,25 @@ export function SellWorkspace({
                         </>
                       }
                     >
+                      <SellSectionTabs
+                        // With a form open no section is shown, so its tab
+                        // goes back to the section rather than opening its
+                        // menu.
+                        value={entry ? undefined : sectionTab}
+                        sections={sellSections}
+                        keys={hasQuickKeys}
+                        services={servicesOn}
+                        canEdit={canEditCatalog}
+                        onChange={(section) => {
+                          openEntry(null)
+                          if (section !== catalogView.section)
+                            // A new section starts with its own brands.
+                            changeCatalogView({
+                              section,
+                              brand: undefined,
+                            })
+                        }}
+                      />
                       {shownItemTab === "keys" || shownItemTab === "catalog" ? (
                         // Part of the page body: arrival puts focus here.
                         <div data-sell-body="">{pageScanField}</div>
@@ -4011,7 +4026,7 @@ export function SellWorkspace({
                             {browsedItems.length ? (
                               <SellCatalogGrid
                                 label={catalogSectionName(
-                                  catalogSectionList,
+                                  sellSections.sections,
                                   browsedView.section
                                 )}
                                 items={browsedItems}
@@ -4031,6 +4046,13 @@ export function SellWorkspace({
                                 onAdd={onPickCatalogItem}
                                 onStep={onStepCatalogItem}
                                 onAddons={onCardAddons}
+                              />
+                            ) : emptySection ? (
+                              <SellEmptySection
+                                sectionId={emptySection.id}
+                                name={emptySection.name}
+                                items={variants.data ?? []}
+                                canEdit={canEditCatalog}
                               />
                             ) : (
                               <p className="text-sm text-muted-foreground">

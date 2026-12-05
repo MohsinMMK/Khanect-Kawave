@@ -954,12 +954,13 @@ describe("AppShell rail and panel", () => {
       ).toHaveAttribute("aria-disabled", "true")
       await user.click(screen.getByRole("menuitem", { name: "Move down" }))
       // The group moves at once, and the shop's whole menu is saved with
-      // Empty kept in its place.
+      // Empty kept in its place. An editor also sees Empty, after the rest.
       expect(order()).toEqual([
         "All items",
         "Cases (1)",
         "Phones (1)",
         "Cables (1)",
+        "Empty (0)",
         "Services",
       ])
       await waitFor(() =>
@@ -975,12 +976,13 @@ describe("AppShell rail and panel", () => {
         within(sell).getByRole("button", { name: "More for Cables" })
       )
       await user.click(
-        await screen.findByRole("menuitem", { name: "Hide from sidebar" })
+        await screen.findByRole("menuitem", { name: "Hide section" })
       )
       expect(order()).toEqual([
         "All items",
         "Cases (1)",
         "Phones (1)",
+        "Empty (0)",
         "Services",
       ])
       await user.click(within(sell).getByRole("button", { name: "Hidden (1)" }))

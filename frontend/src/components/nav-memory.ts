@@ -263,7 +263,7 @@ export function useNavMemory(): {
   unpin: (href: string) => void
   /** Moves the entry to the front of Recent and refreshes a matching pin's label. */
   recordVisit: (entry: NavMemoryEntry) => void
-  /** Sell section ids this person hid from Home's Sell group. */
+  /** Sell section ids this person hid from Home's Sell group and the Sell page's tabs. */
   hiddenSell: string[]
   setSellHidden: (id: string, hidden: boolean) => void
 } {

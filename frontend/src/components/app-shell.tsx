@@ -20,23 +20,13 @@ import { OnboardingHost } from "@/components/onboarding/onboarding-host"
 import { menuSectionIcon } from "@/features/catalog/menu-sections"
 import {
   ALL_SECTION,
-  arrangedMenuOrder,
-  catalogSections,
   KEYS_SECTION,
   movedTo,
-  NO_SECTION,
   SERVICES_SECTION,
 } from "@/features/sell/sell-catalog"
-import {
-  fetchCatalogCategories,
-  fetchPosQuickKeys,
-  fetchSellVariants,
-  reorderCatalogCategories,
-} from "@/lib/api"
+import { useSellSections } from "@/features/sell/sell-section-order"
+import { fetchPosQuickKeys, fetchSellVariants } from "@/lib/api"
 import { useSortableDrag } from "@/components/database/use-sortable-drag"
-import { errorMessage } from "@/components/form-utils"
-import { toast } from "@/lib/toast"
-import { useBusinessAction } from "@/lib/use-business-action"
 import { prefetchSell } from "@/lib/prefetch"
 import { keys } from "@/lib/query-keys"
 import "@/components/mobile-section-dock.css"
@@ -44,7 +34,6 @@ import {
   lazy,
   Suspense,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ComponentProps,
@@ -165,7 +154,7 @@ import { useDirectionSetting } from "@/lib/direction-context"
 import { settingsQueryOptions } from "@/lib/settings-query"
 import { can } from "@/lib/permissions"
 import { canRole } from "@/lib/roles"
-import type { RetailCapabilities, Role, SellVariant } from "@/lib/types"
+import type { RetailCapabilities, Role } from "@/lib/types"
 
 type AppPath =
   | "/"
@@ -827,8 +816,6 @@ function SellPanelGroup({
 }) {
   const t = useT()
   const queryClient = useQueryClient()
-  const businessAction = useBusinessAction()
-  const memory = useNavMemory()
   const folded = useSidebarFolded()
   const variants = useQuery({
     queryKey: keys.sellVariants,
@@ -855,72 +842,23 @@ function SellPanelGroup({
       return typeof section === "string" ? section : ""
     },
   })
-  const sections = useMemo(
-    () => catalogSections(variants.data ?? []),
-    [variants.data]
-  )
+  // Shared with the Sell page's section tabs: the shop's order and the
+  // person's hidden sections.
+  const {
+    shown: shownSections,
+    hidden: hiddenSections,
+    movable,
+    isHidden,
+    setHidden,
+    arrange,
+    move,
+  } = useSellSections({
+    openSection: onSellSection,
+    canEdit: canArrange,
+    orderFailed: t("shell.sellOrderFailed"),
+  })
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const listRef = useRef<HTMLUListElement>(null)
-  const hiddenSet = new Set(memory.hiddenSell)
-  // The open section stays in the group even when it is hidden.
-  const shownSections = sections.filter(
-    (section) => !hiddenSet.has(section.id) || onSellSection === section.id
-  )
-  const hiddenSections = sections.filter(
-    (section) => hiddenSet.has(section.id) && onSellSection !== section.id
-  )
-  // Only real sections move; Other always closes the list.
-  const movable = shownSections
-    .map((section) => section.id)
-    .filter((id) => id !== NO_SECTION)
-
-  /** Saves the shop's menu with the shown sections in this order. */
-  async function arrange(order: string[]) {
-    const before = queryClient.getQueryData<SellVariant[]>(keys.sellVariants)
-    const known = sections
-      .map((section) => section.id)
-      .filter((id) => id !== NO_SECTION)
-    const places = new Map(
-      arrangedMenuOrder(known, order).map((id, place) => [id, place])
-    )
-    // Show the new order at once; the shop's whole menu is saved below.
-    queryClient.setQueryData<SellVariant[]>(keys.sellVariants, (items) =>
-      items?.map((item) =>
-        item.category_id && places.has(item.category_id)
-          ? { ...item, category_sort_order: places.get(item.category_id) }
-          : item
-      )
-    )
-    try {
-      const categories = await queryClient.fetchQuery({
-        queryKey: keys.catalogCategories,
-        queryFn: fetchCatalogCategories,
-        staleTime: 0,
-      })
-      const full = [...categories]
-        .sort(
-          (left, right) =>
-            (left.sort_order ?? 0) - (right.sort_order ?? 0) ||
-            left.name.localeCompare(right.name)
-        )
-        .map((category) => category.id)
-      await businessAction(() =>
-        reorderCatalogCategories(arrangedMenuOrder(full, order))
-      )
-      void queryClient.invalidateQueries({ queryKey: keys.catalogCategories })
-      void queryClient.invalidateQueries({ queryKey: keys.sellVariants })
-    } catch (error) {
-      queryClient.setQueryData(keys.sellVariants, before)
-      toast.error(errorMessage(error, t("shell.sellOrderFailed")))
-    }
-  }
-
-  function move(id: string, by: -1 | 1) {
-    const from = movable.indexOf(id)
-    const to = from + by
-    if (from < 0 || to < 0 || to >= movable.length) return
-    void arrange(movedTo(movable, from, to))
-  }
 
   const drag = useSortableDrag<string>({
     axis: "y",
@@ -1078,9 +1016,9 @@ function SellPanelGroup({
                       ) : null}
                       {/* The open section shows even when hidden; it can
                           be shown again from here. */}
-                      {hiddenSet.has(row.id) ? (
+                      {isHidden(row.id) ? (
                         <DropdownMenuItem
-                          onClick={() => memory.setSellHidden(row.id, false)}
+                          onClick={() => setHidden(row.id, false)}
                         >
                           <HugeiconsIcon
                             icon={ViewIcon}
@@ -1091,7 +1029,7 @@ function SellPanelGroup({
                         </DropdownMenuItem>
                       ) : (
                         <DropdownMenuItem
-                          onClick={() => memory.setSellHidden(row.id, true)}
+                          onClick={() => setHidden(row.id, true)}
                         >
                           <HugeiconsIcon
                             icon={ViewOffIcon}
@@ -1126,7 +1064,7 @@ function SellPanelGroup({
                   {hiddenSections.map((section) => (
                     <DropdownMenuItem
                       key={section.id}
-                      onClick={() => memory.setSellHidden(section.id, false)}
+                      onClick={() => setHidden(section.id, false)}
                     >
                       <HugeiconsIcon
                         icon={ViewIcon}

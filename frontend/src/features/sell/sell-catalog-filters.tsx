@@ -27,13 +27,9 @@ import { BrandMark } from "./sale-brand-mark"
 import type { SellLayout } from "./sell-item-card"
 import {
   activeFilterCount,
-  ALL_SECTION,
   catalogBrands,
   hasStock,
-  KEYS_SECTION,
-  SERVICES_SECTION,
   SELL_CATALOG_SORTS,
-  type SellCatalogSection,
   type SellCatalogSort,
   type SellCatalogView,
 } from "./sell-catalog"
@@ -64,49 +60,6 @@ function useAddressField(
     /** Sets the field from a control beside it, such as its clear button. */
     type,
   }
-}
-
-/**
- * The Sell page's section, for when Home's sidebar is closed: the shop's
- * quick keys, all items, each section of the menu, then services. `value`
- * is the section shown, which may be the page's default rather than one
- * in the address.
- */
-export function SellSectionSelect({
-  value,
-  sections,
-  keys,
-  services,
-  onChange,
-}: {
-  value: string | undefined
-  sections: readonly SellCatalogSection[]
-  /** Whether the shop has quick keys to offer as a section. */
-  keys: boolean
-  /** Whether services are sold, so they show as a section. */
-  services: boolean
-  onChange: (section: string) => void
-}) {
-  const id = useId()
-  return (
-    <AppSelect
-      id={id}
-      aria-label="Section"
-      width="fit"
-      placeholder="Choose a section"
-      value={value ?? ""}
-      onChange={onChange}
-      options={[
-        ...(keys ? [{ value: KEYS_SECTION, label: "Keys" }] : []),
-        { value: ALL_SECTION, label: "All items" },
-        ...sections.map((section) => ({
-          value: section.id,
-          label: `${section.name} (${section.count})`,
-        })),
-        ...(services ? [{ value: SERVICES_SECTION, label: "Services" }] : []),
-      ]}
-    />
-  )
 }
 
 /**
