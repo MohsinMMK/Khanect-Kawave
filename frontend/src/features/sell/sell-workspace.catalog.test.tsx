@@ -328,6 +328,20 @@ describe("sell photo cards", () => {
     expect(screen.queryByRole("button", { name: /^Cart 1 item/ })).toBeNull()
   })
 
+  it("does not scan a name sold in another section", async () => {
+    stubPhoneShop()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    await browse(user)
+    const sections = screen.getByRole("group", { name: "Section" })
+    await user.click(within(sections).getByRole("button", { name: "Phones" }))
+    // Leather case is in Cases: Phones shows nothing, and the form stays shut.
+    await user.type(await findPageScan(), "leather{Enter}")
+    await waitFor(() => expect(screen.getByText("0 items")).toBeInTheDocument())
+    expect(openedEntry()).toBe("browse")
+    expect(screen.queryByLabelText("Scan to fill")).toBeNull()
+  })
+
   it("holds the item controls above the cards as they scroll", async () => {
     stubPhoneShop()
     renderSellWorkspace()

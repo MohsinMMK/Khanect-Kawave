@@ -3493,7 +3493,9 @@ export function SellWorkspace({
     const all = variants.data ?? []
     if (all.some((variant) => variant.barcode === text || variant.sku === text))
       return true
-    return filterCatalog(all, { ...browsedView, q: text }).length === 0
+    // The whole catalog, not the open section or its filters: a name
+    // sold in another section is still a name, not a code.
+    return filterCatalog(all, { q: text }).length === 0
   }
 
   const pageScanPending = deviceAddPending || barcodeScanPending

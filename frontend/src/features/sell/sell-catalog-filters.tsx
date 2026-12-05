@@ -44,8 +44,8 @@ const ALL_BRANDS = "__all_brands__"
 
 /**
  * Sell's Gallery or List choice (owner decision, 4 Dec 2026), a bar button
- * at the end of the section tabs showing the open view's icon. Each device
- * remembers the choice.
+ * at the end of the section tabs showing the open view's icon, with a dot
+ * while it is List. Each device remembers the choice.
  */
 export function SellViewMenu({
   value,
@@ -60,7 +60,9 @@ export function SellViewMenu({
         label={value === "list" ? "View · List" : "View · Gallery"}
         trigger={
           <DropdownMenuTrigger
-            render={<DatabaseBarButton aria-label="View" />}
+            render={
+              <DatabaseBarButton aria-label="View" mark={value === "list"} />
+            }
           />
         }
       >
