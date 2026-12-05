@@ -121,6 +121,7 @@ export const homeEn = {
 
   // Dashboard: sales figures for a period, from the operational reports
   "dashboard.region": "Sales dashboard",
+  "dashboard.figures": "Sales figures",
   "dashboard.period": "Period",
   "dashboard.period.today": "Today",
   "dashboard.period.last7": "Last 7 days",
@@ -260,6 +261,7 @@ export const homeAr: Record<keyof typeof homeEn, string> = {
 
   // Dashboard: sales figures for a period, from the operational reports
   "dashboard.region": "لوحة المبيعات",
+  "dashboard.figures": "أرقام المبيعات",
   "dashboard.period": "الفترة",
   "dashboard.period.today": "اليوم",
   "dashboard.period.last7": "آخر 7 أيام",

@@ -134,8 +134,13 @@ export function DashboardPage({
       </ToggleGroup>
 
       <section
-        aria-label={t("dashboard.region")}
-        className="grid gap-3 sm:grid-cols-3"
+        aria-label={t("dashboard.figures")}
+        aria-busy={hours.isPlaceholderData || undefined}
+        className={`grid gap-3 transition-opacity motion-reduce:transition-none sm:grid-cols-3 ${
+          // A new period's figures are loading: the last ones stay, dimmed,
+          // as the charts do, so they never read as the new period's.
+          hours.isPlaceholderData ? "opacity-60" : ""
+        }`}
       >
         <Figure title={t("dashboard.netSales")}>
           {figure(formatMoney(netSales))}

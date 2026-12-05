@@ -122,6 +122,36 @@ describe("the resizable sidebar edge", () => {
     expect(screen.getByText("collapsed")).toBeInTheDocument()
   })
 
+  it("stops at half a narrow window on a width that can be saved", () => {
+    const innerWidth = window.innerWidth
+    // Half of 900px at a 16px root is 28.125rem: the widest is 28rem.
+    window.innerWidth = 900
+    try {
+      const onWidthChange = vi.fn()
+      render(<Frame onWidthChange={onWidthChange} />)
+      const handle = screen.getByRole("separator", { name: "Resize sidebar" })
+      fireEvent.pointerDown(handle, { button: 0, clientX: 320, pointerId: 1 })
+      fireEvent.pointerMove(handle, { clientX: 600, pointerId: 1 })
+      fireEvent.pointerUp(handle, { clientX: 600, pointerId: 1 })
+      expect(onWidthChange).toHaveBeenLastCalledWith(28)
+      fireEvent.keyDown(handle, { key: "End" })
+      fireEvent.keyDown(handle, { key: "ArrowLeft" })
+      expect(onWidthChange).toHaveBeenLastCalledWith(27)
+    } finally {
+      window.innerWidth = innerWidth
+    }
+  })
+
+  it("lets the next click open or close after a cancelled drag", () => {
+    render(<Frame />)
+    const handle = screen.getByRole("separator", { name: "Resize sidebar" })
+    fireEvent.pointerDown(handle, { button: 0, clientX: 320, pointerId: 1 })
+    fireEvent.pointerMove(handle, { clientX: 400, pointerId: 1 })
+    fireEvent.pointerCancel(handle, { pointerId: 1 })
+    fireEvent.click(handle)
+    expect(screen.getByText("collapsed")).toBeInTheDocument()
+  })
+
   it("widens a right-hand sidebar with the left arrow", () => {
     const onWidthChange = vi.fn()
     render(<Frame side="right" onWidthChange={onWidthChange} />)

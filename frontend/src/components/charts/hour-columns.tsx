@@ -58,6 +58,7 @@ export function HourColumns({
                     render={
                       <div
                         tabIndex={0}
+                        role="img"
                         aria-label={column.description}
                         className="group flex h-full w-full max-w-6 items-end rounded-t-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />

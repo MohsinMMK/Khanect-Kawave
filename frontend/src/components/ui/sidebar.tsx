@@ -353,7 +353,9 @@ function rootFontSizePx(): number {
 
 /** The widest a dragged sidebar may be in this window, in rem. */
 function railMaxWidth(resize: SidebarResize): number {
-  const halfWindow = window.innerWidth / 2 / rootFontSizePx()
+  // On the quarter-rem step, as a saved width must be.
+  const halfWindow =
+    Math.floor((window.innerWidth / 2 / rootFontSizePx()) * 4) / 4
   return Math.max(resize.min, Math.min(resize.max, halfWindow))
 }
 
@@ -452,8 +454,9 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"div">) {
     event.currentTarget.releasePointerCapture?.(event.pointerId)
     if (!current.moved) return
     current.wrapper?.removeAttribute("data-resizing")
-    // The click that ends a drag must not also close the sidebar.
-    suppressClick.current = true
+    // The click that ends a drag must not also close the sidebar. A cancelled
+    // drag is followed by no click, so it suppresses nothing.
+    if (event.type === "pointerup") suppressClick.current = true
     if (current.width !== resize.width) resize.onWidthChange(current.width)
   }
 
