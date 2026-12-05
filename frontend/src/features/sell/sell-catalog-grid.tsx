@@ -10,6 +10,7 @@ import {
 } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 
+import { useLanguage } from "@/lib/i18n/i18n"
 import type { SellVariant } from "@/lib/types"
 
 import {
@@ -18,6 +19,7 @@ import {
   SELL_MIN_COLUMNS,
   defaultSize,
   groupSellProducts,
+  sellCardNames,
   sellGridColumns,
   type SellProduct,
 } from "./sell-catalog"
@@ -33,6 +35,8 @@ import { useSellScroller } from "./sell-scroller"
 const CARD_PADDING = 12
 /** The fixed parts under a card's 4:3 cover, for the first estimate. */
 const CARD_BODY = 188
+/** The card's quiet line above its name (h-4 and mb-0.5). */
+const META_ROW = 18
 /** A list row's inner padding on each side (p-2). */
 const ROW_PADDING = 8
 /** A list row's height, one line or with its controls under it. */
@@ -59,6 +63,7 @@ export function SellCardGrid<Entry>({
   layout = "gallery",
   busy = false,
   openId = null,
+  metaRow = true,
   renderCard,
   renderPanel,
 }: {
@@ -71,6 +76,8 @@ export function SellCardGrid<Entry>({
   busy?: boolean
   /** The card whose add-on panel is open. */
   openId?: string | null
+  /** Whether the cards keep their quiet line, for the first estimate. */
+  metaRow?: boolean
   /** A card or row, for its inner width. */
   renderCard: (entry: Entry, width: number) => ReactNode
   /** The open panel, for the row's width. */
@@ -131,7 +138,12 @@ export function SellCardGrid<Entry>({
       list
         ? (innerWidth >= SELL_ROW_WIDE ? ROW_HEIGHT.wide : ROW_HEIGHT.narrow) +
           SELL_CARD_GAP
-        : Math.round((cardWidth * 3) / 4 + CARD_BODY + SELL_CARD_GAP),
+        : Math.round(
+            (cardWidth * 3) / 4 +
+              CARD_BODY -
+              (metaRow ? 0 : META_ROW) +
+              SELL_CARD_GAP
+          ),
     getItemKey: (index) => {
       const first = rows[index]?.[0]
       return first === undefined ? index : idOf(first)
@@ -269,10 +281,25 @@ export function SellCatalogGrid({
   onStep: (variant: SellVariant, direction: 1 | -1) => void
   onAddons?: (productId: string) => void
 }) {
+  const language = useLanguage()
   const products = useMemo(() => groupSellProducts(items), [items])
   const brandShown = useMemo(
     () => new Set(items.map((item) => item.brand_name.trim())).size > 1,
     [items]
+  )
+  // A product's names and brand are the same in each size.
+  const metaRow = useMemo(
+    () =>
+      items.some(
+        (item) =>
+          sellCardNames({
+            productName: item.product_name,
+            localName: item.local_name,
+            brand: brandShown ? item.brand_name.trim() : "",
+            language,
+          }).meta !== ""
+      ),
+    [items, brandShown, language]
   )
   const sizeOf = (product: SellProduct) => {
     const chosenId = chosen.get(product.id)
@@ -288,6 +315,7 @@ export function SellCatalogGrid({
       layout={layout}
       busy={busy}
       openId={openProduct}
+      metaRow={metaRow}
       renderCard={(product, width) => {
         const size = sizeOf(product)
         return (
@@ -298,6 +326,8 @@ export function SellCatalogGrid({
             quantity={plain.get(size.id) ?? null}
             width={width}
             brandShown={brandShown}
+            language={language}
+            metaRow={metaRow}
             addons={addons?.get(product.id) ?? "none"}
             open={openProduct === product.id}
             layout={layout}

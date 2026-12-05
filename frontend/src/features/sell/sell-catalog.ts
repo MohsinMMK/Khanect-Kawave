@@ -1,3 +1,4 @@
+import type { AppearanceLanguage } from "@/lib/appearance"
 import { compareMoney, isMoneyString, parseStaffMoney } from "@/lib/money"
 import type { CategoryColour, SellVariant } from "@/lib/types"
 
@@ -323,6 +324,35 @@ export function groupSellProducts(
     id,
     sizes: sizes.length > 1 ? [...sizes].sort(byPrice(1)) : sizes,
   }))
+}
+
+/** Arabic letters, to tell an Arabic second name from any other. */
+const ARABIC_SCRIPT = /[\u0600-\u06FF]/
+
+/**
+ * A card's name and the quiet line above it, in the app's language (owner
+ * decision, 5 Dec 2026). English shows the product's own name with its
+ * brand when the list mixes brands. Arabic shows the second-language name
+ * when it is written in Arabic, with the product's own name above it, so
+ * staff who know either can find it. The cart, receipts and screen-reader
+ * names keep the product's own name.
+ */
+export function sellCardNames({
+  productName,
+  localName,
+  brand,
+  language,
+}: {
+  productName: string
+  localName: string | null | undefined
+  /** The brand, or "" when the list does not mix brands. */
+  brand: string
+  language: AppearanceLanguage
+}): { name: string; meta: string } {
+  const local = localName?.trim() ?? ""
+  if (language === "ar" && ARABIC_SCRIPT.test(local))
+    return { name: local, meta: productName }
+  return { name: productName, meta: brand }
 }
 
 /** A size's name on its card: the item's own words, else its name. */

@@ -4,7 +4,9 @@ import { FieldError } from "@/components/ui/field"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { PosQuickKey, PosQuickKeyPage, SellVariant } from "@/lib/types"
 
-import { quickKeyCardId } from "./sell-catalog"
+import { useLanguage } from "@/lib/i18n/i18n"
+
+import { quickKeyCardId, sellCardNames } from "./sell-catalog"
 import { SellCardGrid } from "./sell-catalog-grid"
 import { SellKeyCard, type SellAddons, type SellLayout } from "./sell-item-card"
 
@@ -61,8 +63,24 @@ export function SellQuickKeys({
   onStep: (key: PosQuickKey, direction: 1 | -1) => void
   onAddons: (key: PosQuickKey) => void
 }) {
-  const card = (key: PosQuickKey, width: number) => {
-    const item = key.kind === "variant" ? items.get(key.id) : undefined
+  const language = useLanguage()
+  const keyItem = (key: PosQuickKey) =>
+    key.kind === "variant" ? items.get(key.id) : undefined
+  // Keys have no brand line, so only an Arabic name needs the quiet line.
+  const keepsMeta = (page: PosQuickKeyPage) =>
+    page.keys.some((key) => {
+      const item = keyItem(key)
+      return (
+        sellCardNames({
+          productName: item?.product_name ?? key.name,
+          localName: item?.local_name,
+          brand: "",
+          language,
+        }).meta !== ""
+      )
+    })
+  const card = (key: PosQuickKey, width: number, metaRow: boolean) => {
+    const item = keyItem(key)
     const id = quickKeyCardId(key)
     const keyAddons = item ? (addons.get(item.product_id) ?? "none") : "none"
     return (
@@ -77,6 +95,8 @@ export function SellQuickKeys({
         quantity={key.kind === "variant" ? (plain.get(key.id) ?? null) : null}
         available={isAvailable(key)}
         soldOut={isSoldOut(key)}
+        language={language}
+        metaRow={metaRow}
         addons={keyAddons}
         open={openId === id}
         layout={layout}
@@ -87,18 +107,22 @@ export function SellQuickKeys({
       />
     )
   }
-  const grid = (page: PosQuickKeyPage) => (
-    <SellCardGrid
-      label={page.name}
-      entries={page.keys}
-      idOf={quickKeyCardId}
-      layout={layout}
-      busy={busy}
-      openId={openId}
-      renderCard={card}
-      renderPanel={renderPanel}
-    />
-  )
+  const grid = (page: PosQuickKeyPage) => {
+    const metaRow = keepsMeta(page)
+    return (
+      <SellCardGrid
+        label={page.name}
+        entries={page.keys}
+        idOf={quickKeyCardId}
+        layout={layout}
+        busy={busy}
+        openId={openId}
+        metaRow={metaRow}
+        renderCard={(key, width) => card(key, width, metaRow)}
+        renderPanel={renderPanel}
+      />
+    )
+  }
   return (
     <div className="flex flex-col gap-3">
       <FieldError>{error}</FieldError>

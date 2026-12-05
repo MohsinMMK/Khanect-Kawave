@@ -22,11 +22,13 @@ import {
 } from "@/components/ui/select"
 import { menuSectionIcon } from "@/features/catalog/menu-sections"
 import { brandLogoUrl, variantImageUrl } from "@/lib/api"
+import type { AppearanceLanguage } from "@/lib/appearance"
 import { formatMoney } from "@/lib/money"
 import type { PosQuickKey, SellVariant } from "@/lib/types"
 
 import {
   itemSpec,
+  sellCardNames,
   sizeLabel,
   sizePickerKind,
   stockNote,
@@ -169,10 +171,11 @@ const STOCK_CHIP = {
 
 /**
  * The fixed parts every Sell card keeps in the same place (owner decision,
- * 4 Dec 2026): a 4:3 cover with its stock and "in sale" chips, one line for
- * the second-language name or the brand, a name two lines tall, the price,
- * the size row and the action row. A part with nothing to say keeps its
- * room, so every card in a row is the same height. Tapping the cover does
+ * 4 Dec 2026): a 4:3 cover with its stock and "in sale" chips, one quiet
+ * line (see `sellCardNames`), a name two lines tall, the price, the size
+ * row and the action row. A part with nothing to say keeps its room, so
+ * every card in a row is the same height; the quiet line goes from every
+ * card when none in the grid has one (5 Dec 2026). Tapping the cover does
  * what Add does; screen readers and keyboards use Add, so the cover is not
  * a second control.
  *
@@ -192,6 +195,7 @@ function SellCardFrame({
   stock,
   inSale,
   meta,
+  metaRow = true,
   name,
   price,
   sizeRow,
@@ -206,6 +210,8 @@ function SellCardFrame({
   stock: ReturnType<typeof stockNote>
   inSale: number
   meta: string
+  /** Whether the card keeps a line for `meta`; false when no card in the grid has one. */
+  metaRow?: boolean
   name: string
   price: string | null
   sizeRow: ReactNode
@@ -242,7 +248,9 @@ function SellCardFrame({
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm font-medium">{name}</span>
+            <span dir="auto" className="truncate text-sm font-medium">
+              {name}
+            </span>
             {inSale > 0 ? (
               <Badge className="shrink-0">{inSale} in sale</Badge>
             ) : null}
@@ -304,10 +312,18 @@ function SellCardFrame({
         ) : null}
       </div>
       <div className="flex min-w-0 flex-col p-3">
-        <span dir="auto" className="h-4 truncate text-xs text-muted-foreground">
-          {meta}
-        </span>
-        <span className="mt-0.5 line-clamp-2 h-10 text-sm font-medium break-words">
+        {metaRow ? (
+          <span
+            dir="auto"
+            className="mb-0.5 h-4 truncate text-xs text-muted-foreground"
+          >
+            {meta}
+          </span>
+        ) : null}
+        <span
+          dir="auto"
+          className="line-clamp-2 h-10 text-sm font-medium break-words"
+        >
           {name}
         </span>
         <span className="mt-1 flex h-5 min-w-0 items-baseline gap-2 text-sm">
@@ -418,6 +434,8 @@ export const SellProductCard = memo(function SellProductCard({
   quantity,
   width,
   brandShown,
+  language,
+  metaRow = true,
   addons = "none",
   open = false,
   layout = "gallery",
@@ -437,6 +455,10 @@ export const SellProductCard = memo(function SellProductCard({
   width: number
   /** Whether the list mixes brands, so the brand says something. */
   brandShown: boolean
+  /** The app's language, for which name the card shows. */
+  language: AppearanceLanguage
+  /** Whether the grid keeps each card's quiet line. */
+  metaRow?: boolean
   addons?: SellAddons
   /** Whether the card's add-on panel is open under its row. */
   open?: boolean
@@ -449,6 +471,12 @@ export const SellProductCard = memo(function SellProductCard({
   const soldOut = Boolean(chosen.sold_out)
   const brand = brandShown ? chosen.brand_name.trim() : ""
   const name = chosen.product_name
+  const shown = sellCardNames({
+    productName: name,
+    localName: chosen.local_name,
+    brand,
+    language,
+  })
   const title = product.sizes.length > 1 ? `${name} ${sizeLabel(chosen)}` : name
   // A required choice cannot be skipped, so Add asks for it first.
   const add = () =>
@@ -464,8 +492,9 @@ export const SellProductCard = memo(function SellProductCard({
       coverDisabled={soldOut}
       stock={stockNote(chosen)}
       inSale={inSale}
-      meta={chosen.local_name?.trim() || brand}
-      name={name}
+      meta={shown.meta}
+      metaRow={metaRow}
+      name={shown.name}
       price={chosen.base_selling_price}
       sizeRow={
         <SellSizePicker
@@ -510,6 +539,8 @@ export const SellKeyCard = memo(function SellKeyCard({
   quantity,
   available,
   soldOut,
+  language,
+  metaRow = true,
   addons = "none",
   open = false,
   layout = "gallery",
@@ -531,6 +562,10 @@ export const SellKeyCard = memo(function SellKeyCard({
   quantity: string | null
   available: boolean
   soldOut: boolean
+  /** The app's language, for which name the card shows. */
+  language: AppearanceLanguage
+  /** Whether the grid keeps each card's quiet line. */
+  metaRow?: boolean
   addons?: SellAddons
   open?: boolean
   layout?: SellLayout
@@ -542,6 +577,12 @@ export const SellKeyCard = memo(function SellKeyCard({
 }) {
   const service = quickKey.kind === "service"
   const name = item?.product_name ?? quickKey.name
+  const shown = sellCardNames({
+    productName: name,
+    localName: item?.local_name,
+    brand: "",
+    language,
+  })
   const add = () =>
     addons === "required" && onAddons ? onAddons(quickKey) : onAdd(quickKey)
   const cover = item ? (
@@ -562,8 +603,9 @@ export const SellKeyCard = memo(function SellKeyCard({
       coverDisabled={!available}
       stock={item ? stockNote(item) : null}
       inSale={inSale}
-      meta={item?.local_name?.trim() ?? ""}
-      name={name}
+      meta={shown.meta}
+      metaRow={metaRow}
+      name={shown.name}
       price={quickKey.price ?? item?.base_selling_price ?? null}
       sizeRow={
         <span className="truncate text-xs text-muted-foreground">

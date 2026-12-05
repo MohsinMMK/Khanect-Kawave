@@ -14,6 +14,7 @@ import {
   groupSellProducts,
   itemSpec,
   productCounts,
+  sellCardNames,
   sellGridColumns,
   sizeLabel,
   sizePickerKind,
@@ -234,6 +235,34 @@ describe("item card facts", () => {
     expect(Object.fromEntries(inSale)).toEqual({ latte: 3, rice: 1, iphone: 2 })
     // A line with add-ons, or a weighed one, has no card stepper.
     expect(Object.fromEntries(plain)).toEqual({ small: "2" })
+  })
+})
+
+describe("sellCardNames", () => {
+  const latte = { productName: "Latte", localName: "لاتيه", brand: "" }
+
+  it("shows the product's own name and its brand in English", () => {
+    expect(sellCardNames({ ...latte, language: "en" })).toEqual({
+      name: "Latte",
+      meta: "",
+    })
+    expect(sellCardNames({ ...latte, brand: "Apple", language: "en" })).toEqual(
+      { name: "Latte", meta: "Apple" }
+    )
+  })
+
+  it("shows the Arabic name in Arabic, with the product's own above it", () => {
+    expect(sellCardNames({ ...latte, language: "ar" })).toEqual({
+      name: "لاتيه",
+      meta: "Latte",
+    })
+  })
+
+  it("keeps the product's own name in Arabic when the second name is not Arabic", () => {
+    for (const localName of [null, "  ", "Caffè latte"])
+      expect(
+        sellCardNames({ ...latte, localName, brand: "Lavazza", language: "ar" })
+      ).toEqual({ name: "Latte", meta: "Lavazza" })
   })
 })
 
