@@ -1,17 +1,18 @@
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react"
 import {
   ArrowDown01Icon,
   Package01Icon,
-  PaintBoardIcon,
+  PlusSignIcon,
   SmartPhone01Icon,
-  TextIcon,
   Wrench01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
@@ -22,15 +23,39 @@ import { toast } from "@/lib/toast"
 import { AppSelect } from "@/components/app-select"
 import { errorMessage } from "@/components/form-utils"
 import {
+  customDraftColumn,
+  draftableProperty,
+  type CustomDraft,
+} from "@/components/database/database-custom-properties"
+import { DatabaseNewTitle } from "@/components/database/database-new-record"
+import { PROPERTY_TYPES } from "@/components/database/database-property"
+import { MoneyText } from "@/components/money-text"
+import { propertyIcon } from "@/components/property-icons"
+import { RecordAddFooter } from "@/components/record-add-sheet"
+import { RecordNewPicture } from "@/components/record-photo-hero"
+import {
   RECORD_ROW_VALUE,
-  RecordFieldPair,
+  RECORD_ROW_VALUE_ACTION,
+  RecordFieldList,
   RecordFieldRow,
-  RecordFieldSection,
   RecordSections,
 } from "@/components/record-profile"
 import type { ChoiceTile } from "@/components/record-sheet-parts"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import {
+  DatabasePropertyLabel,
+  DatabasePropertyValue,
+} from "@/components/ui/database"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   Collapsible,
   CollapsibleContent,
@@ -54,6 +79,14 @@ import {
   replaceItemPricing,
   updateProduct,
 } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
+import {
+  accessFor,
+  fetchCustomProperties,
+  setCustomValue,
+  type CustomProperty,
+  type CustomPropertyValue,
+} from "@/lib/custom-properties"
 import { compressProductPhoto } from "@/lib/image-compress"
 import { moneyPositive, parseStaffMoney } from "@/lib/money"
 import { keys } from "@/lib/query-keys"
@@ -116,7 +149,6 @@ import {
 } from "./add-item-model"
 import { PriceRow, ProductSearch } from "./add-item-fields"
 import { shopPriceRule } from "./catalog-utils"
-import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
 import { useIsRestaurant, useShopCapabilities } from "@/lib/settings-query"
 
 type BarcodeSource = "shop" | "box"
@@ -153,6 +185,18 @@ const KIND_CHOICES: readonly ChoiceTile<NewItemKind>[] = [
     label: "Service",
   },
 ]
+
+/** A shop property's draft value that says something: not blank or unticked. */
+function filledValue(value: CustomPropertyValue | undefined) {
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === "string") return value.trim() !== ""
+  return value === true
+}
+
+/** "Add a property" key of one of the shop's own properties. */
+function customKey(propertyId: string) {
+  return `custom:${propertyId}`
+}
 
 const KIND_ICON: Record<NewItemKind, IconSvgElement> = {
   device: SmartPhone01Icon,
@@ -228,6 +272,21 @@ export function useAddItem({
     queryFn: fetchCatalogBaseUnits,
     enabled: active,
   })
+  // The shop's own item and product properties, which "Add a property"
+  // offers; the same read the registers make for their definitions alone.
+  const itemProperties = useQuery({
+    queryKey: [...keys.customProperties("catalog_item"), "records", ""],
+    queryFn: () => fetchCustomProperties("catalog_item", []),
+    enabled: active,
+  })
+  const productProperties = useQuery({
+    queryKey: [...keys.customProperties("catalog_product"), "records", ""],
+    queryFn: () => fetchCustomProperties("catalog_product", []),
+    enabled: active,
+  })
+  const role = useAuth().user?.role
+  /** The scan field, where the sheet opens so a scanner can type at once. */
+  const scanInputRef = useRef<HTMLInputElement>(null)
   const allProducts = useMemo(() => products.data ?? [], [products.data])
   const allVariants = useMemo(() => variants.data ?? [], [variants.data])
 
@@ -269,8 +328,10 @@ export function useAddItem({
   // Product
   const [productId, setProductId] = useState(request.productId ?? "")
   const [productQuery, setProductQuery] = useState("")
+  // The page's title is a new product's name until an existing product is
+  // chosen; then it is the new item's own name.
   const [newProductName, setNewProductName] = useState<string | null>(
-    initialBrand ? "" : null
+    request.productId ? null : ""
   )
   const [brandId, setBrandId] = useState<string | null>(
     initialBrand?.brand_id ?? null
@@ -299,7 +360,12 @@ export function useAddItem({
   >(null)
   const [trimId, setTrimId] = useState(request.trimId ?? "")
   const [baseUnitId, setBaseUnitId] = useState("")
-  const [moreOpen, setMoreOpen] = useState(false)
+  /** Rows and shop properties added from "Add a property", by key. */
+  const [addedRows, setAddedRows] = useState<ReadonlySet<string>>(
+    () => new Set()
+  )
+  /** The shop's own properties typed before the item exists, by id. */
+  const [customDraft, setCustomDraft] = useState<CustomDraft>({})
 
   // Barcode and label: a shop barcode is made for every item; the box's
   // own barcode is the option.
@@ -324,6 +390,18 @@ export function useAddItem({
   const [scanFill, setScanFill] = useState<ScanFill | null>(null)
   /** A source's product photo to save as the new item's first photo. */
   const [photoChoice, setPhotoChoice] = useState<string | null>(null)
+  /** A photo picked from the device, saved as the new item's first photo. */
+  const [photoFile, setPhotoFile] = useState<File | null>(null)
+  const photoFileUrl = useMemo(
+    () => (photoFile ? URL.createObjectURL(photoFile) : null),
+    [photoFile]
+  )
+  useEffect(
+    () => () => {
+      if (photoFileUrl) URL.revokeObjectURL(photoFileUrl)
+    },
+    [photoFileUrl]
+  )
   /** Bumped by every scan and reset, so a slow look-up never fills a newer form. */
   const scanRun = useRef(0)
   /** Cancels the running look-up's requests when the form starts over. */
@@ -345,7 +423,7 @@ export function useAddItem({
     setKindPicked(false)
     setProductId(next.productId ?? "")
     setProductQuery("")
-    setNewProductName(next.brand ? "" : null)
+    setNewProductName(next.productId ? null : "")
     setBrandId(next.brand?.brand_id ?? null)
     setBrandName(next.brand ? productBrand(next.brand) : "")
     setCategoryId("")
@@ -361,7 +439,8 @@ export function useAddItem({
     specState.reset()
     setTrimId(next.trimId ?? "")
     setBaseUnitId("")
-    setMoreOpen(false)
+    setAddedRows(new Set())
+    setCustomDraft({})
     setBarcodeSource("shop")
     setBoxBarcode("")
     setServiceName("")
@@ -375,6 +454,7 @@ export function useAddItem({
     setSuggestedBrand("")
     setScanFill(null)
     setPhotoChoice(null)
+    setPhotoFile(null)
   }
 
   // Each new Add item starts fresh.
@@ -386,7 +466,9 @@ export function useAddItem({
   if (kind === "device" && !devicesOn) setKind("accessory")
 
   const product = allProducts.find((entry) => entry.id === productId)
-  const creatingProduct = newProductName !== null && !product
+  // A new item starts as a new product (its name is the page's title) until
+  // an existing one is chosen; a service has no product.
+  const creatingProduct = !isService && newProductName !== null && !product
   const selectedBrand = product ? productBrand(product) : brandName
   const selectedProductName = product
     ? product.name
@@ -398,12 +480,18 @@ export function useAddItem({
     () => allProducts.filter((entry) => entry.is_active),
     [allProducts]
   )
+  // A new product's name already in the catalog, under the chosen brand (or
+  // with no brand, in a shop where a brand is optional; or under any brand
+  // while none is chosen), offers the existing product instead.
   const duplicateProduct =
-    creatingProduct && brandId && selectedProductName
+    creatingProduct && selectedProductName
       ? activeProducts.find(
           (entry) =>
-            entry.brand_id === brandId &&
-            sameText(entry.name, selectedProductName)
+            (brandId
+              ? entry.brand_id === brandId
+              : brandOptional
+                ? !entry.brand_id
+                : true) && sameText(entry.name, selectedProductName)
         )
       : undefined
 
@@ -582,7 +670,9 @@ export function useAddItem({
     trimId ||
     baseUnitId ||
     serviceName.trim() ||
-    scanCode.trim()
+    scanCode.trim() ||
+    photoFile ||
+    Object.values(customDraft).some(filledValue)
   )
 
   function chooseKind(next: NewItemKind) {
@@ -608,6 +698,8 @@ export function useAddItem({
 
   function startNewProduct() {
     const typed = productQuery.trim()
+    // The new product's name is the page title.
+    focusAdded.current = "new-product-name"
     setProductId("")
     setNewProductName(
       typed && !activeProducts.some((entry) => productLabel(entry) === typed)
@@ -1294,36 +1386,33 @@ export function useAddItem({
       : []
 
   const scanField = (
-    <>
-      <OnboardingTip
-        mark="tip.add-item"
-        text="onboarding.tip.addItem.text"
-        title="onboarding.tip.addItem.title"
-      />
-      <AddItemScanField
-        value={scanCode}
-        onChange={setScanCode}
-        onScan={(code, imei) => void scan(code, imei)}
-        note={scanNote}
-        pending={scanPending}
-        disabled={pending}
-        result={
-          scanFill ? (
-            <AddItemScanResult
-              // A new answer's photos start with none left out.
-              key={scanFill.photos.map((photo) => photo.url).join(" ")}
-              fill={scanFill}
-              missing={stillToFill}
-              photo={photoChoice}
-              disabled={pending}
-              onPhotoChange={setPhotoChoice}
-              onSwitch={switchScanValue}
-              onUndo={undoScanFill}
-            />
-          ) : null
-        }
-      />
-    </>
+    <AddItemScanField
+      inputRef={scanInputRef}
+      value={scanCode}
+      onChange={setScanCode}
+      onScan={(code, imei) => void scan(code, imei)}
+      note={scanNote}
+      pending={scanPending}
+      disabled={pending}
+      result={
+        scanFill ? (
+          <AddItemScanResult
+            // A new answer's photos start with none left out.
+            key={scanFill.photos.map((photo) => photo.url).join(" ")}
+            fill={scanFill}
+            missing={stillToFill}
+            photo={photoChoice}
+            disabled={pending}
+            onPhotoChange={(url) => {
+              setPhotoChoice(url)
+              if (url) setPhotoFile(null)
+            }}
+            onSwitch={switchScanValue}
+            onUndo={undoScanFill}
+          />
+        ) : null
+      }
+    />
   )
 
   async function invalidateCatalog() {
@@ -1338,12 +1427,15 @@ export function useAddItem({
   }
 
   /**
-   * Saves a source's product photo as a new item's first photo. The item is
-   * saved either way; false means staff add the photo themselves.
+   * Saves a picked photo, or a source's product photo, as a new item's
+   * first photo. The item is saved either way; false means staff add the
+   * photo themselves.
    */
-  async function saveScanPhoto(variantId: string, url: string) {
+  async function saveFirstPhoto(variantId: string, source: File | string) {
     try {
-      const photo = await compressProductPhoto(await fetchLookupPhoto(url))
+      const photo = await compressProductPhoto(
+        typeof source === "string" ? await fetchLookupPhoto(source) : source
+      )
       await businessAction(() =>
         createVariantImage(variantId, {
           ...photo,
@@ -1360,10 +1452,54 @@ export function useAddItem({
     }
   }
 
+  /**
+   * Writes the shop's own properties typed on the page, once the item (and
+   * a product this save made) exists. False means some weren't saved.
+   */
+  async function saveCustomValues(
+    variantId: string,
+    madeProductId: string | null
+  ) {
+    const writes = [
+      ...shownItemProperties.map((property) => ({
+        property,
+        recordId: variantId,
+      })),
+      ...(madeProductId
+        ? shownProductProperties.map((property) => ({
+            property,
+            recordId: madeProductId,
+          }))
+        : []),
+    ].filter(({ property }) => filledValue(customDraft[property.id]))
+    if (writes.length === 0) return true
+    const results = await Promise.allSettled(
+      writes.map(({ property, recordId }) =>
+        businessAction(() =>
+          setCustomValue(
+            property.id,
+            recordId,
+            customDraft[property.id] ?? null
+          )
+        )
+      )
+    )
+    void queryClient.invalidateQueries({
+      queryKey: keys.customProperties("catalog_item"),
+    })
+    if (madeProductId)
+      void queryClient.invalidateQueries({
+        queryKey: keys.customProperties("catalog_product"),
+      })
+    return results.every((result) => result.status === "fulfilled")
+  }
+
   async function saveItem() {
     if (pending || !valid) return
     setPending(true)
     setError(null)
+    // The shop's product properties go on a product this save makes.
+    const madeProduct = !product || product.id === createdProduct?.id
     try {
       let target = product ?? createdProduct
       if (!target) {
@@ -1434,9 +1570,14 @@ export function useAddItem({
           priceSaved = false
         }
       }
-      const photoSaved = photoChoice
-        ? await saveScanPhoto(variant.id, photoChoice)
+      const photoSource = photoFile ?? photoChoice
+      const photoSaved = photoSource
+        ? await saveFirstPhoto(variant.id, photoSource)
         : true
+      const propertiesSaved = await saveCustomValues(
+        variant.id,
+        madeProduct ? productForItem.id : null
+      )
       setCreatedProduct(null)
       // Pickers, the profile and the label dialog see the item before the
       // refetch lands.
@@ -1452,20 +1593,22 @@ export function useAddItem({
       const unsaved = [
         ...(priceSaved ? [] : ["price"]),
         ...(photoSaved ? [] : ["photo"]),
+        ...(propertiesSaved ? [] : ["properties"]),
       ]
-      const missed = `its ${joinWords(unsaved)} ${unsaved.length > 1 ? "weren’t" : "wasn’t"} saved`
+      const plural = unsaved.length > 1 || unsaved[0] === "properties"
+      const missed = `its ${joinWords(unsaved)} ${plural ? "weren’t" : "wasn’t"} saved`
       if (purpose === "purchase") {
         toast.success(
           unsaved.length === 0
             ? `${resolvedName} saved to the catalog and chosen for this purchase.`
-            : `${resolvedName} saved and chosen, but ${missed}. ${unsaved.length > 1 ? "Add them" : priceSaved ? "Add it" : "Set it"} in Catalog.`
+            : `${resolvedName} saved and chosen, but ${missed}. ${plural ? "Add them" : priceSaved ? "Add it" : "Set it"} in Catalog.`
         )
       } else if (unsaved.length === 0) {
         toast.success("Item saved.")
       } else {
         toast.warning(
           `Item saved, but ${missed}. ${
-            unsaved.length > 1
+            plural
               ? "Add them from the item."
               : priceSaved
                 ? "Add it from the item."
@@ -1543,15 +1686,12 @@ export function useAddItem({
   /** One text field in the profile's row shape, its problem under it. */
   function textRow(props: {
     id: string
-    icon: IconSvgElement
     label: string
     value: string
     onChange: (value: string) => void
     problem?: string | null
     placeholder?: string
-    inputMode?: "decimal"
     maxLength?: number
-    hint?: string
   }) {
     const problem = shown(props.problem ?? null)
     return (
@@ -1561,7 +1701,6 @@ export function useAddItem({
           value={props.value}
           autoComplete="off"
           dir="auto"
-          inputMode={props.inputMode}
           placeholder={props.placeholder}
           maxLength={props.maxLength}
           disabled={pending}
@@ -1571,8 +1710,6 @@ export function useAddItem({
         />
         {problem ? (
           <FieldError id={`${props.id}-error`}>{problem}</FieldError>
-        ) : props.hint ? (
-          <FieldDescription>{props.hint}</FieldDescription>
         ) : null}
       </RecordFieldRow>
     )
@@ -1586,24 +1723,19 @@ export function useAddItem({
       disabled={pending}
     />
   )
-  // The owner's cost sits beside the price, so staff selling later can see
-  // what the item cost against what they charge.
-  const priceRows = canSetCost ? (
-    <RecordFieldPair>
-      <PriceRow
-        id="new-item-cost"
-        label="Cost price"
-        placeholder="Optional"
-        value={cost}
-        onChange={setCost}
-        problem={shown(problems.cost)}
-        disabled={pending}
-      />
-      {priceRow}
-    </RecordFieldPair>
-  ) : (
-    priceRow
-  )
+  // The owner's cost sits just before the price, so staff selling later can
+  // see what the item cost against what they charge.
+  const costRow = canSetCost ? (
+    <PriceRow
+      id="new-item-cost"
+      label="Cost price"
+      placeholder="Optional"
+      value={cost}
+      onChange={setCost}
+      problem={shown(problems.cost)}
+      disabled={pending}
+    />
+  ) : null
 
   const modelFamilyLink =
     purpose === "catalog" && !contextual && !isService && onOpenModelFamily ? (
@@ -1648,74 +1780,122 @@ export function useAddItem({
     </RecordFieldRow>
   )
 
-  const productProblem = shown(problems.product)
-  const productSection = isService ? null : (
-    <RecordFieldSection title="Product">
-      {scanField}
-      {creatingProduct ? (
-        <>
-          {/* Brand first, then the model name: Brand → Model → Item. */}
-          <RecordFieldPair>
-            {typeRow}
-            <BrandPicker
-              id="new-product-brand"
-              brandId={brandId}
-              brandName={brandName}
-              canWrite
-              error={shown(problems.brand) ?? undefined}
-              suggestedName={suggestedBrand}
-              onChange={(id, name) => {
-                setBrandId(id)
-                setBrandName(name)
-              }}
-            />
-          </RecordFieldPair>
-          <RecordFieldRow label="Product name" htmlFor="new-product-name">
-            <Input
-              id="new-product-name"
-              value={newProductName ?? ""}
-              autoComplete="off"
-              dir="auto"
-              disabled={pending}
-              placeholder={kind === "device" ? "iPhone 15" : "USB-C cable"}
-              aria-invalid={
-                duplicateProduct || shown(problems.productName)
-                  ? true
-                  : undefined
-              }
-              aria-describedby={
-                duplicateProduct || shown(problems.productName)
-                  ? "new-product-name-error"
-                  : undefined
-              }
-              onChange={(event) => setNewProductName(event.target.value)}
-            />
-            {duplicateProduct ? (
-              // Shown as soon as it matches, like a possible duplicate
-              // customer, so the existing product can be used instead.
-              <FieldError id="new-product-name-error">
-                This product is already in the catalog.{" "}
-                <Button
-                  type="button"
-                  variant="link"
-                  size="text-link"
-                  onClick={() => chooseProduct(duplicateProduct.id)}
-                >
-                  Use {duplicateProduct.name}
-                </Button>
-              </FieldError>
-            ) : shown(problems.productName) ? (
-              <FieldError id="new-product-name-error">
-                {problems.productName}
-              </FieldError>
-            ) : null}
-          </RecordFieldRow>
+  // The page's title: a service's name, a new product's name, or (once an
+  // existing product is chosen) the new item's own name, whose placeholder
+  // is the name it gets if left alone ("Standard", "Black · 256 GB").
+  const titleInputRef = useRef<HTMLInputElement>(null)
+  const title = isService
+    ? {
+        id: "new-service-name",
+        label: "Service name",
+        value: serviceName,
+        onChange: setServiceName,
+        placeholder: "Untitled",
+        required: true,
+        problem: shown(problems.serviceName),
+      }
+    : creatingProduct
+      ? {
+          id: "new-product-name",
+          label: "Product name",
+          value: newProductName ?? "",
+          onChange: (next: string) => setNewProductName(next),
+          placeholder: "Untitled",
+          required: true,
+          // Shown as soon as it matches, like a possible duplicate customer,
+          // so the existing product can be used instead.
+          problem: duplicateProduct ? (
+            <>
+              This product is already in the catalog.{" "}
+              <Button
+                type="button"
+                variant="link"
+                size="text-link"
+                onClick={() => chooseProduct(duplicateProduct.id)}
+              >
+                Use {duplicateProduct.name}
+              </Button>
+            </>
+          ) : (
+            shown(problems.productName)
+          ),
+        }
+      : {
+          id: "new-item-name",
+          label: "Item name",
+          value: itemName,
+          onChange: setItemName,
+          placeholder: generatedItemName || "Untitled",
+          required: false,
+          problem: shown(problems.itemName),
+        }
+  const head = (
+    <DatabaseNewTitle
+      id={title.id}
+      label={title.label}
+      value={title.value}
+      onChange={title.onChange}
+      placeholder={title.placeholder}
+      required={title.required}
+      problem={title.problem ?? undefined}
+      note={
+        nameTaken && !creatingProduct && !isService
+          ? "This product already has an item with this name. Check it isn’t the same item."
+          : undefined
+      }
+      inputRef={titleInputRef}
+      // The sheet opens on Scan to fill, where a scanner types.
+      autoFocus={false}
+      disabled={pending}
+      align="sheet"
+      icon={isService ? KIND_ICON.service : undefined}
+      picture={
+        isService ? undefined : (
+          <RecordNewPicture
+            photoUrl={photoFileUrl ?? photoChoice}
+            alt={title.value.trim() || title.placeholder}
+            fallbackIcon={KIND_ICON[kind]}
+            disabled={pending}
+            onPick={(file) => {
+              setPhotoFile(file)
+              setPhotoChoice(null)
+            }}
+            onRemove={() => {
+              setPhotoFile(null)
+              setPhotoChoice(null)
+            }}
+          />
+        )
+      }
+      context={!isService && product ? productContext : undefined}
+    />
+  )
+
+  const productRows = isService ? null : creatingProduct ? (
+    <>
+      <BrandPicker
+        id="new-product-brand"
+        brandId={brandId}
+        brandName={brandName}
+        canWrite
+        error={shown(problems.brand) ?? undefined}
+        suggestedName={suggestedBrand}
+        onChange={(id, name) => {
+          setBrandId(id)
+          setBrandName(name)
+        }}
+      />
+      <RecordFieldRow label="Product">
+        <div className={RECORD_ROW_VALUE_ACTION}>
+          <span className="min-w-0">New product</span>
           <Button
             type="button"
             variant="link"
             size="text-link"
-            className="self-start"
+            disabled={pending}
             onClick={() => {
+              // The button leaves the page; the product search takes the cursor.
+              focusAdded.current = "new-item-product"
               setNewProductName(null)
               if (!initialBrand) {
                 setBrandId(null)
@@ -1723,230 +1903,82 @@ export function useAddItem({
               }
             }}
           >
-            Search existing products instead
+            Choose an existing product
           </Button>
-        </>
-      ) : (
-        <RecordFieldPair>
-          {typeRow}
-          <RecordFieldRow label="Product" htmlFor="new-item-product">
-            <ProductSearch
-              products={activeProducts}
-              variants={allVariants}
-              value={productId}
-              disabled={contextual || pending}
-              problem={productProblem}
-              onQueryChange={setProductQuery}
-              onSelect={chooseProduct}
-              onCreate={startNewProduct}
-            />
-          </RecordFieldRow>
-        </RecordFieldPair>
-      )}
-      {product && siblings.length > 0 ? (
-        <p className="py-1 text-sm text-foreground/70">
-          Already in the catalog:{" "}
-          {siblings
-            .slice(0, 4)
-            .map((variant) => variant.name)
-            .join(", ")}
-          {siblings.length > 4 ? ` and ${siblings.length - 4} more` : ""}.
-        </p>
-      ) : null}
-      {modelFamilyLink}
-    </RecordFieldSection>
-  )
-
-  // Rarely needed details stay folded, and open while they hold anything.
-  const moreHeld = Boolean(
-    itemName.trim() ||
-    condition !== "new" ||
-    categoryId ||
-    size.trim() ||
-    identifierChoice ||
-    baseUnitId ||
-    trimId ||
-    nameTaken ||
-    shown(problems.itemName)
-  )
-  const moreDetails = (
-    <Collapsible open={moreOpen || moreHeld} onOpenChange={setMoreOpen}>
-      {moreHeld ? null : (
-        <CollapsibleTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="group self-start"
-            />
-          }
-        >
-          More details
-          <HugeiconsIcon
-            icon={ArrowDown01Icon}
-            aria-hidden="true"
-            className="group-aria-expanded:rotate-180"
-          />
-        </CollapsibleTrigger>
-      )}
-      <CollapsibleContent>
-        <div className="flex min-w-0 flex-col gap-4 pt-3">
-          {textRow({
-            id: "new-item-name",
-            icon: TextIcon,
-            label: "Item name",
-            value: itemName || describedName,
-            onChange: setItemName,
-            problem: problems.itemName,
-            placeholder:
-              generatedItemName ||
-              (kind === "device" ? "Black · 256 GB" : "2 m · White"),
-            hint: nameTaken
-              ? "This product already has an item with this name. Check it isn’t the same item."
-              : undefined,
-          })}
-          <RecordFieldPair>
-            <RecordFieldRow label="Condition" htmlFor="new-item-condition">
-              <AppSelect
-                id="new-item-condition"
-                value={condition}
-                disabled={pending}
-                onChange={(next) =>
-                  setCondition(
-                    next === "used" || next === "refurbished" ? next : "new"
-                  )
-                }
-                placeholder="Condition"
-                options={CONDITION_OPTIONS}
-              />
-            </RecordFieldRow>
-            {choosesCategory ? (
-              <CategoryPicker
-                id={
-                  creatingProduct ? "new-product-category" : "new-item-category"
-                }
-                categoryId={categoryId}
-                onChange={(id) => setCategoryId(id)}
-                canWrite
-                disabled={pending}
-              />
-            ) : null}
-          </RecordFieldPair>
-          <RecordFieldPair>
-            {kind === "accessory"
-              ? textRow({
-                  id: "new-item-size",
-                  icon: TextIcon,
-                  label: "Size",
-                  value: size,
-                  onChange: setSize,
-                  placeholder: "2 m",
-                  maxLength: 60,
-                })
-              : null}
-            {kind === "device" ? (
-              <RecordFieldRow label="Recorded by" htmlFor="new-item-identifier">
-                <AppSelect
-                  id="new-item-identifier"
-                  value={identifierKind}
-                  disabled={pending}
-                  onChange={(next) =>
-                    setIdentifierChoice(next === "serial" ? "serial" : "imei")
-                  }
-                  placeholder="Recorded by"
-                  options={[
-                    { value: "imei", label: "IMEI" },
-                    { value: "serial", label: "Serial number" },
-                  ]}
-                />
-              </RecordFieldRow>
-            ) : null}
-            {kind === "accessory" && unitOptions.length > 0 ? (
-              <RecordFieldRow label="Unit" htmlFor="new-item-unit">
-                <AppSelect
-                  id="new-item-unit"
-                  value={baseUnitId}
-                  onChange={setBaseUnitId}
-                  placeholder="No unit"
-                  clearLabel="No unit"
-                  options={unitOptions}
-                />
-              </RecordFieldRow>
-            ) : null}
-          </RecordFieldPair>
-          {product && activeTrims.length > 0 ? (
-            <RecordFieldRow label="Edition" htmlFor="new-item-edition">
-              <AppSelect
-                id="new-item-edition"
-                value={trimId}
-                onChange={setTrimId}
-                placeholder="No edition"
-                clearLabel="No edition"
-                options={activeTrims.map((trim) => ({
-                  value: trim.id,
-                  label: trim.name,
-                }))}
-              />
-            </RecordFieldRow>
-          ) : null}
         </div>
-      </CollapsibleContent>
-    </Collapsible>
+      </RecordFieldRow>
+    </>
+  ) : (
+    <>
+      <RecordFieldRow label="Product" htmlFor="new-item-product">
+        <ProductSearch
+          products={activeProducts}
+          variants={allVariants}
+          value={productId}
+          disabled={contextual || pending}
+          problem={shown(problems.product)}
+          onQueryChange={setProductQuery}
+          onSelect={chooseProduct}
+          onCreate={startNewProduct}
+        />
+        {product && siblings.length > 0 ? (
+          <FieldDescription>
+            Already in the catalog:{" "}
+            {siblings
+              .slice(0, 4)
+              .map((variant) => variant.name)
+              .join(", ")}
+            {siblings.length > 4 ? ` and ${siblings.length - 4} more` : ""}.
+          </FieldDescription>
+        ) : null}
+      </RecordFieldRow>
+    </>
   )
 
-  const itemSection = isService ? null : (
-    <RecordFieldSection title="Item">
-      {textRow({
-        id: "new-item-color",
-        icon: PaintBoardIcon,
-        label: "Color",
-        value: color,
-        onChange: setColor,
-        placeholder: "Optional",
-      })}
-      {kind === "device" ? (
-        <RecordFieldPair>
-          <RecordFieldRow label="RAM" htmlFor="new-item-memory">
-            <AppSelect
-              id="new-item-memory"
-              value={memory}
-              onChange={setMemory}
-              placeholder="Choose RAM"
-              clearLabel="No RAM"
-              disabled={pending}
-              options={memoryOptions(memory)}
-            />
-          </RecordFieldRow>
-          <RecordFieldRow label="Storage" htmlFor="new-item-storage">
-            <AppSelect
-              id="new-item-storage"
-              value={storage}
-              onChange={setStorage}
-              placeholder="Choose storage"
-              clearLabel="No storage"
-              disabled={pending}
-              options={storageOptions(storage)}
-            />
-          </RecordFieldRow>
-        </RecordFieldPair>
-      ) : null}
-      {priceRows}
-      {moreDetails}
-    </RecordFieldSection>
-  )
+  const colorRow = textRow({
+    id: "new-item-color",
+    label: "Color",
+    value: color,
+    onChange: setColor,
+    placeholder: "Optional",
+  })
+  const deviceRows =
+    kind === "device" ? (
+      <>
+        {colorRow}
+        <RecordFieldRow label="RAM" htmlFor="new-item-memory">
+          <AppSelect
+            id="new-item-memory"
+            value={memory}
+            onChange={setMemory}
+            placeholder="Choose RAM"
+            clearLabel="No RAM"
+            disabled={pending}
+            options={memoryOptions(memory)}
+          />
+        </RecordFieldRow>
+        <RecordFieldRow label="Storage" htmlFor="new-item-storage">
+          <AppSelect
+            id="new-item-storage"
+            value={storage}
+            onChange={setStorage}
+            placeholder="Choose storage"
+            clearLabel="No storage"
+            disabled={pending}
+            options={storageOptions(storage)}
+          />
+        </RecordFieldRow>
+      </>
+    ) : null
 
   const codeProblem = shown(problems.code)
   const boxProblem = shown(problems.box)
-  const barcodeSection = isService ? null : (
-    <RecordFieldSection title="Barcode">
+  const barcodeRows = isService ? null : (
+    <>
       {barcodeSource === "shop" ? (
         <RecordFieldRow label="Shop barcode" htmlFor="new-item-shop-barcode">
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4">
-            <output
-              id="new-item-shop-barcode"
-              className={cn(RECORD_ROW_VALUE, "font-medium")}
-            >
+          <div className={RECORD_ROW_VALUE_ACTION}>
+            <output id="new-item-shop-barcode" className="min-w-0 font-medium">
               <bdi dir="ltr">{shopBarcode}</bdi>
             </output>
             <Button
@@ -1961,36 +1993,34 @@ export function useAddItem({
           </div>
         </RecordFieldRow>
       ) : (
-        <>
-          <RecordFieldRow
-            label="Barcode on the box"
-            htmlFor="new-item-box-barcode"
-          >
-            <Input
-              id="new-item-box-barcode"
-              value={boxBarcode}
-              autoComplete="off"
-              spellCheck={false}
-              dir="ltr"
-              enterKeyHint="done"
-              placeholder="Scan it, or type the numbers"
-              disabled={pending}
-              aria-invalid={boxProblem ? true : undefined}
-              aria-describedby={
-                boxProblem ? "new-item-box-barcode-error" : undefined
-              }
-              onChange={(event) => setBoxBarcode(event.target.value)}
-              onKeyDown={(event) => {
-                // Scanners end with Enter; keep the sheet open.
-                if (event.key === "Enter") event.preventDefault()
-              }}
-            />
-            {boxProblem ? (
-              <FieldError id="new-item-box-barcode-error">
-                {boxProblem}
-              </FieldError>
-            ) : null}
-          </RecordFieldRow>
+        <RecordFieldRow
+          label="Barcode on the box"
+          htmlFor="new-item-box-barcode"
+        >
+          <Input
+            id="new-item-box-barcode"
+            value={boxBarcode}
+            autoComplete="off"
+            spellCheck={false}
+            dir="ltr"
+            enterKeyHint="done"
+            placeholder="Scan it, or type the numbers"
+            disabled={pending}
+            aria-invalid={boxProblem ? true : undefined}
+            aria-describedby={
+              boxProblem ? "new-item-box-barcode-error" : undefined
+            }
+            onChange={(event) => setBoxBarcode(event.target.value)}
+            onKeyDown={(event) => {
+              // Scanners end with Enter; keep the sheet open.
+              if (event.key === "Enter") event.preventDefault()
+            }}
+          />
+          {boxProblem ? (
+            <FieldError id="new-item-box-barcode-error">
+              {boxProblem}
+            </FieldError>
+          ) : null}
           <Button
             type="button"
             variant="link"
@@ -2004,23 +2034,343 @@ export function useAddItem({
           >
             Print a shop barcode instead
           </Button>
-        </>
+        </RecordFieldRow>
       )}
       <RecordFieldRow
         label="Item code"
         htmlFor="new-item-code"
         invalid={Boolean(codeProblem)}
       >
-        <output
-          id="new-item-code"
-          className={cn(RECORD_ROW_VALUE, "font-medium")}
-        >
-          <bdi dir="ltr">{code}</bdi>
-        </output>
+        <div className="flex min-h-9 min-w-0 items-center md:min-h-8">
+          <output
+            id="new-item-code"
+            className={cn(RECORD_ROW_VALUE, "font-medium")}
+          >
+            <bdi dir="ltr">{code}</bdi>
+          </output>
+        </div>
         {codeProblem ? <FieldError>{codeProblem}</FieldError> : null}
       </RecordFieldRow>
-    </RecordFieldSection>
+    </>
   )
+
+  /**
+   * The rows a new item rarely needs: "Add a property" adds them, and one
+   * that holds a value or a problem stays in view, so nothing typed or
+   * filled by a scan is hidden.
+   */
+  const optionalRows: readonly {
+    key: string
+    label: string
+    /** The field to focus once it is added. */
+    fieldId: string
+    available: boolean
+    held: boolean
+    row: () => ReactNode
+  }[] = isService
+    ? []
+    : [
+        {
+          key: "itemName",
+          label: "Item name",
+          fieldId: "new-item-name",
+          // Once an existing product is chosen the title is the item's name.
+          available: creatingProduct,
+          held: Boolean(itemName.trim() || shown(problems.itemName)),
+          row: () =>
+            textRow({
+              id: "new-item-name",
+              label: "Item name",
+              value: itemName,
+              onChange: setItemName,
+              problem: problems.itemName,
+              placeholder:
+                generatedItemName ||
+                (kind === "device" ? "Black · 256 GB" : "2 m · White"),
+            }),
+        },
+        {
+          key: "color",
+          label: "Color",
+          fieldId: "new-item-color",
+          // A device always shows its color with its RAM and storage.
+          available: kind === "accessory",
+          held: Boolean(color.trim()),
+          row: () => colorRow,
+        },
+        {
+          key: "size",
+          label: "Size",
+          fieldId: "new-item-size",
+          available: kind === "accessory",
+          held: Boolean(size.trim()),
+          row: () =>
+            textRow({
+              id: "new-item-size",
+              label: "Size",
+              value: size,
+              onChange: setSize,
+              placeholder: "2 m",
+              maxLength: 60,
+            }),
+        },
+        {
+          key: "condition",
+          label: "Condition",
+          fieldId: "new-item-condition",
+          available: true,
+          held: condition !== "new",
+          row: () => (
+            <RecordFieldRow label="Condition" htmlFor="new-item-condition">
+              <AppSelect
+                id="new-item-condition"
+                value={condition}
+                disabled={pending}
+                onChange={(next) =>
+                  setCondition(
+                    next === "used" || next === "refurbished" ? next : "new"
+                  )
+                }
+                placeholder="Condition"
+                options={CONDITION_OPTIONS}
+              />
+            </RecordFieldRow>
+          ),
+        },
+        {
+          key: "category",
+          label: "Category",
+          fieldId: creatingProduct
+            ? "new-product-category"
+            : "new-item-category",
+          available: choosesCategory,
+          held: Boolean(categoryId),
+          row: () => (
+            <CategoryPicker
+              id={
+                creatingProduct ? "new-product-category" : "new-item-category"
+              }
+              categoryId={categoryId}
+              onChange={(id) => setCategoryId(id)}
+              canWrite
+              disabled={pending}
+            />
+          ),
+        },
+        {
+          key: "identifier",
+          label: "Recorded by",
+          fieldId: "new-item-identifier",
+          available: kind === "device",
+          held: Boolean(identifierChoice),
+          row: () => (
+            <RecordFieldRow label="Recorded by" htmlFor="new-item-identifier">
+              <AppSelect
+                id="new-item-identifier"
+                value={identifierKind}
+                disabled={pending}
+                onChange={(next) =>
+                  setIdentifierChoice(next === "serial" ? "serial" : "imei")
+                }
+                placeholder="Recorded by"
+                options={[
+                  { value: "imei", label: "IMEI" },
+                  { value: "serial", label: "Serial number" },
+                ]}
+              />
+            </RecordFieldRow>
+          ),
+        },
+        {
+          key: "unit",
+          label: "Unit",
+          fieldId: "new-item-unit",
+          available: kind === "accessory" && unitOptions.length > 0,
+          held: Boolean(baseUnitId),
+          row: () => (
+            <RecordFieldRow label="Unit" htmlFor="new-item-unit">
+              <AppSelect
+                id="new-item-unit"
+                value={baseUnitId}
+                onChange={setBaseUnitId}
+                placeholder="No unit"
+                clearLabel="No unit"
+                options={unitOptions}
+              />
+            </RecordFieldRow>
+          ),
+        },
+        {
+          key: "edition",
+          label: "Edition",
+          fieldId: "new-item-edition",
+          available: Boolean(product) && activeTrims.length > 0,
+          held: Boolean(trimId),
+          row: () => (
+            <RecordFieldRow label="Edition" htmlFor="new-item-edition">
+              <AppSelect
+                id="new-item-edition"
+                value={trimId}
+                onChange={setTrimId}
+                placeholder="No edition"
+                clearLabel="No edition"
+                options={activeTrims.map((trim) => ({
+                  value: trim.id,
+                  label: trim.name,
+                }))}
+              />
+            </RecordFieldRow>
+          ),
+        },
+        {
+          key: "specs",
+          label: "Specifications",
+          fieldId: "new-product-spec-0",
+          available: creatingProduct,
+          held: Boolean(specs.dirty || shown(problems.specs)),
+          row: () => (
+            <NewProductSpecsSection
+              layout="rows"
+              idPrefix="new-product"
+              fields={specs.fields}
+              problem={shown(problems.specs)}
+              disabled={pending}
+            />
+          ),
+        },
+      ]
+  const shownOptional = optionalRows.filter(
+    (entry) => entry.available && (entry.held || addedRows.has(entry.key))
+  )
+  const addableOptional = optionalRows.filter(
+    (entry) => entry.available && !shownOptional.includes(entry)
+  )
+
+  // The shop's own properties ("Add a property" in a register) this viewer
+  // may fill in before the item exists; product ones while it makes one.
+  const editableProperties = (list: readonly CustomProperty[] | undefined) =>
+    (list ?? []).filter(
+      (property) =>
+        draftableProperty(property) && accessFor(property, role) === "edit"
+    )
+  const itemPropertyList = isService
+    ? []
+    : editableProperties(itemProperties.data?.properties)
+  const productPropertyList =
+    isService || !creatingProduct
+      ? []
+      : editableProperties(productProperties.data?.properties)
+  const propertyShown = (property: CustomProperty) =>
+    addedRows.has(customKey(property.id)) ||
+    filledValue(customDraft[property.id])
+  const shownItemProperties = itemPropertyList.filter(propertyShown)
+  const shownProductProperties = productPropertyList.filter(propertyShown)
+  const setDraftValue = (propertyId: string, next: CustomPropertyValue) =>
+    setCustomDraft((current) => ({ ...current, [propertyId]: next }))
+  const customRow = (property: CustomProperty) => {
+    const column = customDraftColumn({ property, onChange: setDraftValue })
+    return (
+      <RecordFieldRow key={property.id} label={column.label} icon={column.icon}>
+        <DatabasePropertyValue inset="field">
+          {column.cell(customDraft, true)}
+        </DatabasePropertyValue>
+      </RecordFieldRow>
+    )
+  }
+
+  /**
+   * The field to focus once it is in view: a row "Add a property" added,
+   * or the product search or title after switching how Product is chosen.
+   */
+  const focusAdded = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const id = focusAdded.current
+    if (!id) return
+    focusAdded.current = null
+    document.getElementById(id)?.focus()
+  }, [addedRows, newProductName])
+  function addRow(key: string, fieldId: string | null) {
+    focusAdded.current = fieldId
+    setAddedRows((current) => new Set(current).add(key))
+  }
+
+  const addableItemProperties = itemPropertyList.filter(
+    (property) => !propertyShown(property)
+  )
+  const addableProductProperties = productPropertyList.filter(
+    (property) => !propertyShown(property)
+  )
+  const propertyItems = (list: readonly CustomProperty[]) =>
+    list.map((property) => (
+      <DropdownMenuItem
+        key={property.id}
+        onClick={() => addRow(customKey(property.id), null)}
+      >
+        <HugeiconsIcon
+          icon={PROPERTY_TYPES[property.property_type].icon}
+          aria-hidden="true"
+        />
+        {property.name}
+      </DropdownMenuItem>
+    ))
+  const addMenu =
+    addableOptional.length ||
+    addableItemProperties.length ||
+    addableProductProperties.length ? (
+      <div className="flex min-w-0">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <DatabasePropertyLabel
+                className="w-auto min-w-30 md:min-w-40"
+                disabled={pending}
+              />
+            }
+          >
+            <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
+            <span className="truncate">Add a property</span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            {addableOptional.length ? (
+              <DropdownMenuGroup>
+                {addableOptional.map((entry) => (
+                  <DropdownMenuItem
+                    key={entry.key}
+                    onClick={() => addRow(entry.key, entry.fieldId)}
+                  >
+                    <HugeiconsIcon
+                      icon={propertyIcon(entry.label)}
+                      aria-hidden="true"
+                    />
+                    {entry.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            ) : null}
+            {addableItemProperties.length ? (
+              <>
+                {addableOptional.length ? <DropdownMenuSeparator /> : null}
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Item properties</DropdownMenuLabel>
+                  {propertyItems(addableItemProperties)}
+                </DropdownMenuGroup>
+              </>
+            ) : null}
+            {addableProductProperties.length ? (
+              <>
+                {addableOptional.length || addableItemProperties.length ? (
+                  <DropdownMenuSeparator />
+                ) : null}
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Product properties</DropdownMenuLabel>
+                  {propertyItems(addableProductProperties)}
+                </DropdownMenuGroup>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    ) : null
 
   // The label sample is a check, not a step, so it stays folded away.
   const labelSection = isService ? null : (
@@ -2062,41 +2412,38 @@ export function useAddItem({
     </Collapsible>
   )
 
+  // A Notion-style page: the photo and the name on top, then one list of
+  // properties and "Add a property". Nothing exists until Save, which makes
+  // the product, the item, its price, photo and properties in one go.
   const body = (
     <RecordSections key={startedKey}>
-      {isService ? (
-        <RecordFieldSection title="Service">
-          <RecordFieldPair>
+      {head}
+      <RecordFieldList label={isService ? "Service details" : "Item details"}>
+        {isService ? (
+          <>
             {typeRow}
-            {textRow({
-              id: "new-service-name",
-              icon: Wrench01Icon,
-              label: "Service name",
-              value: serviceName,
-              onChange: setServiceName,
-              problem: problems.serviceName,
-              placeholder: "Screen replacement",
-              maxLength: 200,
-            })}
-          </RecordFieldPair>
-          {priceRow}
-        </RecordFieldSection>
-      ) : (
-        <>
-          {productSection}
-          {itemSection}
-          {creatingProduct ? (
-            <NewProductSpecsSection
-              idPrefix="new-product"
-              fields={specs.fields}
-              problem={shown(problems.specs)}
-              disabled={pending}
-            />
-          ) : null}
-          {barcodeSection}
-          {labelSection}
-        </>
-      )}
+            {priceRow}
+          </>
+        ) : (
+          <>
+            {scanField}
+            {typeRow}
+            {productRows}
+            {deviceRows}
+            {costRow}
+            {priceRow}
+            {barcodeRows}
+            {shownOptional.map((entry) => (
+              <Fragment key={entry.key}>{entry.row()}</Fragment>
+            ))}
+            {shownItemProperties.map(customRow)}
+            {shownProductProperties.map(customRow)}
+            {addMenu}
+          </>
+        )}
+      </RecordFieldList>
+      {modelFamilyLink}
+      {labelSection}
       {failure}
     </RecordSections>
   )
@@ -2106,6 +2453,10 @@ export function useAddItem({
     : purpose === "purchase"
       ? "Add to purchase"
       : "Save item"
+  // What Save makes, in the words of its label line.
+  const summaryName = isService
+    ? serviceName.trim()
+    : [productContext, resolvedName].filter(Boolean).join(" · ")
 
   return {
     /** The RecordAddSheet settings for the add form. */
@@ -2119,11 +2470,29 @@ export function useAddItem({
       icon: KIND_ICON[kind],
       dirty,
       pending,
+      // A scanner types into Scan to fill as soon as the sheet opens.
+      initialFocusRef: isService ? titleInputRef : scanInputRef,
       form: { onSubmit: submit, noValidate: true },
       footer: (
-        <Button type="submit" disabled={pending || scanPending}>
-          {pending ? "Saving…" : saveLabel}
-        </Button>
+        <RecordAddFooter
+          summary={
+            summaryName ? (
+              <>
+                {summaryName}
+                {canonicalPrice ? (
+                  <>
+                    {" · "}
+                    <MoneyText value={canonicalPrice} />
+                  </>
+                ) : null}
+              </>
+            ) : null
+          }
+        >
+          <Button type="submit" disabled={pending || scanPending}>
+            {pending ? "Saving…" : saveLabel}
+          </Button>
+        </RecordAddFooter>
       ),
     },
     body,

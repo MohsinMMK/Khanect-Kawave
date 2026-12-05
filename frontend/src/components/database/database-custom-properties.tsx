@@ -1265,6 +1265,52 @@ function systemLinkColumn<R>(
   })
 }
 
+/** A new record's custom values, by property id, before it is saved. */
+export type CustomDraft = Readonly<Record<string, CustomPropertyValue>>
+
+/**
+ * The types a new record's page can fill in before the record exists. An
+ * ID and a lookup or rollup are worked out once it is saved, and people
+ * and linked records need the saved page's search, so those wait for it.
+ */
+const DRAFT_TYPES: ReadonlySet<CustomPropertyType> = new Set([
+  "text",
+  "number",
+  "money",
+  "select",
+  "multi_select",
+  "status",
+  "date",
+  "checkbox",
+  "phone",
+  "email",
+  "url",
+])
+
+/** Whether a new record's page offers this property (`customDraftColumn`). */
+export function draftableProperty(property: CustomProperty) {
+  return DRAFT_TYPES.has(property.property_type)
+}
+
+/**
+ * One of the shop's own properties as a field of a new record's page (Add
+ * item): the shared cell of its type, keeping what is typed in the draft.
+ * The caller writes the draft with `setCustomValue` once the record exists.
+ */
+export function customDraftColumn({
+  property,
+  onChange,
+}: {
+  property: CustomProperty
+  onChange: (propertyId: string, next: CustomPropertyValue) => void
+}): DatabaseColumn<CustomDraft> {
+  return customColumn<CustomDraft>({
+    property,
+    read: (draft) => draft[property.id],
+    save: async (_draft, next) => onChange(property.id, next),
+  })
+}
+
 /** One custom property as a column of its shared type. */
 function customColumn<R>({
   property,

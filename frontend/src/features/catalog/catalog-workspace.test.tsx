@@ -22,6 +22,8 @@ import type {
   VariantUnitProfile,
 } from "@/lib/types"
 
+import type { CustomProperty } from "@/lib/custom-properties"
+
 import type { CatalogFilters } from "./catalog-search"
 import { CatalogWorkspace } from "./catalog-workspace"
 import { openToolbarSearch } from "@/test/toolbar-search"
@@ -161,6 +163,14 @@ async function chooseProduct(
   user: ReturnType<typeof userEvent.setup>,
   name: RegExp
 ) {
+  // A new item starts as a new product; the search is one click away.
+  if (!screen.queryByRole("combobox", { name: "Product" })) {
+    await user.click(
+      screen.getByRole("button", { name: "Choose an existing product" })
+    )
+    // The search takes the cursor, so typing goes there.
+    expect(screen.getByRole("combobox", { name: "Product" })).toHaveFocus()
+  }
   await user.click(screen.getByRole("combobox", { name: "Product" }))
   await user.click(await screen.findByRole("option", { name }))
 }
@@ -175,9 +185,13 @@ function itemCodeLine() {
   return screen.getByLabelText("Item code", { selector: "output" })
 }
 
-/** Opens Add item's folded details (item name, size, recorded by, unit). */
-async function openMoreDetails(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "More details" }))
+/** Adds one of Add item's rarely needed rows from "Add a property". */
+async function addProperty(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string
+) {
+  await user.click(screen.getByRole("button", { name: "Add a property" }))
+  await user.click(await screen.findByRole("menuitem", { name }))
 }
 
 /**
@@ -410,6 +424,7 @@ function stubCatalog({
   lookup = () => null,
   images = [],
   failWrite = () => null,
+  itemProperties = [],
 }: {
   products?: typeof catalogProducts
   variants?: typeof catalogVariants
@@ -427,6 +442,8 @@ function stubCatalog({
   images?: VariantImage[]
   /** Returns a response to fail a write at this path, or null to accept it. */
   failWrite?: (path: string, body: unknown) => Response | null
+  /** The shop's own item properties. */
+  itemProperties?: CustomProperty[]
 } = {}) {
   const writes: CatalogWrite[] = []
   // Accepted writes show up in later reads, as they would from the API.
@@ -487,10 +504,12 @@ function stubCatalog({
         if (failure) return failure
         return acceptCatalogWrite(served, path, body)
       }
-      // The shop has none of its own properties.
+      // The shop has only the item properties a test gives it.
       if (url.includes("/api/custom-properties?"))
         return json({
-          properties: [],
+          properties: url.includes("record_kind=catalog_item")
+            ? itemProperties
+            : [],
           values: {},
           records: {},
           back_links: [],
@@ -642,7 +661,34 @@ function acceptCatalogWrite(
     )
     return json({})
   }
+  const valuePath = /^\/api\/custom-properties\/([^/]+)\/values\/([^/]+)$/.exec(
+    path
+  )
+  if (valuePath)
+    return json({
+      property_id: valuePath[1],
+      record_id: valuePath[2],
+      value: body?.value ?? null,
+    })
   return json({ error: { code: "not_found", message: path } }, 404)
+}
+
+/** One of the shop's own item properties. */
+function itemProperty(patch: Partial<CustomProperty>): CustomProperty {
+  return {
+    id: "property-warranty",
+    record_kind: "catalog_item",
+    name: "Under warranty",
+    property_type: "checkbox",
+    options: [],
+    target_kind: null,
+    position: 0,
+    version: 1,
+    access: { accountant: "edit", cashier: "edit" },
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+    ...patch,
+  }
 }
 
 const managedBrands = [
@@ -931,25 +977,33 @@ describe("CatalogWorkspace", () => {
     renderCatalog()
 
     await startAddItem(user, /^Device/)
-    await user.type(
-      screen.getByRole("combobox", { name: "Product" }),
-      "iPhone 16"
+    // The page's title is the new product's name.
+    expect(screen.getByLabelText("Product name")).toHaveAttribute(
+      "placeholder",
+      "Untitled"
     )
-    await user.click(
-      await screen.findByRole("option", { name: "Add new product “iPhone 16”" })
-    )
-    expect(screen.getByLabelText("Product name")).toHaveValue("iPhone 16")
+    expect(
+      screen.queryByRole("button", { name: "More details" })
+    ).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText("Product name"), "iPhone 16")
     await user.click(screen.getByRole("combobox", { name: "Brand" }))
     await user.click(await screen.findByRole("option", { name: "Apple" }))
     await user.type(screen.getByLabelText("Color"), "Black")
     await user.click(screen.getByLabelText("Storage"))
     await user.click(await screen.findByRole("option", { name: "256 GB" }))
-    // The condition, item name, size and how it is recorded stay folded.
+    // The condition, item name and how it is recorded wait in
+    // "Add a property".
     expect(screen.queryByLabelText("Condition")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Item name")).not.toBeInTheDocument()
-    await openMoreDetails(user)
+    await addProperty(user, "Condition")
     expect(screen.getByLabelText("Condition")).toHaveTextContent("New")
-    expect(screen.getByLabelText("Item name")).toHaveValue("Black · 256 GB")
+    await addProperty(user, "Item name")
+    expect(screen.getByLabelText("Item name")).toHaveFocus()
+    expect(screen.getByLabelText("Item name")).toHaveAttribute(
+      "placeholder",
+      "Black · 256 GB"
+    )
+    await addProperty(user, "Recorded by")
     expect(screen.getByLabelText("Recorded by")).toHaveTextContent("IMEI")
     await user.type(screen.getByLabelText("Selling price"), "3499")
     // The shop barcode is made and saved without an item code to type.
@@ -1005,6 +1059,47 @@ describe("CatalogWorkspace", () => {
     expect(
       screen.getAllByRole("img", { name: "Barcode 100001" }).length
     ).toBeGreaterThan(0)
+  })
+
+  it("adds the shop's own item properties from Add a property and saves them with the item", async () => {
+    const writes = stubCatalog({
+      itemProperties: [
+        itemProperty({}),
+        itemProperty({
+          id: "property-margin",
+          name: "Margin note",
+          property_type: "text",
+          access: { accountant: "hidden", cashier: "edit" },
+        }),
+      ],
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+    await startAddItem(user, /^Device/)
+    await chooseProduct(user, /iPhone 15/)
+    await user.type(screen.getByLabelText("Color"), "Navy")
+
+    await user.click(screen.getByRole("button", { name: "Add a property" }))
+    const menu = await screen.findByRole("menu")
+    expect(within(menu).getByText("Item properties")).toBeInTheDocument()
+    // A property hidden from this person isn't offered.
+    expect(
+      within(menu).queryByRole("menuitem", { name: /Margin note/ })
+    ).not.toBeInTheDocument()
+    await user.click(
+      within(menu).getByRole("menuitem", { name: /Under warranty/ })
+    )
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Under warranty" })
+    )
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+
+    await screen.findByRole("complementary", { name: "Navy, item page" })
+    expect(writes).toContainEqual({
+      method: "PUT",
+      path: "/api/custom-properties/property-warranty/values/variant-new",
+      body: { value: true },
+    })
   })
 
   it("lets only the owner set an item's cost price", async () => {
@@ -1111,13 +1206,15 @@ describe("CatalogWorkspace", () => {
     await startAddItem(user, /^Device/)
     await chooseProduct(user, /iPhone 15/)
 
-    // Category and condition wait under More details.
-    await openMoreDetails(user)
+    // Category and condition wait in "Add a property".
+    await addProperty(user, "Category")
     await user.click(screen.getByLabelText("Category"))
     await user.click(await screen.findByRole("option", { name: "Phones" }))
+    await addProperty(user, "Condition")
     await user.click(screen.getByLabelText("Condition"))
     await user.click(await screen.findByRole("option", { name: "Used" }))
     // The condition stays out of the name: with nothing else, it is Standard.
+    // With a product chosen, the page's title is the item's own name.
     expect(screen.getByLabelText("Item name")).toHaveAttribute(
       "placeholder",
       "Standard"
@@ -1186,8 +1283,11 @@ describe("CatalogWorkspace", () => {
       screen.getByText(/Already in the catalog: 128 GB Black/)
     ).toBeVisible()
     expect(screen.getByLabelText("Color")).toHaveValue("Black")
-    // The same name as the catalog item holds the folded details open.
-    expect(screen.getByLabelText("Item name")).toHaveValue("Black · 128 GB")
+    // The title is the item's name; left alone it reads like the scanned one.
+    expect(screen.getByLabelText("Item name")).toHaveAttribute(
+      "placeholder",
+      "Black · 128 GB"
+    )
     expect(screen.getByLabelText("Selling price")).toHaveValue("3499")
 
     // Another phone of the same model: same first 8 digits.
@@ -1199,6 +1299,7 @@ describe("CatalogWorkspace", () => {
         "Filled the product, storage, color and price from another phone of this model (Apple · iPhone 15 128 GB Black). Check the storage and color. Record the IMEI itself when the phone is received."
       )
     ).toBeInTheDocument()
+    // A scanned IMEI holds "Recorded by" in view.
     expect(screen.getByLabelText("Recorded by")).toHaveTextContent("IMEI")
 
     // An IMEI-shaped code with no valid check digit is never a box barcode.
@@ -1273,10 +1374,10 @@ describe("CatalogWorkspace", () => {
     expect(screen.getByLabelText("Product name")).toHaveValue("Galaxy S25")
     // Typed before the scan, so it stays.
     expect(screen.getByLabelText("Color")).toHaveValue("Icy Blue")
-    // The filled category holds More details open.
-    expect(screen.getByLabelText("Item name")).toHaveValue(
-      "Icy Blue · 12/128 GB"
-    )
+    // The filled category and specifications stay in view.
+    expect(
+      screen.getByRole("combobox", { name: "Category" })
+    ).toHaveTextContent("Phones")
     expect(screen.getByLabelText("Display")).toHaveValue(
       "6.2 in Dynamic AMOLED 2X"
     )
@@ -1418,9 +1519,8 @@ describe("CatalogWorkspace", () => {
     expect(
       screen.queryByRole("group", { name: "Scan result" })
     ).not.toBeInTheDocument()
-    // Back to choosing a product, as before the scan.
-    expect(screen.getByRole("combobox", { name: "Product" })).toHaveValue("")
-    expect(screen.queryByLabelText("Product name")).not.toBeInTheDocument()
+    // Back to an untitled new product, as before the scan.
+    expect(screen.getByLabelText("Product name")).toHaveValue("")
     expect(screen.getByLabelText("RAM")).toHaveTextContent("Choose RAM")
     expect(screen.getByLabelText("Color")).toHaveValue("Black")
     expect(screen.getByLabelText("Barcode on the box")).toHaveValue(
@@ -1496,7 +1596,7 @@ describe("CatalogWorkspace", () => {
     await user.type(scan, "NEWBOX-1{Enter}")
     expect(await screen.findByText(/No item in the catalog/)).toBeVisible()
     // The scan's values are gone; staff's color is not.
-    expect(screen.queryByLabelText("Product name")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Product name")).toHaveValue("")
     expect(screen.getByLabelText("Color")).toHaveValue("Black")
     expect(screen.getByLabelText("Barcode on the box")).toHaveValue("NEWBOX-1")
     expect(
@@ -1757,7 +1857,7 @@ describe("CatalogWorkspace", () => {
       )
     ).toBeInTheDocument()
     expect(screen.getByLabelText("Color")).toHaveValue("Gray")
-    expect(screen.getByRole("combobox", { name: "Product" })).toHaveValue("")
+    expect(screen.getByLabelText("Product name")).toHaveValue("")
   })
 
   it("keeps values after a failed save and reuses the new product on retry", async () => {
@@ -1773,10 +1873,6 @@ describe("CatalogWorkspace", () => {
     const user = userEvent.setup()
     renderCatalog()
     await startAddItem(user, /^Device/)
-    await user.click(screen.getByRole("combobox", { name: "Product" }))
-    await user.click(
-      await screen.findByRole("option", { name: "Add a new product" })
-    )
     await user.type(screen.getByLabelText("Product name"), "Phone")
     await user.click(screen.getByRole("combobox", { name: "Brand" }))
     await user.click(await screen.findByRole("option", { name: "Apple" }))
@@ -1815,7 +1911,6 @@ describe("CatalogWorkspace", () => {
     renderCatalog()
     await startAddItem(user, /^Device/)
     await chooseProduct(user, /iPhone 15/)
-    await openMoreDetails(user)
     await user.type(screen.getByLabelText("Item name"), "256 GB Blue")
     await user.type(screen.getByLabelText("Selling price"), "12.5")
     await user.click(screen.getByRole("button", { name: "Save item" }))
