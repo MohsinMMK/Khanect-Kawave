@@ -20,7 +20,15 @@ import {
   InputGroupAddon,
   InputGroupButton,
 } from "@/components/ui/input-group"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { DatabaseBar } from "@/components/ui/database"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { useT } from "@/lib/i18n/i18n"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import {
@@ -38,6 +46,7 @@ import { flushSync } from "react-dom"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Add01Icon,
+  ArrowDown01Icon,
   ArrowLeft01Icon,
   BarcodeScanIcon,
   Camera01Icon,
@@ -171,7 +180,6 @@ import {
   type CartLineOption,
 } from "./item-options"
 import { SellAddonPanel } from "./sell-addon-panel"
-import { OnboardingTip } from "@/components/onboarding/onboarding-tip"
 import { SellQuickKeys } from "./sell-quick-keys"
 import { SellTablePicker } from "./sell-table-picker"
 import {
@@ -263,7 +271,12 @@ import {
   type SellProduct,
 } from "./sell-catalog"
 import { SellSizePicker } from "./sell-item-card"
-import { SellCatalogFilters, SellViewSwitch } from "./sell-catalog-filters"
+import {
+  SellCatalogBrands,
+  SellCatalogTools,
+  SellViewMenu,
+} from "./sell-catalog-filters"
+import { useAddressField } from "./use-address-field"
 import { useSellSections } from "./sell-section-order"
 import { SellEmptySection, SellSectionTabs } from "./sell-section-tabs"
 import { useCartBeside } from "./use-cart-beside"
@@ -551,6 +564,16 @@ export function SellWorkspace({
         : catalogView,
     [catalogView]
   )
+  // The search-or-scan field shows over Keys and the cards; a search typed
+  // over Keys shows the cards it finds in place of the keys.
+  const pageFieldShown = shownItemTab === "keys" || shownItemTab === "catalog"
+  const catalogShown =
+    shownItemTab === "catalog" ||
+    (shownItemTab === "keys" && Boolean(browsedView.q))
+  // One field above the tabs both searches the cards and takes scans: it
+  // types into the address's search while it has focus (owner decision,
+  // 5 Dec 2026).
+  const search = useAddressField(browsedView.q, (q) => changeCatalogView({ q }))
   const browsedSection = useMemo(
     () => sectionItems(variants.data ?? [], browsedView.section),
     [variants.data, browsedView.section]
@@ -656,6 +679,8 @@ export function SellWorkspace({
     enabled: open && checkoutStep >= 1 && capabilities.warranties,
   })
   const settings = useQuery(settingsQueryOptions())
+  const t = useT()
+  const isPhone = useIsMobile()
 
   const [periodId, setPeriodId] = useState("")
   const [reviewPeriodLabel, setReviewPeriodLabel] = useState<string>()
@@ -691,7 +716,6 @@ export function SellWorkspace({
   const [barcodeScan, setBarcodeScan] = useState("")
   const [barcodeCameraOpen, setBarcodeCameraOpen] = useState(false)
   const [barcodeScanError, setBarcodeScanError] = useState<string | null>(null)
-  const [pageScan, setPageScan] = useState("")
   const [pageScanError, setPageScanError] = useState<string | null>(null)
   const [pageCameraOpen, setPageCameraOpen] = useState(false)
   const [barcodeScanPending, setBarcodeScanPending] = useState(false)
@@ -759,7 +783,7 @@ export function SellWorkspace({
   )
   // Gallery or List, remembered on this device (owner decision, 4 Dec 2026).
   const [sellView, setSellView] = useSellView()
-  const viewSwitch = <SellViewSwitch value={sellView} onChange={setSellView} />
+  const viewMenu = <SellViewMenu value={sellView} onChange={setSellView} />
   // The size each product's card shows, once staff pick one.
   const [chosenSizes, setChosenSizes] = useState<ReadonlyMap<string, string>>(
     () => new Map()
@@ -2972,7 +2996,9 @@ export function SellWorkspace({
       ? Invoice01Icon
       : ShoppingCart01Icon
 
-  const policyHelp = (
+  // How a sale goes and its tax and warranty, in one small help at the end
+  // of the search row (owner decision, 5 Dec 2026).
+  const saleHelp = (
     <Popover>
       <PopoverTrigger
         openOnHover
@@ -2981,16 +3007,18 @@ export function SellWorkspace({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="Sale policies"
+            aria-label={t("onboarding.tip.sell.title")}
           />
         }
       >
         <HugeiconsIcon icon={CircleQuestionMarkIcon} />
       </PopoverTrigger>
-      <PopoverContent align="start">
+      <PopoverContent align="end">
         <PopoverHeader>
-          <PopoverTitle>Sale policies</PopoverTitle>
-          <PopoverDescription>Tax information</PopoverDescription>
+          <PopoverTitle>{t("onboarding.tip.sell.title")}</PopoverTitle>
+          <PopoverDescription>
+            {t("onboarding.tip.sell.text")}
+          </PopoverDescription>
         </PopoverHeader>
         <p>
           {settings.data?.tax_applied
@@ -3001,6 +3029,55 @@ export function SellWorkspace({
       </PopoverContent>
     </Popover>
   )
+
+  // Entering an item by hand: one menu, or one button when the shop sells
+  // only stock items (owner decision, 5 Dec 2026).
+  const entryKinds: { kind: SaleEntryKind; label: string }[] = [
+    ...(capabilities.device_identity
+      ? [{ kind: "device" as const, label: "Device" }]
+      : []),
+    {
+      kind: "accessory",
+      label: capabilities.device_identity ? "Accessory" : "Item",
+    },
+    ...(servicesOn ? [{ kind: "service" as const, label: "Service" }] : []),
+  ]
+  const entryMenu =
+    entryKinds.length === 1 ? (
+      <Button
+        type="button"
+        variant="outline"
+        aria-label="Enter an item by hand"
+        aria-pressed={shownItemTab === "accessory"}
+        onClick={() => openEntry("accessory")}
+      >
+        <HugeiconsIcon icon={Add01Icon} data-icon="inline-start" />
+        Item
+      </Button>
+    ) : (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              aria-label="Enter an item by hand"
+            />
+          }
+        >
+          <HugeiconsIcon icon={Add01Icon} data-icon="inline-start" />
+          Item
+          <HugeiconsIcon icon={ArrowDown01Icon} data-icon="inline-end" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" width="auto" className="w-44">
+          {entryKinds.map(({ kind, label }) => (
+            <DropdownMenuItem key={kind} onClick={() => openEntry(kind)}>
+              {label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
 
   function currentHeldContent(
     tender: SettlementDraft = settlement,
@@ -3360,22 +3437,24 @@ export function SellWorkspace({
    * A code scanned above the keys or cards: a device's IMEI or serial is
    * added at its saved price, else a barcode opens its item's form. A code
    * that is refused opens the form it belongs to, with the reason there.
+   * The field's search is cleared, so the cards show again.
    */
-  async function scanOnPage(scanned: string = pageScan) {
+  async function scanOnPage(scanned: string) {
     const code = scanned.trim()
     setPageScanError(null)
     if (!code) {
       setPageScanError(EMPTY_BARCODE_MESSAGE)
       return
     }
+    const clear = () => search.type("")
     if (capabilities.device_identity) {
       const device = await addDevice(code)
       if (device === "added") {
-        setPageScan("")
+        clear()
         return
       }
       if (device === "refused") {
-        setPageScan("")
+        clear()
         setEntry({ kind: "device" })
         setLookup(code)
         focusOpenedEntry("imei-lookup")
@@ -3383,7 +3462,7 @@ export function SellWorkspace({
       }
       setLookupError(null)
     }
-    setPageScan("")
+    clear()
     if (!(await scanBarcode(code))) {
       setEntry({ kind: "accessory" })
       setBarcodeScan(code)
@@ -3405,6 +3484,18 @@ export function SellWorkspace({
     })
   }
 
+  /**
+   * Whether Enter in the search field is a scan: the text is an item's own
+   * barcode or SKU, or no card matches it (an IMEI, a serial). Text that
+   * finds cards only searches, so a typed name never opens a form.
+   */
+  function readsAsCode(text: string): boolean {
+    const all = variants.data ?? []
+    if (all.some((variant) => variant.barcode === text || variant.sku === text))
+      return true
+    return filterCatalog(all, { ...browsedView, q: text }).length === 0
+  }
+
   const pageScanPending = deviceAddPending || barcodeScanPending
   const pageScanField = (
     <Field data-invalid={Boolean(pageScanError)}>
@@ -3414,21 +3505,26 @@ export function SellWorkspace({
         </InputGroupAddon>
         <InputGroupInput
           id={PAGE_SCAN_ID}
-          aria-label="Scan"
-          value={pageScan}
+          aria-label="Search or scan"
+          value={search.value}
           autoComplete="off"
           spellCheck={false}
-          dir="ltr"
+          dir="auto"
           enterKeyHint="search"
+          // Phones keep the field's own name; it is too narrow for more.
           placeholder={
-            capabilities.device_identity
-              ? "Scan IMEI, serial or barcode"
-              : "Scan barcode"
+            isPhone
+              ? "Search or scan"
+              : capabilities.device_identity
+                ? "Search, or scan IMEI, serial or barcode"
+                : "Search or scan barcode"
           }
           aria-invalid={Boolean(pageScanError)}
           aria-describedby={pageScanError ? "sell-page-scan-note" : undefined}
+          onFocus={search.onFocus}
+          onBlur={search.onBlur}
           onChange={(event) => {
-            setPageScan(event.target.value)
+            search.onChange(event)
             setPageScanError(null)
           }}
           onKeyDown={(event) => {
@@ -3440,15 +3536,19 @@ export function SellWorkspace({
             const submit = shouldSubmitKeyboardWedge({
               key: event.key,
               suffix: readKeyboardWedgeConfig().suffix,
-              value: pageScan,
+              value: search.value,
               shiftKey: event.shiftKey,
               altKey: event.altKey,
               ctrlKey: event.ctrlKey,
               metaKey: event.metaKey,
             })
             if (event.key === "Enter" || submit) event.preventDefault()
-            if (submit || (event.key === "Enter" && pageScan.trim()))
-              void scanOnPage()
+            const text = search.value.trim()
+            if (
+              (submit || (event.key === "Enter" && text)) &&
+              (!text || readsAsCode(text))
+            )
+              void scanOnPage(text)
           }}
           // Read-only, not disabled, so focus stays for the next scan.
           readOnly={pageScanPending}
@@ -3485,10 +3585,7 @@ export function SellWorkspace({
           }
           description="Point the camera at the code on the device or box."
           onOpenChange={setPageCameraOpen}
-          onScan={(code) => {
-            setPageScan(code.trim())
-            void scanOnPage(code)
-          }}
+          onScan={(code) => void scanOnPage(code)}
         />
       ) : null}
     </Field>
@@ -3823,13 +3920,6 @@ export function SellWorkspace({
           }
           items={
             <div className="flex min-w-0 flex-col gap-4">
-              {checkoutStep === 0 ? (
-                <OnboardingTip
-                  mark="tip.sell"
-                  text="onboarding.tip.sell.text"
-                  title="onboarding.tip.sell.title"
-                />
-              ) : null}
               {checkoutStep === 0 || wide ? (
                 <fieldset
                   disabled={
@@ -3858,27 +3948,19 @@ export function SellWorkspace({
                     className="w-full min-w-0 overflow-clip"
                   >
                     <SellItemsPin
+                      revealHead={Boolean(pageScanError)}
                       head={
                         <>
-                          <div className="flex min-w-0 items-center gap-2">
-                            <SectionTitle id="sell-add-heading">
-                              Add an item
-                            </SectionTitle>
-                            {policyHelp}
-                          </div>
-                          {/* With the cart open beside the items the line is only
-                          heard, since the cart shows it; showing it would push
-                          the cards down. */}
-                          <p
-                            role="status"
-                            className={cn(
-                              "text-xs font-medium text-muted-foreground",
-                              wide && cartShown && "sr-only"
-                            )}
+                          <SectionTitle
+                            id="sell-add-heading"
+                            className="sr-only"
                           >
-                            {addedItemMessage}
-                          </p>
-                          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 md:mt-4">
+                            Add an item
+                          </SectionTitle>
+                          {/* Row 1: Back from a form, the search-or-scan
+                          field, + Item and the help (owner decision, 5 Dec
+                          2026). */}
+                          <div className="flex min-w-0 items-start gap-2">
                             {entry ? (
                               <Button
                                 type="button"
@@ -3893,73 +3975,72 @@ export function SellWorkspace({
                                 Back
                               </Button>
                             ) : null}
-                            <ToggleGroup
-                              aria-label="Enter by hand"
-                              variant="choice-chip"
-                              size="choice-chip"
-                              className="ms-auto"
-                              value={
-                                shownItemTab === "keys" ||
-                                shownItemTab === "catalog"
-                                  ? []
-                                  : [shownItemTab]
-                              }
-                              onValueChange={(next: string[]) => {
-                                // Pressing the open form again keeps it open.
-                                const chosen = next[0]
-                                if (chosen !== undefined)
-                                  openEntry(chosen as SaleEntryKind)
-                              }}
-                            >
-                              {capabilities.device_identity ? (
-                                <ToggleGroupItem value="device">
-                                  Device
-                                </ToggleGroupItem>
-                              ) : null}
-                              <ToggleGroupItem value="accessory">
-                                {capabilities.device_identity
-                                  ? "Accessory"
-                                  : "Item"}
-                              </ToggleGroupItem>
-                              {servicesOn ? (
-                                <ToggleGroupItem value="service">
-                                  Service
-                                </ToggleGroupItem>
-                              ) : null}
-                            </ToggleGroup>
+                            {pageFieldShown ? (
+                              // Part of the page body: arrival puts focus here.
+                              <div data-sell-body="" className="min-w-0 flex-1">
+                                {pageScanField}
+                              </div>
+                            ) : (
+                              <div className="flex-1" />
+                            )}
+                            {entryMenu}
+                            {saleHelp}
                           </div>
+                          {/* With the cart open beside the items the line is only
+                          heard, since the cart shows it; showing it would push
+                          the cards down. */}
+                          <p
+                            role="status"
+                            className={cn(
+                              "text-xs font-medium text-muted-foreground not-empty:pt-2",
+                              wide && cartShown && "sr-only"
+                            )}
+                          >
+                            {addedItemMessage}
+                          </p>
                         </>
                       }
                     >
-                      <SellSectionTabs
-                        // With a form open no section is shown, so its tab
-                        // goes back to the section rather than opening its
-                        // menu.
-                        value={entry ? undefined : sectionTab}
-                        sections={sellSections}
-                        keys={hasQuickKeys}
-                        services={servicesOn}
-                        canEdit={canEditCatalog}
-                        onChange={(section) => {
-                          openEntry(null)
-                          if (section !== catalogView.section)
-                            // A new section starts with its own brands.
-                            changeCatalogView({
-                              section,
-                              brand: undefined,
-                            })
-                        }}
-                      />
-                      {shownItemTab === "keys" || shownItemTab === "catalog" ? (
-                        // Part of the page body: arrival puts focus here.
-                        <div data-sell-body="">{pageScanField}</div>
-                      ) : null}
-                      {shownItemTab === "catalog" ? (
-                        <SellCatalogFilters
+                      {/* Row 2: the sections, then Filter, Sort and View. */}
+                      <DatabaseBar>
+                        <SellSectionTabs
+                          // With a form open no section is shown, so its tab
+                          // goes back to the section rather than opening its
+                          // menu.
+                          value={entry ? undefined : sectionTab}
+                          sections={sellSections}
+                          keys={hasQuickKeys}
+                          services={servicesOn}
+                          canEdit={canEditCatalog}
+                          onChange={(section) => {
+                            openEntry(null)
+                            if (section !== catalogView.section)
+                              // A new section starts with its own brands;
+                              // Keys drops a search, which only cards use.
+                              changeCatalogView({
+                                section,
+                                brand: undefined,
+                                ...(section === KEYS_SECTION
+                                  ? { q: undefined }
+                                  : {}),
+                              })
+                          }}
+                        />
+                        {catalogShown ? (
+                          <SellCatalogTools
+                            view={browsedView}
+                            sectionItems={browsedSection}
+                            onChange={changeCatalogView}
+                          />
+                        ) : null}
+                        {pageFieldShown ? viewMenu : null}
+                      </DatabaseBar>
+                      {/* Row 3: the count and the section's brands. */}
+                      {catalogShown ? (
+                        <SellCatalogBrands
                           view={browsedView}
                           sectionItems={browsedSection}
                           shown={browsedProducts}
-                          viewSwitch={viewSwitch}
                           onChange={changeCatalogView}
                         />
                       ) : null}
@@ -3984,7 +4065,7 @@ export function SellWorkspace({
                           }}
                         />
                       ) : null}
-                      {shownItemTab === "keys" ? (
+                      {shownItemTab === "keys" && !catalogShown ? (
                         <section
                           aria-label="Quick keys"
                           data-sell-body=""
@@ -4005,7 +4086,6 @@ export function SellWorkspace({
                               addons?.place === "card" ? addons.cardId : null
                             }
                             layout={sellView}
-                            viewSwitch={viewSwitch}
                             renderPanel={keyAddonPanel}
                             onAdd={onAddQuickKey}
                             onStep={onStepQuickKey}
@@ -4013,7 +4093,7 @@ export function SellWorkspace({
                           />
                         </section>
                       ) : null}
-                      {shownItemTab === "catalog" ? (
+                      {catalogShown ? (
                         <section
                           aria-label="Browse items"
                           data-sell-body=""

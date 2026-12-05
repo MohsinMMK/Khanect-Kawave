@@ -388,7 +388,7 @@ describe("persisted held sales", () => {
     heldFixture({ tableService: true, services: false })
     renderSellWorkspace("owner")
     expect(await screen.findByRole("radio", { name: "Dine in" })).toBeChecked()
-    expect(entryOffered("service")).toBe(false)
+    expect(await entryOffered("service")).toBe(false)
   })
 
   it("sends a table order to the kitchen, prints only changes and lists it by table", async () => {

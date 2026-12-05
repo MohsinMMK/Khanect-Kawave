@@ -278,12 +278,15 @@ describe("sell photo cards", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     const grid = await browse(user)
-    const view = screen.getByRole("group", { name: "View" })
+    const chooseView = async (name: string) => {
+      await user.click(screen.getByRole("button", { name: "View" }))
+      await user.click(await screen.findByRole("menuitemradio", { name }))
+    }
+    await user.click(screen.getByRole("button", { name: "View" }))
     expect(
-      within(view).getByRole("button", { name: "Gallery" })
-    ).toHaveAttribute("aria-pressed", "true")
-
-    await user.click(within(view).getByRole("button", { name: "List" }))
+      await screen.findByRole("menuitemradio", { name: "Gallery" })
+    ).toHaveAttribute("aria-checked", "true")
+    await user.click(screen.getByRole("menuitemradio", { name: "List" }))
     await waitFor(() =>
       expect(grid.querySelectorAll('[data-slot="sell-item-row"]')).toHaveLength(
         3
@@ -300,7 +303,7 @@ describe("sell photo cards", () => {
     )
     await waitFor(() => expect(caseRow).toHaveTextContent("2 in sale"))
 
-    await user.click(within(view).getByRole("button", { name: "Gallery" }))
+    await chooseView("Gallery")
     await waitFor(() =>
       expect(
         grid.querySelectorAll('[data-slot="sell-item-card"]')
@@ -313,7 +316,8 @@ describe("sell photo cards", () => {
     renderSellWorkspace()
     const user = userEvent.setup()
     await browse(user)
-    await user.type(screen.getByLabelText("Search items"), "clear")
+    // A word that finds cards narrows them; Enter does not scan it.
+    await user.type(await findPageScan(), "clear{Enter}")
     const grid = screen.getByRole("group", { name: "All items" })
     await waitFor(() =>
       expect(
@@ -321,6 +325,7 @@ describe("sell photo cards", () => {
       ).toHaveLength(1)
     )
     expect(screen.getByText("1 item")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^Cart 1 item/ })).toBeNull()
   })
 
   it("holds the item controls above the cards as they scroll", async () => {
@@ -332,23 +337,24 @@ describe("sell photo cards", () => {
     const pin = document.querySelector('[data-slot="sell-items-pin"]')
     expect(pin).toHaveClass("sticky")
     const sections = screen.getByRole("group", { name: "Section" })
-    for (const control of [
-      sections,
-      await findPageScan(),
-      screen.getByLabelText("Search items"),
-    ])
+    const scan = await findPageScan()
+    const view = screen.getByRole("button", { name: "View" })
+    for (const control of [sections, scan, view])
       expect(pin).toContainElement(control)
     expect(pin).not.toContainElement(
       screen.getByRole("group", { name: "All items" })
     )
-    // On phones the head (heading and entry chips) scrolls away; the
-    // section tabs, scan and search stay.
+    // On phones row 1 (search, + Item, help) scrolls away; the section tabs
+    // and the Filter, Sort and View buttons stay.
     const head = document.querySelector('[data-slot="sell-items-head"]')
+    expect(head).toContainElement(scan)
+    expect(head).toContainElement(
+      screen.getByRole("button", { name: "Enter an item by hand" })
+    )
     expect(head).toContainElement(
       screen.getByRole("heading", { name: "Add an item" })
     )
     expect(head).not.toContainElement(sections)
-    expect(head).not.toContainElement(await findPageScan())
-    expect(head).not.toContainElement(screen.getByLabelText("Search items"))
+    expect(head).not.toContainElement(view)
   })
 })

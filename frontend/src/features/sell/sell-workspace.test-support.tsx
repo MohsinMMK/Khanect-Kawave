@@ -9,7 +9,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import { render, screen, waitFor, within } from "@testing-library/react"
-import type userEvent from "@testing-library/user-event"
+import userEvent from "@testing-library/user-event"
 import { afterEach, beforeAll, beforeEach, expect, vi } from "vite-plus/test"
 import { AuthProvider, useAuth } from "@/lib/auth"
 import { fetchPosHeldCartPage, previewPromotions } from "@/lib/api"
@@ -283,12 +283,14 @@ export function findSalePage(name: string | RegExp) {
  */
 export type SaleEntry = "device" | "item" | "service" | "keys" | "browse"
 
-// Forms opened by hand are chips; keys and cards are sections of the page.
-const ENTRY_CHIPS: Partial<Record<SaleEntry, string>> = {
-  device: "Device",
-  item: "Accessory",
-  service: "Service",
+// Forms opened by hand are items of the + Item menu (one plain button when
+// the shop sells stock items only); keys and cards are sections of the page.
+const ENTRY_ITEMS: Partial<Record<SaleEntry, RegExp>> = {
+  device: /^Device$/,
+  item: /^(Accessory|Item)$/,
+  service: /^Service$/,
 }
+const ENTRY_BUTTON = "Enter an item by hand"
 const ENTRY_SECTIONS: Partial<Record<SaleEntry, string>> = {
   keys: "Keys",
   browse: "All items",
@@ -307,7 +309,7 @@ const ENTRY_REGIONS: [SaleEntry, RegExp][] = [
  * arrival: an IMEI, serial or barcode typed there and Enter adds the item.
  */
 export function findPageScan() {
-  return screen.findByRole("textbox", { name: "Scan" })
+  return screen.findByRole("textbox", { name: "Search or scan" })
 }
 
 /**
@@ -317,7 +319,7 @@ export function findPageScan() {
 export async function findArrivalScanner() {
   return waitFor(() => {
     const scanner =
-      screen.queryByRole("textbox", { name: "Scan" }) ??
+      screen.queryByRole("textbox", { name: "Search or scan" }) ??
       screen.queryByLabelText("IMEI or serial")
     expect(scanner).toHaveFocus()
     return scanner as HTMLElement
@@ -326,9 +328,12 @@ export async function findArrivalScanner() {
 
 /** Opens one way into adding an item: a device, a counted item, a service… */
 export async function openEntry(user: User, entry: SaleEntry) {
-  const chip = ENTRY_CHIPS[entry]
-  if (chip) {
-    await user.click(await screen.findByRole("button", { name: chip }))
+  const item = ENTRY_ITEMS[entry]
+  if (item) {
+    const button = await screen.findByRole("button", { name: ENTRY_BUTTON })
+    await user.click(button)
+    if (button.getAttribute("aria-haspopup") === "menu")
+      await user.click(await screen.findByRole("menuitem", { name: item }))
     return
   }
   const row = await screen.findByRole("group", { name: "Section" })
@@ -351,16 +356,29 @@ export function openedEntry(): SaleEntry | null {
 }
 
 /**
- * Whether the sale offers this way into adding an item: its chip, or for
- * keys and cards, the section showing.
+ * Whether the sale offers this way into adding an item: an item of the
+ * + Item menu, read by opening and closing it, or for keys and cards, the
+ * section showing.
  */
-export function entryOffered(entry: SaleEntry) {
-  const chip = ENTRY_CHIPS[entry]
-  if (chip) return screen.queryByRole("button", { name: chip }) !== null
-  return openedEntry() === entry
+export async function entryOffered(entry: SaleEntry) {
+  const item = ENTRY_ITEMS[entry]
+  if (!item) return openedEntry() === entry
+  const button = screen.queryByRole("button", { name: ENTRY_BUTTON })
+  if (!button) return false
+  if (button.getAttribute("aria-haspopup") !== "menu")
+    return item.test(button.textContent?.trim() ?? "")
+  const user = userEvent.setup()
+  await user.click(button)
+  const menu = await screen.findByRole("menu")
+  const offered = within(menu).queryByRole("menuitem", { name: item }) !== null
+  await user.keyboard("{Escape}")
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+  return offered
 }
 
 /** Waits until the sale offers this way into adding an item. */
 export async function findEntryOffered(entry: SaleEntry) {
-  await waitFor(() => expect(entryOffered(entry)).toBe(true))
+  if (ENTRY_ITEMS[entry])
+    await screen.findByRole("button", { name: ENTRY_BUTTON })
+  await waitFor(async () => expect(await entryOffered(entry)).toBe(true))
 }

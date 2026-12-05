@@ -378,15 +378,22 @@ describe("sequential sale", () => {
     expect(
       screen.getByRole("button", { name: "Continue to payment" })
     ).toBeDisabled()
-    const policyHelp = screen.getByRole("button", { name: "Sale policies" })
-    expect(screen.queryByText("Tax information")).not.toBeInTheDocument()
+    const policyHelp = screen.getByRole("button", { name: "How a sale goes" })
+    expect(
+      screen.queryByText(/No tax is currently applied/)
+    ).not.toBeInTheDocument()
     // The trigger also opens on hover; a bare click avoids racing its delay.
     policyHelp.focus()
     fireEvent.click(policyHelp)
-    expect(await screen.findByText("Tax information")).toBeInTheDocument()
-    expect(screen.getByText(/No tax is currently applied/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/No tax is currently applied/)
+    ).toBeInTheDocument()
     await user.keyboard("{Escape}")
-    expect(screen.queryByText("Tax information")).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/No tax is currently applied/)
+      ).not.toBeInTheDocument()
+    )
     expect(policyHelp).toHaveFocus()
     expect(screen.getByLabelText("IMEI or serial")).toBeInTheDocument()
     expect(screen.queryByLabelText("Amount paid")).not.toBeInTheDocument()

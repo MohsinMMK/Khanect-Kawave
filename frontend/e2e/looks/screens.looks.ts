@@ -71,10 +71,8 @@ for (const theme of themes) {
       await page.goto("/sell")
       await expect(page.getByRole("region", { name: "New sale" })).toBeVisible()
       // The view is kept in this browser only; nothing reaches the server.
-      await page
-        .getByRole("group", { name: "View" })
-        .getByRole("button", { name: "List" })
-        .click()
+      await page.getByRole("button", { name: "View" }).click()
+      await page.getByRole("menuitemradio", { name: "List" }).click()
       await expect(
         page.locator('[role="group"][data-layout="list"]').first()
       ).toBeVisible()

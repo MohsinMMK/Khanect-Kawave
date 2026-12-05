@@ -242,6 +242,6 @@ describe("sell quick keys", () => {
     )
     renderSellWorkspace()
     await findEntryOffered("item")
-    expect(entryOffered("keys")).toBe(false)
+    expect(await entryOffered("keys")).toBe(false)
   })
 })

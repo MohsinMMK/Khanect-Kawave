@@ -4,7 +4,8 @@ test("a device is sold for cash and leaves stock", async ({ page }) => {
   await page.goto("/sell")
   // The Sell page opens on its cards; a device is entered by hand.
   const sale = page.getByRole("region", { name: "New sale" })
-  await sale.getByRole("button", { name: "Device", exact: true }).click()
+  await sale.getByRole("button", { name: "Enter an item by hand" }).click()
+  await page.getByRole("menuitem", { name: "Device", exact: true }).click()
   const stock = sale.getByRole("status").filter({ hasText: "in stock" })
   await expect(stock).toContainText(/\d+ devices? in stock/)
   const before = Number(/(\d+) device/.exec(await stock.innerText())?.[1])
@@ -36,7 +37,8 @@ test("a device is sold for cash and leaves stock", async ({ page }) => {
   // One device fewer is on offer at the counter.
   await page.goto("/sell")
   const again = page.getByRole("region", { name: "New sale" })
-  await again.getByRole("button", { name: "Device", exact: true }).click()
+  await again.getByRole("button", { name: "Enter an item by hand" }).click()
+  await page.getByRole("menuitem", { name: "Device", exact: true }).click()
   await expect(
     again.getByRole("status").filter({ hasText: "in stock" })
   ).toContainText(new RegExp(`^${before - 1} device`))

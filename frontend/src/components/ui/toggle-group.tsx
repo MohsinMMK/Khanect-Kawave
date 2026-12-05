@@ -28,7 +28,7 @@ export function ToggleGroup({
   size = "default",
   orientation = "horizontal",
   spacing = 2,
-  scrollOnPhone = false,
+  scrollRow = false,
   children,
   ...props
 }: ToggleGroupPrimitive.Props &
@@ -39,10 +39,10 @@ export function ToggleGroup({
      */
     spacing?: number
     /**
-     * A long row of chips (a section's brands) stays one line on a phone
-     * and scrolls sideways, as tabs do, instead of wrapping into rows.
+     * A long row of chips (a section's brands) stays one line at every
+     * width and scrolls sideways, as tabs do, instead of wrapping into rows.
      */
-    scrollOnPhone?: boolean
+    scrollRow?: boolean
   }): React.ReactElement {
   // Only outline items join; the other variants keep their own gap.
   const joined: boolean = variant === "outline" && spacing === 0
@@ -58,8 +58,8 @@ export function ToggleGroup({
           : orientation === "horizontal"
             ? "*:not-first:rounded-s-none *:not-first:border-s-0 *:not-last:rounded-e-none *:not-last:border-e-0 *:not-first:before:rounded-s-none *:not-last:before:rounded-e-none *:not-first:not-data-[slot=separator]:before:-start-[0.5px] *:not-last:not-data-[slot=separator]:before:-end-[0.5px]"
             : "flex-col *:not-first:rounded-t-none *:not-first:border-t-0 *:not-last:rounded-b-none *:not-last:border-b-0 *:not-first:before:rounded-t-none *:not-last:before:rounded-b-none *:not-first:not-data-[slot=separator]:before:-top-[0.5px] *:not-last:not-data-[slot=separator]:before:-bottom-[0.5px] *:data-[slot=toggle]:not-last:before:hidden dark:*:first:before:block dark:*:last:before:hidden",
-        scrollOnPhone &&
-          "max-sm:scroll-fade-x max-sm:[scrollbar-width:none] max-sm:overflow-x-auto max-sm:overflow-y-hidden max-sm:*:flex-none max-sm:*:focus-visible:ring-inset max-sm:data-[orientation=horizontal]:flex-nowrap",
+        scrollRow &&
+          "scroll-fade-x [scrollbar-width:none] overflow-x-auto overflow-y-hidden *:flex-none *:focus-visible:ring-inset data-[orientation=horizontal]:flex-nowrap",
         className
       )}
       data-size={size}

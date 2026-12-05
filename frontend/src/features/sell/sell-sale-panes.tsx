@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -42,11 +43,12 @@ const QUIET_SCROLL =
 
 /**
  * The items' own controls, held at the top of the items pane while the items
- * scroll under them (owner direction, 4 Dec 2026). `head` (the heading, its
- * status line and the entry chips) is held too from tablet width up; on
- * phones it scrolls away and only `children` (the section tabs, scan, search
- * and filters) stay, so the cards keep most of the screen (owner direction,
- * 5 Dec 2026).
+ * scroll under them (owner direction, 4 Dec 2026). `head` (the search-or-scan
+ * row and its status line) is held too from tablet width up; on phones it
+ * scrolls away and only `children` (the section tabs with Filter, Sort and
+ * View, and the brands) stay, so the cards keep most of the screen (owner
+ * direction, 5 Dec 2026). `revealHead` brings a scrolled-away head back, so a
+ * scan's error under the field is seen.
  *
  * The heights are written on the pane: `--sell-items-pin` (the whole block)
  * and `--sell-items-head`. The pane turns them into `--sell-items-held`, the
@@ -54,9 +56,11 @@ const QUIET_SCROLL =
  */
 export function SellItemsPin({
   head,
+  revealHead = false,
   children,
 }: {
   head: ReactNode
+  revealHead?: boolean
   children?: ReactNode
 }) {
   const scroller = useSellScroller()
@@ -82,22 +86,30 @@ export function SellItemsPin({
       scroller.style.removeProperty("--sell-items-head")
     }
   }, [scroller, pin, headBox])
+  useEffect(() => {
+    if (!revealHead || !scroller || !headBox) return
+    const hidden =
+      headBox.getBoundingClientRect().top < scroller.getBoundingClientRect().top
+    if (hidden) scroller.scrollTo({ top: 0, behavior: "smooth" })
+  }, [revealHead, scroller, headBox])
   return (
     <div
       ref={setPin}
       data-slot="sell-items-pin"
       // On phones the block sticks one head above the top, so the head
       // scrolls out of sight and the rest stays.
-      className="sticky top-[calc(var(--sell-items-head,0px)*-1)] z-10 flex min-w-0 flex-col bg-background pb-4 md:top-0"
+      className="sticky top-[calc(var(--sell-items-head,0px)*-1)] z-10 flex min-w-0 flex-col bg-background pb-3 md:top-0"
     >
       <div
         ref={setHeadBox}
         data-slot="sell-items-head"
-        className="flex min-w-0 flex-col"
+        // The bottom space is part of the head, so a field's shadow leaves
+        // with it when the head scrolls away on phones.
+        className="flex min-w-0 flex-col pb-1"
       >
         {head}
       </div>
-      <div className="flex min-w-0 flex-col gap-4 pt-4 empty:hidden">
+      <div className="flex min-w-0 flex-col gap-2 pt-1 empty:hidden">
         {children}
       </div>
     </div>

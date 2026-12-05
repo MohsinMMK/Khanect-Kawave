@@ -30,7 +30,6 @@ export function SellQuickKeys({
   error,
   openId = null,
   layout = "gallery",
-  viewSwitch,
   renderPanel,
   onAdd,
   onStep,
@@ -56,8 +55,6 @@ export function SellQuickKeys({
   /** The key card whose add-on panel is open. */
   openId?: string | null
   layout?: SellLayout
-  /** The Gallery/List switch, at the end of the page tabs. */
-  viewSwitch?: ReactNode
   renderPanel?: (key: PosQuickKey, width: number) => ReactNode
   onAdd: (key: PosQuickKey) => void
   onStep: (key: PosQuickKey, direction: 1 | -1) => void
@@ -130,17 +127,14 @@ export function SellQuickKeys({
         <Tabs defaultValue={pages[0].name}>
           {/* Pinned just under the Sell page's own controls as the keys
               scroll; the background hides the keys passing beneath. */}
-          <div className="sticky top-(--sell-items-held,0px) z-10 flex min-w-0 items-center gap-2 bg-background pb-3">
-            <div className="min-w-0 flex-1">
-              <TabsList variant="scroll" aria-label="Quick key page">
-                {pages.map((page) => (
-                  <TabsTrigger key={page.name} value={page.name}>
-                    {page.name}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </div>
-            {viewSwitch}
+          <div className="sticky top-(--sell-items-held,0px) z-10 min-w-0 bg-background pb-3">
+            <TabsList variant="scroll" aria-label="Quick key page">
+              {pages.map((page) => (
+                <TabsTrigger key={page.name} value={page.name}>
+                  {page.name}
+                </TabsTrigger>
+              ))}
+            </TabsList>
           </div>
           {pages.map((page) => (
             <TabsContent key={page.name} value={page.name}>
@@ -149,12 +143,7 @@ export function SellQuickKeys({
           ))}
         </Tabs>
       ) : (
-        <>
-          {viewSwitch ? (
-            <div className="flex justify-end">{viewSwitch}</div>
-          ) : null}
-          {grid(pages[0])}
-        </>
+        grid(pages[0])
       )}
     </div>
   )
