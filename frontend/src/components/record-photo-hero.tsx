@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useRef, type ReactNode } from "react"
 import {
   Delete02Icon,
   Image01Icon,
@@ -191,5 +191,106 @@ export function RecordPhotoHero({
         ) : null}
       </figcaption>
     </figure>
+  )
+}
+
+/** The new record's cover: the same tile, larger, at the top of the page. */
+const NEW_PICTURE =
+  "relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-muted text-muted-foreground"
+
+/** The photo types the server keeps for an item. */
+const PHOTO_TYPES = "image/png,image/webp,image/jpeg"
+
+/**
+ * A new record's picture, on top of its page like a Notion cover (Add item,
+ * owner direction 5 Dec 2026): the photo chosen so far, or the kind's icon.
+ * Pressing the empty tile picks a photo; a chosen photo opens Change photo
+ * and Remove photo. Nothing uploads here: the caller keeps the choice and
+ * saves it after the record is created.
+ */
+export function RecordNewPicture({
+  photoUrl,
+  alt,
+  fallbackIcon,
+  disabled = false,
+  onPick,
+  onRemove,
+}: {
+  /** The photo to show: a source's photo or a picked file's object URL. */
+  photoUrl: string | null
+  /** What the photo shows, for people who cannot see it. */
+  alt: string
+  fallbackIcon: IconSvgElement
+  disabled?: boolean
+  onPick: (file: File) => void
+  onRemove: () => void
+}) {
+  const fileRef = useRef<HTMLInputElement>(null)
+  const pick = () => fileRef.current?.click()
+  const image = photoUrl ? (
+    <img src={photoUrl} alt={alt} className="size-full object-contain" />
+  ) : (
+    <HugeiconsIcon icon={fallbackIcon} aria-hidden="true" className="size-8" />
+  )
+  return (
+    <div data-slot="record-new-picture" className={NEW_PICTURE}>
+      <input
+        ref={fileRef}
+        type="file"
+        accept={PHOTO_TYPES}
+        hidden
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ""
+          if (file) onPick(file)
+        }}
+      />
+      {photoUrl ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={disabled}
+            render={
+              <button
+                type="button"
+                aria-label="Photo options"
+                className={PICTURE_BUTTON}
+              />
+            }
+          >
+            {image}
+            <span className={PICTURE_HINT}>
+              <HugeiconsIcon icon={Image01Icon} aria-hidden="true" />
+            </span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" width="content">
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={pick}>
+                <HugeiconsIcon icon={Image01Icon} aria-hidden="true" />
+                Change photo
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onClick={onRemove}>
+                <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
+                Remove photo
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <button
+          type="button"
+          aria-label="Add a photo"
+          disabled={disabled}
+          className={PICTURE_BUTTON}
+          onClick={pick}
+        >
+          {image}
+          <span className={PICTURE_HINT}>
+            <HugeiconsIcon icon={ImageAdd01Icon} aria-hidden="true" />
+          </span>
+        </button>
+      )}
+    </div>
   )
 }

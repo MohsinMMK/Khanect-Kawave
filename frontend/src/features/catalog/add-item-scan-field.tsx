@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react"
+import { useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
 import { BarcodeScanIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -54,6 +54,7 @@ export function AddItemScanField({
   pending,
   result,
   disabled = false,
+  inputRef,
 }: {
   value: string
   onChange: (value: string) => void
@@ -65,6 +66,8 @@ export function AddItemScanField({
   /** What an outside source filled, field by field, under the note. */
   result?: ReactNode
   disabled?: boolean
+  /** The input, for the sheet to open on it: a scanner types straight in. */
+  inputRef?: Ref<HTMLInputElement>
 }) {
   const [cameraOpen, setCameraOpen] = useState(false)
   const devicesOn = useShopCapabilities().device_identity
@@ -93,6 +96,7 @@ export function AddItemScanField({
     <RecordFieldRow label="Scan to fill" htmlFor={SCAN_FIELD_ID}>
       <InputGroup>
         <InputGroupInput
+          ref={inputRef}
           id={SCAN_FIELD_ID}
           value={value}
           autoComplete="off"

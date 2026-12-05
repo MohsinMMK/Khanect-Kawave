@@ -138,6 +138,15 @@ const RECORD_ROW_STACK = "group/field flex min-w-0 flex-col gap-1.5"
 export const RECORD_ROW_VALUE =
   "flex min-h-9 min-w-0 items-center in-data-[slot=property-value]:px-3 md:min-h-8"
 
+/**
+ * A read-only value with a text-link action after it (Add item's "New
+ * product · Choose an existing product"). The pair keeps the value's inset as
+ * one block, so when a phone wraps the link under the value both start on
+ * the same line. Its value is plain text inside, not `RECORD_ROW_VALUE`.
+ */
+export const RECORD_ROW_VALUE_ACTION =
+  "flex min-h-9 min-w-0 flex-wrap items-center justify-between gap-x-4 in-data-[slot=property-value]:px-3 md:min-h-8"
+
 /** The label's colour while its row is marked `data-invalid`. */
 const RECORD_ROW_INVALID_LABEL =
   "group-data-[invalid=true]/field:text-destructive"
@@ -340,6 +349,25 @@ export function RecordFieldSection({
 }
 
 /**
+ * An add form's property lines with no heading: the one list of a new
+ * record's page (Add item), the title above it naming the record.
+ */
+export function RecordFieldList({
+  label,
+  children,
+}: {
+  /** The list's name for screen readers, such as "Item details". */
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <FieldGroup role="group" aria-label={label} layout="record-rows">
+      {children}
+    </FieldGroup>
+  )
+}
+
+/**
  * A repeated group of add-form fields (one item of a model, one line of a
  * list): a head line naming it, with its action at the end, then its
  * property lines.
@@ -396,7 +424,11 @@ export function RecordFieldRow({
   label: string
   /** The label's icon; the label's own (`propertyIcon`) when left out. */
   icon?: IconSvgElement
-  htmlFor: string
+  /**
+   * The field the label names. Left out for a value that names itself (a
+   * shared database cell with its own label), where the label only shows.
+   */
+  htmlFor?: string
   invalid?: boolean
   /** Lets a control that a label can't name (a toggle group) point at the row label with `aria-labelledby`. */
   labelId?: string
@@ -408,14 +440,24 @@ export function RecordFieldRow({
       data-invalid={invalid || undefined}
       className={PROPERTY_ROW}
     >
-      <label
-        id={labelId}
-        htmlFor={htmlFor}
-        className={cn(PROPERTY_LABEL, RECORD_ROW_INVALID_LABEL)}
-      >
-        <PropertyIcon label={label} icon={icon} />
-        <span className="truncate">{label}</span>
-      </label>
+      {htmlFor ? (
+        <label
+          id={labelId}
+          htmlFor={htmlFor}
+          className={cn(PROPERTY_LABEL, RECORD_ROW_INVALID_LABEL)}
+        >
+          <PropertyIcon label={label} icon={icon} />
+          <span className="truncate">{label}</span>
+        </label>
+      ) : (
+        <span
+          id={labelId}
+          className={cn(PROPERTY_LABEL, RECORD_ROW_INVALID_LABEL)}
+        >
+          <PropertyIcon label={label} icon={icon} />
+          <span className="truncate">{label}</span>
+        </span>
+      )}
       <div data-slot="property-value" className={PROPERTY_VALUE}>
         {children}
       </div>

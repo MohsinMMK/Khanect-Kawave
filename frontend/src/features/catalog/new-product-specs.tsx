@@ -24,18 +24,23 @@ type SpecFields = NewProductSpecFields
  * The Specifications section of a new product: closed until opened (or
  * while it holds a value or a problem), then one row per suggested name,
  * Add specification for any other, and Notes.
+ *
+ * `layout="rows"` is the open rows alone, for a page whose one list of
+ * properties takes them in (Add item adds them from "Add a property").
  */
 export function NewProductSpecsSection({
   idPrefix,
   fields,
   problem,
   disabled,
+  layout = "section",
 }: {
   idPrefix: string
   fields: SpecFields
   /** Shown after a save was tried. */
   problem: string | null
   disabled: boolean
+  layout?: "section" | "rows"
 }) {
   const [open, setOpen] = useState(false)
   // Add specification moves the cursor to the new row's name.
@@ -44,9 +49,18 @@ export function NewProductSpecsSection({
     fields.rowNames.some((name) => (fields.values[name] ?? "").trim()) ||
     fields.extras.length > 0 ||
     Boolean(fields.notes.trim())
-  const rowCount = fields.rowNames.length + fields.extras.length
   // Rows that hold something stay in view, so nothing typed is hidden.
   const held = filled || Boolean(problem)
+  const rows = (
+    <SpecRows
+      idPrefix={idPrefix}
+      fields={fields}
+      problem={problem}
+      disabled={disabled}
+      focusNewRow={focusNewRow}
+    />
+  )
+  if (layout === "rows") return rows
   return (
     <RecordFieldSection title="Specifications">
       <Collapsible open={open || held} onOpenChange={setOpen}>
@@ -65,113 +79,130 @@ export function NewProductSpecsSection({
           </CollapsibleTrigger>
         )}
         <CollapsibleContent className="mt-3">
-          <div className="flex min-w-0 flex-col gap-4">
-            {fields.rowNames.map((name, index) => {
-              const id = `${idPrefix}-spec-${index}`
-              return (
-                <RecordFieldRow key={name} label={name} htmlFor={id}>
-                  <Input
-                    id={id}
-                    value={fields.values[name] ?? ""}
-                    autoComplete="off"
-                    dir="auto"
-                    maxLength={200}
-                    disabled={disabled}
-                    onChange={(event) =>
-                      fields.setValue(name, event.target.value)
-                    }
-                  />
-                </RecordFieldRow>
-              )
-            })}
-            {fields.extras.map((extra, index) => {
-              const id = `${idPrefix}-extra-${extra.id}`
-              return (
-                <div
-                  key={extra.id}
-                  role="group"
-                  aria-label={`Added specification ${index + 1}`}
-                  className="flex min-w-0 flex-col gap-2"
-                >
-                  <FieldLabel htmlFor={id}>Other specification</FieldLabel>
-                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
-                    <Input
-                      id={id}
-                      ref={(element) => {
-                        if (!element || !focusNewRow.current) return
-                        if (index !== fields.extras.length - 1) return
-                        focusNewRow.current = false
-                        element.focus()
-                      }}
-                      aria-label="Specification name"
-                      placeholder="Material"
-                      value={extra.name}
-                      autoComplete="off"
-                      dir="auto"
-                      maxLength={200}
-                      disabled={disabled}
-                      onChange={(event) =>
-                        fields.updateExtra(extra.id, {
-                          name: event.target.value,
-                        })
-                      }
-                    />
-                    <Input
-                      aria-label="Specification value"
-                      placeholder="Aluminium"
-                      value={extra.value}
-                      autoComplete="off"
-                      dir="auto"
-                      maxLength={200}
-                      disabled={disabled}
-                      onChange={(event) =>
-                        fields.updateExtra(extra.id, {
-                          value: event.target.value,
-                        })
-                      }
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={disabled}
-                      aria-label={`Remove added specification ${index + 1}`}
-                      onClick={() => fields.removeExtra(extra.id)}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </div>
-              )
-            })}
-            {rowCount < MAX_SPECIFICATIONS ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="self-start"
-                disabled={disabled}
-                onClick={() => {
-                  focusNewRow.current = true
-                  fields.addExtra()
-                }}
-              >
-                Add specification
-              </Button>
-            ) : null}
-            <RecordFieldRow label="Notes" htmlFor={`${idPrefix}-notes`}>
-              <Textarea
-                id={`${idPrefix}-notes`}
-                value={fields.notes}
-                dir="auto"
-                maxLength={MAX_NOTES}
-                disabled={disabled}
-                onChange={(event) => fields.setNotes(event.target.value)}
-              />
-            </RecordFieldRow>
-            {problem ? <FieldError>{problem}</FieldError> : null}
-          </div>
+          <div className="flex min-w-0 flex-col gap-4">{rows}</div>
         </CollapsibleContent>
       </Collapsible>
     </RecordFieldSection>
+  )
+}
+
+function SpecRows({
+  idPrefix,
+  fields,
+  problem,
+  disabled,
+  focusNewRow,
+}: {
+  idPrefix: string
+  fields: SpecFields
+  problem: string | null
+  disabled: boolean
+  focusNewRow: { current: boolean }
+}) {
+  const rowCount = fields.rowNames.length + fields.extras.length
+  return (
+    <>
+      {fields.rowNames.map((name, index) => {
+        const id = `${idPrefix}-spec-${index}`
+        return (
+          <RecordFieldRow key={name} label={name} htmlFor={id}>
+            <Input
+              id={id}
+              value={fields.values[name] ?? ""}
+              autoComplete="off"
+              dir="auto"
+              maxLength={200}
+              disabled={disabled}
+              onChange={(event) => fields.setValue(name, event.target.value)}
+            />
+          </RecordFieldRow>
+        )
+      })}
+      {fields.extras.map((extra, index) => {
+        const id = `${idPrefix}-extra-${extra.id}`
+        return (
+          <div
+            key={extra.id}
+            role="group"
+            aria-label={`Added specification ${index + 1}`}
+            className="flex min-w-0 flex-col gap-2"
+          >
+            <FieldLabel htmlFor={id}>Other specification</FieldLabel>
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
+              <Input
+                id={id}
+                ref={(element) => {
+                  if (!element || !focusNewRow.current) return
+                  if (index !== fields.extras.length - 1) return
+                  focusNewRow.current = false
+                  element.focus()
+                }}
+                aria-label="Specification name"
+                placeholder="Material"
+                value={extra.name}
+                autoComplete="off"
+                dir="auto"
+                maxLength={200}
+                disabled={disabled}
+                onChange={(event) =>
+                  fields.updateExtra(extra.id, {
+                    name: event.target.value,
+                  })
+                }
+              />
+              <Input
+                aria-label="Specification value"
+                placeholder="Aluminium"
+                value={extra.value}
+                autoComplete="off"
+                dir="auto"
+                maxLength={200}
+                disabled={disabled}
+                onChange={(event) =>
+                  fields.updateExtra(extra.id, {
+                    value: event.target.value,
+                  })
+                }
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={disabled}
+                aria-label={`Remove added specification ${index + 1}`}
+                onClick={() => fields.removeExtra(extra.id)}
+              >
+                Remove
+              </Button>
+            </div>
+          </div>
+        )
+      })}
+      {rowCount < MAX_SPECIFICATIONS ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="self-start"
+          disabled={disabled}
+          onClick={() => {
+            focusNewRow.current = true
+            fields.addExtra()
+          }}
+        >
+          Add specification
+        </Button>
+      ) : null}
+      <RecordFieldRow label="Notes" htmlFor={`${idPrefix}-notes`}>
+        <Textarea
+          id={`${idPrefix}-notes`}
+          value={fields.notes}
+          dir="auto"
+          maxLength={MAX_NOTES}
+          disabled={disabled}
+          onChange={(event) => fields.setNotes(event.target.value)}
+        />
+      </RecordFieldRow>
+      {problem ? <FieldError>{problem}</FieldError> : null}
+    </>
   )
 }

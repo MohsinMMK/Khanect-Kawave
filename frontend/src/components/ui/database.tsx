@@ -1086,6 +1086,7 @@ export function DatabaseRowHandle({
 /** A property's value: the column's own cell, reading as text until used. */
 export function DatabasePropertyValue({
   wrap = false,
+  inset = "cell",
   className,
   ...props
 }: React.ComponentProps<"div"> & {
@@ -1095,6 +1096,11 @@ export function DatabasePropertyValue({
    * longer than the row).
    */
   wrap?: boolean
+  /**
+   * `field` lines a cell's text up with the open fields of a task sheet's
+   * property rows (`RecordFieldRow`), whose text sits 4px further in.
+   */
+  inset?: "cell" | "field"
 }) {
   return (
     <div
@@ -1102,6 +1108,7 @@ export function DatabasePropertyValue({
         // The focus ring is the value's own, so it follows the rounded hover
         // shape instead of a square one cut at the corners inside it.
         "min-w-0 flex-1 overflow-hidden rounded-md text-sm hover:bg-accent has-focus-visible:bg-background has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-inset has-data-popup-open:bg-accent [&_:focus-visible]:ring-0! [&_[data-numeric]]:justify-start [&_[data-numeric]]:text-start",
+        inset === "field" && "ps-1",
         wrap &&
           "[&_[data-cell-box]]:flex-wrap [&_[data-cell-box]]:py-1.5 [&_[data-cell-box]]:break-words [&_[data-cell-box]]:whitespace-normal",
         className

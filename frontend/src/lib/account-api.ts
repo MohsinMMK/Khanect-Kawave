@@ -108,7 +108,7 @@ export function saveNotificationPreferences(
 
 /**
  * The welcome, tour and tips this person has already seen, by short name
- * (`welcome`, `tour.shell`, `tip.add-item`). They follow the person on every
+ * (`welcome`, `tour.shell`, `tip.sell`). They follow the person on every
  * device; Settings › Help › Show tips again clears them.
  */
 export type OnboardingMarks = { marks: string[] }

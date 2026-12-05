@@ -16,7 +16,6 @@ import { useAuth } from "@/lib/auth"
 export type OnboardingMark =
   | "welcome"
   | "tour.shell"
-  | "tip.add-item"
   | "tip.sell"
   | "tip.purchase"
 

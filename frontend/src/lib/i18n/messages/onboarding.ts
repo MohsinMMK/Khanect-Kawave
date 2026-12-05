@@ -79,9 +79,6 @@ export const onboardingEn = {
     "Your profile, picture and colours. Settings › Help has the guide, this tour and support.",
 
   // Tips at the point of need
-  "onboarding.tip.addItem.title": "Two ways to scan",
-  "onboarding.tip.addItem.text":
-    "A handheld scanner types the code into the field you are on. On a phone or tablet, use the camera button.",
   "onboarding.tip.sell.title": "How a sale goes",
   "onboarding.tip.sell.text":
     "Add items by scanning or searching, choose the customer if you need one, then take payment.",
@@ -243,9 +240,6 @@ export const onboardingAr: Record<keyof typeof onboardingEn, string> = {
   "onboarding.tour.account.text":
     "ملفك الشخصي وصورتك وألوانك. في الإعدادات › المساعدة تجد الدليل وهذه الجولة والدعم.",
 
-  "onboarding.tip.addItem.title": "طريقتان للمسح",
-  "onboarding.tip.addItem.text":
-    "الماسح اليدوي يكتب الرمز في الحقل الذي تقف عليه. على الهاتف أو الجهاز اللوحي، استخدم زر الكاميرا.",
   "onboarding.tip.sell.title": "كيف يتم البيع",
   "onboarding.tip.sell.text":
     "أضف الأصناف بالمسح أو البحث، واختر العميل إن احتجت، ثم استلم الدفع.",

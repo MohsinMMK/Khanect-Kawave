@@ -35,7 +35,8 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { propertyIcon } from "@/components/property-icons"
 import { DatabaseTitleInput } from "@/components/ui/database"
-import { FieldError } from "@/components/ui/field"
+import { FieldDescription, FieldError } from "@/components/ui/field"
+import { cn } from "@/lib/utils"
 
 /** The peek's record id while the page holds a new record. */
 export const DATABASE_NEW_RECORD_ID = "new"
@@ -96,15 +97,25 @@ export function DatabaseNewRecordFooter({
 /**
  * The new record's head: its picture (`icon` until there is one) and the
  * large name, typed into the draft. A problem shows under it after Save.
+ *
+ * `picture` replaces the icon tile with the record's own cover (Add item's
+ * photo), and `context` is a muted line under the name (the brand and
+ * product the new item belongs to). `align="sheet"` drops the peek's
+ * drag-handle gutter, so the head lines up with `RecordAddSheet`'s rows.
  */
 export function DatabaseNewTitle({
   id,
   icon,
+  picture,
+  context,
+  align = "peek",
   label,
   placeholder = "Untitled",
   value,
   onChange,
   problem,
+  note,
+  required = true,
   disabled,
   autoFocus = true,
   inputRef,
@@ -112,21 +123,38 @@ export function DatabaseNewTitle({
 }: {
   id: string
   icon?: IconSvgElement
+  picture?: ReactNode
+  context?: ReactNode
+  /** "peek" (default) keeps the register page's gutter; "sheet" has none. */
+  align?: "peek" | "sheet"
   /** The name's field label, such as "Supplier name". */
   label: string
   placeholder?: string
   value: string
   onChange: (next: string) => void
-  problem?: string
+  /** A problem, or a note with its fix (a duplicate's "Use" link). */
+  problem?: ReactNode
+  /** A quiet note under the name, such as a possible duplicate's warning. */
+  note?: ReactNode
+  /** False for a name with a default (an item's own name). */
+  required?: boolean
   disabled?: boolean
   autoFocus?: boolean
   inputRef?: Ref<HTMLInputElement>
   maxLength?: number
 }) {
   const problemId = `${id}-error`
+  const noteId = `${id}-note`
   return (
-    <div className="group/title flex flex-col gap-1 ps-6">
-      {icon ? (
+    <div
+      className={cn(
+        "group/title flex flex-col gap-1",
+        align === "peek" ? "ps-6" : "px-1.5"
+      )}
+    >
+      {picture ? (
+        <div className="pb-2">{picture}</div>
+      ) : icon ? (
         <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground [&_svg]:size-5">
           <HugeiconsIcon icon={icon} aria-hidden="true" />
         </span>
@@ -136,9 +164,9 @@ export function DatabaseNewTitle({
         ref={inputRef}
         value={value}
         aria-label={label}
-        aria-required
+        aria-required={required || undefined}
         aria-invalid={problem ? true : undefined}
-        aria-describedby={problem ? problemId : undefined}
+        aria-describedby={problem ? problemId : note ? noteId : undefined}
         placeholder={placeholder}
         disabled={disabled}
         // The page opens on the name, as Notion's new page does.
@@ -147,7 +175,16 @@ export function DatabaseNewTitle({
         maxLength={maxLength}
         onChange={(event) => onChange(event.target.value)}
       />
-      {problem ? <FieldError id={problemId}>{problem}</FieldError> : null}
+      {context ? (
+        <p className="min-w-0 truncate text-sm text-muted-foreground">
+          {context}
+        </p>
+      ) : null}
+      {problem ? (
+        <FieldError id={problemId}>{problem}</FieldError>
+      ) : note ? (
+        <FieldDescription id={noteId}>{note}</FieldDescription>
+      ) : null}
     </div>
   )
 }
