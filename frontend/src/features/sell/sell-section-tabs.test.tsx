@@ -247,6 +247,24 @@ describe("SellSectionTabs", () => {
     expect(api.createCatalogCategory).not.toHaveBeenCalled()
   })
 
+  it("adds a section named Other instead of opening the unsectioned items", async () => {
+    api.createCatalogCategory.mockResolvedValue({
+      id: "other-section",
+      name: "Other",
+      is_active: true,
+    })
+    const { row, onChange, user } = renderTabs({
+      sections: sellSections([coffee, other]),
+    })
+    await user.click(within(row).getByRole("button", { name: "Add a section" }))
+    await user.type(
+      await screen.findByRole("textbox", { name: "New section name" }),
+      "other{Enter}"
+    )
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("other-section"))
+    expect(api.createCatalogCategory).toHaveBeenCalledWith({ name: "other" })
+  })
+
   it("has no menu on Keys when nothing is hidden", async () => {
     const { row, user, onChange } = renderTabs({
       sections: sellSections([coffee]),

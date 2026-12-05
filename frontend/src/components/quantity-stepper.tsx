@@ -1,4 +1,4 @@
-import type { FocusEvent, KeyboardEvent } from "react"
+import type { FocusEvent, KeyboardEvent, Ref } from "react"
 import {
   Delete02Icon,
   MinusSignIcon,
@@ -137,10 +137,12 @@ export function CountStepper({
   count,
   onStep,
   disabled,
+  addDisabled,
   removes = true,
   min = 1,
   counts = false,
   size = "default",
+  ref,
 }: {
   /** The item's name, for the group's and buttons' accessible names. */
   label: string
@@ -148,6 +150,8 @@ export function CountStepper({
   count: string
   onStep: (direction: 1 | -1) => void
   disabled?: boolean
+  /** Only + is off (a sold-out item): − can still lower or remove it. */
+  addDisabled?: boolean
   /**
    * Whether stepping down from one removes the item (a card's line). A
    * count still being chosen (an add-on panel's) stops at `min` instead.
@@ -159,6 +163,7 @@ export function CountStepper({
   counts?: boolean
   /** `field`: as tall as an input, beside form fields. */
   size?: "default" | "field"
+  ref?: Ref<HTMLDivElement>
 }) {
   const t = useT()
   const atOne = Number(count) <= 1
@@ -177,6 +182,7 @@ export function CountStepper({
       }
   return (
     <div
+      ref={ref}
       role="group"
       aria-label={names.field}
       data-slot="count-stepper"
@@ -213,7 +219,7 @@ export function CountStepper({
         size="icon-sm"
         variant="ghost"
         aria-label={names.increase}
-        disabled={disabled}
+        disabled={disabled || addDisabled}
         onClick={() => onStep(1)}
       >
         <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />

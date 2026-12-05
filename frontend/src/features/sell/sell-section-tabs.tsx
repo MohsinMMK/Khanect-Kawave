@@ -147,8 +147,8 @@ export function SellSectionTabs({
   async function add(name: string) {
     const trimmed = name.trim()
     if (!trimmed) return
-    const existing = sections.sections.find((section) =>
-      sameName(section.name, trimmed)
+    const existing = sections.sections.find(
+      (section) => section.id !== NO_SECTION && sameName(section.name, trimmed)
     )
     const id = existing?.id ?? (await saves.add(trimmed))
     if (id) onChange(id)

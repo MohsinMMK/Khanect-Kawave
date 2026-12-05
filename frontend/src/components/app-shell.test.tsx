@@ -857,6 +857,7 @@ describe("AppShell rail and panel", () => {
     // Named, so a Sell page the test opens can title them.
     const section = (id: string, name: string, order: number) => ({
       id: `${id}-item`,
+      product_id: `${id}-product`,
       name: `${name} item`,
       is_active: true,
       category_id: id,
@@ -867,7 +868,11 @@ describe("AppShell rail and panel", () => {
     sellMock.variants = [
       section("cat-cases", "Cases", 2),
       section("cat-phones", "Phones", 1),
-      { ...section("cat-phones", "Phones", 1), id: "phone-2" },
+      {
+        ...section("cat-phones", "Phones", 1),
+        id: "phone-2",
+        product_id: "phone-2-product",
+      },
     ]
     try {
       const user = userEvent.setup()
@@ -912,6 +917,7 @@ describe("AppShell rail and panel", () => {
     // Named, so a Sell page the test opens can title them.
     const section = (id: string, name: string, order: number) => ({
       id: `${id}-item`,
+      product_id: `${id}-product`,
       name: `${name} item`,
       is_active: true,
       category_id: id,

@@ -8,6 +8,7 @@ import { useT } from "@/lib/i18n/i18n"
 import { toast } from "@/lib/toast"
 
 import type { AddKind } from "./sell-add-menu"
+import { NO_SECTION } from "./sell-catalog"
 import { sameName, useSectionSaves } from "./sell-section-saves"
 
 const ADD_ICONS = {
@@ -51,8 +52,10 @@ export default function SellAddMenuContent({
     const trimmed = name.trim()
     if (!trimmed) return
     if (kind === "section") {
-      const existing = sections.find((section) =>
-        sameName(section.name, trimmed)
+      // "Other" holds unsectioned items; a new section of that name is made.
+      const existing = sections.find(
+        (section) =>
+          section.id !== NO_SECTION && sameName(section.name, trimmed)
       )
       const id =
         existing?.id ?? (await saves.add(trimmed, t("shell.sellSectionFailed")))

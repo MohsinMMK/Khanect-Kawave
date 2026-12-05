@@ -12,6 +12,7 @@ import {
   defaultSize,
   filterCatalog,
   groupSellProducts,
+  isTypedFilterChange,
   itemSpec,
   productCounts,
   sellCardNames,
@@ -89,6 +90,19 @@ describe("catalogSections", () => {
     ])
   })
 
+  it("counts a product's sizes as one card", () => {
+    const latte = (id: string) =>
+      variant({
+        id,
+        product_id: "latte",
+        category_id: "coffee",
+        category_name: "Coffee",
+      })
+    expect(
+      catalogSections([latte("small"), latte("medium"), latte("large")])
+    ).toEqual([expect.objectContaining({ id: "coffee", count: 1 })])
+  })
+
   it("leaves Other out when the shop has no sections", () => {
     expect(catalogSections([variant({ id: "a" })])).toEqual([])
   })
@@ -162,6 +176,17 @@ describe("filterCatalog", () => {
       "case",
       "cable",
     ])
+  })
+
+  it("replaces the address entry only while a search or price is typed", () => {
+    expect(isTypedFilterChange({ q: "lat" })).toBe(true)
+    expect(isTypedFilterChange({ q: undefined })).toBe(true)
+    expect(isTypedFilterChange({ min: "5", max: "10" })).toBe(true)
+    expect(isTypedFilterChange({ brand: "Apple" })).toBe(false)
+    // Clearing every filter is a step Back can undo.
+    expect(
+      isTypedFilterChange({ q: undefined, brand: undefined, stock: undefined })
+    ).toBe(false)
   })
 
   it("counts the filters in use", () => {
@@ -313,6 +338,26 @@ describe("Sell product cards", () => {
       "Large",
     ])
     expect(sizeLabel(products[1].sizes[0])).toBe("Cookie")
+  })
+
+  it("sorts a product by the price its card starts on", () => {
+    const menu = [
+      ...sizes,
+      variant({
+        id: "tea",
+        product_id: "tea",
+        product_name: "Tea",
+        base_selling_price: "16.00",
+      }),
+    ]
+    // The latte card starts on Medium (15.00) as Small is sold out, so tea
+    // at 16.00 comes first although a Large latte costs 18.00.
+    const order = (sort: "price_asc" | "price_desc") =>
+      groupSellProducts(filterCatalog(menu, { sort })).map(
+        (product) => product.id
+      )
+    expect(order("price_desc")).toEqual(["tea", "latte", "cookie"])
+    expect(order("price_asc")).toEqual(["cookie", "latte", "tea"])
   })
 
   it("starts a card on the first size that can be sold", () => {

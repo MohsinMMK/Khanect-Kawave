@@ -2,12 +2,14 @@ import { useMemo } from "react"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 
 import {
+  isTypedFilterChange,
   SELL_CATALOG_SORTS,
   type SellCatalogSort,
   type SellCatalogView,
 } from "@/features/sell/sell-catalog"
 import { SellPage } from "@/features/sell/sell-page"
 import { prefetchSell } from "@/lib/prefetch"
+import { optionalSearchText } from "@/lib/route-search"
 
 const optionalString = (value: unknown) =>
   typeof value === "string" && value ? value : undefined
@@ -41,7 +43,8 @@ export const Route = createFileRoute("/_app/sell")({
     customer: optionalString(search.customer),
     /** A catalog section's id, `all`, `none`, `keys` or `services`. */
     section: optionalString(search.section),
-    q: optionalString(search.q),
+    // A search of digits alone ("128") arrives as a number.
+    q: optionalSearchText(search.q),
     brand: optionalString(search.brand),
     stock: optionalFlag(search.stock),
     available: optionalFlag(search.available),
@@ -82,7 +85,7 @@ function SellRoute() {
           // Typing a search or a price replaces the entry; a new section or
           // filter is a step Back can return to.
           search: (current) => ({ ...current, ...patch }),
-          replace: "q" in patch || "min" in patch || "max" in patch,
+          replace: isTypedFilterChange(patch),
         })
       }
       onArrived={() =>

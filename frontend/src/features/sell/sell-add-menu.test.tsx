@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { CustomProperty } from "@/lib/custom-properties"
 
 import { SellAddMenu } from "./sell-add-menu"
+import { NO_SECTION } from "./sell-catalog"
 
 const api = vi.hoisted(() => ({
   createCatalogCategory: vi.fn(),
@@ -118,6 +119,19 @@ describe("SellAddMenu", () => {
     expect(api.createCatalogCategory).toHaveBeenCalledTimes(1)
   })
 
+  it("adds a section named Other instead of opening the unsectioned items", async () => {
+    api.createCatalogCategory.mockResolvedValue({ id: "other", name: "Other" })
+    const { onSectionOpen } = renderMenu({
+      sections: [
+        { id: "coffee", name: "Coffee" },
+        { id: NO_SECTION, name: "Other" },
+      ],
+    })
+    await name(/New section/, "Other")
+    await waitFor(() => expect(onSectionOpen).toHaveBeenCalledWith("other"))
+    expect(api.createCatalogCategory).toHaveBeenCalledWith({ name: "Other" })
+  })
+
   it("adds a brand once, whatever its case", async () => {
     api.fetchBrands.mockResolvedValue([
       { id: "b1", name: "Lavazza", has_logo: false, is_active: false },
@@ -180,6 +194,25 @@ describe("SellAddMenu", () => {
       })
     )
     expect(properties.createCustomProperty).not.toHaveBeenCalled()
+  })
+
+  it("adds the tag to the multi-select Tags when another field shares the name", async () => {
+    properties.fetchCustomProperties.mockResolvedValue({
+      properties: [
+        tagsField({ id: "old", property_type: "text", options: [] }),
+        tagsField(),
+      ],
+    })
+    properties.changeCustomProperty.mockResolvedValue(tagsField())
+    renderMenu()
+    await name(/New tag/, "Spicy")
+    await waitFor(() =>
+      expect(properties.changeCustomProperty).toHaveBeenCalledWith(
+        "tags",
+        expect.objectContaining({ name: "Tags" })
+      )
+    )
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it("says when the tag is there or the Tags field takes no choices", async () => {

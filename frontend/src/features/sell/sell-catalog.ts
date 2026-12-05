@@ -48,23 +48,29 @@ export type SellCatalogSection = {
 }
 
 /**
- * The shop's catalog sections in menu order, each with how many items it
- * sells. Items without a section gather under Other, after the rest.
+ * The shop's catalog sections in menu order, each with how many product
+ * cards it shows (a product's sizes share one card). Items without a
+ * section gather under Other, after the rest.
  */
 export function catalogSections(
   variants: readonly SellVariant[]
 ): SellCatalogSection[] {
   const sections = new Map<string, SellCatalogSection & { order: number }>()
+  // Each product counts once in a section, however many sizes it has.
+  const counted = new Set<string>()
   let unsorted = 0
   for (const variant of variants) {
     if (!variant.is_active) continue
+    const place = variant.category_id ?? NO_SECTION
+    const first = !counted.has(`${place}:${variant.product_id}`)
+    counted.add(`${place}:${variant.product_id}`)
     if (!variant.category_id) {
-      unsorted += 1
+      if (first) unsorted += 1
       continue
     }
     const found = sections.get(variant.category_id)
     if (found) {
-      found.count += 1
+      if (first) found.count += 1
       continue
     }
     sections.set(variant.category_id, {
@@ -242,15 +248,27 @@ export function sortCatalog(
 ): SellVariant[] {
   // The till's list comes in menu order, so a stable sort keeps it within
   // a section.
-  const compare =
-    sort === "name"
-      ? byName
-      : sort === "price_asc"
-        ? byPrice(1)
-        : sort === "price_desc"
-          ? byPrice(-1)
-          : byMenu
-  return [...variants].sort(compare)
+  if (sort === "price_asc" || sort === "price_desc") {
+    // A product sorts by the price its card starts on, so a card's place
+    // matches the price it shows; its sizes stay together.
+    const compare = byPrice(sort === "price_asc" ? 1 : -1)
+    return groupSellProducts(variants)
+      .sort((left, right) => compare(defaultSize(left), defaultSize(right)))
+      .flatMap((product) => product.sizes)
+  }
+  return [...variants].sort(sort === "name" ? byName : byMenu)
+}
+
+/** The filters typed letter by letter. */
+const TYPED_FILTERS: ReadonlySet<string> = new Set(["q", "min", "max"])
+
+/**
+ * Whether a change to the view is only typing a search or a price, which
+ * replaces the address entry; a new section, a chip or clearing the
+ * filters is a step Back can return to.
+ */
+export function isTypedFilterChange(patch: Partial<SellCatalogView>): boolean {
+  return Object.keys(patch).every((key) => TYPED_FILTERS.has(key))
 }
 
 /** How many filters the row has narrowing the section now. */

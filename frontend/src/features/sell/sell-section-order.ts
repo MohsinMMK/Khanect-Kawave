@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useMemo } from "react"
+import { useMemo, useRef } from "react"
 import { toast } from "@/lib/toast"
 
 import { useNavMemory } from "@/components/nav-memory"
@@ -79,6 +79,9 @@ export function useSellSections({
   const queryClient = useQueryClient()
   const businessAction = useBusinessAction()
   const memory = useNavMemory()
+  // Orders still saving: a failed one puts the menu back only when it is
+  // the last, so it does not undo a later move that is still on its way.
+  const saving = useRef(0)
   const variants = useQuery({
     queryKey: keys.sellVariants,
     queryFn: fetchSellVariants,
@@ -127,6 +130,7 @@ export function useSellSections({
           : item
       )
     )
+    saving.current += 1
     try {
       const all = await queryClient.fetchQuery({
         queryKey: keys.catalogCategories,
@@ -146,8 +150,12 @@ export function useSellSections({
       void queryClient.invalidateQueries({ queryKey: keys.catalogCategories })
       void queryClient.invalidateQueries({ queryKey: keys.sellVariants })
     } catch (error) {
-      queryClient.setQueryData(keys.sellVariants, before)
+      if (saving.current === 1)
+        queryClient.setQueryData(keys.sellVariants, before)
+      void queryClient.invalidateQueries({ queryKey: keys.sellVariants })
       toast.error(errorMessage(error, orderFailed))
+    } finally {
+      saving.current -= 1
     }
   }
 

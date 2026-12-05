@@ -1924,6 +1924,12 @@ export function SellWorkspace({
       setQuickKeyError("Wait for the cart to update, then tap again.")
       return
     }
+    // A card's + or an add-on panel can still reach an item marked sold out
+    // after it was added; it does not add (owner decision D5).
+    if (quickKeySoldOut(key)) {
+      setQuickKeyError(`${key.name} is sold out.`)
+      return
+    }
     const customerId = partyId
     const sequence = customerChangeSequence.current
     setQuickKeysBusy((count) => count + 1)

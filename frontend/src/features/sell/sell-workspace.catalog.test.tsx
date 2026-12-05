@@ -172,6 +172,29 @@ describe("sell photo cards", () => {
     ).toBeInTheDocument()
   })
 
+  it("keeps the keyboard on the card as Add turns into the stepper", async () => {
+    stubPhoneShop()
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    const grid = await browse(user)
+    within(grid).getByRole("button", { name: "Add Clear case" }).focus()
+    await user.keyboard("{Enter}")
+    await waitFor(() =>
+      expect(
+        within(grid).getByRole("button", { name: /Increase.*Clear case/i })
+      ).toHaveFocus()
+    )
+    within(grid)
+      .getByRole("button", { name: /Decrease.*Clear case|Remove Clear case/i })
+      .focus()
+    await user.keyboard("{Enter}")
+    await screen.findByRole("button", { name: "Cart 0 items" })
+    // The last line gone, the sale starts over at the scan field.
+    expect(
+      screen.getByRole("textbox", { name: "Search or scan" })
+    ).toHaveFocus()
+  })
+
   it("opens the device picker for a phone instead of adding it", async () => {
     const fetchMock = stubPhoneShop()
     renderSellWorkspace()

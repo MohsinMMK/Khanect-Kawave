@@ -283,8 +283,8 @@ export function SellCatalogTools({
 /**
  * The line under the section tabs (owner decision, 5 Dec 2026): how many
  * cards show, then the section's brands as chips with their logos, one
- * sideways line at every width. A section of one brand has no line; its
- * count is still heard.
+ * sideways line at every width. A section of one brand has no line unless
+ * a brand is chosen; its count is still heard.
  */
 export function SellCatalogBrands({
   view,
@@ -301,7 +301,9 @@ export function SellCatalogBrands({
 }) {
   const brands = catalogBrands(sectionItems)
   const count = `${shown} ${shown === 1 ? "item" : "items"}`
-  if (brands.length < 2)
+  // A brand still chosen (kept in the address, or from another section)
+  // keeps the line, so All brands can clear it.
+  if (brands.length < 2 && view.brand === undefined)
     return (
       <p aria-live="polite" className="sr-only">
         {count}

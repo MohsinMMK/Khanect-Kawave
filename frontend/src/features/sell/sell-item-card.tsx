@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react"
+import { memo, useLayoutEffect, useRef, type ReactNode } from "react"
 import {
   ArrowDown01Icon,
   Package01Icon,
@@ -379,6 +379,28 @@ function SellCardActions({
   onStep: (direction: 1 | -1) => void
   onAddons?: () => void
 }) {
+  const stepping = quantity !== null
+  // Add turns into the stepper (and the last − back into Add) under the
+  // pressed button, so its focus moves to the control now in its place.
+  const refocus = useRef(false)
+  const addRef = useRef<HTMLButtonElement>(null)
+  const stepperRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!refocus.current) return
+    refocus.current = false
+    const active = document.activeElement
+    if (active && active !== document.body) return
+    if (stepping)
+      // +, or − when a sold-out item turns + off.
+      [
+        ...(stepperRef.current?.querySelectorAll<HTMLButtonElement>(
+          "button:enabled"
+        ) ?? []),
+      ]
+        .at(-1)
+        ?.focus()
+    else addRef.current?.focus()
+  }, [stepping])
   return (
     <>
       {addons !== "none" && onAddons ? (
@@ -401,16 +423,29 @@ function SellCardActions({
         </Button>
       ) : null}
       {quantity !== null ? (
-        <CountStepper label={title} count={quantity} onStep={onStep} />
+        <CountStepper
+          ref={stepperRef}
+          label={title}
+          count={quantity}
+          onStep={(direction) => {
+            refocus.current = direction === -1 && Number(quantity) <= 1
+            onStep(direction)
+          }}
+          addDisabled={disabled}
+        />
       ) : (
         <Button
           type="button"
           variant="outline"
           size="sm"
           className="min-w-0 flex-1"
+          ref={addRef}
           aria-label={`Add ${title}`}
           disabled={disabled}
-          onClick={onAdd}
+          onClick={() => {
+            refocus.current = true
+            onAdd()
+          }}
         >
           <HugeiconsIcon icon={PlusSignIcon} aria-hidden="true" />
           {addText}

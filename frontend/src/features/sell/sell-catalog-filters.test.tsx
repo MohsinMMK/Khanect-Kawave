@@ -119,4 +119,20 @@ describe("SellCatalogBrands", () => {
     expect(screen.getByText("1 item")).toHaveClass("sr-only")
     expect(screen.queryByRole("group", { name: "Brand" })).toBeNull()
   })
+
+  it("keeps All brands to clear a brand the section does not sell", async () => {
+    const onChange = vi.fn()
+    render(
+      <SellCatalogBrands
+        view={{ brand: "Anker" }}
+        sectionItems={[item("a", "Cravings")]}
+        shown={0}
+        onChange={onChange}
+      />
+    )
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "All brands" }))
+    expect(onChange).toHaveBeenCalledWith({ brand: undefined })
+  })
 })

@@ -119,10 +119,14 @@ export function useSectionSaves() {
           "catalog_product",
           []
         )
-        const field = properties.find(
+        const named = properties.filter(
           (property) =>
             sameName(property.name, tagsName) || sameName(property.name, "Tags")
         )
+        // A multi-select of that name wins over another field sharing it.
+        const field =
+          named.find((property) => property.property_type === "multi_select") ??
+          named[0]
         if (field && field.property_type !== "multi_select") return "wrong-type"
         if (field?.options.some((option) => sameName(option.label, label)))
           return "exists"
