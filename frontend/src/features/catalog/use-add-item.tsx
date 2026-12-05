@@ -72,6 +72,7 @@ import {
   fetchCatalogBaseUnits,
   fetchCatalogCategories,
   fetchLookupPhoto,
+  lookupPhotoUrl,
   fetchProductTrims,
   fetchProducts,
   fetchVariants,
@@ -197,6 +198,15 @@ function filledValue(value: CustomPropertyValue | undefined) {
 function customKey(propertyId: string) {
   return `custom:${propertyId}`
 }
+
+/** The element id around a shop property's field on the page. */
+function customFieldId(propertyId: string) {
+  return `new-item-property-${propertyId}`
+}
+
+/** What can take the cursor inside an added row. */
+const FOCUSABLE =
+  "input:not([disabled]), textarea, select, button:not([disabled]), [tabindex]:not([tabindex='-1'])"
 
 const KIND_ICON: Record<NewItemKind, IconSvgElement> = {
   device: SmartPhone01Icon,
@@ -1093,7 +1103,8 @@ export function useAddItem({
         specifications: filledSpecs,
         photos: match.photos,
       })
-      setPhotoChoice(match.photos[0]?.url ?? null)
+      // A photo staff picked themselves stays; they can still choose one.
+      setPhotoChoice(photoFile ? null : (match.photos[0]?.url ?? null))
     }
     return { filled, newBrand }
   }
@@ -1852,7 +1863,9 @@ export function useAddItem({
       picture={
         isService ? undefined : (
           <RecordNewPicture
-            photoUrl={photoFileUrl ?? photoChoice}
+            photoUrl={
+              photoFileUrl ?? (photoChoice ? lookupPhotoUrl(photoChoice) : null)
+            }
             alt={title.value.trim() || title.placeholder}
             fallbackIcon={KIND_ICON[kind]}
             disabled={pending}
@@ -2256,8 +2269,12 @@ export function useAddItem({
   const itemPropertyList = isService
     ? []
     : editableProperties(itemProperties.data?.properties)
+  // After a save made the product but not the item, that product is chosen;
+  // its properties still go on it when the save is tried again.
+  const makingProduct =
+    creatingProduct || Boolean(product && product.id === createdProduct?.id)
   const productPropertyList =
-    isService || !creatingProduct
+    isService || !makingProduct
       ? []
       : editableProperties(productProperties.data?.properties)
   const propertyShown = (property: CustomProperty) =>
@@ -2272,7 +2289,10 @@ export function useAddItem({
     return (
       <RecordFieldRow key={property.id} label={column.label} icon={column.icon}>
         <DatabasePropertyValue inset="field">
-          {column.cell(customDraft, true)}
+          {/* Found by id when "Add a property" adds it, to take the cursor. */}
+          <div id={customFieldId(property.id)} className="contents">
+            {column.cell(customDraft, true)}
+          </div>
         </DatabasePropertyValue>
       </RecordFieldRow>
     )
@@ -2287,7 +2307,12 @@ export function useAddItem({
     const id = focusAdded.current
     if (!id) return
     focusAdded.current = null
-    document.getElementById(id)?.focus()
+    const field = document.getElementById(id)
+    // A shop property's cell is a wrapper; its first control takes the cursor.
+    const control = field?.matches(FOCUSABLE)
+      ? field
+      : field?.querySelector<HTMLElement>(FOCUSABLE)
+    control?.focus()
   }, [addedRows, newProductName])
   function addRow(key: string, fieldId: string | null) {
     focusAdded.current = fieldId
@@ -2304,7 +2329,9 @@ export function useAddItem({
     list.map((property) => (
       <DropdownMenuItem
         key={property.id}
-        onClick={() => addRow(customKey(property.id), null)}
+        onClick={() =>
+          addRow(customKey(property.id), customFieldId(property.id))
+        }
       >
         <HugeiconsIcon
           icon={PROPERTY_TYPES[property.property_type].icon}

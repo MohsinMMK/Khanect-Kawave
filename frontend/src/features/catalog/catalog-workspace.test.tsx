@@ -425,6 +425,7 @@ function stubCatalog({
   images = [],
   failWrite = () => null,
   itemProperties = [],
+  productProperties = [],
 }: {
   products?: typeof catalogProducts
   variants?: typeof catalogVariants
@@ -444,6 +445,8 @@ function stubCatalog({
   failWrite?: (path: string, body: unknown) => Response | null
   /** The shop's own item properties. */
   itemProperties?: CustomProperty[]
+  /** The shop's own product properties. */
+  productProperties?: CustomProperty[]
 } = {}) {
   const writes: CatalogWrite[] = []
   // Accepted writes show up in later reads, as they would from the API.
@@ -504,12 +507,14 @@ function stubCatalog({
         if (failure) return failure
         return acceptCatalogWrite(served, path, body)
       }
-      // The shop has only the item properties a test gives it.
+      // The shop has only the properties a test gives it.
       if (url.includes("/api/custom-properties?"))
         return json({
           properties: url.includes("record_kind=catalog_item")
             ? itemProperties
-            : [],
+            : url.includes("record_kind=catalog_product")
+              ? productProperties
+              : [],
           values: {},
           records: {},
           back_links: [],
@@ -1088,6 +1093,12 @@ describe("CatalogWorkspace", () => {
     ).not.toBeInTheDocument()
     await user.click(
       within(menu).getByRole("menuitem", { name: /Under warranty/ })
+    )
+    // The added row takes the cursor.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: "Under warranty" })
+      ).toHaveFocus()
     )
     await user.click(
       await screen.findByRole("checkbox", { name: "Under warranty" })
@@ -1893,6 +1904,47 @@ describe("CatalogWorkspace", () => {
       "POST /api/products/product-new/variants",
       "POST /api/products/product-new/variants",
     ])
+  })
+
+  it("still saves the new product's own properties when the item is saved again", async () => {
+    let failVariant = true
+    const writes = stubCatalog({
+      brands: [managedBrands[0]],
+      productProperties: [
+        itemProperty({
+          id: "property-imported",
+          record_kind: "catalog_product",
+          name: "Imported",
+        }),
+      ],
+      failWrite: (path) => {
+        if (!path.endsWith("/variants") || !failVariant) return null
+        failVariant = false
+        return json({ error: { code: "conflict", message: "Code taken" } }, 409)
+      },
+    })
+    const user = userEvent.setup()
+    renderCatalog()
+    await startAddItem(user, /^Device/)
+    await user.type(screen.getByLabelText("Product name"), "Phone")
+    await user.click(screen.getByRole("combobox", { name: "Brand" }))
+    await user.click(await screen.findByRole("option", { name: "Apple" }))
+    await user.type(screen.getByLabelText("Color"), "Blue")
+    await user.click(screen.getByRole("button", { name: "Add a property" }))
+    await user.click(await screen.findByRole("menuitem", { name: /Imported/ }))
+    await user.click(await screen.findByRole("checkbox", { name: "Imported" }))
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+
+    expect(await screen.findByText("Code taken")).toBeInTheDocument()
+    // The product now exists and is chosen; its property stays on the page.
+    expect(screen.getByRole("checkbox", { name: "Imported" })).toBeChecked()
+    await user.click(screen.getByRole("button", { name: "Save item" }))
+    await screen.findByRole("complementary", { name: "Blue, item page" })
+    expect(writes).toContainEqual({
+      method: "PUT",
+      path: "/api/custom-properties/property-imported/values/product-new",
+      body: { value: true },
+    })
   })
 
   it("says when the item saved but its price did not", async () => {
