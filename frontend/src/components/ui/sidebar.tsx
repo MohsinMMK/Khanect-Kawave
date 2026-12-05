@@ -673,7 +673,7 @@ function SidebarGroupAction({
     props: mergeProps<"button">(
       {
         className: cn(
-          "absolute end-3.5 top-3.5 flex aspect-square w-6 items-center justify-center rounded-lg p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden group-data-[collapsible=icon]:hidden after:absolute after:-inset-3 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 in-data-[size=compact]:top-2.5 aria-expanded:bg-sidebar-accent md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+          "absolute end-3.5 top-3.5 flex aspect-square w-6 items-center justify-center rounded-lg p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden after:absolute after:-inset-3 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 in-data-[size=compact]:top-2.5 aria-expanded:bg-sidebar-accent md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
           className
         ),
       },

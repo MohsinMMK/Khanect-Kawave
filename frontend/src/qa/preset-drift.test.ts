@@ -385,7 +385,12 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "Sidebar: group-data-[side=right]:border-s",
       "Sidebar: start-0",
       "SidebarContent: h-full",
-      "SidebarGroupAction (part removed)",
+      "SidebarGroupAction: [&>svg:not([class*='size-'])]:size-4",
+      "SidebarGroupAction: after:-inset-2",
+      "SidebarGroupAction: data-sidebar",
+      "SidebarGroupAction: data-slot",
+      "SidebarGroupAction: right-3",
+      "SidebarGroupAction: w-5",
       "SidebarGroupLabel: data-sidebar",
       "SidebarGroupLabel: data-slot",
       "SidebarGroupLabel: px-2",
@@ -429,7 +434,7 @@ const adaptedClasses: Record<string, { missing: string[]; reason: string }> = {
       "sidebarMenuButtonVariants: shadow-[0_0_0_1px_hsl(var(--sidebar-border))]",
     ],
     reason:
-      "keeps the app's frame, account row and 44px navigation rows, with 24px row actions",
+      "keeps the app's frame, account row and 44px navigation rows, with 24px row and group actions",
   },
   "table.tsx": {
     missing: ["TableCell: leading-none"],
