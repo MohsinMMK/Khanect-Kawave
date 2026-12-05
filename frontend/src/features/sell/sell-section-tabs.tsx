@@ -1,5 +1,4 @@
 import { useLayoutEffect, useMemo, useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   ArrowLeft01Icon,
@@ -14,7 +13,6 @@ import {
 
 import { MenuNameField } from "@/components/database/database-column-menu"
 import { BarTip } from "@/components/database/database-pills"
-import { errorMessage } from "@/components/form-utils"
 import { Button } from "@/components/ui/button"
 import { useDirection } from "@/components/ui/direction"
 import {
@@ -45,15 +43,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { menuSectionIcon } from "@/features/catalog/menu-sections"
-import {
-  createCatalogCategory,
-  updateCatalogCategory,
-  updateProduct,
-} from "@/lib/api"
-import { keys } from "@/lib/query-keys"
-import { toast } from "@/lib/toast"
-import type { CatalogCategory, SellVariant } from "@/lib/types"
-import { useBusinessAction } from "@/lib/use-business-action"
+import type { SellVariant } from "@/lib/types"
 
 import {
   ALL_SECTION,
@@ -62,6 +52,7 @@ import {
   SERVICES_SECTION,
 } from "./sell-catalog"
 import type { SellSections } from "./sell-section-order"
+import { sameName, useSectionSaves } from "./sell-section-saves"
 
 type SectionTab = {
   id: string
@@ -69,59 +60,6 @@ type SectionTab = {
   icon: Parameters<typeof HugeiconsIcon>[0]["icon"]
   /** A section of the shop's menu (Other included), which can be hidden. */
   section: boolean
-}
-
-const sameName = (left: string, right: string) =>
-  left.localeCompare(right, undefined, { sensitivity: "accent" }) === 0
-
-/** The saves behind the tabs' menu and "+", each refreshing the till's lists. */
-function useSectionSaves() {
-  const client = useQueryClient()
-  const businessAction = useBusinessAction()
-  const refresh = () => {
-    void client.invalidateQueries({ queryKey: keys.catalogCategories })
-    void client.invalidateQueries({ queryKey: keys.products })
-    void client.invalidateQueries({ queryKey: keys.sellVariants })
-  }
-  return {
-    async add(name: string): Promise<string | null> {
-      try {
-        const created = await businessAction(() =>
-          createCatalogCategory({ name })
-        )
-        client.setQueryData<CatalogCategory[]>(
-          keys.catalogCategories,
-          (current) => (current ? [...current, created] : current)
-        )
-        refresh()
-        return created.id
-      } catch (error) {
-        toast.error(errorMessage(error, "The section was not added."))
-        return null
-      }
-    },
-    async rename(id: string, name: string) {
-      try {
-        await businessAction(() => updateCatalogCategory(id, { name }))
-        refresh()
-      } catch (error) {
-        toast.error(errorMessage(error, "The new name was not saved."))
-      }
-    },
-    async moveProduct(productId: string, sectionId: string) {
-      try {
-        await businessAction(() =>
-          updateProduct(productId, { category_id: sectionId })
-        )
-        void client.invalidateQueries({ queryKey: keys.variants })
-        refresh()
-        return true
-      } catch (error) {
-        toast.error(errorMessage(error, "The item was not moved."))
-        return false
-      }
-    },
-  }
 }
 
 /**

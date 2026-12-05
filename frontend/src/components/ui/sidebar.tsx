@@ -628,14 +628,23 @@ function SidebarGroup({
 function SidebarGroupLabel({
   className,
   render,
+  size = "default",
   ...props
-}: useRender.ComponentProps<"div"> & React.ComponentProps<"div">) {
+}: useRender.ComponentProps<"div"> &
+  React.ComponentProps<"div"> & {
+    /**
+     * `lead`: the panel's main group (Home's Sell), a step up the text scale
+     * so it reads as the heading the other groups sit under.
+     */
+    size?: "default" | "lead"
+  }) {
   return useRender({
     defaultTagName: "div",
     props: mergeProps<"div">(
       {
         className: cn(
           "flex h-8 shrink-0 items-center rounded-lg px-3 text-xs font-medium text-sidebar-foreground ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-(--duration-moderate) ease-(--ease-standard) group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
+          size === "lead" && "pe-10 text-sm font-semibold",
           className
         ),
       },
@@ -645,6 +654,35 @@ function SidebarGroupLabel({
     state: {
       slot: "sidebar-group-label",
       sidebar: "group-label",
+    },
+  })
+}
+
+/**
+ * A group heading's own action, such as "+": the 24px target of a row's
+ * action, centred on the heading at the group's end. A closed sidebar has
+ * no heading, so the action goes with it.
+ */
+function SidebarGroupAction({
+  className,
+  render,
+  ...props
+}: useRender.ComponentProps<"button"> & React.ComponentProps<"button">) {
+  return useRender({
+    defaultTagName: "button",
+    props: mergeProps<"button">(
+      {
+        className: cn(
+          "absolute end-3.5 top-3.5 flex aspect-square w-6 items-center justify-center rounded-lg p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden group-data-[collapsible=icon]:hidden after:absolute after:-inset-3 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 in-data-[size=compact]:top-2.5 aria-expanded:bg-sidebar-accent md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+          className
+        ),
+      },
+      props
+    ),
+    render,
+    state: {
+      slot: "sidebar-group-action",
+      sidebar: "group-action",
     },
   })
 }
@@ -826,6 +864,7 @@ export {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,

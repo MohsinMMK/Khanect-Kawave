@@ -24,6 +24,7 @@ import {
   movedTo,
   SERVICES_SECTION,
 } from "@/features/sell/sell-catalog"
+import { SellAddMenu } from "@/features/sell/sell-add-menu"
 import { useSellSections } from "@/features/sell/sell-section-order"
 import { fetchPosQuickKeys, fetchSellVariants } from "@/lib/api"
 import { useSortableDrag } from "@/components/database/use-sortable-drag"
@@ -106,6 +107,7 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
@@ -815,18 +817,26 @@ function FoldingGroup({
  * so it asks for nothing; a role that cannot sell never has them and sees no
  * group. People who edit the catalog arrange the sections for the whole shop
  * (drag, or Move up and down in a row's menu); everyone can hide sections
- * from their own sidebar and show them again from Hidden.
+ * from their own sidebar and show them again from Hidden. Its heading is
+ * the panel's lead (5 Dec 2026), with a "+" for a new section, brand or tag.
  */
 function SellPanelGroup({
   servicesOn,
   canArrange,
+  canAddBrand,
+  canAddTag,
   onNavigate,
 }: {
   servicesOn: boolean
   canArrange: boolean
+  /** Catalog edit as the Owner or Accountant, who may add brands. */
+  canAddBrand: boolean
+  /** Catalog edit and table fields, for the items' Tags field. */
+  canAddTag: boolean
   onNavigate: () => void
 }) {
   const t = useT()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const folded = useSidebarFolded()
   const variants = useQuery({
@@ -857,6 +867,7 @@ function SellPanelGroup({
   // Shared with the Sell page's section tabs: the shop's order and the
   // person's hidden sections.
   const {
+    sections: allSections,
     shown: shownSections,
     hidden: hiddenSections,
     movable,
@@ -933,7 +944,18 @@ function SellPanelGroup({
   ]
   return (
     <SidebarGroup size="compact">
-      <PanelGroupLabel>{t("shell.sell")}</PanelGroupLabel>
+      <PanelGroupLabel size="lead">{t("shell.sell")}</PanelGroupLabel>
+      <SellAddMenu
+        trigger={<SidebarGroupAction aria-label={t("shell.sellAdd")} />}
+        sections={allSections}
+        canSection={canArrange}
+        canBrand={canAddBrand}
+        canTag={canAddTag}
+        onSectionOpen={(id) => {
+          void navigate({ to: "/sell", search: { section: id } })
+          onNavigate()
+        }}
+      />
       <SidebarGroupContent>
         <SidebarMenu ref={listRef}>
           {rows.map((row) => {
@@ -1617,6 +1639,15 @@ function AppSidebar({
                         <SellPanelGroup
                           servicesOn={Boolean(capabilities?.immediate_services)}
                           canArrange={can(user, "catalog_write")}
+                          canAddBrand={
+                            (user?.role === "owner" ||
+                              user?.role === "accountant") &&
+                            can(user, "catalog_write")
+                          }
+                          canAddTag={
+                            can(user, "catalog_write") &&
+                            can(user, "schema_manage")
+                          }
                           onNavigate={closeMobile}
                         />
                         <SidebarGroup size="compact">
