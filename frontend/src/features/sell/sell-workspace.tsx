@@ -349,6 +349,11 @@ type AddonsOpen = {
   withQuantity: boolean
   confirm: (options: CartLineOption[], quantity: string) => void
   cancel: () => void
+  /**
+   * A key the panel adds: tapped again on Add, so the add reads the customer
+   * and the cart as they are then, not as they were when the panel opened.
+   */
+  quickKey?: PosQuickKey
   /** Whether the panel has taken focus since it opened. */
   focused: boolean
 }
@@ -885,6 +890,31 @@ export function SellWorkspace({
         document.getElementById(toggle)?.focus({ preventScroll: true })
       })
   }
+  /**
+   * A panel's Add: closes it, then adds (`add`, else its key) or answers its
+   * waiting form. While the cart is changing it stays open and says so, so
+   * the choices are not lost.
+   */
+  function confirmAddons(
+    open: AddonsOpen,
+    options: CartLineOption[],
+    quantity: string,
+    add?: () => void
+  ) {
+    if (cartBusy && (add || open.quickKey)) {
+      const next = {
+        ...open,
+        message: "Wait for the cart to update, then add again.",
+      }
+      addonsRef.current = next
+      setAddons(next)
+      return
+    }
+    showAddons(null, true)
+    if (add) add()
+    else if (open.quickKey) tapQuickKey(open.quickKey, { options, quantity })
+    else open.confirm(options, quantity)
+  }
   function changeAddonDraft(draft: AddonDraft) {
     const current = addonsRef.current
     if (!current) return
@@ -1184,6 +1214,9 @@ export function SellWorkspace({
   function invalidateUnaddedItemDrafts() {
     clearAccessoryDraft()
     clearServiceDraft()
+    // An open add-on panel was priced for the sale as it was; a waiting form
+    // hears a cancel.
+    showAddons(null)
   }
 
   async function changeCustomer(nextPartyId: string) {
@@ -1643,13 +1676,16 @@ export function SellWorkspace({
     let options: CartLineOption[] | undefined
     if (!selectedPack) {
       accessoryAddInFlight.current = true
+      const sequence = customerChangeSequence.current
       try {
         const picked = await pickItemOptions(
           accessoryId,
           accessoryTitle,
           checked.value.unitPrice
         )
-        if (picked === null) return
+        // Its price was for the customer before the change.
+        if (picked === null || customerChangeSequence.current !== sequence)
+          return
         options = picked
       } catch (error) {
         setAccessoryPriceError(
@@ -1948,6 +1984,10 @@ export function SellWorkspace({
   function takeOneOff(variantId: string) {
     setAddedItemMessage("")
     setQuickKeyError(null)
+    if (cartBusy) {
+      setQuickKeyError("Wait for the cart to update, then tap again.")
+      return
+    }
     quickKeyQueue.current = quickKeyQueue.current.then(() => {
       const line = committedLines.current.find(
         (item): item is Extract<CartLine, { kind: "accessory" }> =>
@@ -1957,6 +1997,13 @@ export function SellWorkspace({
           !item.options?.length
       )
       if (!line) return
+      // A fixed discount could end up above the line; the cart checks it.
+      if (line.discount_amount) {
+        setQuickKeyError(
+          `${line.label} has a discount. Change its quantity in the cart.`
+        )
+        return
+      }
       const quantity = Number(line.quantity)
       if (Number.isInteger(quantity) && quantity > 1)
         flushSync(() =>
@@ -2006,11 +2053,13 @@ export function SellWorkspace({
           ) : undefined
         }
         withQuantity
+        message={open.message}
         onCancel={() => showAddons(null)}
-        onConfirm={(options, quantity) => {
-          showAddons(null, true)
-          pickCatalogItem(chosen, { options, quantity })
-        }}
+        onConfirm={(options, quantity) =>
+          confirmAddons(open, options, quantity, () =>
+            pickCatalogItem(chosen, { options, quantity })
+          )
+        }
       />
     )
   }
@@ -2064,7 +2113,8 @@ export function SellWorkspace({
       groups,
       draft: addonDraft(),
       withQuantity: true,
-      confirm: (options, quantity) => tapQuickKey(key, { options, quantity }),
+      quickKey: key,
+      confirm: () => {},
       cancel: () => {},
     })
   }
@@ -2084,11 +2134,11 @@ export function SellWorkspace({
         autoFocus={!open.focused}
         onFocused={markAddonsFocused}
         withQuantity
+        message={open.message}
         onCancel={() => showAddons(null)}
-        onConfirm={(options, quantity) => {
-          showAddons(null, true)
-          open.confirm(options, quantity)
-        }}
+        onConfirm={(options, quantity) =>
+          confirmAddons(open, options, quantity)
+        }
       />
     )
   }
@@ -2137,6 +2187,15 @@ export function SellWorkspace({
       showAddons(null, true)
       return
     }
+    const refuse = (message: string) => {
+      const next = { ...open, message }
+      addonsRef.current = next
+      setAddons(next)
+    }
+    if (checkoutPending) {
+      refuse("Wait for the cart to update, then save again.")
+      return
+    }
     const nextKey = optionsKey(options.map((option) => option.id))
     if (nextKey === lineOptionsKey(line)) {
       showAddons(null, true)
@@ -2153,9 +2212,22 @@ export function SellWorkspace({
       optionsKey: nextKey,
     })
     if (repeat.kind === "refused") {
-      const next = { ...open, message: repeat.message }
-      addonsRef.current = next
-      setAddons(next)
+      refuse(repeat.message)
+      return
+    }
+    // Joining the other line would drop this line's own discount, note or
+    // price check.
+    if (
+      repeat.kind === "merge" &&
+      (line.discount_amount ||
+        line.discount_percent ||
+        line.note ||
+        line.price_needs_confirmation ||
+        line.attention)
+    ) {
+      refuse(
+        `${line.label} is already in the cart with these add-ons. Change that line, or remove this line's discount or note first.`
+      )
       return
     }
     if (repeat.kind === "merge") {
@@ -2373,8 +2445,8 @@ export function SellWorkspace({
                 groups,
                 draft: { ...draft, quantity: Number(quantity) || 1 },
                 withQuantity: true,
-                confirm: (chosen, count) =>
-                  tapQuickKey(key, { options: chosen, quantity: count }),
+                quickKey: key,
+                confirm: () => {},
                 cancel: () => {},
               })
               return
@@ -4085,12 +4157,11 @@ export function SellWorkspace({
                           autoFocus={!addons.focused}
                           onFocused={markAddonsFocused}
                           withQuantity={addons.withQuantity}
+                          message={addons.message}
                           onCancel={() => showAddons(null)}
-                          onConfirm={(options, quantity) => {
-                            const open = addons
-                            showAddons(null, true)
-                            open.confirm(options, quantity)
-                          }}
+                          onConfirm={(options, quantity) =>
+                            confirmAddons(addons, options, quantity)
+                          }
                         />
                       ) : null}
                       {shownItemTab === "keys" && !catalogShown ? (

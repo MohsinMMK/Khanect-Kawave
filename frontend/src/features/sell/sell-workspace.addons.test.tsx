@@ -43,7 +43,11 @@ const made = {
 
 // A café: Americano in two sizes needs a milk and may take extras; a flat
 // white may take extras; water has none.
-function stubCafe({ milkRequired = true, withKeys = false } = {}) {
+function stubCafe({
+  milkRequired = true,
+  withKeys = false,
+  tableService = false,
+} = {}) {
   const fetchMock = vi.fn(async (input: string) => {
     if (withKeys && input.endsWith("/api/pos-quick-keys"))
       return json({
@@ -82,7 +86,22 @@ function stubCafe({ milkRequired = true, withKeys = false } = {}) {
       return json(foundationDateReadiness("2026-12-04"))
     if (input.endsWith("/api/auth/me"))
       return json({ id: "owner", username: "owner", role: "owner" })
-    if (input.endsWith("/api/settings")) return json(shopSettingsFixture())
+    if (input.endsWith("/api/settings"))
+      return json(
+        tableService
+          ? shopSettingsFixture({
+              business_profile: "restaurant",
+              capabilities: {
+                device_identity: false,
+                trade_ins: false,
+                warranties: false,
+                immediate_services: false,
+                delivery: false,
+                table_service: true,
+              },
+            })
+          : shopSettingsFixture()
+      )
     if (input.endsWith("/api/option-groups"))
       return json({
         can_edit: false,
@@ -340,6 +359,59 @@ describe("sell add-on panel", () => {
     )
     expect(within(cart).getByText("Whole")).toBeInTheDocument()
     expect(within(cart).getByLabelText(/Quantity for/)).toHaveValue("2")
+  })
+
+  it("keeps a line with a kitchen note apart instead of joining its twin", async () => {
+    stubCafe({ tableService: true })
+    renderSellWorkspace()
+    const user = userEvent.setup()
+    const grid = await browse(user)
+    const toggle = await within(grid).findByRole("button", {
+      name: "Add-ons for Americano",
+    })
+    for (const milk of [/Whole/, /Oat/]) {
+      await user.click(toggle)
+      const panel = await within(grid).findByRole("region", {
+        name: "Add-ons for Americano Small",
+      })
+      await user.click(within(panel).getByRole("button", { name: milk }))
+      await user.click(
+        within(panel).getByRole("button", { name: /Add to sale/ })
+      )
+      await waitFor(() => expect(within(grid).queryByRole("region")).toBeNull())
+    }
+    await openCart(user, 2)
+    const cart = screen.getByRole("list", { name: "Cart items" })
+    // The oat line carries a note for the kitchen.
+    await user.click(
+      within(cart).getAllByRole("button", { name: "Add note" })[1]
+    )
+    await user.type(
+      within(cart).getAllByRole("textbox", {
+        name: /Kitchen note for Americano/,
+      })[0],
+      "Extra hot{Enter}"
+    )
+
+    // Turned into the whole-milk line's twin, it would lose the note: the
+    // panel says so and keeps both lines.
+    await user.click(
+      within(cart).getAllByRole("button", { name: /Add-ons for Americano/ })[1]
+    )
+    const panel = await within(cart).findByRole("region", {
+      name: /Add-ons for Americano/,
+    })
+    await user.click(within(panel).getByRole("button", { name: /Whole/ }))
+    await user.click(within(panel).getByRole("button", { name: /Save/ }))
+    expect(
+      await within(panel).findByText(
+        /is already in the cart with these add-ons/
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(cart).getAllByRole("button", { name: /Add-ons for Americano/ })
+    ).toHaveLength(2)
+    expect(within(cart).getByDisplayValue("Extra hot")).toBeInTheDocument()
   })
 
   it("opens a key's panel under its own card, apart from another size's key", async () => {
