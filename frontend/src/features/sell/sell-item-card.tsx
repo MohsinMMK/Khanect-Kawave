@@ -315,7 +315,7 @@ function SellCardFrame({
         {metaRow ? (
           <span
             dir="auto"
-            className="mb-0.5 h-4 truncate text-xs text-muted-foreground"
+            className="mb-1 h-4 truncate text-xs text-muted-foreground"
           >
             {meta}
           </span>

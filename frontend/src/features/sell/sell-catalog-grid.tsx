@@ -34,9 +34,9 @@ import { useSellScroller } from "./sell-scroller"
 /** The card's inner padding on each side (p-3). */
 const CARD_PADDING = 12
 /** The fixed parts under a card's 4:3 cover, for the first estimate. */
-const CARD_BODY = 188
-/** The card's quiet line above its name (h-4 and mb-0.5). */
-const META_ROW = 18
+const CARD_BODY = 190
+/** The card's quiet line above its name (h-4 and mb-1). */
+const META_ROW = 20
 /** A list row's inner padding on each side (p-2). */
 const ROW_PADDING = 8
 /** A list row's height, one line or with its controls under it. */
