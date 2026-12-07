@@ -66,7 +66,7 @@ class RoutingTests(unittest.TestCase):
             "backend/src/domain/ledger.rs", "backend/src/domain/transaction_date.rs",
             "backend/migrations/9999_new.sql", "backend/Cargo.lock", "backend/Cargo.toml",
             "frontend/pnpm-lock.yaml", "frontend/package.json", "frontend/vite.config.ts",
-            "scripts/ci-plan.py", "scripts/ci-runner.py", ".github/workflows/verify.yml",
+            "scripts/ci-plan.py", "scripts/ci-gate.py", ".github/workflows/verify.yml",
             "DESIGN.md", "docs/fixture.json", "backend/build.rs", "new-unknown-file",
         ):
             with self.subTest(path=path):

@@ -56,9 +56,9 @@ def checked_binaries(compiled: Path) -> None:
 def stage_binaries(repository: Path, handoff: Path) -> None:
     """Copy the compiled release binaries out of the build cache for a later packaging job.
 
-    The compile job runs alongside the checks; packaging waits for them. Both run on the
-    VPS, so the binaries move over local disk with the commit and checksums that packaging
-    verifies.
+    The compile job runs alongside the checks; packaging waits for them. CI moves the staged
+    folder between the two runners as a GitHub artifact, with the commit and checksums that
+    packaging verifies.
     """
     compiled = release_binaries(repository)
     checked_binaries(compiled)
@@ -121,6 +121,10 @@ def package_release(repository: Path, destination: Path, compiled: "Path | None"
                         "migrations": migrations}, indent=2)
             + "\n", encoding="utf-8"
         )
+        # Modes are set here, not inherited: a GitHub artifact round trip drops them.
+        for path in [staging, *staging.rglob("*")]:
+            executable = path.is_dir() or path.parent == staging / "bin"
+            path.chmod(0o755 if executable else 0o644)
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open("xb") as output:
             with tarfile.open(fileobj=output, mode="w:gz") as archive:

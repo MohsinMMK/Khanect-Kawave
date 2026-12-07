@@ -17,9 +17,11 @@ concurrency:
   group: kawave-verify-${{ github.ref }}
   cancel-in-progress: true
 
+# Every job runs on a fresh GitHub-hosted runner. Rust build caches are saved from main only, so pull
+# requests restore main's cache and never fill the repository's cache quota with branch copies.
 jobs:
   plan:
-    runs-on: [self-hosted, kawave-vps]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -30,10 +32,6 @@ jobs:
       frontend: ${{ steps.select.outputs.frontend }}
       integration: ${{ steps.select.outputs.integration }}
       release: ${{ steps.select.outputs.release }}
-      frontend_runs_on: ${{ steps.runner.outputs.frontend_runs_on }}
-      any_runs_on: ${{ steps.runner.outputs.any_runs_on }}
-      docker_runs_on: ${{ steps.runner.outputs.docker_runs_on }}
-      integration_runs_on: ${{ steps.runner.outputs.integration_runs_on }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,54 +41,52 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/ci-plan.py
-      - name: Choose the runners
-        id: runner
-        # While the Mac's tailnet node is online the Mac runners take the frontend and integration
-        # lanes and shared jobs may use any free runner; otherwise everything stays on the VPS. A sleeping Mac can
-        # still look online to GitHub, so this check, not GitHub, decides. Leave the repository
-        # variable empty to keep every job on the VPS.
-        env:
-          KAWAVE_MAC_RUNNER_HOST: ${{ vars.KAWAVE_MAC_RUNNER_HOST }}
-        run: python3 scripts/ci-runner.py frontend-runner
 
   backend:
     needs: plan
     if: needs.plan.outputs.backend == 'true'
-    runs-on: [self-hosted, kawave-vps]
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    # A cold build and test run takes about 10 minutes.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Use this runner's own Rust install
-        # Runners on one machine never share ~/.cargo: a toolchain step could replace the cargo
-        # another job is running ("Text file busy").
-        run: python3 scripts/ci-runner.py rust-home
-      # No Swatinem/rust-cache on the persistent VPS runners: its cleanup deletes rustup from
-      # CARGO_HOME/bin, and the crate registry already stays on the runner between jobs.
       - uses: dtolnay/rust-toolchain@1.99.1
         with:
           components: rustfmt, clippy
-      - name: Use this runner's Rust build cache
-        run: python3 scripts/ci-runner.py rust-target
-      - name: Backend formatting, lint and unit tests
-        # On the VPS: one compile at a time, machine wide (scripts/ci-runner.py compile).
-        run: python3 scripts/ci-runner.py compile -- bash scripts/ci-checks.sh backend
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: backend
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Backend formatting
+        run: bash scripts/ci-checks.sh backend-format
+      - name: Backend lint
+        run: bash scripts/ci-checks.sh backend-lint
+      # The runner has about 6.8 GiB free and no swap. Compiling the library
+      # (about 2.3 GB) and its test harness (about 4.7 GB) at once runs it out
+      # of memory, so build the library first and the tests one crate at a time.
+      - name: Build the backend library
+        run: cargo build --locked --lib --manifest-path backend/Cargo.toml
+      - name: Backend unit tests
+        env:
+          CARGO_BUILD_JOBS: 1
+        run: bash scripts/ci-checks.sh backend-test
 
   frontend:
     needs: plan
     if: needs.plan.outputs.frontend == 'true'
-    runs-on: ${{ fromJSON(needs.plan.outputs.frontend_runs_on) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      # pnpm (from packageManager) and Node (from .node-version) in one step. The action empties
-      # `dest` first and keeps pnpm, Node and the pnpm store there, so each job gets its own: the VPS
-      # runners share one user and must not clear each other's. ci-checks.sh runs the install.
+      # pnpm (from packageManager) and Node (from .node-version) in one step, with the pnpm store
+      # cached on the lockfile. ci-checks.sh runs the install.
       - uses: pnpm/setup@v3
         with:
           working-directory: frontend
           node-version-file: .node-version
-          dest: ${{ runner.temp }}/setup-pnpm
           install: false
+          cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
       - name: Frontend formatting, lint, types, tests and build
         run: bash scripts/ci-checks.sh frontend
       - uses: actions/upload-artifact@v7
@@ -99,16 +95,10 @@ jobs:
           path: frontend/dist/
           retention-days: 1
           if-no-files-found: error
-      - name: Clean up this runner
-        if: always()
-        continue-on-error: true
-        run: python3 scripts/ci-runner.py sweep
 
-  # Jobs that need no Linux take any free runner while the Mac is awake; kawave-docker runners
-  # also have Rust, Docker and Chrome (the VPS runners and the owner's Mac runner).
   python:
     needs: plan
-    runs-on: ${{ fromJSON(needs.plan.outputs.any_runs_on) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -117,53 +107,60 @@ jobs:
 
   security:
     needs: plan
-    runs-on: ${{ fromJSON(needs.plan.outputs.docker_runs_on) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Use this runner's own Rust install
-        run: python3 scripts/ci-runner.py rust-home
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: pnpm/setup@v3
         with:
           working-directory: frontend
           node-version-file: .node-version
-          dest: ${{ runner.temp }}/setup-pnpm
           install: false
       - name: Install dependency auditor
-        # Persistent runners keep it on their path; compiling it takes longer than this job's limit on the VPS.
-        run: command -v cargo-audit >/dev/null || cargo install cargo-audit --locked
+        # A prebuilt binary: compiling cargo-audit on every run takes longer than this job's limit.
+        uses: taiki-e/install-action@v2.90.16
+        with:
+          tool: cargo-audit
       - name: Audit both dependency lockfiles
         run: bash scripts/ci-checks.sh security
 
   integration:
-    # Compiles its own tests instead of waiting for the backend checks: on the Mac the two run side by
-    # side; on the VPS the compile lock lets only one of them compile at a time.
+    # Compiles its own tests on its own runner instead of waiting for the backend checks.
     needs: plan
     if: needs.plan.outputs.integration == 'true'
-    runs-on: ${{ fromJSON(needs.plan.outputs.integration_runs_on) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
+      KHANECT_DOCUMENT_RENDERER_EXECUTABLE: /opt/google/chrome/chrome
     steps:
       - uses: actions/checkout@v7
-      - name: Use this runner's own Rust install
-        run: python3 scripts/ci-runner.py rust-home
+      - name: Require the runner image's Chrome and Docker
+        # The renderer needs an absolute, non-symlink Chrome; PostgreSQL lanes need Docker.
+        run: |
+          test -f "$KHANECT_DOCUMENT_RENDERER_EXECUTABLE" && test ! -L "$KHANECT_DOCUMENT_RENDERER_EXECUTABLE"
+          "$KHANECT_DOCUMENT_RENDERER_EXECUTABLE" --version
+          docker version --format 'Docker {{.Server.Version}}'
+          echo "$(nproc) CPUs"; free -h; df -h "$RUNNER_TEMP"
       - uses: dtolnay/rust-toolchain@1.99.1
-      - name: Use this runner's Rust build cache
-        run: python3 scripts/ci-runner.py rust-target
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: backend
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Same memory limit as the backend job: library first, then the tests one crate at a time.
+      - name: Build the backend library
+        run: cargo build --locked --lib --manifest-path backend/Cargo.toml
       - name: Compile and validate exhaustive integration inventory
-        # Lower priority: this starts with the frontend job (same Mac) and the backend checks
-        # (VPS, beside production), whose timing-sensitive tests should win the CPU.
-        # On the VPS it also waits for any other compile there (scripts/ci-runner.py compile).
-        run: nice -n 10 python3 scripts/ci-runner.py compile -- python3 scripts/ci-shards.py prepare --artifact-dir "${{ runner.temp }}/kawave-integration"
+        env:
+          CARGO_BUILD_JOBS: 1
+        run: python3 scripts/ci-shards.py prepare --artifact-dir "${{ runner.temp }}/kawave-integration"
       - name: Run every selected exact integration test in parallel lanes
         # Each lane owns one PostgreSQL container and runs one test at a time; each test gets its own
-        # database cloned from a migrated template. Per-job evidence directory: /tmp is shared.
+        # database cloned from a migrated template.
         env:
-          KHANECT_DOCUMENT_RENDERER_EXECUTABLE: ${{ runner.os == 'macOS' && '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' || '/opt/google/chrome/chrome' }}
           KHANECT_DOCUMENT_PDF_EVIDENCE_DIR: ${{ runner.temp }}/kawave-pdf-evidence
-        run: nice -n 10 python3 scripts/ci-shards.py run-lanes --artifact-dir "${{ runner.temp }}/kawave-integration"
+        run: python3 scripts/ci-shards.py run-lanes --artifact-dir "${{ runner.temp }}/kawave-integration"
       - name: Preserve owned renderer evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -177,7 +174,7 @@ jobs:
   verify:
     if: always()
     needs: [plan, backend, frontend, python, security, integration]
-    runs-on: [self-hosted, kawave-vps]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       CI_PLAN_JSON: ${{ needs.plan.outputs.plan }}
@@ -195,45 +192,35 @@ jobs:
       - uses: actions/checkout@v7
       - name: Reject failed classifiers, failed checks and unexpected skips
         run: python3 scripts/ci-gate.py
-      - name: Clean up this runner
-        # Integration and compile jobs are finished here, so machine-wide pruning is safe.
-        if: always()
-        continue-on-error: true
-        run: python3 scripts/ci-runner.py sweep
 
-  # The optimized build starts with the checks; only packaging waits for them to pass.
+  # The optimized build starts with the checks on its own runner; only packaging waits for them to pass.
   release-build:
-    # Waits for the backend checks: two from-scratch Rust compiles at once (clippy and tests beside
-    # the thin-LTO release build) fill the VPS's 8 GB and swap until production stops answering.
-    needs: [plan, backend]
-    if: >-
-      !cancelled() && needs.plan.outputs.release == 'true'
-      && contains(fromJSON('["success", "skipped"]'), needs.backend.result)
-    runs-on: [self-hosted, kawave-vps]
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04  # Same Ubuntu release (and glibc) as the production VPS.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - name: Use this runner's own Rust install
-        run: python3 scripts/ci-runner.py rust-home
       - uses: dtolnay/rust-toolchain@1.99.1
-      - name: Use this runner's Rust build cache
-        run: python3 scripts/ci-runner.py rust-target
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: backend
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Compile locked optimized Linux release
-        run: python3 scripts/ci-runner.py compile -- cargo build --locked --release --manifest-path backend/Cargo.toml --bins
-      - name: Hand the binaries to the packaging job on this disk
-        # Packaging runs on the VPS too, so local disk beats a GitHub artifact round trip. It still
-        # verifies the commit and every checksum.
-        run: |
-          handoff="$HOME/kawave-ci-handoff"
-          mkdir -p "$handoff"
-          find "$handoff" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} +
-          rm -rf "$handoff/$GITHUB_RUN_ID-release"
-          python3 scripts/package-release.py --stage-binaries "$handoff/$GITHUB_RUN_ID-release"
+        run: cargo build --locked --release --manifest-path backend/Cargo.toml --bins
+      - name: Stage the binaries with their commit and checksums
+        run: python3 scripts/package-release.py --stage-binaries "${{ runner.temp }}/kawave-release-binaries"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-binaries-${{ github.sha }}
+          path: ${{ runner.temp }}/kawave-release-binaries/
+          retention-days: 1
+          if-no-files-found: error
 
   release:
     needs: [plan, verify, frontend, release-build]
     if: needs.verify.result == 'success' && needs.release-build.result == 'success' && needs.plan.outputs.release == 'true'
-    runs-on: [self-hosted, kawave-vps]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -246,17 +233,19 @@ jobs:
         with:
           name: frontend-dist-${{ github.sha }}
           path: frontend/dist/
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-binaries-${{ github.sha }}
+          path: ${{ runner.temp }}/kawave-release-binaries/
       - name: Package application files only
+        # Checks the staged binaries' commit and every checksum; artifacts drop file modes, so
+        # packaging sets them.
         run: >-
           python3 scripts/package-release.py "${{ runner.temp }}/kawave-linux-${{ github.sha }}.tar.gz"
-          --staged-binaries "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID-release"
+          --staged-binaries "${{ runner.temp }}/kawave-release-binaries"
       - uses: actions/upload-artifact@v7
         with:
           name: kawave-linux-${{ github.sha }}
           path: ${{ runner.temp }}/kawave-linux-${{ github.sha }}.tar.gz
           retention-days: 14
           if-no-files-found: error
-      - name: Remove the handed-over binaries
-        # Only after a successful upload, so a rerun of this job alone can still package them.
-        continue-on-error: true
-        run: rm -rf "$HOME/kawave-ci-handoff/$GITHUB_RUN_ID-release"
