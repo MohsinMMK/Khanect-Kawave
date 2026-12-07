@@ -3,15 +3,17 @@
 set -euo pipefail
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if (( $# != 1 )); then
-  printf 'Usage: %s backend|frontend|python|security\n' "$0" >&2
+  printf 'Usage: %s backend|backend-format|backend-lint|backend-test|frontend|python|security\n' "$0" >&2
   exit 2
 fi
 case "$1" in
-  backend)
+  # `backend` runs all three; CI runs them as separate steps, so a stalled
+  # runner still shows which phase it stopped in.
+  backend | backend-format | backend-lint | backend-test)
     cd "$repository_root/backend"
-    cargo fmt --all -- --check
-    cargo clippy --locked --all-targets -- -D warnings
-    cargo test --locked
+    if [[ "$1" == backend || "$1" == backend-format ]]; then cargo fmt --all -- --check; fi
+    if [[ "$1" == backend || "$1" == backend-lint ]]; then cargo clippy --locked --all-targets -- -D warnings; fi
+    if [[ "$1" == backend || "$1" == backend-test ]]; then cargo test --locked; fi
     ;;
   frontend)
     cd "$repository_root/frontend"

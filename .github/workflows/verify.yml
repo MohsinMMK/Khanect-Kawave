@@ -46,7 +46,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.backend == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # A cold build and test run takes about 8 minutes.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.99.1
@@ -56,8 +57,12 @@ jobs:
         with:
           workspaces: backend
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Backend formatting, lint and unit tests
-        run: bash scripts/ci-checks.sh backend
+      - name: Backend formatting
+        run: bash scripts/ci-checks.sh backend-format
+      - name: Backend lint
+        run: bash scripts/ci-checks.sh backend-lint
+      - name: Backend unit tests
+        run: bash scripts/ci-checks.sh backend-test
 
   frontend:
     needs: plan

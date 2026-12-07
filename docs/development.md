@@ -214,7 +214,7 @@ Each source gets 3 seconds and the whole look-up 6, the last second of it kept f
 | `scripts/e2e-local.sh [--serve [--large] \| --update-looks] [-- playwright arguments]` | On a disposable runtime: the [screen appearance checks](#screen-appearance-checks), the browser journeys ([Browser journeys](#browser-journeys)), then the browser [speed checks](#speed-checks). `--update-looks` saves new screen pictures and stops. |
 | `scripts/load_large_shop.py` | Fills the journey runtime's empty database with the large shop; called by `e2e-local.sh` only ([Speed checks](#speed-checks)). |
 | `scripts/make-upgrade-shop.sh <commit>` | Saves a fictional shop as that commit's release left it, for the [upgrade tests](#upgrade-tests). |
-| `scripts/ci-checks.sh backend\|frontend\|python\|security` | Independent check lanes shared by local and CI runs. No runtime, dotenv or business DB. |
+| `scripts/ci-checks.sh backend\|frontend\|python\|security` | Independent check lanes shared by local and CI runs. No runtime, dotenv or business DB. `backend-format`, `backend-lint` and `backend-test` run one part of `backend`; CI runs them as separate steps. |
 | `scripts/ci-plan.py` | Conservative lane selection from Git history (`--base` locally, event payload in CI). |
 | `scripts/ci-gate.py` | Aggregate `verify` gate: rejects failed classifiers, failed checks and unexpected skips. |
 | `scripts/ci-shards.py prepare\|run-lanes` | Compiles the library test executable and validates the shard manifest, then runs the plan's exact ignored tests in parallel lanes, each with its own PostgreSQL container. |

@@ -38,6 +38,12 @@ class HostedWorkflowTests(unittest.TestCase):
             self.assertRegex(block, r"\n    runs-on: ubuntu-24\.04\b", name)
             self.assertRegex(block, r"\n    timeout-minutes: \d+", name)
 
+    def test_backend_phases_are_separate_steps(self):
+        backend = JOBS["backend"]
+        for lane in ("backend-format", "backend-lint", "backend-test"):
+            self.assertIn(f"run: bash scripts/ci-checks.sh {lane}\n", backend)
+        self.assertIn("timeout-minutes: 20\n", backend)
+
     def test_least_privilege(self):
         self.assertIn("permissions:\n  contents: read\n", WORKFLOW)
         self.assertEqual([name for name, block in JOBS.items() if "actions: read" in block], ["plan"])
