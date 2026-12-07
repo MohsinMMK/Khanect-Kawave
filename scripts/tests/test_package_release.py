@@ -121,6 +121,21 @@ class PackageReleaseTests(unittest.TestCase):
             assert asset is not None
             self.assertEqual(asset.read(), b"compiled test fixture")
 
+    def test_archive_modes_do_not_depend_on_the_staged_files(self) -> None:
+        handoff = self.stage()
+        # A GitHub artifact download leaves the binaries without their executable bit.
+        for binary in (handoff / "release").iterdir():
+            binary.chmod(0o600)
+        (self.root / "frontend" / "dist" / "index.html").chmod(0o600)
+        self.package_staged(handoff)
+        with tarfile.open(self.destination) as archive:
+            modes = {member.name: member.mode for member in archive if member.isfile()}
+            directories = {member.mode for member in archive if member.isdir()}
+        self.assertEqual({modes[name] for name in modes if name.startswith("bin/")}, {0o755})
+        self.assertEqual(modes["frontend/index.html"], 0o644)
+        self.assertEqual(modes["manifest.json"], 0o644)
+        self.assertEqual(directories, {0o755})
+
     def test_staged_binaries_from_another_commit_are_refused(self) -> None:
         handoff = self.stage()
         with self.assertRaisesRegex(ValueError, "different source commit"):
