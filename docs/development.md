@@ -371,6 +371,7 @@ Jobs: `plan` → `backend`, `frontend`, `python`, `security`, `integration` and,
 Every job runs on its own fresh GitHub-hosted `ubuntu-24.04` runner, so jobs run side by side and share only the run's artifacts and GitHub's caches (see [operations](operations.md#ci-runners)). `scripts/tests/test_ci_workflow.py` pins the job names, the runner, permissions, cache rules and the release artifacts.
 
 - `backend`, `integration` and `release-build` restore the Rust build cache (`Swatinem/rust-cache`, `workspaces: backend`), so unchanged dependencies are not recompiled. Only `main` saves it: a pull request builds on `main`'s cache and adds none of its own. `backend/build.rs` makes cargo rebuild when a migration file is added or removed, because `sqlx::migrate!` embeds both folders.
+- `backend` and `integration` build the backend library first, then compile the tests with `CARGO_BUILD_JOBS=1`. The hosted runner has about 6.8 GiB free and no swap; compiling the library (about 2.3 GB) and its test harness (about 4.7 GB) at once runs it out of memory and stalls or kills the job.
 - `frontend` and `security` get pnpm and Node from `pnpm/setup`; `frontend` restores the pnpm store (saved from `main` only), and `security` installs a prebuilt `cargo-audit`.
 
 Gate policy (`scripts/ci-gate.py`):

@@ -44,6 +44,16 @@ class HostedWorkflowTests(unittest.TestCase):
             self.assertIn(f"run: bash scripts/ci-checks.sh {lane}\n", backend)
         self.assertIn("timeout-minutes: 20\n", backend)
 
+    def test_test_builds_fit_the_runner_memory(self):
+        library = "run: cargo build --locked --lib --manifest-path backend/Cargo.toml\n"
+        for name, step in (("backend", "run: bash scripts/ci-checks.sh backend-test"),
+                           ("integration", "run: python3 scripts/ci-shards.py prepare")):
+            block = JOBS[name]
+            self.assertIn(library, block, name)
+            test_step = block.index(step)
+            self.assertLess(block.index(library), test_step, name)
+            self.assertIn("CARGO_BUILD_JOBS: 1", block[block.rindex("- name:", 0, test_step):test_step], name)
+
     def test_least_privilege(self):
         self.assertIn("permissions:\n  contents: read\n", WORKFLOW)
         self.assertEqual([name for name, block in JOBS.items() if "actions: read" in block], ["plan"])

@@ -46,7 +46,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.backend == 'true'
     runs-on: ubuntu-24.04
-    # A cold build and test run takes about 8 minutes.
+    # A cold build and test run takes about 10 minutes.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -61,7 +61,14 @@ jobs:
         run: bash scripts/ci-checks.sh backend-format
       - name: Backend lint
         run: bash scripts/ci-checks.sh backend-lint
+      # The runner has about 6.8 GiB free and no swap. Compiling the library
+      # (about 2.3 GB) and its test harness (about 4.7 GB) at once runs it out
+      # of memory, so build the library first and the tests one crate at a time.
+      - name: Build the backend library
+        run: cargo build --locked --lib --manifest-path backend/Cargo.toml
       - name: Backend unit tests
+        env:
+          CARGO_BUILD_JOBS: 1
         run: bash scripts/ci-checks.sh backend-test
 
   frontend:
@@ -141,7 +148,12 @@ jobs:
         with:
           workspaces: backend
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Same memory limit as the backend job: library first, then the tests one crate at a time.
+      - name: Build the backend library
+        run: cargo build --locked --lib --manifest-path backend/Cargo.toml
       - name: Compile and validate exhaustive integration inventory
+        env:
+          CARGO_BUILD_JOBS: 1
         run: python3 scripts/ci-shards.py prepare --artifact-dir "${{ runner.temp }}/kawave-integration"
       - name: Run every selected exact integration test in parallel lanes
         # Each lane owns one PostgreSQL container and runs one test at a time; each test gets its own
