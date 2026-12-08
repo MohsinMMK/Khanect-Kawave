@@ -6,7 +6,7 @@ Production topology, releases, backups, managed-business upgrades, hardware and 
 
 | Item | Value |
 | --- | --- |
-| Source of truth | `main` in the private repository <https://github.com/MohsinMMK/khanect-kawave> |
+| Source of truth | `main` in the private repository <https://github.com/MohsinMMK/Khanect-Kawave> |
 | Production URL | <https://kawave.khanect.com> (landing page at `/`, sign in at `/login`) |
 | Build artifacts | GitHub Actions → "Verify and package main" → `kawave-linux-<sha>` |
 | CI runners | GitHub-hosted `ubuntu-24.04` runners, one fresh machine per job; see [CI runners](#ci-runners) |
