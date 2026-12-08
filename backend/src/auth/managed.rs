@@ -16,7 +16,9 @@ use crate::auth::credentials::{
     normalize_email, validate_email_shape, verify_managed_or_dummy_async,
 };
 use crate::auth::rate_limit::{clear_login_failures, give_back_if_busy, reserve_login_attempt};
-use crate::auth::session::{NewSession, csrf_cookie, hash_token, random_token, session_cookie};
+use crate::auth::session::{
+    NewSession, csrf_cookie, hash_token, managed_session_token, random_token, session_cookie,
+};
 use crate::error::AppError;
 use crate::ids::new_id;
 use crate::tenancy::{CanonicalRole, ManagedSessionMeta};
@@ -451,7 +453,7 @@ pub async fn issue_managed_session(
         return Err(AppError::unauthenticated());
     }
     let session_id = new_id();
-    let raw_token = random_token();
+    let raw_token = managed_session_token();
     let csrf_token = random_token();
     crate::tenancy::register_managed_session_tx(
         &mut tx,
@@ -823,7 +825,7 @@ pub async fn switch_business(
         return Err(AppError::unauthenticated());
     }
     let session_id = new_id();
-    let raw_token = random_token();
+    let raw_token = managed_session_token();
     let csrf_token = random_token();
     crate::tenancy::register_managed_session_tx(
         &mut tx,

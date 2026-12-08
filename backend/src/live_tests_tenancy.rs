@@ -1276,6 +1276,45 @@ mod live {
             .unwrap();
         assert_eq!(me_b.status(), StatusCode::OK);
 
+        // A token minted with the managed prefix skips the legacy table and
+        // resolves through the directory; an unknown prefixed token is 401
+        // with no legacy fallback. The unprefixed cookie above still works.
+        let prefixed = crate::auth::session::managed_session_token();
+        let prefixed_csrf = crate::auth::session::random_token();
+        crate::tenancy::register_managed_session(
+            &pool,
+            &uuid::Uuid::new_v4().to_string(),
+            &crate::auth::session::hash_token(&prefixed),
+            &prefixed_csrf,
+            &member_b.identity_id,
+            &biz,
+            &member_b.actor_id,
+            1,
+            1,
+            std::time::Duration::from_secs(3600),
+        )
+        .await
+        .expect("register prefixed session");
+        let me_prefixed = router
+            .clone()
+            .oneshot(authed_get(
+                "/api/auth/me",
+                &format!("khanect_session={prefixed}; khanect_csrf={prefixed_csrf}"),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(me_prefixed.status(), StatusCode::OK);
+        let unknown = crate::auth::session::managed_session_token();
+        let me_unknown = router
+            .clone()
+            .oneshot(authed_get(
+                "/api/auth/me",
+                &format!("khanect_session={unknown}; khanect_csrf={prefixed_csrf}"),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(me_unknown.status(), StatusCode::UNAUTHORIZED);
+
         // Non-UUID identities cannot become actors (collision avoidance).
         assert!(
             crate::tenancy::project_actor(&ctx.pool, "actor-0123456789ab", CanonicalRole::Admin)

@@ -8,7 +8,9 @@ use serde::Serialize;
 use sqlx::PgPool;
 
 use crate::AppState;
-use crate::auth::session::{CSRF_COOKIE, SESSION_COOKIE, hash_token, tokens_match};
+use crate::auth::session::{
+    CSRF_COOKIE, SESSION_COOKIE, hash_token, is_managed_session_token, tokens_match,
+};
 use crate::db::require_pool;
 use crate::error::AppError;
 
@@ -377,17 +379,28 @@ async fn authenticate(parts: &Parts, state: &AppState) -> Result<AuthUser, AppEr
     let pool = require_pool(&state.database)?;
     let jar = CookieJar::from_headers(&parts.headers);
     let device = session_device(&parts.headers);
-    // Legacy policy stays separately authorized: pre-tenancy sessions
-    // resolve against the legacy pool first and keep legacy semantics.
-    // Only an authentication miss (unknown token) falls through to the
-    // managed directory; legacy infra errors (DB outage, saturation)
-    // propagate with their own status instead of masking as 401.
-    let user = match load_user_from_cookie(pool, &jar, device.as_deref()).await {
-        Ok(user) => user,
-        Err(error) if error.is_auth_failure() => {
-            load_managed_user(state, &jar, device.as_deref()).await?
+    // A token issued with the managed prefix can never be a legacy session
+    // (legacy tokens are plain base64url), so it goes straight to the managed
+    // directory and spends nothing on the legacy pool. Unprefixed tokens keep
+    // the original order: legacy policy stays separately authorized, so
+    // pre-tenancy sessions resolve against the legacy pool first. Only an
+    // authentication miss (unknown token) falls through to the managed
+    // directory, which still serves managed sessions issued before the
+    // prefix; legacy infra errors (DB outage, saturation) propagate with
+    // their own status instead of masking as 401.
+    let managed_token = jar
+        .get(SESSION_COOKIE)
+        .is_some_and(|cookie| is_managed_session_token(cookie.value()));
+    let user = if managed_token {
+        load_managed_user(state, &jar, device.as_deref()).await?
+    } else {
+        match load_user_from_cookie(pool, &jar, device.as_deref()).await {
+            Ok(user) => user,
+            Err(error) if error.is_auth_failure() => {
+                load_managed_user(state, &jar, device.as_deref()).await?
+            }
+            Err(error) => return Err(error),
         }
-        Err(error) => return Err(error),
     };
     crate::auth::business_context::BusinessContext::from_user(&user)?
         .require_expected(&parts.headers)?;

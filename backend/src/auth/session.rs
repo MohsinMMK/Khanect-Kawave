@@ -17,6 +17,22 @@ pub fn random_token() -> String {
     base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, bytes)
 }
 
+/// Marks a managed (control-plane) session token. `.` is outside the base64url
+/// alphabet `random_token` uses, so no legacy session token can carry it.
+pub const MANAGED_SESSION_PREFIX: &str = "km1.";
+
+/// A new managed session token: the prefix, then 32 random bytes. The prefix
+/// lets a request go straight to the managed directory instead of first
+/// missing in the legacy sessions table.
+pub fn managed_session_token() -> String {
+    format!("{MANAGED_SESSION_PREFIX}{}", random_token())
+}
+
+/// Whether a presented session token was issued as a managed one.
+pub fn is_managed_session_token(token: &str) -> bool {
+    token.starts_with(MANAGED_SESSION_PREFIX)
+}
+
 pub fn hash_token(token: &str) -> String {
     let digest = Sha256::digest(token.as_bytes());
     hex::encode(digest)
@@ -226,4 +242,28 @@ async fn sweep_in_batches(pool: &PgPool, delete: &'static str) -> Result<u64, Ap
         }
     }
     Ok(deleted)
+}
+
+#[cfg(test)]
+mod managed_token_tests {
+    use super::{is_managed_session_token, managed_session_token, random_token};
+
+    #[test]
+    fn managed_tokens_carry_the_prefix() {
+        let token = managed_session_token();
+        assert!(is_managed_session_token(&token));
+        assert_eq!(token.len(), "km1.".len() + 43);
+        assert_ne!(managed_session_token(), token);
+    }
+
+    #[test]
+    fn legacy_tokens_never_look_managed() {
+        // A legacy token is base64url without padding, which has no `.`, so
+        // it can never be routed past the legacy sessions table.
+        for _ in 0..256 {
+            let token = random_token();
+            assert!(!token.contains('.'));
+            assert!(!is_managed_session_token(&token));
+        }
+    }
 }
