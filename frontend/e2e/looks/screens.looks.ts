@@ -1,19 +1,20 @@
-import { fileURLToPath } from "node:url"
 import type { Locator, Page } from "@playwright/test"
 
 import { useLook } from "../support/accessibility"
 import { expect, test } from "../support/journey"
 import { publicPages, screens, settingsPages } from "../support/screens"
-import { expectNoRealDay, pinTheDay } from "../support/steady"
+import {
+  expectNoRealDay,
+  layOutWithoutScrollbars,
+  pinTheDay,
+  steadyStylePath,
+} from "../support/steady"
 
 // Screen appearance checks (docs/development.md, "Screen appearance checks").
 // Each screen is compared with its saved picture under `pictures/`, in light
 // and dark, at desktop and phone size. Reading only: nothing here saves or
 // posts. They run on the sample shop before any journey has posted into it.
 const themes = ["light", "dark"] as const
-// Lays every picture out without scrollbars, so a connected mouse cannot
-// move the screen (steady.css).
-const steady = fileURLToPath(new URL("./steady.css", import.meta.url))
 
 function slug(text: string): string {
   return text
@@ -34,7 +35,7 @@ for (const theme of themes) {
     await expectNoRealDay(page)
     await expect(page).toHaveScreenshot([theme, `${name}.png`], {
       mask: covered,
-      stylePath: steady,
+      stylePath: steadyStylePath,
     })
   }
 
@@ -48,6 +49,9 @@ for (const theme of themes) {
     test.beforeEach(async ({ page }) => {
       await useLook(page, { name: theme, language: "en", theme })
       await pinTheDay(page)
+      // No scrollbars from the first frame, so a connected mouse cannot move
+      // the screen (steady.css); the picture is taken with the same rules.
+      await layOutWithoutScrollbars(page)
     })
 
     test.afterEach(async ({ page }) => {
@@ -151,6 +155,7 @@ for (const theme of themes) {
         sidebarWidth: 30,
       })
       await pinTheDay(page)
+      await layOutWithoutScrollbars(page)
     })
 
     test.afterEach(async ({ page }) => {

@@ -1,9 +1,12 @@
-/* Applied only while a looks picture is taken (screens.looks.ts).
+/* Applied to every looks page from its first frame and again while the
+   picture is taken (layOutWithoutScrollbars in e2e/support/steady.ts).
    macOS's "Show scroll bars: Automatic" gives Chrome classic scrollbars
    while a mouse is connected and floating ones on a trackpad alone. A
    classic scrollbar, and the gutter `scrollbar-gutter: stable` keeps for it,
    takes about 11px, which moved every screen sideways. Without scrollbars
-   every picture is laid out as on a trackpad, whatever is plugged in. */
+   every picture is laid out as on a trackpad, whatever is plugged in. Giving
+   the rules only at picture time was too late for layouts measured once at
+   load, such as the Sell page's cart split. */
 *,
 ::before,
 ::after {

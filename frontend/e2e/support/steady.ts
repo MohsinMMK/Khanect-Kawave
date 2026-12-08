@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import { expect, type Page, type Route } from "@playwright/test"
 
 // The sample shop is made afresh on the day of each run, so every date on
@@ -187,4 +189,38 @@ export async function expectNoRealDay(page: Page): Promise<void> {
   const shown = await page.locator("body").innerText()
   const leaked = realDayTexts(new Date()).filter((text) => shown.includes(text))
   expect(leaked, "the real day is showing on a pictured screen").toEqual([])
+}
+
+/** The no-scrollbar rules every looks picture is laid out with. */
+export const steadyStylePath = fileURLToPath(
+  new URL("../looks/steady.css", import.meta.url)
+)
+
+/**
+ * Lays every later page out without scrollbars from its first frame
+ * (steady.css). Call before opening a page.
+ *
+ * Giving the rules only when the picture is taken is too late: a layout
+ * measured once when the page opens keeps what it measured. The Sell page
+ * turns its cart's 22rem into a share of the split at that moment, so a
+ * classic scrollbar's 11px at load left the divider about 5px out of place in
+ * the picture taken after the scrollbar was gone.
+ */
+export async function layOutWithoutScrollbars(page: Page): Promise<void> {
+  const rules = JSON.stringify(readFileSync(steadyStylePath, "utf8"))
+  // Before the first frame <html> may not exist yet; then it is awaited.
+  await page.addInitScript(`
+    const add = () => {
+      const style = document.createElement("style")
+      style.textContent = ${rules}
+      document.documentElement.append(style)
+    }
+    if (document.documentElement) add()
+    else
+      new MutationObserver((_, observer) => {
+        if (!document.documentElement) return
+        observer.disconnect()
+        add()
+      }).observe(document, { childList: true })
+  `)
 }
