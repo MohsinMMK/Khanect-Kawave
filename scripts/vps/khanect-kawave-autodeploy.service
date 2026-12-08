@@ -1,6 +1,6 @@
 [Unit]
 Description=Install new verified Khanect Kawave releases from GitHub (no migrations)
-Documentation=https://github.com/MohsinMMK/khanect-kawave/blob/main/docs/operations.md#automatic-deploys
+Documentation=https://github.com/MohsinMMK/Khanect-Kawave/blob/main/docs/operations.md#automatic-deploys
 After=network-online.target docker.service
 Wants=network-online.target
 

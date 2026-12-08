@@ -59,7 +59,7 @@ import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
 
-REPO = os.environ.get("KAWAVE_DEPLOY_REPO", "MohsinMMK/khanect-kawave")
+REPO = os.environ.get("KAWAVE_DEPLOY_REPO", "MohsinMMK/Khanect-Kawave")
 WORKFLOW = os.environ.get("KAWAVE_DEPLOY_WORKFLOW", "verify.yml")
 TOKEN_FILE = Path(os.environ.get("KAWAVE_DEPLOY_TOKEN_FILE", "/etc/khanect/kawave-autodeploy.token"))
 APP_ROOT = Path(os.environ.get("KAWAVE_DEPLOY_APP_ROOT", "/opt/khanect-kawave"))
