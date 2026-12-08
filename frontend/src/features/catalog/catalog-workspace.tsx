@@ -386,6 +386,9 @@ export function CatalogWorkspace({
   useEffect(() => {
     if (!restaurant || openedOnMenu.current) return
     openedOnMenu.current = true
+    // One-time default on first visit; the filters may be owned by the parent,
+    // so this cannot be an initial state.
+    // oxlint-disable-next-line react/set-state-in-effect
     if (filters.view === undefined) changeFilters({ view: "categories" })
     // changeFilters is a fresh function each render; this runs once.
     // eslint-disable-next-line react-hooks/exhaustive-deps

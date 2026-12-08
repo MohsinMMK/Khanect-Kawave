@@ -666,13 +666,14 @@ function CalendarAppInner({
 
   // a second zone reads ONE day's offsets — today's if visible, else the first (DST can differ by day)
   const gutterDate = gutterDateFor(view.days, view.todayIndex);
+  const gutterTime = gutterDate?.getTime();
   const gutterWidth = useMemo(
     () =>
       g.timeZones.length === 0
         ? GUTTER_WIDTH
         : multiZoneGutterWidth(g.timeZones, g.fromDisplay(atNoon(gutterDate)), g.timeZone),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [g, gutterDate?.getTime()],
+    [g, gutterTime],
   );
 
   // the event layer waits one render: placement depends on today + localStorage, unknowable on the server
@@ -851,11 +852,15 @@ function CalendarAppInner({
     [ssr, isClient, ready, isYear, coloured, range, g.displayZone],
   );
 
+  // registry is a stable Map from useRef: mutating it is the point, and the
+  // callback must keep one identity so element refs are not re-attached.
+  // oxlint-disable-next-line react/preserve-manual-memoization
   const registerNode = useCallback(
     (id: string, node: HTMLElement | null) => {
       if (node) registry.set(id, node);
       else registry.delete(id);
     },
+    // oxlint-disable-next-line react/preserve-manual-memoization
     [registry],
   );
 

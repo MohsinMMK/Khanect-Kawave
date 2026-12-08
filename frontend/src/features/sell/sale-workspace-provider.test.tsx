@@ -35,11 +35,37 @@ import {
 } from "./sell-workspace.test-support"
 import { shopSettingsFixture } from "@/test/shop-settings-fixtures"
 
-// The first load of the lazy workspace takes a moment, as a first download
-// does, so the loading sheet shows before the sale.
+// The first load of the lazy workspace waits, as a first download does, so
+// the loading sheet shows before the sale. The test support imports the
+// workspace up front, so the module itself is already loaded; the first
+// render suspends instead. The first test lets it through once it has seen
+// the sheet; a run of any other test alone waits a second.
+const workspaceGate = vi.hoisted(() => {
+  let release = () => {}
+  const opened = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let firstLoad: Promise<unknown> | undefined
+  return {
+    release: () => release(),
+    firstLoad: () =>
+      (firstLoad ??= Promise.race([
+        opened,
+        new Promise((resolve) => setTimeout(resolve, 1000)),
+      ])),
+  }
+})
 vi.mock("@/features/sell/sell-workspace", async (importOriginal) => {
-  await new Promise((resolve) => setTimeout(resolve, 50))
-  return importOriginal()
+  const actual =
+    await importOriginal<typeof import("@/features/sell/sell-workspace")>()
+  const { use } = await import("react")
+  function SellWorkspace(
+    props: React.ComponentProps<typeof actual.SellWorkspace>
+  ) {
+    use(workspaceGate.firstLoad())
+    return <actual.SellWorkspace {...props} />
+  }
+  return { ...actual, SellWorkspace }
 })
 
 vi.mock("@/lib/auth", () => ({
@@ -245,8 +271,10 @@ describe("global sale workspace", () => {
         document.querySelector(
           '[data-slot="sell-page"] [aria-label="Preparing new sale"]'
         )
-      )
+      ) {
         sawLoading = true
+        workspaceGate.release()
+      }
     })
     observer.observe(document.body, {
       subtree: true,
