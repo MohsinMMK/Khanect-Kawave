@@ -197,6 +197,8 @@ export function EventPanel({
   const master = event.source;
   const series = Boolean(rrule) && occurrence !== undefined;
   const stepper = series && Boolean(onSelectOccurrence);
+  const exdatesKey = exdatesOf(master).join(",");
+  const occurrenceStart = occurrence?.start;
   const neighbours = useMemo(
     () =>
       occurrence
@@ -207,7 +209,7 @@ export function EventPanel({
         : { prev: null, next: null },
     // keyed on the fields the walk reads, not the master's identity (changes per keystroke)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [master.id, master.rrule, master.start, exdatesOf(master).join(","), occurrence?.start],
+    [master.id, master.rrule, master.start, exdatesKey, occurrenceStart],
   );
 
   const stepTo = (target: Occurrence | null) => {

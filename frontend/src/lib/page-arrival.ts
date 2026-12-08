@@ -21,7 +21,7 @@ export function usePageArrival(
     if (!element) return
     // Restart the fade when the next page comes before the last one ended.
     element.removeAttribute("data-page-arrival")
-    void element.offsetWidth
+    element.getBoundingClientRect() // force a reflow so the animation restarts
     element.setAttribute("data-page-arrival", "")
     const ended = (event: AnimationEvent) => {
       if (event.target === element) element.removeAttribute("data-page-arrival")
