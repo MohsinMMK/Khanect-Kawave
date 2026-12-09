@@ -8,6 +8,15 @@ import { useOptionalAuthUser } from "@/lib/auth"
  * folding groups they closed, and how they arranged each phone dock
  * (9 Dec 2026).
  *
+ * One hide/show model serves the whole panel (9 Dec 2026): `hiddenSell` holds
+ * hidden Sell sections, and `hiddenRows` the other hidden rows, as
+ * `page:<path>` for a page row and `group:<id>` for a whole group (`pinned`,
+ * `recent`, `sell`, `stock`). The rail, Home and Settings are never hidden,
+ * and hiding only changes what the panel lists: the phone dock, the command
+ * palette and the pin target ignore it. `resetSidebar` clears hidden rows,
+ * hidden Sell sections and closed groups (never pins, Recent or the dock) and
+ * hands back what it cleared, so Undo can put it back.
+ *
  * Entries live in `localStorage` under a key scoped by the signed-in user and
  * the current shop, so nothing is shared between staff or across businesses
  * and nothing reaches the server. When storage is unavailable or throws, the
@@ -47,10 +56,25 @@ type NavMemoryState = {
   recent: NavMemoryEntry[]
   /** Sell section ids hidden from Home's Sell group, in hiding order. */
   hiddenSell: string[]
+  /**
+   * Other rows hidden from the panel: `page:<path>` or `group:<id>`, in
+   * hiding order.
+   */
+  hiddenRows: string[]
   /** Folding groups the person closed; every group starts open. */
   closedGroups: string[]
   /** Phone dock arrangements by section; a section not here uses its default. */
   dock: Record<string, DockLayout>
+}
+
+/**
+ * What Reset sidebar cleared, so Undo can put it back: the hidden Sell
+ * sections, the other hidden rows and the groups the person had folded.
+ */
+export type SidebarSnapshot = {
+  hiddenSell: string[]
+  hiddenRows: string[]
+  closedGroups: string[]
 }
 
 /** What pinning did: added it, found it already pinned, or found no room. */
@@ -61,6 +85,8 @@ export const NAV_MEMORY_PINNED_MAX = 12
 export const NAV_MEMORY_RECENT_MAX = 8
 /** More than any shop's sections; a stale id only wastes a slot. */
 export const NAV_MEMORY_HIDDEN_MAX = 100
+/** Hidden panel rows and groups are few; a stale id only wastes a slot. */
+export const NAV_MEMORY_HIDDEN_ROWS_MAX = 60
 /** A pin's own name stays short enough to read in one sidebar row. */
 export const NAV_MEMORY_LABEL_MAX = 60
 const GROUPS_MAX = 20
@@ -82,6 +108,7 @@ const EMPTY_STATE: NavMemoryState = Object.freeze({
   pinned: [] as NavMemoryEntry[],
   recent: [] as NavMemoryEntry[],
   hiddenSell: [] as string[],
+  hiddenRows: [] as string[],
   closedGroups: [] as string[],
   dock: {} as Record<string, DockLayout>,
 })
@@ -210,14 +237,13 @@ function parseState(raw: string | null): NavMemoryState {
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
       return EMPTY_STATE
-    const { pinned, recent, hiddenSell, closedGroups, dock } = parsed as Record<
-      string,
-      unknown
-    >
+    const { pinned, recent, hiddenSell, hiddenRows, closedGroups, dock } =
+      parsed as Record<string, unknown>
     return {
       pinned: sanitizeList(pinned, NAV_MEMORY_PINNED_MAX, true),
       recent: sanitizeList(recent, NAV_MEMORY_RECENT_MAX),
       hiddenSell: sanitizeIds(hiddenSell, NAV_MEMORY_HIDDEN_MAX),
+      hiddenRows: sanitizeIds(hiddenRows, NAV_MEMORY_HIDDEN_ROWS_MAX),
       closedGroups: sanitizeIds(closedGroups, GROUPS_MAX),
       dock: sanitizeDock(dock),
     }
@@ -409,6 +435,68 @@ function withSellHidden(
   }
 }
 
+function withRowHidden(
+  state: NavMemoryState,
+  id: string,
+  hidden: boolean
+): NavMemoryState {
+  const has = state.hiddenRows.includes(id)
+  if (has === hidden) return state
+  if (hidden && state.hiddenRows.length >= NAV_MEMORY_HIDDEN_ROWS_MAX)
+    return state
+  return {
+    ...state,
+    hiddenRows: hidden
+      ? [...state.hiddenRows, id]
+      : state.hiddenRows.filter((item) => item !== id),
+  }
+}
+
+/** Shows everything again and opens every group; pins, Recent and docks stay. */
+function withSidebarReset(state: NavMemoryState): NavMemoryState {
+  if (
+    state.hiddenSell.length === 0 &&
+    state.hiddenRows.length === 0 &&
+    state.closedGroups.length === 0
+  )
+    return state
+  return { ...state, hiddenSell: [], hiddenRows: [], closedGroups: [] }
+}
+
+/**
+ * Puts what a reset cleared back, for Undo, keeping anything hidden or
+ * folded since (merge-safe, like `withRecentRestored`).
+ */
+function withSidebarRestored(
+  state: NavMemoryState,
+  snapshot: SidebarSnapshot
+): NavMemoryState {
+  const merge = (current: string[], saved: readonly string[], max: number) =>
+    sanitizeIds([...current, ...saved], max)
+  const hiddenSell = merge(
+    state.hiddenSell,
+    snapshot.hiddenSell,
+    NAV_MEMORY_HIDDEN_MAX
+  )
+  const hiddenRows = merge(
+    state.hiddenRows,
+    snapshot.hiddenRows,
+    NAV_MEMORY_HIDDEN_ROWS_MAX
+  )
+  const closedGroups = merge(
+    state.closedGroups,
+    snapshot.closedGroups,
+    GROUPS_MAX
+  )
+  if (
+    hiddenSell.length === state.hiddenSell.length &&
+    hiddenRows.length === state.hiddenRows.length &&
+    closedGroups.length === state.closedGroups.length
+  )
+    return state
+  return { ...state, hiddenSell, hiddenRows, closedGroups }
+}
+
 function withGroupOpen(
   state: NavMemoryState,
   id: string,
@@ -477,6 +565,17 @@ export function useNavMemory(): {
   /** Sell section ids this person hid from Home's Sell group and the Sell page's tabs. */
   hiddenSell: string[]
   setSellHidden: (id: string, hidden: boolean) => void
+  /** Other panel rows this person hid: `page:<path>` and `group:<id>`. */
+  hiddenRows: string[]
+  isRowHidden: (id: string) => boolean
+  setRowHidden: (id: string, hidden: boolean) => void
+  /**
+   * Shows every hidden row and Sell section and opens every folded group,
+   * and returns what it cleared (pins, Recent and docks stay).
+   */
+  resetSidebar: () => SidebarSnapshot
+  /** Puts what `resetSidebar` cleared back (Undo). */
+  restoreSidebar: (snapshot: SidebarSnapshot) => void
   /** Whether a folding group is open; every group starts open. */
   isGroupOpen: (id: string) => boolean
   setGroupOpen: (id: string, open: boolean) => void
@@ -490,7 +589,7 @@ export function useNavMemory(): {
     [scope]
   )
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-  const { pinned, recent, hiddenSell, closedGroups, dock } = state
+  const { pinned, recent, hiddenSell, hiddenRows, closedGroups, dock } = state
 
   const isPinned = useCallback(
     (href: string) => pinned.some((item) => item.href === href),
@@ -576,6 +675,34 @@ export function useNavMemory(): {
     },
     [scope]
   )
+  const isRowHidden = useCallback(
+    (id: string) => hiddenRows.includes(id),
+    [hiddenRows]
+  )
+  const setRowHidden = useCallback(
+    (id: string, hidden: boolean) => {
+      if (!scope) return
+      updateState(scope, (current) => withRowHidden(current, id, hidden))
+    },
+    [scope]
+  )
+  const resetSidebar = useCallback((): SidebarSnapshot => {
+    if (!scope) return { hiddenSell: [], hiddenRows: [], closedGroups: [] }
+    const current = readState(scope)
+    writeState(scope, withSidebarReset(current))
+    return {
+      hiddenSell: current.hiddenSell,
+      hiddenRows: current.hiddenRows,
+      closedGroups: current.closedGroups,
+    }
+  }, [scope])
+  const restoreSidebar = useCallback(
+    (snapshot: SidebarSnapshot) => {
+      if (!scope) return
+      updateState(scope, (current) => withSidebarRestored(current, snapshot))
+    },
+    [scope]
+  )
   const isGroupOpen = useCallback(
     (id: string) => !closedGroups.includes(id),
     [closedGroups]
@@ -615,6 +742,11 @@ export function useNavMemory(): {
       forgetRecent,
       hiddenSell,
       setSellHidden,
+      hiddenRows,
+      isRowHidden,
+      setRowHidden,
+      resetSidebar,
+      restoreSidebar,
       isGroupOpen,
       setGroupOpen,
       dockLayout,
@@ -635,6 +767,11 @@ export function useNavMemory(): {
       forgetRecent,
       hiddenSell,
       setSellHidden,
+      hiddenRows,
+      isRowHidden,
+      setRowHidden,
+      resetSidebar,
+      restoreSidebar,
       isGroupOpen,
       setGroupOpen,
       dockLayout,

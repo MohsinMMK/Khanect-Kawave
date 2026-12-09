@@ -66,6 +66,7 @@ import {
   PencilEdit01Icon,
   PinIcon,
   PinOffIcon,
+  Refresh01Icon,
   SearchIcon,
   Settings01Icon,
   Settings02Icon,
@@ -110,6 +111,7 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { requestPaletteOpen } from "@/components/command-palette/palette-bus"
@@ -165,6 +167,7 @@ import {
   pinLabel,
   showUndoToast,
   useNavPinActions,
+  useNavSidebarActions,
 } from "@/components/nav-pin-actions"
 import { Input } from "@/components/ui/input"
 import { AppFrame } from "@/components/app-frame"
@@ -546,6 +549,23 @@ function focusPanelAction(label: string) {
   })
 }
 
+/** Focuses the panel's Hidden (n) row once it has rendered. */
+function focusHiddenMenu() {
+  requestAnimationFrame(() => {
+    document
+      .querySelector<HTMLElement>("#sidebar-panel [data-hidden-menu]")
+      ?.focus()
+  })
+}
+
+/** Hide ids (nav memory `hiddenRows`): a page row, or a whole group. */
+function pageRowId(path: string): string {
+  return `page:${path}`
+}
+function groupRowId(id: string): string {
+  return `group:${id}`
+}
+
 /**
  * A pinned page shows its name in the current language; a pinned record
  * shows the name the person gave it, else its own.
@@ -807,6 +827,8 @@ type PinnedRow = {
   rename?: { name: string; current: string }
   /** The row's own button, without its action. */
   button: ReactNode
+  /** Hides the page from the sidebar; absent when it cannot be hidden. */
+  onHide?: () => void
 }
 
 /**
@@ -941,6 +963,16 @@ function PinnedList({ rows, after }: { rows: PinnedRow[]; after?: ReactNode }) {
                   />
                   {t("shell.unpinShort")}
                 </DropdownMenuItem>
+                {row.onHide ? (
+                  <DropdownMenuItem onClick={row.onHide}>
+                    <HugeiconsIcon
+                      icon={ViewOffIcon}
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                    {t("shell.hideFromSidebar")}
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </SidebarMenuItem>
@@ -1046,7 +1078,7 @@ function FoldingGroup({
   label: string
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** A heading action, such as Clear recent; shown while open. */
+  /** A heading action, such as a menu with Hide from sidebar. */
   action?: ReactNode
   children: ReactNode
 }) {
@@ -1063,12 +1095,230 @@ function FoldingGroup({
             className={`ms-1 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
           />
         </PanelGroupLabel>
-        {open ? action : null}
+        {action}
         <CollapsibleContent>
           <SidebarGroupContent>{children}</SidebarGroupContent>
         </CollapsibleContent>
       </SidebarGroup>
     </Collapsible>
+  )
+}
+
+/**
+ * A group heading's menu (9 Dec 2026): the group's own actions, such as
+ * Clear recent, then Hide from sidebar. It sits where a heading action does;
+ * `className` moves it along when another action holds the end (Sell's +).
+ */
+function GroupMenu({
+  groupId,
+  name,
+  canHide = true,
+  className,
+  children,
+}: {
+  groupId: string
+  name: string
+  /** False keeps the last rows of a panel from being hidden away. */
+  canHide?: boolean
+  className?: string
+  children?: ReactNode
+}) {
+  const t = useT()
+  const sidebar = useNavSidebarActions()
+  if (!canHide && !children) return null
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <SidebarGroupAction
+            aria-label={t("shell.groupMenu", { name })}
+            className={className}
+          />
+        }
+      >
+        <HugeiconsIcon
+          icon={MoreHorizontalIcon}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="w-52">
+        {children}
+        {canHide ? (
+          <DropdownMenuItem
+            onClick={() => {
+              sidebar.hide(groupRowId(groupId), name)
+              focusHiddenMenu()
+            }}
+          >
+            <HugeiconsIcon
+              icon={ViewOffIcon}
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            {t("shell.hideFromSidebar")}
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** The Sell page's open section, "" for none chosen, null away from it. */
+function sellSectionOf(state: {
+  location: { pathname: string; search: unknown }
+}): string | null {
+  if (state.location.pathname !== "/sell") return null
+  const section: unknown = (state.location.search as { section?: unknown })
+    .section
+  return typeof section === "string" ? section : ""
+}
+
+/**
+ * The panel's one Hidden (n) row (9 Dec 2026), at its foot, only while
+ * something is hidden. Its menu lists each hidden page, group and (on Home)
+ * Sell section with a Show action, then Reset sidebar. The closed strip
+ * leaves it out.
+ */
+function SidebarHiddenMenu({
+  entries,
+  includeSell,
+  canArrange,
+}: {
+  /** Hidden pages and groups of the shown panel, by their hide ids. */
+  entries: { id: string; name: string }[]
+  /** Home lists the Sell sections hidden from its Sell group too. */
+  includeSell: boolean
+  canArrange: boolean
+}) {
+  const t = useT()
+  const folded = useSidebarFolded()
+  const sidebar = useNavSidebarActions()
+  const openSection = useRouterState({ select: sellSectionOf })
+  const sell = useSellSections({
+    openSection,
+    canEdit: includeSell && canArrange,
+    orderFailed: t("shell.sellOrderFailed"),
+  })
+  const sellHidden = includeSell ? sell.hidden : []
+  const count = entries.length + sellHidden.length
+  if (count === 0 || folded) return null
+  return (
+    <SidebarGroup size="compact">
+      <SidebarGroupContent>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<SidebarMenuButton size="panel" data-hidden-menu="" />}
+              >
+                <HugeiconsIcon
+                  icon={ViewOffIcon}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                <span>{t("shell.hiddenCount", { count })}</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="w-56">
+                {entries.map((entry) => (
+                  <DropdownMenuItem
+                    key={entry.id}
+                    onClick={() => sidebar.show(entry.id)}
+                  >
+                    <HugeiconsIcon
+                      icon={ViewIcon}
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                    <span dir="auto">
+                      {t("shell.showRow", { name: entry.name })}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+                {sellHidden.map((section) => (
+                  <DropdownMenuItem
+                    key={section.id}
+                    onClick={() => sell.setHidden(section.id, false)}
+                  >
+                    <HugeiconsIcon
+                      icon={ViewIcon}
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                    <span dir="auto">
+                      {t("shell.showRow", { name: section.name })}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={sidebar.reset}>
+                  <HugeiconsIcon
+                    icon={Refresh01Icon}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                  {t("shell.resetSidebar")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  )
+}
+
+/**
+ * Right-click on the panel's empty background or a heading (never a link
+ * row, so the browser's "open in new tab" stays) opens this small menu at
+ * the pointer with Reset sidebar.
+ */
+function SidebarContextMenu({
+  at,
+  onClose,
+}: {
+  at: { x: number; y: number } | null
+  onClose: () => void
+}) {
+  const t = useT()
+  const sidebar = useNavSidebarActions()
+  if (!at) return null
+  const { x, y } = at
+  return (
+    <DropdownMenu
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DropdownMenuContent
+        align="start"
+        sideOffset={0}
+        className="w-48"
+        anchor={{
+          getBoundingClientRect: () => ({
+            x,
+            y,
+            top: y,
+            left: x,
+            right: x,
+            bottom: y,
+            width: 0,
+            height: 0,
+            toJSON: () => ({}),
+          }),
+        }}
+      >
+        <DropdownMenuItem onClick={sidebar.reset}>
+          <HugeiconsIcon
+            icon={Refresh01Icon}
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          {t("shell.resetSidebar")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -1086,6 +1336,7 @@ function SellPanelGroup({
   canArrange,
   canAddBrand,
   canAddTag,
+  hidden,
   onNavigate,
 }: {
   servicesOn: boolean
@@ -1094,12 +1345,13 @@ function SellPanelGroup({
   canAddBrand: boolean
   /** Catalog edit and table fields, for the items' Tags field. */
   canAddTag: boolean
+  /** Hidden from the sidebar (Hidden (n) brings it back); it still warms the till. */
+  hidden: boolean
   onNavigate: () => void
 }) {
   const t = useT()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const folded = useSidebarFolded()
   const variants = useQuery({
     queryKey: keys.sellVariants,
     queryFn: fetchSellVariants,
@@ -1117,20 +1369,12 @@ function SellPanelGroup({
     enabled: false,
   })
   // The page's section, or null away from the Sell page.
-  const onSellSection = useRouterState({
-    select: (state): string | null => {
-      if (state.location.pathname !== "/sell") return null
-      const section: unknown = (state.location.search as { section?: unknown })
-        .section
-      return typeof section === "string" ? section : ""
-    },
-  })
+  const onSellSection = useRouterState({ select: sellSectionOf })
   // Shared with the Sell page's section tabs: the shop's order and the
   // person's hidden sections.
   const {
     sections: allSections,
     shown: shownSections,
-    hidden: hiddenSections,
     movable,
     isHidden,
     setHidden,
@@ -1176,7 +1420,7 @@ function SellPanelGroup({
     onDrop: (id, to, order) => arrange(movedTo(order, order.indexOf(id), to)),
   })
 
-  if (!variants.data) return null
+  if (!variants.data || hidden) return null
   // As on the page: service keys go when Services are switched off.
   const hasKeys = (quickKeys.data?.pages ?? []).some((page) =>
     page.keys.some((key) => servicesOn || key.kind !== "service")
@@ -1236,6 +1480,7 @@ function SellPanelGroup({
           onNavigate()
         }}
       />
+      <GroupMenu groupId="sell" name={t("shell.sell")} className="end-10" />
       <SidebarGroupContent>
         <SidebarMenu ref={listRef}>
           {rows.map((row) => {
@@ -1359,41 +1604,6 @@ function SellPanelGroup({
               </SidebarMenuItem>
             )
           })}
-          {hiddenSections.length > 0 && !folded ? (
-            <SidebarMenuItem>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={<SidebarMenuButton size="panel" />}
-                >
-                  <HugeiconsIcon
-                    icon={ViewOffIcon}
-                    strokeWidth={1.8}
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {t("shell.sellHidden", { count: hiddenSections.length })}
-                  </span>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-56">
-                  {hiddenSections.map((section) => (
-                    <DropdownMenuItem
-                      key={section.id}
-                      onClick={() => setHidden(section.id, false)}
-                    >
-                      <HugeiconsIcon
-                        icon={ViewIcon}
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      />
-                      <span dir="auto">
-                        {t("shell.sellShow", { section: section.name })}
-                      </span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </SidebarMenuItem>
-          ) : null}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
@@ -1428,7 +1638,12 @@ function AppSidebar({
   const t = useT()
   const navigate = useNavigate()
   const memory = useNavMemory()
+  const sidebar = useNavSidebarActions()
   const [guideOpen, setGuideOpen] = useState(false)
+  // Where a right-click opened the Reset sidebar menu.
+  const [contextAt, setContextAt] = useState<{ x: number; y: number } | null>(
+    null
+  )
   // The command palette's Getting started row opens the guide.
   useEffect(() => subscribeGettingStarted(() => setGuideOpen(true)), [])
   const pathname = useRouterState({
@@ -1500,13 +1715,28 @@ function AppSidebar({
   )
   const shownPanel =
     visiblePanels.find((panel) => panel.id === shownPanelId) ?? visiblePanels[0]
-  const panelItems = shownPanel.items.filter((item) =>
+  // Hidden rows (9 Dec 2026) only thin out what this panel lists. The open
+  // page always shows, and Settings never hides.
+  const canHideHere = shownPanel.id !== "settings"
+  const pageHidden = (item: NavDestination) =>
+    canHideHere &&
+    memory.isRowHidden(pageRowId(item.to)) &&
+    !pathIsActive(pathname, item.to)
+  const accessibleItems = shownPanel.items.filter((item) =>
     canAccessDestination(item, role, capabilities)
   )
-  const groupItems =
+  const accessibleGroupItems =
     shownPanel.group?.items.filter((item) =>
       canAccessDestination(item, role, capabilities)
     ) ?? []
+  const panelItems = accessibleItems.filter((item) => !pageHidden(item))
+  const groupItems = accessibleGroupItems.filter((item) => !pageHidden(item))
+  // The fold (Stock) hides as a whole, except while one of its pages is open.
+  const foldHidden =
+    canHideHere &&
+    shownPanel.group !== undefined &&
+    memory.isRowHidden(groupRowId(shownPanel.group.id)) &&
+    !routeInGroup
   // Pinned pages leave their list and lead the panel in the order pinned.
   const pinOrder = new Map(
     memory.pinned.map((entry, index) => [entry.href, index])
@@ -1548,7 +1778,41 @@ function AppSidebar({
   const pinnedPanelItems = pinnedInOrder(panelItems)
   const pinnedGroupItems = pinnedInOrder(groupItems)
   const listItems = unpinnedItems(panelItems)
-  const foldItems = unpinnedItems(groupItems)
+  const foldItems = foldHidden ? [] : unpinnedItems(groupItems)
+  // Pages still listed: the last of them cannot be hidden.
+  const shownPageCount =
+    panelItems.length + pinnedGroupItems.length + foldItems.length
+  const pinnedHidden = canHideHere && memory.isRowHidden(groupRowId("pinned"))
+  const recentHidden = canHideHere && memory.isRowHidden(groupRowId("recent"))
+  // The Sell group stays while its page is open.
+  const sellHidden =
+    canHideHere &&
+    memory.isRowHidden(groupRowId("sell")) &&
+    !pathIsActive(pathname, "/sell")
+  const hiddenEntries = [
+    ...[...accessibleItems, ...accessibleGroupItems]
+      .filter(pageHidden)
+      .map((item) => ({ id: pageRowId(item.to), name: t(item.label) })),
+    ...(shownPanel.id === "home"
+      ? [
+          pinnedHidden
+            ? { id: groupRowId("pinned"), name: t("shell.pinned") }
+            : null,
+          recentHidden
+            ? { id: groupRowId("recent"), name: t("shell.recent") }
+            : null,
+          sellHidden ? { id: groupRowId("sell"), name: t("shell.sell") } : null,
+        ].filter((entry) => entry !== null)
+      : []),
+    ...(foldHidden && shownPanel.group
+      ? [
+          {
+            id: groupRowId(shownPanel.group.id),
+            name: t(shownPanel.group.label),
+          },
+        ]
+      : []),
+  ]
   const hasPinnedPages =
     pinnedPanelItems.length > 0 || pinnedGroupItems.length > 0
   const { groups: settingsGroups, visible: visibleSettingsSections } =
@@ -1649,6 +1913,11 @@ function AppSidebar({
               }
             : null
 
+  /** Hide is offered on every shown page but the open one and the last. */
+  function canHidePage(item: NavDestination): boolean {
+    return canHideHere && shownPageCount > 1 && !pathIsActive(pathname, item.to)
+  }
+
   function renderPageButton(item: NavDestination) {
     const active = pathIsActive(pathname, item.to)
     const label = t(item.label)
@@ -1673,11 +1942,23 @@ function AppSidebar({
       label: t(item.label),
       icon: item.icon,
       button: renderPageButton(item),
+      onHide: canHidePage(item)
+        ? () => {
+            sidebar.hide(pageRowId(item.to), t(item.label))
+            focusHiddenMenu()
+          }
+        : undefined,
     }))
   }
 
   function renderPageRow(item: NavDestination, pinnable: boolean) {
     const label = t(item.label)
+    // The open page shows even when hidden, with Show in place of Hide.
+    const showAgain =
+      canHideHere &&
+      memory.isRowHidden(pageRowId(item.to)) &&
+      pathIsActive(pathname, item.to)
+    const hideAction = canHidePage(item) || showAgain
     return (
       <SidebarMenuItem key={item.to}>
         {renderPageButton(item)}
@@ -1694,6 +1975,31 @@ function AppSidebar({
           >
             <HugeiconsIcon
               icon={PinIcon}
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+          </SidebarMenuAction>
+        ) : null}
+        {hideAction ? (
+          <SidebarMenuAction
+            showOnHover
+            aria-label={
+              showAgain
+                ? t("shell.showRow", { name: label })
+                : t("shell.hideRow", { name: label })
+            }
+            className={pinnable ? "end-8" : undefined}
+            onClick={() => {
+              if (showAgain) {
+                sidebar.show(pageRowId(item.to))
+                return
+              }
+              sidebar.hide(pageRowId(item.to), label)
+              focusHiddenMenu()
+            }}
+          >
+            <HugeiconsIcon
+              icon={showAgain ? ViewIcon : ViewOffIcon}
               strokeWidth={1.8}
               aria-hidden="true"
             />
@@ -1886,7 +2192,23 @@ function AppSidebar({
                 </SidebarMenu>
               ) : null}
             </SidebarHeader>
-            <SidebarContent className="group-data-[collapsible=icon]:overflow-auto">
+            <SidebarContent
+              className="group-data-[collapsible=icon]:overflow-auto"
+              onContextMenu={(event) => {
+                // Empty background and headings only: a link row keeps the
+                // browser's own menu (open in a new tab).
+                const target = event.target
+                if (!(target instanceof Element)) return
+                if (target.closest("a[href]")) return
+                if (
+                  !target.closest('[data-sidebar="group-label"]') &&
+                  target.closest("button, input, textarea, [role=menuitem]")
+                )
+                  return
+                event.preventDefault()
+                setContextAt({ x: event.clientX, y: event.clientY })
+              }}
+            >
               <nav aria-labelledby="sidebar-panel-title">
                 {shownPanel.id === "settings" ? (
                   settingsGroups.map((group) => (
@@ -1968,6 +2290,16 @@ function AppSidebar({
                         label={t(shownPanel.group.label)}
                         open={stockOpen}
                         onOpenChange={setStockOpen}
+                        action={
+                          <GroupMenu
+                            groupId={shownPanel.group.id}
+                            name={t(shownPanel.group.label)}
+                            canHide={
+                              canHideHere &&
+                              panelItems.length + pinnedGroupItems.length > 0
+                            }
+                          />
+                        }
                       >
                         <SidebarMenu>
                           {foldItems.map((item) => renderPageRow(item, true))}
@@ -1988,71 +2320,80 @@ function AppSidebar({
                             can(user, "catalog_write") &&
                             can(user, "schema_manage")
                           }
+                          hidden={sellHidden}
                           onNavigate={closeMobile}
                         />
-                        <SidebarGroup size="compact">
-                          <PanelGroupLabel>{t("shell.pinned")}</PanelGroupLabel>
-                          <SidebarGroupContent>
-                            {homePins.length > 0 ? (
-                              <PinnedList
-                                rows={homePinnedEntries.map((entry) => ({
-                                  href: entry.href,
-                                  label: navMemoryLabel(entry, t),
-                                  icon: navMemoryIcon(entry),
-                                  rename:
-                                    entry.kind === "page"
-                                      ? undefined
-                                      : {
-                                          name: entry.label,
-                                          current: pinLabel(entry),
-                                        },
-                                  button: <NavMemoryButton entry={entry} />,
-                                }))}
-                                after={
-                                  homePins.length > HOME_PINS_SHOWN ? (
-                                    <SidebarMenuItem>
-                                      <SidebarMenuButton
-                                        type="button"
-                                        size="panel"
-                                        tooltip={{
-                                          children: allPinsShown
-                                            ? t("shell.pinShowFewer")
-                                            : t("shell.pinShowAll", {
-                                                count: homePins.length,
-                                              }),
-                                          side: "inline-end",
-                                        }}
-                                        aria-expanded={allPinsShown}
-                                        onClick={() =>
-                                          setAllPinsShown((shown) => !shown)
-                                        }
-                                      >
-                                        <HugeiconsIcon
-                                          icon={MoreHorizontalIcon}
-                                          strokeWidth={1.8}
-                                          aria-hidden="true"
-                                        />
-                                        <span>
-                                          {allPinsShown
-                                            ? t("shell.pinShowFewer")
-                                            : t("shell.pinShowAll", {
-                                                count: homePins.length,
-                                              })}
-                                        </span>
-                                      </SidebarMenuButton>
-                                    </SidebarMenuItem>
-                                  ) : null
-                                }
-                              />
-                            ) : (
-                              <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground group-data-[collapsible=icon]:hidden">
-                                {t("shell.pinnedEmpty")}
-                              </p>
-                            )}
-                          </SidebarGroupContent>
-                        </SidebarGroup>
+                        {pinnedHidden ? null : (
+                          <SidebarGroup size="compact">
+                            <PanelGroupLabel>
+                              {t("shell.pinned")}
+                            </PanelGroupLabel>
+                            <GroupMenu
+                              groupId="pinned"
+                              name={t("shell.pinned")}
+                            />
+                            <SidebarGroupContent>
+                              {homePins.length > 0 ? (
+                                <PinnedList
+                                  rows={homePinnedEntries.map((entry) => ({
+                                    href: entry.href,
+                                    label: navMemoryLabel(entry, t),
+                                    icon: navMemoryIcon(entry),
+                                    rename:
+                                      entry.kind === "page"
+                                        ? undefined
+                                        : {
+                                            name: entry.label,
+                                            current: pinLabel(entry),
+                                          },
+                                    button: <NavMemoryButton entry={entry} />,
+                                  }))}
+                                  after={
+                                    homePins.length > HOME_PINS_SHOWN ? (
+                                      <SidebarMenuItem>
+                                        <SidebarMenuButton
+                                          type="button"
+                                          size="panel"
+                                          tooltip={{
+                                            children: allPinsShown
+                                              ? t("shell.pinShowFewer")
+                                              : t("shell.pinShowAll", {
+                                                  count: homePins.length,
+                                                }),
+                                            side: "inline-end",
+                                          }}
+                                          aria-expanded={allPinsShown}
+                                          onClick={() =>
+                                            setAllPinsShown((shown) => !shown)
+                                          }
+                                        >
+                                          <HugeiconsIcon
+                                            icon={MoreHorizontalIcon}
+                                            strokeWidth={1.8}
+                                            aria-hidden="true"
+                                          />
+                                          <span>
+                                            {allPinsShown
+                                              ? t("shell.pinShowFewer")
+                                              : t("shell.pinShowAll", {
+                                                  count: homePins.length,
+                                                })}
+                                          </span>
+                                        </SidebarMenuButton>
+                                      </SidebarMenuItem>
+                                    ) : null
+                                  }
+                                />
+                              ) : (
+                                <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground group-data-[collapsible=icon]:hidden">
+                                  {t("shell.pinnedEmpty")}
+                                </p>
+                              )}
+                            </SidebarGroupContent>
+                          </SidebarGroup>
+                        )}
                         {/* A run of look-alike icons would say nothing closed. */}
-                        {folded ? null : (
+                        {folded || recentHidden ? null : (
                           <FoldingGroup
                             label={t("shell.recent")}
                             open={recentOpen}
@@ -2060,26 +2401,30 @@ function AppSidebar({
                               memory.setGroupOpen("recent", open)
                             }
                             action={
-                              memory.recent.length > 0 ? (
-                                <SidebarGroupAction
-                                  aria-label={t("shell.recentClear")}
-                                  title={t("shell.recentClear")}
-                                  onClick={() => {
-                                    const cleared = memory.clearRecent()
-                                    showUndoToast(
-                                      t("shell.recentCleared"),
-                                      () => memory.restoreRecent(cleared),
-                                      t
-                                    )
-                                  }}
-                                >
-                                  <HugeiconsIcon
-                                    icon={Cancel01Icon}
-                                    strokeWidth={1.8}
-                                    aria-hidden="true"
-                                  />
-                                </SidebarGroupAction>
-                              ) : null
+                              <GroupMenu
+                                groupId="recent"
+                                name={t("shell.recent")}
+                              >
+                                {memory.recent.length > 0 ? (
+                                  <DropdownMenuItem
+                                    onClick={() => {
+                                      const cleared = memory.clearRecent()
+                                      showUndoToast(
+                                        t("shell.recentCleared"),
+                                        () => memory.restoreRecent(cleared),
+                                        t
+                                      )
+                                    }}
+                                  >
+                                    <HugeiconsIcon
+                                      icon={Cancel01Icon}
+                                      strokeWidth={1.8}
+                                      aria-hidden="true"
+                                    />
+                                    {t("shell.recentClear")}
+                                  </DropdownMenuItem>
+                                ) : null}
+                              </GroupMenu>
                             }
                           >
                             {memory.recent.length > 0 ? (
@@ -2100,10 +2445,21 @@ function AppSidebar({
                         )}
                       </>
                     ) : null}
+                    {canHideHere ? (
+                      <SidebarHiddenMenu
+                        entries={hiddenEntries}
+                        includeSell={shownPanel.id === "home" && !sellHidden}
+                        canArrange={can(user, "catalog_write")}
+                      />
+                    ) : null}
                   </>
                 )}
               </nav>
             </SidebarContent>
+            <SidebarContextMenu
+              at={contextAt}
+              onClose={() => setContextAt(null)}
+            />
             <SidebarFooter data-tour="account">
               <SidebarAccountMenu
                 userId={userId}

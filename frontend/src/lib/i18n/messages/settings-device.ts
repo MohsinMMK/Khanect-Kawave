@@ -8,6 +8,8 @@ export const settingsDeviceEn = {
 
   // Appearance
   "settings.appearance.resetDefaults": "Reset defaults",
+  "settings.appearance.sidebarItems": "Sidebar items",
+  "settings.appearance.resetSidebar": "Reset sidebar",
   "settings.appearance.storageUnavailable": "Device storage is unavailable",
   "settings.appearance.storageUnavailableHelp":
     "Changes apply now but are lost when you close the page.",

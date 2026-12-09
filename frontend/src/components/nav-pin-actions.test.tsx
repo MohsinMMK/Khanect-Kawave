@@ -7,7 +7,11 @@ import {
   useNavMemory,
   type NavMemoryEntry,
 } from "./nav-memory"
-import { NAV_MEMORY_TOAST, useNavPinActions } from "./nav-pin-actions"
+import {
+  NAV_MEMORY_TOAST,
+  useNavPinActions,
+  useNavSidebarActions,
+} from "./nav-pin-actions"
 
 const toastMock = vi.hoisted(() => {
   const toast = vi.fn() as ReturnType<typeof vi.fn> & {
@@ -133,5 +137,51 @@ describe("useNavPinActions", () => {
     expect(result.current.memory.pinned.map((item) => item.href)).toEqual(
       before
     )
+  })
+})
+
+describe("useNavSidebarActions", () => {
+  function renderSidebarActions() {
+    return renderHook(() => ({
+      actions: useNavSidebarActions(),
+      memory: useNavMemory(),
+    }))
+  }
+
+  it("hides a row with Undo that shows it again", () => {
+    const { result } = renderSidebarActions()
+    act(() => result.current.actions.hide("page:/quotes", "Quotes"))
+    expect(result.current.memory.isRowHidden("page:/quotes")).toBe(true)
+    expect(toastMock.mock.calls.at(-1)?.[0]).toBe("Quotes hidden.")
+    undoLast()
+    expect(result.current.memory.isRowHidden("page:/quotes")).toBe(false)
+  })
+
+  it("resets the sidebar with Undo, leaving pins alone", () => {
+    const { result } = renderSidebarActions()
+    act(() => void result.current.memory.pin(entry(1)))
+    act(() => {
+      result.current.memory.setRowHidden("group:recent", true)
+      result.current.memory.setSellHidden("hot", true)
+      result.current.memory.setGroupOpen("recent", false)
+    })
+    act(() => result.current.actions.reset())
+    expect(toastMock.mock.calls.at(-1)?.[0]).toBe("Sidebar reset.")
+    expect(result.current.memory.hiddenRows).toEqual([])
+    expect(result.current.memory.hiddenSell).toEqual([])
+    expect(result.current.memory.isGroupOpen("recent")).toBe(true)
+    expect(result.current.memory.isPinned(entry(1).href)).toBe(true)
+    undoLast()
+    expect(result.current.memory.hiddenRows).toEqual(["group:recent"])
+    expect(result.current.memory.hiddenSell).toEqual(["hot"])
+    expect(result.current.memory.isGroupOpen("recent")).toBe(false)
+  })
+
+  it("says so without Undo when there was nothing to reset", () => {
+    const { result } = renderSidebarActions()
+    act(() => result.current.actions.reset())
+    expect(toastMock).toHaveBeenLastCalledWith("Sidebar reset.", {
+      id: NAV_MEMORY_TOAST,
+    })
   })
 })

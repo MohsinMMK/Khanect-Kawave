@@ -107,3 +107,48 @@ export function useNavPinActions(): {
     [order, pin, toggle, unpin]
   )
 }
+
+/**
+ * Hiding rows from the sidebar panel and resetting it, as every surface does
+ * it (9 Dec 2026): hiding says so with Undo, and Reset sidebar shows every
+ * hidden row and Sell section and opens every folded group, with Undo. Pins,
+ * Recent and the phone dock stay as they are.
+ */
+export function useNavSidebarActions(): {
+  /** Hides a row or group (`page:<path>`, `group:<id>`) with Undo. */
+  hide: (id: string, name: string) => void
+  show: (id: string) => void
+  reset: () => void
+} {
+  const { setRowHidden, resetSidebar, restoreSidebar } = useNavMemory()
+  const t = useT()
+  const hide = useCallback(
+    (id: string, name: string) => {
+      setRowHidden(id, true)
+      showUndoToast(
+        t("shell.rowHidden", { name }),
+        () => setRowHidden(id, false),
+        t
+      )
+    },
+    [setRowHidden, t]
+  )
+  const show = useCallback(
+    (id: string) => setRowHidden(id, false),
+    [setRowHidden]
+  )
+  const reset = useCallback(() => {
+    const snapshot = resetSidebar()
+    const cleared =
+      snapshot.hiddenSell.length +
+        snapshot.hiddenRows.length +
+        snapshot.closedGroups.length >
+      0
+    if (!cleared) {
+      toast(t("shell.sidebarReset"), { id: NAV_MEMORY_TOAST })
+      return
+    }
+    showUndoToast(t("shell.sidebarReset"), () => restoreSidebar(snapshot), t)
+  }, [restoreSidebar, resetSidebar, t])
+  return useMemo(() => ({ hide, show, reset }), [hide, reset, show])
+}

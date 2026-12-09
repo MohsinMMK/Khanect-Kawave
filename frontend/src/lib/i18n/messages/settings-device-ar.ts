@@ -10,6 +10,8 @@ export const settingsDeviceAr: Record<keyof typeof settingsDeviceEn, string> = {
 
   // Appearance
   "settings.appearance.resetDefaults": "استعادة الإعدادات الافتراضية",
+  "settings.appearance.sidebarItems": "عناصر الشريط الجانبي",
+  "settings.appearance.resetSidebar": "إعادة ضبط الشريط الجانبي",
   "settings.appearance.storageUnavailable": "تخزين الجهاز غير متاح",
   "settings.appearance.storageUnavailableHelp":
     "تُطبَّق التغييرات الآن لكنها تضيع عند إغلاق الصفحة.",

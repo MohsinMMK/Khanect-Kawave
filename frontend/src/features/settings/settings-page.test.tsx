@@ -652,6 +652,43 @@ describe("Settings page sections", () => {
     expect(screen.getByRole("radio", { name: /System/i })).toBeChecked()
   })
 
+  it("resets the sidebar's hidden rows from Appearance and keeps pins", async () => {
+    mockSettingsApi()
+    const memoryKey = "kawave.nav-memory:u-owner:default"
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({
+        pinned: [{ href: "/invoices", label: "Invoices", kind: "page" }],
+        recent: [],
+        hiddenRows: ["page:/quotes", "group:recent"],
+        hiddenSell: ["cat-old"],
+        closedGroups: ["recent"],
+      })
+    )
+    const user = userEvent.setup()
+    renderSettings({ path: "/settings/appearance" })
+
+    await user.click(
+      await screen.findByRole("button", { name: "Reset sidebar" })
+    )
+    const saved = JSON.parse(
+      window.localStorage.getItem(memoryKey) ?? "{}"
+    ) as {
+      pinned: unknown[]
+      hiddenRows: string[]
+      hiddenSell: string[]
+      closedGroups: string[]
+    }
+    expect(saved.hiddenRows).toEqual([])
+    expect(saved.hiddenSell).toEqual([])
+    expect(saved.closedGroups).toEqual([])
+    expect(saved.pinned).toHaveLength(1)
+    // Reset defaults is a separate, untouched control.
+    expect(
+      screen.getByRole("button", { name: "Reset defaults" })
+    ).toBeDisabled()
+  })
+
   it("fails closed on a malformed settings response but keeps personal pages when the request fails", async () => {
     mockSettingsApi((url) => (url.endsWith("/api/settings") ? json([]) : null))
     const { unmount } = renderSettings()

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser } from "@/lib/types"
 import {
+  NAV_MEMORY_HIDDEN_ROWS_MAX,
   NAV_MEMORY_PINNED_MAX,
   NAV_MEMORY_LABEL_MAX,
   NAV_MEMORY_RECENT_MAX,
@@ -12,6 +13,7 @@ import {
   usePinTarget,
   useRecordRecent,
   type NavMemoryEntry,
+  type SidebarSnapshot,
 } from "./nav-memory"
 
 const authState: { user: AuthUser | null } = { user: null }
@@ -390,6 +392,137 @@ describe("useNavMemory", () => {
     signIn()
     hook.rerender()
     expect(hook.result.current.hiddenSell).toEqual([])
+  })
+
+  it("hides and shows panel rows and groups per person, and cleans stored ids", () => {
+    const user = signIn()
+    const hook = renderHook(() => useNavMemory())
+    expect(hook.result.current.hiddenRows).toEqual([])
+    expect(hook.result.current.isRowHidden("page:/today")).toBe(false)
+    act(() => {
+      hook.result.current.setRowHidden("page:/today", true)
+      hook.result.current.setRowHidden("group:recent", true)
+      hook.result.current.setRowHidden("page:/today", true)
+      hook.result.current.recordVisit(customer)
+    })
+    expect(hook.result.current.hiddenRows).toEqual([
+      "page:/today",
+      "group:recent",
+    ])
+    expect(hook.result.current.isRowHidden("group:recent")).toBe(true)
+    act(() => hook.result.current.setRowHidden("page:/today", false))
+    expect(hook.result.current.hiddenRows).toEqual(["group:recent"])
+    expect(
+      JSON.parse(localStorage.getItem(storageKeyFor(user))!)
+    ).toMatchObject({ hiddenRows: ["group:recent"] })
+
+    localStorage.setItem(
+      storageKeyFor(user),
+      JSON.stringify({
+        pinned: [],
+        recent: [],
+        hiddenRows: ["page:/a", 4, "", "page:/a", "group:b"],
+      })
+    )
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: storageKeyFor(user) })
+      )
+    })
+    expect(hook.result.current.hiddenRows).toEqual(["page:/a", "group:b"])
+
+    // A stored value that is not a list is dropped; the cap holds.
+    localStorage.setItem(
+      storageKeyFor(user),
+      JSON.stringify({ hiddenRows: "page:/a" })
+    )
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: storageKeyFor(user) })
+      )
+    })
+    expect(hook.result.current.hiddenRows).toEqual([])
+    act(() => {
+      for (let index = 0; index < NAV_MEMORY_HIDDEN_ROWS_MAX + 5; index += 1)
+        hook.result.current.setRowHidden(`page:/${index}`, true)
+    })
+    expect(hook.result.current.hiddenRows).toHaveLength(
+      NAV_MEMORY_HIDDEN_ROWS_MAX
+    )
+  })
+
+  it("resets hidden rows, hidden Sell sections and closed groups, and puts them back", () => {
+    signIn()
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      hook.result.current.setRowHidden("page:/today", true)
+      hook.result.current.setRowHidden("group:sell", true)
+      hook.result.current.setSellHidden("hot", true)
+      hook.result.current.setGroupOpen("recent", false)
+    })
+    let snapshot: SidebarSnapshot | undefined
+    act(() => {
+      snapshot = hook.result.current.resetSidebar()
+    })
+    expect(snapshot).toEqual({
+      hiddenSell: ["hot"],
+      hiddenRows: ["page:/today", "group:sell"],
+      closedGroups: ["recent"],
+    })
+    expect(hook.result.current.hiddenRows).toEqual([])
+    expect(hook.result.current.hiddenSell).toEqual([])
+    expect(hook.result.current.isGroupOpen("recent")).toBe(true)
+
+    // A second reset has nothing to clear and returns an empty snapshot.
+    act(() => {
+      snapshot = hook.result.current.resetSidebar()
+    })
+    expect(snapshot).toEqual({
+      hiddenSell: [],
+      hiddenRows: [],
+      closedGroups: [],
+    })
+
+    // Undo brings everything back, keeping what was hidden since.
+    act(() => hook.result.current.setRowHidden("page:/dashboard", true))
+    act(() =>
+      hook.result.current.restoreSidebar({
+        hiddenSell: ["hot"],
+        hiddenRows: ["page:/today", "group:sell"],
+        closedGroups: ["recent"],
+      })
+    )
+    expect(hook.result.current.hiddenRows).toEqual([
+      "page:/dashboard",
+      "page:/today",
+      "group:sell",
+    ])
+    expect(hook.result.current.hiddenSell).toEqual(["hot"])
+    expect(hook.result.current.isGroupOpen("recent")).toBe(false)
+  })
+
+  it("leaves pins, Recent and the phone dock alone when the sidebar is reset", () => {
+    signIn()
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      hook.result.current.pin(page)
+      hook.result.current.recordVisit(customer)
+      hook.result.current.setDockLayout("sales", {
+        order: ["/quotes"],
+        hidden: ["/customers"],
+      })
+      hook.result.current.setRowHidden("page:/today", true)
+    })
+    act(() => {
+      hook.result.current.resetSidebar()
+    })
+    expect(hook.result.current.pinned).toEqual([page])
+    expect(hook.result.current.recent).toEqual([customer])
+    expect(hook.result.current.dockLayout("sales")).toEqual({
+      order: ["/quotes"],
+      hidden: ["/customers"],
+    })
+    expect(hook.result.current.hiddenRows).toEqual([])
   })
 
   it("is empty while signed out and keeps lists separate per user and per shop", () => {

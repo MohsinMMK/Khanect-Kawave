@@ -7,6 +7,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { useNavSidebarActions } from "@/components/nav-pin-actions"
 import { SettingsGroup, SettingsRow } from "@/components/settings-rows"
 import { ThemeChoiceCard } from "@/components/theme-preview"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -90,6 +91,7 @@ const SWITCH_ROWS = [
 export function AppearanceSection() {
   const { preferences, storageAvailable, setPreferences } = useAppearance()
   const t = useT()
+  const sidebar = useNavSidebarActions()
   const atDefaults = APPEARANCE_KEYS.every(
     (key) => preferences[key] === DEFAULT_APPEARANCE_PREFERENCES[key]
   )
@@ -191,6 +193,16 @@ export function AppearanceSection() {
             )}
           </SettingsRow>
         ))}
+        <SettingsRow label={t("settings.appearance.sidebarItems")}>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-fit"
+            onClick={sidebar.reset}
+          >
+            {t("settings.appearance.resetSidebar")}
+          </Button>
+        </SettingsRow>
       </SettingsGroup>
     </section>
   )

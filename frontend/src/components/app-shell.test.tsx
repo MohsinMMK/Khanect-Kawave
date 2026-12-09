@@ -11,6 +11,7 @@ import {
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -30,6 +31,7 @@ import type { AuthUser, RetailCapabilities, Role } from "@/lib/types"
 import { SellPage } from "@/features/sell/sell-page"
 import { useNewSale } from "@/features/sell/use-new-sale"
 import { toast } from "@/lib/toast"
+import { toastManager } from "@/components/ui/toast"
 
 import { AppShell } from "./app-shell"
 import { paletteListening } from "./command-palette/palette-bus"
@@ -997,13 +999,14 @@ describe("AppShell rail and panel", () => {
         "Empty (0)",
         "Services",
       ])
-      await user.click(within(sell).getByRole("button", { name: "Hidden (1)" }))
+      // The panel's one Hidden (n) row lists hidden Sell sections too.
+      await user.click(screen.getByRole("button", { name: "Hidden (1)" }))
       await user.click(
         await screen.findByRole("menuitem", { name: "Show Cables" })
       )
       expect(order()).toContain("Cables (1)")
       expect(
-        within(sell).queryByRole("button", { name: /Hidden/ })
+        screen.queryByRole("button", { name: /Hidden/ })
       ).not.toBeInTheDocument()
     } finally {
       sellMock.variants = []
@@ -1887,6 +1890,7 @@ describe("AppShell sidebar customization", () => {
       pinned?: { href: string; customLabel?: string }[]
       recent?: unknown[]
       closedGroups?: string[]
+      hiddenRows?: string[]
       dock?: Record<string, { order: string[]; hidden: string[] }>
     }
 
@@ -1947,9 +1951,254 @@ describe("AppShell sidebar customization", () => {
       await screen.findByRole("link", { name: "Customer 3" })
     ).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Clear recent" }))
+    await user.click(screen.getByRole("button", { name: "More for Recent" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Clear recent" })
+    )
     expect(screen.queryByRole("link", { name: "Customer 3" })).toBeNull()
     expect(savedMemory().recent).toEqual([])
+  })
+
+  it("hides Recent from its menu and shows it again from Hidden", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({ pinned: [], recent: [customer(3)] })
+    )
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/" })
+    expect(
+      await screen.findByRole("link", { name: "Customer 3" })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "More for Recent" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Hide from sidebar" })
+    )
+    expect(screen.queryByRole("link", { name: "Customer 3" })).toBeNull()
+    expect(savedMemory().hiddenRows).toEqual(["group:recent"])
+    // Hiding keeps the records themselves.
+    expect(savedMemory().recent).toHaveLength(1)
+
+    await user.click(screen.getByRole("button", { name: "Hidden (1)" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Show Recent" })
+    )
+    expect(
+      await screen.findByRole("link", { name: "Customer 3" })
+    ).toBeInTheDocument()
+    expect(savedMemory().hiddenRows).toEqual([])
+  })
+
+  it("hides a page row, lists it under Hidden and shows it again", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/invoices" })
+    const panel = await screen.findByRole("navigation", { name: "Sales" })
+    expect(
+      within(panel).queryByRole("button", { name: /Hidden/ })
+    ).not.toBeInTheDocument()
+
+    await user.click(within(panel).getByRole("button", { name: "Hide Quotes" }))
+    expect(
+      within(panel).queryByRole("link", { name: "Quotes" })
+    ).not.toBeInTheDocument()
+    expect(savedMemory().hiddenRows).toEqual(["page:/quotes"])
+
+    await user.click(within(panel).getByRole("button", { name: "Hidden (1)" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Show Quotes" })
+    )
+    expect(within(panel).getByRole("link", { name: "Quotes" })).toHaveAttribute(
+      "href",
+      "/quotes"
+    )
+    expect(
+      within(panel).queryByRole("button", { name: /Hidden/ })
+    ).not.toBeInTheDocument()
+    expect(savedMemory().hiddenRows).toEqual([])
+  })
+
+  it("keeps the open page showing when it is hidden, and never hides the last page", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({ hiddenRows: ["page:/invoices", "page:/quotes"] })
+    )
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/invoices" })
+    const panel = await screen.findByRole("navigation", { name: "Sales" })
+    // The open page shows, offering Show instead of Hide; the other hidden
+    // page is the only one counted.
+    expect(
+      within(panel).getByRole("link", { name: "Invoices" })
+    ).toHaveAttribute("aria-current", "page")
+    expect(
+      within(panel).queryByRole("button", { name: "Hide Invoices" })
+    ).toBeNull()
+    expect(
+      within(panel).queryByRole("link", { name: "Quotes" })
+    ).not.toBeInTheDocument()
+    expect(
+      within(panel).getByRole("button", { name: "Hidden (1)" })
+    ).toBeInTheDocument()
+    await user.click(
+      within(panel).getByRole("button", { name: "Show Invoices" })
+    )
+    expect(savedMemory().hiddenRows).toEqual(["page:/quotes"])
+
+    // A single page has nothing to hide it behind.
+    cleanup()
+    window.localStorage.clear()
+    renderShell({ role: "cashier", path: "/suppliers" })
+    const purchasing = await screen.findByRole("navigation", {
+      name: "Purchasing",
+    })
+    expect(
+      within(purchasing).getByRole("link", { name: "Suppliers" })
+    ).toBeInTheDocument()
+    expect(
+      within(purchasing).queryByRole("button", { name: /^Hide / })
+    ).toBeNull()
+  })
+
+  it("hides the Stock fold and Home's Dashboard row, never the open page", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/catalog" })
+    const panel = await screen.findByRole("navigation", { name: "Inventory" })
+    await user.click(
+      within(panel).getByRole("button", { name: "More for Stock" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Hide from sidebar" })
+    )
+    expect(
+      within(panel).queryByRole("button", { name: "Stock" })
+    ).not.toBeInTheDocument()
+    expect(savedMemory().hiddenRows).toEqual(["group:stock"])
+    await user.click(within(panel).getByRole("button", { name: "Hidden (1)" }))
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Show Stock" })
+    )
+    expect(
+      within(panel).getByRole("button", { name: "Stock" })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Home" }))
+    const home = await screen.findByRole("navigation", { name: "Home" })
+    // Home opens on Today, the open page, which stays; Dashboard hides.
+    expect(
+      within(home).queryByRole("button", { name: "Hide Today" })
+    ).toBeNull()
+    await user.click(
+      within(home).getByRole("button", { name: "Hide Dashboard" })
+    )
+    expect(
+      within(home).queryByRole("link", { name: "Dashboard" })
+    ).not.toBeInTheDocument()
+    expect(savedMemory().hiddenRows).toEqual(["page:/dashboard"])
+  })
+
+  it("offers Hide on no rail icon, Home or Settings row", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/invoices" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    expect(within(rail).queryByRole("button", { name: /Hide/ })).toBeNull()
+
+    await user.click(within(rail).getByRole("button", { name: "Settings" }))
+    const settings = await screen.findByRole("navigation", { name: "Settings" })
+    expect(within(settings).queryByRole("button", { name: /Hide/ })).toBeNull()
+    expect(
+      within(settings).queryByRole("button", { name: /Hidden/ })
+    ).toBeNull()
+  })
+
+  it("resets the sidebar from the Hidden menu and puts it back on Undo", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({
+        pinned: [],
+        recent: [customer(3)],
+        hiddenRows: ["page:/quotes", "group:recent"],
+        hiddenSell: ["cat-old"],
+        closedGroups: ["recent"],
+      })
+    )
+    const add = vi.spyOn(toastManager, "add")
+    try {
+      const user = userEvent.setup()
+      renderShell({ role: "owner", path: "/invoices" })
+      const panel = await screen.findByRole("navigation", { name: "Sales" })
+      expect(
+        within(panel).queryByRole("link", { name: "Quotes" })
+      ).not.toBeInTheDocument()
+
+      await user.click(
+        within(panel).getByRole("button", { name: "Hidden (1)" })
+      )
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Reset sidebar" })
+      )
+      expect(within(panel).getByRole("link", { name: "Quotes" })).toBeVisible()
+      expect(savedMemory().hiddenRows).toEqual([])
+      expect(savedMemory().closedGroups).toEqual([])
+      expect((savedMemory() as { hiddenSell?: string[] }).hiddenSell).toEqual(
+        []
+      )
+      // Pins and Recent stay.
+      expect(savedMemory().recent).toHaveLength(1)
+
+      const toastOptions = add.mock.calls.at(-1)?.[0] as {
+        title: string
+        actionProps: { onClick: (event: unknown) => void }
+      }
+      expect(toastOptions.title).toBe("Sidebar reset.")
+      act(() => toastOptions.actionProps.onClick({ defaultPrevented: false }))
+      expect(savedMemory().hiddenRows).toEqual(["page:/quotes", "group:recent"])
+      expect(savedMemory().closedGroups).toEqual(["recent"])
+      await waitFor(() =>
+        expect(
+          within(panel).queryByRole("link", { name: "Quotes" })
+        ).not.toBeInTheDocument()
+      )
+    } finally {
+      add.mockRestore()
+    }
+  })
+
+  it("opens Reset sidebar on a right-click of the panel's background but not of a link", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({ hiddenRows: ["page:/quotes"] })
+    )
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/invoices" })
+    const panel = await screen.findByRole("navigation", { name: "Sales" })
+
+    // A link row keeps the browser's own menu.
+    const linkEvent = fireEvent.contextMenu(
+      within(panel).getByRole("link", { name: "Invoices" })
+    )
+    expect(linkEvent).toBe(true)
+    expect(screen.queryByRole("menuitem", { name: "Reset sidebar" })).toBeNull()
+
+    const content = document.querySelector('[data-slot="sidebar-content"]')!
+    expect(fireEvent.contextMenu(content, { clientX: 40, clientY: 200 })).toBe(
+      false
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Reset sidebar" })
+    )
+    expect(savedMemory().hiddenRows).toEqual([])
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("menuitem", { name: "Reset sidebar" })
+      ).toBeNull()
+    )
   })
 
   it("arranges the phone dock and keeps it for the person", async () => {
