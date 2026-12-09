@@ -1246,6 +1246,27 @@ function AppSidebar({
     requestPaletteOpen(returnFocus)
   }
 
+  const searchButton = (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={searchLabel}
+            data-tour="search"
+            onClick={openSearch}
+          />
+        }
+      >
+        <HugeiconsIcon icon={SearchIcon} strokeWidth={2} />
+      </TooltipTrigger>
+      <TooltipContent side={folded ? "inline-end" : "bottom"}>
+        {searchLabel}
+      </TooltipContent>
+    </Tooltip>
+  )
+
   const panelAction: {
     label: string
     onSelect: () => void
@@ -1447,7 +1468,11 @@ function AppSidebar({
           <div id="sidebar-panel" className="flex min-w-0 flex-1 flex-col">
             {/* The shop row lines up with the rail's toggle and each row
                 below with a rail icon: 44px rows on a 48px step. Closed, the
-                same rows show their icons alone. */}
+                same rows show their icons alone. Search sits at the end of
+                the shop row (owner direction, 9 Dec 2026): the rail already
+                names the open section, so the panel shows no title row; the
+                name stays for screen readers. Closed, search keeps its own
+                row under the mark. */}
             <HeaderBand className="border-transparent px-2">
               <div className="min-w-0 flex-1">
                 <SidebarShopMenu
@@ -1457,34 +1482,17 @@ function AppSidebar({
                   onNavigate={closeMobile}
                 />
               </div>
+              {folded ? null : searchButton}
             </HeaderBand>
             <SidebarHeader size="compact">
-              <div className="flex h-11 min-w-0 items-center gap-2 ps-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:ps-0">
-                <SidebarTitle
-                  id="sidebar-panel-title"
-                  className="flex-1 group-data-[collapsible=icon]:sr-only"
-                >
-                  {t(shownPanel.label)}
-                </SidebarTitle>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={searchLabel}
-                        data-tour="search"
-                        onClick={openSearch}
-                      />
-                    }
-                  >
-                    <HugeiconsIcon icon={SearchIcon} strokeWidth={2} />
-                  </TooltipTrigger>
-                  <TooltipContent side="inline-end" hidden={!folded}>
-                    {searchLabel}
-                  </TooltipContent>
-                </Tooltip>
-              </div>
+              <SidebarTitle id="sidebar-panel-title" className="sr-only">
+                {t(shownPanel.label)}
+              </SidebarTitle>
+              {folded ? (
+                <div className="flex h-11 items-center justify-center">
+                  {searchButton}
+                </div>
+              ) : null}
               {panelAction ? (
                 <SidebarMenu>
                   <SidebarMenuItem>
