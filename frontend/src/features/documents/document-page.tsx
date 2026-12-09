@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams } from "@tanstack/react-router"
 
 import { useRecordRecent } from "@/components/nav-memory"
-import { QueryGate } from "@/components/query-state"
+import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { MissingPinOffer } from "@/components/missing-pin-offer"
 import { isNotFound } from "@/lib/http"
 import { RecordPage } from "@/components/record-page"
@@ -55,18 +55,27 @@ export function DocumentPage() {
     return (
       <RecordPage label="Document" onBack={goBack}>
         <div className="px-4 py-6 sm:px-6">
-          <QueryGate
-            isPending={document.isPending}
-            error={document.error}
-            onRetry={() => void document.refetch()}
-            isRetrying={document.isFetching}
-            recovery="This record could not be loaded. Check the connection and try again."
-          >
-            {null}
-          </QueryGate>
           {isNotFound(document.error) ? (
-            <MissingPinOffer href={`/documents/${documentId}`} />
-          ) : null}
+            // A record the shop does not have cannot appear by trying again.
+            <>
+              <ErrorAlert
+                error={document.error}
+                title="Record not found"
+                recovery="This record could not be found. It may have been deleted, or the link may be wrong."
+              />
+              <MissingPinOffer href={`/documents/${documentId}`} />
+            </>
+          ) : (
+            <QueryGate
+              isPending={document.isPending}
+              error={document.error}
+              onRetry={() => void document.refetch()}
+              isRetrying={document.isFetching}
+              recovery="This record could not be loaded. Check the connection and try again."
+            >
+              {null}
+            </QueryGate>
+          )}
         </div>
       </RecordPage>
     )
