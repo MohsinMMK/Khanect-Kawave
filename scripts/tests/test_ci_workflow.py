@@ -1,12 +1,16 @@
 """Contract for .github/workflows/verify.yml: GitHub-hosted runners only, stable check names, and a
 release that moves its build outputs between runners as GitHub artifacts."""
 
+import importlib.util
 import re
 from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/verify.yml").read_text()
+DEPENDABOT = (ROOT / ".github/dependabot.yml").read_text()
+# Below 12 GiB available (MemAvailable is in kB) the test builds compile one crate at a time.
+SERIAL_GUARD = 'if [ "${mem_kb:-0}" -lt 12582912 ]; then export CARGO_BUILD_JOBS=1; fi'
 
 
 def jobs(text):
@@ -21,6 +25,18 @@ def jobs(text):
 
 
 JOBS = jobs(WORKFLOW)
+
+
+def steps(block):
+    """Each step of a job as its own text."""
+    return re.split(r"\n(?=      - )", block.split("\n    steps:\n", 1)[1])
+
+
+def ci_shards():
+    spec = importlib.util.spec_from_file_location("ci_shards", ROOT / "scripts/ci-shards.py")
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    return loaded
 
 
 class HostedWorkflowTests(unittest.TestCase):
@@ -40,19 +56,85 @@ class HostedWorkflowTests(unittest.TestCase):
 
     def test_backend_phases_are_separate_steps(self):
         backend = JOBS["backend"]
-        for lane in ("backend-format", "backend-lint", "backend-test"):
+        for lane in ("backend-format", "backend-lint"):
             self.assertIn(f"run: bash scripts/ci-checks.sh {lane}\n", backend)
+        # The test step is a script: it guards CARGO_BUILD_JOBS, then runs the lane as its last line.
+        self.assertTrue(backend.endswith("\n          bash scripts/ci-checks.sh backend-test\n"))
         self.assertIn("timeout-minutes: 20\n", backend)
 
     def test_test_builds_fit_the_runner_memory(self):
         library = "run: cargo build --locked --lib --manifest-path backend/Cargo.toml\n"
-        for name, step in (("backend", "run: bash scripts/ci-checks.sh backend-test"),
-                           ("integration", "run: python3 scripts/ci-shards.py prepare")):
+        for name, step in (("backend", "bash scripts/ci-checks.sh backend-test"),
+                           ("integration", "python3 scripts/ci-shards.py prepare")):
             block = JOBS[name]
             self.assertIn(library, block, name)
             test_step = block.index(step)
             self.assertLess(block.index(library), test_step, name)
-            self.assertIn("CARGO_BUILD_JOBS: 1", block[block.rindex("- name:", 0, test_step):test_step], name)
+            # Only the test compile is guarded: serial below 12 GiB available, otherwise cargo's default.
+            self.assertIn(SERIAL_GUARD, block[block.rindex("- name:", 0, test_step):test_step], name)
+            self.assertNotIn("CARGO_BUILD_JOBS: ", block, name)
+            self.assertEqual(block.count("CARGO_BUILD_JOBS=1"), 1, name)
+            self.assertIn("mem_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo || true)", block, name)
+
+    def test_integration_lanes_scale_with_the_runner(self):
+        block = JOBS["integration"]
+        step = block[block.index("- name: Run every selected exact integration test"):]
+        step = step[:step.index("- name: Preserve owned renderer evidence")]
+        self.assertIn('if [ "$(nproc)" -ge 4 ] && [ "${mem_kb:-0}" -ge 12582912 ]; then export KAWAVE_INTEGRATION_LANES=3; fi', step)
+        self.assertIn("Integration lanes:", step)
+        self.assertNotRegex(block, r"(?m)^\s+KAWAVE_INTEGRATION_LANES:")  # never set unconditionally
+        self.assertLess(step.index("KAWAVE_INTEGRATION_LANES=3"), step.index("ci-shards.py run-lanes"))
+        # Time limits belong to the tests, not the runner.
+        self.assertNotRegex(WORKFLOW, r"(?i)timeout[-_]?(seconds|secs)")
+
+    def test_postgres_image_is_prefetched_and_matches_the_lanes(self):
+        pulled = re.findall(r"docker pull -q (\S+) >/dev/null 2>&1 &", JOBS["integration"])
+        self.assertEqual(pulled, [ci_shards().POSTGRES_IMAGE])
+        self.assertIn("(docker pull", JOBS["integration"])  # backgrounded in a subshell
+
+    def test_every_action_is_pinned_to_a_full_commit(self):
+        uses = re.findall(r"^\s*(?:- )?uses: (\S+)(.*)$", WORKFLOW, re.M)
+        self.assertGreaterEqual(len(uses), 20)
+        for reference, rest in uses:
+            self.assertRegex(reference, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$", reference)
+            self.assertRegex(rest, r"^ # v?\d+(\.\d+)*$", reference)  # the version the SHA stands for
+        # dtolnay's versions are branches: the 1.99.1 branch's commit hardcodes the toolchain.
+        self.assertEqual(WORKFLOW.count("dtolnay/rust-toolchain@263313d2989f864a2b8613f97277288638e7d8f8 # 1.99.1\n"),
+                         WORKFLOW.count("dtolnay/rust-toolchain@"))
+        self.assertNotIn("toolchain: 1.99.1", WORKFLOW)
+
+    def test_dependabot_groups_action_updates_and_leaves_the_toolchain(self):
+        self.assertIn("package-ecosystem: github-actions", DEPENDABOT)
+        self.assertIn("interval: weekly", DEPENDABOT)
+        self.assertIn("groups:\n      github-actions:\n        patterns: [\"*\"]", DEPENDABOT)
+        self.assertIn("dependency-name: dtolnay/rust-toolchain", DEPENDABOT)
+
+    def test_checkouts_keep_no_credentials(self):
+        checkouts = [step for block in JOBS.values() for step in steps(block) if "actions/checkout@" in step]
+        self.assertEqual(len(checkouts), WORKFLOW.count("actions/checkout@"))
+        self.assertEqual(len(checkouts), 9)
+        for step in checkouts:
+            self.assertIn("persist-credentials: false", step)
+        self.assertEqual(WORKFLOW.count("persist-credentials: false"), len(checkouts))
+
+    def test_python_and_security_start_with_the_plan_and_the_gate_still_needs_them(self):
+        for name in ("python", "security"):
+            self.assertNotIn("needs:", JOBS[name], name)
+            self.assertNotIn("needs.plan", JOBS[name], name)
+        self.assertIn("needs: [plan, backend, frontend, python, security, integration]", JOBS["verify"])
+        for name in ("python", "security"):
+            self.assertIn(f'"{name}": {{"result": "${{{{ needs.{name}.result }}}}"}}', JOBS["verify"])
+        gate = (ROOT / "scripts/ci-gate.py").read_text()
+        self.assertIn('expected = {"plan", "backend", "frontend", "python", "security", "integration"}', gate)
+
+    def test_job_time_limits(self):
+        limits = {name: int(re.search(r"\n    timeout-minutes: (\d+)", block).group(1)) for name, block in JOBS.items()}
+        self.assertEqual(limits, {"plan": 5, "backend": 20, "frontend": 20, "python": 5, "security": 20,
+                                  "integration": 35, "verify": 5, "release-build": 25, "release": 15})
+
+    def test_plan_has_no_matrix_output(self):
+        self.assertNotIn("matrix", WORKFLOW)
+        self.assertNotIn("matrix", (ROOT / "scripts/ci-plan.py").read_text())
 
     def test_least_privilege(self):
         self.assertIn("permissions:\n  contents: read\n", WORKFLOW)
@@ -84,6 +166,16 @@ class HostedWorkflowTests(unittest.TestCase):
         self.assertIn("--staged-binaries", release)
         # The VPS deployer looks for exactly this artifact name on successful main pushes.
         self.assertIn("name: kawave-linux-${{ github.sha }}", release)
+        self.assertIn("retention-days: 30", release[release.index("name: kawave-linux-"):])
+        # The report comes after the upload and can never fail the release.
+        release_steps = steps(release)
+        report = release_steps[-1]
+        self.assertIn("name: Report the package checksum and migration changes", report)
+        self.assertIn("continue-on-error: true", report)
+        self.assertIn("sha256sum", report)
+        self.assertIn("Migration files changed in this push: the automatic deployer will hold it for a manual release", report)
+        self.assertIn("backend/migrations", report)
+        self.assertIn("actions/upload-artifact@", release_steps[-2])
 
     def test_integration_uses_the_image_chrome_and_owns_its_evidence(self):
         block = JOBS["integration"]

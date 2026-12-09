@@ -109,18 +109,11 @@ def classify(entries, trusted=False, fallback=None):
     backend = backend or full
     scope = "full" if full else "media" if backend else "none"
     selected = selected_tests(scope)
-    selected_set = set(selected)
-    shards = json.loads(MANIFEST.read_text())["shards"]
-    matrix = {"include": [{"shard": shard["index"]} for shard in shards
-                           if any(t["name"] in selected_set for t in shard["tests"])]}
-    # Job-level `if` precedes matrix expansion; keep its value structurally valid when skipped.
-    if not matrix["include"]:
-        matrix["include"] = [{"shard": 0}]
     return {
         "version": 1, "full": full, "docs_only": False, "frontend": frontend, "backend": backend,
         "python": True, "security": True, "integration": bool(selected), "release": False,
         "integration_scope": scope, "integration_tests": selected,
-        "matrix": matrix, "reasons": sorted(set(reasons)), "changes": entries,
+        "reasons": sorted(set(reasons)), "changes": entries,
     }
 
 
@@ -263,7 +256,6 @@ def main():
             output.write("plan=" + job_plan(plan) + "\n")
             for key in ("frontend", "backend", "integration", "release"):
                 output.write(f"{key}={str(plan[key]).lower()}\n")
-            output.write("matrix=" + json.dumps(plan["matrix"], separators=(",", ":")) + "\n")
     print(encoded)
 
 

@@ -70,10 +70,6 @@ def validate_selection(plan, manifest, names):
         raise ValueError("invalid selected integration inventory")
     if plan.get("full") and set(selected) != set(names):
         raise ValueError("full gate must select every integration test")
-    expected = [{"shard": shard["index"]} for shard in manifest["shards"]
-                if any(test["name"] in selected for test in shard["tests"])]
-    if plan["matrix"] != {"include": expected}:
-        raise ValueError("matrix must include every selected shard exactly once")
 
 
 def check_target_inventory(binaries):
@@ -150,6 +146,30 @@ def default_lanes():
     """About one lane per three CPUs, two to four: tests also use CPU outside PostgreSQL, but
     mostly wait on it, so even the 2-CPU VPS keeps two lanes busy (as its two shards did)."""
     return max(2, min(4, (os.cpu_count() or 1) // 3))
+
+
+def append_step_summary(text, environ=os.environ):
+    """Add markdown to the GitHub job summary. Best effort: a missing or unwritable summary file
+    never changes the outcome of the run."""
+    path = environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as summary:
+            summary.write(text)
+    except OSError as error:
+        print(f"Could not write the job summary: {error}", file=sys.stderr, flush=True)
+
+
+def lane_summary(lanes, tests, failed, seconds, timings):
+    """Markdown: lane count, total time, result and the ten slowest tests."""
+    slowest = sorted(timings.items(), key=lambda item: (-item[1], item[0]))[:10]
+    lines = ["### Integration lanes", "",
+             f"- Lanes: {lanes}", f"- Tests run: {len(timings)} of {len(tests)}",
+             f"- Failed: {len(failed)}", f"- Total time: {seconds:.0f}s", "",
+             "| Slowest tests | Seconds |", "| --- | ---: |"]
+    lines += [f"| `{name}` | {value} |" for name, value in slowest]
+    return "\n".join(lines) + "\n"
 
 
 def docker(arguments, timeout=60):
@@ -368,9 +388,11 @@ def run_lanes(directory, plan, lanes=None, timings_path=None):
         signal.signal(signal.SIGTERM, previous)
     if timings_path:
         Path(timings_path).write_text(json.dumps(run.timings, indent=2, sort_keys=True) + "\n")
+    elapsed = time.monotonic() - started
     slowest = sorted(run.timings.items(), key=lambda item: -item[1])[:5]
-    print(f"Ran {len(run.timings)} tests in {time.monotonic() - started:.0f}s; slowest: "
+    print(f"Ran {len(run.timings)} tests in {elapsed:.0f}s; slowest: "
           + ", ".join(f"{name} {seconds}s" for name, seconds in slowest), flush=True)
+    append_step_summary(lane_summary(lanes, tests, run.failures, elapsed, run.timings))
     if run.failures:
         raise ValueError("exact tests did not pass once: " + ", ".join(sorted(run.failures)))
     if len(run.timings) != len(tests):

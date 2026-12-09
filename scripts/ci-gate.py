@@ -40,14 +40,48 @@ def validate(plan, needs, event=None):
             raise ValueError(f"{job}: expected {wanted}, got {needs[job]['result']}")
 
 
-def main():
+JOBS = ("plan", "backend", "frontend", "python", "security", "integration")
+
+
+def summary_text(plan, needs, verdict):
+    """Markdown table of each job's result next to whether the plan selected it. Built from
+    whatever arrived, so a malformed input still gets a summary and never an error."""
+    needs = needs if isinstance(needs, dict) else {}
+    plan = plan if isinstance(plan, dict) else {}
+    lines = ["### Verify gate", "", verdict, "", "| Job | Selected | Result |", "| --- | --- | --- |"]
+    for job in JOBS:
+        entry = needs.get(job)
+        result = entry.get("result") if isinstance(entry, dict) else None
+        flag = plan.get(job)
+        selected = "always" if job == "plan" else "yes" if flag is True else "no" if flag is False else "unknown"
+        lines.append(f"| {job} | {selected} | {result if isinstance(result, str) else 'missing'} |")
+    return "\n".join(lines) + "\n"
+
+
+def append_step_summary(text, environ=os.environ):
+    """Add markdown to the GitHub job summary. Best effort: a missing or unwritable summary file
+    never changes the gate's exit code."""
+    path = environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
     try:
-        validate(json.loads(os.environ["CI_PLAN_JSON"]), json.loads(os.environ["CI_NEEDS_JSON"]),
-                 os.environ.get("CI_EVENT_NAME"))
+        with open(path, "a", encoding="utf-8") as summary:
+            summary.write(text)
+    except OSError as error:
+        print(f"Could not write the job summary: {error}", file=sys.stderr)
+
+
+def main():
+    plan = needs = None
+    try:
+        plan, needs = json.loads(os.environ["CI_PLAN_JSON"]), json.loads(os.environ["CI_NEEDS_JSON"])
+        validate(plan, needs, os.environ.get("CI_EVENT_NAME"))
     except (KeyError, ValueError, TypeError) as error:
         print(f"CI gate rejected: {error}", file=sys.stderr)
+        append_step_summary(summary_text(plan, needs, f"Rejected: {error}"))
         return 1
     print("All selected checks passed; skipped checks were explicitly unselected.")
+    append_step_summary(summary_text(plan, needs, "All selected checks passed; skipped checks were explicitly unselected."))
     return 0
 
 

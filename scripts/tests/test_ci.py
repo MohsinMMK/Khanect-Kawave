@@ -341,12 +341,43 @@ class GateTests(unittest.TestCase):
         rendered = re.sub(r"\$\{\{ needs\.(\w+)\.result \}\}", "success", " ".join(template.split()))
         self.assertEqual(set(json.loads(rendered)), {"plan", "backend", "frontend", "python", "security", "integration"})
 
+    def run_gate(self, plan, needs, summary):
+        """The gate's exit code with GITHUB_STEP_SUMMARY set to `summary` (None leaves it unset)."""
+        environment = {"CI_PLAN_JSON": json.dumps(plan), "CI_NEEDS_JSON": json.dumps(needs), "CI_EVENT_NAME": "push"}
+        if summary is not None:
+            environment["GITHUB_STEP_SUMMARY"] = summary
+        with patch.dict(os.environ, environment), patch("sys.stdout"), patch("sys.stderr"):
+            os.environ.pop("GITHUB_STEP_SUMMARY", None) if summary is None else None
+            return gate.main()
+
+    def test_job_summary_never_changes_the_exit_code(self):
+        plan = planner.classify([], trusted=True)
+        good = self.needs(plan)
+        bad = self.needs(plan)
+        bad["integration"]["result"] = "failure"
+        with tempfile.TemporaryDirectory() as directory:
+            unwritable = str(Path(directory) / "missing" / "summary.md")
+            for needs, expected in ((good, 0), (bad, 1)):
+                for summary in (None, unwritable, directory):  # unset, parent missing, a directory
+                    with self.subTest(expected=expected, summary=summary):
+                        self.assertEqual(self.run_gate(plan, needs, summary), expected)
+            # Garbage input is still a plain rejection, never a crash from the summary.
+            self.assertEqual(self.run_gate({"full": [1]}, {"plan": 1}, unwritable), 1)
+            written = Path(directory) / "summary.md"
+            self.assertEqual(self.run_gate(plan, bad, str(written)), 1)
+            self.assertEqual(self.run_gate(plan, good, str(written)), 0)
+            text = written.read_text()
+        self.assertIn("| integration | yes | failure |", text)
+        self.assertIn("| integration | yes | success |", text)
+        self.assertIn("Rejected: integration: expected success, got failure", text)
+
+
 class ShardTests(unittest.TestCase):
     def setUp(self):
         self.manifest = json.loads(planner.MANIFEST.read_text())
         self.names = [test["name"] for shard in self.manifest["shards"] for test in shard["tests"]]
 
-    def test_exhaustive_partition_balanced_and_full_matrix(self):
+    def test_exhaustive_partition_balanced_and_full_selection(self):
         shards.validate_manifest(self.manifest, self.names)
         totals = [sum(test["estimated_seconds"] for test in shard["tests"]) for shard in self.manifest["shards"]]
         self.assertLess(max(totals) - min(totals), 3)
@@ -362,7 +393,7 @@ class ShardTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 shards.check_target_inventory(binaries)
 
-    def test_missing_duplicate_obsolete_empty_and_missing_matrix_fail(self):
+    def test_missing_duplicate_obsolete_and_empty_selections_fail(self):
         with self.assertRaises(ValueError):
             shards.validate_manifest(self.manifest, self.names + ["new::test"])
         with self.assertRaises(ValueError):
@@ -372,10 +403,6 @@ class ShardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             shards.validate_manifest(changed, self.names)
         plan = planner.classify([], trusted=True)
-        plan["matrix"]["include"].pop()
-        with self.assertRaises(ValueError):
-            shards.validate_selection(plan, self.manifest, self.names)
-        plan = planner.classify([], trusted=True)
         plan["integration_tests"].pop()
         with self.assertRaises(ValueError):
             shards.validate_selection(plan, self.manifest, self.names)
@@ -384,8 +411,6 @@ class ShardTests(unittest.TestCase):
         plan = planner.classify([], trusted=True)
         plan["full"] = False
         plan["integration_tests"] = names
-        plan["matrix"] = {"include": [{"shard": shard["index"]} for shard in self.manifest["shards"]
-                                      if any(test["name"] in names for test in shard["tests"])]}
         return plan
 
     def run_lanes_with(self, plan, outputs, lanes=2):
@@ -440,6 +465,31 @@ class ShardTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, names[0]):
                 self.run_lanes_with(self.lane_plan(names), outputs, lanes=1)
             self.assertEqual(sorted(self.ran), sorted(names))  # one failure does not stop the others
+
+    def test_lane_summary_lists_lanes_time_and_the_ten_slowest_and_never_changes_the_outcome(self):
+        names = self.names[:12]
+        ok = (0, "test result: ok. 1 passed; 0 failed; 0 ignored;\n")
+        failing = (1, "failed")
+        with tempfile.TemporaryDirectory() as directory:
+            unwritable = str(Path(directory) / "missing" / "summary.md")
+            written = Path(directory) / "summary.md"
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(written)}):
+                self.run_lanes_with(self.lane_plan(names), lambda _name: ok, lanes=2)
+            text = written.read_text()
+            self.assertIn("- Lanes: 2", text)
+            self.assertIn(f"- Tests run: {len(names)} of {len(names)}", text)
+            self.assertRegex(text, r"- Total time: \d+s")
+            self.assertEqual(text.count("| `"), 10)
+            for summary in (None, unwritable, directory):
+                with self.subTest(summary=summary):
+                    environment = {"GITHUB_STEP_SUMMARY": summary} if summary else {}
+                    with patch.dict(os.environ, environment):
+                        if summary is None:
+                            os.environ.pop("GITHUB_STEP_SUMMARY", None)
+                        self.run_lanes_with(self.lane_plan(names), lambda _name: ok, lanes=2)
+                        with self.assertRaisesRegex(ValueError, names[0]):
+                            self.run_lanes_with(self.lane_plan(names), lambda n: failing if n == names[0] else ok, lanes=2)
+        self.assertIn("- Failed: 0", text)
 
     def test_only_lanes_of_ended_runs_are_removed(self):
         prefix = shards.OWNED_PREFIX
