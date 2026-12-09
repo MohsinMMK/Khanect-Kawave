@@ -32,6 +32,21 @@ Local setup, runtime, configuration, scripts and the verification/CI contract. P
 
 The local code map is `graphify-out/graph.json`. If that file and the `graphify` CLI exist, run from the repository root:
 
+For a precise lookup, use the short commands first. They answer with `file:line` and cost far less than `query`:
+
+```sh
+graphify def apiRequest                        # where it is defined
+graphify callers resolve_price                 # every call site, then an rg cross-check
+graphify callees prepare_lines                 # what it calls
+graphify chain prepare_lines resolve_price     # shortest call path
+graphify importers frontend/src/lib/api.ts     # files that import it
+graphify tests apiRequest                      # tests that exercise it
+graphify outline backend/src/tenancy.rs        # the file's symbols with lines
+graphify section "Data invariants"             # print one Markdown section
+```
+
+For a broad question that spans files:
+
 ```sh
 graphify query "architecture development frontend backend" --budget 1500
 graphify query "posting" --dfs --budget 1500
@@ -41,10 +56,12 @@ graphify path "Node A" "Node B"   # exact node labels
 graphify affected "AppError"      # what depends on this node
 ```
 
+- A name defined in several places is ambiguous: pass `FILE:NAME` (for example `backend/src/domain/sale.rs:post_sale`).
 - Query with names that appear in the code or docs, not full sentences; a sentence matches unrelated helpers and tests. Exit code 3 means the name matched several nodes (candidates are listed) and 4 means no match.
 - The map can be stale or incomplete. Verify every returned location against current files. It does not include uncommitted edits until `graphify update .` runs.
 - If the CLI or map is missing, or a query finds nothing, use `rg` and the index in [README](../README.md). Do not rebuild the graph just to answer a navigation question. Linked worktrees have no map of their own, so use `rg` there or query the main checkout's map with `--graph`.
 - `.graphifyignore` keeps generated code, fixtures and shipped images out of the map. After changing it, run `graphify update . --force` once.
+- A few large TypeScript files (`lib/api.ts`, `lib/types.ts`) hit parser errors in Graphify's extractor, not in `tsc`. Most of their symbols are still mapped; if `def` misses a name from them, use `rg`.
 
 Set up once per clone, after `core.hooksPath` (see [Verification and CI](#verification-and-ci)):
 
@@ -55,6 +72,8 @@ graphify update . --force          # build the code map, no model or API key
 graphify hook install
 graphify hook status
 ```
+
+Keep `core.hooksPath` the relative `.githooks`: `graphify hook install` and `hook status` refuse an absolute path whose letter case differs from the checkout's.
 
 `hook install` writes `post-commit`, `post-checkout`, `post-merge` and `post-rewrite` into `.githooks/` and creates `.gitattributes`. They hold this machine's Python path and `graph.json` is git-ignored, so list those five paths in `.git/info/exclude` and do not commit them. The hooks rebuild the code map in the background without a model, skip linked worktrees, log to `~/.cache/graphify-rebuild.log` and can be skipped once with `GRAPHIFY_SKIP_HOOK=1`. Docs are re-read structurally the same way; `/graphify . --update` adds model-inferred links and is optional.
 
