@@ -564,12 +564,42 @@ async fn a_sent_order_keeps_its_facts_after_tables_are_turned_off() {
     .await;
     assert_eq!(status, StatusCode::OK, "{sent}");
     assert_eq!(sent["order_number"], json!(1));
+    // The open ticket shows in the alerts the sidebar and Home read.
+    let kitchen_alert = |alerts: &Value| {
+        alerts
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == "kitchen")
+            .cloned()
+    };
+    let (status, alerts) = call(
+        &router,
+        Method::GET,
+        "/api/operational-alerts",
+        Value::Null,
+        &cashier,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{alerts}");
+    let alert = kitchen_alert(&alerts).expect("kitchen alert");
+    assert_eq!(alert["count"], json!(1), "{alerts}");
+    assert_eq!(alert["action_href"], "/kitchen");
 
     // The owner turns tables off before the order is paid.
     sqlx::query("UPDATE shop_settings SET capability_table_service = FALSE WHERE id = 1")
         .execute(&pool)
         .await
         .unwrap();
+    let (_, alerts) = call(
+        &router,
+        Method::GET,
+        "/api/operational-alerts",
+        Value::Null,
+        &cashier,
+    )
+    .await;
+    assert!(kitchen_alert(&alerts).is_none(), "{alerts}");
     let sale = |key: &str, service: Option<Value>, version: i32| SaleCommand {
         request: serde_json::from_value({
             let mut body = json!({

@@ -1440,7 +1440,12 @@ pub async fn operational_alerts(
              WHERE status NOT IN ('completed','delivered','collected','cancelled'))
              AS fulfillment_count,
            (SELECT COUNT(*) FROM warranty_claims WHERE status IN ('open','noted'))
-             AS warranty_count",
+             AS warranty_count,
+           CASE WHEN COALESCE((SELECT capability_table_service FROM shop_settings WHERE id=1),false)
+             THEN (SELECT COUNT(*) FROM kitchen_tickets WHERE status<>'done')
+             ELSE 0 END AS kitchen_count,
+           CASE WHEN $1 THEN (SELECT COUNT(*) FROM sales_work_items WHERE status='accepted')
+             ELSE 0 END AS approved_quotes_count",
     )
     .bind(include_books)
     .fetch_one(pool)
@@ -1509,6 +1514,34 @@ pub async fn operational_alerts(
             action_label: "Review warranty claims".into(),
             action_href: "/warranties".into(),
         });
+    }
+    // Open kitchen tickets, only where the shop serves tables (9 Dec 2026).
+    let kitchen_count: i64 = state.try_get("kitchen_count")?;
+    if kitchen_count > 0 {
+        alerts.push(OperationalAlert {
+            id: "kitchen".into(),
+            severity: "attention".into(),
+            title: "Kitchen tickets open".into(),
+            description: "Tickets the kitchen has not finished yet.".into(),
+            count: kitchen_count,
+            action_label: "Open kitchen".into(),
+            action_href: "/kitchen".into(),
+        });
+    }
+    // Quotes the customer approved that still wait to become a sale.
+    if include_books {
+        let approved_quotes_count: i64 = state.try_get("approved_quotes_count")?;
+        if approved_quotes_count > 0 {
+            alerts.push(OperationalAlert {
+                id: "approved-quotes".into(),
+                severity: "attention".into(),
+                title: "Approved quotes waiting".into(),
+                description: "Turn approved quotes into sales.".into(),
+                count: approved_quotes_count,
+                action_label: "Review quotes".into(),
+                action_href: "/quotes".into(),
+            });
+        }
     }
     Ok(alerts)
 }

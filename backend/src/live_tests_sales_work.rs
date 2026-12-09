@@ -534,6 +534,32 @@ async fn non_reserving_sales_lifecycle_is_revalidated_atomic_and_idempotent() {
     assert!(accepted.non_reserving);
     assert_eq!(accepted.lines[0].unit_price, "12.00");
     assert_eq!(posting_counts(&pool).await, baseline);
+    // The approved quote waits in the alerts for books roles only.
+    let books_alerts =
+        crate::domain::operational_reports::operational_alerts(&pool, &actor_id, true)
+            .await
+            .expect("books alerts");
+    let approved = books_alerts
+        .iter()
+        .find(|alert| alert.id == "approved-quotes")
+        .expect("approved quotes alert");
+    let waiting: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM sales_work_items WHERE status = 'accepted'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(waiting >= 1);
+    assert_eq!(approved.count, waiting);
+    assert_eq!(approved.action_href, "/quotes");
+    let cashier_alerts =
+        crate::domain::operational_reports::operational_alerts(&pool, &actor_id, false)
+            .await
+            .expect("cashier alerts");
+    assert!(
+        !cashier_alerts
+            .iter()
+            .any(|alert| alert.id == "approved-quotes")
+    );
 
     let accessory_line_id = accepted.lines[0].id.clone();
     let service_line_id = accepted.lines[1].id.clone();
