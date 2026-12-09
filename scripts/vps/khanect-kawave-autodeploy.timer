@@ -1,10 +1,13 @@
 [Unit]
-Description=Check for new Khanect Kawave releases every 5 minutes
+Description=Check for new Khanect Kawave releases every minute
 
 [Timer]
-OnBootSec=5min
-OnUnitInactiveSec=5min
-RandomizedDelaySec=30
+# A minute after the previous check ends; a check that finds nothing new
+# costs one small GitHub call and logs nothing (see the deployer's docstring).
+OnBootSec=2min
+OnUnitInactiveSec=1min
+AccuracySec=1s
+RandomizedDelaySec=5
 
 [Install]
 WantedBy=timers.target

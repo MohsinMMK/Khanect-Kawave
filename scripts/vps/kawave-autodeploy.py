@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Pull-based production deployer for Khanect Kawave (runs on the VPS as root).
 
-Each run (systemd timer):
+Each run (systemd timer, every minute):
 1. finishes the previous run's work first: a leftover switch marker means a
    switch was interrupted, so the current release is re-checked for readiness
    and the running binary, and rolled back on failure (manual releases, which
    have no marker, are never touched); after a rollback whose previous
    release was not ready, the marker stays and every run re-checks it and
    deploys nothing until that release is ready again;
+   then, unless an earlier GitHub or host error is still backing off or the
+   newest runs on main are unchanged since a check that found nothing to do,
 2. finds the newest successful "Verify and package main" push run on main with
    a kawave-linux-<sha> artifact that is strictly ahead of the current release,
    skipping runs that are current, diverged, behind or artifact-less and
@@ -23,16 +25,20 @@ Each run (systemd timer):
 5. outside KAWAVE_DEPLOY_WINDOW (Qatar hours, off by default) defers the
    download and switch to the next run inside the window;
 6. takes an encrypted backup, installs an immutable release directory, writes
-   a switch marker, switches `current`, restarts only the API and checks
-   readiness and the running binary;
+   a switch marker, switches `current`, restarts only the API, requires
+   readiness and the running binary within a fixed deadline, then requires
+   the same API process to stay ready through a short stability window;
 7. switches back to the previous release if any of those checks fail,
    including on SIGTERM, and clears the marker only after recording
    the outcome and confirming the previous release is ready.
 
-`--dry-run` changes nothing: it skips recovery and reports what a run would do.
+`--dry-run` changes nothing: it skips recovery, ignores backoff and the idle
+check, and reports what a run would do.
 
-No production secret leaves the VPS. Each commit's outcome is recorded under
-STATE_DIR/outcomes. Pause with `touch STATE_DIR/paused`.
+No production secret leaves the VPS. Each commit's outcome is recorded
+atomically under STATE_DIR/outcomes. Log lines carry `key=value` fields and,
+under systemd, a syslog priority (`journalctl -p warning`). Pause with
+`touch STATE_DIR/paused`.
 See docs/operations.md#automatic-deploys.
 """
 
@@ -42,6 +48,7 @@ import argparse
 import datetime
 import fcntl
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -59,6 +66,15 @@ import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
 
+
+def _seconds_setting(name: str, default: int, low: int, high: int) -> int:
+    """An optional whole-seconds setting, clamped; a bad value keeps the default."""
+    try:
+        return max(low, min(high, int(os.environ.get(name, default))))
+    except ValueError:
+        return default
+
+
 REPO = os.environ.get("KAWAVE_DEPLOY_REPO", "MohsinMMK/Khanect-Kawave")
 WORKFLOW = os.environ.get("KAWAVE_DEPLOY_WORKFLOW", "verify.yml")
 TOKEN_FILE = Path(os.environ.get("KAWAVE_DEPLOY_TOKEN_FILE", "/etc/khanect/kawave-autodeploy.token"))
@@ -73,7 +89,25 @@ DB_NAME = os.environ.get("KAWAVE_DEPLOY_DB_NAME", "kawave")
 BACKUP_COMMAND = os.environ.get("KAWAVE_DEPLOY_BACKUP_COMMAND", "/usr/local/sbin/khanect-kawave-backup")
 KEEP_RELEASES = int(os.environ.get("KAWAVE_DEPLOY_KEEP_RELEASES", "5"))
 DEPLOY_WINDOW = os.environ.get("KAWAVE_DEPLOY_WINDOW", "")
-READY_SECONDS = 120
+# The forward switch must answer /api/ready within READY_SECONDS (a wall-clock
+# deadline, probes included), then keep the same process ready for
+# STABLE_SECONDS. One missed probe in the window is tolerated; the last must pass.
+# A rollback after SIGTERM is one restart plus one readiness wait; both caps
+# together keep it inside the unit's TimeoutStopSec (5 min).
+RESTART_TIMEOUT_SECONDS = 90
+READY_SECONDS = _seconds_setting("KAWAVE_DEPLOY_READY_SECONDS", 120, 10, 150)
+STABLE_SECONDS = _seconds_setting("KAWAVE_DEPLOY_STABLE_SECONDS", 30, 0, 300)
+STABLE_PROBE_SECONDS = 3
+STABLE_MISSES_ALLOWED = 1
+PROBE_TIMEOUT_SECONDS = 5
+# Errors back off 1, 2, 4 ... minutes up to BACKOFF_MAX_SECONDS. An idle check
+# (newest runs unchanged) is trusted for IDLE_RECHECK_SECONDS, a held release
+# for HELD_RECHECK_SECONDS, then a full scan runs again.
+BACKOFF_MAX_SECONDS = 30 * 60
+IDLE_RECHECK_SECONDS = 60 * 60
+HELD_RECHECK_SECONDS = 5 * 60
+FINGERPRINT_RUNS = 5
+POLL_NAME = "poll.json"
 MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
 RUNS_PER_PAGE = 100
 MAX_RUN_PAGES = 10
@@ -103,8 +137,54 @@ class VerificationError(DeployError):
     """The artifact itself is bad (digest, manifest, paths). Never retried."""
 
 
-def log(message: str) -> None:
-    print(message, flush=True)
+class GitHubBusy(DeployError):
+    """GitHub asked us to slow down; `retry_at` is its epoch hint, if any."""
+
+    def __init__(self, message: str, retry_at: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_at = retry_at
+
+
+PRIORITIES = {"error": 3, "warning": 4, "info": 6}
+
+
+def _field(value: object) -> str:
+    text = str(value)
+    return json.dumps(text) if (not text or any(c.isspace() or c in '"=' for c in text)) else text
+
+
+def log(message: str, level: str = "info", **fields: object) -> None:
+    """One journal line: the message, then `key=value` fields.
+
+    Under systemd (JOURNAL_STREAM set) the line starts with a syslog priority
+    prefix, so `journalctl -p warning -u khanect-kawave-autodeploy` shows only
+    problems. Interactive runs (the installer's dry run) print plain lines.
+    """
+    line = message + "".join(f" {key}={_field(value)}" for key, value in fields.items()
+                             if value is not None)
+    if os.environ.get("JOURNAL_STREAM"):
+        line = f"<{PRIORITIES.get(level, 6)}>{line}"
+    print(line, flush=True)
+
+
+def write_json_atomic(path: Path, data: dict) -> None:
+    """Write JSON so readers see the old file or the new one, never a torn one."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(temporary, "w") as handle:
+            handle.write(json.dumps(data) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 # ---------------------------------------------------------------- GitHub API
@@ -122,6 +202,15 @@ def _read_limited(response) -> bytes:  # noqa: ANN001
 
 
 def github(path: str, token: str, *, raw: bool = False):  # noqa: ANN201
+    """A GitHub API call; a truncated or malformed response is a DeployError."""
+    try:
+        return _github(path, token, raw=raw)
+    except http.client.HTTPException as error:
+        raise DeployError(f"GitHub {path.split('?')[0]} answered badly"
+                          f" ({error.__class__.__name__})") from None
+
+
+def _github(path: str, token: str, *, raw: bool = False):  # noqa: ANN201
     request = urllib.request.Request(
         "https://api.github.com" + path,
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
@@ -132,7 +221,12 @@ def github(path: str, token: str, *, raw: bool = False):  # noqa: ANN201
             body = _read_limited(response)
     except urllib.error.HTTPError as error:
         if not (raw and error.code in (301, 302, 303, 307, 308)):
-            raise DeployError(f"GitHub {path.split('?')[0]} returned HTTP {error.code}") from None
+            message = f"GitHub {path.split('?')[0]} returned HTTP {error.code}"
+            if error.code in (403, 429):
+                retry_at = github_retry_at(error.headers)
+                if retry_at is not None or error.code == 429:
+                    raise GitHubBusy(message + " (rate limited)", retry_at) from None
+            raise DeployError(message) from None
         # Artifact archives redirect to a pre-signed URL; never forward the token there.
         location = error.headers.get("Location", "")
         if not location.startswith("https://"):
@@ -140,6 +234,31 @@ def github(path: str, token: str, *, raw: bool = False):  # noqa: ANN201
         with urllib.request.urlopen(location, timeout=300) as response:
             body = _read_limited(response)
     return body if raw else json.loads(body)
+
+
+def github_retry_at(headers) -> float | None:  # noqa: ANN001
+    """GitHub's own retry hint as an epoch time: Retry-After, or the rate-limit reset."""
+    if headers is None:
+        return None
+    retry_after = (headers.get("Retry-After") or "").strip()
+    if retry_after.isdigit():
+        return time.time() + int(retry_after)
+    reset = (headers.get("X-RateLimit-Reset") or "").strip()
+    if (headers.get("X-RateLimit-Remaining") or "").strip() == "0" and reset.isdigit():
+        return float(reset)
+    return None
+
+
+def runs_fingerprint(token: str, current_commit: str) -> str:
+    """The current release plus the newest successful main runs (id and attempt).
+
+    One API call. While it is unchanged, a scan would reach the same result.
+    """
+    runs = github(f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs"
+                  f"?branch=main&event=push&status=success&per_page={FINGERPRINT_RUNS}",
+                  token)["workflow_runs"]
+    return current_commit + ":" + ",".join(
+        f"{run['id']}.{run.get('run_attempt', 1)}" for run in runs)
 
 
 def find_candidate(token: str, current_commit: str) -> dict | None:
@@ -323,8 +442,11 @@ def same_application(manifest: dict, current: dict) -> bool:
 
 # ------------------------------------------------------------- host actions
 
-def run(command: list[str]) -> str:
-    completed = subprocess.run(command, capture_output=True, text=True)
+def run(command: list[str], timeout: float | None = None) -> str:
+    try:
+        completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise DeployError(f"{' '.join(command[:2])} timed out after {timeout:.0f}s") from None
     if completed.returncode != 0:
         lines = [line.strip() for line in completed.stderr.splitlines() if line.strip()]
         reason = f": {lines[-1][:200]}" if lines else ""
@@ -392,20 +514,67 @@ def applied_migrations() -> dict:
     return result
 
 
-def wait_ready() -> bool:
-    for _ in range(READY_SECONDS):
-        try:
-            with urllib.request.urlopen(READY_URL, timeout=5) as response:
-                if response.status == 200:
-                    return True
-        except OSError:
-            pass
-        time.sleep(1)
-    return False
+def probe_ready(timeout: float) -> bool:
+    """One /api/ready request."""
+    try:
+        with urllib.request.urlopen(READY_URL, timeout=max(timeout, 0.1)) as response:
+            return response.status == 200
+    except (OSError, http.client.HTTPException):
+        return False
 
 
-def verify_live_release(manifest: dict) -> None:
-    """Require a ready API running this release's binary; raise DeployError if not."""
+def wait_ready(seconds: float | None = None) -> bool:
+    """True once /api/ready answers 200; False when the wall-clock deadline passes.
+
+    Each probe's timeout is capped to the time left, so a hung API cannot
+    stretch the wait past the deadline (the SIGTERM rollback must fit in
+    the service's TimeoutStopSec).
+    """
+    deadline = time.monotonic() + (READY_SECONDS if seconds is None else seconds)
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        if probe_ready(min(PROBE_TIMEOUT_SECONDS, remaining)):
+            return True
+        time.sleep(max(0.0, min(1.0, deadline - time.monotonic())))
+
+
+def hold_steady() -> None:
+    """Require the same API process to stay ready for STABLE_SECONDS.
+
+    A restart (new MainPID) fails at once. One missed probe is tolerated as a
+    slow answer; more, or a miss on the last probe, fails the window.
+    """
+    if STABLE_SECONDS <= 0:
+        return
+    pid = api_pid()
+    deadline = time.monotonic() + STABLE_SECONDS
+    misses = 0
+    last_ready = True
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(STABLE_PROBE_SECONDS, remaining))
+        if api_pid() != pid:
+            raise DeployError(f"API restarted during the {STABLE_SECONDS}s stability window")
+        last_ready = probe_ready(PROBE_TIMEOUT_SECONDS)
+        if not last_ready:
+            misses += 1
+            if misses > STABLE_MISSES_ALLOWED:
+                raise DeployError(f"API stopped answering /api/ready during the"
+                                  f" {STABLE_SECONDS}s stability window")
+    if not last_ready:
+        raise DeployError(f"API was not ready at the end of the {STABLE_SECONDS}s stability window")
+
+
+def verify_live_release(manifest: dict, steady: bool = False) -> None:
+    """Require a ready API running this release's binary; raise DeployError if not.
+
+    `steady` adds the stability window; a forward switch only counts as
+    deployed after it.
+    """
     if not wait_ready():
         raise DeployError(f"API not ready within {READY_SECONDS}s")
     try:
@@ -414,6 +583,8 @@ def verify_live_release(manifest: dict) -> None:
         raise DeployError("release manifest has no API binary hash") from None
     if running_api_hash() != expected:
         raise DeployError("running API binary does not match the manifest")
+    if steady:
+        hold_steady()
 
 
 def switch_to(release: Path) -> None:
@@ -422,14 +593,18 @@ def switch_to(release: Path) -> None:
         staged.unlink()
     staged.symlink_to(release)
     os.replace(staged, APP_ROOT / "current")
-    run(["systemctl", "restart", SERVICE])
+    run(["systemctl", "restart", SERVICE], timeout=RESTART_TIMEOUT_SECONDS)
 
 
-def running_api_hash() -> str:
+def api_pid() -> str:
     pid = run(["systemctl", "show", "-p", "MainPID", "--value", SERVICE]).strip()
     if not pid.isdigit() or pid == "0":
         raise DeployError("API service has no main process")
-    return hashlib.sha256(Path(f"/proc/{pid}/exe").read_bytes()).hexdigest()
+    return pid
+
+
+def running_api_hash() -> str:
+    return hashlib.sha256(Path(f"/proc/{api_pid()}/exe").read_bytes()).hexdigest()
 
 
 def public_check(manifest: dict) -> None:
@@ -437,10 +612,11 @@ def public_check(manifest: dict) -> None:
     try:
         with urllib.request.urlopen(PUBLIC_URL + "/", timeout=15) as response:
             served = hashlib.sha256(response.read()).hexdigest()
-        state = "matches" if served == manifest["files"].get("frontend/index.html") else "DIFFERS from"
-        log(f"public index {state} the release")
-    except OSError as error:
-        log(f"warning: public check skipped ({error.__class__.__name__})")
+        matches = served == manifest["files"].get("frontend/index.html")
+        log(f"public index {'matches' if matches else 'DIFFERS from'} the release",
+            "info" if matches else "warning")
+    except (OSError, http.client.HTTPException) as error:
+        log(f"warning: public check skipped ({error.__class__.__name__})", "warning")
 
 
 def installed_at(release: Path) -> tuple[float, str]:
@@ -478,15 +654,16 @@ def prune_partials() -> None:
 
 
 def record(sha: str, outcome: str, detail: str, extra: dict | None = None) -> None:
+    """Store a commit's outcome, then `last.json`, each replaced atomically."""
     entry = {"sha": sha, "outcome": outcome, "detail": detail,
              "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
     if extra:
         entry.update(extra)
-    text = json.dumps(entry)
-    (STATE_DIR / "outcomes").mkdir(mode=0o700, parents=True, exist_ok=True)
-    (STATE_DIR / "outcomes" / f"{sha}.json").write_text(text + "\n")
-    (STATE_DIR / "last.json").write_text(text + "\n")
-    log(f"{outcome}: {sha[:7]} {detail}")
+    write_json_atomic(STATE_DIR / "outcomes" / f"{sha}.json", entry)
+    write_json_atomic(STATE_DIR / "last.json", entry)
+    fields = {key: entry.get(key) for key in ("release", "previous", "run_id", "seconds")}
+    log(f"{outcome}: {sha[:7]} {detail}", "error" if outcome == "failed" else "info",
+        event="outcome", outcome=outcome, sha=sha, **fields)
 
 
 def read_outcome(sha: str) -> dict | None:
@@ -511,14 +688,11 @@ def write_inflight(sha: str, target_name: str, previous_name: str,
     `restoring` marks a rollback whose release was not ready: later runs keep
     re-checking the current release and deploy nothing until it is ready.
     """
-    STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = STATE_DIR / (INFLIGHT_NAME + ".tmp")
     marker = {"sha": sha, "target": target_name, "previous": previous_name,
               "at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
     if restoring:
         marker["restoring"] = True
-    tmp.write_text(json.dumps(marker) + "\n")
-    os.replace(tmp, inflight_path())
+    write_json_atomic(inflight_path(), marker)
 
 
 def read_inflight() -> dict | None:
@@ -570,12 +744,12 @@ def roll_back_interrupted(current: Path, current_manifest: dict, marker: dict | 
         record(sha, "failed", f"{error}; no previous release to restore")
         write_inflight(sha, current.name, current.name, restoring=True)
         return 1
-    log(f"rolling back to {target.name}: {error}")
+    log(f"rolling back to {target.name}: {error}", "warning")
     try:
         switch_to(target)
         recovered = wait_ready()
     except (DeployError, OSError) as rollback_error:
-        log(f"rollback switch failed: {rollback_error}")
+        log(f"rollback switch failed: {rollback_error}", "error")
         recovered = False
     record(sha, "failed", f"{error}; rolled back to {target.name}"
            + ("" if recovered else "; PREVIOUS RELEASE IS NOT READY"))
@@ -598,7 +772,7 @@ def recheck_restoring(current: Path, current_manifest: dict, marker: dict) -> in
         verify_live_release(current_manifest)
     except (DeployError, OSError) as error:
         log(f"release {current.name} is still not ready after a rollback: {error};"
-            " no deploys until it is (see docs/operations.md#automatic-deploys)")
+            " no deploys until it is (see docs/operations.md#automatic-deploys)", "error")
         return 1
     log(f"release {current.name} is ready again after the rollback")
     if sha:
@@ -618,7 +792,8 @@ def recover_interrupted(current: Path, current_manifest: dict) -> int | None:
     if marker.get("restoring") is True:
         return recheck_restoring(current, current_manifest, marker)
     try:
-        verify_live_release(current_manifest)
+        # Finishing our own switch needs the full check, stability window included.
+        verify_live_release(current_manifest, steady=marker.get("target") == current.name)
     except (DeployError, OSError) as error:
         return roll_back_interrupted(current, current_manifest, marker, str(error))
     if marker.get("target") == current.name:
@@ -707,6 +882,47 @@ def inside_window(now: datetime.datetime | None = None) -> bool:
     return minutes >= start or minutes < end
 
 
+# ---------------------------------------------------------------- poll state
+
+def read_poll() -> dict:
+    """Backoff and idle state; missing or corrupt state means neither."""
+    try:
+        data = json.loads((STATE_DIR / POLL_NAME).read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_poll(state: dict) -> None:
+    write_json_atomic(STATE_DIR / POLL_NAME, state)
+
+
+def _number(value: object) -> float:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+
+
+def note_error(error: Exception, now: float | None = None) -> float:
+    """Back off after a failed run: 1, 2, 4 ... minutes, or GitHub's own hint if later."""
+    now = time.time() if now is None else now
+    errors = int(_number(read_poll().get("errors"))) + 1
+    retry_at = now + min(60 * 2 ** min(errors - 1, 16), BACKOFF_MAX_SECONDS)
+    hint = getattr(error, "retry_at", None)
+    if isinstance(hint, (int, float)) and hint > retry_at:
+        retry_at = min(float(hint), now + 2 * BACKOFF_MAX_SECONDS)
+    write_poll({"errors": errors, "retry_at": retry_at})
+    moment = datetime.datetime.fromtimestamp(retry_at, datetime.timezone.utc)
+    log(f"backing off: next check after {moment:%H:%M:%S} UTC", "warning",
+        event="backoff", errors=errors, seconds=int(retry_at - now))
+    return retry_at
+
+
+def remember_idle(fingerprint: str | None, seconds: int) -> None:
+    """Skip scans while the newest runs stay `fingerprint`, for at most `seconds`."""
+    if fingerprint is None:
+        return
+    write_poll({"idle": fingerprint, "idle_until": time.time() + seconds})
+
+
 def _on_sigterm(signum, frame) -> None:  # noqa: ANN001
     raise DeployError("deploy interrupted; rolling back")
 
@@ -744,18 +960,32 @@ def deploy(dry_run: bool) -> int:
     current_commit = current_manifest.get("source_commit")
     if not isinstance(current_commit, str) or not SHA_RE.fullmatch(current_commit):
         raise DeployError("current release manifest has no source commit")
-    log(f"current release {current.name} ({current_commit[:7]})")
     if dry_run:
+        log(f"current release {current.name} ({current_commit[:7]})")
         if read_inflight() is not None:
             log("dry run: a switch marker is present; the next real run checks it first")
     else:
         recovered = recover_interrupted(current, current_manifest)
         if recovered is not None:
             return recovered
+    # Recovery above runs every tick; backoff and the idle check only gate GitHub.
+    poll = {} if dry_run else read_poll()
+    now = time.time()
+    if _number(poll.get("retry_at")) > now:
+        return 0
     token = TOKEN_FILE.read_text().strip()
+    fingerprint = None if dry_run else runs_fingerprint(token, current_commit)
+    if fingerprint is not None and poll.get("idle") == fingerprint \
+            and _number(poll.get("idle_until")) > now:
+        return 0
+    if not dry_run:
+        log(f"current release {current.name} ({current_commit[:7]})")
+    if poll.get("errors"):
+        log("GitHub checks work again", event="recovered", errors=poll.get("errors"))
     candidate = find_candidate(token, current_commit)
     if candidate is None:
         log("up to date")
+        remember_idle(fingerprint, IDLE_RECHECK_SECONDS)
         return 0
     sha = candidate["sha"]
     outcome_file = STATE_DIR / "outcomes" / f"{sha}.json"
@@ -765,10 +995,13 @@ def deploy(dry_run: bool) -> int:
             log(f"outcome record for {sha[:7]} is unreadable; checking the release again")
         elif outcome.get("outcome") == "held":
             if not reevaluate_held(sha, outcome):
+                remember_idle(fingerprint, HELD_RECHECK_SECONDS)
                 return 0
         else:
             log(f"already handled {sha[:7]}: {outcome.get('outcome')}")
+            remember_idle(fingerprint, IDLE_RECHECK_SECONDS)
             return 0
+    # Poll state stays until a later scan settles (idle) or fails (backoff grows).
     log(f"candidate {sha[:7]} from run {candidate['run_id']}")
     if not dry_run and not inside_window():
         now = datetime.datetime.now(QATAR).strftime("%H:%M")
@@ -800,31 +1033,36 @@ def deploy(dry_run: bool) -> int:
         os.rename(staging, target)
     except VerificationError as error:
         if not dry_run:
-            record(sha, "failed", str(error))
-        log(f"error: {error}")
+            record(sha, "failed", str(error), {"run_id": candidate["run_id"]})
+        log(f"error: {error}", "error")
         return 1
     finally:
         if staging.exists():
             shutil.rmtree(staging)
 
     write_inflight(sha, target.name, current.name)
-    log(f"switching {current.name} -> {name}")
+    log(f"switching {current.name} -> {name}", event="switch", release=name,
+        previous=current.name, ready_seconds=READY_SECONDS, stable_seconds=STABLE_SECONDS)
+    started = time.monotonic()
+    facts = {"release": name, "previous": current.name, "run_id": candidate["run_id"]}
     try:
         switch_to(target)
-        verify_live_release(manifest)
+        verify_live_release(manifest, steady=True)
     except (DeployError, OSError) as error:
-        log(f"rolling back to {current.name}: {error}")
+        log(f"rolling back to {current.name}: {error}", "warning")
         try:
             switch_to(current)
             recovered = wait_ready()
         except (DeployError, OSError):
             recovered = False
         record(sha, "failed", f"{error}; rolled back to {current.name}"
-               + ("" if recovered else "; PREVIOUS RELEASE IS NOT READY"))
+               + ("" if recovered else "; PREVIOUS RELEASE IS NOT READY"),
+               {**facts, "seconds": round(time.monotonic() - started, 1)})
         settle_rollback(sha, current.name, recovered)
         return 1
     public_check(manifest)
-    record(sha, "deployed", f"{name} from run {candidate['run_id']}; previous {current.name}")
+    record(sha, "deployed", f"{name} from run {candidate['run_id']}; previous {current.name}",
+           {**facts, "seconds": round(time.monotonic() - started, 1)})
     clear_inflight()
     prune({target.resolve(), current})
     return 0
@@ -849,11 +1087,29 @@ def main() -> int:
         except BlockingIOError:
             log("another deploy is running")
             return 0
-        try:
-            return deploy(arguments.dry_run)
-        except (DeployError, OSError, KeyError, ValueError) as error:
-            log(f"error: {error}")
-            return 1
+        return run_once(arguments.dry_run)
+
+
+def run_once(dry_run: bool) -> int:
+    """One deploy pass; an unexpected error is logged and starts the backoff."""
+    try:
+        return deploy(dry_run)
+    except (DeployError, OSError, KeyError, ValueError) as error:
+        log(f"error: {error}", "error")
+        if not dry_run:
+            try:
+                note_error(error)
+            except OSError as state_error:
+                log(f"warning: backoff not recorded ({state_error})", "warning")
+        return 1
+    except Exception as error:  # noqa: BLE001 - last resort: back off instead of crashing
+        log(f"error: unexpected {error.__class__.__name__}: {error}", "error")
+        if not dry_run:
+            try:
+                note_error(error)
+            except OSError as state_error:
+                log(f"warning: backoff not recorded ({state_error})", "warning")
+        return 1
 
 
 if __name__ == "__main__":

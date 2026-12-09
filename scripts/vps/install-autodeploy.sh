@@ -37,10 +37,18 @@ fi
 chmod 0600 "$TOKEN_FILE"; chown root:root "$TOKEN_FILE"
 
 echo; echo "==> Dry run (downloads and checks the newest release; installs nothing)"
-/usr/bin/python3 /usr/local/sbin/khanect-kawave-autodeploy --dry-run
+/usr/bin/python3 /usr/local/sbin/khanect-kawave-autodeploy --dry-run \
+  || echo "warning: the dry run failed (see above); the files are installed either way" >&2
 
 echo
-read -rp "Enable automatic deploys every 5 minutes now? [y/N] " answer
+if systemctl is-enabled --quiet khanect-kawave-autodeploy.timer; then
+  # An update: restart the timer so a changed schedule applies, without asking.
+  systemctl restart khanect-kawave-autodeploy.timer
+  systemctl list-timers khanect-kawave-autodeploy.timer --no-pager
+  echo "Timer already enabled; restarted with the new schedule."
+  exit 0
+fi
+read -rp "Enable automatic deploys every minute now? [y/N] " answer || answer=n
 if [ "$answer" = y ] || [ "$answer" = Y ]; then
   systemctl enable --now khanect-kawave-autodeploy.timer
   systemctl list-timers khanect-kawave-autodeploy.timer --no-pager

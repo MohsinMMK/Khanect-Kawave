@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import signal
 import tarfile
+import time
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -20,6 +21,12 @@ SPEC = importlib.util.spec_from_file_location(
 assert SPEC is not None and SPEC.loader is not None
 DEPLOY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(DEPLOY)
+
+# Fixtures default to no stability window and no idle fingerprint (both would
+# reach systemctl or GitHub); the tests for those features turn them back on.
+DEPLOY.STABLE_SECONDS = 0
+REAL_RUNS_FINGERPRINT = DEPLOY.runs_fingerprint
+DEPLOY.runs_fingerprint = lambda token, current_commit: None
 
 SHA = "b" * 40
 CURRENT = "a" * 40
@@ -813,3 +820,302 @@ class ManagedGateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeClock:
+    """monotonic()/time()/sleep() stand-ins that only move when told to."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class ReadinessDeadlineTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.clock = FakeClock()
+        for name in ("monotonic", "sleep"):
+            patcher = patch.object(DEPLOY.time, name, getattr(self.clock, name))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_hung_probes_cannot_stretch_the_deadline(self) -> None:
+        timeouts: list[float] = []
+
+        def hung(timeout: float) -> bool:
+            timeouts.append(timeout)
+            self.clock.now += timeout
+            return False
+
+        start = self.clock.now
+        with patch.object(DEPLOY, "probe_ready", side_effect=hung):
+            self.assertFalse(DEPLOY.wait_ready(20))
+        self.assertLessEqual(self.clock.now - start, 20.0001)
+        self.assertTrue(all(t <= DEPLOY.PROBE_TIMEOUT_SECONDS for t in timeouts))
+
+    def test_ready_returns_as_soon_as_it_answers(self) -> None:
+        with patch.object(DEPLOY, "probe_ready", side_effect=[False, False, True]):
+            self.assertTrue(DEPLOY.wait_ready(20))
+
+    def steady(self, pids: list[str], probes: list[bool]) -> None:
+        with patch.object(DEPLOY, "STABLE_SECONDS", 9), \
+                patch.object(DEPLOY, "STABLE_PROBE_SECONDS", 3), \
+                patch.object(DEPLOY, "api_pid", side_effect=pids), \
+                patch.object(DEPLOY, "probe_ready", side_effect=probes):
+            DEPLOY.hold_steady()
+
+    def test_same_process_ready_throughout_passes(self) -> None:
+        self.steady(["7"] * 4, [True] * 3)
+
+    def test_one_slow_probe_is_tolerated(self) -> None:
+        self.steady(["7"] * 4, [True, False, True])
+
+    def test_restart_two_misses_or_a_last_miss_fail(self) -> None:
+        cases = {
+            "restarted": (["7", "7", "8"], [True]),
+            "stopped answering": (["7"] * 4, [False, False]),
+            "end of the": (["7"] * 4, [True, True, False]),
+        }
+        for message, (pids, probes) in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(DEPLOY.DeployError, message):
+                self.steady(pids, probes)
+
+    def test_zero_window_skips_the_check(self) -> None:
+        with patch.object(DEPLOY, "STABLE_SECONDS", 0), \
+                patch.object(DEPLOY, "api_pid") as pid:
+            DEPLOY.hold_steady()
+        pid.assert_not_called()
+
+
+class StabilityDeployTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(prefix="kawave-deploy-test-")
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        app_root, self.api_hash = make_app_root(base)
+        for name, value in (("APP_ROOT", app_root), ("STATE_DIR", base / "state"),
+                            ("TOKEN_FILE", base / "token")):
+            patcher = patch.object(DEPLOY, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.state = base / "state"
+        self.candidate = {"sha": SHA, "run_id": 2, "artifact": {"id": 9}}
+        self.manifest = {"source_commit": SHA, "files": {"bin/khanect-api": self.api_hash}}
+
+    def prepare(self, token, candidate, current_manifest, staging, dry_run):  # noqa: ANN001
+        (staging / "bin").mkdir(parents=True)
+        (staging / "bin" / "khanect-api").write_bytes(b"api")
+        (staging / "manifest.json").write_text(json.dumps(self.manifest))
+        return self.manifest
+
+    def deploy(self, steady_effect=None):  # noqa: ANN001, ANN201
+        with patch.object(DEPLOY, "find_candidate", return_value=self.candidate), \
+                patch.object(DEPLOY, "prepare", side_effect=self.prepare), \
+                patch.object(DEPLOY, "run"), patch.object(DEPLOY.os, "chown"), \
+                patch.object(DEPLOY, "switch_to") as switching, \
+                patch.object(DEPLOY, "wait_ready", return_value=True), \
+                patch.object(DEPLOY, "running_api_hash", return_value=self.api_hash), \
+                patch.object(DEPLOY, "hold_steady", side_effect=steady_effect) as steadying, \
+                patch.object(DEPLOY, "public_check"), patch.object(DEPLOY, "log"):
+            result = DEPLOY.deploy(False)
+        return result, switching, steadying
+
+    def test_deployed_only_after_the_window_with_structured_facts(self) -> None:
+        result, switching, steadying = self.deploy()
+        self.assertEqual(result, 0)
+        steadying.assert_called_once()
+        self.assertEqual(switching.call_count, 1)
+        outcome = json.loads((self.state / "last.json").read_text())
+        self.assertEqual(outcome["outcome"], "deployed")
+        self.assertEqual(outcome["run_id"], 2)
+        self.assertTrue(outcome["release"].endswith(f"-main-{SHA[:7]}"))
+        self.assertEqual(outcome["previous"], "20261011-main-aaaaaaa")
+        self.assertIn("seconds", outcome)
+        self.assertFalse((self.state / DEPLOY.INFLIGHT_NAME).exists())
+
+    def test_unsteady_api_or_sigterm_in_the_window_rolls_back(self) -> None:
+        for error in (DEPLOY.DeployError("API restarted during the 30s stability window"),
+                      DEPLOY.DeployError("deploy interrupted; rolling back")):
+            with self.subTest(str(error)):
+                result, switching, _ = self.deploy(error)
+                self.assertEqual(result, 1)
+                self.assertEqual(switching.call_count, 2)
+                outcome = json.loads((self.state / "outcomes" / f"{SHA}.json").read_text())
+                self.assertEqual(outcome["outcome"], "failed")
+                self.assertIn(str(error), outcome["detail"])
+                self.assertFalse((self.state / DEPLOY.INFLIGHT_NAME).exists())
+                (self.state / "outcomes" / f"{SHA}.json").unlink()
+
+
+class AtomicRecordTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(prefix="kawave-deploy-test-")
+        self.addCleanup(temporary.cleanup)
+        self.state = Path(temporary.name) / "state"
+        patcher = patch.object(DEPLOY, "STATE_DIR", self.state)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_failed_replace_keeps_the_old_record_and_no_temporary(self) -> None:
+        with patch.object(DEPLOY, "log"):
+            DEPLOY.record(SHA, "held", "first")
+            with patch.object(DEPLOY.os, "replace", side_effect=OSError("disk full")), \
+                    self.assertRaises(OSError):
+                DEPLOY.record(SHA, "deployed", "second")
+        self.assertEqual(json.loads((self.state / "last.json").read_text())["detail"], "first")
+        leftovers = [p.name for p in self.state.rglob("*.tmp")]
+        self.assertEqual(leftovers, [])
+
+
+class PollStateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(prefix="kawave-deploy-test-")
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        app_root, self.api_hash = make_app_root(base)
+        for name, value in (("APP_ROOT", app_root), ("STATE_DIR", base / "state"),
+                            ("TOKEN_FILE", base / "token")):
+            patcher = patch.object(DEPLOY, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.state = base / "state"
+
+    def poll(self) -> dict:
+        return json.loads((self.state / DEPLOY.POLL_NAME).read_text())
+
+    def test_backoff_doubles_and_honours_githubs_hint(self) -> None:
+        with patch.object(DEPLOY, "log"):
+            delays = [DEPLOY.note_error(DEPLOY.DeployError("x"), now=0) for _ in range(7)]
+            hinted = DEPLOY.note_error(DEPLOY.GitHubBusy("busy", retry_at=3000), now=0)
+        self.assertEqual(delays, [60, 120, 240, 480, 960, 1800, 1800])
+        self.assertEqual(hinted, 3000)
+
+    def test_backoff_skips_github_but_never_recovery(self) -> None:
+        busy = DEPLOY.GitHubBusy("GitHub returned HTTP 429 (rate limited)", time.time() + 600)
+        with patch.object(DEPLOY, "find_candidate", side_effect=busy), patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.run_once(False), 1)
+        self.assertEqual(self.poll()["errors"], 1)
+        with patch.object(DEPLOY, "recover_interrupted", return_value=None) as recovering, \
+                patch.object(DEPLOY, "find_candidate") as finding, patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.run_once(False), 0)
+        recovering.assert_called_once()
+        finding.assert_not_called()
+
+    def test_success_after_errors_clears_the_backoff(self) -> None:
+        DEPLOY.write_poll({"errors": 3, "retry_at": 0})
+        with patch.object(DEPLOY, "find_candidate", return_value=None), \
+                patch.object(DEPLOY, "runs_fingerprint", return_value="k"), \
+                patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.run_once(False), 0)
+        self.assertNotIn("errors", self.poll())
+
+    def test_idle_fingerprint_skips_the_scan_until_runs_change_or_it_expires(self) -> None:
+        fingerprints = iter(["k", "k", "k2"])
+        with patch.object(DEPLOY, "runs_fingerprint", side_effect=lambda *_: next(fingerprints)), \
+                patch.object(DEPLOY, "find_candidate", return_value=None) as finding, \
+                patch.object(DEPLOY, "log") as log:
+            DEPLOY.deploy(False)
+            log.reset_mock()
+            DEPLOY.deploy(False)
+            self.assertEqual(finding.call_count, 1)
+            log.assert_not_called()
+            DEPLOY.deploy(False)
+            self.assertEqual(finding.call_count, 2)
+        DEPLOY.write_poll({**self.poll(), "idle_until": time.time() - 1})
+        with patch.object(DEPLOY, "runs_fingerprint", return_value="k2"), \
+                patch.object(DEPLOY, "find_candidate", return_value=None) as finding, \
+                patch.object(DEPLOY, "log"):
+            DEPLOY.deploy(False)
+        finding.assert_called_once()
+
+    def test_dry_run_ignores_and_keeps_poll_state(self) -> None:
+        DEPLOY.write_poll({"errors": 1, "retry_at": time.time() + 600})
+        with patch.object(DEPLOY, "find_candidate", return_value=None) as finding, \
+                patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.run_once(True), 0)
+        finding.assert_called_once()
+        self.assertEqual(self.poll()["errors"], 1)
+
+    def test_corrupt_poll_state_means_no_backoff(self) -> None:
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / DEPLOY.POLL_NAME).write_text("{not json")
+        with patch.object(DEPLOY, "find_candidate", return_value=None) as finding, \
+                patch.object(DEPLOY, "log"):
+            DEPLOY.deploy(False)
+        finding.assert_called_once()
+
+    def test_fingerprint_is_current_commit_plus_newest_run_attempts(self) -> None:
+        runs = {"workflow_runs": [{"id": 5, "run_attempt": 2}, {"id": 4}]}
+        with patch.object(DEPLOY, "github", return_value=runs) as calling:
+            self.assertEqual(REAL_RUNS_FINGERPRINT("t", CURRENT), f"{CURRENT}:5.2,4.1")
+        self.assertIn(f"per_page={DEPLOY.FINGERPRINT_RUNS}", calling.call_args.args[0])
+
+
+class GitHubHintAndLogTests(unittest.TestCase):
+    def test_retry_hints(self) -> None:
+        with patch.object(DEPLOY.time, "time", return_value=100.0):
+            self.assertEqual(DEPLOY.github_retry_at({"Retry-After": "30"}), 130.0)
+        self.assertEqual(DEPLOY.github_retry_at(
+            {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "5000"}), 5000.0)
+        self.assertIsNone(DEPLOY.github_retry_at(
+            {"X-RateLimit-Remaining": "12", "X-RateLimit-Reset": "5000"}))
+        self.assertIsNone(DEPLOY.github_retry_at(None))
+
+    def test_journal_lines_carry_priority_and_fields(self) -> None:
+        with patch.dict(os.environ, {"JOURNAL_STREAM": "8:1"}), \
+                patch("builtins.print") as printing:
+            DEPLOY.log("rolled back", "error", sha="abc", detail="two words", skipped=None)
+        self.assertEqual(printing.call_args.args[0],
+                         '<3>rolled back sha=abc detail="two words"')
+        with patch.dict(os.environ, {}, clear=True), patch("builtins.print") as printing:
+            DEPLOY.log("up to date")
+        self.assertEqual(printing.call_args.args[0], "up to date")
+
+
+class ReviewFixTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(prefix="kawave-deploy-test-")
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        app_root, _ = make_app_root(base)
+        for name, value in (("APP_ROOT", app_root), ("STATE_DIR", base / "state"),
+                            ("TOKEN_FILE", base / "token")):
+            patcher = patch.object(DEPLOY, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.state = base / "state"
+
+    def test_backoff_keeps_growing_when_a_found_candidate_keeps_failing(self) -> None:
+        DEPLOY.write_poll({"errors": 3, "retry_at": 0})
+        candidate = {"sha": SHA, "run_id": 2, "artifact": {"id": 9}}
+        with patch.object(DEPLOY, "find_candidate", return_value=candidate), \
+                patch.object(DEPLOY, "prepare", side_effect=DeployErrorAlias("backup failed")), \
+                patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.run_once(False), 1)
+        self.assertEqual(json.loads((self.state / DEPLOY.POLL_NAME).read_text())["errors"], 4)
+
+    def test_unexpected_errors_back_off_instead_of_crashing(self) -> None:
+        with patch.object(DEPLOY, "find_candidate", side_effect=RuntimeError("surprise")), \
+                patch.object(DEPLOY, "log"):
+            self.assertEqual(DEPLOY.run_once(False), 1)
+        self.assertEqual(json.loads((self.state / DEPLOY.POLL_NAME).read_text())["errors"], 1)
+
+    def test_truncated_github_answer_is_a_deploy_error(self) -> None:
+        import http.client
+        with patch.object(DEPLOY, "_github", side_effect=http.client.IncompleteRead(b"")), \
+                self.assertRaisesRegex(DEPLOY.DeployError, "IncompleteRead"):
+            DEPLOY.github("/repos/x/y?per_page=1", "t")
+
+    def test_a_hung_command_times_out(self) -> None:
+        import subprocess
+        with patch.object(DEPLOY.subprocess, "run",
+                          side_effect=subprocess.TimeoutExpired(["systemctl"], 90)), \
+                self.assertRaisesRegex(DEPLOY.DeployError, "timed out after 90s"):
+            DEPLOY.run(["systemctl", "restart", "x"], timeout=90)
+
+
+DeployErrorAlias = DEPLOY.DeployError

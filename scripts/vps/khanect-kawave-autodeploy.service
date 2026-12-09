@@ -11,7 +11,10 @@ EnvironmentFile=-/etc/khanect/kawave-autodeploy.env
 UMask=0022
 Nice=10
 TimeoutStartSec=20min
-# SIGTERM runs the rollback path (restart plus up to 120 s of readiness);
-# give it room before SIGKILL. See TimeoutStopSec= in systemd.service(5).
+# SIGTERM runs the rollback path: a restart plus readiness under a hard
+# KAWAVE_DEPLOY_READY_SECONDS deadline (120 s by default); give it room before
+# SIGKILL. See TimeoutStopSec= in systemd.service(5).
 TimeoutStopSec=5min
 PrivateTmp=yes
+# Lines carry <priority> prefixes, so `journalctl -p warning` shows problems only.
+SyslogIdentifier=kawave-autodeploy
