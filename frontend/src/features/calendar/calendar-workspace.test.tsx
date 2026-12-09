@@ -114,6 +114,10 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 }))
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => ({
+    id: "user-1",
+    identity: { email: "a@shop.qa" },
+  }),
   useAuth: () => ({ user: { id: "user-1", identity: { email: "a@shop.qa" } } }),
 }))
 

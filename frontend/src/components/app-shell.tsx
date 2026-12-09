@@ -50,6 +50,7 @@ import {
   Add01Icon,
   ArrowDown01Icon,
   ArrowUp01Icon,
+  Cancel01Icon,
   Calendar03Icon,
   CardExchange01Icon,
   DeliveryReturn01Icon,
@@ -62,6 +63,7 @@ import {
   MoreHorizontalIcon,
   Package01Icon,
   PackageReceive01Icon,
+  PencilEdit01Icon,
   PinIcon,
   PinOffIcon,
   SearchIcon,
@@ -88,6 +90,15 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+} from "@/components/ui/drawer"
+import { arrangeDockTabs, type DockTab } from "@/components/dock-layout"
 import {
   Collapsible,
   CollapsibleContent,
@@ -142,7 +153,20 @@ import {
   type MessageKey,
   type Translate,
 } from "@/lib/i18n/i18n"
-import { useNavMemory, type NavMemoryEntry } from "@/components/nav-memory"
+import {
+  NAV_MEMORY_LABEL_MAX,
+  PIN_TARGET_PAGE,
+  useNavMemory,
+  usePinTarget,
+  type DockLayout,
+  type NavMemoryEntry,
+} from "@/components/nav-memory"
+import {
+  pinLabel,
+  showUndoToast,
+  useNavPinActions,
+} from "@/components/nav-pin-actions"
+import { Input } from "@/components/ui/input"
 import { AppFrame } from "@/components/app-frame"
 import { RecordPeekProvider } from "@/components/record-peek"
 import { recordPeekTarget, useRecordPeek } from "@/components/record-peek-model"
@@ -522,9 +546,12 @@ function focusPanelAction(label: string) {
   })
 }
 
-/** A pinned page shows its name in the current language. */
+/**
+ * A pinned page shows its name in the current language; a pinned record
+ * shows the name the person gave it, else its own.
+ */
 function navMemoryLabel(entry: NavMemoryEntry, t: Translate): string {
-  if (entry.kind !== "page") return entry.label
+  if (entry.kind !== "page") return pinLabel(entry)
   const path = entry.href.split("?")[0]
   const destination = NAV_PANELS.flatMap(panelDestinations).find(
     (item) => item.to === path
@@ -701,14 +728,17 @@ const ROLE_LABELS: Record<Role, MessageKey> = {
   cashier: "shell.role.cashier",
 }
 
-/** A pinned or recent record; opens through the router on a plain click. */
-function NavMemoryRow({
-  entry,
-  action,
-}: {
-  entry: NavMemoryEntry
-  action: ReactNode
-}) {
+/** A recent record; opens through the router on a plain click. */
+function NavMemoryRow({ entry }: { entry: NavMemoryEntry }) {
+  return (
+    <SidebarMenuItem>
+      <NavMemoryButton entry={entry} />
+    </SidebarMenuItem>
+  )
+}
+
+/** A pinned or recent entry's button; opens through the router on a plain click. */
+function NavMemoryButton({ entry }: { entry: NavMemoryEntry }) {
   const t = useT()
   const navigate = useNavigate()
   const { setOpenMobile } = useSidebar()
@@ -727,37 +757,264 @@ function NavMemoryRow({
   const active = onPage || peeked
   const label = navMemoryLabel(entry, t)
   return (
+    <SidebarMenuButton
+      render={<a href={entry.href} />}
+      size="panel"
+      // A renamed pin still says what it is.
+      tooltip={{
+        children: entry.customLabel
+          ? `${entry.customLabel} · ${entry.label}`
+          : label,
+        side: "inline-end",
+      }}
+      isActive={active}
+      aria-current={active ? "page" : undefined}
+      onClick={(event) => {
+        setOpenMobile(false)
+        if (!isPlainClick(event)) return
+        event.preventDefault()
+        // Already open (a customer's full page included): stay put.
+        if (active) return
+        // A customer, supplier or device opens as a drawer over the page
+        // in use, so closing it comes straight back here. On its own
+        // register it opens there as usual.
+        if (peek && peekTarget && !pathname.startsWith(peekTarget.register)) {
+          peek.open(peekTarget)
+          return
+        }
+        void navigate({ href: entry.href })
+      }}
+    >
+      <HugeiconsIcon
+        icon={navMemoryIcon(entry)}
+        strokeWidth={1.8}
+        aria-hidden="true"
+      />
+      <span dir="auto">{label}</span>
+    </SidebarMenuButton>
+  )
+}
+
+/** Pins Home shows before "Show all". */
+const HOME_PINS_SHOWN = 6
+
+type PinnedRow = {
+  href: string
+  /** The name the row shows, in the current language. */
+  label: string
+  icon: typeof Home01Icon
+  /** A pinned record can take a name of its own; a page keeps its name. */
+  rename?: { name: string; current: string }
+  /** The row's own button, without its action. */
+  button: ReactNode
+}
+
+/**
+ * A run of pinned rows in the person's order (9 Dec 2026). Each row's
+ * action drags it with a mouse; pressing it opens Rename (records only),
+ * Move up, Move down and Unpin, which is also the way on phones and from
+ * the keyboard. The list is one shared order: a panel reorders the pins it
+ * shows among the places they hold.
+ */
+function PinnedList({ rows, after }: { rows: PinnedRow[]; after?: ReactNode }) {
+  const t = useT()
+  const pins = useNavPinActions()
+  const { renamePin } = useNavMemory()
+  const listRef = useRef<HTMLUListElement>(null)
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const order = rows.map((row) => row.href)
+  const drag = useSortableDrag<string>({
+    axis: "y",
+    keys: order,
+    getGroup: (href) => {
+      const row = listRef.current?.querySelector<HTMLElement>(
+        `[data-pin="${CSS.escape(href)}"]`
+      )
+      return row ? [row] : []
+    },
+    onDrop: (href, to, current) =>
+      pins.order(movedTo(current, current.indexOf(href), to)),
+  })
+  const movable = rows.length > 1
+
+  function move(place: number, by: -1 | 1) {
+    pins.order(movedTo(order, place, place + by))
+  }
+
+  return (
+    <SidebarMenu ref={listRef}>
+      {rows.map((row, place) =>
+        renaming === row.href && row.rename ? (
+          <PinRenameRow
+            key={row.href}
+            icon={row.icon}
+            name={row.rename.name}
+            current={row.rename.current}
+            onDone={(label) => {
+              if (label !== undefined) renamePin(row.href, label)
+              setRenaming(null)
+            }}
+          />
+        ) : (
+          <SidebarMenuItem
+            key={row.href}
+            data-pin={row.href}
+            held={drag.heldKey === row.href}
+          >
+            {row.button}
+            <DropdownMenu
+              open={menuFor === row.href}
+              onOpenChange={(open) => setMenuFor(open ? row.href : null)}
+            >
+              <DropdownMenuTrigger
+                render={
+                  <SidebarMenuAction
+                    showOnHover
+                    aria-label={t("shell.pinMenu", { label: row.label })}
+                    className={movable ? "cursor-grab" : undefined}
+                    onPointerDownCapture={
+                      movable
+                        ? (event) => {
+                            // Touch keeps the plain menu; a mouse drags,
+                            // and a press opens the menu.
+                            if (event.pointerType === "touch") return
+                            drag.start(event, row.href, () =>
+                              setMenuFor(row.href)
+                            )
+                          }
+                        : undefined
+                    }
+                  />
+                }
+              >
+                <HugeiconsIcon
+                  icon={movable ? DragDropVerticalIcon : MoreHorizontalIcon}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="w-52">
+                {row.rename ? (
+                  <DropdownMenuItem onClick={() => setRenaming(row.href)}>
+                    <HugeiconsIcon
+                      icon={PencilEdit01Icon}
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                    {t("shell.pinRename")}
+                  </DropdownMenuItem>
+                ) : null}
+                {movable ? (
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem
+                      disabled={place === 0}
+                      onClick={() => move(place, -1)}
+                    >
+                      <HugeiconsIcon
+                        icon={ArrowUp01Icon}
+                        strokeWidth={1.8}
+                        aria-hidden="true"
+                      />
+                      {t("shell.sellMoveUp")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={place === rows.length - 1}
+                      onClick={() => move(place, 1)}
+                    >
+                      <HugeiconsIcon
+                        icon={ArrowDown01Icon}
+                        strokeWidth={1.8}
+                        aria-hidden="true"
+                      />
+                      {t("shell.sellMoveDown")}
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                ) : null}
+                <DropdownMenuItem
+                  onClick={() => pins.unpin(row.href, row.label)}
+                >
+                  <HugeiconsIcon
+                    icon={PinOffIcon}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                  {t("shell.unpinShort")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        )
+      )}
+      {after}
+    </SidebarMenu>
+  )
+}
+
+/**
+ * A pin's name as an open field, in the row's place: Enter or leaving it
+ * keeps the name, Escape puts the old one back, and a blank name (or the
+ * record's own) goes back to the record's name.
+ */
+function PinRenameRow({
+  icon,
+  name,
+  current,
+  onDone,
+}: {
+  icon: typeof Home01Icon
+  /** The record's own name. */
+  name: string
+  current: string
+  /** The new name, or undefined to keep the old one. */
+  onDone: (label: string | undefined) => void
+}) {
+  const t = useT()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const done = useRef(false)
+  useEffect(() => {
+    // After the row menu has closed and handed focus back.
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  function finish(label: string | undefined) {
+    if (done.current) return
+    done.current = true
+    onDone(label)
+  }
+  return (
     <SidebarMenuItem>
-      <SidebarMenuButton
-        render={<a href={entry.href} />}
-        size="panel"
-        tooltip={{ children: label, side: "inline-end" }}
-        isActive={active}
-        aria-current={active ? "page" : undefined}
-        onClick={(event) => {
-          setOpenMobile(false)
-          if (!isPlainClick(event)) return
-          event.preventDefault()
-          // Already open (a customer's full page included): stay put.
-          if (active) return
-          // A customer, supplier or device opens as a drawer over the page
-          // in use, so closing it comes straight back here. On its own
-          // register it opens there as usual.
-          if (peek && peekTarget && !pathname.startsWith(peekTarget.register)) {
-            peek.open(peekTarget)
-            return
-          }
-          void navigate({ href: entry.href })
-        }}
-      >
+      <div className="flex min-h-11 items-center gap-2 px-2">
         <HugeiconsIcon
-          icon={navMemoryIcon(entry)}
+          icon={icon}
           strokeWidth={1.8}
           aria-hidden="true"
+          className="size-4 shrink-0"
         />
-        <span dir="auto">{label}</span>
-      </SidebarMenuButton>
-      {action}
+        <Input
+          ref={inputRef}
+          size="sm"
+          dir="auto"
+          defaultValue={current}
+          maxLength={NAV_MEMORY_LABEL_MAX}
+          placeholder={name}
+          aria-label={t("shell.pinRenameField", { label: name })}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault()
+              finish(event.currentTarget.value)
+            } else if (event.key === "Escape") {
+              event.preventDefault()
+              event.stopPropagation()
+              finish(undefined)
+            }
+          }}
+          onBlur={(event) => finish(event.currentTarget.value)}
+        />
+      </div>
     </SidebarMenuItem>
   )
 }
@@ -783,11 +1040,14 @@ function FoldingGroup({
   label,
   open,
   onOpenChange,
+  action,
   children,
 }: {
   label: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** A heading action, such as Clear recent; shown while open. */
+  action?: ReactNode
   children: ReactNode
 }) {
   const folded = useSidebarFolded()
@@ -803,6 +1063,7 @@ function FoldingGroup({
             className={`ms-1 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
           />
         </PanelGroupLabel>
+        {open ? action : null}
         <CollapsibleContent>
           <SidebarGroupContent>{children}</SidebarGroupContent>
         </CollapsibleContent>
@@ -873,14 +1134,34 @@ function SellPanelGroup({
     movable,
     isHidden,
     setHidden,
-    arrange,
-    move,
+    arrange: arrangeSections,
   } = useSellSections({
     openSection: onSellSection,
     canEdit: canArrange,
     orderFailed: t("shell.sellOrderFailed"),
   })
   const [menuFor, setMenuFor] = useState<string | null>(null)
+  // Each change says so with Undo (9 Dec 2026); a move puts the shop's
+  // order back, a hide shows the section again.
+  function arrange(order: string[]) {
+    const before = movable
+    void arrangeSections(order)
+    showUndoToast(t("shell.sellMoved"), () => void arrangeSections(before), t)
+  }
+  function move(id: string, by: -1 | 1) {
+    const from = movable.indexOf(id)
+    const to = from + by
+    if (from < 0 || to < 0 || to >= movable.length) return
+    arrange(movedTo(movable, from, to))
+  }
+  function hide(id: string, label: string) {
+    setHidden(id, true)
+    showUndoToast(
+      t("shell.sellSectionHidden", { section: label }),
+      () => setHidden(id, false),
+      t
+    )
+  }
   const listRef = useRef<HTMLUListElement>(null)
 
   const drag = useSortableDrag<string>({
@@ -892,8 +1173,7 @@ function SellPanelGroup({
       )
       return row ? [row] : []
     },
-    onDrop: (id, to, order) =>
-      void arrange(movedTo(order, order.indexOf(id), to)),
+    onDrop: (id, to, order) => arrange(movedTo(order, order.indexOf(id), to)),
   })
 
   if (!variants.data) return null
@@ -1063,7 +1343,7 @@ function SellPanelGroup({
                         </DropdownMenuItem>
                       ) : (
                         <DropdownMenuItem
-                          onClick={() => setHidden(row.id, true)}
+                          onClick={() => hide(row.id, row.label)}
                         >
                           <HugeiconsIcon
                             icon={ViewOffIcon}
@@ -1176,7 +1456,37 @@ function AppSidebar({
     selection.pathname === pathname
       ? selection.panelId
       : (routePanelId ?? selection.panelId)
-  const [recentOpen, setRecentOpen] = useState(true)
+  const recentOpen = memory.isGroupOpen("recent")
+  const pins = useNavPinActions()
+  const [allPinsShown, setAllPinsShown] = useState(false)
+  // The pin of the page on screen stays in view when the list is cut short.
+  const currentPinHref = useRouterState({
+    select: (state) =>
+      memory.pinned.find((entry) =>
+        navEntryIsCurrent(entry.href, state.location)
+      )?.href ?? null,
+  })
+  // A pinned page the person can no longer open stays saved but out of view.
+  const homePins = memory.pinned.filter((entry) => {
+    if (entry.kind !== "page") return true
+    const destinations = NAV_PANELS.flatMap(panelDestinations).filter(
+      (item) => item.to === entry.href
+    )
+    return (
+      destinations.length === 0 ||
+      destinations.some((item) =>
+        canAccessDestination(item, role, capabilities)
+      )
+    )
+  })
+  // Home shows the first few pins, the current one, then Show all (9 Dec 2026).
+  const homePinnedEntries =
+    allPinsShown || homePins.length <= HOME_PINS_SHOWN
+      ? homePins
+      : homePins.filter(
+          (entry, place) =>
+            place < HOME_PINS_SHOWN || entry.href === currentPinHref
+        )
   const books = canRole(role, BOOKS_ROLES)
   // Create shortcuts follow the person's permissions as well as the role.
   const { user } = useAuth()
@@ -1214,6 +1524,27 @@ function AppSidebar({
   function unpinnedItems(items: NavDestination[]): NavDestination[] {
     return pinnable ? items.filter((item) => !pinOrder.has(item.to)) : items
   }
+  // The page on screen is what the palette's "Pin this page" pins, when it
+  // is a page the sidebar can pin (not Home or Settings).
+  const currentPinnablePage = visiblePanels
+    .filter((panel) => panel.id !== "home" && panel.id !== "settings")
+    .flatMap(panelDestinations)
+    .filter(
+      (item) =>
+        canAccessDestination(item, role, capabilities) &&
+        pathIsActive(pathname, item.to)
+    )
+    .sort((first, second) => second.to.length - first.to.length)[0]
+  usePinTarget(
+    currentPinnablePage
+      ? {
+          href: currentPinnablePage.to,
+          label: t(currentPinnablePage.label),
+          kind: "page",
+        }
+      : null,
+    PIN_TARGET_PAGE
+  )
   const pinnedPanelItems = pinnedInOrder(panelItems)
   const pinnedGroupItems = pinnedInOrder(groupItems)
   const listItems = unpinnedItems(panelItems)
@@ -1318,42 +1649,51 @@ function AppSidebar({
               }
             : null
 
-  function renderPageRow(item: NavDestination, pinnable: boolean) {
+  function renderPageButton(item: NavDestination) {
     const active = pathIsActive(pathname, item.to)
-    const pinned = memory.isPinned(item.to)
+    const label = t(item.label)
+    return (
+      <SidebarMenuButton
+        render={<Link to={item.to} />}
+        size="panel"
+        tooltip={{ children: label, side: "inline-end" }}
+        isActive={active}
+        aria-current={active ? "page" : undefined}
+        onClick={closeMobile}
+      >
+        <HugeiconsIcon icon={item.icon} strokeWidth={1.8} aria-hidden="true" />
+        <span>{label}</span>
+      </SidebarMenuButton>
+    )
+  }
+
+  function pinnedPageRows(items: NavDestination[]): PinnedRow[] {
+    return items.map((item) => ({
+      href: item.to,
+      label: t(item.label),
+      icon: item.icon,
+      button: renderPageButton(item),
+    }))
+  }
+
+  function renderPageRow(item: NavDestination, pinnable: boolean) {
     const label = t(item.label)
     return (
       <SidebarMenuItem key={item.to}>
-        <SidebarMenuButton
-          render={<Link to={item.to} />}
-          size="panel"
-          tooltip={{ children: label, side: "inline-end" }}
-          isActive={active}
-          aria-current={active ? "page" : undefined}
-          onClick={closeMobile}
-        >
-          <HugeiconsIcon
-            icon={item.icon}
-            strokeWidth={1.8}
-            aria-hidden="true"
-          />
-          <span>{label}</span>
-        </SidebarMenuButton>
+        {renderPageButton(item)}
         {pinnable ? (
           <SidebarMenuAction
             showOnHover
-            aria-label={t(pinned ? "shell.unpin" : "shell.pin", { label })}
+            aria-label={t("shell.pin", { label })}
             onClick={() => {
-              if (pinned) memory.unpin(item.to)
-              else memory.pin({ href: item.to, label, kind: "page" })
-              // The row moves between lists; keep focus on its new action.
-              focusPanelAction(
-                t(pinned ? "shell.pin" : "shell.unpin", { label })
-              )
+              if (pins.pin({ href: item.to, label, kind: "page" }) === "full")
+                return
+              // The row moves to Pinned; keep focus on its new action.
+              focusPanelAction(t("shell.pinMenu", { label }))
             }}
           >
             <HugeiconsIcon
-              icon={pinned ? PinOffIcon : PinIcon}
+              icon={PinIcon}
               strokeWidth={1.8}
               aria-hidden="true"
             />
@@ -1597,11 +1937,7 @@ function AppSidebar({
                       <SidebarGroup size="compact">
                         <PanelGroupLabel>{t("shell.pinned")}</PanelGroupLabel>
                         <SidebarGroupContent>
-                          <SidebarMenu>
-                            {pinnedPanelItems.map((item) =>
-                              renderPageRow(item, true)
-                            )}
-                          </SidebarMenu>
+                          <PinnedList rows={pinnedPageRows(pinnedPanelItems)} />
                         </SidebarGroupContent>
                       </SidebarGroup>
                     ) : null}
@@ -1611,11 +1947,7 @@ function AppSidebar({
                           {t(shownPanel.group.pinnedLabel)}
                         </PanelGroupLabel>
                         <SidebarGroupContent>
-                          <SidebarMenu>
-                            {pinnedGroupItems.map((item) =>
-                              renderPageRow(item, true)
-                            )}
-                          </SidebarMenu>
+                          <PinnedList rows={pinnedPageRows(pinnedGroupItems)} />
                         </SidebarGroupContent>
                       </SidebarGroup>
                     ) : null}
@@ -1661,30 +1993,57 @@ function AppSidebar({
                         <SidebarGroup size="compact">
                           <PanelGroupLabel>{t("shell.pinned")}</PanelGroupLabel>
                           <SidebarGroupContent>
-                            {memory.pinned.length > 0 ? (
-                              <SidebarMenu>
-                                {memory.pinned.map((entry) => (
-                                  <NavMemoryRow
-                                    key={entry.href}
-                                    entry={entry}
-                                    action={
-                                      <SidebarMenuAction
-                                        showOnHover
-                                        aria-label={t("shell.unpin", {
-                                          label: navMemoryLabel(entry, t),
-                                        })}
-                                        onClick={() => memory.unpin(entry.href)}
+                            {homePins.length > 0 ? (
+                              <PinnedList
+                                rows={homePinnedEntries.map((entry) => ({
+                                  href: entry.href,
+                                  label: navMemoryLabel(entry, t),
+                                  icon: navMemoryIcon(entry),
+                                  rename:
+                                    entry.kind === "page"
+                                      ? undefined
+                                      : {
+                                          name: entry.label,
+                                          current: pinLabel(entry),
+                                        },
+                                  button: <NavMemoryButton entry={entry} />,
+                                }))}
+                                after={
+                                  homePins.length > HOME_PINS_SHOWN ? (
+                                    <SidebarMenuItem>
+                                      <SidebarMenuButton
+                                        type="button"
+                                        size="panel"
+                                        tooltip={{
+                                          children: allPinsShown
+                                            ? t("shell.pinShowFewer")
+                                            : t("shell.pinShowAll", {
+                                                count: homePins.length,
+                                              }),
+                                          side: "inline-end",
+                                        }}
+                                        aria-expanded={allPinsShown}
+                                        onClick={() =>
+                                          setAllPinsShown((shown) => !shown)
+                                        }
                                       >
                                         <HugeiconsIcon
-                                          icon={PinOffIcon}
+                                          icon={MoreHorizontalIcon}
                                           strokeWidth={1.8}
                                           aria-hidden="true"
                                         />
-                                      </SidebarMenuAction>
-                                    }
-                                  />
-                                ))}
-                              </SidebarMenu>
+                                        <span>
+                                          {allPinsShown
+                                            ? t("shell.pinShowFewer")
+                                            : t("shell.pinShowAll", {
+                                                count: homePins.length,
+                                              })}
+                                        </span>
+                                      </SidebarMenuButton>
+                                    </SidebarMenuItem>
+                                  ) : null
+                                }
+                              />
                             ) : (
                               <p className="flex min-h-11 items-center px-3 text-xs text-sidebar-foreground group-data-[collapsible=icon]:hidden">
                                 {t("shell.pinnedEmpty")}
@@ -1697,7 +2056,31 @@ function AppSidebar({
                           <FoldingGroup
                             label={t("shell.recent")}
                             open={recentOpen}
-                            onOpenChange={setRecentOpen}
+                            onOpenChange={(open) =>
+                              memory.setGroupOpen("recent", open)
+                            }
+                            action={
+                              memory.recent.length > 0 ? (
+                                <SidebarGroupAction
+                                  aria-label={t("shell.recentClear")}
+                                  title={t("shell.recentClear")}
+                                  onClick={() => {
+                                    const cleared = memory.clearRecent()
+                                    showUndoToast(
+                                      t("shell.recentCleared"),
+                                      () => memory.restoreRecent(cleared),
+                                      t
+                                    )
+                                  }}
+                                >
+                                  <HugeiconsIcon
+                                    icon={Cancel01Icon}
+                                    strokeWidth={1.8}
+                                    aria-hidden="true"
+                                  />
+                                </SidebarGroupAction>
+                              ) : null
+                            }
                           >
                             {memory.recent.length > 0 ? (
                               <SidebarMenu>
@@ -1705,7 +2088,6 @@ function AppSidebar({
                                   <NavMemoryRow
                                     key={entry.href}
                                     entry={entry}
-                                    action={null}
                                   />
                                 ))}
                               </SidebarMenu>
@@ -1789,14 +2171,23 @@ function MobileSectionDock({
           ? "nav.inventory"
           : "nav.purchasing"
   )
-  const primaryItems = isInventory
-    ? items.filter((item) => INVENTORY_PRIMARY_PATHS.has(item.to))
-    : items
-  const overflowItems = isInventory
-    ? items.filter((item) => !INVENTORY_PRIMARY_PATHS.has(item.to))
-    : []
-  const overflowActive = overflowItems.some((item) =>
-    pathIsActive(pathname, item.to)
+  // The person's own order and More (9 Dec 2026), kept on this device.
+  const memory = useNavMemory()
+  const savedLayout = memory.dockLayout(section)
+  const hiddenByDefault = (item: NavDestination) =>
+    isInventory && !INVENTORY_PRIMARY_PATHS.has(item.to)
+  const [arranging, setArranging] = useState(false)
+  const arrangeItem = (
+    <DropdownMenuGroup>
+      <DropdownMenuItem onClick={() => setArranging(true)}>
+        <HugeiconsIcon
+          icon={DragDropVerticalIcon}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+        {t("shell.dock.arrange")}
+      </DropdownMenuItem>
+    </DropdownMenuGroup>
   )
   const { user } = useAuth()
   const financeActions = MONEY_ACTIONS.filter(
@@ -1819,6 +2210,25 @@ function MobileSectionDock({
   const canAddParty = can(user, "party_write")
   const canAddSupplier =
     canAddParty && items.some((item) => item.to === "/suppliers")
+  const hasCreate = isSales
+    ? true
+    : isFinance
+      ? financeActions.length > 0 || canRole(role, BOOKS_ROLES)
+      : isInventory
+        ? inventoryCreate
+        : purchasingCreateItems.length > 0 || canAddSupplier
+  // Arrange tabs sits in More, else in the + menu; a dock without a + keeps
+  // More for it from three tabs. Two tabs keep their default order.
+  const dock = arrangeDockTabs(items, savedLayout, hiddenByDefault, {
+    alwaysMore: !hasCreate && items.length > 2,
+  })
+  const primaryItems = dock.shown
+  const overflowItems = dock.more
+  const showMore = dock.showMore
+  const overflowActive = overflowItems.some((item) =>
+    pathIsActive(pathname, item.to)
+  )
+  const arrangeInCreate = showMore ? null : arrangeItem
 
   if (!isMobile || !dockVisible(section, items, pathname)) {
     return null
@@ -1830,7 +2240,7 @@ function MobileSectionDock({
       // against (mobile-section-dock.css).
       className="mobile-section-dock no-print pointer-events-none fixed inset-x-0 bottom-[calc(0.875rem+env(safe-area-inset-bottom))] z-40 mx-auto flex w-[min(390px,calc(100vw-24px))] items-center gap-2.5 *:pointer-events-auto data-[count=1]:w-[min(225px,calc(100vw-24px))] data-[count=2]:w-[min(300px,calc(100vw-24px))] md:hidden"
       data-section={section}
-      data-count={primaryItems.length + (overflowItems.length > 0 ? 1 : 0)}
+      data-count={primaryItems.length + (showMore ? 1 : 0)}
     >
       <nav
         aria-label={t("shell.dock.pages", { section: sectionLabel })}
@@ -1871,14 +2281,16 @@ function MobileSectionDock({
             </Button>
           )
         })}
-        {overflowItems.length > 0 ? (
+        {showMore ? (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
                 <Button
                   variant="dock-tab"
                   size="dock-tab"
-                  aria-label={t("shell.dock.moreInventory")}
+                  aria-label={t("shell.dock.moreSection", {
+                    section: sectionLabel,
+                  })}
                   aria-current={overflowActive ? "page" : undefined}
                 />
               }
@@ -1898,29 +2310,39 @@ function MobileSectionDock({
               sideOffset={12}
               className="w-56"
             >
-              <DropdownMenuGroup>
-                {overflowItems.map((item) => (
-                  <DropdownMenuItem
-                    key={item.to}
-                    variant="navigation"
-                    aria-current={
-                      pathIsActive(pathname, item.to) ? "page" : undefined
-                    }
-                    render={<Link to={item.to} />}
-                  >
-                    <HugeiconsIcon
-                      icon={item.icon}
-                      strokeWidth={1.8}
-                      aria-hidden="true"
-                    />
-                    {t(item.label)}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuGroup>
+              {overflowItems.length > 0 ? (
+                <DropdownMenuGroup>
+                  {overflowItems.map((item) => (
+                    <DropdownMenuItem
+                      key={item.to}
+                      variant="navigation"
+                      aria-current={
+                        pathIsActive(pathname, item.to) ? "page" : undefined
+                      }
+                      render={<Link to={item.to} />}
+                    >
+                      <HugeiconsIcon
+                        icon={item.icon}
+                        strokeWidth={1.8}
+                        aria-hidden="true"
+                      />
+                      {t(item.label)}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              ) : null}
+              {arrangeItem}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
       </nav>
+      <DockArrangeDrawer
+        open={arranging}
+        onOpenChange={setArranging}
+        title={t("shell.dock.arrangeTitle", { section: sectionLabel })}
+        tabs={dock.tabs}
+        onChange={(layout) => memory.setDockLayout(section, layout)}
+      />
       {isSales ? (
         <DockCreateMenu
           label={t("shell.dock.create", { section: t("nav.sales") })}
@@ -1928,6 +2350,7 @@ function MobileSectionDock({
           onWarm={warmSale}
         >
           <SalesCreateItems canAddParty={canAddParty} />
+          {arrangeInCreate}
         </DockCreateMenu>
       ) : isFinance ? (
         financeActions.length === 0 && !canRole(role, BOOKS_ROLES) ? null : (
@@ -1975,6 +2398,7 @@ function MobileSectionDock({
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             ) : null}
+            {arrangeInCreate}
           </DockCreateMenu>
         )
       ) : isInventory ? (
@@ -2040,6 +2464,7 @@ function MobileSectionDock({
                 </DropdownMenuItem>
               ) : null}
             </DropdownMenuGroup>
+            {arrangeInCreate}
           </DockCreateMenu>
         ) : null
       ) : purchasingCreateItems.length === 0 && !canAddSupplier ? null : (
@@ -2102,6 +2527,7 @@ function MobileSectionDock({
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuGroup>
+          {arrangeInCreate}
         </DockCreateMenu>
       )}
     </div>
@@ -2171,6 +2597,145 @@ function SalesCreateItems({
         </DropdownMenuItem>
       ) : null}
     </DropdownMenuGroup>
+  )
+}
+
+/**
+ * Arranges a section's phone dock (9 Dec 2026): move tabs up and down, and
+ * move them into More or back. Changes save on this device as they are
+ * made; Reset returns the section's default dock.
+ */
+function DockArrangeDrawer({
+  open,
+  onOpenChange,
+  title,
+  tabs,
+  onChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  title: string
+  tabs: DockTab<NavDestination>[]
+  onChange: (layout: DockLayout | null) => void
+}) {
+  const t = useT()
+  const visibleCount = tabs.filter((tab) => !tab.hidden).length
+  const save = (next: DockTab<NavDestination>[]) =>
+    onChange({
+      order: next.map((tab) => tab.item.to),
+      hidden: next.filter((tab) => tab.hidden).map((tab) => tab.item.to),
+    })
+  const move = (index: number, step: -1 | 1) => {
+    const target = index + step
+    if (target < 0 || target >= tabs.length) return
+    const next = [...tabs]
+    ;[next[index], next[target]] = [next[target]!, next[index]!]
+    save(next)
+  }
+  const toggle = (index: number) =>
+    save(
+      tabs.map((tab, place) =>
+        place === index ? { ...tab, hidden: !tab.hidden } : tab
+      )
+    )
+
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
+      <DrawerContent>
+        <DrawerHeader>
+          <DrawerTitle>{title}</DrawerTitle>
+          <DrawerDescription>
+            {visibleCount <= 1
+              ? t("shell.dock.lastTab")
+              : t("shell.dock.arrangeHint")}
+          </DrawerDescription>
+        </DrawerHeader>
+        <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto px-2 py-3">
+          {tabs.map((tab, index) => {
+            const label = t(tab.item.label)
+            const lastShown = !tab.hidden && visibleCount <= 1
+            return (
+              <li
+                key={tab.item.to}
+                data-dock-tab={tab.item.to}
+                className="flex min-h-11 items-center gap-3 rounded-lg ps-3 pe-1"
+              >
+                <HugeiconsIcon
+                  icon={tab.item.icon}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                  className={cn(
+                    "size-4 shrink-0",
+                    tab.inMore && "text-muted-foreground"
+                  )}
+                />
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate text-sm",
+                    tab.inMore && "text-muted-foreground"
+                  )}
+                >
+                  {label}
+                </span>
+                {tab.inMore ? (
+                  <Badge variant="outline">{t("shell.dock.inMore")}</Badge>
+                ) : null}
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={index === 0}
+                  aria-label={`${t("shell.sellMoveUp")}: ${label}`}
+                  onClick={() => move(index, -1)}
+                >
+                  <HugeiconsIcon
+                    icon={ArrowUp01Icon}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={index === tabs.length - 1}
+                  aria-label={`${t("shell.sellMoveDown")}: ${label}`}
+                  onClick={() => move(index, 1)}
+                >
+                  <HugeiconsIcon
+                    icon={ArrowDown01Icon}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={lastShown}
+                  aria-label={`${t(
+                    tab.hidden ? "shell.dock.showTab" : "shell.dock.hideTab"
+                  )}: ${label}`}
+                  aria-pressed={tab.hidden}
+                  onClick={() => toggle(index)}
+                >
+                  <HugeiconsIcon
+                    icon={tab.hidden ? ViewOffIcon : ViewIcon}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+        <DrawerFooter className="flex-row justify-between">
+          <Button variant="ghost" onClick={() => onChange(null)}>
+            {t("shell.dock.reset")}
+          </Button>
+          <Button onClick={() => onOpenChange(false)}>
+            {t("shell.dock.done")}
+          </Button>
+        </DrawerFooter>
+      </DrawerContent>
+    </Drawer>
   )
 }
 

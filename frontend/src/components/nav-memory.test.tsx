@@ -4,8 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { AuthUser } from "@/lib/types"
 import {
   NAV_MEMORY_PINNED_MAX,
+  NAV_MEMORY_LABEL_MAX,
   NAV_MEMORY_RECENT_MAX,
+  PIN_TARGET_PAGE,
+  useCurrentPinTarget,
   useNavMemory,
+  usePinTarget,
   useRecordRecent,
   type NavMemoryEntry,
 } from "./nav-memory"
@@ -13,7 +17,7 @@ import {
 const authState: { user: AuthUser | null } = { user: null }
 
 vi.mock("@/lib/auth", () => ({
-  useOptionalAuthUser: () => null,
+  useOptionalAuthUser: () => authState.user,
   useAuth: () => ({
     user: authState.user,
     isLoading: false,
@@ -152,6 +156,201 @@ describe("useNavMemory", () => {
     expect(fresh.result.current.recent[0]?.label).toBe("Maya Trading")
   })
 
+  it("says whether a pin was added, already there or refused because the list is full", () => {
+    signIn()
+    const hook = renderHook(() => useNavMemory())
+    let results: string[] = []
+    act(() => {
+      results = [hook.result.current.pin(page), hook.result.current.pin(page)]
+      for (let index = 1; index < NAV_MEMORY_PINNED_MAX; index += 1)
+        hook.result.current.pin({
+          href: `/quotes/q${index}`,
+          label: `Quote ${index}`,
+          kind: "quote",
+        })
+      results.push(hook.result.current.pin(customer))
+    })
+    expect(results).toEqual(["added", "exists", "full"])
+    expect(hook.result.current.isPinned(customer.href)).toBe(false)
+  })
+
+  it("reorders some pins among the places they hold, leaving the others in place", () => {
+    signIn()
+    const hook = renderHook(() => useNavMemory())
+    const quote: NavMemoryEntry = {
+      href: "/quotes/q1",
+      label: "Q1",
+      kind: "quote",
+    }
+    act(() => {
+      for (const entry of [page, customer, quote, invoice])
+        hook.result.current.pin(entry)
+    })
+    // A panel showing only the customer and the invoice swaps them; the page
+    // and quote it does not show keep their places.
+    act(() => {
+      hook.result.current.orderPins([invoice.href, customer.href])
+    })
+    expect(hook.result.current.pinned.map((entry) => entry.href)).toEqual([
+      page.href,
+      invoice.href,
+      quote.href,
+      customer.href,
+    ])
+    act(() => {
+      hook.result.current.orderPins([quote.href, "/unknown", page.href])
+    })
+    expect(hook.result.current.pinned.map((entry) => entry.href)).toEqual([
+      quote.href,
+      invoice.href,
+      page.href,
+      customer.href,
+    ])
+  })
+
+  it("puts an unpinned entry back at its old place for Undo", () => {
+    signIn()
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      for (const entry of [page, customer, invoice])
+        hook.result.current.pin(entry)
+      hook.result.current.renamePin(customer.href, "Maya")
+    })
+    const removed = hook.result.current.pinned[1]!
+    act(() => {
+      hook.result.current.unpin(customer.href)
+    })
+    act(() => {
+      hook.result.current.restorePin(removed, 1)
+      hook.result.current.restorePin(removed, 0)
+    })
+    expect(hook.result.current.pinned).toEqual([
+      page,
+      { ...customer, customLabel: "Maya" },
+      invoice,
+    ])
+  })
+
+  it("names pinned records, keeps the name through visits and pins, and never names pages", () => {
+    const user = signIn()
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      hook.result.current.pin(page)
+      hook.result.current.pin(customer)
+      hook.result.current.recordVisit(customer)
+      hook.result.current.renamePin(customer.href, "  Maya — wholesale  ")
+      hook.result.current.renamePin(page.href, "My invoices")
+    })
+    expect(hook.result.current.pinned).toEqual([
+      page,
+      { ...customer, customLabel: "Maya — wholesale" },
+    ])
+    // Recent keeps the record's real name.
+    expect(hook.result.current.recent[0]).toEqual(customer)
+    act(() => {
+      hook.result.current.recordVisit({ ...customer, label: "Maya Trading" })
+      hook.result.current.pin({ ...customer, label: "Maya Trading" })
+    })
+    expect(hook.result.current.pinned[1]).toEqual({
+      ...customer,
+      label: "Maya Trading",
+      customLabel: "Maya — wholesale",
+    })
+    act(() => {
+      hook.result.current.renamePin(customer.href, "x".repeat(200))
+    })
+    expect(hook.result.current.pinned[1]?.customLabel).toHaveLength(
+      NAV_MEMORY_LABEL_MAX
+    )
+    // The cap counts whole characters, so an emoji is never cut in half.
+    act(() => {
+      hook.result.current.renamePin(customer.href, "😀".repeat(200))
+    })
+    expect(
+      Array.from(hook.result.current.pinned[1]?.customLabel ?? "")
+    ).toEqual(Array.from("😀".repeat(NAV_MEMORY_LABEL_MAX)))
+    // Blank, or the real name, restores the real name.
+    act(() => {
+      hook.result.current.renamePin(customer.href, "   ")
+    })
+    expect(hook.result.current.pinned[1]).toEqual({
+      ...customer,
+      label: "Maya Trading",
+    })
+    // A stored name on a page pin is dropped when read back.
+    localStorage.setItem(
+      storageKeyFor(user),
+      JSON.stringify({ pinned: [{ ...page, customLabel: "Mine" }] })
+    )
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: storageKeyFor(user) })
+      )
+    })
+    expect(hook.result.current.pinned).toEqual([page])
+  })
+
+  it("clears Recent, restores it for Undo behind anything opened since, and forgets one entry", () => {
+    signIn()
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      hook.result.current.recordVisit(invoice)
+      hook.result.current.recordVisit(customer)
+    })
+    let cleared: NavMemoryEntry[] = []
+    act(() => {
+      cleared = hook.result.current.clearRecent()
+    })
+    expect(cleared.map((entry) => entry.href)).toEqual([
+      customer.href,
+      invoice.href,
+    ])
+    expect(hook.result.current.recent).toEqual([])
+    act(() => {
+      hook.result.current.recordVisit(page)
+      hook.result.current.restoreRecent(cleared)
+    })
+    expect(hook.result.current.recent.map((entry) => entry.href)).toEqual([
+      page.href,
+      customer.href,
+      invoice.href,
+    ])
+    act(() => {
+      hook.result.current.forgetRecent(customer.href)
+    })
+    expect(hook.result.current.recent.map((entry) => entry.href)).toEqual([
+      page.href,
+      invoice.href,
+    ])
+  })
+
+  it("remembers closed groups and each phone dock's arrangement", () => {
+    const user = signIn()
+    const hook = renderHook(() => useNavMemory())
+    expect(hook.result.current.isGroupOpen("recent")).toBe(true)
+    expect(hook.result.current.dockLayout("sales")).toBeNull()
+    act(() => {
+      hook.result.current.setGroupOpen("recent", false)
+      hook.result.current.setDockLayout("sales", {
+        order: ["/quotes", "/invoices", "/quotes"],
+        hidden: ["/customers"],
+      })
+    })
+    expect(hook.result.current.isGroupOpen("recent")).toBe(false)
+    expect(hook.result.current.dockLayout("sales")).toEqual({
+      order: ["/quotes", "/invoices"],
+      hidden: ["/customers"],
+    })
+    const stored = JSON.parse(localStorage.getItem(storageKeyFor(user)) ?? "{}")
+    expect(stored.closedGroups).toEqual(["recent"])
+    act(() => {
+      hook.result.current.setGroupOpen("recent", true)
+      hook.result.current.setDockLayout("sales", null)
+    })
+    expect(hook.result.current.isGroupOpen("recent")).toBe(true)
+    expect(hook.result.current.dockLayout("sales")).toBeNull()
+  })
+
   it("hides and shows Sell sections per person, keeping them hidden through visits", () => {
     const user = signIn()
     const hook = renderHook(() => useNavMemory())
@@ -195,6 +394,7 @@ describe("useNavMemory", () => {
 
   it("is empty while signed out and keeps lists separate per user and per shop", () => {
     const hook = renderHook(() => useNavMemory())
+    expect(hook.result.current.pin(page)).toBe("unavailable")
     act(() => {
       hook.result.current.pin(page)
       hook.result.current.recordVisit(customer)
@@ -354,5 +554,21 @@ describe("useRecordRecent", () => {
       label: "Maya Trading",
     })
     expect(memory.result.current.recent).toHaveLength(2)
+  })
+})
+
+describe("pin targets", () => {
+  it("offers the open record over the page under it, and the page again once the record closes", () => {
+    signIn()
+    const target = renderHook(() => useCurrentPinTarget())
+    expect(target.result.current).toBeNull()
+    const shell = renderHook(() => usePinTarget(page, PIN_TARGET_PAGE))
+    expect(target.result.current).toEqual(page)
+    const record = renderHook(() => useRecordRecent(customer))
+    expect(target.result.current).toEqual(customer)
+    record.unmount()
+    expect(target.result.current).toEqual(page)
+    shell.unmount()
+    expect(target.result.current).toBeNull()
   })
 })

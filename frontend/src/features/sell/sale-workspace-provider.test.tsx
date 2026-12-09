@@ -69,6 +69,11 @@ vi.mock("@/features/sell/sell-workspace", async (importOriginal) => {
 })
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => ({
+    id: "owner",
+    username: "owner",
+    role: "owner",
+  }),
   useAuth: () => ({ user: { id: "owner", username: "owner", role: "owner" } }),
 }))
 

@@ -53,6 +53,11 @@ vi.mock("./money-form", async (importOriginal) => {
 })
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () => ({
+    id: "u1",
+    username: "books",
+    role: "accountant",
+  }),
   useAuth: () => ({
     user: { id: "u1", username: "books", role: "accountant" },
     isLoading: false,

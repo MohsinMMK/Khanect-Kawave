@@ -57,6 +57,8 @@ const authMock = vi.hoisted(() => {
 })
 
 vi.mock("@/lib/auth", () => ({
+  useOptionalAuthUser: () =>
+    useSyncExternalStore(authMock.subscribe, () => authMock.user),
   useAuth: () => ({
     user: useSyncExternalStore(authMock.subscribe, () => authMock.user),
     isLoading: useSyncExternalStore(authMock.subscribe, () => authMock.loading),
@@ -167,8 +169,11 @@ function renderShell({
   moneySidebar = false,
   loginBeforeLoad,
   moneyBeforeLoad,
+  permissions,
 }: {
   role?: Role
+  /** The person's own permissions, in place of the role's defaults. */
+  permissions?: string[]
   path?: string
   user?: boolean
   username?: string
@@ -184,6 +189,7 @@ function renderShell({
         role,
         username: username ?? (role === "cashier" ? "till" : role),
         ...(productOwner ? { identity: managedIdentity } : {}),
+        ...(permissions ? { capabilities: permissions } : {}),
       }
     : null
   const queryClient = new QueryClient({
@@ -1077,8 +1083,9 @@ describe("AppShell rail and panel", () => {
     const user = userEvent.setup()
     renderShell({ role: "owner", path: "/invoices" })
     await user.click(await screen.findByRole("button", { name: "Pin Quotes" }))
+    // A pinned page swaps its pin button for its options menu.
     expect(
-      screen.getByRole("button", { name: "Unpin Quotes" })
+      screen.getByRole("button", { name: "Quotes options" })
     ).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Home" }))
@@ -1087,7 +1094,8 @@ describe("AppShell rail and panel", () => {
       "href",
       "/quotes"
     )
-    await user.click(screen.getByRole("button", { name: "Unpin Quotes" }))
+    await user.click(screen.getByRole("button", { name: "Quotes options" }))
+    await user.click(await screen.findByRole("menuitem", { name: "Unpin" }))
     expect(
       screen.queryByRole("link", { name: "Quotes" })
     ).not.toBeInTheDocument()
@@ -1129,8 +1137,9 @@ describe("AppShell rail and panel", () => {
 
     // Unpinning closes the gap and returns the page to its list.
     await user.click(
-      within(panel).getByRole("button", { name: "Unpin Devices" })
+      within(panel).getByRole("button", { name: "Devices options" })
     )
+    await user.click(await screen.findByRole("menuitem", { name: "Unpin" }))
     expect(groupLinks("Pinned")).toEqual(["Catalog"])
     expect(groupLinks("Pages")).toEqual(["Devices", "Stock counts"])
   })
@@ -1448,6 +1457,7 @@ describe("AppShell Purchasing mobile dock", () => {
         "New purchase order",
         "Start trade-in",
         "Add supplier",
+        "Arrange tabs",
       ])
       await user.click(
         await screen.findByRole("menuitem", { name: "New purchase" })
@@ -1569,6 +1579,7 @@ describe("AppShell Sales mobile dock", () => {
         "New invoice",
         "New quote",
         "Add customer",
+        "Arrange tabs",
       ])
       await user.click(screen.getByRole("menuitem", { name: "Add customer" }))
       expect(await screen.findByText("Customers body")).toBeInTheDocument()
@@ -1754,7 +1765,8 @@ describe("AppShell Inventory mobile dock", () => {
       expect(
         await screen.findByRole("menuitem", { name: "Stock history" })
       ).toHaveAttribute("aria-current", "page")
-      expect(screen.getAllByRole("menuitem")).toHaveLength(4)
+      // Four pages, then Arrange tabs.
+      expect(screen.getAllByRole("menuitem")).toHaveLength(5)
       await user.click(
         screen.getByRole("menuitem", { name: "Stock corrections" })
       )
@@ -1860,6 +1872,157 @@ describe("AppShell Inventory mobile dock", () => {
         screen.queryByRole("navigation", { name: "Inventory pages" })
       ).toBeNull()
     }
+  })
+})
+
+describe("AppShell sidebar customization", () => {
+  const memoryKey = "kawave.nav-memory:1:default"
+  const customer = (id: number) => ({
+    href: `/customers?customer=c${id}`,
+    label: `Customer ${id}`,
+    kind: "customer",
+  })
+  const savedMemory = () =>
+    JSON.parse(window.localStorage.getItem(memoryKey) ?? "{}") as {
+      pinned?: { href: string; customLabel?: string }[]
+      recent?: unknown[]
+      closedGroups?: string[]
+      dock?: Record<string, { order: string[]; hidden: string[] }>
+    }
+
+  it("shows six pins on Home, then all of them on request", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({
+        pinned: [1, 2, 3, 4, 5, 6, 7, 8].map(customer),
+        recent: [],
+      })
+    )
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/" })
+    expect(
+      await screen.findByRole("link", { name: "Customer 6" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Customer 7" })).toBeNull()
+
+    await user.click(screen.getByRole("button", { name: "Show all (8)" }))
+    expect(screen.getByRole("link", { name: "Customer 8" })).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Show fewer" }))
+    expect(screen.queryByRole("link", { name: "Customer 8" })).toBeNull()
+  })
+
+  it("renames a pinned record from its menu", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({ pinned: [customer(1)], recent: [] })
+    )
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/" })
+    await user.click(
+      await screen.findByRole("button", { name: "Customer 1 options" })
+    )
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }))
+    const field = await screen.findByRole("textbox", {
+      name: "Name for Customer 1",
+    })
+    await user.clear(field)
+    await user.type(field, "Best customer{Enter}")
+    expect(
+      await screen.findByRole("link", { name: /Best customer/ })
+    ).toBeInTheDocument()
+    expect(savedMemory().pinned?.[0]?.customLabel).toBe("Best customer")
+  })
+
+  it("remembers a closed Recent and clears it", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({ pinned: [], recent: [customer(3)] })
+    )
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/" })
+    expect(
+      await screen.findByRole("link", { name: "Customer 3" })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Clear recent" }))
+    expect(screen.queryByRole("link", { name: "Customer 3" })).toBeNull()
+    expect(savedMemory().recent).toEqual([])
+  })
+
+  it("arranges the phone dock and keeps it for the person", async () => {
+    setViewport(390)
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/catalog" })
+    const dock = await screen.findByRole("navigation", {
+      name: "Inventory pages",
+    })
+    await user.click(
+      within(dock).getByRole("button", { name: "More Inventory pages" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Arrange tabs" })
+    )
+    const drawer = await screen.findByRole("dialog", {
+      name: "Inventory tabs",
+    })
+    // Stock history moves into the dock; Devices goes to More.
+    await user.click(
+      within(drawer).getByRole("button", {
+        name: "Show in dock: Stock history",
+      })
+    )
+    await user.click(
+      within(drawer).getByRole("button", { name: "Move to More: Devices" })
+    )
+    await user.click(
+      within(drawer).getByRole("button", { name: "Move up: Stock history" })
+    )
+    await user.click(within(drawer).getByRole("button", { name: "Done" }))
+
+    expect(
+      within(dock)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href"))
+    ).toEqual(["/catalog", "/stock-movements", "/stocktakes"])
+    expect(savedMemory().dock?.inventory?.hidden).toContain("/devices")
+
+    await user.click(
+      within(dock).getByRole("button", { name: "More Inventory pages" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Arrange tabs" })
+    )
+    const again = await screen.findByRole("dialog", { name: "Inventory tabs" })
+    await user.click(within(again).getByRole("button", { name: "Reset" }))
+    await user.click(within(again).getByRole("button", { name: "Done" }))
+    expect(
+      within(dock)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href"))
+    ).toEqual(["/catalog", "/devices", "/stocktakes"])
+    expect(savedMemory().dock?.inventory).toBeUndefined()
+  })
+
+  it("keeps More for Arrange tabs on a dock with no + menu", async () => {
+    setViewport(390)
+    const user = userEvent.setup()
+    // No purchase or contacts permission: Purchasing has nothing to create.
+    renderShell({ role: "accountant", path: "/purchases", permissions: [] })
+    const dock = await screen.findByRole("navigation", {
+      name: "Purchasing pages",
+    })
+    expect(
+      screen.queryByRole("button", { name: "Create in Purchasing" })
+    ).toBeNull()
+    await user.click(
+      within(dock).getByRole("button", { name: "More Purchasing pages" })
+    )
+    expect(
+      await screen.findByRole("menuitem", { name: "Arrange tabs" })
+    ).toBeInTheDocument()
   })
 })
 

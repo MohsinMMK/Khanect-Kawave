@@ -34,11 +34,13 @@ import { can } from "@/lib/permissions"
 import { shopDay } from "@/lib/shop-time"
 import { refreshPartyViews } from "@/lib/query-keys"
 import { toast } from "@/lib/toast"
+import { useNavPinActions } from "@/components/nav-pin-actions"
 import type { Party } from "@/lib/types"
 import { useBusinessAction } from "@/lib/use-business-action"
 
 import { copyRecordLink } from "../sales-documents/record-link"
 import { PartyArchiveDialog } from "./party-archive-dialog"
+import { partyNavHref } from "./party-nav-href"
 
 type Kind = "customer" | "supplier"
 
@@ -49,21 +51,19 @@ type Kind = "customer" | "supplier"
  */
 function usePartyNavEntry(party: Party, kind: Kind) {
   const navEntry = {
-    href:
-      kind === "customer"
-        ? `/customers?customer=${encodeURIComponent(party.id)}`
-        : `/suppliers?supplier=${encodeURIComponent(party.id)}`,
+    href: partyNavHref(kind, party.id),
     label: party.display_name,
     kind,
   }
   useRecordRecent(navEntry)
   const navMemory = useNavMemory()
+  const pins = useNavPinActions()
   const pinned = navMemory.isPinned(navEntry.href)
   return {
     navEntry,
     pinned,
-    togglePin: () =>
-      pinned ? navMemory.unpin(navEntry.href) : navMemory.pin(navEntry),
+    // Says when Pinned is full, confirms a pin and offers Undo on unpin.
+    togglePin: () => pins.toggle(navEntry, { announce: true }),
   }
 }
 

@@ -33,6 +33,8 @@ import {
   fetchVariants,
 } from "@/lib/api"
 import { useT } from "@/lib/i18n/i18n"
+import { useCurrentPinTarget, useNavMemory } from "@/components/nav-memory"
+import { useNavPinActions } from "@/components/nav-pin-actions"
 import { keys } from "@/lib/query-keys"
 import type {
   DeviceView,
@@ -436,6 +438,22 @@ export function CommandPalette({
     if (!needle) return shortcuts
     return shortcuts.filter((item) => item.label.toLowerCase().includes(needle))
   }, [shortcuts, trimmedQuery])
+  // Pin or unpin what is on screen: the open record, else the page.
+  const pinTarget = useCurrentPinTarget()
+  const { isPinned } = useNavMemory()
+  const pins = useNavPinActions()
+  const pinTargetPinned = pinTarget ? isPinned(pinTarget.href) : false
+  const pinItemLabel = pinTarget
+    ? pinTarget.kind === "page"
+      ? t(pinTargetPinned ? "shell.unpinThisPage" : "shell.pinThisPage")
+      : t(pinTargetPinned ? "shell.unpin" : "shell.pin", {
+          label: pinTarget.label,
+        })
+    : null
+  const pinItemMatches =
+    pinItemLabel !== null &&
+    (!trimmedQuery ||
+      pinItemLabel.toLowerCase().includes(trimmedQuery.toLowerCase()))
   const matchingSettings = useMemo(() => {
     const needle = trimmedQuery.toLowerCase()
     if (!needle) return settings
@@ -669,6 +687,19 @@ export function CommandPalette({
               ) : null}
             </CommandItem>
           ))}
+        </CommandGroup>
+      ) : null}
+      {pinItemMatches && pinTarget ? (
+        <CommandGroup>
+          <CommandGroupLabel>{t("shell.pinned")}</CommandGroupLabel>
+          <CommandItem
+            value="pin-current"
+            onClick={() =>
+              closeThenRun(() => pins.toggle(pinTarget, { announce: true }))
+            }
+          >
+            {pinItemLabel}
+          </CommandItem>
         </CommandGroup>
       ) : null}
       {matchingSettings.length > 0 ? (

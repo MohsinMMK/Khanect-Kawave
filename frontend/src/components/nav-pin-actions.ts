@@ -1,0 +1,109 @@
+import { useCallback, useMemo } from "react"
+
+import {
+  NAV_MEMORY_PINNED_MAX,
+  useNavMemory,
+  type NavMemoryEntry,
+  type PinResult,
+} from "@/components/nav-memory"
+import { useT, type Translate } from "@/lib/i18n/i18n"
+import { toast } from "@/lib/toast"
+
+/**
+ * One toast for the sidebar's own changes, so a run of unpins or moves
+ * replaces itself instead of stacking, and Undo always undoes the latest.
+ */
+export const NAV_MEMORY_TOAST = "nav-memory"
+
+/** Says what changed, with Undo; a later change replaces it. */
+export function showUndoToast(
+  message: string,
+  onUndo: () => void,
+  t: Translate
+): void {
+  toast(message, {
+    id: NAV_MEMORY_TOAST,
+    action: { label: t("shell.undo"), onClick: onUndo },
+  })
+}
+
+/** The name a pin shows: the person's own, else the record's. */
+export function pinLabel(entry: NavMemoryEntry): string {
+  return entry.customLabel ?? entry.label
+}
+
+/**
+ * Pinning and unpinning as every surface does it (9 Dec 2026): a full list
+ * says so instead of doing nothing, and unpinning or reordering offers Undo.
+ */
+export function useNavPinActions(): {
+  /** Pins, or explains a full list; `announce` also confirms a new pin. */
+  pin: (entry: NavMemoryEntry, options?: { announce?: boolean }) => PinResult
+  /** Unpins with Undo; `label` names a page in the current language. */
+  unpin: (href: string, label?: string) => void
+  toggle: (entry: NavMemoryEntry, options?: { announce?: boolean }) => void
+  /** Reorders the given pins among their places, with Undo. */
+  order: (hrefs: readonly string[]) => void
+} {
+  const memory = useNavMemory()
+  const t = useT()
+  const { pinned, isPinned } = memory
+  const { pin: pinEntry, unpin: unpinEntry, restorePin, orderPins } = memory
+
+  const pin = useCallback(
+    (entry: NavMemoryEntry, options?: { announce?: boolean }): PinResult => {
+      const result = pinEntry(entry)
+      if (result === "full") {
+        toast.warning(t("shell.pinFull", { count: NAV_MEMORY_PINNED_MAX }), {
+          id: NAV_MEMORY_TOAST,
+        })
+      } else if (result === "added" && options?.announce) {
+        toast.success(t("shell.pinAdded", { label: entry.label }), {
+          id: NAV_MEMORY_TOAST,
+        })
+      }
+      return result
+    },
+    [pinEntry, t]
+  )
+  const unpin = useCallback(
+    (href: string, label?: string) => {
+      const index = pinned.findIndex((entry) => entry.href === href)
+      const entry = pinned[index]
+      if (!entry) return
+      unpinEntry(href)
+      showUndoToast(
+        t("shell.unpinned", { label: label ?? pinLabel(entry) }),
+        () => {
+          if (!restorePin(entry, index)) {
+            toast.warning(
+              t("shell.pinFull", { count: NAV_MEMORY_PINNED_MAX }),
+              { id: NAV_MEMORY_TOAST }
+            )
+          }
+        },
+        t
+      )
+    },
+    [pinned, restorePin, t, unpinEntry]
+  )
+  const toggle = useCallback(
+    (entry: NavMemoryEntry, options?: { announce?: boolean }) => {
+      if (isPinned(entry.href)) unpin(entry.href, entry.label)
+      else pin(entry, options)
+    },
+    [isPinned, pin, unpin]
+  )
+  const order = useCallback(
+    (hrefs: readonly string[]) => {
+      const before = pinned.map((entry) => entry.href)
+      orderPins(hrefs)
+      showUndoToast(t("shell.pinMoved"), () => orderPins(before), t)
+    },
+    [orderPins, pinned, t]
+  )
+  return useMemo(
+    () => ({ pin, unpin, toggle, order }),
+    [order, pin, toggle, unpin]
+  )
+}

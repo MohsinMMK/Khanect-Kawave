@@ -28,12 +28,14 @@ import {
 import { fetchParty } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { isNotFound } from "@/lib/http"
+import { MissingPinOffer } from "@/components/missing-pin-offer"
 import { can } from "@/lib/permissions"
 import { keys } from "@/lib/query-keys"
 import type { Party } from "@/lib/types"
 
 import { usePartyAdd } from "./party-add-form"
 import { PartyProfileButton } from "./party-avatar"
+import { partyNavHref } from "./party-nav-href"
 import { PartyActionsMenu } from "./party-sheet-actions"
 import {
   CUSTOMER_LAYOUT_STORAGE_KEY,
@@ -235,11 +237,14 @@ export function PartySideSheet({
     >
       {!shown && isNotFound(party.error) ? (
         // A record the shop does not have cannot appear by trying again.
-        <ErrorAlert
-          error={party.error}
-          title={`${words.label} not found`}
-          recovery={`This ${words.noun} could not be found. Search for it in ${words.register}.`}
-        />
+        <>
+          <ErrorAlert
+            error={party.error}
+            title={`${words.label} not found`}
+            recovery={`This ${words.noun} could not be found. Search for it in ${words.register}.`}
+          />
+          <MissingPinOffer href={partyNavHref(kind, viewId)} />
+        </>
       ) : (
         <QueryGate
           isPending={!shown && party.isPending}
@@ -470,11 +475,14 @@ export function PartyPage({
       <DatabasePageBody>
         {!shown && isNotFound(party.error) ? (
           // A record the shop does not have cannot appear by trying again.
-          <ErrorAlert
-            error={party.error}
-            title={`${words.label} not found`}
-            recovery={`This ${words.noun} could not be found. Search for it in ${words.register}.`}
-          />
+          <>
+            <ErrorAlert
+              error={party.error}
+              title={`${words.label} not found`}
+              recovery={`This ${words.noun} could not be found. Search for it in ${words.register}.`}
+            />
+            <MissingPinOffer href={partyNavHref(kind, partyId)} />
+          </>
         ) : (
           <QueryGate
             isPending={!shown && party.isPending}

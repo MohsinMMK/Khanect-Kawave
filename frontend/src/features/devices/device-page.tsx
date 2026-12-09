@@ -11,10 +11,11 @@ import { DatabasePageBody } from "@/components/ui/database"
 import { fetchDevice } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { isNotFound } from "@/lib/http"
+import { MissingPinOffer } from "@/components/missing-pin-offer"
 import { keys } from "@/lib/query-keys"
 import { isBooksRole } from "@/lib/roles"
 
-import { catalogIdentity } from "./device-identity"
+import { catalogIdentity, deviceHref } from "./device-identity"
 import {
   DEVICE_LAYOUT_STORAGE_KEY,
   DeviceActionsMenu,
@@ -119,11 +120,14 @@ export function DevicePage({ deviceId }: { deviceId: string }) {
       <DatabasePageBody>
         {!shown && isNotFound(device.error) ? (
           // A device the shop does not have cannot appear by trying again.
-          <ErrorAlert
-            error={device.error}
-            title="Device not found"
-            recovery="This device could not be found. Search for it by IMEI or serial number in Devices."
-          />
+          <>
+            <ErrorAlert
+              error={device.error}
+              title="Device not found"
+              recovery="This device could not be found. Search for it by IMEI or serial number in Devices."
+            />
+            <MissingPinOffer href={deviceHref(deviceId)} />
+          </>
         ) : (
           <QueryGate
             isPending={!shown && device.isPending}

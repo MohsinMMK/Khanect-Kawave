@@ -3,6 +3,8 @@ import { useNavigate, useParams } from "@tanstack/react-router"
 
 import { useRecordRecent } from "@/components/nav-memory"
 import { QueryGate } from "@/components/query-state"
+import { MissingPinOffer } from "@/components/missing-pin-offer"
+import { isNotFound } from "@/lib/http"
 import { RecordPage } from "@/components/record-page"
 import { useRecordPageBack } from "@/components/record-page-model"
 import { fetchDocument } from "@/lib/api"
@@ -62,6 +64,9 @@ export function DocumentPage() {
           >
             {null}
           </QueryGate>
+          {isNotFound(document.error) ? (
+            <MissingPinOffer href={`/documents/${documentId}`} />
+          ) : null}
         </div>
       </RecordPage>
     )

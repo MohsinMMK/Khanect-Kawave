@@ -27,6 +27,7 @@ import { DatabaseStatusChip } from "@/components/database/database-cells"
 import { InlineField } from "@/components/inline-field"
 import { MoneyText } from "@/components/money-text"
 import { useNavMemory, useRecordRecent } from "@/components/nav-memory"
+import { useNavPinActions } from "@/components/nav-pin-actions"
 import { ErrorAlert, QueryGate } from "@/components/query-state"
 import { RecordPhotoHero } from "@/components/record-photo-hero"
 import { RecordPageTabs, StaleRecordAlert } from "@/components/record-page"
@@ -71,6 +72,7 @@ import {
   updateDevice,
 } from "@/lib/api"
 import { isNotFound } from "@/lib/http"
+import { MissingPinOffer } from "@/components/missing-pin-offer"
 import { keys, refreshAfterPosting } from "@/lib/query-keys"
 import { deviceIdentityLabel, staffLabel } from "@/lib/staff-labels"
 import type { DeviceView, IdentifierView } from "@/lib/types"
@@ -234,11 +236,14 @@ export function DeviceSideSheet({
     >
       {!shown && isNotFound(device.error) ? (
         // A device the shop does not have cannot appear by trying again.
-        <ErrorAlert
-          error={device.error}
-          title="Device not found"
-          recovery="This device could not be found. Search for it by IMEI or serial number in Devices."
-        />
+        <>
+          <ErrorAlert
+            error={device.error}
+            title="Device not found"
+            recovery="This device could not be found. Search for it by IMEI or serial number in Devices."
+          />
+          <MissingPinOffer href={deviceHref(viewId)} />
+        </>
       ) : (
         <QueryGate
           isPending={!shown && device.isPending}
@@ -496,6 +501,7 @@ export function DeviceActionsMenu({
   }
   useRecordRecent(navEntry)
   const navMemory = useNavMemory()
+  const pins = useNavPinActions()
   const pinned = navMemory.isPinned(navEntry.href)
   const canCorrect = device.identifiers.length > 0
   // Only a device in stock or awaiting inspection can be written off.
@@ -550,11 +556,7 @@ export function DeviceActionsMenu({
               </DropdownMenuItem>
             )}
             <DropdownMenuItem
-              onClick={() =>
-                pinned
-                  ? navMemory.unpin(navEntry.href)
-                  : navMemory.pin(navEntry)
-              }
+              onClick={() => pins.toggle(navEntry, { announce: true })}
             >
               <HugeiconsIcon
                 icon={pinned ? PinOffIcon : PinIcon}

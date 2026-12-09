@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react"
 
-import { useAuth } from "@/lib/auth"
+import { useOptionalAuthUser } from "@/lib/auth"
 
 /**
- * Browser-only memory for the sidebar's Pinned and Recent lists, and the
- * Sell sections each person hides from Home's Sell group (4 Dec 2026).
+ * Browser-only memory for the sidebar's Pinned and Recent lists, the Sell
+ * sections each person hides from Home's Sell group (4 Dec 2026), which
+ * folding groups they closed, and how they arranged each phone dock
+ * (9 Dec 2026).
  *
  * Entries live in `localStorage` under a key scoped by the signed-in user and
  * the current shop, so nothing is shared between staff or across businesses
@@ -27,6 +29,17 @@ export type NavMemoryEntry = {
   href: string
   label: string
   kind: NavMemoryKind
+  /**
+   * A pin's own name, chosen by the person (9 Dec 2026). Only pinned records
+   * carry one; the record keeps its real name everywhere else.
+   */
+  customLabel?: string
+}
+
+/** One phone dock's arrangement: its tabs in order, and those sent to More. */
+export type DockLayout = {
+  order: string[]
+  hidden: string[]
 }
 
 type NavMemoryState = {
@@ -34,12 +47,25 @@ type NavMemoryState = {
   recent: NavMemoryEntry[]
   /** Sell section ids hidden from Home's Sell group, in hiding order. */
   hiddenSell: string[]
+  /** Folding groups the person closed; every group starts open. */
+  closedGroups: string[]
+  /** Phone dock arrangements by section; a section not here uses its default. */
+  dock: Record<string, DockLayout>
 }
+
+/** What pinning did: added it, found it already pinned, or found no room. */
+/** `unavailable`: no one is signed in to a shop, so nothing can be kept. */
+export type PinResult = "added" | "exists" | "full" | "unavailable"
 
 export const NAV_MEMORY_PINNED_MAX = 12
 export const NAV_MEMORY_RECENT_MAX = 8
 /** More than any shop's sections; a stale id only wastes a slot. */
 export const NAV_MEMORY_HIDDEN_MAX = 100
+/** A pin's own name stays short enough to read in one sidebar row. */
+export const NAV_MEMORY_LABEL_MAX = 60
+const GROUPS_MAX = 20
+const DOCK_SECTIONS_MAX = 8
+const DOCK_IDS_MAX = 20
 
 const STORAGE_PREFIX = "kawave.nav-memory"
 const KINDS: ReadonlySet<string> = new Set<NavMemoryKind>([
@@ -56,6 +82,8 @@ const EMPTY_STATE: NavMemoryState = Object.freeze({
   pinned: [] as NavMemoryEntry[],
   recent: [] as NavMemoryEntry[],
   hiddenSell: [] as string[],
+  closedGroups: [] as string[],
+  dock: {} as Record<string, DockLayout>,
 })
 
 const listeners = new Set<() => void>()
@@ -81,13 +109,35 @@ function readRaw(key: string): string | null {
   }
 }
 
-function sanitizeEntry(value: unknown): NavMemoryEntry | null {
+/** A trimmed, length-capped pin name, or undefined when there is none. */
+function cleanLabel(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined
+  // Whole characters, so a cut never splits an emoji.
+  const label = Array.from(value.trim())
+    .slice(0, NAV_MEMORY_LABEL_MAX)
+    .join("")
+    .trim()
+  return label === "" ? undefined : label
+}
+
+function sanitizeEntry(
+  value: unknown,
+  keepCustomLabel: boolean
+): NavMemoryEntry | null {
   if (!value || typeof value !== "object") return null
-  const { href, label, kind } = value as Record<string, unknown>
+  const { href, label, kind, customLabel } = value as Record<string, unknown>
   if (typeof href !== "string" || !href.startsWith("/")) return null
   if (typeof label !== "string" || label.trim() === "") return null
   if (typeof kind !== "string" || !KINDS.has(kind)) return null
-  return { href: currentHref(href, kind), label, kind: kind as NavMemoryKind }
+  const entry: NavMemoryEntry = {
+    href: currentHref(href, kind),
+    label,
+    kind: kind as NavMemoryKind,
+  }
+  // Pages always show their name in the current language.
+  const own = keepCustomLabel && kind !== "page" ? cleanLabel(customLabel) : ""
+  if (own && own !== label) entry.customLabel = own
+  return entry
 }
 
 const OLD_PARTY_HREF = /^\/parties\/([^/?#]+)(?:\?from=(customer|supplier))?$/
@@ -110,12 +160,16 @@ function currentHref(href: string, kind: string): string {
     : `/customers?customer=${id}`
 }
 
-function sanitizeList(value: unknown, max: number): NavMemoryEntry[] {
+function sanitizeList(
+  value: unknown,
+  max: number,
+  keepCustomLabel = false
+): NavMemoryEntry[] {
   if (!Array.isArray(value)) return []
   const seen = new Set<string>()
   const entries: NavMemoryEntry[] = []
   for (const item of value) {
-    const entry = sanitizeEntry(item)
+    const entry = sanitizeEntry(item, keepCustomLabel)
     if (!entry || seen.has(entry.href)) continue
     seen.add(entry.href)
     entries.push(entry)
@@ -135,17 +189,37 @@ function sanitizeIds(value: unknown, max: number): string[] {
   return [...ids]
 }
 
+function sanitizeDock(value: unknown): Record<string, DockLayout> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {}
+  const dock: Record<string, DockLayout> = {}
+  for (const [section, layout] of Object.entries(value)) {
+    if (Object.keys(dock).length === DOCK_SECTIONS_MAX) break
+    if (!layout || typeof layout !== "object" || Array.isArray(layout)) continue
+    const { order, hidden } = layout as Record<string, unknown>
+    dock[section] = {
+      order: sanitizeIds(order, DOCK_IDS_MAX),
+      hidden: sanitizeIds(hidden, DOCK_IDS_MAX),
+    }
+  }
+  return dock
+}
+
 function parseState(raw: string | null): NavMemoryState {
   if (!raw) return EMPTY_STATE
   try {
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
       return EMPTY_STATE
-    const { pinned, recent, hiddenSell } = parsed as Record<string, unknown>
+    const { pinned, recent, hiddenSell, closedGroups, dock } = parsed as Record<
+      string,
+      unknown
+    >
     return {
-      pinned: sanitizeList(pinned, NAV_MEMORY_PINNED_MAX),
+      pinned: sanitizeList(pinned, NAV_MEMORY_PINNED_MAX, true),
       recent: sanitizeList(recent, NAV_MEMORY_RECENT_MAX),
       hiddenSell: sanitizeIds(hiddenSell, NAV_MEMORY_HIDDEN_MAX),
+      closedGroups: sanitizeIds(closedGroups, GROUPS_MAX),
+      dock: sanitizeDock(dock),
     }
   } catch {
     return EMPTY_STATE
@@ -196,16 +270,26 @@ function sameEntry(a: NavMemoryEntry, b: NavMemoryEntry): boolean {
   return a.href === b.href && a.label === b.label && a.kind === b.kind
 }
 
+/** The entry as stored, with no name of its own (Recent never keeps one). */
+function plainEntry(entry: NavMemoryEntry): NavMemoryEntry {
+  return { href: entry.href, label: entry.label, kind: entry.kind }
+}
+
 function withPin(state: NavMemoryState, entry: NavMemoryEntry): NavMemoryState {
   const existing = state.pinned.findIndex((item) => item.href === entry.href)
   if (existing >= 0) {
-    if (sameEntry(state.pinned[existing]!, entry)) return state
+    const current = state.pinned[existing]!
+    if (sameEntry(current, entry)) return state
     const pinned = [...state.pinned]
-    pinned[existing] = { ...entry }
+    // Pinning again refreshes the record's name but keeps the person's own.
+    pinned[existing] = {
+      ...plainEntry(entry),
+      ...(current.customLabel && { customLabel: current.customLabel }),
+    }
     return { ...state, pinned }
   }
   if (state.pinned.length >= NAV_MEMORY_PINNED_MAX) return state
-  return { ...state, pinned: [...state.pinned, { ...entry }] }
+  return { ...state, pinned: [...state.pinned, plainEntry(entry)] }
 }
 
 function withoutPin(state: NavMemoryState, href: string): NavMemoryState {
@@ -213,20 +297,100 @@ function withoutPin(state: NavMemoryState, href: string): NavMemoryState {
   return { ...state, pinned: state.pinned.filter((item) => item.href !== href) }
 }
 
+/** Puts an unpinned entry back where it was, for Undo. */
+function withPinAt(
+  state: NavMemoryState,
+  entry: NavMemoryEntry,
+  index: number
+): NavMemoryState {
+  if (state.pinned.some((item) => item.href === entry.href)) return state
+  if (state.pinned.length >= NAV_MEMORY_PINNED_MAX) return state
+  const pinned = [...state.pinned]
+  pinned.splice(Math.max(0, Math.min(index, pinned.length)), 0, { ...entry })
+  return { ...state, pinned }
+}
+
+/**
+ * Reorders some of the pins: the given hrefs, in their new order, fill the
+ * places those pins held, so pins a panel does not show keep theirs. One
+ * shared order serves Home and every section panel.
+ */
+function withPinOrder(
+  state: NavMemoryState,
+  hrefs: readonly string[]
+): NavMemoryState {
+  const moving = new Set(hrefs)
+  const byHref = new Map(state.pinned.map((entry) => [entry.href, entry]))
+  const ordered = hrefs
+    .filter((href, index) => hrefs.indexOf(href) === index)
+    .map((href) => byHref.get(href))
+    .filter((entry): entry is NavMemoryEntry => entry !== undefined)
+  if (ordered.length < 2) return state
+  const placed = new Set(ordered.map((entry) => entry.href))
+  let next = 0
+  const pinned = state.pinned.map((entry) => {
+    if (!moving.has(entry.href) || !placed.has(entry.href)) return entry
+    return ordered[next++] ?? entry
+  })
+  if (pinned.every((entry, index) => entry === state.pinned[index]))
+    return state
+  return { ...state, pinned }
+}
+
+function withPinLabel(
+  state: NavMemoryState,
+  href: string,
+  label: string | null
+): NavMemoryState {
+  const index = state.pinned.findIndex((item) => item.href === href)
+  if (index < 0) return state
+  const current = state.pinned[index]!
+  if (current.kind === "page") return state
+  const own = cleanLabel(label)
+  const next =
+    own && own !== current.label
+      ? { ...plainEntry(current), customLabel: own }
+      : plainEntry(current)
+  if (next.customLabel === current.customLabel) return state
+  const pinned = [...state.pinned]
+  pinned[index] = next
+  return { ...state, pinned }
+}
+
 function withVisit(
   state: NavMemoryState,
   entry: NavMemoryEntry
 ): NavMemoryState {
   const recent = [
-    { ...entry },
+    plainEntry(entry),
     ...state.recent.filter((item) => item.href !== entry.href),
   ].slice(0, NAV_MEMORY_RECENT_MAX)
+  // A visit refreshes a pin's record name; its own name stays.
   const pinned = state.pinned.map((item) =>
     item.href === entry.href && !sameEntry(item, entry)
       ? { ...item, label: entry.label, kind: entry.kind }
       : item
   )
   return { ...state, pinned, recent }
+}
+
+function withoutRecent(state: NavMemoryState, href: string): NavMemoryState {
+  if (!state.recent.some((item) => item.href === href)) return state
+  return { ...state, recent: state.recent.filter((item) => item.href !== href) }
+}
+
+/** Brings cleared entries back after any opened since, for Undo. */
+function withRecentRestored(
+  state: NavMemoryState,
+  entries: readonly NavMemoryEntry[]
+): NavMemoryState {
+  const seen = new Set(state.recent.map((item) => item.href))
+  const recent = [
+    ...state.recent,
+    ...entries.filter((item) => !seen.has(item.href)).map(plainEntry),
+  ].slice(0, NAV_MEMORY_RECENT_MAX)
+  if (recent.length === state.recent.length) return state
+  return { ...state, recent }
 }
 
 function withSellHidden(
@@ -245,27 +409,80 @@ function withSellHidden(
   }
 }
 
+function withGroupOpen(
+  state: NavMemoryState,
+  id: string,
+  open: boolean
+): NavMemoryState {
+  const closed = state.closedGroups.includes(id)
+  if (closed === !open) return state
+  if (!open && state.closedGroups.length >= GROUPS_MAX) return state
+  return {
+    ...state,
+    closedGroups: open
+      ? state.closedGroups.filter((item) => item !== id)
+      : [...state.closedGroups, id],
+  }
+}
+
+function withDockLayout(
+  state: NavMemoryState,
+  section: string,
+  layout: DockLayout | null
+): NavMemoryState {
+  const dock = { ...state.dock }
+  if (layout) {
+    dock[section] = {
+      order: sanitizeIds(layout.order, DOCK_IDS_MAX),
+      hidden: sanitizeIds(layout.hidden, DOCK_IDS_MAX),
+    }
+  } else {
+    if (!(section in dock)) return state
+    delete dock[section]
+  }
+  return { ...state, dock }
+}
+
 /** The storage scope for the signed-in user and current shop, or null. */
 function useNavMemoryScope(): string | null {
-  const auth = useAuth()
-  const user = auth?.user ?? null
+  // Optional: the command palette also mounts outside the signed-in shell.
+  const user = useOptionalAuthUser()
   if (!user) return null
   return storageKey(user.id, user.current_business?.business_id)
 }
 
 export function useNavMemory(): {
-  /** Pinned pages and records in pin order, at most 12. */
+  /** Pinned pages and records in the person's order, at most 12. */
   pinned: NavMemoryEntry[]
   /** Recently opened records, newest first, at most 8, unique by href. */
   recent: NavMemoryEntry[]
   isPinned: (href: string) => boolean
-  pin: (entry: NavMemoryEntry) => void
+  /** Pins at the end; says "full" when there is no room, so callers can tell. */
+  pin: (entry: NavMemoryEntry) => PinResult
   unpin: (href: string) => void
+  /** Puts an unpinned entry back at its old place (Undo). */
+  /** False when Pinned filled up meanwhile and the pin could not return. */
+  restorePin: (entry: NavMemoryEntry, index: number) => boolean
+  /** Reorders the given pins among the places they hold. */
+  orderPins: (hrefs: readonly string[]) => void
+  /** Names a pinned record for this person; null or blank restores its name. */
+  renamePin: (href: string, label: string | null) => void
   /** Moves the entry to the front of Recent and refreshes a matching pin's label. */
   recordVisit: (entry: NavMemoryEntry) => void
+  /** Empties Recent and returns what it held, for Undo. */
+  clearRecent: () => NavMemoryEntry[]
+  restoreRecent: (entries: readonly NavMemoryEntry[]) => void
+  /** Drops one entry from Recent, such as a record the shop no longer has. */
+  forgetRecent: (href: string) => void
   /** Sell section ids this person hid from Home's Sell group and the Sell page's tabs. */
   hiddenSell: string[]
   setSellHidden: (id: string, hidden: boolean) => void
+  /** Whether a folding group is open; every group starts open. */
+  isGroupOpen: (id: string) => boolean
+  setGroupOpen: (id: string, open: boolean) => void
+  /** This person's arrangement of a phone dock, or null for the default. */
+  dockLayout: (section: string) => DockLayout | null
+  setDockLayout: (section: string, layout: DockLayout | null) => void
 } {
   const scope = useNavMemoryScope()
   const getSnapshot = useCallback(
@@ -273,18 +490,23 @@ export function useNavMemory(): {
     [scope]
   )
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-  const pinned = state.pinned
-  const recent = state.recent
-  const hiddenSell = state.hiddenSell
+  const { pinned, recent, hiddenSell, closedGroups, dock } = state
 
   const isPinned = useCallback(
     (href: string) => pinned.some((item) => item.href === href),
     [pinned]
   )
   const pin = useCallback(
-    (entry: NavMemoryEntry) => {
-      if (!scope) return
-      updateState(scope, (current) => withPin(current, entry))
+    (entry: NavMemoryEntry): PinResult => {
+      if (!scope) return "unavailable"
+      const current = readState(scope)
+      if (current.pinned.some((item) => item.href === entry.href)) {
+        writeState(scope, withPin(current, entry))
+        return "exists"
+      }
+      if (current.pinned.length >= NAV_MEMORY_PINNED_MAX) return "full"
+      writeState(scope, withPin(current, entry))
+      return "added"
     },
     [scope]
   )
@@ -295,10 +517,54 @@ export function useNavMemory(): {
     },
     [scope]
   )
+  const restorePin = useCallback(
+    (entry: NavMemoryEntry, index: number): boolean => {
+      if (!scope) return false
+      const current = readState(scope)
+      const next = withPinAt(current, entry, index)
+      writeState(scope, next)
+      return next.pinned.some((item) => item.href === entry.href)
+    },
+    [scope]
+  )
+  const orderPins = useCallback(
+    (hrefs: readonly string[]) => {
+      if (!scope) return
+      updateState(scope, (current) => withPinOrder(current, hrefs))
+    },
+    [scope]
+  )
+  const renamePin = useCallback(
+    (href: string, label: string | null) => {
+      if (!scope) return
+      updateState(scope, (current) => withPinLabel(current, href, label))
+    },
+    [scope]
+  )
   const recordVisit = useCallback(
     (entry: NavMemoryEntry) => {
       if (!scope) return
       updateState(scope, (current) => withVisit(current, entry))
+    },
+    [scope]
+  )
+  const clearRecent = useCallback((): NavMemoryEntry[] => {
+    if (!scope) return []
+    const current = readState(scope)
+    if (current.recent.length > 0) writeState(scope, { ...current, recent: [] })
+    return current.recent
+  }, [scope])
+  const restoreRecent = useCallback(
+    (entries: readonly NavMemoryEntry[]) => {
+      if (!scope) return
+      updateState(scope, (current) => withRecentRestored(current, entries))
+    },
+    [scope]
+  )
+  const forgetRecent = useCallback(
+    (href: string) => {
+      if (!scope) return
+      updateState(scope, (current) => withoutRecent(current, href))
     },
     [scope]
   )
@@ -310,6 +576,28 @@ export function useNavMemory(): {
     },
     [scope]
   )
+  const isGroupOpen = useCallback(
+    (id: string) => !closedGroups.includes(id),
+    [closedGroups]
+  )
+  const setGroupOpen = useCallback(
+    (id: string, open: boolean) => {
+      if (!scope) return
+      updateState(scope, (current) => withGroupOpen(current, id, open))
+    },
+    [scope]
+  )
+  const dockLayout = useCallback(
+    (section: string): DockLayout | null => dock[section] ?? null,
+    [dock]
+  )
+  const setDockLayout = useCallback(
+    (section: string, layout: DockLayout | null) => {
+      if (!scope) return
+      updateState(scope, (current) => withDockLayout(current, section, layout))
+    },
+    [scope]
+  )
 
   return useMemo(
     () => ({
@@ -318,9 +606,19 @@ export function useNavMemory(): {
       isPinned,
       pin,
       unpin,
+      restorePin,
+      orderPins,
+      renamePin,
       recordVisit,
+      clearRecent,
+      restoreRecent,
+      forgetRecent,
       hiddenSell,
       setSellHidden,
+      isGroupOpen,
+      setGroupOpen,
+      dockLayout,
+      setDockLayout,
     }),
     [
       pinned,
@@ -328,17 +626,78 @@ export function useNavMemory(): {
       isPinned,
       pin,
       unpin,
+      restorePin,
+      orderPins,
+      renamePin,
       recordVisit,
+      clearRecent,
+      restoreRecent,
+      forgetRecent,
       hiddenSell,
       setSellHidden,
+      isGroupOpen,
+      setGroupOpen,
+      dockLayout,
+      setDockLayout,
     ]
   )
 }
 
 /**
+ * What "Pin this page" in Search & actions would pin: the open record (a
+ * customer, invoice, device…) over the page under it, else the page itself.
+ * Record surfaces register through `useRecordRecent`; the shell registers
+ * the current sidebar page. The latest registration of the highest rank
+ * wins, and each one leaves when its surface closes.
+ */
+type PinTarget = { id: number; rank: number; entry: NavMemoryEntry }
+let pinTargets: PinTarget[] = []
+let nextPinTargetId = 1
+const pinTargetListeners = new Set<() => void>()
+
+function currentPinTarget(): NavMemoryEntry | null {
+  let best: PinTarget | null = null
+  for (const target of pinTargets) {
+    if (!best || target.rank >= best.rank) best = target
+  }
+  return best?.entry ?? null
+}
+
+function subscribePinTarget(listener: () => void): () => void {
+  pinTargetListeners.add(listener)
+  return () => pinTargetListeners.delete(listener)
+}
+
+function setPinTargets(next: PinTarget[]): void {
+  pinTargets = next
+  for (const listener of pinTargetListeners) listener()
+}
+
+export const PIN_TARGET_PAGE = 0
+export const PIN_TARGET_RECORD = 1
+
+/** Offers this page or record to "Pin this page" while it is on screen. */
+export function usePinTarget(entry: NavMemoryEntry | null, rank: number): void {
+  const href = entry?.href ?? null
+  const label = entry?.label ?? null
+  const kind = entry?.kind ?? null
+  useEffect(() => {
+    if (!href || !label || !kind) return
+    const id = nextPinTargetId++
+    setPinTargets([...pinTargets, { id, rank, entry: { href, label, kind } }])
+    return () => setPinTargets(pinTargets.filter((target) => target.id !== id))
+  }, [href, label, kind, rank])
+}
+
+export function useCurrentPinTarget(): NavMemoryEntry | null {
+  return useSyncExternalStore(subscribePinTarget, currentPinTarget, () => null)
+}
+
+/**
  * Records an opened record in Recent once its details are known. Pass null
  * until the record has loaded; the visit is recorded once per href (and again
- * only if its label or kind changes, which refreshes the stored label).
+ * only if its label or kind changes, which refreshes the stored label). The
+ * record is also what "Pin this page" pins while it is open.
  */
 export function useRecordRecent(entry: NavMemoryEntry | null): void {
   const { recordVisit } = useNavMemory()
@@ -349,4 +708,5 @@ export function useRecordRecent(entry: NavMemoryEntry | null): void {
     if (!href || !label || !kind) return
     recordVisit({ href, label, kind })
   }, [href, label, kind, recordVisit])
+  usePinTarget(entry, PIN_TARGET_RECORD)
 }
