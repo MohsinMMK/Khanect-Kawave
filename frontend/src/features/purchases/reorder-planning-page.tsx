@@ -163,6 +163,8 @@ export function ReorderPlanningPage({
         search: { ...search, create: undefined },
         onChange: onSearchChange,
         onPush: onSearchPush,
+        // Reorder planning is the orders route's other register.
+        pin: { planning: true },
       }}
       access={{ allowed: canRead, action: "view reorder planning" }}
       record={{

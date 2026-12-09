@@ -323,7 +323,7 @@ export function PaymentsRegister({
   return (
     <DatabaseRegisterPage
       definition={definition}
-      url={{ search, onChange: onSearchChange, onPush: onSearchPush }}
+      url={{ search, onChange: onSearchChange, onPush: onSearchPush, pin: {} }}
       legacy={PAYMENT_LEGACY}
       titleBand={titleBand}
       moreActions={moreActions}
@@ -440,7 +440,12 @@ export function ExpensesRegister({
   return (
     <DatabaseRegisterPage
       definition={definition}
-      url={{ search, onChange: onSearchChange, onPush: onSearchPush }}
+      url={{
+        search,
+        onChange: onSearchChange,
+        onPush: onSearchPush,
+        pin: { view: "expenses" },
+      }}
       legacy={EXPENSE_LEGACY}
       titleBand={titleBand}
       moreActions={moreActions}

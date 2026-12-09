@@ -13,6 +13,7 @@ import {
   optionalSearchPage,
   optionalSearchText,
   useBatchedSearchPatch,
+  withSavedView,
 } from "@/lib/route-search"
 
 /**
@@ -23,18 +24,20 @@ import {
  * register). Defaults stay out of the URL.
  */
 export const Route = createFileRoute("/_app/lots")({
-  validateSearch: (search: Record<string, unknown>): LotSearch => ({
-    view: optionalSearchChoice(
-      search.view,
-      LOT_VIEW_VALUES.filter((view) => view !== "all")
-    ),
-    q: optionalSearchText(search.q),
-    status: optionalSearchChoice(search.status, LOT_STATUSES),
-    location: optionalSearchText(search.location),
-    sort: optionalSearchChoice(search.sort, sortValues(LOT_SORT_KEYS)),
-    page: optionalSearchPage(search.page),
-    batch: optionalSearchText(search.batch),
-  }),
+  validateSearch: withSavedView(
+    (search: Record<string, unknown>): LotSearch => ({
+      view: optionalSearchChoice(
+        search.view,
+        LOT_VIEW_VALUES.filter((view) => view !== "all")
+      ),
+      q: optionalSearchText(search.q),
+      status: optionalSearchChoice(search.status, LOT_STATUSES),
+      location: optionalSearchText(search.location),
+      sort: optionalSearchChoice(search.sort, sortValues(LOT_SORT_KEYS)),
+      page: optionalSearchPage(search.page),
+      batch: optionalSearchText(search.batch),
+    })
+  ),
   component: LotsRoute,
 })
 

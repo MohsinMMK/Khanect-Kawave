@@ -5,7 +5,7 @@ import {
   validateCustomersSearch,
   type CustomersSearch,
 } from "@/features/parties/customer-register-search"
-import { useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch, withSavedView } from "@/lib/route-search"
 
 /**
  * `/customers`: the customer register. Defaults stay out of the URL;
@@ -13,7 +13,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  * rows from the server, so the route prefetches no contact list.
  */
 export const Route = createFileRoute("/_app/customers/")({
-  validateSearch: validateCustomersSearch,
+  validateSearch: withSavedView(validateCustomersSearch),
   component: CustomersRoute,
 })
 

@@ -69,15 +69,24 @@ const PARKED_KEY = "kawave.views.unsaved.v1"
 const SAVE_TOAST_ID = "database-views-save"
 
 /** The Console is the product owner's, outside any shop. */
-function browserOnly(storageKey: string) {
+export function browserOnly(storageKey: string) {
   return storageKey.startsWith("kawave.console.")
 }
+
+/**
+ * Whether the views shown are the person's own: `loading` until the
+ * server's sets arrive (the page's defaults show meanwhile), `failed` when
+ * the read failed or no shop session is open (this browser's copy shows),
+ * `ready` once read, and always for a browser-only register (the Console).
+ */
+export type ViewsStatus = "loading" | "ready" | "failed"
 
 export type ViewsState = {
   views: DatabaseView[]
   activeId: string
   /** The viewer may share views with the shop and change shared ones. */
   canShare: boolean
+  status: ViewsStatus
 }
 
 type Patch = (state: ViewsState) => ViewsState
@@ -542,6 +551,7 @@ function build(
 ): ViewsState {
   const server = onServer(storageKey)
   let views: DatabaseView[]
+  let status: ViewsStatus = "ready"
   if (server) {
     let own = parseViews(server.personal[storageKey], false)
     const mine = browserKey(storageKey, server.scope)
@@ -570,7 +580,9 @@ function build(
   } else if (!browserOnly(storageKey) && currentRemote().status === "loading") {
     // Until the person's views arrive, the page's defaults show.
     views = [...defaults]
+    status = "loading"
   } else {
+    if (!browserOnly(storageKey)) status = "failed"
     const kept = readBrowserViews(browserKey(storageKey, currentRemote().scope))
     views = kept.length ? kept : [...defaults]
   }
@@ -578,6 +590,7 @@ function build(
     views,
     activeId: readActiveId(storageKey, views),
     canShare: server?.canShare ?? false,
+    status,
   }
 }
 

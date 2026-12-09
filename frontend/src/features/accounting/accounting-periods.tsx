@@ -132,7 +132,12 @@ export function PeriodsRegister({
             "Periods could not be loaded. Check the connection and try again.",
         },
       }}
-      url={{ search, onChange: onSearchChange, onPush: onSearchPush }}
+      url={{
+        search,
+        onChange: onSearchChange,
+        onPush: onSearchPush,
+        pin: { view: "periods" },
+      }}
       record={{
         key: "period",
         layoutStorageKey: PERIOD_LAYOUT_STORAGE_KEY,

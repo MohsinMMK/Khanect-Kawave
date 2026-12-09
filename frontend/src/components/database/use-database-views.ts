@@ -62,7 +62,7 @@ export function useDatabaseViews(
     // stays put.
     [storageKey, defaults]
   )
-  const { views, activeId, canShare } = useSyncExternalStore(
+  const { views, activeId, canShare, status } = useSyncExternalStore(
     subscribe,
     () => viewsStore(storageKey, defaults).state
   )
@@ -115,6 +115,11 @@ export function useDatabaseViews(
     return {
       views,
       active,
+      /**
+       * Whether the views are the person's own yet: `loading` shows the
+       * page's defaults, `failed` this browser's copy.
+       */
+      status,
       /** The viewer may share views with the shop. */
       canShare,
       /** The open view is shared and not the viewer's to change for good. */
@@ -288,6 +293,7 @@ export function useDatabaseViews(
   }, [
     views,
     active,
+    status,
     canShare,
     locked,
     canAddView,

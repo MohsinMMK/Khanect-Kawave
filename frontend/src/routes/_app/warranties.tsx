@@ -6,7 +6,7 @@ import {
 } from "@/features/warranty/warranty-register-search"
 import { WarrantyWorkspace } from "@/features/warranty/warranty-workspace"
 import { prefetchWarranties } from "@/lib/prefetch"
-import { useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch, withSavedView } from "@/lib/route-search"
 
 /**
  * `/warranties`: claim notes, device warranties and warranty terms. The
@@ -19,7 +19,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  */
 export const Route = createFileRoute("/_app/warranties")({
   loader: ({ context }) => prefetchWarranties(context.queryClient),
-  validateSearch: validateWarrantySearch,
+  validateSearch: withSavedView(validateWarrantySearch),
   component: WarrantyRoute,
 })
 

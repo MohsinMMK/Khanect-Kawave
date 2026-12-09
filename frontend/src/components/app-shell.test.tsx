@@ -2068,6 +2068,63 @@ describe("AppShell sidebar customization", () => {
     expect(screen.queryByRole("link", { name: "Customer 8" })).toBeNull()
   })
 
+  it("lists a pinned view on Home under its own name, opening its register with the view, and never marks it current", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({
+        pinned: [
+          {
+            href: "/invoices?savedView=overdue",
+            label: "Overdue invoices",
+            kind: "view",
+          },
+        ],
+        recent: [],
+      })
+    )
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/invoices" })
+    // Pins list under Home, so open Home's panel from the rail.
+    await user.click(await screen.findByRole("button", { name: "Home" }))
+    const link = await screen.findByRole("link", { name: "Overdue invoices" })
+    expect(link).toHaveAttribute("href", "/invoices?savedView=overdue")
+    // On its register the pin is not the current page: the key leaves the
+    // address once the register has opened the view.
+    expect(link).not.toHaveAttribute("aria-current")
+  })
+
+  it("hides a view pin for a page the role cannot open, and keeps it saved", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({
+        pinned: [
+          {
+            href: "/accounting?view=accounts&savedView=mine",
+            label: "My accounts",
+            kind: "view",
+          },
+          {
+            href: "/invoices?savedView=overdue",
+            label: "Overdue invoices",
+            kind: "view",
+          },
+        ],
+        recent: [],
+      })
+    )
+    renderShell({ role: "cashier", path: "/" })
+    expect(
+      await screen.findByRole("link", { name: "Overdue invoices" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "My accounts" })).toBeNull()
+    expect(savedMemory().pinned?.map((entry) => entry.href)).toEqual([
+      "/accounting?view=accounts&savedView=mine",
+      "/invoices?savedView=overdue",
+    ])
+  })
+
   it("renames a pinned record from its menu", async () => {
     setViewport(1024)
     window.localStorage.setItem(

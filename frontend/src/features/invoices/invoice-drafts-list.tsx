@@ -147,6 +147,8 @@ export function InvoiceDraftsList() {
       url={{
         search,
         onChange: (patch) => setSearch((current) => ({ ...current, ...patch })),
+        // Its search lives in the page, so no address opens a view of it.
+        pin: false,
       }}
       onOpenRow={(row) => void navigate(invoiceDraftLink(row.id))}
       newRecord={{

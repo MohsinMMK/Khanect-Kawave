@@ -313,6 +313,7 @@ function DatabaseRegisterPageBody<
             actions={options.toolbarActions}
             rows={page.rows}
             loadedOnly={page.loadedOnly}
+            pin={page.viewPin}
           />
           {page.newDisabled ? (
             <p className="text-sm text-muted-foreground">

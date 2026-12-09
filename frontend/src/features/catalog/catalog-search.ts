@@ -22,6 +22,8 @@ export type CatalogFilters = {
   brands?: string[]
   category?: string
   status?: "active" | "archived"
+  /** A pinned view to open once (`lib/route-search.ts` `withSavedView`). */
+  savedView?: string
 }
 
 /** `/catalog` search params. */
@@ -72,5 +74,6 @@ export function validateCatalogSearch(
     brands: filtersProducts ? optionalList(search.brands) : undefined,
     category: filtersProducts ? optionalSearchText(search.category) : undefined,
     status: optionalSearchChoice(search.status, STATUSES),
+    savedView: optionalSearchText(search.savedView),
   }
 }

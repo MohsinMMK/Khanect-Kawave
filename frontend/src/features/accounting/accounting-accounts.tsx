@@ -128,7 +128,12 @@ export function AccountsRegister({
             "Accounts could not be loaded. Check the connection and try again.",
         },
       }}
-      url={{ search, onChange: onSearchChange, onPush: onSearchPush }}
+      url={{
+        search,
+        onChange: onSearchChange,
+        onPush: onSearchPush,
+        pin: { view: "accounts" },
+      }}
       record={{
         key: "account",
         layoutStorageKey: ACCOUNT_LAYOUT_STORAGE_KEY,

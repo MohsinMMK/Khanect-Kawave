@@ -11,6 +11,7 @@ import {
   optionalSearchChoice,
   optionalSearchText,
   useBatchedSearchPatch,
+  withSavedView,
 } from "@/lib/route-search"
 
 /**
@@ -18,18 +19,20 @@ import {
  * `transfer` opens that transfer's sheet. Defaults stay out of the URL.
  */
 export const Route = createFileRoute("/_app/transfers")({
-  validateSearch: (search: Record<string, unknown>): TransferSearch => ({
-    create:
-      search.create === true || search.create === "true" ? true : undefined,
-    view: optionalSearchChoice(
-      search.view,
-      TRANSFER_VIEW_VALUES.filter((view) => view !== "all")
-    ),
-    q: optionalSearchText(search.q),
-    location: optionalSearchText(search.location),
-    sort: optionalSearchChoice(search.sort, sortValues(TRANSFER_SORT_KEYS)),
-    transfer: optionalSearchText(search.transfer),
-  }),
+  validateSearch: withSavedView(
+    (search: Record<string, unknown>): TransferSearch => ({
+      create:
+        search.create === true || search.create === "true" ? true : undefined,
+      view: optionalSearchChoice(
+        search.view,
+        TRANSFER_VIEW_VALUES.filter((view) => view !== "all")
+      ),
+      q: optionalSearchText(search.q),
+      location: optionalSearchText(search.location),
+      sort: optionalSearchChoice(search.sort, sortValues(TRANSFER_SORT_KEYS)),
+      transfer: optionalSearchText(search.transfer),
+    })
+  ),
   component: TransfersRoute,
 })
 

@@ -44,6 +44,7 @@ function CatalogRoute() {
     brands,
     category,
     status,
+    savedView,
   } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const writeSearch = useBatchedSearchPatch<CatalogSearch>(
@@ -63,7 +64,7 @@ function CatalogRoute() {
           void navigate({ search: (current) => ({ ...current, ...patch }) })
         else writeSearch(patch)
       }}
-      filters={{ view, q, brands, category, status }}
+      filters={{ view, q, brands, category, status, savedView }}
       onFiltersChange={writeSearch}
     />
   )

@@ -5,7 +5,7 @@ import {
   type TradeInsSearch,
 } from "@/features/trade-in/trade-in-search"
 import { TradeInsPage } from "@/features/trade-in/trade-ins-page"
-import { useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch, withSavedView } from "@/lib/route-search"
 
 /**
  * `/trade-ins`: the Trade-ins register. `new=true` opens the add form in
@@ -15,7 +15,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  * when the viewer chose Full page.
  */
 export const Route = createFileRoute("/_app/trade-ins")({
-  validateSearch: validateTradeInsSearch,
+  validateSearch: withSavedView(validateTradeInsSearch),
   component: TradeInRoute,
 })
 

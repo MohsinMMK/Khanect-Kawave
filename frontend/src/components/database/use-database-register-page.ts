@@ -11,6 +11,8 @@ import {
 import { useQueryClient, type QueryKey } from "@tanstack/react-query"
 import type { IconSvgElement } from "@hugeicons/react"
 
+import { useNavMemory } from "@/components/nav-memory"
+import { useNavPinActions } from "@/components/nav-pin-actions"
 import { useInPlaceRecordPage } from "@/components/record-page-model"
 import {
   useSheetLayout,
@@ -29,7 +31,8 @@ import {
   type CollectedRows,
   type ExportColumn,
 } from "@/lib/export-table"
-import type { MessageKey } from "@/lib/i18n/i18n"
+import { useT, type MessageKey } from "@/lib/i18n/i18n"
+import { optionalSearchText, SAVED_VIEW_PARAM } from "@/lib/route-search"
 import { toast } from "@/lib/toast"
 import { useUrlSearchText } from "@/lib/use-url-search-text"
 
@@ -66,6 +69,13 @@ import {
 } from "./use-database-pages"
 import { useDatabaseViews, type DatabaseViews } from "./use-database-views"
 import { loadCustomExportValues } from "./database-custom-properties"
+import { browserOnly } from "./database-views-store"
+import {
+  useRegisterPathname,
+  viewPinHref,
+  viewPinLabel,
+  type DatabaseViewPin,
+} from "./database-view-pin"
 import type { DatabaseRegisterProperties } from "./database-register-properties"
 
 /*
@@ -332,6 +342,13 @@ export type DatabaseRegisterUrl<S> = {
   onPush?: (patch: Partial<S>) => void
   /** URL fields outside the view that Clear filters also resets (`item`). */
   clear?: Partial<S>
+  /**
+   * Pinning a view to the sidebar: the URL fields that choose this register
+   * on a page that hosts several (`{ view: "expenses" }`), carried in the
+   * pin's address so it opens the right one. `false` leaves Pin out, for a
+   * register whose search lives in the page and cannot be opened by address.
+   */
+  pin?: Partial<S> | false
 }
 
 /** What words a page swaps for the shared ones. */
@@ -608,6 +625,9 @@ function labelledColumns<R>(
 /** A page with no URL keeps its search and open record itself. */
 const NO_URL = { search: {}, onChange: () => {} }
 
+/** One toast for a pinned view that is gone, so repeats replace each other. */
+const SAVED_VIEW_GONE_TOAST = "database-view-gone"
+
 function patchOf<S>(patch: Record<string, unknown>) {
   return patch as Partial<S>
 }
@@ -738,6 +758,63 @@ export function useDatabaseRegisterPage<
     pendingFilters.current = null
     updateView(pending.patch)
   }, [activeId, updateView])
+
+  // A pinned view: `?savedView=<id>` opens that view once, then leaves the
+  // URL. It waits for the person's own views (until then the page's defaults
+  // show, and a view of theirs would look missing); a read that failed does
+  // nothing, so a pin is never called gone on a guess.
+  const t = useT()
+  const { isPinned } = useNavMemory()
+  const pinActions = useNavPinActions()
+  const pathname = useRegisterPathname()
+  const pinKeep = url.pin === false ? undefined : url.pin
+  const pinKeepKey = JSON.stringify(pinKeep ?? {})
+  const savedViewId = optionalSearchText(
+    (search as Record<string, unknown>)[SAVED_VIEW_PARAM]
+  )
+  const handledSavedView = useRef<string | null>(null)
+  const viewsStatus = views.status
+  const pinTools = useRef({ isPinned, unpin: pinActions.unpin, t })
+  useEffect(() => {
+    pinTools.current = { isPinned, unpin: pinActions.unpin, t }
+  })
+  useEffect(() => {
+    if (!savedViewId) {
+      handledSavedView.current = null
+      return
+    }
+    if (!allowed || viewsStatus !== "ready") return
+    if (handledSavedView.current === savedViewId) return
+    handledSavedView.current = savedViewId
+    if (allViews.some((candidate) => candidate.id === savedViewId)) {
+      selectView(savedViewId)
+    } else {
+      const tools = pinTools.current
+      const href = viewPinHref(
+        pathname,
+        savedViewId,
+        JSON.parse(pinKeepKey) as Record<string, unknown>
+      )
+      toast(tools.t("shell.viewGone"), {
+        id: SAVED_VIEW_GONE_TOAST,
+        ...(tools.isPinned(href) && {
+          action: {
+            label: tools.t("shell.pinRemove"),
+            onClick: () => tools.unpin(href),
+          },
+        }),
+      })
+    }
+    latest.current.onChange(patchOf<S>({ [SAVED_VIEW_PARAM]: undefined }))
+  }, [
+    savedViewId,
+    allowed,
+    viewsStatus,
+    allViews,
+    selectView,
+    pathname,
+    pinKeepKey,
+  ])
 
   // The search: in the URL (`?q=`, settled there), or the page's own.
   const searchInUrl = base.search.inUrl !== false && (url as unknown) !== NO_URL
@@ -898,6 +975,18 @@ export function useDatabaseRegisterPage<
 
   // Download: the whole view from the server, or the client's rows.
   const label = definition.label?.(view) ?? definition.title
+  // What the view menu may pin: the open view, by address. Not offered
+  // where the register has no address of its own, or in the Console.
+  const viewPin: DatabaseViewPin | null =
+    allowed &&
+    (url as unknown) !== NO_URL &&
+    url.pin !== false &&
+    !browserOnly(base.views.storageKey)
+      ? {
+          href: viewPinHref(pathname, view.id, pinKeep),
+          label: viewPinLabel(view.name, label),
+        }
+      : null
   const own = definition.download
   const queryClient = useQueryClient()
   const properties = definition.customProperties
@@ -1263,6 +1352,7 @@ export function useDatabaseRegisterPage<
     views: views as DatabaseViews,
     view,
     label,
+    viewPin,
     search: { value: text, onChange: setText },
     rows,
     total: switching ? undefined : total,

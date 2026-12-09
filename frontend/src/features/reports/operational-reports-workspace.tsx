@@ -429,7 +429,13 @@ export function OperationalReportsWorkspace({
           kept: "Could not refresh the report",
         },
       }}
-      url={{ search, onChange: onSearchChange, clear: REPORT_URL_CLEAR }}
+      url={{
+        search,
+        onChange: onSearchChange,
+        clear: REPORT_URL_CLEAR,
+        // Each report is a register of its own on this route.
+        pin: kind === "sales" ? {} : { kind },
+      }}
       legacy={legacy}
       onShownRows={setShownRows}
       footer={footer}

@@ -5,7 +5,7 @@ import {
   type PurchasesSearch,
 } from "@/features/purchases/purchase-bill-search"
 import { PurchasesWorkspace } from "@/features/purchases/purchases-workspace"
-import { useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch, withSavedView } from "@/lib/route-search"
 import { prefetchDocumentRegisters } from "@/lib/prefetch"
 
 /**
@@ -15,7 +15,7 @@ import { prefetchDocumentRegisters } from "@/lib/prefetch"
  */
 export const Route = createFileRoute("/_app/purchases")({
   loader: ({ context }) => prefetchDocumentRegisters(context.queryClient),
-  validateSearch: validatePurchasesSearch,
+  validateSearch: withSavedView(validatePurchasesSearch),
   component: PurchasesRoute,
 })
 

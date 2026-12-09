@@ -79,6 +79,33 @@ export function optionalSearchDate(value: unknown): string | undefined {
   return typeof value === "string" && parseDateOnly(value) ? value : undefined
 }
 
+/**
+ * The one-shot address key a sidebar pin of a saved view carries
+ * (`/invoices?savedView=<id>`, 9 Dec 2026). A register opens that view once
+ * and drops the key (`use-database-register-page.ts`).
+ */
+export const SAVED_VIEW_PARAM = "savedView"
+
+export type SavedViewSearch = { [SAVED_VIEW_PARAM]?: string }
+
+/**
+ * Names `savedView` in a register route's search, so the page reads it as a
+ * clean string (a blank, an object or a number is normalised). The router
+ * hands unnamed keys on unless its `search.strict` is on, and then drops
+ * them; naming the key keeps a pin working either way. Wrap each route whose
+ * page is a database register: `validateSearch: withSavedView(validateX)`.
+ * A route that builds its own search type names the key in it instead
+ * (`/catalog`: `CatalogFilters.savedView`).
+ */
+export function withSavedView<S extends object>(
+  validate: (search: Record<string, unknown>) => S
+): (search: Record<string, unknown>) => S & SavedViewSearch {
+  return (search) => ({
+    ...validate(search),
+    [SAVED_VIEW_PARAM]: optionalSearchText(search[SAVED_VIEW_PARAM]),
+  })
+}
+
 /** The highest page number the address may carry (a typed `?page=1e21` is dropped). */
 const MAX_SEARCH_PAGE = 1_000_000
 

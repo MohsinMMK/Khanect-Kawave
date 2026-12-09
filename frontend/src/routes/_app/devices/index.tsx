@@ -5,7 +5,7 @@ import {
   validateDevicesSearch,
   type DevicesSearch,
 } from "@/features/devices/device-register-search"
-import { useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch, withSavedView } from "@/lib/route-search"
 
 /**
  * `/devices`: the device register. Defaults stay out of the URL; `q` (with
@@ -13,7 +13,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  * catalog item's devices and `device` opens that device in the side peek.
  */
 export const Route = createFileRoute("/_app/devices/")({
-  validateSearch: validateDevicesSearch,
+  validateSearch: withSavedView(validateDevicesSearch),
   component: DevicesRoute,
 })
 

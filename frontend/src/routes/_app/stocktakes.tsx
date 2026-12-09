@@ -11,6 +11,7 @@ import {
   optionalSearchChoice,
   optionalSearchText,
   useBatchedSearchPatch,
+  withSavedView,
 } from "@/lib/route-search"
 
 /**
@@ -18,19 +19,21 @@ import {
  * count; `stocktake` opens that count's sheet. Defaults stay out of the URL.
  */
 export const Route = createFileRoute("/_app/stocktakes")({
-  validateSearch: (search: Record<string, unknown>): StocktakeSearch => ({
-    create:
-      search.create === true || search.create === "true" ? true : undefined,
-    view: optionalSearchChoice(
-      search.view,
-      STOCKTAKE_VIEW_VALUES.filter((view) => view !== "all")
-    ),
-    q: optionalSearchText(search.q),
-    location: optionalSearchText(search.location),
-    status: optionalSearchText(search.status),
-    sort: optionalSearchChoice(search.sort, sortValues(STOCKTAKE_SORT_KEYS)),
-    stocktake: optionalSearchText(search.stocktake),
-  }),
+  validateSearch: withSavedView(
+    (search: Record<string, unknown>): StocktakeSearch => ({
+      create:
+        search.create === true || search.create === "true" ? true : undefined,
+      view: optionalSearchChoice(
+        search.view,
+        STOCKTAKE_VIEW_VALUES.filter((view) => view !== "all")
+      ),
+      q: optionalSearchText(search.q),
+      location: optionalSearchText(search.location),
+      status: optionalSearchText(search.status),
+      sort: optionalSearchChoice(search.sort, sortValues(STOCKTAKE_SORT_KEYS)),
+      stocktake: optionalSearchText(search.stocktake),
+    })
+  ),
   component: StocktakesRoute,
 })
 

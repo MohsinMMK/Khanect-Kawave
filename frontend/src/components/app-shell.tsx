@@ -59,6 +59,7 @@ import {
   ChefHatIcon,
   FileDollarIcon,
   Invoice01Icon,
+  ListViewIcon,
   Money01Icon,
   MoreHorizontalIcon,
   Package01Icon,
@@ -567,13 +568,18 @@ function groupRowId(id: string): string {
   return `group:${id}`
 }
 
+/** A pin's page path: its address without the query or hash. */
+function pinPath(href: string): string {
+  return href.split(/[?#]/)[0] ?? href
+}
+
 /**
- * A pinned page shows its name in the current language; a pinned record
- * shows the name the person gave it, else its own.
+ * A pinned page shows its name in the current language; a pinned record or
+ * view shows the name the person gave it, else its own.
  */
 function navMemoryLabel(entry: NavMemoryEntry, t: Translate): string {
   if (entry.kind !== "page") return pinLabel(entry)
-  const path = entry.href.split("?")[0]
+  const path = pinPath(entry.href)
   const destination = NAV_PANELS.flatMap(panelDestinations).find(
     (item) => item.to === path
   )
@@ -594,8 +600,15 @@ function navMemoryIcon(entry: NavMemoryEntry): typeof Home01Icon {
       return GridViewIcon
     case "device":
       return SmartPhone01Icon
+    case "view":
+      // The register's own icon, so Overdue invoices reads as Invoices.
+      return (
+        NAV_PANELS.flatMap(panelDestinations).find(
+          (item) => item.to === pinPath(entry.href)
+        )?.icon ?? ListViewIcon
+      )
     default: {
-      const path = entry.href.split("?")[0]
+      const path = pinPath(entry.href)
       return (
         NAV_PANELS.flatMap(panelDestinations).find((item) => item.to === path)
           ?.icon ?? Home01Icon
@@ -1712,10 +1725,12 @@ function AppSidebar({
       )?.href ?? null,
   })
   // A pinned page the person can no longer open stays saved but out of view.
+  // A view pin is an address with a query, so a pin is matched by its path.
   const homePins = memory.pinned.filter((entry) => {
-    if (entry.kind !== "page") return true
+    if (entry.kind !== "page" && entry.kind !== "view") return true
+    const path = pinPath(entry.href)
     const destinations = NAV_PANELS.flatMap(panelDestinations).filter(
-      (item) => item.to === entry.href
+      (item) => item.to === path
     )
     return (
       destinations.length === 0 ||

@@ -646,6 +646,7 @@ export function CatalogWorkspace({
     brands: filters.brands,
     category: filters.category,
     status: filters.status,
+    savedView: filters.savedView,
     open: openId,
     // `create` is handled above: Add item is the catalog's own flow.
     create: undefined,
@@ -945,7 +946,12 @@ export function CatalogWorkspace({
 
   const words = CATALOG_REGISTER_WORDS[register]
   const shared = {
-    url: { search: pageSearch, onChange: changePageSearch },
+    url: {
+      search: pageSearch,
+      onChange: changePageSearch,
+      // Seven registers share this route; `view` chooses one.
+      pin: { view: catalogViewParam(register) },
+    },
     legacy: CATALOG_LEGACY,
     moreActions,
   }

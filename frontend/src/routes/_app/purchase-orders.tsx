@@ -5,7 +5,7 @@ import {
   type PurchaseOrdersSearch,
 } from "@/features/purchases/purchase-order-search"
 import { PurchaseOrdersWorkspace } from "@/features/purchases/purchase-orders-workspace"
-import { useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch, withSavedView } from "@/lib/route-search"
 import { prefetchPosWorkspace } from "@/lib/prefetch"
 
 /**
@@ -15,7 +15,7 @@ import { prefetchPosWorkspace } from "@/lib/prefetch"
  */
 export const Route = createFileRoute("/_app/purchase-orders")({
   loader: ({ context }) => prefetchPosWorkspace(context.queryClient),
-  validateSearch: validatePurchaseOrdersSearch,
+  validateSearch: withSavedView(validatePurchaseOrdersSearch),
   component: PurchaseOrdersRoute,
 })
 

@@ -5,7 +5,7 @@ import {
   validateReportSearch,
   type ReportSearch,
 } from "@/features/reports/report-search"
-import { useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch, withSavedView } from "@/lib/route-search"
 
 /**
  * `/reports`: the report, period, exact dates and search live in the URL, so
@@ -14,7 +14,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  * Accounting, so Back leaves the page.
  */
 export const Route = createFileRoute("/_app/reports")({
-  validateSearch: validateReportSearch,
+  validateSearch: withSavedView(validateReportSearch),
   component: ReportsRoute,
 })
 

@@ -9,6 +9,7 @@ import {
   optionalSearchChoice,
   optionalSearchText,
   useBatchedSearchPatch,
+  withSavedView,
 } from "@/lib/route-search"
 
 /**
@@ -16,10 +17,12 @@ import {
  * searches the whole history; defaults stay out of the URL.
  */
 export const Route = createFileRoute("/_app/stock-movements")({
-  validateSearch: (search: Record<string, unknown>): StockMovementsSearch => ({
-    view: optionalSearchChoice(search.view, MOVEMENT_VIEW_VALUES),
-    q: optionalSearchText(search.q),
-  }),
+  validateSearch: withSavedView(
+    (search: Record<string, unknown>): StockMovementsSearch => ({
+      view: optionalSearchChoice(search.view, MOVEMENT_VIEW_VALUES),
+      q: optionalSearchText(search.q),
+    })
+  ),
   component: StockMovementsRoute,
 })
 

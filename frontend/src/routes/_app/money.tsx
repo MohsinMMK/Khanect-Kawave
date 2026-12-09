@@ -6,7 +6,7 @@ import {
   type MoneySearch,
 } from "@/features/money/money-search"
 import { prefetchMoney } from "@/lib/prefetch"
-import { useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch, withSavedView } from "@/lib/route-search"
 
 /**
  * `/money`: Cash & payments. `task` (and `party`) open a money task as
@@ -17,7 +17,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  */
 export const Route = createFileRoute("/_app/money")({
   loader: ({ context }) => prefetchMoney(context.queryClient),
-  validateSearch: validateMoneySearch,
+  validateSearch: withSavedView(validateMoneySearch),
   component: MoneyRoute,
 })
 

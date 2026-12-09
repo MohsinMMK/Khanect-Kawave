@@ -11,6 +11,8 @@ import {
   KanbanIcon,
   ListTreeIcon,
   ListViewIcon,
+  PinIcon,
+  PinOffIcon,
   PlusSignIcon,
   Search01Icon,
   SlidersHorizontalIcon,
@@ -51,6 +53,7 @@ import {
 import { useFitLabels } from "@/hooks/use-fit-labels"
 import { useFitStack } from "@/hooks/use-fit-stack"
 import { VIEW_NAME_MAX_CHARS } from "@/lib/database-views"
+import { useT } from "@/lib/i18n/i18n"
 
 import { MenuNameField } from "./database-column-menu"
 import { ruleColumns } from "./database-engine"
@@ -73,6 +76,7 @@ import { sortWords, viewChanges } from "./database-bar-model"
 import { BarGroup, BarTip } from "./database-pills"
 import { RulePill, SortPill } from "./database-rule-editor"
 import { newRule, saveRule, saveSorts } from "./database-rule-model"
+import { useViewPin, type DatabaseViewPin } from "./database-view-pin"
 import { VIEW_LIMIT_MESSAGE, type DatabaseViews } from "./use-database-views"
 
 /*
@@ -139,6 +143,8 @@ type DatabaseToolbarProps<R> = {
    * (`useDatabaseRegisterPage().loadedOnly`).
    */
   loadedOnly?: { filters: boolean; sorts: boolean } | null
+  /** The open view's pin to the sidebar (`useDatabaseRegisterPage().viewPin`). */
+  pin?: DatabaseViewPin | null
 }
 
 export function DatabaseToolbar<R>({
@@ -155,6 +161,7 @@ export function DatabaseToolbar<R>({
   actions,
   rows,
   loadedOnly = null,
+  pin = null,
 }: DatabaseToolbarProps<R>) {
   const view = views.active
   const fixed = fixedShape(view)
@@ -252,6 +259,7 @@ export function DatabaseToolbar<R>({
           groups={groups}
           layouts={offered}
           nesting={nesting}
+          pin={pin}
         />
 
         <DatabaseBarChoices>
@@ -402,6 +410,7 @@ export function DatabaseToolbar<R>({
           groups={groups}
           layouts={offered}
           nesting={nesting}
+          pin={pin}
         />
         {actions}
         {onNew ? (
@@ -539,6 +548,7 @@ type ViewMenuProps<R> = {
   groups: readonly DatabaseGroup<R>[]
   layouts: readonly DatabaseLayout[]
   nesting: boolean
+  pin: DatabaseViewPin | null
 }
 
 /** A tab's full name, with what sets the view apart. */
@@ -693,10 +703,13 @@ function ViewMenuContent<R>({
   groups,
   layouts,
   nesting,
+  pin,
   align,
   onClose,
 }: ViewMenuProps<R> & { align: "start" | "end"; onClose: () => void }) {
   const view = views.active
+  const viewPin = useViewPin(pin)
+  const t = useT()
   // A fixed-shape view keeps its name, layout, columns and grouping.
   const fixed = fixedShape(view)
   const isDefault = views.views[0]?.id === view.id
@@ -876,6 +889,16 @@ function ViewMenuContent<R>({
             {isDefault ? "Default view" : "Set as default view"}
           </DropdownMenuItem>
         )}
+        {viewPin.available ? (
+          // Pinned to the sidebar's Pinned group; a full list says so.
+          <DropdownMenuItem onClick={viewPin.toggle}>
+            <HugeiconsIcon
+              icon={viewPin.pinned ? PinOffIcon : PinIcon}
+              aria-hidden="true"
+            />
+            {t(viewPin.pinned ? "shell.viewUnpin" : "shell.viewPin")}
+          </DropdownMenuItem>
+        ) : null}
         {views.canShare && !fixed ? (
           <DropdownMenuItem
             disabled={view.shared ? !views.canAddView : !views.canShareMore}

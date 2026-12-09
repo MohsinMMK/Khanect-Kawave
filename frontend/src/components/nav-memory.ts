@@ -32,6 +32,12 @@ export type NavMemoryKind =
   | "quote"
   | "item"
   | "device"
+  /**
+   * A register's saved view (`/invoices?savedView=<id>`, 9 Dec 2026): pinned
+   * only, never recorded in Recent, and it keeps the name it was pinned
+   * with (view name and register, "Overdue invoices").
+   */
+  | "view"
 
 export type NavMemoryEntry = {
   /** Full app path including search, e.g. `/customers?customer=abc`. */
@@ -102,6 +108,7 @@ const KINDS: ReadonlySet<string> = new Set<NavMemoryKind>([
   "quote",
   "item",
   "device",
+  "view",
 ])
 
 const EMPTY_STATE: NavMemoryState = Object.freeze({

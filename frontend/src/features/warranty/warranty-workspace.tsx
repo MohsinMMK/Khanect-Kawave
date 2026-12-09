@@ -408,7 +408,7 @@ function ClaimRegister({ page }: { page: WarrantyPage }) {
               "Claim notes or their saved device context could not be loaded. Try again.",
           },
         }}
-        url={page.url}
+        url={{ ...page.url, pin: {} }}
         legacy={[STATUS_LINK]}
         record={{
           key: "claim",
@@ -479,7 +479,7 @@ function DeviceRegister({ page }: { page: WarrantyPage }) {
               "Device warranties or IMEI and serial numbers could not be loaded. Try again.",
           },
         }}
-        url={page.url}
+        url={{ ...page.url, pin: { tab: "devices" } }}
         legacy={[STATUS_LINK]}
         record={{
           key: "warranty",
@@ -554,7 +554,7 @@ function TermRegister({ page }: { page: WarrantyPage }) {
             recovery: "Warranty terms could not be loaded. Try again.",
           },
         }}
-        url={page.url}
+        url={{ ...page.url, pin: { tab: "policies" } }}
         legacy={[STATUS_LINK]}
         record={{
           key: "term",

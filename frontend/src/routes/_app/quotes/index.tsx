@@ -5,11 +5,11 @@ import {
   type QuotesSearch,
 } from "@/features/quotes/quote-search"
 import { QuotesPage } from "@/features/quotes/quotes-page"
-import { useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch, withSavedView } from "@/lib/route-search"
 
 /** `/quotes`: quotations, sales orders and held carts, all types by default. */
 export const Route = createFileRoute("/_app/quotes/")({
-  validateSearch: validateQuotesSearch,
+  validateSearch: withSavedView(validateQuotesSearch),
   component: QuotesRoute,
 })
 

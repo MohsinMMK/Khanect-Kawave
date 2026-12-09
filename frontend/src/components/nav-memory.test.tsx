@@ -292,6 +292,45 @@ describe("useNavMemory", () => {
     expect(hook.result.current.pinned).toEqual([page])
   })
 
+  it("keeps a pinned view with the name it was pinned with, lets it be renamed, and drops a view entry with no name", () => {
+    const user = signIn()
+    const overdue: NavMemoryEntry = {
+      href: "/invoices?savedView=overdue",
+      label: "Overdue invoices",
+      kind: "view",
+    }
+    const hook = renderHook(() => useNavMemory())
+    act(() => {
+      hook.result.current.pin(page)
+      hook.result.current.pin(overdue)
+      hook.result.current.renamePin(overdue.href, "Late ones")
+    })
+    expect(hook.result.current.pinned).toEqual([
+      page,
+      { ...overdue, customLabel: "Late ones" },
+    ])
+    // It is read back from storage as a view, with both names.
+    localStorage.setItem(
+      storageKeyFor(user),
+      JSON.stringify({
+        pinned: [
+          { ...overdue, customLabel: "Late ones" },
+          { href: "/invoices?savedView=", label: "", kind: "view" },
+          { href: "invoices?savedView=x", label: "No slash", kind: "view" },
+        ],
+      })
+    )
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: storageKeyFor(user) })
+      )
+    })
+    expect(hook.result.current.pinned).toEqual([
+      { ...overdue, customLabel: "Late ones" },
+    ])
+    expect(hook.result.current.recent).toEqual([])
+  })
+
   it("clears Recent, restores it for Undo behind anything opened since, and forgets one entry", () => {
     signIn()
     const hook = renderHook(() => useNavMemory())

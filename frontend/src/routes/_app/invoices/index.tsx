@@ -6,7 +6,7 @@ import {
   type InvoicesSearch,
 } from "@/features/invoices/invoice-search"
 import { prefetchDocumentRegisters } from "@/lib/prefetch"
-import { useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch, withSavedView } from "@/lib/route-search"
 
 /**
  * `/invoices`: the sales invoice, draft and return register. Defaults stay
@@ -14,7 +14,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  */
 export const Route = createFileRoute("/_app/invoices/")({
   loader: ({ context }) => prefetchDocumentRegisters(context.queryClient),
-  validateSearch: validateInvoicesSearch,
+  validateSearch: withSavedView(validateInvoicesSearch),
   component: InvoicesRoute,
 })
 

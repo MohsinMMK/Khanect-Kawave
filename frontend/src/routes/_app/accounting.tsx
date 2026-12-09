@@ -4,7 +4,7 @@ import { validateAccountingSearch } from "@/features/accounting/accounting-searc
 import type { AccountingSearch } from "@/features/accounting/accounting-views"
 import { AccountingWorkspace } from "@/features/accounting/accounting-workspace"
 import { prefetchAccounting } from "@/lib/prefetch"
-import { useBatchedSearchPatch } from "@/lib/route-search"
+import { useBatchedSearchPatch, withSavedView } from "@/lib/route-search"
 
 /**
  * `/accounting`: reports, the chart of accounts, periods, the manual journal
@@ -14,7 +14,7 @@ import { useBatchedSearchPatch } from "@/lib/route-search"
  * shared, Back returns to the last statement and a reload keeps it.
  */
 export const Route = createFileRoute("/_app/accounting")({
-  validateSearch: validateAccountingSearch,
+  validateSearch: withSavedView(validateAccountingSearch),
   loader: ({ context }) => prefetchAccounting(context.queryClient),
   component: AccountingRoute,
 })
