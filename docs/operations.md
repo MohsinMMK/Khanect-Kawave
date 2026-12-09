@@ -82,6 +82,8 @@ CI builds; the VPS pulls. CI never receives production credentials and never mig
 
 ### Automatic deploys
 
+The GitHub ruleset "main is forward-only" blocks force pushes to and deletion of `main`, with no bypass, so a release once installed always stays in `main`'s history and the deployer's "behind the current release" check holds. Fix a bad release with a new commit (for example `git revert`), never by rewriting `main`.
+
 `khanect-kawave-autodeploy.timer` runs `/usr/local/sbin/khanect-kawave-autodeploy` (source: `scripts/vps/kawave-autodeploy.py`) as root every minute (a minute after the previous run ends). Each run:
 
 1. First finishes any interrupted switch: if an `inflight.json` marker is left over, the current release is re-checked for `/api/ready` and the running binary hash, and rolled back to the previous release on failure. A release installed by hand has no marker and is never touched. If a rollback left a release that is not ready, the marker stays (`"restoring": true`): every run re-checks that release, logs that it is still not ready and deploys nothing until it is.
