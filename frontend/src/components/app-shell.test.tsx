@@ -81,6 +81,31 @@ const capabilitiesMock = vi.hoisted(() => ({
   } as RetailCapabilities,
 }))
 
+// What GET /api/operational-alerts answers, for the sidebar's attention dots.
+const alertsMock = vi.hoisted(() => ({
+  value: [] as {
+    id: string
+    severity: string
+    title: string
+    description: string
+    count: number
+    action_label: string
+    action_href: string
+  }[],
+}))
+
+function alertFor(id: string) {
+  return {
+    id,
+    severity: "attention",
+    title: id,
+    description: id,
+    count: 2,
+    action_label: id,
+    action_href: "/",
+  }
+}
+
 // The till's items the sale warms, for Home's Sell group.
 const sellMock = vi.hoisted(() => ({
   variants: [] as unknown[],
@@ -105,6 +130,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     open_periods: [],
     cash_sessions: [],
   }),
+  fetchOperationalAlerts: async () => alertsMock.value,
   fetchSettings: async () => {
     const { shopSettingsFixture } =
       await import("@/test/shop-settings-fixtures")
@@ -478,6 +504,7 @@ afterEach(() => {
   authMock.user = cashier
   authMock.loading = false
   authMock.logout.mockClear()
+  alertsMock.value = []
   capabilitiesMock.value = {
     device_identity: true,
     trade_ins: true,
@@ -1733,6 +1760,131 @@ describe("AppShell Money mobile dock", () => {
         screen.queryByRole("navigation", { name: "Money pages" })
       ).toBeNull()
     }
+  })
+})
+
+describe("AppShell attention dots", () => {
+  const dots = (element: HTMLElement) =>
+    element.parentElement?.querySelectorAll('[data-slot="badge"]') ?? []
+
+  it("dots the Money rail icon and Cash & payments row for an owner with overdue payments", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    alertsMock.value = [alertFor("overdue-receivables")]
+    renderShell({ role: "owner", path: "/" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    const money = await within(rail).findByRole("button", {
+      name: "Money, needs attention",
+    })
+    expect(dots(money)).toHaveLength(1)
+    expect(dots(money)[0]).toHaveAttribute("aria-hidden", "true")
+    // Nothing else in the rail has one.
+    expect(rail.querySelectorAll('[data-slot="badge"]')).toHaveLength(1)
+
+    await user.click(money)
+    const row = screen.getByRole("link", {
+      name: "Cash & payments, needs attention",
+    })
+    expect(dots(row)).toHaveLength(1)
+    expect(screen.getByRole("link", { name: "Reports" })).toBeInTheDocument()
+  })
+
+  it("keeps the dot off for a cashier, who cannot see overdue payments", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    alertsMock.value = [alertFor("overdue-receivables")]
+    renderShell({ role: "cashier", path: "/" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    await user.click(within(rail).getByRole("button", { name: "Money" }))
+    expect(
+      screen.getByRole("link", { name: "Cash & payments" })
+    ).toBeInTheDocument()
+    expect(document.querySelector('[data-slot="badge"]')).toBeNull()
+  })
+
+  it("dots no section for a page the person cannot open", async () => {
+    setViewport(1024)
+    alertsMock.value = [alertFor("reorder"), alertFor("approved-quotes")]
+    renderShell({ role: "cashier", path: "/" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    // Quotes is open to everyone and still dots Sales; Purchase orders is
+    // books-only and dots nothing for a cashier.
+    await within(rail).findByRole("button", {
+      name: "Sales, needs attention",
+    })
+    expect(
+      within(rail).getByRole("button", { name: "Purchasing" })
+    ).toBeInTheDocument()
+    expect(rail.querySelectorAll('[data-slot="badge"]')).toHaveLength(1)
+  })
+
+  it("dots Kitchen for a cashier while table service is on", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    capabilitiesMock.value = { ...capabilitiesMock.value, table_service: true }
+    alertsMock.value = [alertFor("kitchen"), alertFor("open-till")]
+    renderShell({ role: "cashier", path: "/invoices" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    await within(rail).findByRole("button", { name: "Sales, needs attention" })
+    expect(
+      await screen.findByRole("link", { name: "Kitchen, needs attention" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Invoices" })).toBeInTheDocument()
+    await user.click(within(rail).getByRole("button", { name: "Money" }))
+    expect(
+      screen.getByRole("link", { name: "Cash & payments" })
+    ).toBeInTheDocument()
+  })
+
+  it("leaves warranty claims undotted when the shop turned warranties off", async () => {
+    setViewport(1024)
+    capabilitiesMock.value = { ...capabilitiesMock.value, warranties: false }
+    alertsMock.value = [alertFor("warranty")]
+    renderShell({ role: "owner", path: "/invoices" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    await screen.findByRole("link", { name: "Invoices" })
+    await waitFor(() =>
+      expect(
+        within(rail).getByRole("button", { name: "Sales" })
+      ).toBeInTheDocument()
+    )
+    expect(document.querySelector('[data-slot="badge"]')).toBeNull()
+  })
+
+  it("still dots the rail icon when the person hid the row", async () => {
+    setViewport(1024)
+    const user = userEvent.setup()
+    alertsMock.value = [alertFor("overdue-receivables")]
+    renderShell({ role: "owner", path: "/" })
+    const rail = await screen.findByRole("navigation", { name: "Sections" })
+    await user.click(
+      await within(rail).findByRole("button", {
+        name: "Money, needs attention",
+      })
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Hide Cash & payments" })
+    )
+    expect(
+      screen.queryByRole("link", { name: /Cash & payments/ })
+    ).not.toBeInTheDocument()
+    expect(
+      within(rail).getByRole("button", { name: "Money, needs attention" })
+    ).toBeInTheDocument()
+  })
+
+  it("dots the phone dock tab for the page", async () => {
+    setViewport(390)
+    alertsMock.value = [alertFor("overdue-receivables")]
+    renderShell({ role: "owner", path: "/reports" })
+    const dock = await screen.findByRole("navigation", { name: "Money pages" })
+    const tab = await within(dock).findByRole("link", {
+      name: "Cash & payments, needs attention",
+    })
+    expect(tab.querySelectorAll('[data-slot="badge"]')).toHaveLength(1)
+    expect(
+      within(dock).getByRole("link", { name: "Reports" })
+    ).toBeInTheDocument()
   })
 })
 

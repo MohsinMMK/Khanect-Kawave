@@ -163,6 +163,7 @@ import {
   type DockLayout,
   type NavMemoryEntry,
 } from "@/components/nav-memory"
+import { useNavAttention } from "@/components/nav-attention"
 import {
   pinLabel,
   showUndoToast,
@@ -1610,6 +1611,32 @@ function SellPanelGroup({
   )
 }
 
+/** Screen-reader words that follow a name with something waiting. */
+function AttentionText() {
+  const t = useT()
+  return <span className="sr-only">{`, ${t("shell.needsAttention")}`}</span>
+}
+
+/**
+ * The quiet attention dot (9 Dec 2026): one red dot at the corner of a rail
+ * icon or a panel row's icon, never a count. It sits beside the button, in
+ * the menu item, so the button's own icon and label rules stay as they are,
+ * and it follows the icon when the sidebar closes to icons.
+ */
+function AttentionDot({ placement }: { placement: "rail" | "row" }) {
+  return (
+    <Badge
+      variant="dot"
+      aria-hidden="true"
+      className={
+        placement === "rail"
+          ? "pointer-events-none absolute start-9.5 top-1.5"
+          : "pointer-events-none absolute start-6.5 top-2.5 group-data-[collapsible=icon]:start-7"
+      }
+    />
+  )
+}
+
 function AppSidebar({
   role,
   rtl,
@@ -1639,6 +1666,9 @@ function AppSidebar({
   const navigate = useNavigate()
   const memory = useNavMemory()
   const sidebar = useNavSidebarActions()
+  // Pages with something waiting (the quiet dots); only pages the person can
+  // open are ever checked against it below.
+  const attention = useNavAttention()
   const [guideOpen, setGuideOpen] = useState(false)
   // Where a right-click opened the Reset sidebar menu.
   const [contextAt, setContextAt] = useState<{ x: number; y: number } | null>(
@@ -1713,6 +1743,13 @@ function AppSidebar({
       canAccessDestination(item, role, capabilities)
     )
   )
+  // A rail icon dots when any page of its section does, even one the person
+  // hid from the list.
+  const panelNeedsAttention = (panel: NavPanel) =>
+    panelDestinations(panel).some(
+      (item) =>
+        attention.has(item.to) && canAccessDestination(item, role, capabilities)
+    )
   const shownPanel =
     visiblePanels.find((panel) => panel.id === shownPanelId) ?? visiblePanels[0]
   // Hidden rows (9 Dec 2026) only thin out what this panel lists. The open
@@ -1921,18 +1958,30 @@ function AppSidebar({
   function renderPageButton(item: NavDestination) {
     const active = pathIsActive(pathname, item.to)
     const label = t(item.label)
+    // Items reaching here are pages the person can open.
+    const waiting = attention.has(item.to)
     return (
-      <SidebarMenuButton
-        render={<Link to={item.to} />}
-        size="panel"
-        tooltip={{ children: label, side: "inline-end" }}
-        isActive={active}
-        aria-current={active ? "page" : undefined}
-        onClick={closeMobile}
-      >
-        <HugeiconsIcon icon={item.icon} strokeWidth={1.8} aria-hidden="true" />
-        <span>{label}</span>
-      </SidebarMenuButton>
+      <>
+        <SidebarMenuButton
+          render={<Link to={item.to} />}
+          size="panel"
+          tooltip={{ children: label, side: "inline-end" }}
+          isActive={active}
+          aria-current={active ? "page" : undefined}
+          onClick={closeMobile}
+        >
+          <HugeiconsIcon
+            icon={item.icon}
+            strokeWidth={1.8}
+            aria-hidden="true"
+          />
+          <span>
+            {label}
+            {waiting ? <AttentionText /> : null}
+          </span>
+        </SidebarMenuButton>
+        {waiting ? <AttentionDot placement="row" /> : null}
+      </>
     )
   }
 
@@ -2011,6 +2060,7 @@ function AppSidebar({
 
   function renderRailButton(panel: NavPanel) {
     if (panel.fullPage) return renderFullPageRailButton(panel)
+    const waiting = panelNeedsAttention(panel)
     // A full page (Calendar) keeps the last section's rows beside it, but
     // the rail marks that page until another section is picked there.
     const selected =
@@ -2048,8 +2098,12 @@ function AppSidebar({
           }}
         >
           <HugeiconsIcon icon={panel.icon} strokeWidth={2} aria-hidden="true" />
-          <span>{t(panel.label)}</span>
+          <span>
+            {t(panel.label)}
+            {waiting ? <AttentionText /> : null}
+          </span>
         </SidebarMenuButton>
+        {waiting ? <AttentionDot placement="rail" /> : null}
       </SidebarMenuItem>
     )
   }
@@ -2058,6 +2112,7 @@ function AppSidebar({
   function renderFullPageRailButton(panel: NavPanel) {
     const destination = panel.items[0]
     const active = pathIsActive(pathname, destination.to)
+    const waiting = panelNeedsAttention(panel)
     return (
       <SidebarMenuItem key={panel.id}>
         <SidebarMenuButton
@@ -2072,8 +2127,12 @@ function AppSidebar({
           }}
         >
           <HugeiconsIcon icon={panel.icon} strokeWidth={2} aria-hidden="true" />
-          <span>{t(panel.label)}</span>
+          <span>
+            {t(panel.label)}
+            {waiting ? <AttentionText /> : null}
+          </span>
         </SidebarMenuButton>
+        {waiting ? <AttentionDot placement="rail" /> : null}
       </SidebarMenuItem>
     )
   }
@@ -2498,6 +2557,17 @@ function SkipLink() {
   )
 }
 
+/** The dot on a phone dock tab's icon. */
+function DockAttentionDot() {
+  return (
+    <Badge
+      variant="dot"
+      aria-hidden="true"
+      className="pointer-events-none absolute -end-1 -top-1"
+    />
+  )
+}
+
 function MobileSectionDock({
   section,
   items,
@@ -2584,6 +2654,9 @@ function MobileSectionDock({
   const overflowActive = overflowItems.some((item) =>
     pathIsActive(pathname, item.to)
   )
+  // Quiet dots on the tabs (and More) whose page has something waiting.
+  const attention = useNavAttention()
+  const overflowWaiting = overflowItems.some((item) => attention.has(item.to))
   const arrangeInCreate = showMore ? null : arrangeItem
 
   if (!isMobile || !dockVisible(section, items, pathname)) {
@@ -2604,20 +2677,28 @@ function MobileSectionDock({
       >
         {primaryItems.map((item) => {
           const active = pathIsActive(pathname, item.to)
+          const waiting = attention.has(item.to)
           return (
             <Button
               key={item.to}
               variant="dock-tab"
               size="dock-tab"
               render={<Link to={item.to} />}
-              aria-label={t(item.label)}
+              aria-label={
+                waiting
+                  ? `${t(item.label)}, ${t("shell.needsAttention")}`
+                  : t(item.label)
+              }
               aria-current={active ? "page" : undefined}
             >
-              <HugeiconsIcon
-                icon={item.icon}
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
+              <span className="relative flex">
+                <HugeiconsIcon
+                  icon={item.icon}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                {waiting ? <DockAttentionDot /> : null}
+              </span>
               <span aria-hidden="true" className="max-w-full truncate">
                 {item.to === "/purchase-orders" ? (
                   // Four tabs, or a very narrow phone, leave Purchase orders
@@ -2644,18 +2725,22 @@ function MobileSectionDock({
                 <Button
                   variant="dock-tab"
                   size="dock-tab"
-                  aria-label={t("shell.dock.moreSection", {
-                    section: sectionLabel,
-                  })}
+                  aria-label={
+                    t("shell.dock.moreSection", { section: sectionLabel }) +
+                    (overflowWaiting ? `, ${t("shell.needsAttention")}` : "")
+                  }
                   aria-current={overflowActive ? "page" : undefined}
                 />
               }
             >
-              <HugeiconsIcon
-                icon={MoreHorizontalIcon}
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
+              <span className="relative flex">
+                <HugeiconsIcon
+                  icon={MoreHorizontalIcon}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                {overflowWaiting ? <DockAttentionDot /> : null}
+              </span>
               <span aria-hidden="true" className="max-w-full truncate">
                 {t("shell.dock.more")}
               </span>
@@ -2683,6 +2768,16 @@ function MobileSectionDock({
                         aria-hidden="true"
                       />
                       {t(item.label)}
+                      {attention.has(item.to) ? (
+                        <>
+                          <AttentionText />
+                          <Badge
+                            variant="dot"
+                            aria-hidden="true"
+                            className="ms-auto"
+                          />
+                        </>
+                      ) : null}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuGroup>
