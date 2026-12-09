@@ -571,11 +571,13 @@ export function useNavMemory(): {
   forgetRecent: (href: string) => void
   /** Sell section ids this person hid from Home's Sell group and the Sell page's tabs. */
   hiddenSell: string[]
-  setSellHidden: (id: string, hidden: boolean) => void
+  /** False when a full list refused the change (nothing was hidden). */
+  setSellHidden: (id: string, hidden: boolean) => boolean
   /** Other panel rows this person hid: `page:<path>` and `group:<id>`. */
   hiddenRows: string[]
   isRowHidden: (id: string) => boolean
-  setRowHidden: (id: string, hidden: boolean) => void
+  /** False when a full list refused the change (nothing was hidden). */
+  setRowHidden: (id: string, hidden: boolean) => boolean
   /**
    * Shows every hidden row and Sell section and opens every folded group,
    * and returns what it cleared (pins, Recent and docks stay).
@@ -676,9 +678,11 @@ export function useNavMemory(): {
   )
 
   const setSellHidden = useCallback(
-    (id: string, hidden: boolean) => {
-      if (!scope) return
-      updateState(scope, (current) => withSellHidden(current, id, hidden))
+    (id: string, hidden: boolean): boolean => {
+      if (!scope) return false
+      const next = withSellHidden(readState(scope), id, hidden)
+      writeState(scope, next)
+      return next.hiddenSell.includes(id) === hidden
     },
     [scope]
   )
@@ -687,9 +691,11 @@ export function useNavMemory(): {
     [hiddenRows]
   )
   const setRowHidden = useCallback(
-    (id: string, hidden: boolean) => {
-      if (!scope) return
-      updateState(scope, (current) => withRowHidden(current, id, hidden))
+    (id: string, hidden: boolean): boolean => {
+      if (!scope) return false
+      const next = withRowHidden(readState(scope), id, hidden)
+      writeState(scope, next)
+      return next.hiddenRows.includes(id) === hidden
     },
     [scope]
   )

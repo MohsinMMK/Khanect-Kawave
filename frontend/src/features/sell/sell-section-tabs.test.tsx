@@ -50,7 +50,7 @@ function sellSections(
       .map((item) => item.id),
     isHidden: (id) => hidden.some((item) => item.id === id),
     setHidden: vi.fn(),
-    arrange: vi.fn(async () => {}),
+    arrange: vi.fn(async () => true),
     move: vi.fn(),
   }
 }

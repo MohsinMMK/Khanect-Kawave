@@ -1,6 +1,8 @@
 import { useCallback, useMemo } from "react"
 
 import {
+  NAV_MEMORY_HIDDEN_MAX,
+  NAV_MEMORY_HIDDEN_ROWS_MAX,
   NAV_MEMORY_PINNED_MAX,
   useNavMemory,
   type NavMemoryEntry,
@@ -115,23 +117,53 @@ export function useNavPinActions(): {
  * Recent and the phone dock stay as they are.
  */
 export function useNavSidebarActions(): {
-  /** Hides a row or group (`page:<path>`, `group:<id>`) with Undo. */
-  hide: (id: string, name: string) => void
+  /**
+   * Hides a row or group (`page:<path>`, `group:<id>`) with Undo, and says
+   * whether it did: a full list says so instead, with no Undo.
+   */
+  hide: (id: string, name: string) => boolean
+  /** The same for one of Home's Sell sections. */
+  hideSection: (id: string, name: string) => boolean
   show: (id: string) => void
   reset: () => void
 } {
-  const { setRowHidden, resetSidebar, restoreSidebar } = useNavMemory()
+  const { setRowHidden, setSellHidden, resetSidebar, restoreSidebar } =
+    useNavMemory()
   const t = useT()
   const hide = useCallback(
-    (id: string, name: string) => {
-      setRowHidden(id, true)
+    (id: string, name: string): boolean => {
+      if (!setRowHidden(id, true)) {
+        toast.warning(
+          t("shell.hideFull", { count: NAV_MEMORY_HIDDEN_ROWS_MAX }),
+          { id: NAV_MEMORY_TOAST }
+        )
+        return false
+      }
       showUndoToast(
         t("shell.rowHidden", { name }),
         () => setRowHidden(id, false),
         t
       )
+      return true
     },
     [setRowHidden, t]
+  )
+  const hideSection = useCallback(
+    (id: string, name: string): boolean => {
+      if (!setSellHidden(id, true)) {
+        toast.warning(t("shell.hideFull", { count: NAV_MEMORY_HIDDEN_MAX }), {
+          id: NAV_MEMORY_TOAST,
+        })
+        return false
+      }
+      showUndoToast(
+        t("shell.sellSectionHidden", { section: name }),
+        () => setSellHidden(id, false),
+        t
+      )
+      return true
+    },
+    [setSellHidden, t]
   )
   const show = useCallback(
     (id: string) => setRowHidden(id, false),
@@ -150,5 +182,8 @@ export function useNavSidebarActions(): {
     }
     showUndoToast(t("shell.sidebarReset"), () => restoreSidebar(snapshot), t)
   }, [restoreSidebar, resetSidebar, t])
-  return useMemo(() => ({ hide, show, reset }), [hide, reset, show])
+  return useMemo(
+    () => ({ hide, hideSection, show, reset }),
+    [hide, hideSection, reset, show]
+  )
 }

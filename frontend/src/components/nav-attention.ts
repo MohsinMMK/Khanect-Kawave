@@ -50,9 +50,13 @@ export function navAttentionPaths(
 
 /**
  * The sidebar's quiet attention dots (9 Dec 2026): the destination paths
- * that have something waiting. It reads the same cached
- * `GET /api/operational-alerts` as Home's Things to do, so it adds no
- * request of its own and no polling; a failed read shows nothing.
+ * that have something waiting. It reads the same
+ * `GET /api/operational-alerts` query as Home's Things to do, so the shell
+ * shares one cached read with Home and sets no polling interval of its own.
+ * The shell keeps this observer mounted for the whole session, so the query
+ * is always active: a posting that refreshes `keys.operationalAlerts`
+ * (`postingRefreshKeys()`) refetches it at once rather than on the next
+ * visit to Home. A failed read shows nothing.
  */
 export function useNavAttention(): ReadonlySet<string> {
   const { user } = useAuth()

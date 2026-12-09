@@ -165,6 +165,7 @@ import {
   type NavMemoryEntry,
 } from "@/components/nav-memory"
 import { useNavAttention } from "@/components/nav-attention"
+import { NavAttentionDot } from "@/components/nav-attention-dot"
 import {
   pinLabel,
   showUndoToast,
@@ -542,22 +543,38 @@ function dockDestinations(
   )
 }
 
+/**
+ * Focuses the first of these panel elements that exists, once the panel has
+ * re-rendered; a row that moved or went away hands focus to the next
+ * sensible place instead of dropping it to the page.
+ */
+function focusPanelFirst(selectors: string[]) {
+  requestAnimationFrame(() => {
+    for (const selector of selectors) {
+      const target = document.querySelector<HTMLElement>(
+        `#sidebar-panel ${selector}`
+      )
+      if (target) {
+        target.focus()
+        return
+      }
+    }
+  })
+}
+
 /** Focuses a panel row action by its label once the panel re-renders. */
 function focusPanelAction(label: string) {
-  requestAnimationFrame(() => {
-    document
-      .querySelector<HTMLElement>(`#sidebar-panel [aria-label="${label}"]`)
-      ?.focus()
-  })
+  focusPanelFirst([`[aria-label="${label}"]`])
 }
 
 /** Focuses the panel's Hidden (n) row once it has rendered. */
 function focusHiddenMenu() {
-  requestAnimationFrame(() => {
-    document
-      .querySelector<HTMLElement>("#sidebar-panel [data-hidden-menu]")
-      ?.focus()
-  })
+  focusPanelFirst(["[data-hidden-menu]"])
+}
+
+/** A pinned row's own button (the link), found by the pin's address. */
+function pinRowSelector(href: string): string {
+  return `[data-pin="${CSS.escape(href)}"] [data-sidebar="menu-button"]`
 }
 
 /** Hide ids (nav memory `hiddenRows`): a page row, or a whole group. */
@@ -887,9 +904,13 @@ function PinnedList({ rows, after }: { rows: PinnedRow[]; after?: ReactNode }) {
             icon={row.icon}
             name={row.rename.name}
             current={row.rename.current}
-            onDone={(label) => {
+            onDone={(label, refocus) => {
               if (label !== undefined) renamePin(row.href, label)
               setRenaming(null)
+              // The field is gone; Enter or Escape hands focus back to the
+              // row's button. Leaving the field by clicking away keeps
+              // focus where the person put it.
+              if (refocus) focusPanelFirst([pinRowSelector(row.href)])
             }}
           />
         ) : (
@@ -968,7 +989,21 @@ function PinnedList({ rows, after }: { rows: PinnedRow[]; after?: ReactNode }) {
                   </DropdownMenuGroup>
                 ) : null}
                 <DropdownMenuItem
-                  onClick={() => pins.unpin(row.href, row.label)}
+                  onClick={() => {
+                    pins.unpin(row.href, row.label)
+                    // This row, and the menu that owned focus, are gone:
+                    // the next pin, else the previous, else where the
+                    // list was.
+                    const neighbours = [rows[place + 1], rows[place - 1]]
+                    focusPanelFirst([
+                      ...neighbours.flatMap((neighbour) =>
+                        neighbour ? [pinRowSelector(neighbour.href)] : []
+                      ),
+                      `a[href="${CSS.escape(row.href)}"]`,
+                      `[aria-label="${t("shell.groupMenu", { name: t("shell.pinned") })}"]`,
+                      "nav a, nav button",
+                    ])
+                  }}
                 >
                   <HugeiconsIcon
                     icon={PinOffIcon}
@@ -1012,8 +1047,11 @@ function PinRenameRow({
   /** The record's own name. */
   name: string
   current: string
-  /** The new name, or undefined to keep the old one. */
-  onDone: (label: string | undefined) => void
+  /**
+   * The new name, or undefined to keep the old one; `refocus` is true when a
+   * key ended the edit, so focus goes back to the row.
+   */
+  onDone: (label: string | undefined, refocus: boolean) => void
 }) {
   const t = useT()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -1026,10 +1064,10 @@ function PinRenameRow({
     })
     return () => cancelAnimationFrame(frame)
   }, [])
-  function finish(label: string | undefined) {
+  function finish(label: string | undefined, refocus: boolean) {
     if (done.current) return
     done.current = true
-    onDone(label)
+    onDone(label, refocus)
   }
   return (
     <SidebarMenuItem>
@@ -1051,14 +1089,14 @@ function PinRenameRow({
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault()
-              finish(event.currentTarget.value)
+              finish(event.currentTarget.value, true)
             } else if (event.key === "Escape") {
               event.preventDefault()
               event.stopPropagation()
-              finish(undefined)
+              finish(undefined, true)
             }
           }}
-          onBlur={(event) => finish(event.currentTarget.value)}
+          onBlur={(event) => finish(event.currentTarget.value, false)}
         />
       </div>
     </SidebarMenuItem>
@@ -1161,8 +1199,7 @@ function GroupMenu({
         {canHide ? (
           <DropdownMenuItem
             onClick={() => {
-              sidebar.hide(groupRowId(groupId), name)
-              focusHiddenMenu()
+              if (sidebar.hide(groupRowId(groupId), name)) focusHiddenMenu()
             }}
           >
             <HugeiconsIcon
@@ -1364,6 +1401,7 @@ function SellPanelGroup({
   onNavigate: () => void
 }) {
   const t = useT()
+  const sidebar = useNavSidebarActions()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const variants = useQuery({
@@ -1401,24 +1439,21 @@ function SellPanelGroup({
   const [menuFor, setMenuFor] = useState<string | null>(null)
   // Each change says so with Undo (9 Dec 2026); a move puts the shop's
   // order back, a hide shows the section again.
-  function arrange(order: string[]) {
+  // The group shows the new order at once, but only a saved order says so:
+  // a failed save shows just its error, with the old order back.
+  async function arrange(order: string[]) {
     const before = movable
-    void arrangeSections(order)
+    if (!(await arrangeSections(order))) return
     showUndoToast(t("shell.sellMoved"), () => void arrangeSections(before), t)
   }
   function move(id: string, by: -1 | 1) {
     const from = movable.indexOf(id)
     const to = from + by
     if (from < 0 || to < 0 || to >= movable.length) return
-    arrange(movedTo(movable, from, to))
+    void arrange(movedTo(movable, from, to))
   }
   function hide(id: string, label: string) {
-    setHidden(id, true)
-    showUndoToast(
-      t("shell.sellSectionHidden", { section: label }),
-      () => setHidden(id, false),
-      t
-    )
+    sidebar.hideSection(id, label)
   }
   const listRef = useRef<HTMLUListElement>(null)
 
@@ -1431,7 +1466,8 @@ function SellPanelGroup({
       )
       return row ? [row] : []
     },
-    onDrop: (id, to, order) => arrange(movedTo(order, order.indexOf(id), to)),
+    onDrop: (id, to, order) =>
+      void arrange(movedTo(order, order.indexOf(id), to)),
   })
 
   if (!variants.data || hidden) return null
@@ -1628,26 +1664,6 @@ function SellPanelGroup({
 function AttentionText() {
   const t = useT()
   return <span className="sr-only">{`, ${t("shell.needsAttention")}`}</span>
-}
-
-/**
- * The quiet attention dot (9 Dec 2026): one red dot at the corner of a rail
- * icon or a panel row's icon, never a count. It sits beside the button, in
- * the menu item, so the button's own icon and label rules stay as they are,
- * and it follows the icon when the sidebar closes to icons.
- */
-function AttentionDot({ placement }: { placement: "rail" | "row" }) {
-  return (
-    <Badge
-      variant="dot"
-      aria-hidden="true"
-      className={
-        placement === "rail"
-          ? "pointer-events-none absolute start-9.5 top-1.5"
-          : "pointer-events-none absolute start-6.5 top-2.5 group-data-[collapsible=icon]:start-7"
-      }
-    />
-  )
 }
 
 function AppSidebar({
@@ -1995,7 +2011,7 @@ function AppSidebar({
             {waiting ? <AttentionText /> : null}
           </span>
         </SidebarMenuButton>
-        {waiting ? <AttentionDot placement="row" /> : null}
+        {waiting ? <NavAttentionDot placement="row" /> : null}
       </>
     )
   }
@@ -2008,8 +2024,9 @@ function AppSidebar({
       button: renderPageButton(item),
       onHide: canHidePage(item)
         ? () => {
-            sidebar.hide(pageRowId(item.to), t(item.label))
-            focusHiddenMenu()
+            if (sidebar.hide(pageRowId(item.to), t(item.label))) {
+              focusHiddenMenu()
+            }
           }
         : undefined,
     }))
@@ -2058,8 +2075,7 @@ function AppSidebar({
                 sidebar.show(pageRowId(item.to))
                 return
               }
-              sidebar.hide(pageRowId(item.to), label)
-              focusHiddenMenu()
+              if (sidebar.hide(pageRowId(item.to), label)) focusHiddenMenu()
             }}
           >
             <HugeiconsIcon
@@ -2118,7 +2134,7 @@ function AppSidebar({
             {waiting ? <AttentionText /> : null}
           </span>
         </SidebarMenuButton>
-        {waiting ? <AttentionDot placement="rail" /> : null}
+        {waiting ? <NavAttentionDot placement="rail" /> : null}
       </SidebarMenuItem>
     )
   }
@@ -2147,7 +2163,7 @@ function AppSidebar({
             {waiting ? <AttentionText /> : null}
           </span>
         </SidebarMenuButton>
-        {waiting ? <AttentionDot placement="rail" /> : null}
+        {waiting ? <NavAttentionDot placement="rail" /> : null}
       </SidebarMenuItem>
     )
   }
@@ -2572,17 +2588,6 @@ function SkipLink() {
   )
 }
 
-/** The dot on a phone dock tab's icon. */
-function DockAttentionDot() {
-  return (
-    <Badge
-      variant="dot"
-      aria-hidden="true"
-      className="pointer-events-none absolute -end-1 -top-1"
-    />
-  )
-}
-
 function MobileSectionDock({
   section,
   items,
@@ -2674,7 +2679,11 @@ function MobileSectionDock({
   const overflowWaiting = overflowItems.some((item) => attention.has(item.to))
   const arrangeInCreate = showMore ? null : arrangeItem
 
-  if (!isMobile || !dockVisible(section, items, pathname)) {
+  const dockShown = isMobile && dockVisible(section, items, pathname)
+  if (!dockShown) {
+    // The arrange drawer belongs to the dock: leaving it (a desktop width, a
+    // page without it) closes the drawer, so it does not reopen on return.
+    if (arranging) setArranging(false)
     return null
   }
 
@@ -2712,7 +2721,7 @@ function MobileSectionDock({
                   strokeWidth={1.8}
                   aria-hidden="true"
                 />
-                {waiting ? <DockAttentionDot /> : null}
+                {waiting ? <NavAttentionDot placement="dock" /> : null}
               </span>
               <span aria-hidden="true" className="max-w-full truncate">
                 {item.to === "/purchase-orders" ? (
@@ -2754,7 +2763,7 @@ function MobileSectionDock({
                   strokeWidth={1.8}
                   aria-hidden="true"
                 />
-                {overflowWaiting ? <DockAttentionDot /> : null}
+                {overflowWaiting ? <NavAttentionDot placement="dock" /> : null}
               </span>
               <span aria-hidden="true" className="max-w-full truncate">
                 {t("shell.dock.more")}
@@ -2786,11 +2795,7 @@ function MobileSectionDock({
                       {attention.has(item.to) ? (
                         <>
                           <AttentionText />
-                          <Badge
-                            variant="dot"
-                            aria-hidden="true"
-                            className="ms-auto"
-                          />
+                          <NavAttentionDot placement="menu" />
                         </>
                       ) : null}
                     </DropdownMenuItem>
@@ -3179,7 +3184,6 @@ function DockArrangeDrawer({
                   aria-label={`${t(
                     tab.hidden ? "shell.dock.showTab" : "shell.dock.hideTab"
                   )}: ${label}`}
-                  aria-pressed={tab.hidden}
                   onClick={() => toggle(index)}
                 >
                   <HugeiconsIcon

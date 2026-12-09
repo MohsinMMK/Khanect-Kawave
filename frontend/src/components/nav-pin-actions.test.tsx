@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { AuthUser } from "@/lib/types"
 import {
+  NAV_MEMORY_HIDDEN_MAX,
+  NAV_MEMORY_HIDDEN_ROWS_MAX,
   NAV_MEMORY_PINNED_MAX,
   useNavMemory,
   type NavMemoryEntry,
@@ -150,11 +152,72 @@ describe("useNavSidebarActions", () => {
 
   it("hides a row with Undo that shows it again", () => {
     const { result } = renderSidebarActions()
-    act(() => result.current.actions.hide("page:/quotes", "Quotes"))
+    let hid: boolean | undefined
+    act(() => {
+      hid = result.current.actions.hide("page:/quotes", "Quotes")
+    })
+    expect(hid).toBe(true)
     expect(result.current.memory.isRowHidden("page:/quotes")).toBe(true)
     expect(toastMock.mock.calls.at(-1)?.[0]).toBe("Quotes hidden.")
     undoLast()
     expect(result.current.memory.isRowHidden("page:/quotes")).toBe(false)
+  })
+
+  it("says so, with no Undo, when the hidden list is full", () => {
+    const { result } = renderSidebarActions()
+    act(() => {
+      for (let id = 0; id < NAV_MEMORY_HIDDEN_ROWS_MAX; id += 1) {
+        result.current.memory.setRowHidden(`page:/full-${id}`, true)
+      }
+    })
+    expect(result.current.memory.hiddenRows).toHaveLength(
+      NAV_MEMORY_HIDDEN_ROWS_MAX
+    )
+    toastMock.mockClear()
+    let hid: boolean | undefined
+    act(() => {
+      hid = result.current.actions.hide("page:/quotes", "Quotes")
+    })
+    expect(hid).toBe(false)
+    expect(result.current.memory.isRowHidden("page:/quotes")).toBe(false)
+    expect(toastMock).not.toHaveBeenCalled()
+    expect(toastMock.warning).toHaveBeenCalledWith(
+      `Hidden holds ${NAV_MEMORY_HIDDEN_ROWS_MAX}. Show one to hide another.`,
+      { id: NAV_MEMORY_TOAST }
+    )
+  })
+
+  it("says so, with no Undo, when a Sell section cannot be hidden", () => {
+    const { result } = renderSidebarActions()
+    act(() => {
+      for (let id = 0; id < NAV_MEMORY_HIDDEN_MAX; id += 1) {
+        result.current.memory.setSellHidden(`cat-${id}`, true)
+      }
+    })
+    toastMock.mockClear()
+    let hid: boolean | undefined
+    act(() => {
+      hid = result.current.actions.hideSection("cat-new", "Phones")
+    })
+    expect(hid).toBe(false)
+    expect(result.current.memory.hiddenSell).not.toContain("cat-new")
+    expect(toastMock).not.toHaveBeenCalled()
+    expect(toastMock.warning).toHaveBeenCalledWith(
+      `Hidden holds ${NAV_MEMORY_HIDDEN_MAX}. Show one to hide another.`,
+      { id: NAV_MEMORY_TOAST }
+    )
+  })
+
+  it("hides a Sell section with Undo that shows it again", () => {
+    const { result } = renderSidebarActions()
+    let hid: boolean | undefined
+    act(() => {
+      hid = result.current.actions.hideSection("cat-phones", "Phones")
+    })
+    expect(hid).toBe(true)
+    expect(toastMock.mock.calls.at(-1)?.[0]).toBe("Phones hidden.")
+    undoLast()
+    expect(result.current.memory.hiddenSell).toEqual([])
   })
 
   it("resets the sidebar with Undo, leaving pins alone", () => {

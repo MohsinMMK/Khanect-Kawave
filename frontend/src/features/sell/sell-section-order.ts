@@ -113,8 +113,12 @@ export function useSellSections({
     .filter((section) => section.id !== NO_SECTION && section.count > 0)
     .map((section) => section.id)
 
-  /** Saves the shop's menu with the shown sections in this order. */
-  async function arrange(order: string[]) {
+  /**
+   * Saves the shop's menu with the shown sections in this order, and says
+   * whether it saved; a failure has already told the person and put the
+   * menu back.
+   */
+  async function arrange(order: string[]): Promise<boolean> {
     const before = queryClient.getQueryData<SellVariant[]>(keys.sellVariants)
     const known = sections
       .map((section) => section.id)
@@ -149,11 +153,13 @@ export function useSellSections({
       )
       void queryClient.invalidateQueries({ queryKey: keys.catalogCategories })
       void queryClient.invalidateQueries({ queryKey: keys.sellVariants })
+      return true
     } catch (error) {
       if (saving.current === 1)
         queryClient.setQueryData(keys.sellVariants, before)
       void queryClient.invalidateQueries({ queryKey: keys.sellVariants })
       toast.error(errorMessage(error, orderFailed))
+      return false
     } finally {
       saving.current -= 1
     }

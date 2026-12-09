@@ -405,7 +405,7 @@ describe("useNavMemory", () => {
       hook.result.current.unpin(page.href)
     })
     expect(hook.result.current.hiddenSell).toEqual(["hot", "cold"])
-    act(() => hook.result.current.setSellHidden("hot", false))
+    act(() => void hook.result.current.setSellHidden("hot", false))
     expect(hook.result.current.hiddenSell).toEqual(["cold"])
     expect(
       JSON.parse(localStorage.getItem(storageKeyFor(user))!)
@@ -449,7 +449,7 @@ describe("useNavMemory", () => {
       "group:recent",
     ])
     expect(hook.result.current.isRowHidden("group:recent")).toBe(true)
-    act(() => hook.result.current.setRowHidden("page:/today", false))
+    act(() => void hook.result.current.setRowHidden("page:/today", false))
     expect(hook.result.current.hiddenRows).toEqual(["group:recent"])
     expect(
       JSON.parse(localStorage.getItem(storageKeyFor(user))!)
@@ -523,7 +523,7 @@ describe("useNavMemory", () => {
     })
 
     // Undo brings everything back, keeping what was hidden since.
-    act(() => hook.result.current.setRowHidden("page:/dashboard", true))
+    act(() => void hook.result.current.setRowHidden("page:/dashboard", true))
     act(() =>
       hook.result.current.restoreSidebar({
         hiddenSell: ["hot"],

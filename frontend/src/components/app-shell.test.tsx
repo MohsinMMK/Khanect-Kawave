@@ -1065,6 +1065,7 @@ describe("AppShell rail and panel", () => {
     ]
     sellMock.reorder.mockRejectedValueOnce(new Error("Try again."))
     const failed = vi.spyOn(toast, "error").mockImplementation(() => "")
+    const added = vi.spyOn(toastManager, "add")
     try {
       const user = userEvent.setup()
       renderShell({ role: "owner" })
@@ -1084,8 +1085,86 @@ describe("AppShell rail and panel", () => {
           .getAllByRole("link")
           .map((link) => link.textContent)
       ).toEqual(["All items", "Alpha (1)", "Beta (1)", "Services"])
+      // A move that was not saved offers no Undo.
+      expect(
+        added.mock.calls.some(
+          ([options]) =>
+            (options as { title?: string }).title === "Section order changed."
+        )
+      ).toBe(false)
     } finally {
+      added.mockRestore()
       failed.mockRestore()
+      sellMock.variants = []
+      sellMock.categories = []
+    }
+  })
+
+  it("offers Undo for a section move only once it is saved, and Undo restores the order", async () => {
+    setViewport(1024)
+    sellMock.variants = [
+      {
+        id: "a-item",
+        is_active: true,
+        category_id: "cat-a",
+        category_name: "Alpha",
+        category_sort_order: 0,
+      },
+      {
+        id: "b-item",
+        is_active: true,
+        category_id: "cat-b",
+        category_name: "Beta",
+        category_sort_order: 1,
+      },
+    ]
+    sellMock.categories = [
+      { id: "cat-a", name: "Alpha", is_active: true, sort_order: 0 },
+      { id: "cat-b", name: "Beta", is_active: true, sort_order: 1 },
+    ]
+    sellMock.reorder.mockClear()
+    let finishSave: () => void = () => undefined
+    sellMock.reorder.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSave = () => resolve([])
+        })
+    )
+    const added = vi.spyOn(toastManager, "add")
+    const moveToasts = () =>
+      added.mock.calls.filter(
+        ([options]) =>
+          (options as { title?: string }).title === "Section order changed."
+      )
+    try {
+      const user = userEvent.setup()
+      renderShell({ role: "owner" })
+      const alpha = await screen.findByRole(
+        "link",
+        { name: "Alpha (1)" },
+        { timeout: 3000 }
+      )
+      const sell = alpha.closest('[data-slot="sidebar-group"]') as HTMLElement
+      await user.click(
+        within(sell).getByRole("button", { name: "More for Beta" })
+      )
+      await user.click(await screen.findByRole("menuitem", { name: "Move up" }))
+      await waitFor(() => expect(sellMock.reorder).toHaveBeenCalledTimes(1))
+      expect(sellMock.reorder).toHaveBeenLastCalledWith(["cat-b", "cat-a"])
+      // The group shows the new order at once, but the save is still out.
+      expect(moveToasts()).toHaveLength(0)
+
+      act(() => finishSave())
+      await waitFor(() => expect(moveToasts()).toHaveLength(1))
+      const options = moveToasts()[0]![0] as {
+        actionProps: { onClick: (event: unknown) => void }
+      }
+      act(() => options.actionProps.onClick({ defaultPrevented: false }))
+      await waitFor(() =>
+        expect(sellMock.reorder).toHaveBeenLastCalledWith(["cat-a", "cat-b"])
+      )
+    } finally {
+      added.mockRestore()
       sellMock.variants = []
       sellMock.categories = []
     }
@@ -2148,6 +2227,87 @@ describe("AppShell sidebar customization", () => {
     expect(savedMemory().pinned?.[0]?.customLabel).toBe("Best customer")
   })
 
+  it("returns focus to a pin's link after Rename ends by key, not by clicking away", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({ pinned: [customer(1), customer(2)], recent: [] })
+    )
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/" })
+    const rename = async (name: string) => {
+      await user.click(
+        await screen.findByRole("button", { name: `${name} options` })
+      )
+      await user.click(await screen.findByRole("menuitem", { name: "Rename" }))
+      return screen.findByRole("textbox", { name: `Name for ${name}` })
+    }
+
+    const first = await rename("Customer 1")
+    await user.type(first, " renamed{Enter}")
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", { name: "Customer 1 renamed" })
+      ).toHaveFocus()
+    )
+
+    const second = await rename("Customer 2")
+    await user.type(second, " changed{Escape}")
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Customer 2" })).toHaveFocus()
+    )
+    expect(screen.queryByRole("link", { name: /changed/ })).toBeNull()
+
+    // Clicking away keeps focus where the person put it.
+    const third = await rename("Customer 2")
+    await user.type(third, " kept")
+    await user.click(screen.getByRole("button", { name: "Home" }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", { name: "Customer 2 kept" })
+      ).toBeVisible()
+    )
+    expect(
+      screen.getByRole("link", { name: "Customer 2 kept" })
+    ).not.toHaveFocus()
+  })
+
+  it("keeps focus in the list after Unpin: next pin, else the previous, else the heading menu", async () => {
+    setViewport(1024)
+    window.localStorage.setItem(
+      memoryKey,
+      JSON.stringify({
+        pinned: [customer(1), customer(2), customer(3)],
+        recent: [],
+      })
+    )
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/" })
+    const unpin = async (name: string) => {
+      await user.click(
+        await screen.findByRole("button", { name: `${name} options` })
+      )
+      await user.click(await screen.findByRole("menuitem", { name: "Unpin" }))
+    }
+
+    await unpin("Customer 2")
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Customer 3" })).toHaveFocus()
+    )
+    // The last row hands focus to the one before it.
+    await unpin("Customer 3")
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Customer 1" })).toHaveFocus()
+    )
+    // The only pin left: the Pinned heading's menu keeps focus in the panel.
+    await unpin("Customer 1")
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "More for Pinned" })
+      ).toHaveFocus()
+    )
+  })
+
   it("remembers a closed Recent and clears it", async () => {
     setViewport(1024)
     window.localStorage.setItem(
@@ -2426,6 +2586,13 @@ describe("AppShell sidebar customization", () => {
     const drawer = await screen.findByRole("dialog", {
       name: "Inventory tabs",
     })
+    // The name flips between Move to More and Show in dock, so the button
+    // is not also a toggle.
+    expect(
+      within(drawer)
+        .getByRole("button", { name: "Show in dock: Stock history" })
+        .hasAttribute("aria-pressed")
+    ).toBe(false)
     // Stock history moves into the dock; Devices goes to More.
     await user.click(
       within(drawer).getByRole("button", {
@@ -2462,6 +2629,54 @@ describe("AppShell sidebar customization", () => {
         .map((link) => link.getAttribute("href"))
     ).toEqual(["/catalog", "/devices", "/stocktakes"])
     expect(savedMemory().dock?.inventory).toBeUndefined()
+  })
+
+  it("closes the arrange drawer when the dock leaves, so it stays closed on returning to a phone", async () => {
+    // The width changes under the shell, so the viewport hook is told.
+    const changes = new Set<() => void>()
+    const resize = (width: number) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: width,
+      })
+      act(() => changes.forEach((notify) => notify()))
+    }
+    setViewport(390)
+    const base = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: base(query).matches,
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, listener: () => void) =>
+        changes.add(listener),
+      removeEventListener: (_type: string, listener: () => void) =>
+        changes.delete(listener),
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+    const user = userEvent.setup()
+    renderShell({ role: "owner", path: "/catalog" })
+    const dock = await screen.findByRole("navigation", {
+      name: "Inventory pages",
+    })
+    await user.click(
+      within(dock).getByRole("button", { name: "More Inventory pages" })
+    )
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Arrange tabs" })
+    )
+    await screen.findByRole("dialog", { name: "Inventory tabs" })
+
+    resize(1024)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("navigation", { name: "Inventory pages" })
+      ).toBeNull()
+    )
+    resize(390)
+    await screen.findByRole("navigation", { name: "Inventory pages" })
+    expect(screen.queryByRole("dialog", { name: "Inventory tabs" })).toBeNull()
   })
 
   it("keeps More for Arrange tabs on a dock with no + menu", async () => {
