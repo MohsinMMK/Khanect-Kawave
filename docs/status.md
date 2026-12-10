@@ -6,7 +6,7 @@ Current state of the product, the one open backlog, and where each production re
 
 | Item | Value |
 | --- | --- |
-| Source | `main` with the application at `3fa98c9` (9 December 2026; migration-free, installed by the [automatic deployer](operations.md#automatic-deploys)), built by GitHub Actions "Verify and package main" on GitHub-hosted runners. The last [manual release](operations.md#manual-release) was `d85b811` (3 December 2026) with the [production upgrade](operations.md#production-upgrade) of both ready shops to migration 0126 |
+| Source | `main` with the application at `5f6dcc1` (10 December 2026; migration-free, installed by the [automatic deployer](operations.md#automatic-deploys)), built by GitHub Actions "Verify and package main" on GitHub-hosted runners. The last [manual release](operations.md#manual-release) was `d85b811` (3 December 2026) with the [production upgrade](operations.md#production-upgrade) of both ready shops to migration 0126 |
 | Deploys | [Automatic deploys](operations.md#automatic-deploys) are on: migration-free releases from `main` install themselves within a few minutes of CI finishing |
 | URL | <https://kawave.khanect.com> |
 | Latest business migration | `0126_cafe_review_fixes` (control plane at `0022_no_country_default`) |
@@ -200,6 +200,7 @@ Each row is one production release from `main`. To read the evidence recorded at
 
 | Date | App commit | Business migrations | Summary |
 | --- | --- | --- | --- |
+| 2026-12-10 | `5f6dcc1` | none | The Sell page's code split into smaller files with nothing changed on screen (entry forms, scan fields, checkout sections, dialogs, table service and the drafts' hooks), and Payment shows Checking total… with no split, payment or Complete sale until the price preview matches the changed cart, so a fast split no longer uses the old total (SELL-3). Installed by automatic deploy. |
 | 2026-12-09 | `ff7ac20` | none | Deployer refinements (OPS-5): the automatic deployer checks every minute with a silent idle check and error backoff, holds a 30-second stability window before a switch counts as deployed, under a hard readiness deadline, writes its records atomically and logs `key=value` facts with journal priorities. Scripts and docs only, but CI rebuilt the four Rust binaries with different bytes, so the previous deployer installed it as release `20261209-main-ff7ac20` (API restart, ready and public checks healthy); the new deployer was then reinstalled on the VPS. |
 | 2026-12-09 | `3fa98c9` | none | Sidebar you can shape: search in the shop row; pins with a limit, rename, reorder, undo and the phone dock, a pinned saved view of any register, and Not found with Remove pin for a deleted record; hide any row or group with Hidden (n) and Reset sidebar; quiet attention dots for kitchen tickets, approved quotes, reorder and overdue payments, from two new operational alerts (`kitchen`, `approved-quotes`); review fixes for focus after unpin and rename and honest hide and reorder toasts. CI pins its actions by SHA, starts independent jobs early and sizes builds and integration lanes to the runner. Installed by automatic deploy. |
 | 2026-12-08 | `4acb0a1` | none | Frontend toolchain on Vite+ 1.9.0; screen-appearance pages laid out without scrollbars from the first frame. Installed by automatic deploy. |
