@@ -88,6 +88,7 @@ async fn payment_expense_and_trade_in_registers_filter_sort_and_page_on_the_serv
             username: "mr_cashier".into(),
             password: "mr-cashier-test-password".into(),
             role: "cashier".into(),
+            job: None,
         },
     )
     .await

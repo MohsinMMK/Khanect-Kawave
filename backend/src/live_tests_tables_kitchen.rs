@@ -504,6 +504,135 @@ async fn kitchen_tickets_follow_a_held_order_to_its_sale() {
     .unwrap();
     assert_eq!(number, Some(1));
 
+    // A Waiter holds orders and sends them to the kitchen, but takes no
+    // money and runs no till. Kitchen moves tickets and nothing else.
+    for (name, job) in [("a_waiter", "waiter"), ("a_cook", "kitchen")] {
+        let (status, created) = call(
+            &router,
+            Method::POST,
+            "/api/users",
+            json!({"username": name, "password": "kitchen-password-1",
+                   "role": "cashier", "job": job}),
+            &owner,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        assert_eq!(created["job"], job);
+    }
+    let (status, _) = call(
+        &router,
+        Method::POST,
+        "/api/users",
+        json!({"username": "a_mix", "password": "kitchen-password-1",
+               "role": "accountant", "job": "waiter"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let waiter = login(&router, "a_waiter", "kitchen-password-1").await;
+    let cook = login(&router, "a_cook", "kitchen-password-1").await;
+    let (_, me) = call(&router, Method::GET, "/api/auth/me", Value::Null, &waiter).await;
+    assert_eq!(
+        (&me["role"], &me["job"]),
+        (&json!("cashier"), &json!("waiter"))
+    );
+    let (status, waited) = call(
+        &router,
+        Method::POST,
+        "/api/pos-held-carts",
+        json!({"idempotency_key": "waiter-order", "send_to_kitchen": true,
+               "content": order(vec![line("l1", &burger, "1", None)])}),
+        &waiter,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{waited}");
+    let ticket = by_station(&waited["kitchen_tickets"], "kitchen").clone();
+    let counter_sale = |key: &str| {
+        json!({"idempotency_key": key, "period_id": "kitchen-period",
+               "party_id": "kitchen-customer",
+               "lines": [{"kind": "accessory", "variant_id": burger,
+                          "quantity": "1", "unit_price": "10.00"}],
+               "settlements": [{"method": "bank_transfer", "amount": "10.00"}]})
+    };
+    let documents = "SELECT count(*) FROM documents";
+    let before: i64 = sqlx::query_scalar(documents)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for (who, cookies) in [("waiter", &waiter), ("cook", &cook)] {
+        for (path, body) in [
+            ("/api/sales", counter_sale(who)),
+            ("/api/cash-sessions", json!({"opening_cash": "0.00"})),
+            (
+                "/api/receipts",
+                json!({"idempotency_key": who, "period_id": "kitchen-period",
+                       "party_id": "kitchen-customer",
+                       "settlements": [{"method": "bank_transfer", "amount": "1.00"}]}),
+            ),
+        ] {
+            let (status, refused) = call(&router, Method::POST, path, body, cookies).await;
+            // A body that cannot be read never reaches the permission.
+            assert_eq!(status, StatusCode::FORBIDDEN, "{who} {path} {refused}");
+        }
+    }
+    let waited_path = format!("/api/pos-held-carts/{}", waited["id"].as_str().unwrap());
+    let edit =
+        json!({"expected_version": 1, "content": order(vec![line("l1", &burger, "9", None)])});
+    let (status, _) = call(&router, Method::PUT, &waited_path, edit, &cook).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for path in [
+        waited_path.as_str(),
+        "/api/pos-held-carts/page",
+        "/api/products",
+        "/api/parties",
+        "/api/home-summary",
+        "/api/cash-sessions",
+        "/api/users",
+    ] {
+        let (status, _) = call(&router, Method::GET, path, Value::Null, &cook).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "cook reads {path}");
+    }
+    let (status, _) = call(
+        &router,
+        Method::GET,
+        "/api/kitchen/board",
+        Value::Null,
+        &cook,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, moved) = move_ticket(&router, &cook, &ticket["id"], "new", "ready").await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    let after: i64 = sqlx::query_scalar(documents)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(before, after, "nothing refused was posted");
+    // The owner lets this waiter take payments.
+    let waiter_id: String = sqlx::query_scalar("SELECT id FROM users WHERE username = 'a_waiter'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let (status, granted) = call(
+        &router,
+        Method::PUT,
+        &format!("/api/business/staff/{waiter_id}/permissions"),
+        json!({"overrides": {"sales_document_issue": true}, "expected_permissions_version": 1,
+               "current_password": "correct-horse-battery"}),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{granted}");
+    let (status, sold) = call(
+        &router,
+        Method::POST,
+        "/api/sales",
+        counter_sale("waiter-sale"),
+        &waiter,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sold}");
+
     // Tickets keep what they say and are never removed.
     for statement in [
         "UPDATE kitchen_tickets SET table_label = 'T9'",

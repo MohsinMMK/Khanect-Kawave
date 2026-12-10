@@ -46,6 +46,7 @@ pub async fn leave(
     let actor = ManagedActor::from_user(&user)?;
     let patch = MemberPatch {
         role: None,
+        job: None,
         status: Some("revoked".into()),
         expected_membership_version: body.expected_membership_version,
         idempotency_key: body.idempotency_key,

@@ -143,6 +143,7 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<SalesWorkView>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
+    user.require_capability(Capability::SalesDocumentWrite)?;
     Ok((
         StatusCode::CREATED,
         Json(
@@ -165,6 +166,7 @@ pub async fn update(
 ) -> Result<Json<SalesWorkView>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
+    user.require_capability(Capability::SalesDocumentWrite)?;
     Ok(Json(
         update_sales_work(
             &__tenant_pool,
@@ -185,6 +187,7 @@ pub async fn issue(
 ) -> Result<Json<SalesWorkView>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
+    user.require_capability(Capability::SalesDocumentIssue)?;
     Ok(Json(
         issue_quotation(&__tenant_pool, &user.id, &id, request).await?,
     ))
@@ -211,6 +214,7 @@ pub async fn cancel(
 ) -> Result<Json<SalesWorkView>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
+    user.require_capability(Capability::SalesDocumentWrite)?;
     Ok(Json(
         cancel_sales_work(&__tenant_pool, &user.id, &id, request).await?,
     ))
@@ -224,6 +228,7 @@ pub async fn fulfill(
 ) -> Result<(StatusCode, Json<SalesWorkFulfillmentResult>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
     staff(&user)?;
+    user.require_capability(Capability::SalesDocumentIssue)?;
     Ok((
         StatusCode::CREATED,
         Json(

@@ -850,6 +850,7 @@ async fn live_tests_pos_held_carts_concurrent_consume_and_sql_guards() {
             username: "accountant".into(),
             password: "held-password-1".into(),
             role: "accountant".into(),
+            job: None,
         },
     )
     .await

@@ -1232,6 +1232,7 @@ async fn purchase_and_opening_snapshot_pack_conversions_exactly() {
             username: "conv_accountant".into(),
             password: "accountant-password-1".into(),
             role: "accountant".into(),
+            job: None,
         },
     )
     .await

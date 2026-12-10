@@ -158,6 +158,7 @@ pub struct MeResponse {
     pub id: String,
     pub username: String,
     pub role: Role,
+    pub job: crate::auth::job::Job,
     pub capabilities: Vec<crate::auth::capabilities::Capability>,
     pub business_context: crate::auth::business_context::BusinessContext,
     pub identity: IdentityMeta,
@@ -269,6 +270,7 @@ async fn legacy_login_response(
             max_age,
             state.cookie_secure,
         ));
+    let (job, overrides) = crate::domain::staff_permissions::load_access(pool, &user.id).await?;
     let body = Json(MeResponse {
         document_delivery_enabled,
         id: user.id.clone(),
@@ -279,10 +281,8 @@ async fn legacy_login_response(
             &session.session_id,
             user.role,
         ),
-        capabilities: crate::auth::capabilities::Capability::effective_for(
-            user.role,
-            &crate::domain::staff_permissions::load_overrides(pool, &user.id).await?,
-        ),
+        job,
+        capabilities: crate::auth::capabilities::Capability::effective_for(job, &overrides),
         identity: IdentityMeta {
             kind: "legacy",
             email: None,
@@ -355,6 +355,8 @@ async fn managed_login_response(
     let settings = crate::domain::settings::get_settings(lease.pool()).await?;
     let current_business = current_business_meta(&control, &target.business_id, &settings).await?;
     let setup_complete = settings.onboarding_completed_at.is_some();
+    let (job, overrides) =
+        crate::domain::staff_permissions::load_access(lease.pool(), &target.actor_user_id).await?;
     let body = Json(MeResponse {
         document_delivery_enabled,
         id: target.actor_user_id.clone(),
@@ -371,11 +373,8 @@ async fn managed_login_response(
             },
         ),
         role: Role::parse(target.canonical_role.domain_alias())?,
-        capabilities: crate::auth::capabilities::Capability::effective_for(
-            Role::parse(target.canonical_role.domain_alias())?,
-            &crate::domain::staff_permissions::load_overrides(lease.pool(), &target.actor_user_id)
-                .await?,
-        ),
+        job,
+        capabilities: crate::auth::capabilities::Capability::effective_for(job, &overrides),
         identity: IdentityMeta {
             kind: "managed",
             email: Some(target.email_normalized.clone()),
@@ -449,6 +448,7 @@ async fn me_response(
                 username: user.username,
                 business_context,
                 role: user.role,
+                job: user.job,
                 capabilities,
                 identity: IdentityMeta {
                     kind: "legacy",
@@ -502,6 +502,7 @@ async fn me_response(
                 username: email.clone(),
                 business_context,
                 role: user.role,
+                job: user.job,
                 capabilities,
                 identity: IdentityMeta {
                     kind: "managed",
@@ -959,20 +960,17 @@ pub async fn switch_business_route(
     let current_business =
         current_business_meta(&control, &switched.meta.business_id, &settings).await?;
     let setup_complete = settings.onboarding_completed_at.is_some();
+    let (job, overrides) =
+        crate::domain::staff_permissions::load_access(lease.pool(), &switched.meta.actor_user_id)
+            .await?;
     let body = Json(MeResponse {
         document_delivery_enabled: delivery.delivery_enabled,
         id: switched.meta.actor_user_id.clone(),
         username: email.clone(),
         business_context: crate::auth::business_context::BusinessContext::managed(&switched.meta),
         role: Role::parse(switched.meta.canonical_role.domain_alias())?,
-        capabilities: crate::auth::capabilities::Capability::effective_for(
-            Role::parse(switched.meta.canonical_role.domain_alias())?,
-            &crate::domain::staff_permissions::load_overrides(
-                lease.pool(),
-                &switched.meta.actor_user_id,
-            )
-            .await?,
-        ),
+        job,
+        capabilities: crate::auth::capabilities::Capability::effective_for(job, &overrides),
         identity: IdentityMeta {
             kind: "managed",
             email: Some(email),

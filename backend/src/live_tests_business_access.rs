@@ -62,6 +62,7 @@ pub(crate) async fn fixture(
         .unwrap();
     let user = AuthUser {
         id: identity.clone(),
+        job: crate::auth::job::Job::Owner,
         username: email.into(),
         role: Role::parse(role.domain_alias()).unwrap(),
         session_id: session,
@@ -95,6 +96,7 @@ pub(crate) async fn business(state: &AppState, name: &str) -> String {
 }
 fn patch(role: Option<&str>, status: Option<&str>, key: &str) -> MemberPatch {
     MemberPatch {
+        job: None,
         role: role.map(Into::into),
         status: status.map(Into::into),
         expected_membership_version: 1,
@@ -433,6 +435,7 @@ async fn invite_to_pending_signup_sets_a_new_password() {
         &owner.actor,
         &mail(),
         InviteRequest {
+            job: None,
             email: "half.signed@example.com".into(),
             role: "cashier".into(),
             idempotency_key: "pending-signup-invite".into(),
@@ -513,6 +516,7 @@ async fn invite_fixed_role_email_business_replay_revocation_expiry_and_issuer_bi
     )
     .await;
     let create = |email: &str, key: &str| InviteRequest {
+        job: None,
         email: email.into(),
         role: "cashier".into(),
         idempotency_key: key.into(),
@@ -576,10 +580,52 @@ async fn invite_fixed_role_email_business_replay_revocation_expiry_and_issuer_bi
             .code,
         "unauthenticated"
     );
+    // The invited job: shown on the invitation, given on acceptance, and
+    // refused when it belongs to another role.
+    let mut as_manager = create("a.manager@example.com", "manager-as-cashier");
+    as_manager.job = Some("manager".into());
+    assert_eq!(
+        business_access::create_invitation(&owner.actor, &mail(), as_manager)
+            .await
+            .unwrap_err()
+            .code,
+        "validation_failed"
+    );
+    let mut as_waiter = create("a.waiter@example.com", "waiter-invite");
+    as_waiter.job = Some("waiter".into());
+    let invited = business_access::create_invitation(&owner.actor, &mail(), as_waiter)
+        .await
+        .unwrap();
+    assert_eq!(invited["job"], "waiter");
+    let waiter_token = token(&pool, invited["invitation_id"].as_str().unwrap()).await;
+    let preview = business_access::inspect_invitation(&state, &waiter_token)
+        .await
+        .unwrap();
+    assert_eq!(
+        (&preview["role"], &preview["job"]),
+        (&"cashier".into(), &"waiter".into())
+    );
+    business_access::accept_invitation(
+        &state,
+        InviteAcceptance {
+            token: waiter_token,
+            current_password: None,
+            new_password: Some(NEW_PASSWORD.into()),
+            display_name: Some("Fictional Waiter".into()),
+        },
+    )
+    .await
+    .unwrap();
+    let jobs: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT job FROM users WHERE role='cashier' ORDER BY job")
+            .fetch_all(&owner.actor.pool)
+            .await
+            .unwrap();
+    assert_eq!(jobs, [Some("waiter".to_string()), None]);
     let role:String=sqlx::query_scalar("SELECT m.canonical_role FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id WHERE m.business_id=$1 AND i.email_normalized='new.recipient@example.com'").bind(&biz).fetch_one(&pool).await.unwrap();
     assert_eq!(role, "cashier");
     let accept_events:i64=sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE action='invite.accept' AND actor_user_id IS NULL AND payload->>'actor_kind'='external_recipient'").fetch_one(&owner.actor.pool).await.unwrap();
-    assert_eq!(accept_events, 1);
+    assert_eq!(accept_events, 2);
     for (email, key, mode) in [
         ("revoke@example.com", "revoke", "revoke"),
         ("expire@example.com", "expire", "expire"),
@@ -663,6 +709,7 @@ async fn invitation_expiry_after_unchanged_row_wait_mints_no_membership() {
         &owner.actor,
         &mail(),
         InviteRequest {
+            job: None,
             email: "rowwait.recipient@example.com".into(),
             role: "accountant".into(),
             idempotency_key: "row-wait".into(),
@@ -749,6 +796,7 @@ async fn resend_invalidates_old_invite_and_existing_identity_password_cannot_be_
         &owner.actor,
         &mail(),
         InviteRequest {
+            job: None,
             email: "existing.recipient@example.com".into(),
             role: "admin".into(),
             idempotency_key: "existing".into(),

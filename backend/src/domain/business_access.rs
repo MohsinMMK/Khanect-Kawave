@@ -3,6 +3,7 @@
 //! command receipt and audit commit in one lease-pinned schema transaction.
 use crate::auth::credentials::{acquire_credential_lock_tx, normalize_email};
 use crate::auth::extract::AuthUser;
+use crate::auth::job::Job;
 use crate::auth::session::hash_token;
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -49,6 +50,8 @@ pub struct MemberRecord {
     pub email: String,
     pub display_name: String,
     pub role: String,
+    /// The person's work under that role (`Job`); "owner" for an admin.
+    pub job: String,
     pub status: String,
     pub membership_version: i32,
 }
@@ -57,6 +60,7 @@ pub struct InvitationRecord {
     pub invitation_id: String,
     pub email: String,
     pub role: String,
+    pub job: String,
     pub status: String,
     pub version: i32,
     pub expires_at: chrono::DateTime<chrono::Utc>,
@@ -81,6 +85,8 @@ pub struct TeamView {
 #[derive(Deserialize)]
 pub struct MemberPatch {
     pub role: Option<String>,
+    #[serde(default)]
+    pub job: Option<String>,
     pub status: Option<String>,
     pub expected_membership_version: i32,
     pub idempotency_key: String,
@@ -106,6 +112,9 @@ pub struct LeaveRequest {
 pub struct InviteRequest {
     pub email: String,
     pub role: String,
+    /// The job under that role; the role's own when left out.
+    #[serde(default)]
+    pub job: Option<String>,
     pub idempotency_key: String,
     #[serde(default)]
     pub current_password: String,
@@ -365,12 +374,18 @@ async fn audit(
         .bind(new_id()).bind(actor).bind(action).bind(entity).bind(id).bind(payload).execute(&mut **tx).await?;
     Ok(())
 }
+/// A requested job, which must belong to the membership role.
+fn requested_job(canonical_role: &str, job: Option<&str>) -> Result<Option<Job>, AppError> {
+    let role =
+        crate::auth::extract::Role::parse(CanonicalRole::parse(canonical_role)?.domain_alias())?;
+    Job::requested(role, job)
+}
 async fn member(
     tx: &mut Transaction<'_, Postgres>,
     business: &str,
     identity: &str,
 ) -> Result<MemberRecord, AppError> {
-    sqlx::query_as("SELECT m.identity_id,i.email_normalized AS email,i.display_name,m.canonical_role AS role,m.status,m.membership_version FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id WHERE m.business_id=$1 AND m.identity_id=$2")
+    sqlx::query_as(concat!("SELECT m.identity_id,i.email_normalized AS email,i.display_name,m.canonical_role AS role,", crate::job_sql!("u.job", "m.canonical_role"), ",m.status,m.membership_version FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id LEFT JOIN users u ON u.id=m.identity_id WHERE m.business_id=$1 AND m.identity_id=$2"))
         .bind(business).bind(identity).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("Staff member not found."))
 }
 async fn invitation(
@@ -378,14 +393,14 @@ async fn invitation(
     business: &str,
     id: &str,
 ) -> Result<InvitationRecord, AppError> {
-    sqlx::query_as("SELECT invitation_id,email_normalized AS email,canonical_role AS role,status,version,expires_at FROM kawave_control.invitations WHERE business_id=$1 AND invitation_id=$2 FOR UPDATE")
+    sqlx::query_as(concat!("SELECT invitation_id,email_normalized AS email,canonical_role AS role,", crate::job_sql!("job", "canonical_role"), ",status,version,expires_at FROM kawave_control.invitations WHERE business_id=$1 AND invitation_id=$2 FOR UPDATE"))
         .bind(business).bind(id).fetch_optional(&mut **tx).await?.ok_or_else(||AppError::not_found("Invitation not found."))
 }
 
 pub async fn list_team(actor: &ManagedActor) -> Result<TeamView, AppError> {
     let mut tx = actor.pool.begin().await?;
     lock_actor(&mut tx, actor, &[], true, None).await?;
-    let records:Vec<MemberRecord>=sqlx::query_as("SELECT m.identity_id,i.email_normalized AS email,i.display_name,m.canonical_role AS role,m.status,m.membership_version FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id WHERE m.business_id=$1 ORDER BY i.email_normalized")
+    let records:Vec<MemberRecord>=sqlx::query_as(concat!("SELECT m.identity_id,i.email_normalized AS email,i.display_name,m.canonical_role AS role,", crate::job_sql!("u.job", "m.canonical_role"), ",m.status,m.membership_version FROM kawave_control.memberships m JOIN kawave_control.identities i ON i.identity_id=m.identity_id LEFT JOIN users u ON u.id=m.identity_id WHERE m.business_id=$1 ORDER BY i.email_normalized"))
         .bind(&actor.meta.business_id).fetch_all(&mut *tx).await?;
     let ids: Vec<String> = records.iter().map(|m| m.identity_id.clone()).collect();
     let mut people = crate::domain::staff_permissions::load_people(&mut *tx, &ids).await?;
@@ -399,8 +414,10 @@ pub async fn list_team(actor: &ManagedActor) -> Result<TeamView, AppError> {
                     let role = crate::auth::extract::Role::parse(
                         CanonicalRole::parse(&member.role)?.domain_alias(),
                     )?;
+                    let job = Job::of_role(role);
                     crate::domain::staff_permissions::PersonPermissions {
-                        permissions: crate::auth::capabilities::permission_views(role, &[]),
+                        job,
+                        permissions: crate::auth::capabilities::permission_views(job, &[]),
                         permissions_version: 1,
                     }
                 }
@@ -411,7 +428,7 @@ pub async fn list_team(actor: &ManagedActor) -> Result<TeamView, AppError> {
             })
         })
         .collect::<Result<Vec<_>, AppError>>()?;
-    let invitations=sqlx::query_as("SELECT invitation_id,email_normalized AS email,canonical_role AS role,status,version,expires_at FROM kawave_control.invitations WHERE business_id=$1 ORDER BY created_at DESC LIMIT 200")
+    let invitations=sqlx::query_as(concat!("SELECT invitation_id,email_normalized AS email,canonical_role AS role,", crate::job_sql!("job", "canonical_role"), ",status,version,expires_at FROM kawave_control.invitations WHERE business_id=$1 ORDER BY created_at DESC LIMIT 200"))
         .bind(&actor.meta.business_id).fetch_all(&mut *tx).await?;
     let people_limit =
         crate::domain::plan_limits::people_use(&mut tx, &actor.meta.business_id).await?;
@@ -433,6 +450,7 @@ async fn change_member_tx(
     business_id: &str,
     target: &str,
     role: Option<&str>,
+    job: Option<&str>,
     status: Option<&str>,
     expected_version: i32,
     owner_handover: bool,
@@ -443,6 +461,7 @@ async fn change_member_tx(
     }
     let role = role.unwrap_or(&old.role).to_string();
     let status = status.unwrap_or(&old.status).to_string();
+    let job = requested_job(&role, job)?;
     // A handover keeps the owner count: the old owner steps down in the
     // same transaction.
     let handover = owner_handover && role == "admin";
@@ -470,6 +489,9 @@ async fn change_member_tx(
         return Err(AppError::version_conflict(old.membership_version));
     }
     crate::tenancy::project_actor_tx(tx, target, CanonicalRole::parse(&role)?).await?;
+    if let Some(job) = job {
+        crate::domain::staff_permissions::set_job_tx(tx, target, job).await?;
+    }
     sqlx::query("UPDATE users SET is_active=$2,updated_at=clock_timestamp() WHERE id=$1")
         .bind(target)
         .bind(status == "active")
@@ -486,7 +508,7 @@ pub async fn patch_member(
     leave: bool,
 ) -> Result<serde_json::Value, AppError> {
     uuid::Uuid::parse_str(target).map_err(|_| AppError::not_found("Staff member not found."))?;
-    if request.role.is_none() && request.status.is_none() {
+    if request.role.is_none() && request.job.is_none() && request.status.is_none() {
         return Err(AppError::validation("Choose a role or a status to change."));
     }
     if let Some(role) = &request.role {
@@ -502,6 +524,7 @@ pub async fn patch_member(
     if leave
         && (target != actor.meta.identity_id
             || request.role.is_some()
+            || request.job.is_some()
             || request.status.as_deref() != Some("revoked"))
     {
         return Err(AppError::forbidden());
@@ -523,7 +546,7 @@ pub async fn patch_member(
     let hash = scoped_request_hash(
         actor,
         operation,
-        serde_json::json!({"target":target,"role":request.role,"status":request.status,"version":request.expected_membership_version}),
+        serde_json::json!({"target":target,"role":request.role,"job":request.job,"status":request.status,"version":request.expected_membership_version}),
     )?;
     if let Some(body) = replay(&mut tx, actor, operation, &request.idempotency_key, &hash).await? {
         tx.commit().await?;
@@ -534,15 +557,16 @@ pub async fn patch_member(
         &actor.meta.business_id,
         target,
         request.role.as_deref(),
+        request.job.as_deref(),
         request.status.as_deref(),
         request.expected_membership_version,
         false,
     )
     .await?;
     // Issuer-version binding also makes every older invitation unusable.
-    let body = serde_json::to_value(member(&mut tx, &actor.meta.business_id, target).await?)
-        .map_err(|_| AppError::internal())?;
-    audit(&mut tx,Some(&actor.meta.actor_user_id),operation,"membership",target,serde_json::json!({"business_id":actor.meta.business_id,"prior_version":old.membership_version,"version":old.membership_version+1,"role":role,"status":status,"request_key":request.idempotency_key.trim()})).await?;
+    let record = member(&mut tx, &actor.meta.business_id, target).await?;
+    let body = serde_json::to_value(&record).map_err(|_| AppError::internal())?;
+    audit(&mut tx,Some(&actor.meta.actor_user_id),operation,"membership",target,serde_json::json!({"business_id":actor.meta.business_id,"prior_version":old.membership_version,"version":old.membership_version+1,"role":role,"prior_job":old.job,"job":record.job,"status":status,"request_key":request.idempotency_key.trim()})).await?;
     receipt(
         &mut tx,
         actor,
@@ -597,6 +621,7 @@ pub async fn create_invitation(
         .map_err(|_| AppError::validation("Enter a valid email address."))?;
     CanonicalRole::parse(&request.role)
         .map_err(|_| AppError::validation("Choose a valid role."))?;
+    let job = requested_job(&request.role, request.job.as_deref())?;
     let proof = step_up(
         &actor.control,
         &actor.meta.identity_id,
@@ -620,7 +645,7 @@ pub async fn create_invitation(
     let hash = scoped_request_hash(
         actor,
         "invite.create",
-        serde_json::json!({"email":email,"role":request.role}),
+        serde_json::json!({"email":email,"role":request.role,"job":request.job}),
     )?;
     if let Some(body) = replay(
         &mut tx,
@@ -656,12 +681,12 @@ pub async fn create_invitation(
     sqlx::query("UPDATE kawave_control.invitations SET status='revoked',version=version+1,updated_at=clock_timestamp() WHERE business_id=$1 AND recipient_identity_id=$2 AND status='pending'").bind(&actor.meta.business_id).bind(&recipient).execute(&mut *tx).await?;
     let id = new_id();
     let raw = crate::email::new_capability_token();
-    sqlx::query("INSERT INTO kawave_control.invitations(invitation_id,business_id,recipient_identity_id,email_normalized,canonical_role,issued_by_identity_id,issued_by_membership_version,token_hash,recipient_credential_version,expires_at) SELECT $1,$2,$3,$4,$5,$6,$7,$8,credential_version,clock_timestamp()+interval '48 hours' FROM kawave_control.identities WHERE identity_id=$3 AND is_active")
-        .bind(&id).bind(&actor.meta.business_id).bind(&recipient).bind(&email).bind(&request.role).bind(&actor.meta.identity_id).bind(actor.meta.membership_version).bind(hash_token(&raw)).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO kawave_control.invitations(invitation_id,business_id,recipient_identity_id,email_normalized,canonical_role,issued_by_identity_id,issued_by_membership_version,token_hash,recipient_credential_version,expires_at,job) SELECT $1,$2,$3,$4,$5,$6,$7,$8,credential_version,clock_timestamp()+interval '48 hours',$9 FROM kawave_control.identities WHERE identity_id=$3 AND is_active")
+        .bind(&id).bind(&actor.meta.business_id).bind(&recipient).bind(&email).bind(&request.role).bind(&actor.meta.identity_id).bind(actor.meta.membership_version).bind(hash_token(&raw)).bind(job.and_then(Job::to_stored)).execute(&mut *tx).await?;
     let record = invitation(&mut tx, &actor.meta.business_id, &id).await?;
     enqueue_invite(&mut tx, mail, &record, &raw).await?;
     let body = serde_json::to_value(&record).map_err(|_| AppError::internal())?;
-    audit(&mut tx,Some(&actor.meta.actor_user_id),"invite.create","invitation",&id,serde_json::json!({"business_id":actor.meta.business_id,"role":record.role,"version":record.version,"request_key":request.idempotency_key.trim()})).await?;
+    audit(&mut tx,Some(&actor.meta.actor_user_id),"invite.create","invitation",&id,serde_json::json!({"business_id":actor.meta.business_id,"role":record.role,"job":record.job,"version":record.version,"request_key":request.idempotency_key.trim()})).await?;
     receipt(
         &mut tx,
         actor,
@@ -890,6 +915,7 @@ pub async fn console_change_member_tx(
     business_id: &str,
     target: &str,
     role: Option<&str>,
+    job: Option<&str>,
     status: Option<&str>,
     expected_version: i32,
     change: &ConsoleChange<'_>,
@@ -902,6 +928,7 @@ pub async fn console_change_member_tx(
         business_id,
         target,
         role,
+        job,
         status,
         expected_version,
         change.owner_handover,
@@ -915,7 +942,7 @@ pub async fn console_change_member_tx(
             "member.patch",
             "membership",
             target,
-            serde_json::json!({"prior_version":old.membership_version,"version":new.membership_version,"prior_role":old.role,"prior_status":old.status,"role":role,"status":status}),
+            serde_json::json!({"prior_version":old.membership_version,"version":new.membership_version,"prior_role":old.role,"prior_job":old.job,"prior_status":old.status,"role":role,"job":new.job,"status":status}),
         )
         .await?;
     Ok((old, new))
@@ -1265,9 +1292,10 @@ async fn accept_invitation_core(
     }
     // Lock and then consume using the live clock; predicates alone before a
     // row wait are not evidence that expiry still holds after the wait.
-    let live:Option<(String,String,i32,i32,String)>=sqlx::query_as("SELECT canonical_role,issued_by_identity_id,issued_by_membership_version,recipient_credential_version,status FROM kawave_control.invitations WHERE invitation_id=$1 AND business_id=$2 AND token_hash=$3 AND version=$4 FOR UPDATE")
+    type LiveRow = (String, String, i32, i32, String, Option<String>);
+    let live:Option<LiveRow>=sqlx::query_as("SELECT canonical_role,issued_by_identity_id,issued_by_membership_version,recipient_credential_version,status,job FROM kawave_control.invitations WHERE invitation_id=$1 AND business_id=$2 AND token_hash=$3 AND version=$4 FOR UPDATE")
         .bind(&id).bind(&business).bind(token_hash).bind(invitation_version).fetch_optional(&mut *tx).await?;
-    let Some((role, live_issuer, issuer_version, recipient_version, status)) = live else {
+    let Some((role, live_issuer, issuer_version, recipient_version, status, job)) = live else {
         return Err(AppError::unauthenticated().into());
     };
     if live_issuer != issuer || recipient_version != current_version || status != "pending" {
@@ -1333,8 +1361,12 @@ async fn accept_invitation_core(
     let actor_id =
         crate::tenancy::project_actor_tx(&mut tx, &recipient, CanonicalRole::parse(&role)?).await?;
     // An accepted invitation is a fresh membership: it starts from the
-    // invited role's defaults even when the person held adjustments before.
+    // invited job's defaults even when the person held adjustments before.
     crate::domain::staff_permissions::reset_for_role_change_tx(&mut tx, &actor_id).await?;
+    let domain_role =
+        crate::auth::extract::Role::parse(CanonicalRole::parse(&role)?.domain_alias())?;
+    let job = Job::stored(domain_role, job.as_deref());
+    crate::domain::staff_permissions::set_job_tx(&mut tx, &actor_id, job).await?;
     sqlx::query("INSERT INTO kawave_control.memberships(business_id,identity_id,canonical_role,status,actor_user_id) VALUES($1,$2,$3,'active',$2) ON CONFLICT(business_id,identity_id) DO UPDATE SET canonical_role=$3,status='active',membership_version=kawave_control.memberships.membership_version+1,updated_at=clock_timestamp()")
         .bind(&business).bind(&recipient).bind(&role).execute(&mut *tx).await?;
     crate::tenancy::revoke_managed_sessions_for_member_tx(&mut tx, &business, &recipient).await?;
@@ -1342,7 +1374,7 @@ async fn accept_invitation_core(
         AcceptMethod::Password { .. } => "password",
         AcceptMethod::Google(_) => "google",
     };
-    audit(&mut tx,None,"invite.accept","invitation",&id,serde_json::json!({"actor_kind":"external_recipient","business_id":business,"recipient_identity_id":recipient,"issuer_identity_id":issuer,"role":role,"invitation_version":invitation_version,"method":method_name,"google_linked":google_link.is_some()})).await?;
+    audit(&mut tx,None,"invite.accept","invitation",&id,serde_json::json!({"actor_kind":"external_recipient","business_id":business,"recipient_identity_id":recipient,"issuer_identity_id":issuer,"role":role,"job":job.as_str(),"invitation_version":invitation_version,"method":method_name,"google_linked":google_link.is_some()})).await?;
     tx.commit().await?;
     Ok(business)
 }
@@ -1357,8 +1389,17 @@ pub async fn inspect_invitation(
         return Err(AppError::unauthenticated());
     }
     let control = crate::db::require_pool(&state.control)?;
-    let row:Option<(String,String,String,chrono::DateTime<chrono::Utc>,bool,bool)>=sqlx::query_as(concat!(
-        "SELECT n.email_normalized,n.canonical_role,b.display_name,n.expires_at,", crate::password_ready_sql!("r."), ",
+    type Preview = (
+        String,
+        String,
+        String,
+        String,
+        chrono::DateTime<chrono::Utc>,
+        bool,
+        bool,
+    );
+    let row:Option<Preview>=sqlx::query_as(concat!(
+        "SELECT n.email_normalized,n.canonical_role,", crate::job_sql!("n.job", "n.canonical_role"), ",b.display_name,n.expires_at,", crate::password_ready_sql!("r."), ",
                 EXISTS(SELECT 1 FROM kawave_control.identity_links gl WHERE gl.identity_id=r.identity_id AND gl.provider='google')
          FROM kawave_control.invitations n
          JOIN kawave_control.businesses b ON b.business_id=n.business_id
@@ -1370,11 +1411,11 @@ pub async fn inspect_invitation(
           AND m.canonical_role='admin' AND m.status='active' AND m.membership_version=n.issued_by_membership_version
           AND i.is_active AND ", crate::credential_ready_sql!("i.")))
         .bind(hash_token(raw)).fetch_optional(control).await?;
-    let (email, role, business_name, expires_at, password_ready, google_linked) =
+    let (email, role, job, business_name, expires_at, password_ready, google_linked) =
         row.ok_or_else(AppError::unauthenticated)?;
     // `password_ready` stays for older clients; `sign_in_methods` says how
     // an existing account proves itself (a Google-only account is existing).
     Ok(
-        serde_json::json!({"purpose":"invite","status":"valid","email_masked":crate::auth::lifecycle::mask_email(&email),"role":role,"business_name":business_name,"expires_at":expires_at,"password_ready":password_ready,"sign_in_methods":{"password":password_ready,"google":google_linked}}),
+        serde_json::json!({"purpose":"invite","status":"valid","email_masked":crate::auth::lifecycle::mask_email(&email),"role":role,"job":job,"business_name":business_name,"expires_at":expires_at,"password_ready":password_ready,"sign_in_methods":{"password":password_ready,"google":google_linked}}),
     )
 }

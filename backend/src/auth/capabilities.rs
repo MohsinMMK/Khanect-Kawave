@@ -7,7 +7,12 @@
 //! on for a cashier. Owners/admins always keep their role defaults and ignore
 //! stored adjustments. Adjustments never widen what a role can see: cost,
 //! profit and document-kind redaction stay role-based.
+//!
+//! Jobs (wave 1.3) sit on top of the role and set the defaults: a Waiter
+//! takes orders but not money, and Kitchen only moves tickets. Adjustments
+//! stay personal differences from the job's defaults.
 use crate::auth::extract::Role;
+use crate::auth::job::Job;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -36,6 +41,8 @@ pub enum Capability {
     /// Add, change and remove a register's fields and save shared views
     /// (owner decision 15 Nov 2026).
     SchemaManage,
+    /// Move kitchen tickets between their lanes.
+    KitchenUpdate,
 }
 
 /// One stored per-person adjustment, already parsed. Rows with unknown keys
@@ -44,7 +51,7 @@ pub enum Capability {
 pub type PermissionOverride = (Capability, bool);
 
 impl Capability {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::SalesDocumentRead,
         Self::SalesDocumentWrite,
         Self::SalesDocumentIssue,
@@ -66,11 +73,13 @@ impl Capability {
         Self::StockManage,
         Self::PartyWrite,
         Self::SchemaManage,
+        Self::KitchenUpdate,
     ];
 
     /// Per-person permissions in the order the owner sees them. Every other
     /// capability is fixed by role.
-    pub const PERSONAL: [Self; 13] = [
+    pub const PERSONAL: [Self; 15] = [
+        Self::SalesDocumentIssue,
         Self::PriceOverride,
         Self::Backdate,
         Self::SaleReturn,
@@ -84,6 +93,7 @@ impl Capability {
         Self::StockManage,
         Self::PartyWrite,
         Self::SchemaManage,
+        Self::KitchenUpdate,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -109,6 +119,7 @@ impl Capability {
             Self::StockManage => "stock_manage",
             Self::PartyWrite => "party_write",
             Self::SchemaManage => "schema_manage",
+            Self::KitchenUpdate => "kitchen_update",
         }
     }
 
@@ -118,8 +129,8 @@ impl Capability {
             .find(|capability| capability.as_str() == value)
     }
 
-    /// Role default, before any per-person adjustment.
-    pub fn allowed(self, role: Role) -> bool {
+    /// What a role allows, before the job and any per-person adjustment.
+    fn role_allows(self, role: Role) -> bool {
         match self {
             Self::SalesDocumentRead
             | Self::SalesDocumentWrite
@@ -128,7 +139,8 @@ impl Capability {
             | Self::DocumentExport
             | Self::DeliveryRequest
             | Self::SaleReturn
-            | Self::PartyWrite => true,
+            | Self::PartyWrite
+            | Self::KitchenUpdate => true,
             Self::SupplierPaymentRecord
             | Self::CorrectionIssue
             | Self::FinancialExport
@@ -145,33 +157,58 @@ impl Capability {
         }
     }
 
-    /// Whether an owner may change this permission for a person with `role`:
-    /// never for owners/admins or role-fixed capabilities; a default-on
-    /// permission may be turned off; a cashier may additionally be granted
-    /// price changes and earlier-date posting.
-    pub fn adjustable(self, role: Role) -> bool {
-        if role == Role::Owner || !Self::PERSONAL.contains(&self) {
-            return false;
-        }
-        self.allowed(role)
-            || (role == Role::Cashier && matches!(self, Self::PriceOverride | Self::Backdate))
+    /// The job's default, before any per-person adjustment. A job only ever
+    /// takes permissions away from its role.
+    pub fn allowed(self, job: Job) -> bool {
+        self.role_allows(job.role())
+            && match job {
+                Job::Owner | Job::Manager | Job::Accountant | Job::Cashier => true,
+                // Orders and the kitchen, but no money.
+                Job::Waiter => !matches!(
+                    self,
+                    Self::SalesDocumentIssue
+                        | Self::CustomerPaymentRecord
+                        | Self::SaleReturn
+                        | Self::DeliveryRequest
+                ),
+                Job::Kitchen => self == Self::KitchenUpdate,
+            }
     }
 
-    /// Effective permission: the role default, replaced by a stored
-    /// adjustment only where that adjustment is allowed for the role.
-    pub fn effective(self, role: Role, overrides: &[PermissionOverride]) -> bool {
-        if self.adjustable(role)
+    /// Whether an owner may change this permission for a person doing `job`:
+    /// never for owners/admins or role-fixed capabilities; whatever the role
+    /// allows may be turned off, or back on; a cashier or waiter may
+    /// additionally be granted price changes and earlier-date posting.
+    /// Kitchen stays kitchen: more than that is another job.
+    pub fn adjustable(self, job: Job) -> bool {
+        if !Self::PERSONAL.contains(&self) {
+            return false;
+        }
+        match job {
+            Job::Owner => false,
+            Job::Kitchen => self.allowed(job),
+            Job::Manager | Job::Accountant => self.role_allows(job.role()),
+            Job::Cashier | Job::Waiter => {
+                self.role_allows(job.role()) || matches!(self, Self::PriceOverride | Self::Backdate)
+            }
+        }
+    }
+
+    /// Effective permission: the job's default, replaced by a stored
+    /// adjustment only where that adjustment is allowed for the job.
+    pub fn effective(self, job: Job, overrides: &[PermissionOverride]) -> bool {
+        if self.adjustable(job)
             && let Some((_, allowed)) = overrides.iter().find(|(key, _)| *key == self)
         {
             return *allowed;
         }
-        self.allowed(role)
+        self.allowed(job)
     }
 
-    pub fn effective_for(role: Role, overrides: &[PermissionOverride]) -> Vec<Self> {
+    pub fn effective_for(job: Job, overrides: &[PermissionOverride]) -> Vec<Self> {
         Self::ALL
             .into_iter()
-            .filter(|capability| capability.effective(role, overrides))
+            .filter(|capability| capability.effective(job, overrides))
             .collect()
     }
 }
@@ -193,14 +230,14 @@ pub struct PermissionView {
     pub adjustable: bool,
 }
 
-pub fn permission_views(role: Role, overrides: &[PermissionOverride]) -> Vec<PermissionView> {
+pub fn permission_views(job: Job, overrides: &[PermissionOverride]) -> Vec<PermissionView> {
     Capability::PERSONAL
         .into_iter()
         .map(|key| PermissionView {
             key,
-            allowed: key.effective(role, overrides),
-            default: key.allowed(role),
-            adjustable: key.adjustable(role),
+            allowed: key.effective(job, overrides),
+            default: key.allowed(job),
+            adjustable: key.adjustable(job),
         })
         .collect()
 }
@@ -210,11 +247,11 @@ mod tests {
     use super::*;
     #[test]
     fn cashier_customer_receipts_do_not_grant_supplier_or_member_privileges() {
-        assert!(Capability::CustomerPaymentRecord.allowed(Role::Cashier));
-        assert!(!Capability::SupplierPaymentRecord.allowed(Role::Cashier));
-        assert!(!Capability::MemberManage.allowed(Role::Cashier));
-        assert!(!Capability::CreditOverride.allowed(Role::Accountant));
-        assert!(Capability::SupplierPaymentRecord.allowed(Role::Accountant));
+        assert!(Capability::CustomerPaymentRecord.allowed(Job::Cashier));
+        assert!(!Capability::SupplierPaymentRecord.allowed(Job::Cashier));
+        assert!(!Capability::MemberManage.allowed(Job::Cashier));
+        assert!(!Capability::CreditOverride.allowed(Job::Accountant));
+        assert!(Capability::SupplierPaymentRecord.allowed(Job::Accountant));
     }
 
     #[test]
@@ -234,19 +271,21 @@ mod tests {
             (Capability::StockManage, true, true, false),
             (Capability::PartyWrite, true, true, true),
             (Capability::SchemaManage, true, true, false),
+            (Capability::SalesDocumentIssue, true, true, true),
+            (Capability::KitchenUpdate, true, true, true),
         ];
         assert_eq!(table.len(), Capability::PERSONAL.len());
         for (key, owner, accountant, cashier) in table {
-            assert_eq!(key.allowed(Role::Owner), owner, "{key:?}");
-            assert_eq!(key.allowed(Role::Accountant), accountant, "{key:?}");
-            assert_eq!(key.allowed(Role::Cashier), cashier, "{key:?}");
+            assert_eq!(key.allowed(Job::Owner), owner, "{key:?}");
+            assert_eq!(key.allowed(Job::Accountant), accountant, "{key:?}");
+            assert_eq!(key.allowed(Job::Cashier), cashier, "{key:?}");
         }
     }
 
     #[test]
     fn adjustability_follows_role_and_cashier_grant_list() {
         for key in Capability::ALL {
-            assert!(!key.adjustable(Role::Owner), "{key:?}");
+            assert!(!key.adjustable(Job::Owner), "{key:?}");
         }
         for key in [
             Capability::MemberManage,
@@ -254,29 +293,30 @@ mod tests {
             Capability::CreditOverride,
             Capability::SalesDocumentRead,
             Capability::SalesDocumentWrite,
-            Capability::SalesDocumentIssue,
             Capability::DocumentExport,
             Capability::FinancialExport,
         ] {
-            assert!(!key.adjustable(Role::Accountant), "{key:?}");
-            assert!(!key.adjustable(Role::Cashier), "{key:?}");
+            assert!(!key.adjustable(Job::Accountant), "{key:?}");
+            assert!(!key.adjustable(Job::Cashier), "{key:?}");
         }
         for key in Capability::PERSONAL {
-            assert!(key.adjustable(Role::Accountant), "{key:?}");
+            assert!(key.adjustable(Job::Accountant), "{key:?}");
         }
         let cashier: Vec<_> = Capability::PERSONAL
             .into_iter()
-            .filter(|key| key.adjustable(Role::Cashier))
+            .filter(|key| key.adjustable(Job::Cashier))
             .collect();
         assert_eq!(
             cashier,
             vec![
+                Capability::SalesDocumentIssue,
                 Capability::PriceOverride,
                 Capability::Backdate,
                 Capability::SaleReturn,
                 Capability::CustomerPaymentRecord,
                 Capability::DeliveryRequest,
                 Capability::PartyWrite,
+                Capability::KitchenUpdate,
             ]
         );
     }
@@ -288,19 +328,19 @@ mod tests {
             .map(|key| (key, false))
             .collect();
         assert_eq!(
-            Capability::effective_for(Role::Owner, &all_off),
+            Capability::effective_for(Job::Owner, &all_off),
             Capability::ALL.to_vec()
         );
-        let accountant = Capability::effective_for(Role::Accountant, &all_off);
+        let accountant = Capability::effective_for(Job::Accountant, &all_off);
         for key in Capability::PERSONAL {
             assert!(!accountant.contains(&key), "{key:?}");
         }
         // Role-fixed capabilities survive even a stored "off" row.
         assert!(accountant.contains(&Capability::FinancialExport));
-        assert!(accountant.contains(&Capability::SalesDocumentIssue));
+        assert!(accountant.contains(&Capability::SalesDocumentWrite));
 
         let all_on: Vec<_> = Capability::ALL.into_iter().map(|key| (key, true)).collect();
-        let cashier = Capability::effective_for(Role::Cashier, &all_on);
+        let cashier = Capability::effective_for(Job::Cashier, &all_on);
         assert!(cashier.contains(&Capability::PriceOverride));
         assert!(cashier.contains(&Capability::Backdate));
         // Never granted to a cashier, whatever is stored.
@@ -318,7 +358,7 @@ mod tests {
         ] {
             assert!(!cashier.contains(&key), "{key:?}");
         }
-        let cashier_defaults = Capability::effective_for(Role::Cashier, &[]);
+        let cashier_defaults = Capability::effective_for(Job::Cashier, &[]);
         assert!(cashier_defaults.contains(&Capability::SaleReturn));
         assert!(!cashier_defaults.contains(&Capability::PriceOverride));
     }
@@ -347,10 +387,10 @@ mod tests {
 
     #[test]
     fn permission_views_report_effective_default_and_adjustable() {
-        let views = permission_views(Role::Cashier, &[(Capability::PriceOverride, true)]);
-        assert_eq!(views.len(), 13);
+        let views = permission_views(Job::Cashier, &[(Capability::PriceOverride, true)]);
+        assert_eq!(views.len(), 15);
         assert_eq!(
-            views[0],
+            views[1],
             PermissionView {
                 key: Capability::PriceOverride,
                 allowed: true,
@@ -364,9 +404,49 @@ mod tests {
             .unwrap();
         assert!(!correction.allowed && !correction.default && !correction.adjustable);
         assert!(
-            permission_views(Role::Owner, &[])
+            permission_views(Job::Owner, &[])
                 .iter()
                 .all(|view| view.allowed && view.default && !view.adjustable)
         );
+    }
+
+    #[test]
+    fn a_waiter_takes_orders_but_no_money_unless_the_owner_says_so() {
+        let waiter = Capability::effective_for(Job::Waiter, &[]);
+        assert!(waiter.contains(&Capability::SalesDocumentWrite));
+        for key in [
+            Capability::SalesDocumentIssue,
+            Capability::CustomerPaymentRecord,
+            Capability::SaleReturn,
+            Capability::DeliveryRequest,
+        ] {
+            assert!(!waiter.contains(&key), "{key:?}");
+            assert!(key.adjustable(Job::Waiter), "{key:?}");
+        }
+        assert!(
+            Capability::SalesDocumentIssue
+                .effective(Job::Waiter, &[(Capability::SalesDocumentIssue, true)])
+        );
+    }
+
+    #[test]
+    fn kitchen_only_moves_tickets_whatever_is_stored() {
+        let all_on: Vec<_> = Capability::ALL.into_iter().map(|key| (key, true)).collect();
+        for stored in [&[] as &[PermissionOverride], &all_on] {
+            assert_eq!(
+                Capability::effective_for(Job::Kitchen, stored),
+                vec![Capability::KitchenUpdate]
+            );
+        }
+    }
+
+    #[test]
+    fn manager_matches_accountant_and_no_job_adds_to_its_role() {
+        for key in Capability::ALL {
+            assert_eq!(key.allowed(Job::Manager), key.allowed(Job::Accountant));
+            for job in Job::ALL {
+                assert!(!key.allowed(job) || key.role_allows(job.role()), "{key:?}");
+            }
+        }
     }
 }

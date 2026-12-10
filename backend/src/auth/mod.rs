@@ -5,6 +5,7 @@ pub mod credentials;
 pub mod extract;
 pub mod google;
 pub mod google_account;
+pub mod job;
 pub mod lifecycle;
 pub mod managed;
 pub mod origin;

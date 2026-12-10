@@ -2555,6 +2555,7 @@ async fn shop_people_actions_follow_the_team_rules() {
     )
     .await;
     assert_eq!(reply.body["changed"], false, "{}", reply.body);
+    assert_eq!(reply.body["member"]["job"], "accountant");
     assert_eq!(
         outbox_count(&pool, "member_role").await,
         2,

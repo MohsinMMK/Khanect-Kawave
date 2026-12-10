@@ -20,7 +20,6 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 
 use crate::auth::capabilities::Capability;
-use crate::auth::extract::Role;
 use crate::auth::lifecycle::{LifecycleMail, MailCtx};
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -146,7 +145,7 @@ async fn sweep_once(
 
 async fn recipients(pool: &PgPool, business_id: &str) -> Result<Vec<Recipient>, AppError> {
     let rows = sqlx::query(
-        "SELECT u.id, u.role, i.email_normalized,
+        "SELECT u.id, i.email_normalized,
                 COALESCE(p.payment_received, TRUE) AS payment_received,
                 COALESCE(p.invoice_overdue, TRUE) AS invoice_overdue,
                 COALESCE(p.quote_decided, TRUE) AS quote_decided,
@@ -166,10 +165,10 @@ async fn recipients(pool: &PgPool, business_id: &str) -> Result<Vec<Recipient>, 
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let user_id: String = row.try_get("id")?;
-        let role = Role::parse(row.try_get::<String, _>("role")?.as_str())?;
-        let overrides = crate::domain::staff_permissions::load_overrides(pool, &user_id).await?;
+        let (job, overrides) =
+            crate::domain::staff_permissions::load_access(pool, &user_id).await?;
         // Every email here names sales documents or totals.
-        if !Capability::SalesDocumentRead.effective(role, &overrides) {
+        if !Capability::SalesDocumentRead.effective(job, &overrides) {
             continue;
         }
         out.push(Recipient {

@@ -160,7 +160,7 @@ async fn legacy_owner_grants_and_restricts_staff_permissions() {
     };
     let owner_row = row(&owner_id);
     assert_eq!(owner_row["permissions_version"], 1);
-    assert_eq!(owner_row["permissions"].as_array().unwrap().len(), 13);
+    assert_eq!(owner_row["permissions"].as_array().unwrap().len(), 15);
     assert!(
         owner_row["permissions"]
             .as_array()
@@ -707,6 +707,114 @@ async fn managed_admin_adjusts_member_permissions_role_change_clears_and_profile
     assert_eq!(me["identity"]["kind"], "managed");
     let (_, again) = get(&router, "/api/auth/me", &admin.cookies).await;
     assert_eq!(again["identity"]["display_name"], "Mona Al-Kuwari");
+    assert_eq!(again["job"], "owner");
+
+    // A job sits on the role: Manager keeps the accountant role and starts
+    // again from the job's defaults; a job from another role is refused.
+    let member_path = format!("/api/business/members/{}", cashier.id);
+    let change = |role: Option<&str>, job: &str, version: i32, key: &str| {
+        let mut body = json!({"job":job,"expected_membership_version":version,
+            "idempotency_key":key,"current_password":STAFF_PASSWORD});
+        if let Some(role) = role {
+            body["role"] = json!(role);
+        }
+        body
+    };
+    let (status, _) = call(
+        &router,
+        Method::PATCH,
+        &member_path,
+        change(None, "waiter", 2, "wrong-job"),
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let off = |key: &str, version: i32| {
+        json!({"overrides":{key:false},"expected_permissions_version":version,
+            "current_password":STAFF_PASSWORD})
+    };
+    let (status, body) = call(
+        &router,
+        Method::PUT,
+        &path,
+        off("catalog_write", 3),
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = call(
+        &router,
+        Method::PATCH,
+        &member_path,
+        change(None, "manager", 2, "manager"),
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        (&body["role"], &body["job"]),
+        (&json!("accountant"), &json!("manager"))
+    );
+    let overrides = "SELECT count(*) FROM staff_permission_overrides WHERE user_id=$1";
+    let left: i64 = sqlx::query_scalar(overrides)
+        .bind(&cashier.id)
+        .fetch_one(&tenant)
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "a new job clears adjustments");
+
+    // A Waiter's own defaults survive a save that changes nothing.
+    let (status, body) = call(
+        &router,
+        Method::PATCH,
+        &member_path,
+        change(Some("cashier"), "waiter", 3, "waiter"),
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        (&body["role"], &body["job"]),
+        (&json!("cashier"), &json!("waiter"))
+    );
+    let (_, team) = get(&router, "/api/business/team", &admin.cookies).await;
+    let waiter = team["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["identity_id"] == cashier.id.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(waiter["job"], "waiter");
+    assert_eq!(
+        permission(&waiter, "sales_document_issue"),
+        &json!({"key":"sales_document_issue","allowed":false,"default":false,"adjustable":true})
+    );
+    let version = waiter["permissions_version"].as_i64().unwrap() as i32;
+    let (status, saved) = call(
+        &router,
+        Method::PUT,
+        &path,
+        off("sales_document_issue", version),
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["permissions_version"], version);
+    assert_eq!(permission(&saved, "sales_document_issue")["allowed"], false);
+
+    // Leaving the role drops its job with it.
+    let (status, body) = call(
+        &router,
+        Method::PATCH,
+        &member_path,
+        json!({"role":"accountant","expected_membership_version":4,"idempotency_key":"back",
+            "current_password":STAFF_PASSWORD}),
+        &admin.cookies,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["job"], "accountant");
     let profile_audits: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events WHERE action='identity.profile_update' AND entity_id=$1",
     )

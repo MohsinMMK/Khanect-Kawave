@@ -63,6 +63,7 @@ async fn daily_money_reconciles_snapshots_dues_and_role_boundaries() {
             username: "till_user".into(),
             password: "cashier-pass-1".into(),
             role: "cashier".into(),
+            job: None,
         },
     )
     .await
@@ -773,6 +774,7 @@ async fn cash_shared_open_till_lists_preserve_cashier_handler_boundaries() {
                 username: username.into(),
                 password: "cash-test-password".into(),
                 role: role.into(),
+                job: None,
             },
         )
         .await

@@ -193,6 +193,9 @@ pub struct ShopMember {
     pub email: String,
     pub display_name: String,
     pub role: String,
+    /// The person's job in this shop, once the shop can be read.
+    #[sqlx(skip)]
+    pub job: Option<crate::auth::job::Job>,
     pub status: String,
     pub joined_at: DateTime<Utc>,
     pub last_seen_at: Option<DateTime<Utc>>,
@@ -259,15 +262,18 @@ pub async fn shop_detail(state: &AppState, raw_business_id: &str) -> Result<Shop
     .bind(&business_id)
     .fetch_all(control)
     .await?;
-    let invitations = sqlx::query_as::<_, crate::domain::business_access::InvitationRecord>(
-        "SELECT invitation_id, email_normalized AS email, canonical_role AS role, status,
+    let invitations =
+        sqlx::query_as::<_, crate::domain::business_access::InvitationRecord>(concat!(
+            "SELECT invitation_id, email_normalized AS email, canonical_role AS role, ",
+            crate::job_sql!("job", "canonical_role"),
+            ", status,
                 version, expires_at
          FROM kawave_control.invitations WHERE business_id = $1
          ORDER BY created_at DESC LIMIT 200",
-    )
-    .bind(&business_id)
-    .fetch_all(control)
-    .await?;
+        ))
+        .bind(&business_id)
+        .fetch_all(control)
+        .await?;
     let setup = if shop.status == "ready" {
         match crate::tenancy::resolve_registered_business(state, &business_id).await {
             Ok(lease) => {
@@ -316,12 +322,15 @@ async fn fill_permissions(pool: &PgPool, members: &mut [ShopMember]) -> Result<(
                 let role = Role::parse(
                     crate::tenancy::CanonicalRole::parse(&member.role)?.domain_alias(),
                 )?;
+                let job = crate::auth::job::Job::of_role(role);
                 Some(PersonPermissions {
-                    permissions: permission_views(role, &[]),
+                    job,
+                    permissions: permission_views(job, &[]),
                     permissions_version: 1,
                 })
             }
         };
+        member.job = member.permissions.as_ref().map(|access| access.job);
     }
     Ok(())
 }

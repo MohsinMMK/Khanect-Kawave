@@ -398,6 +398,7 @@ async fn closing_a_till_freezes_its_z_report_and_tips_are_paid_out() {
             username: "z_cashier".into(),
             password: "cash-test-password".into(),
             role: "cashier".into(),
+            job: None,
         },
     )
     .await
@@ -596,6 +597,7 @@ async fn cafe_reports_and_home_add_up_sales_without_the_service_charge() {
             username: "r_cashier".into(),
             password: "cash-test-password".into(),
             role: "cashier".into(),
+            job: None,
         },
     )
     .await

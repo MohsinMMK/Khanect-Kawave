@@ -534,8 +534,11 @@ impl PersonNotice<'_> {
 /// The word a shop uses for a stored role.
 pub fn role_label(role: &str) -> &'static str {
     match role {
-        "admin" => "Owner",
+        "admin" | "owner" => "Owner",
+        "manager" => "Manager",
         "accountant" => "Accountant",
+        "waiter" => "Waiter",
+        "kitchen" => "Kitchen",
         _ => "Cashier",
     }
 }

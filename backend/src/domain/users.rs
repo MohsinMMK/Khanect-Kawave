@@ -3,6 +3,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::auth::credentials::hash_password_bounded;
 use crate::auth::extract::Role;
+use crate::auth::job::Job;
 use crate::auth::password::{validate_new_password, validate_username};
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -31,6 +32,7 @@ pub struct UserRecord {
     pub id: String,
     pub username: String,
     pub role: Role,
+    pub job: Job,
     pub is_active: bool,
 }
 
@@ -39,6 +41,9 @@ pub struct CreateUserRequest {
     pub username: String,
     pub password: String,
     pub role: String,
+    /// The person's job under that role; the role's own when left out.
+    #[serde(default)]
+    pub job: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -64,7 +69,7 @@ pub async fn create_owner(
     if existing > 0 {
         return Err(AppError::conflict("An owner account already exists."));
     }
-    let user = insert_user_tx(&mut tx, username, &password_hash, Role::Owner).await?;
+    let user = insert_user_tx(&mut tx, username, &password_hash, Job::Owner).await?;
     tx.commit().await?;
     Ok(user)
 }
@@ -83,18 +88,20 @@ pub async fn create_user(
             "More owner accounts cannot be created here.",
         ));
     }
+    let job = Job::requested(role, request.job.as_deref())?.unwrap_or(Job::of_role(role));
     // Bounded hash on the blocking pool, before the transaction opens.
     let password_hash = hash_password_bounded(request.password).await?;
     let mut tx = pool.begin().await?;
-    let user = insert_user_tx(&mut tx, &request.username, &password_hash, role).await?;
+    let user = insert_user_tx(&mut tx, &request.username, &password_hash, job).await?;
     sqlx::query(
         "INSERT INTO audit_events (id, actor_user_id, action, entity_type, entity_id, payload)
-         VALUES ($1, $2, 'user.create', 'user', $3, jsonb_build_object('role', $4))",
+         VALUES ($1, $2, 'user.create', 'user', $3, jsonb_build_object('role', $4, 'job', $5))",
     )
     .bind(new_id())
     .bind(actor_id)
     .bind(&user.id)
     .bind(role.as_str())
+    .bind(job.as_str())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -105,28 +112,37 @@ async fn insert_user_tx(
     tx: &mut Transaction<'_, Postgres>,
     username: &str,
     password_hash: &str,
-    role: Role,
+    job: Job,
 ) -> Result<UserRecord, AppError> {
     let id = new_id();
     sqlx::query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, $2, $3, $4)")
         .bind(&id)
         .bind(username)
         .bind(password_hash)
-        .bind(role.as_str())
+        .bind(job.role().as_str())
         .execute(&mut **tx)
         .await?;
+    if let Some(stored) = job.to_stored() {
+        sqlx::query("UPDATE users SET job = $2 WHERE id = $1")
+            .bind(&id)
+            .bind(stored)
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(UserRecord {
         id,
         username: username.to_string(),
-        role,
+        role: job.role(),
+        job,
         is_active: true,
     })
 }
 
 pub async fn list_users(pool: &PgPool) -> Result<Vec<UserRecord>, AppError> {
-    let rows = sqlx::query("SELECT id, username, role, is_active FROM users ORDER BY username")
-        .fetch_all(pool)
-        .await?;
+    let rows =
+        sqlx::query("SELECT id, username, role, job, is_active FROM users ORDER BY username")
+            .fetch_all(pool)
+            .await?;
     rows.into_iter().map(map_user).collect()
 }
 
@@ -154,7 +170,7 @@ pub async fn list_users_with_permissions(pool: &PgPool) -> Result<Vec<UserListRe
 }
 
 pub async fn get_user(pool: &PgPool, id: &str) -> Result<UserRecord, AppError> {
-    let row = sqlx::query("SELECT id, username, role, is_active FROM users WHERE id = $1")
+    let row = sqlx::query("SELECT id, username, role, job, is_active FROM users WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await?
@@ -197,12 +213,13 @@ pub async fn patch_user(
         .bind(format!("user-auth:{user_id}"))
         .execute(&mut *tx)
         .await?;
-    let target_row =
-        sqlx::query("SELECT id, username, role, is_active FROM users WHERE id = $1 FOR UPDATE")
-            .bind(user_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| AppError::not_found("Staff member not found."))?;
+    let target_row = sqlx::query(
+        "SELECT id, username, role, job, is_active FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("Staff member not found."))?;
     let target = map_user(target_row)?;
     if let Some(is_active) = request.is_active {
         if !is_active {
@@ -259,10 +276,12 @@ pub async fn patch_user(
 
 fn map_user(row: sqlx::postgres::PgRow) -> Result<UserRecord, AppError> {
     use sqlx::Row;
+    let role = Role::parse(row.try_get("role")?)?;
     Ok(UserRecord {
         id: row.try_get("id")?,
         username: row.try_get("username")?,
-        role: Role::parse(row.try_get("role")?)?,
+        role,
+        job: Job::stored(role, row.try_get("job")?),
         is_active: row.try_get("is_active")?,
     })
 }
@@ -272,7 +291,7 @@ pub async fn find_user_by_username(
     username: &str,
 ) -> Result<Option<(UserRecord, String)>, AppError> {
     let row = sqlx::query(
-        "SELECT id, username, role, is_active, password_hash FROM users WHERE username = $1",
+        "SELECT id, username, role, job, is_active, password_hash FROM users WHERE username = $1",
     )
     .bind(username)
     .fetch_optional(pool)
@@ -281,13 +300,6 @@ pub async fn find_user_by_username(
         return Ok(None);
     };
     use sqlx::Row;
-    Ok(Some((
-        UserRecord {
-            id: row.try_get("id")?,
-            username: row.try_get("username")?,
-            role: Role::parse(row.try_get("role")?)?,
-            is_active: row.try_get("is_active")?,
-        },
-        row.try_get("password_hash")?,
-    )))
+    let password_hash = row.try_get("password_hash")?;
+    Ok(Some((map_user(row)?, password_hash)))
 }

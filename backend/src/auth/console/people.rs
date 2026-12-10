@@ -585,6 +585,9 @@ async fn lock_shop_with_owner_tx(
 #[serde(deny_unknown_fields)]
 pub struct RoleRequest {
     pub role: String,
+    /// The job under that role; unchanged (or the new role's own) when left out.
+    #[serde(default)]
+    pub job: Option<String>,
     pub expected_membership_version: i32,
     pub reason: String,
     pub idempotency_key: String,
@@ -614,13 +617,15 @@ pub async fn change_role(
     ));
     access::console_lock_shop_tx(&mut tx, &business_id, lease.schema(), &[&id]).await?;
     let before = access::console_member_tx(&mut tx, &business_id, &id).await?;
-    let changed = before.role != request.role;
+    let changed =
+        before.role != request.role || request.job.as_ref().is_some_and(|job| *job != before.job);
     let after = if changed {
         access::console_change_member_tx(
             &mut tx,
             &business_id,
             &id,
             Some(&request.role),
+            request.job.as_deref(),
             None,
             request.expected_membership_version,
             &change(session, &action),
@@ -636,8 +641,10 @@ pub async fn change_role(
     let response = json!({ "changed": changed, "member": member_json(&after) });
     audit_entry(session, "member.role", &id, &action)
         .business(&business_id)
-        .before(json!({ "role": before.role, "version": before.membership_version }))
-        .after(json!({ "role": after.role, "version": after.membership_version }))
+        .before(
+            json!({ "role": before.role, "job": before.job, "version": before.membership_version }),
+        )
+        .after(json!({ "role": after.role, "job": after.job, "version": after.membership_version }))
         .response(response.clone())
         .write_tx(&mut tx)
         .await?;
@@ -651,7 +658,7 @@ pub async fn change_role(
             PersonNotice::ShopRole {
                 shop: &shop,
                 person: person_name(&after),
-                role: &after.role,
+                role: &after.job,
             },
         )
         .await?;
@@ -766,6 +773,7 @@ pub async fn remove(
             &business_id,
             &id,
             None,
+            None,
             Some("revoked"),
             request.expected_version,
             &change(session, &action),
@@ -803,6 +811,8 @@ pub async fn remove(
 pub struct FormerOwner {
     pub identity_id: String,
     pub role: String,
+    #[serde(default)]
+    pub job: Option<String>,
     pub expected_membership_version: i32,
 }
 
@@ -873,6 +883,7 @@ pub async fn make_owner(
             &id,
             Some("admin"),
             None,
+            None,
             request.expected_membership_version,
             &ConsoleChange {
                 owner_handover: former.is_some(),
@@ -901,6 +912,7 @@ pub async fn make_owner(
                     &business_id,
                     former_id,
                     Some(&former.role),
+                    former.job.as_deref(),
                     None,
                     former.expected_membership_version,
                     &console,

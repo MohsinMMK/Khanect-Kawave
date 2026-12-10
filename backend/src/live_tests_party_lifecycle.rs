@@ -29,6 +29,7 @@ async fn party_archive_retains_history_and_restore_requires_owner() {
             username: "lifecycle_cashier".into(),
             password: "lifecycle-cashier-test-password".into(),
             role: "cashier".into(),
+            job: None,
         },
     )
     .await

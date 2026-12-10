@@ -1275,7 +1275,7 @@ pub fn actor_id_for_identity(identity_id: &str) -> Result<String, AppError> {
 /// Project (or refresh) the per-schema actor row for a membership inside the
 /// caller's transaction, so lanes C/D can synchronize projection, directory
 /// and membership under ONE Postgres transaction. The row keeps the domain
-/// `owner` alias for canonical admins.
+/// `owner` alias for canonical admins. A new role starts at its own job.
 pub async fn project_actor_tx(
     tx: &mut Transaction<'_, Postgres>,
     identity_id: &str,
@@ -1291,7 +1291,8 @@ pub async fn project_actor_tx(
     sqlx::query(
         "INSERT INTO users (id, username, password_hash, role, is_active)
          VALUES ($1, $2, '!', $3, TRUE)
-         ON CONFLICT (id) DO UPDATE SET role = $3, is_active = TRUE",
+         ON CONFLICT (id) DO UPDATE SET role = $3, is_active = TRUE,
+             job = CASE WHEN users.role = $3 THEN users.job END",
     )
     .bind(&actor_id)
     .bind(format!("managed-{actor_id}"))
@@ -1434,7 +1435,8 @@ pub struct ManagedDirectoryRow {
 }
 
 /// Local actor projection row: (role, active, id, username, override
-/// permissions, override allowed flags, the shop's currency and money scale).
+/// permissions, override allowed flags, the shop's currency and money scale,
+/// job).
 type ActorProjection = (
     String,
     bool,
@@ -1444,6 +1446,7 @@ type ActorProjection = (
     Vec<bool>,
     String,
     i32,
+    Option<String>,
 );
 
 /// Local actor projection of a verified managed session.
@@ -1452,6 +1455,7 @@ pub struct ManagedActor {
     pub username: String,
     pub override_keys: Vec<String>,
     pub override_allowed: Vec<bool>,
+    pub job: Option<String>,
 }
 
 /// Directory state for a live (known, unrevoked, unexpired) session token.
@@ -1575,7 +1579,7 @@ pub async fn verify_managed_session(
                       WHERE o.user_id = u.id ORDER BY o.permission),
                 ARRAY(SELECT o.allowed FROM staff_permission_overrides o
                       WHERE o.user_id = u.id ORDER BY o.permission),
-                business_currency(), business_money_scale()
+                business_currency(), business_money_scale(), u.job
          FROM users u WHERE u.id = $1",
     )
     .bind(&row.actor_user_id)
@@ -1590,6 +1594,7 @@ pub async fn verify_managed_session(
         override_allowed,
         book_currency,
         money_scale,
+        job,
     )) = actor
     else {
         return Err(AppError::unauthenticated());
@@ -1635,6 +1640,7 @@ pub async fn verify_managed_session(
             username,
             override_keys,
             override_allowed,
+            job,
         },
     ))
 }

@@ -290,19 +290,18 @@ pub async fn admit(
         }
         return Ok(context);
     }
-    let row: Option<(String, bool)> =
-        sqlx::query_as("SELECT role, is_active FROM users WHERE id=$1 FOR SHARE")
+    let active: Option<bool> =
+        sqlx::query_scalar("SELECT is_active FROM users WHERE id=$1 FOR SHARE")
             .bind(actor)
             .fetch_optional(&mut **tx)
             .await?;
-    let (role, active) = row.ok_or_else(AppError::unauthenticated)?;
-    if !active {
+    if active != Some(true) {
         return Err(AppError::unauthenticated());
     }
     // Read after the actor row lock in its own statement, so a concurrent
     // owner permission change (which updates this row) is either fully
     // before or fully after this admission.
-    let may_backdate = may_backdate(&mut **tx, actor, &role).await?;
+    let may_backdate = may_backdate(&mut **tx, actor).await?;
     // Singleton is created by migration; never insert-if-absent without a lock.
     let (last, sequence): (Option<NaiveDate>, i64) = sqlx::query_as(
         "SELECT last_date, last_sequence FROM transaction_date_cursor WHERE singleton FOR UPDATE",
@@ -327,15 +326,10 @@ pub async fn admit(
     require(tx).await
 }
 
-/// Effective `backdate` permission for the server-stored role.
-async fn may_backdate(
-    executor: impl sqlx::PgExecutor<'_>,
-    actor: &str,
-    role: &str,
-) -> Result<bool, AppError> {
-    let role = crate::auth::extract::Role::parse(role)?;
-    let overrides = super::staff_permissions::load_overrides(executor, actor).await?;
-    Ok(crate::auth::capabilities::Capability::Backdate.effective(role, &overrides))
+/// Effective `backdate` permission for the server-stored role and job.
+async fn may_backdate(executor: impl sqlx::PgExecutor<'_>, actor: &str) -> Result<bool, AppError> {
+    let (job, overrides) = super::staff_permissions::load_access(executor, actor).await?;
+    Ok(crate::auth::capabilities::Capability::Backdate.effective(job, &overrides))
 }
 
 pub async fn readiness(pool: &PgPool, actor: &str) -> Result<DateReadiness, AppError> {
@@ -347,16 +341,14 @@ pub async fn readiness(pool: &PgPool, actor: &str) -> Result<DateReadiness, AppE
     let (today, last, timezone): (NaiveDate, Option<NaiveDate>, String) = sqlx::query_as(
         "SELECT (clock_timestamp() AT TIME ZONE business_time_zone())::date, last_date, business_time_zone() FROM transaction_date_cursor WHERE singleton",
     ).fetch_one(&mut *tx).await?;
-    let (role, active): (String, bool) =
-        sqlx::query_as("SELECT role,is_active FROM users WHERE id=$1")
-            .bind(actor)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(AppError::unauthenticated)?;
-    if !active {
+    let active: Option<bool> = sqlx::query_scalar("SELECT is_active FROM users WHERE id=$1")
+        .bind(actor)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if active != Some(true) {
         return Err(AppError::unauthenticated());
     }
-    let can_post_historical = may_backdate(&mut *tx, actor, &role).await?;
+    let can_post_historical = may_backdate(&mut *tx, actor).await?;
     tx.commit().await?;
     Ok(DateReadiness {
         can_post_historical,

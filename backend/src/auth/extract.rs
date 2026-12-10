@@ -46,6 +46,8 @@ pub struct AuthUser {
     pub id: String,
     pub username: String,
     pub role: Role,
+    /// The person's work on top of their role (`users.job`).
+    pub job: crate::auth::job::Job,
     pub session_id: String,
     pub csrf_token: String,
     /// Canonical identity for managed sessions; `None` for legacy sessions.
@@ -75,16 +77,16 @@ pub struct AuthUser {
 }
 
 impl AuthUser {
-    /// Effective permission: role default adjusted by this person's stored
+    /// Effective permission: the job's default adjusted by this person's stored
     /// adjustments. Never widens role-based visibility (cost, profit and
     /// document-kind redaction still key off `role`).
     pub fn can(&self, capability: crate::auth::capabilities::Capability) -> bool {
-        capability.effective(self.role, &self.permission_overrides)
+        capability.effective(self.job, &self.permission_overrides)
     }
 
     /// Effective capability list for `/api/auth/me`, login and switch.
     pub fn capabilities(&self) -> Vec<crate::auth::capabilities::Capability> {
-        crate::auth::capabilities::Capability::effective_for(self.role, &self.permission_overrides)
+        crate::auth::capabilities::Capability::effective_for(self.job, &self.permission_overrides)
     }
 
     pub fn require_capability(
@@ -109,8 +111,11 @@ impl AuthUser {
         }
     }
 
+    /// Kitchen is refused everywhere a role is asked for: it reaches only
+    /// the routes that name a capability it holds, and the signed-in routes
+    /// every page needs.
     pub fn require_role(&self, allowed: &[Role]) -> Result<(), AppError> {
-        if allowed.contains(&self.role) {
+        if self.job != crate::auth::job::Job::Kitchen && allowed.contains(&self.role) {
             Ok(())
         } else {
             Err(AppError::forbidden())
@@ -119,7 +124,7 @@ impl AuthUser {
 }
 
 /// (session, csrf, user, username, role, touch_due, device_unknown, override
-/// keys, allowed, book currency, money scale).
+/// keys, allowed, book currency, money scale, job).
 type LegacySessionRow = (
     String,
     String,
@@ -132,6 +137,7 @@ type LegacySessionRow = (
     Vec<bool>,
     String,
     i32,
+    Option<String>,
 );
 
 /// The request's browser for naming a sign-in in Settings › Security: the
@@ -161,6 +167,7 @@ struct SessionRow {
     user_id: String,
     username: String,
     role: String,
+    job: Option<String>,
 }
 
 pub async fn load_user_from_cookie(
@@ -182,7 +189,7 @@ pub async fn load_user_from_cookie(
                       WHERE o.user_id = u.id ORDER BY o.permission) AS override_keys,
                 ARRAY(SELECT o.allowed FROM staff_permission_overrides o
                       WHERE o.user_id = u.id ORDER BY o.permission) AS override_allowed,
-                business_currency(), business_money_scale()
+                business_currency(), business_money_scale(), u.job
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1
@@ -204,6 +211,7 @@ pub async fn load_user_from_cookie(
         user_id: row.2,
         username: row.3,
         role: row.4,
+        job: row.11,
     };
     // One write a minute, plus the first request that names the browser.
     // The lookup above already decided, on the database clock.
@@ -220,10 +228,12 @@ pub async fn load_user_from_cookie(
         .execute(pool)
         .await?;
     }
+    let role = Role::parse(&session.role)?;
     Ok(AuthUser {
         id: session.user_id,
         username: session.username,
-        role: Role::parse(&session.role)?,
+        role,
+        job: crate::auth::job::Job::stored(role, session.job.as_deref()),
         session_id: session.session_id,
         csrf_token: session.csrf_token,
         identity_id: None,
@@ -503,10 +513,12 @@ async fn load_managed_user(
     let managed_business = meta.business_id.clone();
     let context =
         crate::tenancy::TenantContext::from_lease(lease).with_session(meta, control.clone());
+    let role = Role::parse(domain_role.domain_alias())?;
     Ok(AuthUser {
         id: actor_id,
         username,
-        role: Role::parse(domain_role.domain_alias())?,
+        role,
+        job: crate::auth::job::Job::stored(role, actor.job.as_deref()),
         session_id,
         csrf_token: csrf,
         identity_id: Some(managed_identity),

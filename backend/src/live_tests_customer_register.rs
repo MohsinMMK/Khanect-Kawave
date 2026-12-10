@@ -49,6 +49,7 @@ async fn customer_register_filters_sorts_and_pages_on_the_server() {
             username: "crm_cashier".into(),
             password: "crm-cashier-test-password".into(),
             role: "cashier".into(),
+            job: None,
         },
     )
     .await

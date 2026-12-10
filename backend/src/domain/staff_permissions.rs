@@ -1,10 +1,10 @@
 //! Per-person staff permissions (owner decision 12 Oct 2026, migration 0083).
 //!
-//! The role sets defaults (`Capability::allowed`); the owner replaces a
+//! The job sets defaults (`Capability::allowed`); the owner replaces a
 //! person's whole adjustment set behind current-password step-up. Only
-//! differences from the role default are stored. Owners/admins are never
+//! differences from the job's default are stored. Owners/admins are never
 //! adjustable. Every change is compare-and-set on `users.permissions_version`
-//! and audited as `staff.permissions_update`; a role change clears the set and
+//! and audited as `staff.permissions_update`; a role or job change clears the set and
 //! bumps the version (`reset_for_role_change_tx`). Sessions read adjustments
 //! on every request, so a change applies on the person's next request without
 //! signing them out.
@@ -17,6 +17,7 @@ use crate::auth::capabilities::{
     Capability, PermissionOverride, PermissionView, parse_overrides, permission_views,
 };
 use crate::auth::extract::{AuthUser, Role};
+use crate::auth::job::Job;
 use crate::domain::business_access::{ConsoleChange, ManagedActor};
 use crate::error::AppError;
 use crate::ids::new_id;
@@ -43,28 +44,40 @@ pub struct StaffPermissionsView {
 /// Permissions block attached to each person in the team / user lists.
 #[derive(Debug, Clone, Serialize)]
 pub struct PersonPermissions {
+    /// The person's record already carries its job.
+    #[serde(skip)]
+    pub job: Job,
     pub permissions: Vec<PermissionView>,
     pub permissions_version: i32,
 }
 
-/// Stored adjustments for one person (unknown keys dropped).
-pub async fn load_overrides(
+/// One person's job and stored adjustments (unknown keys dropped), in one
+/// read so the two always agree.
+pub async fn load_access(
     executor: impl sqlx::PgExecutor<'_>,
     user_id: &str,
-) -> Result<Vec<PermissionOverride>, AppError> {
-    let rows: Vec<(String, bool)> = sqlx::query_as(
-        "SELECT permission, allowed FROM staff_permission_overrides
-         WHERE user_id = $1 ORDER BY permission",
+) -> Result<(Job, Vec<PermissionOverride>), AppError> {
+    type AccessRow = (String, Option<String>, Vec<String>, Vec<bool>);
+    let row: Option<AccessRow> = sqlx::query_as(
+        "SELECT u.role, u.job,
+                ARRAY(SELECT o.permission FROM staff_permission_overrides o
+                      WHERE o.user_id = u.id ORDER BY o.permission),
+                ARRAY(SELECT o.allowed FROM staff_permission_overrides o
+                      WHERE o.user_id = u.id ORDER BY o.permission)
+         FROM users u WHERE u.id = $1",
     )
     .bind(user_id)
-    .fetch_all(executor)
+    .fetch_optional(executor)
     .await?;
-    let (keys, allowed) = rows.into_iter().unzip();
-    Ok(parse_overrides(keys, allowed))
+    let (role, job, keys, allowed) = row.ok_or_else(AppError::unauthenticated)?;
+    Ok((
+        Job::stored(Role::parse(&role)?, job.as_deref()),
+        parse_overrides(keys, allowed),
+    ))
 }
 
-/// (user id, role, permissions version, override keys, override allowed).
-type PersonRow = (String, String, i32, Vec<String>, Vec<bool>);
+/// (user id, role, job, permissions version, override keys, override allowed).
+type PersonRow = (String, String, Option<String>, i32, Vec<String>, Vec<bool>);
 
 /// Permission blocks for many people of one business (team / user lists).
 /// Roles come from the local `users` projection that enforcement reads.
@@ -73,7 +86,7 @@ pub async fn load_people(
     user_ids: &[String],
 ) -> Result<BTreeMap<String, PersonPermissions>, AppError> {
     let rows: Vec<PersonRow> = sqlx::query_as(
-        "SELECT u.id, u.role, u.permissions_version,
+        "SELECT u.id, u.role, u.job, u.permissions_version,
                 ARRAY(SELECT o.permission FROM staff_permission_overrides o
                       WHERE o.user_id = u.id ORDER BY o.permission),
                 ARRAY(SELECT o.allowed FROM staff_permission_overrides o
@@ -84,17 +97,42 @@ pub async fn load_people(
     .fetch_all(executor)
     .await?;
     rows.into_iter()
-        .map(|(id, role, version, keys, allowed)| {
-            let role = Role::parse(&role)?;
+        .map(|(id, role, job, version, keys, allowed)| {
+            let job = Job::stored(Role::parse(&role)?, job.as_deref());
             Ok((
                 id,
                 PersonPermissions {
-                    permissions: permission_views(role, &parse_overrides(keys, allowed)),
+                    job,
+                    permissions: permission_views(job, &parse_overrides(keys, allowed)),
                     permissions_version: version,
                 },
             ))
         })
         .collect()
+}
+
+/// Give a person a job under the role they already hold. A real change
+/// starts them again from the new job's defaults, like a role change.
+pub async fn set_job_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    job: Job,
+) -> Result<(), AppError> {
+    let row: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT role, job FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let (role, stored) = row.ok_or_else(|| AppError::not_found("Staff member not found."))?;
+    if Job::stored(Role::parse(&role)?, stored.as_deref()) == job {
+        return Ok(());
+    }
+    sqlx::query("UPDATE users SET job = $2 WHERE id = $1")
+        .bind(user_id)
+        .bind(job.to_stored())
+        .execute(&mut **tx)
+        .await?;
+    reset_for_role_change_tx(tx, user_id).await
 }
 
 /// Role changes start the person again from the new role's defaults. Runs in
@@ -147,19 +185,19 @@ fn parse_request(overrides: &BTreeMap<String, bool>) -> Result<Vec<PermissionOve
     }
 }
 
-/// Keep only real differences from the role default. A key that cannot be
-/// adjusted for the role is accepted only when it repeats the default.
-fn normalize_for_role(
-    role: Role,
+/// Keep only real differences from the job's default. A key that cannot be
+/// adjusted for the job is accepted only when it repeats the default.
+fn normalize_for_job(
+    job: Job,
     requested: &[PermissionOverride],
 ) -> Result<Vec<PermissionOverride>, AppError> {
     let mut rejected = BTreeMap::new();
     let mut kept = Vec::new();
     for (key, allowed) in requested {
-        if *allowed == key.allowed(role) {
+        if *allowed == key.allowed(job) {
             continue;
         }
-        if key.adjustable(role) {
+        if key.adjustable(job) {
             kept.push((*key, *allowed));
         } else {
             rejected.insert(key.as_str().to_string(), "not_adjustable");
@@ -168,18 +206,18 @@ fn normalize_for_role(
     if !rejected.is_empty() {
         return Err(field_errors(
             rejected,
-            "This permission cannot be changed for this role.",
+            "This permission cannot be changed for this job.",
         ));
     }
     kept.sort();
     Ok(kept)
 }
 
-fn normalized_stored(role: Role, stored: &[PermissionOverride]) -> Vec<PermissionOverride> {
+fn normalized_stored(job: Job, stored: &[PermissionOverride]) -> Vec<PermissionOverride> {
     let mut kept: Vec<_> = stored
         .iter()
         .copied()
-        .filter(|(key, allowed)| key.adjustable(role) && *allowed != key.allowed(role))
+        .filter(|(key, allowed)| key.adjustable(job) && *allowed != key.allowed(job))
         .collect();
     kept.sort();
     kept
@@ -197,13 +235,13 @@ async fn replace_locked(
     expected_version: i32,
     console: Option<&ConsoleChange<'_>>,
 ) -> Result<StaffPermissionsView, AppError> {
-    let row: Option<(String, bool, i32)> = sqlx::query_as(
-        "SELECT role, is_active, permissions_version FROM users WHERE id = $1 FOR UPDATE",
+    let row: Option<(String, Option<String>, bool, i32)> = sqlx::query_as(
+        "SELECT role, job, is_active, permissions_version FROM users WHERE id = $1 FOR UPDATE",
     )
     .bind(target)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some((role, true, version)) = row else {
+    let Some((role, job, true, version)) = row else {
         return Err(AppError::not_found("Staff member not found."));
     };
     let role = Role::parse(&role)?;
@@ -213,14 +251,15 @@ async fn replace_locked(
             "Owners and admins always have every permission.",
         ));
     }
-    let wanted = normalize_for_role(role, requested)?;
-    let stored = normalized_stored(role, &load_overrides(&mut **tx, target).await?);
+    let job = Job::stored(role, job.as_deref());
+    let wanted = normalize_for_job(job, requested)?;
+    let stored = normalized_stored(job, &load_access(&mut **tx, target).await?.1);
     if wanted == stored {
         // Content-idempotent: a retry of a saved change, or a save that
         // changes nothing, returns the current state without a new version.
         return Ok(StaffPermissionsView {
             user_id: target.to_string(),
-            permissions: permission_views(role, &stored),
+            permissions: permission_views(job, &stored),
             permissions_version: version,
         });
     }
@@ -257,7 +296,7 @@ async fn replace_locked(
         .collect();
     let changed: Vec<&str> = Capability::PERSONAL
         .into_iter()
-        .filter(|key| key.effective(role, &stored) != key.effective(role, &wanted))
+        .filter(|key| key.effective(job, &stored) != key.effective(job, &wanted))
         .map(Capability::as_str)
         .collect();
     sqlx::query(
@@ -272,6 +311,7 @@ async fn replace_locked(
             business_id.unwrap_or_default(),
             serde_json::json!({
                 "role": role.as_str(),
+                "job": job.as_str(),
                 "prior_version": version,
                 "version": next,
                 "overrides": summary,
@@ -281,6 +321,7 @@ async fn replace_locked(
         None => serde_json::json!({
             "business_id": business_id,
             "role": role.as_str(),
+            "job": job.as_str(),
             "prior_version": version,
             "version": next,
             "overrides": summary,
@@ -291,7 +332,7 @@ async fn replace_locked(
     .await?;
     Ok(StaffPermissionsView {
         user_id: target.to_string(),
-        permissions: permission_views(role, &wanted),
+        permissions: permission_views(job, &wanted),
         permissions_version: next,
     })
 }
@@ -474,26 +515,24 @@ mod tests {
             (Capability::PartyWrite, false),
         ];
         assert_eq!(
-            normalize_for_role(Role::Cashier, &requested).unwrap(),
+            normalize_for_job(Job::Cashier, &requested).unwrap(),
             vec![
                 (Capability::PriceOverride, true),
                 (Capability::PartyWrite, false)
             ]
         );
         let error =
-            normalize_for_role(Role::Cashier, &[(Capability::CorrectionIssue, true)]).unwrap_err();
+            normalize_for_job(Job::Cashier, &[(Capability::CorrectionIssue, true)]).unwrap_err();
         assert_eq!(
             error.details.unwrap()["fields"]["correction_issue"],
             serde_json::json!("not_adjustable")
         );
-        assert!(
-            normalize_for_role(Role::Accountant, &[(Capability::PriceOverride, false)]).is_ok()
-        );
-        assert!(normalize_for_role(Role::Owner, &[(Capability::PriceOverride, false)]).is_err());
+        assert!(normalize_for_job(Job::Accountant, &[(Capability::PriceOverride, false)]).is_ok());
+        assert!(normalize_for_job(Job::Owner, &[(Capability::PriceOverride, false)]).is_err());
     }
 
     #[test]
-    fn stored_rows_compare_after_role_normalization() {
+    fn stored_rows_compare_after_job_normalization() {
         // A stale row that is no longer a difference (or not adjustable)
         // does not make an identical request look like a change.
         let stored = [
@@ -502,7 +541,7 @@ mod tests {
             (Capability::Backdate, true),
         ];
         assert_eq!(
-            normalized_stored(Role::Cashier, &stored),
+            normalized_stored(Job::Cashier, &stored),
             vec![(Capability::Backdate, true)]
         );
     }

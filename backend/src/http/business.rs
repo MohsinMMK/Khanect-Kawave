@@ -77,6 +77,12 @@ fn staff(user: &AuthUser) -> Result<(), AppError> {
     user.require_role(&[Role::Owner, Role::Accountant, Role::Cashier])
 }
 
+/// Completing sales and running a till: staff whose job takes money.
+fn sells(user: &AuthUser) -> Result<(), AppError> {
+    staff(user)?;
+    user.require_capability(Capability::SalesDocumentIssue)
+}
+
 fn books(user: &AuthUser) -> Result<(), AppError> {
     user.require_role(&[Role::Owner, Role::Accountant])
 }
@@ -324,7 +330,7 @@ pub async fn create_sale(
     body: HeldLinkedSale,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
-    staff(&user)?;
+    sells(&user)?;
     // Promotion review is enforced inside the sale transaction: a preview
     // token is required only when an automatic promotion actually applies,
     // so plain walk-in sales without promotions stay token-free.
@@ -941,7 +947,7 @@ pub async fn cash_open(
     Json(body): Json<OpenSessionRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
-    staff(&user)?;
+    sells(&user)?;
     let pool = &__tenant_pool;
     Ok((
         StatusCode::CREATED,
@@ -1080,7 +1086,7 @@ pub async fn cash_move(
     Json(body): Json<MovementRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
-    staff(&user)?;
+    sells(&user)?;
     let pool = &__tenant_pool;
     if user.role == Role::Cashier {
         get_session_for_user(pool, &id, &user.id).await?;
@@ -1098,7 +1104,7 @@ pub async fn cash_close(
     Json(body): Json<CloseSessionRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let __tenant_pool = user.tenant_pool(&state)?;
-    staff(&user)?;
+    sells(&user)?;
     let pool = &__tenant_pool;
     if user.role == Role::Cashier {
         get_session_for_user(pool, &id, &user.id).await?;

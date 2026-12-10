@@ -27,6 +27,7 @@ async fn party_import_is_atomic_authorized_and_retry_safe() {
             username: "import_cashier".into(),
             password: "import-cashier-test-password".into(),
             role: "cashier".into(),
+            job: None,
         },
     )
     .await

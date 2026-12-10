@@ -114,6 +114,7 @@ async fn catalog_unit_profiles_are_exact_versioned_authorized_and_idempotent() {
             username: "unit_cashier".into(),
             password: "cashier-pass-1".into(),
             role: "cashier".into(),
+            job: None,
         },
     )
     .await
@@ -809,6 +810,7 @@ async fn category_and_unit_patches_need_catalog_write_over_http() {
             username: "patch_http_cashier".into(),
             password: "cashier-pass-1".into(),
             role: "cashier".into(),
+            job: None,
         },
     )
     .await

@@ -698,6 +698,7 @@ async fn invite_with_google_signs_in_and_cannot_be_used_for_takeover() {
         idempotency_key: key.into(),
         current_password: PASSWORD.into(),
         google_confirmation: None,
+        job: None,
     };
 
     // A new person accepts with Google.
@@ -1260,6 +1261,7 @@ async fn google_only_admin_counts_for_last_admin_and_confirms_team_changes() {
             idempotency_key: "step-down".into(),
             current_password: PASSWORD.into(),
             google_confirmation: None,
+            job: None,
         },
         false,
     )
