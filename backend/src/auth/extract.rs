@@ -259,9 +259,8 @@ pub struct ClientIp(pub Option<IpAddr>);
 
 /// Client address for pre-auth throttles. The TCP peer by default. Only when
 /// the operator opted in (`trust_loopback_proxy`) AND the peer is loopback is
-/// the right-most `X-Forwarded-For` entry used: that entry is the address the
-/// local reverse proxy itself observed, so a client cannot choose it. An
-/// absent or unparseable header falls back to the peer.
+/// the right-most `X-Forwarded-For` entry used: the entry the local reverse
+/// proxy sets itself, replacing whatever the client sent. An absent or unparseable header falls back to the peer.
 pub fn resolve_client_ip(
     peer: Option<IpAddr>,
     headers: &axum::http::HeaderMap,

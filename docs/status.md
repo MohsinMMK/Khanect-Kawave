@@ -72,7 +72,6 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 
 | Wave | Work |
 | --- | --- |
-| 0.3 | Room to grow: raise the tenant pool limits (PERF-5, check the database limit first), security headers (BE-17), secret scanning, dependency alerts |
 | 1.1 | Migration 0127. Add `cafe` (whether items need a brand is set in both `business_type.rs` and `lib/business-type.ts`); starter data once in `business_setup.rs::save_with_access`; a later type change touches no records and keeps the owner's switches (`business_type::change` resets them today); refuse warranties on the server when off (WAR-2) |
 | 1.2 | Sign-up wizard, Add a shop and Your shops; waiting limit from 1 to 3 shops (`auth/lifecycle.rs`) |
 | 1.3 | Opening page and menu order per type (the same for every type until then, so `lib/business-type.ts` holds neither yet). Jobs: `users.job` (0127) and the job on an invitation (control 0023), permissions through `staff_permission_overrides` (no migration for a new key). Every route that completes a sale must check `sales_document_issue`: `POST /api/sales` checks only the role today. New `kitchen_update`, because moving a ticket shares `sales_document_write` with editing orders. Merge the duplicate role lists and Settings row styles |
@@ -97,7 +96,7 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 | O3 | One payment model (Sell's running list) for invoice review, quote conversion and Money |
 | O4 | Print receipt as the primary action after a sale |
 | O5 | Blind till count at close |
-| PERF-5 | Speed review (8 Dec 2026) items that change limits, contracts or the server: raise the tenant pool constants (`tenancy.rs`: 2 connections per shop, 4 cached shops, 20 total); move gzip from Axum to Caddy (check the VPS Caddyfile first); tune PostgreSQL server settings on the VPS; serve item images under a version in the URL with `immutable` caching (changes the `api.md` contract, needs a stored version, and leaves images cached after sign-out); lengthen `STALE.reference`; rewrite `list_sell_variants` without its per-row subqueries and fold the `pos.rs` reads into fewer queries, after EXPLAIN on the large speed-check shop; any new indexes (migrations) |
+| PERF-5 | Speed review (8 Dec 2026) items that change limits, contracts or the server: move gzip from Axum to Caddy (check the VPS Caddyfile first); tune PostgreSQL server settings on the VPS; serve item images under a version in the URL with `immutable` caching (changes the `api.md` contract, needs a stored version, and leaves images cached after sign-out); lengthen `STALE.reference`; rewrite `list_sell_variants` without its per-row subqueries and fold the `pos.rs` reads into fewer queries, after EXPLAIN on the large speed-check shop; any new indexes (migrations) |
 | O6 | Auto-select period for the transfer loss write-off (every other period field already auto-selects) |
 | O7 | Shorter cashier receipt page |
 | O8 | Identifiable held sales and a recent-sales list |
@@ -147,6 +146,7 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 | ACC-1 | Signing up and then accepting an invite to the same email closes the pending signup, so that email can no longer start its own shop; decide whether a verified invited user may start a shop |
 | POS-1 | Multiple eligible tills: one open till per business is enforced by `cash_sessions_one_open`; decide whether multi-till is in scope |
 | OPS-2 | The automatic deployer's read-only GitHub token stopped working (401) on 15 Nov 2026, before its recorded 2027-10-12 expiry, and was replaced the same day with one GitHub reports no expiry for; if deploys stop with a 401 again, replace it (see [operations](operations.md#automatic-deploys), "Replace the token") |
+| OPS-6 | Before the release that raises the API to 40 connections, confirm production PostgreSQL's `max_connections` is well above that. Also: a missing `/assets/` file is answered with the page (200) instead of 404, and the cache keeps it |
 | REV-1 | Card refunds after the card batch was paid out are refused (staff refund as cash or bank). Full fix: signed or netted card payouts so a refund can reduce a later payout, and refunds before payout stop the refunded receipt from being paid out first. Needs a migration |
 | REV-3 | Transfer stock events are stored as `adjustment`, so the Stock history Corrections view still includes transfer legs. Needs a `transfer_id` link or a new event kind (migration plus owner approval) |
 | REV-4 | One purchase cannot hold two batches of the same item: purchase return and reversal match one original line per item. Needs line-level return keys first |
@@ -191,7 +191,7 @@ Approved 10 Dec 2026 ([owner decisions](product.md#owner-decisions)). One lead s
 | BE-11 | Timeouts follow-ups: the router has no whole-request timeout (exports up to 256 MiB and PDFs can run long, so it needs a per-route choice); stock valuation, party statements and open documents have no report limit beyond the 30 s pool limit; the operational reports use 5 s while the financial reports use 10 s |
 | BE-13 | Lists that stop silently: the Sell device finder filters the newest 200 available devices on the client (`/api/devices`, needs server search on `/api/devices/page`); `GET /api/parties`, `GET /api/purchase-orders`, the reorder list and the account and period lists have no limit |
 | BE-14 | Per-line queries under posting locks: receiving and quote pricing (PERF-3) run several queries per line while holding the shop's stock locks; a draft stock count still takes the location lock and rebuilds the stock map on each read to decide "Out of date" (finished counts no longer do); each accessory issue sums the item's full stock history |
-| BE-17 | Hardening checks: confirm Caddy sends HSTS, `nosniff` and frame denial (the API sets none); every request first checks the legacy sessions table |
+| BE-17 | Every request first checks the legacy sessions table |
 | BE-18 | Accounting follow-up: `report_group` is not checked against the account's nature |
 | BE-20 | Simplify follow-ups: `PATCH /api/variants/{id}/base-unit` and `GET /api/inventory/lot-alerts` have no screen caller, but live tests still call them, so removing them means moving those tests first; an item has no image count cap; a few draft and held-cart helpers stay separate because their types differ |
 | MON-3 | Split `MoneyWorkspace` (about 2,360 lines) into one component per task |

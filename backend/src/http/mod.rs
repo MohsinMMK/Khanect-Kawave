@@ -1095,6 +1095,7 @@ pub(crate) fn router_with_document_dependencies(
         .merge(quote_approval::public_routes())
         .merge(invoice_followup::public_routes())
         .layer(axum::Extension(dependencies))
+        .layer(middleware::map_response(safe_response_headers))
         // Each request keeps its shop's currency and minor units; sign-in fills them.
         .layer(middleware::from_fn(crate::money::book_scope))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
@@ -1122,6 +1123,23 @@ impl<B> MakeSpan<B> for PathOnlySpan {
             version = ?request.version(),
         )
     }
+}
+
+/// Safe defaults for every API answer, whatever the web server in front adds:
+/// a browser opening one directly runs nothing in it, shows it in no frame and
+/// never guesses its type. A route that set its own header keeps it.
+async fn safe_response_headers(mut response: axum::response::Response) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+    let headers = response.headers_mut();
+    headers
+        .entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(HeaderValue::from_static(
+            "default-src 'none'; frame-ancestors 'none'",
+        ));
+    headers
+        .entry(header::X_CONTENT_TYPE_OPTIONS)
+        .or_insert(HeaderValue::from_static("nosniff"));
+    response
 }
 
 /// Strict date gate for every unsupported workflow; eligible handlers use the
@@ -1272,6 +1290,58 @@ mod tests {
         );
         assert!(!fields.contains("secret-code"), "{fields}");
         assert!(!fields.contains("state=s"), "{fields}");
+    }
+
+    #[tokio::test]
+    async fn every_answer_carries_safe_headers() {
+        use axum::http::{Request, header};
+        use tower::ServiceExt;
+
+        // The real app: a working route, an unknown path and a refused command.
+        let app = crate::app(crate::AppState::for_tests(crate::DatabaseState::Missing));
+        for (method, path) in [
+            ("GET", "/api/health"),
+            ("GET", "/api/no-such-route"),
+            ("POST", "/api/sales"),
+        ] {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let headers = app
+                .clone()
+                .oneshot(request)
+                .await
+                .unwrap()
+                .into_parts()
+                .0
+                .headers;
+            assert_eq!(
+                headers[header::CONTENT_SECURITY_POLICY],
+                "default-src 'none'; frame-ancestors 'none'",
+                "{path}"
+            );
+            assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff", "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_route_keeps_the_policy_it_set_itself() {
+        use axum::http::header::CONTENT_SECURITY_POLICY;
+
+        let own = "sandbox; default-src 'none'";
+        let mut response = axum::response::Response::new(axum::body::Body::empty());
+        response
+            .headers_mut()
+            .insert(CONTENT_SECURITY_POLICY, own.parse().unwrap());
+        let response = super::safe_response_headers(response).await;
+        let policies: Vec<_> = response
+            .headers()
+            .get_all(CONTENT_SECURITY_POLICY)
+            .iter()
+            .collect();
+        assert_eq!(policies, [own]);
     }
 
     #[test]

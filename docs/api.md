@@ -6,6 +6,10 @@ Ports, proxy and disposable runtime setup: [Development](development.md). Paths 
 
 ## Conventions
 
+### Response headers
+
+Every answer, including errors, carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, unless the route sets its own policy.
+
 ### Shapes
 
 | Kind | JSON |

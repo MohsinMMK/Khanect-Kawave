@@ -5,8 +5,12 @@
 // A limit sits about a fifth above the size when it was set. When a change
 // passes one on purpose, raise that limit in the same change and say why in
 // the commit; otherwise load the new code on demand instead.
+//
+// Also fails when the built page lost its content policy: this is the only
+// check of the built page that CI runs.
 import { readFileSync } from "node:fs"
 import { gzipSync } from "node:zlib"
+import { CONTENT_POLICY } from "./content-policy.ts"
 
 const limits: ReadonlyArray<
   readonly [name: string, file: RegExp, kilobytes: number]
@@ -34,6 +38,10 @@ for (const path of startUp) {
 }
 
 const failures: string[] = []
+const policy = `http-equiv="Content-Security-Policy" content="${CONTENT_POLICY}"`
+if (!page.replaceAll("&#39;", "'").includes(policy)) {
+  failures.push("The built page does not carry the content policy.")
+}
 const named = new Set<string>()
 for (const [name, file, kilobytes] of limits) {
   const paths = startUp.filter((path) => file.test(path))
@@ -64,6 +72,6 @@ if (total > totalLimit) {
 }
 
 if (failures.length > 0) {
-  console.error(`\nStart-up size check failed:\n  ${failures.join("\n  ")}`)
+  console.error(`\nStart-up check failed:\n  ${failures.join("\n  ")}`)
   process.exit(1)
 }

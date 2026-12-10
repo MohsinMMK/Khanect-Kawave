@@ -12,6 +12,7 @@ Local setup, runtime, configuration, scripts and the verification/CI contract. P
 | Docker + `postgres:18.6` | `backend/src/test_support.rs`, `backend/docker-compose.yml` | Integration tests and the isolated runtime. |
 | PostgreSQL client tools (`psql`, `pg_dump`) | — | Backup/restore rehearsal only. |
 | `cargo-audit` | `cargo install cargo-audit --locked` | Required by `verify-local.sh full` and the security lane. |
+| `gitleaks` 8.30 | `brew install gitleaks`; CI downloads a pinned release | Secret scan. Required by `verify-local.sh full` and the security lane; the pre-commit hook warns without it. |
 | Chrome/Chromium | absolute regular executable | Required by `verify-local.sh full` (PDF tests and browser journeys). |
 
 - Keep both lockfiles (`backend/Cargo.lock`, `frontend/pnpm-lock.yaml`).
@@ -266,23 +267,24 @@ Each source gets 3 seconds and the whole look-up 6, the last second of it kept f
 From the repository root:
 
 ```sh
-./scripts/verify-local.sh                # quick: all normal checks; no DB, PDF or audits
-./scripts/verify-local.sh full           # quick checks + both audits + every integration test + browser journeys
+./scripts/verify-local.sh                # quick: all normal checks; no DB, PDF, audits or secret scan
+./scripts/verify-local.sh full           # quick checks + both audits + secret scan + every integration test + browser journeys
 ./scripts/verify-local.sh focused BASE   # conservative affected lanes; not full validation
 ```
 
 | Mode | What runs | Order |
 | --- | --- | --- |
 | quick (default) | `ci-checks.sh` backend, frontend and python lanes | Concurrent. Frontend streams; backend and Python output is buffered and printed at the end with a per-lane status line. Each lane stops at its own first failure; any failed lane fails the run. |
-| `full` | Renderer check, backend lane, `cargo audit`, every integration test (`ci-shards.py prepare`, then `run-lanes` with `ci-plan.py --full`), frontend lane, `pnpm audit --json`, python lane, screen appearance checks, browser journeys and browser speed checks (`e2e-local.sh`) | Sequential; stops at the first failure. Requires Docker, free ports 55200, 18100 and 15200, `cargo-audit` and `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` (absolute regular non-symlink executable, checked before anything runs). Creates and reports a PDF evidence directory if `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` is unset. |
+| `full` | Renderer check, backend lane, `cargo audit`, every integration test (`ci-shards.py prepare`, then `run-lanes` with `ci-plan.py --full`), frontend lane, `pnpm audit --json`, the secret scan, python lane, screen appearance checks, browser journeys and browser speed checks (`e2e-local.sh`) | Sequential; stops at the first failure. Requires Docker, free ports 55200, 18100 and 15200, `cargo-audit`, `gitleaks` and `KHANECT_DOCUMENT_RENDERER_EXECUTABLE` (absolute regular non-symlink executable, checked before anything runs). Creates and reports a PDF evidence directory if `KHANECT_DOCUMENT_PDF_EVIDENCE_DIR` is unset. |
 | `focused BASE` | `ci-plan.py --base BASE`, then selected backend/frontend lanes, the python lane, and the selected integration tests (`run-lanes`) | Compares BASE with staged/unstaged tracked work and non-ignored untracked files. A full plan runs `full` instead. |
 
 Rules:
 
-- A focused pass omits dependency audits and is not full validation. An empty comparison runs only Python checks; it is not evidence that the application passes.
+- A focused pass omits dependency audits and the secret scan and is not full validation. An empty comparison runs only Python checks; it is not evidence that the application passes.
 - Report the base, selected lanes, omitted checks, failures and source identity honestly. Never describe a local result as a GitHub run.
 - No mode starts the manual runtime or reads `backend/.env`. `full` starts only the journeys' own disposable runtime ([Browser journeys](#browser-journeys)).
-- Git hooks: enable once per clone with `git config core.hooksPath .githooks`. The pre-commit hook formats, lints and type-checks staged frontend files; the pre-push hook runs normal verification. Skip with `--no-verify` or `VP_GIT_HOOKS=0`.
+- Git hooks: enable once per clone with `git config core.hooksPath .githooks`. The pre-commit hook looks for secrets in everything staged, then formats, lints and type-checks staged frontend files; the pre-push hook runs normal verification. Skip with `--no-verify` or `VP_GIT_HOOKS=0`.
+- Secret scan (`.gitleaks.toml`): the repository is public, so a secret must be caught before it is committed, and one that reaches a commit is replaced, not only deleted. CI and `full` read every commit. A wrong alarm on a new line gets a `gitleaks:allow` comment saying why; `.gitleaksignore` is for lines already in history.
 - The pre-commit hook runs `vp staged --no-stash --fail-on-changes` because every worktree shares one git stash. When a fix rewrites a staged file the commit stops: review the change, stage it and commit again. The repository keeps its own `core.hooksPath`, so the Vite+ hook dispatcher (`vp hooks enable`) is not used.
 - Task cache: quick and focused runs set `KAWAVE_TASK_CACHE=1`, so the frontend lint and test steps run as the `cached:lint` and `cached:test` Vite Task tasks in `frontend/vite.config.ts`. A passing step whose tracked files, arguments and environment are unchanged replays its output instead of running. `full` and CI never use the cache. Run everything with `KAWAVE_TASK_CACHE=0 ./scripts/verify-local.sh`, inspect a replay with `pnpm exec vp run --last-details`, and clear the cache with `pnpm exec vp cache clean` in `frontend/`.
 
@@ -303,7 +305,7 @@ pnpm exec vp test --changed               # tests touched by uncommitted changes
 | backend (`backend/`) | `cargo fmt --all -- --check`; `cargo clippy --locked --all-targets -- -D warnings`; `cargo test --locked` |
 | frontend (`frontend/`) | `pnpm install --frozen-lockfile`; `pnpm run typecheck`; `pnpm run lint` (or `vp run cached:lint`); `pnpm run design:lint`; `pnpm exec vp fmt --check`; tests (or `vp run cached:test`); `pnpm run build`; `pnpm run size:check` |
 | python | `python3 -m unittest discover -s scripts/tests -v` |
-| security | `cargo audit`; `pnpm audit --json` |
+| security | `gitleaks git` over every commit; `cargo audit`; `pnpm audit --json` |
 
 Frontend details:
 
@@ -346,7 +348,7 @@ A shop that has traded for years must stay quick. These checks run against a lar
 - **The large shop** (`backend/fixtures/large-shop/`): about three years of a busy shop, with 5,000 items, 3,000 customers and suppliers, 20,000 devices with identifiers, 50,000 sales and 10,000 purchases with their lines, ledger entries and stock history. `base.sql` adds the parties and catalog, `models.json` posts eight model documents through the real API, and `grow.sql` copies those posted documents inside the database, so every copy balances the way its model did. It needs an empty database, because the shop is back-dated three years.
 - **Server** (`backend/src/live_tests_large_shop.rs`, an ignored Docker test in the integration lanes): signs in as the owner and times the lists and searches for sales, purchases, items, devices, customers and stock history, the reports, and posting one new sale and one new purchase. Each call has a time limit. Lists and posting also run on a shop fifty times smaller, and the large shop may not take much longer than the small one. Run it alone with `cargo test --lib live_tests_large_shop -- --ignored --test-threads=1 --nocapture`; it prints every time.
 - **Browser** (`frontend/e2e/speed/*.speed.ts`): after the journeys, `e2e-local.sh` gives the runtime a second empty database, loads the large shop into it with `scripts/load_large_shop.py`, and times Sell, Items, Customers, Documents and Stock from opening to showing records, plus one search on each register for a record that is not on the first page; Sell's All items (5000 items) must draw only the rows on screen, at the top and at the end. Desktop and phone size. `./scripts/e2e-local.sh --serve --large` keeps that runtime up; run the checks from `frontend/` with `E2E_SPEED=1`.
-- **Start-up size** (`frontend/qa/check-startup-size.ts`, `pnpm run size:check` after a build, part of the frontend lane): fails when the compressed start-up scripts or stylesheet pass their limits. A limit sits about a fifth above the size when it was set; a change that passes one on purpose raises it in the same change and says why.
+- **Start-up size** (`frontend/qa/check-startup-size.ts`, `pnpm run size:check` after a build, part of the frontend lane): fails when the compressed start-up scripts or stylesheet pass their limits, or when the built page lost its content policy. A limit sits about a fifth above the size when it was set; a change that passes one on purpose raises it in the same change and says why.
 - Reads that are already slow on the large shop keep a looser server limit marked `known_slow` and are listed in PERF-4; tighten the limit when one is fixed.
 - Not covered yet (TEST-8): real shop data, many people working at once, a slow network or a slow phone, and small slow-downs. The limits suit a developer laptop.
 
@@ -394,20 +396,20 @@ Every job runs on its own fresh GitHub-hosted `ubuntu-24.04` runner, so jobs run
 - `backend`, `integration` and `release-build` restore the Rust build cache (`Swatinem/rust-cache`, `workspaces: backend`), so unchanged dependencies are not recompiled. Only `main` saves it: a pull request builds on `main`'s cache and adds none of its own. `backend/build.rs` makes cargo rebuild when a migration file is added or removed, because `sqlx::migrate!` embeds both folders.
 - `backend` builds the backend library first, then compiles the tests: compiling the library (about 2.3 GB) and its test harness (about 4.7 GB) at once needs more memory than a 7 GB runner (private repositories, no swap) has, and stalls or kills the job. An `integration` shard compiles only the library's test harness, never the library beside it. Both guard the test compile: it sets `CARGO_BUILD_JOBS=1` when `MemAvailable` is under 12 GiB (or unreadable) and otherwise leaves cargo's default, which on the 16 GB public runners uses every CPU. The log prints the value and the memory it saw.
 - The frontend lane is two jobs: `frontend` runs `scripts/ci-checks.sh frontend-checks` (format, lint, types, build) and `frontend-tests` runs `frontend-tests <part>/3`, each part taking a third of the test files. `scripts/ci-checks.sh frontend` still runs the whole lane.
-- `frontend`, `frontend-tests` and `security` get pnpm and Node from `pnpm/setup`; the two frontend jobs restore the pnpm store (saved by `frontend` on `main` only), and `security` installs a prebuilt `cargo-audit`.
+- `frontend`, `frontend-tests` and `security` get pnpm and Node from `pnpm/setup`; the two frontend jobs restore the pnpm store (saved by `frontend` on `main` only), and `security` installs a prebuilt `cargo-audit` and `gitleaks` and checks out the whole history.
 
 Gate policy (`scripts/ci-gate.py`):
 
 - `verify` is the required check. It needs classifier success, Python and security success, success for every selected lane (every part and shard of it), and `skipped` for every unselected lane. Failures, cancellations, missing jobs and unexpected skips fail it.
 - Push, manual and merge-group events must be full plans, except a docs-only `main` push. A full plan must select backend, frontend and integration. A docs-only plan selects no code lane and no release.
-- Python and both lockfile audits run on every event, including docs-only PRs and pushes.
+- The Python and security lanes run on every event, including docs-only PRs and pushes.
 - A successful `verify` does not mean a release was packaged.
 
 ### Routing (`scripts/ci-plan.py`)
 
-PRs compare against the single merge base; pushes compare before/after. Push, manual dispatch and merge groups select the full suite, with one exception: a push to `main` whose every change since the newest successful `main` push run (an ancestor of the pushed commit, read from the Actions API) is prose. It runs only Python and the audits, builds no release and so deploys nothing. Comparing with the last successful run, not `before`, keeps code from a run that a later docs push cancelled in the full suite. Anything unclear (API error, no such run, empty comparison, tags, other branches) selects full. Missing history, multiple or invalid merge bases, new/deleted refs, and malformed paths select full. Any path status other than modified (added, renamed, deleted, copied, type change) selects full, unless every path in that change is prose. Paths are read NUL-delimited and never reach a shell.
+PRs compare against the single merge base; pushes compare before/after. Push, manual dispatch and merge groups select the full suite, with one exception: a push to `main` whose every change since the newest successful `main` push run (an ancestor of the pushed commit, read from the Actions API) is prose. It runs only the Python and security lanes, builds no release and so deploys nothing. Comparing with the last successful run, not `before`, keeps code from a run that a later docs push cancelled in the full suite. Anything unclear (API error, no such run, empty comparison, tags, other branches) selects full. Missing history, multiple or invalid merge bases, new/deleted refs, and malformed paths select full. Any path status other than modified (added, renamed, deleted, copied, type change) selects full, unless every path in that change is prose. Paths are read NUL-delimited and never reach a shell.
 
-| Modified path | Selected lanes (plus Python and both audits) |
+| Modified path | Selected lanes (plus Python and security) |
 | --- | --- |
 | Prose: `README.md`, `AGENTS.md`, `docs/**/*.md` (not `DESIGN.md`, which the frontend lane lints) | None |
 | `frontend/src/features/{catalog,devices,home,inventory,parties,purchases,reports,sales,sell,trade-in,warranty}/…` | Whole frontend lane |

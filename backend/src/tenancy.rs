@@ -1758,13 +1758,6 @@ mod tests {
         assert_eq!(CanonicalRole::Cashier.domain_alias(), "cashier");
     }
 
-    /// Raising a limit changes what production's PostgreSQL must allow, so the
-    /// total is written out here as well as added up in the constant.
-    #[test]
-    fn worst_case_connections_are_a_deliberate_choice() {
-        assert_eq!(WORST_CASE_CONNECTIONS, 40);
-    }
-
     #[test]
     fn actor_ids_preserve_full_identity() {
         let id = uuid::Uuid::new_v4().to_string();

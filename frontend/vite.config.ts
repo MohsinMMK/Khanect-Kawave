@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { tanstackRouter } from "@tanstack/router-plugin/vite"
 import { defineConfig } from "vite-plus"
+import { contentPolicy } from "./qa/content-policy.ts"
 
 const apiProxyTarget =
   process.env.KHANECT_API_PROXY_TARGET ?? "http://127.0.0.1:8080"
@@ -300,6 +301,7 @@ export default defineConfig({
     }),
     react(),
     tailwindcss(),
+    contentPolicy(),
   ],
   build: {
     rolldownOptions: {
