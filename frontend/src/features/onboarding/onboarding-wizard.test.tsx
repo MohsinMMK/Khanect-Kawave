@@ -305,11 +305,16 @@ function renderWizard(
     path: "/login",
     component: () => <p>Login</p>,
   })
+  const yourShops = createRoute({
+    getParentRoute: () => root,
+    path: "/your-shops",
+    component: () => <p>Shops list</p>,
+  })
   const history = createMemoryHistory({
     initialEntries: [`/onboarding${search}`],
   })
   const router = createRouter({
-    routeTree: root.addChildren([onboarding, home, login]),
+    routeTree: root.addChildren([onboarding, home, login, yourShops]),
     history,
     context: {
       queryClient: workspace,
@@ -498,6 +503,29 @@ describe("OnboardingWizard", () => {
     })
     // The shell shows the new name: the session is read again.
     await waitFor(() => expect(sessionReads()).toBeGreaterThan(readsBefore))
+  })
+
+  it("leads Back from the first step to Your shops for a managed sign-in only", async () => {
+    installFetch()
+    renderWizard()
+    await screen.findByRole("heading", { name: "Your shop" })
+    expect(screen.queryByRole("button", { name: "Your shops" })).toBeNull()
+    cleanup()
+
+    authState.identity = {
+      kind: "managed",
+      email: "owner@example.test",
+      display_name: "Mariam Owner",
+    }
+    sessionRuntime.adopt(sessionPayload(false) as AuthUser, true)
+    const api = installFetch()
+    const { router } = renderWizard()
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Your shops" })
+    )
+    expect(await screen.findByText("Shops list")).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/your-shops")
+    expect(savedBodies(api.calls)).toEqual([])
   })
 
   it("shows a refused name under Your name and never treats it as a shop conflict", async () => {
@@ -717,8 +745,15 @@ describe("OnboardingWizard", () => {
     expect(screen.getByText("Phones, Accessories")).toBeInTheDocument()
     await user.click(screen.getByRole("radio", { name: /^General retail/ }))
     expect(screen.queryByText("Ready to start")).toBeNull()
+    expect(
+      screen.getByRole("switch", { name: "Track phones by IMEI" })
+    ).toBeInTheDocument()
     await user.click(screen.getByRole("radio", { name: /^Restaurant/ }))
     expect(screen.getByText("1 to 8")).toBeInTheDocument()
+    // A switch the type fixes is not offered.
+    expect(
+      screen.queryByRole("switch", { name: "Track phones by IMEI" })
+    ).toBeNull()
     await user.click(screen.getByRole("switch", { name: "Categories" }))
     // Without table service there are no tables to add.
     const tableService = screen.getByRole("switch", {

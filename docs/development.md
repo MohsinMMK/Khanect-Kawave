@@ -148,6 +148,7 @@ Open `http://127.0.0.1:15200/login` when both processes are ready.
 - Managed owners with incomplete onboarding enter `/onboarding` (business contacts, print defaults). Completed and legacy accounts enter Home.
 - Keep disposable credentials private; never reuse them in production.
 - Google sign-in locally: in Terminal 2, also export `KHANECT_PUBLIC_APP_URL='http://127.0.0.1:15200'`, `KHANECT_GOOGLE_CLIENT_ID` and `KHANECT_GOOGLE_CLIENT_SECRET` before starting the API. Read the secret with `read -r -s` as for the bootstrap password; it stays in your own shell only, never in a file, the repository or chat. The Google client must list the redirect URI `http://127.0.0.1:15200/api/auth/google/callback` (the Vite proxy forwards it to the API). Google signup also needs `KHANECT_REGISTRATION_ENABLED=true`, but not email. Console setup: [operations](operations.md#google-sign-in).
+- Sign-up locally: start `./scripts/e2e-local.sh --serve` with `KHANECT_REGISTRATION_ENABLED=true`, `KHANECT_EMAIL_MODE=local`, `KHANECT_PUBLIC_APP_URL=http://127.0.0.1:15200`, `KHANECT_EMAIL_FROM='Kawave <sandbox@example.test>'`, a fresh `KHANECT_EMAIL_OUTBOX_KEY="$(openssl rand -base64 32)"` and `KHANECT_EMAIL_SPOOL_DIR` set to an empty private folder (`mkdir -m 700`). Every email lands there as a file with its link; let a shop in with `khanect-shop-access` against the runtime’s database.
 
 ## Sample and reference data
 
