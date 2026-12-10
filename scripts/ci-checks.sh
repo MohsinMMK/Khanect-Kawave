@@ -52,10 +52,11 @@ case "$1" in
   python)
     python3 -m unittest discover -s "$repository_root/scripts/tests" -v
     ;;
-  # Every commit on every branch, so a secret removed later is still found.
+  # Every commit on every branch, merges included, so a secret removed later is
+  # still found. --redact hides the secret itself in the printed finding.
   secrets)
     cd "$repository_root"
-    gitleaks git --no-banner --redact
+    gitleaks git --no-banner --redact --verbose --log-opts="--full-history --all --remerge-diff"
     ;;
   security)
     bash "$repository_root/scripts/ci-checks.sh" secrets

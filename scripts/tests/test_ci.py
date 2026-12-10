@@ -662,7 +662,7 @@ class LocalCommandTests(unittest.TestCase):
             self.assertRegex(full_commands[5], r"^python3 \S+/scripts/ci-plan\.py --full$")
             self.assertRegex(full_commands[6], r"^python3 \S+/scripts/ci-shards\.py run-lanes --artifact-dir \S+/compiled$")
             self.assertIn("pnpm audit --json", full_commands)
-            self.assertIn("gitleaks git --no-banner --redact", full_commands)
+            self.assertIn("gitleaks git --no-banner --redact --verbose --log-opts=--full-history --all --remerge-diff", full_commands)
             self.assertEqual(full_commands[-1], "e2e-local ")
             self.assertNotIn("e2e-local ", quick_commands)
             self.assertIn("pnpm run lint", full_commands)

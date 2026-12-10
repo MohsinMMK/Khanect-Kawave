@@ -12,7 +12,7 @@ set -euo pipefail
 [[ "${VP_GIT_HOOKS:-1}" == 0 ]] && exit 0
 # The repository is public: a secret must be stopped before it is committed.
 if command -v gitleaks >/dev/null 2>&1; then
-  gitleaks git --pre-commit --staged --no-banner --redact --log-level error
+  gitleaks git --pre-commit --staged --no-banner --redact --verbose --log-level error
 else
   echo "pre-commit: gitleaks is not installed, so staged changes were not checked for secrets" >&2
 fi
