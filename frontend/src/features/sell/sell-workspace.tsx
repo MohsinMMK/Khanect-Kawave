@@ -1,6 +1,5 @@
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { useDefaultPeriod } from "@/lib/use-default-period"
-import { PostingDateNotice } from "@/components/posting-date-fields"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import type { TransactionDateInput } from "@/lib/transaction-date"
 import { cn } from "@/lib/utils"
@@ -34,8 +33,6 @@ import { MoneyText } from "@/components/money-text"
 import { SectionTitle } from "@/components/workspace-heading"
 import { ErrorAlert } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
-import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Toggle } from "@/components/ui/toggle"
 import { Spinner } from "@/components/ui/spinner"
@@ -83,7 +80,7 @@ import type {
   SellService,
   SellVariant,
 } from "@/lib/types"
-import { SellCart, type CartLine } from "./sell-cart"
+import { type CartLine } from "./sell-cart"
 import {
   addonDraft,
   addonsComplete,
@@ -98,7 +95,6 @@ import {
 } from "./item-options"
 import { SellAddonPanel } from "./sell-addon-panel"
 import { SellQuickKeys } from "./sell-quick-keys"
-import { SellTableService } from "./sell-table-service"
 import {
   accessoryLineAtPrice,
   ARCHIVED_PRODUCT_ITEM_MESSAGE,
@@ -153,7 +149,6 @@ import {
   clearResolvedRepeats,
   isCreditLimitRejection,
   isStalePromotionPreview,
-  lineAmount,
   saleCanPost,
   saleChargesInput,
   saleReviewItems,
@@ -168,18 +163,10 @@ import {
 } from "./sale-channel"
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
 import {
-  SellCheckoutCustomer,
-  SellMoreDetails,
-  SellPostingReview,
-} from "./sell-checkout-sections"
-import { SaleChargeFields } from "./sale-charge-fields"
-import { SaleSplitBill } from "./sale-split-bill"
-import {
   PAGE_SCAN_ID,
   SellBarcodeScanField,
   SellPageScanField,
 } from "./sell-scan-fields"
-import { SalePaymentFields } from "./sale-payment-fields"
 import { useDefaultSaleTill } from "./use-default-sale-till"
 import { SaleLoadingBody } from "./sale-sheet-parts"
 import { SellPageSurface } from "./sell-page-surface"
@@ -213,11 +200,7 @@ import { fetchPosHeldCart, fetchSaleKitchenTickets } from "@/lib/api"
 import { sessionRuntime } from "@/lib/session-runtime"
 import { heldCartContent, resumeHeldCart } from "./held-cart-content"
 import { tableTitle } from "./kitchen-note"
-import {
-  kitchenTicketChanges,
-  printKitchenTickets,
-  printKitchenTicket,
-} from "./kitchen-ticket"
+import { printKitchenTickets } from "./kitchen-ticket"
 import { useHeldCart, heldCartConflict } from "./use-held-cart"
 import { HeldCartsList } from "./held-carts-list"
 import { useHeldCartPages } from "./use-held-cart-pages"
@@ -232,7 +215,7 @@ import { useSaleOrder } from "./use-sale-order"
 import { useSalePayment } from "./use-sale-payment"
 import { useScanDraft } from "./use-scan-draft"
 import { SellEntryMenu, SellSaleHelp } from "./sell-entry-menu"
-import { SellCartBar, SellCompletionBody } from "./sell-cart-bar"
+import { SellCartBar } from "./sell-cart-bar"
 import { SellSaleAlerts } from "./sell-sale-alerts"
 import { useSellItemTab } from "./use-sell-item-tab"
 import { useSellBrowse } from "./use-sell-browse"
@@ -240,6 +223,8 @@ import { useSellCards } from "./use-sell-cards"
 import { useSaleChoices } from "./use-sale-choices"
 import { useSaleAmounts } from "./use-sale-amounts"
 import { useMoreDetails } from "./use-more-details"
+import { SellReviewStep } from "./sell-review-step"
+import { SellCartPane } from "./sell-cart-pane"
 
 export function SellWorkspace({
   open,
@@ -325,10 +310,8 @@ export function SellWorkspace({
     setServiceChargeRemoved,
     tip,
     setTip,
-    kitchenSent,
     setKitchenSent,
     invalidNotes,
-    orderTypes,
   } = saleOrder
   const {
     servicesOn,
@@ -780,15 +763,11 @@ export function SellWorkspace({
   })
   const {
     draftGross,
-    itemsNet,
     cartSettled,
     promotionPreview,
     shopServiceChargePercent,
-    serviceChargeOffered,
     chargeAmounts,
-    tipError,
     draftNet,
-    promotionRunning,
     discountError,
     discountReasonShown,
   } = amounts
@@ -2213,24 +2192,24 @@ export function SellWorkspace({
       onChange: setPeriodId,
       locked: checkoutPending || !open,
     })
-  const { setMoreDetailsOpen, moreDetailsExpanded, moreDetailsSummary } =
-    useMoreDetails({
-      periods,
-      periodId,
-      periodUnavailable,
-      openPeriodOptions,
-      transactionDate,
-      checkoutStep,
-      memo,
-      warrantyId,
-      discount,
-      discountError,
-      discountReasonShown,
-      manualDiscountReason,
-      creditOverrideReason,
-      creditReasonRequested,
-      user,
-    })
+  const moreDetails = useMoreDetails({
+    periods,
+    periodId,
+    periodUnavailable,
+    openPeriodOptions,
+    transactionDate,
+    checkoutStep,
+    memo,
+    warrantyId,
+    discount,
+    discountError,
+    discountReasonShown,
+    manualDiscountReason,
+    creditOverrideReason,
+    creditReasonRequested,
+    user,
+  })
+  const { setMoreDetailsOpen } = moreDetails
   const loading =
     periods.isPending ||
     parties.isPending ||
@@ -2239,15 +2218,7 @@ export function SellWorkspace({
     cash.isPending ||
     settings.isPending
 
-  const {
-    remainingBalance,
-    nextAmount,
-    nextSettlement,
-    canApplyPayment,
-    pendingPayment,
-    paymentForReview,
-    postingSettlement,
-  } = salePaymentDraft({
+  const paymentDraft = salePaymentDraft({
     draftNet,
     settlement,
     nextPaymentAmount,
@@ -2255,6 +2226,13 @@ export function SellWorkspace({
     cashReceived,
     checkoutStep,
   })
+  const {
+    nextAmount,
+    nextSettlement,
+    pendingPayment,
+    paymentForReview,
+    postingSettlement,
+  } = paymentDraft
   const tenderTotal = settlementsDraftTotal(postingSettlement, true)
   const zeroNet = draftNet !== null && moneyEqual(draftNet, zeroMoney())
   const hasOnAccount = Boolean(postingSettlement.on_account.trim())
@@ -3314,325 +3292,102 @@ export function SellWorkspace({
             </div>
           }
           cart={
-            <div className="flex min-w-0 flex-col gap-4">
-              {checkoutStep === 0 && tableService ? (
-                <SellTableService
-                  disabled={held.pending || resumePending}
-                  orderType={orderType}
-                  orderTypes={orderTypes}
-                  onOrderTypeChange={setOrderType}
-                  channelsOffered={channelsOffered}
-                  saleChannel={saleChannel}
-                  switchChannel={switchChannel}
-                  tableLabel={tableLabel}
-                  onTableLabelChange={setTableLabel}
-                  openTableOrders={openTableOrders}
-                  onTablesOpen={() => void heldPages.refetch()}
-                  guests={guests}
-                  setGuests={setGuests}
-                  canReprint={kitchenSent.length > 0}
-                  onReprint={() =>
-                    void printKitchenTicket({
-                      changes: kitchenTicketChanges([], kitchenSent),
-                      tableLabel,
-                      orderType,
-                      title: "Kitchen · reprint",
-                      customerName: partyId
-                        ? customerOptions.find(
-                            (customer) => customer.value === partyId
-                          )?.label
-                        : undefined,
-                    })
-                  }
-                />
-              ) : null}
-              {checkoutStep === 0 && partyId ? (
-                <div className="flex min-w-0 items-center justify-between gap-3">
-                  <p className="min-w-0 truncate text-sm">
-                    <span className="text-muted-foreground">Selling to </span>
-                    <bdi className="font-medium">
-                      {customerOptions.find(
-                        (customer) => customer.value === partyId
-                      )?.label ?? "the chosen customer"}
-                    </bdi>
-                  </p>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={checkoutPending || pendingPartyId !== null}
-                    onClick={() => void changeCustomer("")}
-                  >
-                    Remove customer
-                  </Button>
-                </div>
-              ) : null}
-              <fieldset
-                // A cart line saving on its own keeps its fields, and the
-                // seller's focus; everything else waits on checkoutPending.
-                disabled={checkoutPending && !cartEditPending}
-                className="min-w-0"
-              >
-                {postedSale ? (
-                  <SellCompletionBody
-                    postedSale={postedSale}
-                    changeDue={changeDue}
+            <SellCartPane
+              saleOrder={saleOrder}
+              checkoutStep={checkoutStep}
+              tablesLocked={held.pending || resumePending}
+              channelsOffered={channelsOffered}
+              saleChannel={saleChannel}
+              switchChannel={switchChannel}
+              openTableOrders={openTableOrders}
+              onTablesOpen={() => void heldPages.refetch()}
+              partyId={partyId}
+              customerName={
+                partyId
+                  ? customerOptions.find(
+                      (customer) => customer.value === partyId
+                    )?.label
+                  : undefined
+              }
+              pendingPartyId={pendingPartyId}
+              onRemoveCustomer={() => void changeCustomer("")}
+              checkoutPending={checkoutPending}
+              cartEditPending={cartEditPending}
+              onCartEditPending={handleCartEditPending}
+              postedSale={postedSale}
+              changeDue={changeDue}
+              lines={lines}
+              promotionReviewRequired={promotionReviewRequired}
+              removeLine={removeLine}
+              confirmLine={confirmLine}
+              saveAccessoryEdit={saveAccessoryEdit}
+              saveServiceEdit={saveServiceEdit}
+              saveDeviceEdit={saveDeviceEdit}
+              saveLineNote={saveLineNote}
+              markNoteInvalid={markNoteInvalid}
+              devicesShown={capabilities.device_identity}
+              variantImages={variantImages}
+              addonItems={addonItems}
+              addons={addons}
+              lineAddonPanel={lineAddonPanel}
+              onLineAddons={onLineAddons}
+              review={
+                checkoutStep === 1 && !postedSale ? (
+                  <SellReviewStep
+                    amounts={amounts}
+                    saleOrder={saleOrder}
+                    salePayment={salePayment}
+                    paymentDraft={paymentDraft}
+                    saleDetails={saleDetails}
+                    moreDetails={moreDetails}
+                    salePosting={salePosting}
+                    user={user}
+                    canOverridePrice={canOverridePrice}
+                    lines={lines}
+                    setLines={setLines}
+                    transactionDate={transactionDate}
+                    settlement={settlement}
+                    setSettlement={setSettlement}
+                    tenderTotal={tenderTotal}
+                    zeroNet={zeroNet}
+                    hasOnAccount={hasOnAccount}
+                    paymentReviewItems={paymentReviewItems}
+                    applyNextPayment={applyNextPayment}
+                    removePayment={removePayment}
+                    sessions={cash.data ?? []}
+                    savedTillMissing={
+                      savedTillUnavailable && cashTillSelectionMissing
+                    }
+                    requireTillSelection={
+                      resumedTillNeedsSelection &&
+                      Boolean(postingSettlement.cash.trim())
+                    }
+                    onTillChosen={markTillTouched}
+                    partyId={partyId}
+                    pendingPartyId={pendingPartyId}
+                    onCustomerChange={(next) => void changeCustomer(next)}
+                    parties={parties.data ?? []}
+                    customerOptions={customerOptions}
+                    periodId={periodId}
+                    periodUnavailable={periodUnavailable}
+                    onPeriodChange={(value) => {
+                      markPeriodTouched()
+                      setReviewPeriodLabel(undefined)
+                      setPeriodId(value)
+                    }}
+                    openPeriodOptions={openPeriodOptions}
+                    reviewPeriodLabel={reviewPeriodLabel}
+                    warrantiesOn={capabilities.warranties}
+                    warrantyPolicies={warranties.data}
+                    checkoutPending={checkoutPending}
+                    canPost={canPost}
+                    postingErrorShown={
+                      !promotionReviewRequired && !heldPostingConflict
+                    }
                   />
-                ) : checkoutStep === 0 ? (
-                  <section
-                    aria-labelledby="sale-cart-heading"
-                    className="flex min-w-0 flex-col gap-4"
-                  >
-                    <div className="flex items-center gap-2">
-                      <SectionTitle id="sale-cart-heading">
-                        Your cart
-                      </SectionTitle>
-                    </div>
-                    {lines.length === 0 ? (
-                      <Empty variant="compact">
-                        <EmptyHeader>
-                          <EmptyTitle>No items yet</EmptyTitle>
-                        </EmptyHeader>
-                      </Empty>
-                    ) : (
-                      <SellCart
-                        lines={lines}
-                        lineAmount={lineAmount}
-                        onRemove={removeLine}
-                        onConfirm={confirmLine}
-                        onSaveAccessory={saveAccessoryEdit}
-                        onSaveService={saveServiceEdit}
-                        onSaveDevice={saveDeviceEdit}
-                        locked={checkoutPending || promotionReviewRequired}
-                        onEditPendingChange={handleCartEditPending}
-                        devicesShown={capabilities.device_identity}
-                        onSaveNote={tableService ? saveLineNote : undefined}
-                        onNoteInvalid={
-                          tableService ? markNoteInvalid : undefined
-                        }
-                        images={variantImages}
-                        addonItems={addonItems}
-                        addonsOpenKey={
-                          addons?.place === "line"
-                            ? (addons.lineKey ?? null)
-                            : null
-                        }
-                        addonPanel={lineAddonPanel()}
-                        onAddons={onLineAddons}
-                      />
-                    )}
-                  </section>
-                ) : null}
-                {checkoutStep === 1 && !postedSale ? (
-                  <section className="flex flex-col gap-4">
-                    {!attemptedReview ? (
-                      <PostingDateNotice date={transactionDate} />
-                    ) : null}
-                    {uncertain ? (
-                      <Alert variant="warning">
-                        <AlertTitle>
-                          We couldn’t confirm the sale was saved
-                        </AlertTitle>
-                        <AlertDescription>
-                          The sale may already be saved. Keep this review open
-                          and try again to get its receipt — it won’t be saved
-                          twice. Items and payment stay locked until the result
-                          is confirmed.
-                        </AlertDescription>
-                      </Alert>
-                    ) : null}
-                    <header className="flex flex-col gap-1">
-                      <SectionTitle>Payment</SectionTitle>
-                      <p className="text-sm text-muted-foreground">
-                        Payments must add up to the total. For card payments
-                        enter the terminal reference, never the card number.
-                      </p>
-                    </header>
-                    {tableService ? (
-                      <SaleChargeFields
-                        itemsNet={itemsNet}
-                        serviceChargePercent={
-                          serviceChargeOffered ? shopServiceChargePercent : null
-                        }
-                        serviceChargeOn={!serviceChargeRemoved}
-                        onServiceChargeChange={(on) =>
-                          setServiceChargeRemoved(!on)
-                        }
-                        serviceCharge={chargeAmounts?.serviceCharge ?? null}
-                        tip={tip}
-                        onTipChange={setTip}
-                        tipError={tipError}
-                        disabled={checkoutPending || uncertain}
-                      />
-                    ) : null}
-                    <div className="flex items-center justify-between gap-4 border-b pb-3 text-lg font-medium">
-                      <span>Amount due</span>
-                      {draftNet ? (
-                        <MoneyText value={draftNet} />
-                      ) : discountError ? (
-                        "Fix the manual discount."
-                      ) : tipError ? (
-                        "Fix the tip."
-                      ) : (
-                        "Checking total…"
-                      )}
-                    </div>
-
-                    <SellCheckoutCustomer
-                      customerId={pendingPartyId ?? partyId}
-                      refreshing={pendingPartyId !== null}
-                      pending={checkoutPending}
-                      onCustomerChange={(value) =>
-                        void changeCustomer(value ?? "")
-                      }
-                      parties={parties.data ?? []}
-                      canAddCustomer={can(user, "party_write")}
-                      lines={lines}
-                      onConfirmPrice={(key) =>
-                        setLines((current) =>
-                          current.map((item) =>
-                            item.key === key
-                              ? {
-                                  ...item,
-                                  price_needs_confirmation: false,
-                                }
-                              : item
-                          )
-                        )
-                      }
-                    />
-                    {savedTillUnavailable && cashTillSelectionMissing ? (
-                      <Alert variant="warning">
-                        <AlertTitle>Choose an open till</AlertTitle>
-                        <AlertDescription>
-                          The saved till is closed or unavailable. Choose an
-                          open till, or replace the cash payment.
-                        </AlertDescription>
-                      </Alert>
-                    ) : null}
-                    {zeroNet ? (
-                      <p className="text-sm text-foreground/80">
-                        Discount covers the full sale. No payment is needed.
-                      </p>
-                    ) : null}
-                    {tableService &&
-                    draftNet &&
-                    remainingBalance &&
-                    moneyPositive(remainingBalance) ? (
-                      <SaleSplitBill
-                        key={`${draftNet}:${lines.map((line) => line.key).join(",")}`}
-                        amountDue={draftNet}
-                        remaining={remainingBalance}
-                        lines={lines}
-                        guests={
-                          orderType === "dine_in"
-                            ? parseSaleGuests(guests)
-                            : null
-                        }
-                        onUse={setNextPaymentAmount}
-                        disabled={checkoutPending || uncertain}
-                      />
-                    ) : null}
-                    {!zeroNet || appliedPayments.length > 0 ? (
-                      <SalePaymentFields
-                        totalError={discountError}
-                        value={settlement}
-                        onChange={(next) => {
-                          if (
-                            next.cash_session_id !== settlement.cash_session_id
-                          )
-                            markTillTouched()
-                          setSettlement(next)
-                        }}
-                        method={paymentMethod}
-                        onMethodChange={(method) => {
-                          setPaymentMethod(method)
-                          setNextPaymentAmount(null)
-                          setCashReceived("")
-                        }}
-                        amount={nextAmount}
-                        onAmountChange={setNextPaymentAmount}
-                        remaining={remainingBalance}
-                        canApply={canApplyPayment}
-                        onApply={applyNextPayment}
-                        appliedPayments={appliedPayments}
-                        onRemove={removePayment}
-                        received={cashReceived}
-                        onReceivedChange={setCashReceived}
-                        sessions={cash.data ?? []}
-                        requireTillSelection={
-                          resumedTillNeedsSelection &&
-                          Boolean(postingSettlement.cash.trim())
-                        }
-                      />
-                    ) : null}
-                    <SellMoreDetails
-                      open={moreDetailsExpanded}
-                      onOpenChange={setMoreDetailsOpen}
-                      summary={moreDetailsSummary}
-                      warrantiesOn={capabilities.warranties}
-                      warrantyPolicies={warranties.data}
-                      warrantyId={warrantyId}
-                      onWarrantyChange={setWarrantyId}
-                      discount={discount}
-                      onDiscountChange={setDiscount}
-                      discountError={discountError}
-                      promotionRunning={promotionRunning}
-                      canOverridePrice={canOverridePrice}
-                      discountReasonShown={discountReasonShown}
-                      manualDiscountReason={manualDiscountReason}
-                      onManualDiscountReasonChange={setManualDiscountReason}
-                      creditOverrideShown={
-                        hasOnAccount && user?.role === "owner"
-                      }
-                      creditOverrideReason={creditOverrideReason}
-                      onCreditOverrideReasonChange={setCreditOverrideReason}
-                      transactionDate={transactionDate}
-                      pending={checkoutPending}
-                      periodUnavailable={periodUnavailable}
-                      periodId={periodId}
-                      onPeriodChange={(value) => {
-                        markPeriodTouched()
-                        setReviewPeriodLabel(undefined)
-                        setPeriodId(value)
-                      }}
-                      openPeriodOptions={openPeriodOptions}
-                      reviewPeriodLabel={reviewPeriodLabel}
-                      memo={memo}
-                      onMemoChange={setMemo}
-                    />
-                    <SellPostingReview
-                      attemptedReview={attemptedReview}
-                      reviewDate={transactionDate.reviewDate}
-                      openPeriodOptions={openPeriodOptions}
-                      periodId={periodId}
-                      reviewPeriodLabel={reviewPeriodLabel}
-                      customerOptions={customerOptions}
-                      partyId={partyId}
-                      lines={lines}
-                      draftGross={draftGross}
-                      chargeAmounts={chargeAmounts}
-                      serviceChargePercent={shopServiceChargePercent}
-                      draftNet={draftNet}
-                      tenderTotal={tenderTotal}
-                      paymentReviewItems={paymentReviewItems}
-                      canPost={canPost}
-                      hasOnAccount={hasOnAccount}
-                    />
-                    {!uncertain &&
-                    !promotionReviewRequired &&
-                    !heldPostingConflict &&
-                    salePosting.error ? (
-                      <ErrorAlert error={salePosting.error} />
-                    ) : null}
-                    <p className="text-xs text-muted-foreground">
-                      If the connection drops, keep this sale open and try again
-                      — it won’t be saved twice.
-                    </p>
-                  </section>
-                ) : null}
-              </fieldset>
-            </div>
+                ) : null
+              }
+            />
           }
           cartBar={
             <SellCartBar
