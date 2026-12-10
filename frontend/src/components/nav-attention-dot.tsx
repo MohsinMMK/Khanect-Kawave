@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge"
+import { useT } from "@/lib/i18n/i18n"
 
 /**
  * Where the quiet attention dot (9 Dec 2026) sits. These are the shell's
@@ -50,4 +51,10 @@ export function NavAttentionDot({
     case "menu":
       return <Badge variant="dot" aria-hidden="true" className="ms-auto" />
   }
+}
+
+/** Screen-reader words that follow a name with something waiting. */
+export function AttentionText() {
+  const t = useT()
+  return <span className="sr-only">{`, ${t("shell.needsAttention")}`}</span>
 }

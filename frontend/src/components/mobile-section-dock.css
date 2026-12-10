@@ -1,10 +1,10 @@
 /*
  * How a page's task action bar stacks with the phone section dock. The dock
- * (`MobileSectionDock` in app-shell.tsx) and the bar (`TaskActionBar`) style
- * themselves with utilities and the shared `dock-surface`; what stays here
- * reaches across the page and cannot sit on either element: the bar's width
- * follows the dock's tab count, it rests above the dock, and the page leaves
- * room under its last field for both.
+ * (`MobileSectionDock` in mobile-section-dock.tsx) and the bar
+ * (`TaskActionBar`) style themselves with utilities and the shared
+ * `dock-surface`; what stays here reaches across the page and cannot sit on
+ * either element: the bar's width follows the dock's tab count, it rests
+ * above the dock, and the page leaves room under its last field for both.
  */
 @media screen and (max-width: 767px) {
   .page-frame:has(
