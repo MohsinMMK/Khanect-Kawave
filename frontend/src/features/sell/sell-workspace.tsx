@@ -1,19 +1,11 @@
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
 import { defaultPeriodId, useDefaultPeriod } from "@/lib/use-default-period"
-import {
-  PostingDateFields,
-  PostingDateNotice,
-} from "@/components/posting-date-fields"
+import { PostingDateNotice } from "@/components/posting-date-fields"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import type { TransactionDateInput } from "@/lib/transaction-date"
 import { cn } from "@/lib/utils"
 import { useSellView } from "@/lib/appearance-context"
 import { RecordPanel } from "@/components/ui/record-panel"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
 import {
   InputGroup,
   InputGroupInput,
@@ -71,7 +63,6 @@ import {
 } from "@/components/ui/alert-dialog"
 import { AppSelect } from "@/components/app-select"
 import { RecordAddFooter } from "@/components/record-add-sheet"
-import { RecordFieldRow, RecordFieldSection } from "@/components/record-profile"
 import { AmountFigure, MoneyText } from "@/components/money-text"
 import { SectionTitle } from "@/components/workspace-heading"
 import {
@@ -236,6 +227,7 @@ import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import { QuantityStepper } from "@/components/quantity-stepper"
 import {
   SellCheckoutCustomer,
+  SellMoreDetails,
   SellPostingReview,
 } from "./sell-checkout-sections"
 import { SaleChargeFields } from "./sale-charge-fields"
@@ -4763,169 +4755,41 @@ export function SellWorkspace({
                         }
                       />
                     ) : null}
-                    <Collapsible
+                    <SellMoreDetails
                       open={moreDetailsExpanded}
                       onOpenChange={setMoreDetailsOpen}
-                    >
-                      <div className="flex flex-wrap items-center gap-x-2">
-                        <CollapsibleTrigger
-                          render={
-                            <Button type="button" variant="ghost" size="sm" />
-                          }
-                        >
-                          More details
-                        </CollapsibleTrigger>
-                        {!moreDetailsExpanded ? (
-                          <span className="text-sm text-muted-foreground">
-                            {moreDetailsSummary}
-                          </span>
-                        ) : null}
-                      </div>
-                      <CollapsibleContent className="mt-3">
-                        <RecordFieldSection title="Sale details">
-                          {capabilities.warranties ? (
-                            <RecordFieldRow
-                              label="Warranty terms"
-                              htmlFor="sell-warranty"
-                            >
-                              <AppSelect
-                                id="sell-warranty"
-                                value={warrantyId}
-                                onChange={setWarrantyId}
-                                placeholder="Default warranty terms"
-                                options={(warranties.data ?? []).map(
-                                  (policy) => ({
-                                    value: policy.id,
-                                    label: policy.name,
-                                  })
-                                )}
-                              />
-                              <FieldDescription>
-                                Saved with the sale.
-                              </FieldDescription>
-                            </RecordFieldRow>
-                          ) : null}
-                          <RecordFieldRow
-                            label="Manual discount"
-                            htmlFor="discount"
-                            invalid={Boolean(discountError)}
-                          >
-                            <Input
-                              id="discount"
-                              inputMode="decimal"
-                              aria-invalid={Boolean(discountError)}
-                              aria-describedby={
-                                discountError
-                                  ? "sell-discount-error"
-                                  : undefined
-                              }
-                              value={discount}
-                              onChange={(event) =>
-                                setDiscount(event.target.value)
-                              }
-                              autoComplete="off"
-                            />
-                            <FieldDescription>
-                              {!promotionRunning
-                                ? "A manual discount replaces automatic promotions."
-                                : canOverridePrice
-                                  ? "A promotion applies. A manual discount replaces it."
-                                  : "A promotion applies, so you can't add a manual discount."}
-                            </FieldDescription>
-                            {discountError ? (
-                              <FieldError id="sell-discount-error">
-                                {discountError}
-                              </FieldError>
-                            ) : null}
-                          </RecordFieldRow>
-                          {discountReasonShown ? (
-                            <RecordFieldRow
-                              label="Promotion replacement reason"
-                              htmlFor="manual-discount-reason"
-                            >
-                              <Input
-                                id="manual-discount-reason"
-                                value={manualDiscountReason}
-                                onChange={(event) =>
-                                  setManualDiscountReason(event.target.value)
-                                }
-                                maxLength={500}
-                                autoComplete="off"
-                              />
-                              <FieldDescription>
-                                Required to replace the promotion.
-                              </FieldDescription>
-                            </RecordFieldRow>
-                          ) : null}
-                          {hasOnAccount && user?.role === "owner" ? (
-                            <RecordFieldRow
-                              label="Reason for extra credit"
-                              htmlFor="sale-credit-override"
-                            >
-                              <Input
-                                id="sale-credit-override"
-                                value={creditOverrideReason}
-                                onChange={(event) =>
-                                  setCreditOverrideReason(event.target.value)
-                                }
-                                maxLength={500}
-                                autoComplete="off"
-                              />
-                              <FieldDescription>
-                                Leave blank normally. Needed only when the owner
-                                allows an on-account sale above the customer’s
-                                limit.
-                              </FieldDescription>
-                            </RecordFieldRow>
-                          ) : null}
-                        </RecordFieldSection>
-                        <div className="mt-4">
-                          <PostingDateFields
-                            date={transactionDate}
-                            idPrefix="sell"
-                            pending={checkoutPending}
-                          />
-                        </div>
-                        <div className="mt-4">
-                          <RecordFieldSection title="Other details">
-                            <RecordFieldRow
-                              label="Accounting period"
-                              htmlFor="sell-period"
-                            >
-                              <AppSelect
-                                id="sell-period"
-                                value={periodUnavailable ? "" : periodId}
-                                onChange={(value) => {
-                                  markPeriodTouched()
-                                  setReviewPeriodLabel(undefined)
-                                  setPeriodId(value)
-                                }}
-                                placeholder="Open period"
-                                options={openPeriodOptions}
-                              />
-                              {periodUnavailable ? (
-                                <FieldDescription>
-                                  {reviewPeriodLabel
-                                    ? `Chosen accounting period: ${reviewPeriodLabel}. It is unavailable; choose another period to continue.`
-                                    : "The chosen accounting period is no longer open; choose another period to continue."}
-                                </FieldDescription>
-                              ) : null}
-                            </RecordFieldRow>
-                            <RecordFieldRow label="Memo" htmlFor="sale-memo">
-                              <Input
-                                id="sale-memo"
-                                value={memo}
-                                onChange={(event) =>
-                                  setMemo(event.target.value)
-                                }
-                                maxLength={500}
-                                autoComplete="off"
-                              />
-                            </RecordFieldRow>
-                          </RecordFieldSection>
-                        </div>
-                      </CollapsibleContent>
-                    </Collapsible>
+                      summary={moreDetailsSummary}
+                      warrantiesOn={capabilities.warranties}
+                      warrantyPolicies={warranties.data}
+                      warrantyId={warrantyId}
+                      onWarrantyChange={setWarrantyId}
+                      discount={discount}
+                      onDiscountChange={setDiscount}
+                      discountError={discountError}
+                      promotionRunning={promotionRunning}
+                      canOverridePrice={canOverridePrice}
+                      discountReasonShown={discountReasonShown}
+                      manualDiscountReason={manualDiscountReason}
+                      onManualDiscountReasonChange={setManualDiscountReason}
+                      creditOverrideShown={
+                        hasOnAccount && user?.role === "owner"
+                      }
+                      creditOverrideReason={creditOverrideReason}
+                      onCreditOverrideReasonChange={setCreditOverrideReason}
+                      transactionDate={transactionDate}
+                      pending={checkoutPending}
+                      periodUnavailable={periodUnavailable}
+                      periodId={periodId}
+                      onPeriodChange={(value) => {
+                        markPeriodTouched()
+                        setReviewPeriodLabel(undefined)
+                        setPeriodId(value)
+                      }}
+                      openPeriodOptions={openPeriodOptions}
+                      reviewPeriodLabel={reviewPeriodLabel}
+                      memo={memo}
+                      onMemoChange={setMemo}
+                    />
                     <SellPostingReview
                       attemptedReview={attemptedReview}
                       reviewDate={transactionDate.reviewDate}
