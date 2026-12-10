@@ -7,10 +7,6 @@ use crate::error::AppError;
 
 const DATABASE_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(2);
 pub const DATABASE_PING_TIMEOUT: Duration = Duration::from_secs(2);
-/// Owned postgres:18.6 leaves `max_connections` at 100. Lane A budget:
-/// legacy pool owns 5 of the 20-connection ceiling, worst case 18 in use
-/// (see `crate::tenancy::pool_budget_doc`).
-const DATABASE_MAX_CONNECTIONS: u32 = 5;
 
 /// Dedicated control-plane schema. All control tables and the control
 /// migration ledger live here; sibling lanes share this contract.
@@ -24,7 +20,7 @@ pub const LEGACY_PUBLIC_SCHEMA: &str = "public";
 pub struct DbUrlError;
 
 /// Build a lazy pool with an explicit ceiling from the same DATABASE_URL.
-/// Used for control/tenant/test pools so the 20-connection budget is exact.
+/// Used for control/tenant/test pools so the connection budget is exact.
 pub fn connect_pool_with_max(
     database_url: &str,
     max_connections: u32,
@@ -79,7 +75,7 @@ pub fn connect_database(database_url: Option<&str>) -> DatabaseState {
                 .options([("search_path", LEGACY_PUBLIC_SCHEMA)])
                 .options(crate::config::request_pool_session_limits());
             let pool = PgPoolOptions::new()
-                .max_connections(DATABASE_MAX_CONNECTIONS)
+                .max_connections(crate::tenancy::LEGACY_POOL_MAX)
                 .acquire_timeout(DATABASE_ACQUIRE_TIMEOUT)
                 .connect_lazy_with(options);
             DatabaseState::Configured(pool)

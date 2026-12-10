@@ -133,7 +133,7 @@ mod live {
     use tower::ServiceExt;
 
     use crate::db::DatabaseState;
-    use crate::tenancy::{CanonicalRole, ProvisionOutcome, TenantContext};
+    use crate::tenancy::{CanonicalRole, ProvisionOutcome, TENANT_CACHE_MAX, TenantContext};
     use crate::test_support::{LIVE_DB, OwnedTestPostgres, json_request, send};
     use crate::{AppState, app};
 
@@ -911,18 +911,6 @@ mod live {
             .await
             .expect("sweep");
         let _ = swept;
-
-        // Pool budget arithmetic including the dedicated provision connection.
-        assert_eq!(
-            crate::tenancy::CONTROL_POOL_MAX
-                + crate::tenancy::LEGACY_POOL_MAX
-                + crate::tenancy::TENANT_POOL_MAX * crate::tenancy::TENANT_CACHE_MAX as u32
-                + crate::tenancy::PROVISION_CONNECTIONS,
-            17
-        );
-        const {
-            assert!(17 <= crate::tenancy::TOTAL_CONNECTION_BUDGET);
-        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -933,7 +921,9 @@ mod live {
         let pool = postgres.migrated_pool().await;
         let base: sqlx::postgres::PgConnectOptions = postgres.url.parse().expect("base options");
         let registry = crate::tenancy::TenantRegistry::new();
-        let ids: Vec<String> = (0..5).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        let ids: Vec<String> = (0..TENANT_CACHE_MAX + 1)
+            .map(|_| uuid::Uuid::new_v4().to_string())
+            .collect();
         for (index, id) in ids.iter().enumerate() {
             crate::tenancy::provision_business_with_id(
                 &pool,
@@ -946,24 +936,30 @@ mod live {
             .expect("provision");
         }
 
-        // Hold four leases: cache is full and every slot is leased.
+        // Every slot is leased: the cache is full of busy shops.
+        let extra = &ids[TENANT_CACHE_MAX];
         let l0 = registry.acquire(&pool, &base, &ids[0]).await.expect("l0");
         let l1 = registry.acquire(&pool, &base, &ids[1]).await.expect("l1");
-        let l2 = registry.acquire(&pool, &base, &ids[2]).await.expect("l2");
-        let l3 = registry.acquire(&pool, &base, &ids[3]).await.expect("l3");
+        let mut others = Vec::new();
+        for id in &ids[2..TENANT_CACHE_MAX] {
+            others.push(registry.acquire(&pool, &base, id).await.expect("lease"));
+        }
         let l1_pool = l1.pool().clone();
         let l0_pool = l0.pool().clone();
 
-        // Fifth business while all slots are leased: 503, never eviction.
+        // One more business while all slots are leased: 503, never eviction.
         let saturated = registry
-            .acquire(&pool, &base, &ids[4])
+            .acquire(&pool, &base, extra)
             .await
             .expect_err("fully leased cache must saturate");
         assert_eq!(saturated.code, "pool_saturated");
 
         // Release one lease; the next acquire evicts exactly that idle slot.
         drop(l1);
-        let l4 = registry.acquire(&pool, &base, &ids[4]).await.expect("l4");
+        let admitted = registry
+            .acquire(&pool, &base, extra)
+            .await
+            .expect("admitted");
         assert!(l1_pool.is_closed(), "evicted idle pool is closed");
         assert!(
             !l0_pool.is_closed(),
@@ -971,7 +967,7 @@ mod live {
         );
         let cached = registry.cached_businesses().await;
         assert!(!cached.contains(&ids[1]));
-        assert!(cached.contains(&ids[4]));
+        assert!(cached.contains(extra));
 
         // Concurrent same-business acquires singleflight to one cached pool.
         let mut handles = Vec::new();
@@ -995,10 +991,9 @@ mod live {
         assert_eq!(leases.len(), 8);
         drop(leases);
         drop(l0);
-        drop(l2);
-        drop(l3);
-        drop(l4);
-        assert_eq!(registry.cached_businesses().await.len(), 4);
+        drop(others);
+        drop(admitted);
+        assert_eq!(registry.cached_businesses().await.len(), TENANT_CACHE_MAX);
 
         // Unknown business never selects a pool (401, not a fallback).
         let unknown = uuid::Uuid::new_v4().to_string();
@@ -1813,8 +1808,10 @@ mod live {
         migrated.close().await;
         let base: sqlx::postgres::PgConnectOptions = postgres.url.parse().expect("base options");
         let registry = crate::tenancy::TenantRegistry::new();
-        // Four businesses fill the tenant cache completely.
-        let ids: Vec<String> = (0..4).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        // Enough businesses to fill the tenant cache completely.
+        let ids: Vec<String> = (0..TENANT_CACHE_MAX)
+            .map(|_| uuid::Uuid::new_v4().to_string())
+            .collect();
         for (index, id) in ids.iter().enumerate() {
             crate::tenancy::provision_business_with_id(
                 &pool,
@@ -1845,7 +1842,7 @@ mod live {
         let legacy =
             crate::db::connect_pool_with_max(&postgres.url, crate::tenancy::LEGACY_POOL_MAX)
                 .expect("legacy");
-        // Hold every lease and every connection: 4 cached pools x 2.
+        // Hold every lease and every connection: all the cached shops busy at once.
         let mut leases = Vec::new();
         for id in &ids {
             leases.push(registry.acquire(&pool, &base, id).await.expect("lease"));
@@ -1860,7 +1857,7 @@ mod live {
             .await
             .expect("provision conn live");
         assert_eq!(provision_ping, 1);
-        // Hold worst-case checkouts: 3 control + 5 legacy + 8 tenant + 1 provision.
+        // Hold the worst case; only the sweep's one-off connection is missing.
         let mut held = Vec::new();
         for _ in 0..crate::tenancy::CONTROL_POOL_MAX {
             held.push(control.acquire().await.expect("control conn"));
@@ -1876,29 +1873,35 @@ mod live {
         let during = backend_count(&pool).await;
         let opened = during - before;
         assert_eq!(
-            opened, 17,
-            "measured live backends must equal held checkouts (3+5+8+1)"
+            opened,
+            i64::from(crate::tenancy::WORST_CASE_CONNECTIONS - crate::tenancy::SWEEP_CONNECTIONS),
+            "measured live backends must equal held checkouts"
         );
         assert!(opened <= crate::tenancy::TOTAL_CONNECTION_BUDGET as i64);
         // Closing allocation is counted too: release one lease but keep its
-        // checkouts (held[8..10] belong to ids[0], the oldest entry and
-        // therefore the eviction victim), then admit a fifth business.
+        // checkouts (the first after control and legacy belong to ids[0], the
+        // oldest entry and therefore the eviction victim), then admit one more.
         // Eviction removes the entry while its close blocks on our held
         // checkouts.
-        let held_victim: Vec<_> = held.drain(8..10).collect();
+        let first = (crate::tenancy::CONTROL_POOL_MAX + crate::tenancy::LEGACY_POOL_MAX) as usize;
+        let held_victim: Vec<_> = held
+            .drain(first..first + crate::tenancy::TENANT_POOL_MAX as usize)
+            .collect();
         drop(leases.remove(0));
-        let biz5 = uuid::Uuid::new_v4().to_string();
-        crate::tenancy::provision_business_with_id(&pool, &base, &biz5, "Meter Five", &registry)
+        let extra = uuid::Uuid::new_v4().to_string();
+        crate::tenancy::provision_business_with_id(&pool, &base, &extra, "Meter Extra", &registry)
             .await
-            .expect("provision five");
+            .expect("provision extra");
         let blocked = registry
-            .acquire(&pool, &base, &biz5)
+            .acquire(&pool, &base, &extra)
             .await
             .expect_err("close-blocked admission must saturate");
         assert_eq!(blocked.code, "pool_saturated");
         assert_eq!(registry.closing_slots(), 1, "blocked close stays counted");
         // Live + closing never exceeds cache capacity even mid-eviction.
-        assert!(registry.cached_businesses().await.len() + registry.closing_slots() <= 4);
+        assert!(
+            registry.cached_businesses().await.len() + registry.closing_slots() <= TENANT_CACHE_MAX
+        );
         drop(held_victim);
         for _ in 0..100 {
             if registry.closing_slots() == 0 {
@@ -1907,9 +1910,12 @@ mod live {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         assert_eq!(registry.closing_slots(), 0);
-        let fifth = registry.acquire(&pool, &base, &biz5).await.expect("fifth");
-        assert_eq!(fifth.business_id(), biz5);
-        drop(fifth);
+        let admitted = registry
+            .acquire(&pool, &base, &extra)
+            .await
+            .expect("admitted");
+        assert_eq!(admitted.business_id(), extra);
+        drop(admitted);
         drop(held);
         drop(leases);
         control.close().await;
@@ -1919,8 +1925,7 @@ mod live {
         // connections (bounded by cache capacity x pool max) may remain.
         for _ in 0..50 {
             if backend_count(&pool).await - before
-                <= (crate::tenancy::TENANT_CACHE_MAX as i64
-                    * crate::tenancy::TENANT_POOL_MAX as i64)
+                <= (TENANT_CACHE_MAX as i64 * crate::tenancy::TENANT_POOL_MAX as i64)
             {
                 break;
             }
@@ -1928,8 +1933,7 @@ mod live {
         }
         assert!(
             backend_count(&pool).await - before
-                <= (crate::tenancy::TENANT_CACHE_MAX as i64
-                    * crate::tenancy::TENANT_POOL_MAX as i64)
+                <= (TENANT_CACHE_MAX as i64 * crate::tenancy::TENANT_POOL_MAX as i64)
         );
     }
 
@@ -1941,7 +1945,9 @@ mod live {
         let pool = postgres.migrated_pool().await;
         let base: sqlx::postgres::PgConnectOptions = postgres.url.parse().expect("base options");
         let registry = crate::tenancy::TenantRegistry::new();
-        let ids: Vec<String> = (0..5).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        let ids: Vec<String> = (0..TENANT_CACHE_MAX + 1)
+            .map(|_| uuid::Uuid::new_v4().to_string())
+            .collect();
         for (index, id) in ids.iter().enumerate() {
             crate::tenancy::provision_business_with_id(
                 &pool,
@@ -1962,17 +1968,17 @@ mod live {
             .expect("victim");
         let live_conn = victim_lease.pool().acquire().await.expect("checkout");
         drop(victim_lease);
-        // Three fillers: cache holds ids[0..4) full at 4/4, all unleased.
-        for id in ids.iter().skip(1).take(3) {
+        // Fill the rest of the cache, all unleased.
+        for id in &ids[1..TENANT_CACHE_MAX] {
             drop(registry.acquire(&pool, &base, id).await.expect("filler"));
         }
-        // Cache is full (4/4); the fifth admission must evict the oldest
+        // The cache is full; one more admission must evict the oldest
         // unleased entry (ids[0]) and pause inside its close.
         let (reg, db, url, target) = (
             registry.clone(),
             pool.clone(),
             postgres.url.clone(),
-            ids[4].clone(),
+            ids[TENANT_CACHE_MAX].clone(),
         );
         let handle = tokio::spawn(async move {
             let base: sqlx::postgres::PgConnectOptions = url.parse().expect("task base");
@@ -1991,7 +1997,7 @@ mod live {
         assert!(removed, "victim must leave map with close pending");
         handle.abort();
         let _ = handle.await;
-        // No phantom lease: every counter is back to zero. The ids[4]
+        // No phantom lease: every counter is back to zero. The new
         // entry was published before the close (counts as live, ownerless);
         // ids[0] is gone with its close still counted.
         for (business, count) in registry.leased_slots() {
@@ -2010,10 +2016,10 @@ mod live {
         }
         assert_eq!(registry.closing_slots(), 0);
         let recovered = registry
-            .acquire(&pool, &base, &ids[4])
+            .acquire(&pool, &base, &ids[TENANT_CACHE_MAX])
             .await
             .expect("retry");
-        assert_eq!(recovered.business_id(), ids[4]);
+        assert_eq!(recovered.business_id(), ids[TENANT_CACHE_MAX]);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

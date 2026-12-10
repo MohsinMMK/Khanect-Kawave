@@ -9,16 +9,14 @@
 //! looked up from the qualified `kawave_control.*` tables, and (3) fail-
 //! closed handling: unknown context never falls back to the legacy business.
 //!
-//! Connection budget (<=20 TOTAL application connections, actual worst 18):
-//! `CONTROL_POOL_MAX` (3) + `LEGACY_POOL_MAX` (5) + at most
-//! `TENANT_CACHE_MAX` (4) live tenant pools x `TENANT_POOL_MAX` (2) = 8,
-//! plus one dedicated provision connection (`PROVISION_CONNECTIONS` = 1)
+//! Connection budget: `WORST_CASE_CONNECTIONS` adds up the control pool, the
+//! legacy pool, every cached shop pool, one dedicated provision connection
 //! and the minute sweep's one-off connection to a shop that is not cached
-//! (`SWEEP_CONNECTIONS` = 1, never in the cache).
-//! Worst case 3+5+8+1+1 = 18, headroom 2. Provisioning admits a single
-//! provisioner at a time (`PROVISION_CONCURRENCY` = 1) with a bounded gate
-//! wait. Test-only fixtures use their own explicitly small pools (max 2) and
-//! never count toward this budget; see `pool_budget_doc()`.
+//! (never in the cache). The build fails if it passes
+//! `TOTAL_CONNECTION_BUDGET`. Provisioning admits a single provisioner at a
+//! time (`PROVISION_CONCURRENCY` = 1) with a bounded gate wait. Startup
+//! migrations, the operator commands and backups connect for a short time
+//! outside the budget, so it stays well under PostgreSQL's `max_connections`.
 //!
 //! Lease pinning: every checkout of a cached tenant pool is counted. The
 //! cache stores pool/business metadata ONLY (never per-user role/actor);
@@ -37,18 +35,27 @@ use sqlx::{Connection as _, Postgres, Transaction};
 
 use crate::error::AppError;
 
-/// Total application connection ceiling. Parent-selected conservative value
-/// pending measured evidence; not a commercial capacity promise.
-pub const TOTAL_CONNECTION_BUDGET: u32 = 20;
+/// Most connections the API may open at once. PostgreSQL's default
+/// `max_connections` is 100; the rest is for startup migrations, operator
+/// commands, backups and reserved administrator connections.
+pub const TOTAL_CONNECTION_BUDGET: u32 = 40;
+/// Every pool full at the same moment. Must fit the budget, or the build fails.
+pub const WORST_CASE_CONNECTIONS: u32 = CONTROL_POOL_MAX
+    + LEGACY_POOL_MAX
+    + TENANT_POOL_MAX * TENANT_CACHE_MAX as u32
+    + PROVISION_CONNECTIONS
+    + SWEEP_CONNECTIONS;
+const _: () = assert!(WORST_CASE_CONNECTIONS <= TOTAL_CONNECTION_BUDGET);
 /// Control-plane pool (qualified `kawave_control.*` queries), pinned at
 /// connect time to the control schema.
 pub const CONTROL_POOL_MAX: u32 = 3;
 /// Legacy public-schema business pool (pre-tenancy users/history).
 pub const LEGACY_POOL_MAX: u32 = 5;
 /// Per-tenant schema-pinned pool ceiling.
-pub const TENANT_POOL_MAX: u32 = 2;
-/// Maximum live tenant pools in the process cache. Bounds tenant fanout.
-pub const TENANT_CACHE_MAX: usize = 4;
+pub const TENANT_POOL_MAX: u32 = 3;
+/// Maximum live tenant pools in the process cache: how many shops can be busy
+/// at the same moment before one is refused.
+pub const TENANT_CACHE_MAX: usize = 10;
 /// Dedicated provision connections: exactly one per provisioning worker,
 /// explicitly counted in the budget (never a detached pool).
 pub const PROVISION_CONNECTIONS: u32 = 1;
@@ -1686,15 +1693,6 @@ pub async fn revoke_managed_sessions_for_member(
     Ok(())
 }
 
-/// Human-readable budget record for docs/tests. Single source of truth for
-/// the <=20 connection allocation asserted by the budget test: actual worst
-/// case 3+5+8+1+1 = 18 with headroom 2 (control, legacy, four cached shop
-/// pools of two, one provision connection, one sweep connection to a shop
-/// that is not cached). Test fixtures (<=2) stay outside.
-pub fn pool_budget_doc() -> &'static str {
-    "budget total<=20 actual=18: control=3, legacy=5, tenant-cache=4x2=8, provision-dedicated=1, sweep-one-off=1, headroom=2, test-fixtures<=2 (outside budget)"
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1760,22 +1758,11 @@ mod tests {
         assert_eq!(CanonicalRole::Cashier.domain_alias(), "cashier");
     }
 
+    /// Raising a limit changes what production's PostgreSQL must allow, so the
+    /// total is written out here as well as added up in the constant.
     #[test]
-    fn budget_counts_provision_pool_within_twenty() {
-        assert_eq!(CONTROL_POOL_MAX, 3);
-        assert_eq!(LEGACY_POOL_MAX, 5);
-        assert_eq!(TENANT_POOL_MAX, 2);
-        assert_eq!(TENANT_CACHE_MAX, 4);
-        assert_eq!(PROVISION_CONNECTIONS, 1);
-        assert_eq!(SWEEP_CONNECTIONS, 1);
-        let actual = CONTROL_POOL_MAX
-            + LEGACY_POOL_MAX
-            + TENANT_POOL_MAX * TENANT_CACHE_MAX as u32
-            + PROVISION_CONNECTIONS
-            + SWEEP_CONNECTIONS;
-        assert_eq!(actual, 18);
-        assert!(actual <= TOTAL_CONNECTION_BUDGET);
-        assert!(pool_budget_doc().contains("actual=18"));
+    fn worst_case_connections_are_a_deliberate_choice() {
+        assert_eq!(WORST_CASE_CONNECTIONS, 40);
     }
 
     #[test]
@@ -1872,7 +1859,7 @@ mod tests {
         assert_eq!(before.len(), TENANT_CACHE_MAX);
 
         // A cold shop is not leased, not built and evicts nobody.
-        let (cold, _) = shop(9);
+        let (cold, _) = shop(TENANT_CACHE_MAX as u8);
         assert!(registry.lease_if_cached(&cold).await.is_none());
         assert_eq!(sorted_cache(&registry).await, before);
         assert_eq!(registry.closing_slots(), 0);
@@ -1903,7 +1890,7 @@ mod tests {
         cached.finish().await;
         assert_eq!(lease_count(&registry, &warm), 0);
 
-        let (cold, cold_schema) = shop(7);
+        let (cold, cold_schema) = shop(TENANT_CACHE_MAX as u8);
         let one_off = SweepPool::open(&registry, &base, &cold, &cold_schema)
             .await
             .expect("one-off sweep pool");
@@ -1951,11 +1938,11 @@ mod tests {
             .expect("sweep lease");
         assert!(sweep.is_cached());
 
-        // Every entry is leased, so a fifth shop fails closed, evicting nobody.
-        let (fifth, fifth_schema) = shop(5);
+        // Every entry is leased, so one more shop fails closed, evicting nobody.
+        let (extra, extra_schema) = shop(TENANT_CACHE_MAX as u8);
         assert!(
             registry
-                .acquire_ready(&base, &fifth, &fifth_schema)
+                .acquire_ready(&base, &extra, &extra_schema)
                 .await
                 .is_err()
         );
@@ -1965,13 +1952,13 @@ mod tests {
         sweep.finish().await;
         drop(
             registry
-                .acquire_ready(&base, &fifth, &fifth_schema)
+                .acquire_ready(&base, &extra, &extra_schema)
                 .await
-                .expect("fifth"),
+                .expect("extra"),
         );
         let cached = registry.cached_businesses().await;
         assert!(!cached.contains(&swept));
-        assert!(cached.contains(&fifth));
+        assert!(cached.contains(&extra));
         drop(held);
     }
 }
