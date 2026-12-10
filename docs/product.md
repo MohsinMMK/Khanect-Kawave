@@ -10,7 +10,8 @@ What Khanect Kawave is for, who uses it, the scope it is allowed to cover, and t
 
 ## Authorized scope
 
-- Phones, electronics and accessories: new, used and refurbished.
+- Electronics shops, general shops, restaurants and cafés, each with its own screens, words and features ([decision of 10 Dec 2026](#owner-decisions)). Clothing shops and hotels come later in the [business-type program](status.md#business-type-program).
+- In electronics shops: phones, electronics and accessories, new, used and refurbished.
 - Exact IMEI/serial tracking; dual IMEI is one device.
 - Buying from suppliers and individuals; trade-ins (a party may be both customer and supplier with separate values).
 - Immediate service fees. **Not** a repair workshop.

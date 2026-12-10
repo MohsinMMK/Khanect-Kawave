@@ -1,6 +1,6 @@
 # Khanect Kawave
 
-Browser-based staff POS, inventory and accounting for independent Qatar shops selling phones, electronics and accessories. React/TypeScript frontend, Rust/Axum API, PostgreSQL. Live at <https://kawave.khanect.com> (registration closed). Current release and open work: [status](docs/status.md).
+Browser-based staff POS, inventory and accounting for independent shops, restaurants and cafés. React/TypeScript frontend, Rust/Axum API, PostgreSQL. Live at <https://kawave.khanect.com> (registration closed). Current release and open work: [status](docs/status.md).
 
 **Coding agents and contributors: start with [AGENTS.md](AGENTS.md).** It is the index to every doc and holds the working rules.
 
