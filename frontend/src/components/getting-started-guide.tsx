@@ -191,7 +191,8 @@ function canShowGuideLink(
 ) {
   if ("ownerOnly" in link && role !== "owner") return false
   if ("booksOnly" in link && role === "cashier") return false
-  if ("capability" in link && !capabilities?.[link.capability]) return false
+  if ("capability" in link && capabilities?.[link.capability] === false)
+    return false
   return true
 }
 

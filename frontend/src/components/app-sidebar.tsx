@@ -872,7 +872,9 @@ export function AppSidebar({
                     {shownPanel.id === "home" ? (
                       <>
                         <SellPanelGroup
-                          servicesOn={Boolean(capabilities?.immediate_services)}
+                          servicesOn={
+                            capabilities?.immediate_services !== false
+                          }
                           canArrange={can(user, "catalog_write")}
                           canAddBrand={
                             (user?.role === "owner" ||

@@ -210,7 +210,7 @@ describe("shop types", () => {
   })
 
   it.each(STATES)("%s has the same getting-started guide", async (state) => {
-    const devices = state === "electronics"
+    const devices = state === "electronics" || state === "loading"
     const expected = {
       owner: devices ? ["Devices", "Trade-ins", "Warranties"] : [],
       accountant: devices ? ["Devices", "Trade-ins", "Warranties"] : [],
