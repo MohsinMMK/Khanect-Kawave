@@ -1,10 +1,9 @@
 import { useRetainedPostingGuard } from "@/components/command-palette/retained-posting-guard"
-import { defaultPeriodId, useDefaultPeriod } from "@/lib/use-default-period"
+import { useDefaultPeriod } from "@/lib/use-default-period"
 import { PostingDateNotice } from "@/components/posting-date-fields"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import type { TransactionDateInput } from "@/lib/transaction-date"
 import { cn } from "@/lib/utils"
-import { useSellView } from "@/lib/appearance-context"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { DatabaseBar } from "@/components/ui/database"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -47,7 +46,6 @@ import {
   fetchParties,
   fetchSalesChannels,
   fetchOpenPeriods,
-  fetchPosQuickKeys,
   fetchServices,
   fetchVariantUnitProfiles,
   fetchSellVariants,
@@ -89,7 +87,6 @@ import { SellCart, type CartLine } from "./sell-cart"
 import {
   addonDraft,
   addonsComplete,
-  addonsRequired,
   chosenOptions,
   lineOptionsKey,
   optionsKey,
@@ -148,7 +145,7 @@ import {
   SellServiceEntry,
 } from "./sell-entry-forms"
 import { useSalePosting } from "./use-sale-posting"
-import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
+import { promotionPreviewQueryRoot } from "./use-sale-totals"
 import {
   buildSaleCommand,
   parseSaleGuests,
@@ -158,7 +155,6 @@ import {
   isStalePromotionPreview,
   lineAmount,
   saleCanPost,
-  saleChargeAmounts,
   saleChargesInput,
   saleReviewItems,
   transactionUnitPriceSource,
@@ -171,8 +167,6 @@ import {
   saleChannelSwitch,
 } from "./sale-channel"
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
-import { type AccessoryChoice } from "./sale-accessory-finder"
-import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import {
   SellCheckoutCustomer,
   SellMoreDetails,
@@ -189,17 +183,11 @@ import { SalePaymentFields } from "./sale-payment-fields"
 import { useDefaultSaleTill } from "./use-default-sale-till"
 import { SaleLoadingBody } from "./sale-sheet-parts"
 import { SellPageSurface } from "./sell-page-surface"
-import { useSellCatalogView } from "./sell-page-slot"
 import {
-  ALL_SECTION,
-  productCounts,
   catalogSectionName,
   filterCatalog,
   KEYS_SECTION,
-  NO_SECTION,
   quickKeyCardId,
-  sectionItems,
-  SERVICES_SECTION,
   sizeLabel,
   type SellProduct,
 } from "./sell-catalog"
@@ -209,19 +197,13 @@ import {
   SellCatalogTools,
   SellViewMenu,
 } from "./sell-catalog-filters"
-import { useAddressField } from "./use-address-field"
-import { useSellSections } from "./sell-section-order"
 import { SellEmptySection, SellSectionTabs } from "./sell-section-tabs"
 import { useCartBeside } from "./use-cart-beside"
 import { SellItemsPin, SellSalePanes } from "./sell-sale-panes"
 import { SellCatalogGrid } from "./sell-catalog-grid"
 import {
-  manualDiscountReasonNeeded,
-  manualDiscountReplacementError,
-  saleDiscountError,
   salePaymentDraft,
   salePaymentLabels,
-  salePromotionRunning,
   saleSentReasons,
   saleTillLabel,
   type SaleAppliedPayment,
@@ -252,6 +234,12 @@ import { useScanDraft } from "./use-scan-draft"
 import { SellEntryMenu, SellSaleHelp } from "./sell-entry-menu"
 import { SellCartBar, SellCompletionBody } from "./sell-cart-bar"
 import { SellSaleAlerts } from "./sell-sale-alerts"
+import { useSellItemTab } from "./use-sell-item-tab"
+import { useSellBrowse } from "./use-sell-browse"
+import { useSellCards } from "./use-sell-cards"
+import { useSaleChoices } from "./use-sale-choices"
+import { useSaleAmounts } from "./use-sale-amounts"
+import { useMoreDetails } from "./use-more-details"
 
 export function SellWorkspace({
   open,
@@ -342,79 +330,21 @@ export function SellWorkspace({
     invalidNotes,
     orderTypes,
   } = saleOrder
-  // The shop's quick keys. Sell works without them: a failed read only
-  // leaves the Keys tab out.
-  const quickKeys = useQuery({
-    queryKey: keys.posQuickKeys,
-    queryFn: fetchPosQuickKeys,
-    staleTime: STALE.reference,
+  const {
+    servicesOn,
+    quickKeyPages,
+    hasQuickKeys,
+    variants,
+    catalogView,
+    changeCatalogView,
+    pageBody,
+    deviceUnitsOf,
+    shownItemTab,
+  } = useSellItemTab({
+    capabilities,
+    entry,
+    setEntry,
   })
-  // With Services switched off (Settings, Features) the Service tab is gone
-  // and so are service keys; a resumed sale keeps the service lines it has.
-  const servicesOn = capabilities.immediate_services
-  const quickKeyPages = useMemo(
-    () =>
-      (quickKeys.data?.pages ?? [])
-        .map((page) =>
-          servicesOn
-            ? page
-            : {
-                ...page,
-                keys: page.keys.filter((key) => key.kind !== "service"),
-              }
-        )
-        .filter((page) => page.keys.length),
-    [quickKeys.data, servicesOn]
-  )
-  const hasQuickKeys = quickKeyPages.length > 0
-  // The till's items carry their product name, brand, type and specs, so
-  // Sell reads no catalog or product list.
-  const variants = useQuery<SellVariant[]>({
-    queryKey: keys.sellVariants,
-    queryFn: fetchSellVariants,
-  })
-  // The Sell page's section (Home's sidebar, the filter row) picks what the
-  // page shows; a new section closes the open form and leaves the cart.
-  const { view: catalogView, change: changeCatalogView } = useSellCatalogView()
-  const [seenSection, setSeenSection] = useState(catalogView.section)
-  if (seenSection !== catalogView.section) {
-    setSeenSection(catalogView.section)
-    setEntry(null)
-  }
-  const sectionBody =
-    catalogView.section === KEYS_SECTION
-      ? "keys"
-      : catalogView.section === SERVICES_SECTION
-        ? "service"
-        : catalogView.section
-          ? "catalog"
-          : null
-  // Without a section the till opens on Keys when the shop has quick keys,
-  // else on its cards (loading ones too, so focus does not jump when they
-  // arrive); a shop with no items, or whose items failed, opens on the
-  // device form.
-  const pageBody =
-    sectionBody ??
-    (hasQuickKeys
-      ? "keys"
-      : variants.isPending || (variants.data?.length ?? 0) > 0
-        ? "catalog"
-        : "device")
-  // A device item's card lists only its units in the device form.
-  const deviceUnitsOf =
-    entry?.kind === "device" ? (entry.unitsOf ?? null) : null
-  const chosenItemTab = entry?.kind ?? pageBody
-  // With device tracking off the device form is gone and without quick keys
-  // the keys are; either falls back to the item form.
-  const shownItemTab =
-    chosenItemTab === "keys" && !hasQuickKeys
-      ? capabilities.device_identity
-        ? "device"
-        : "accessory"
-      : (chosenItemTab === "device" && !capabilities.device_identity) ||
-          (chosenItemTab === "service" && !servicesOn)
-        ? "accessory"
-        : chosenItemTab
   const [addedItemMessage, setAddedItemMessage] = useState("")
   const periods = useQuery({
     queryKey: keys.openPeriods,
@@ -425,71 +355,26 @@ export function SellWorkspace({
     queryFn: fetchParties,
   })
   const canEditCatalog = can(user, "catalog_write")
-  // The section tabs share the sidebar's order and the person's hiding.
-  const sellSections = useSellSections({
-    openSection: catalogView.section,
-    canEdit: canEditCatalog,
-    orderFailed: "The new order was not saved.",
+  const {
+    sellSections,
+    sectionTab,
+    browsedView,
+    pageFieldShown,
+    catalogShown,
+    search,
+    browsedSection,
+    emptySection,
+    browsedItems,
+    browsedProducts,
+    itemTitles,
+  } = useSellBrowse({
+    catalogView,
+    changeCatalogView,
+    pageBody,
+    shownItemTab,
+    variants,
+    canEditCatalog,
   })
-  // The tab marked open, which may be the page's default.
-  const sectionTab =
-    catalogView.section ??
-    (pageBody === "keys"
-      ? KEYS_SECTION
-      : pageBody === "catalog"
-        ? ALL_SECTION
-        : undefined)
-  // Keys and Services are tabs of their own; any other section is browsed.
-  const browsedView = useMemo(
-    () =>
-      catalogView.section === KEYS_SECTION ||
-      catalogView.section === SERVICES_SECTION
-        ? { ...catalogView, section: ALL_SECTION }
-        : catalogView,
-    [catalogView]
-  )
-  // The search-or-scan field shows over Keys and the cards; a search typed
-  // over Keys shows the cards it finds in place of the keys.
-  const pageFieldShown = shownItemTab === "keys" || shownItemTab === "catalog"
-  const catalogShown =
-    shownItemTab === "catalog" ||
-    (shownItemTab === "keys" && Boolean(browsedView.q))
-  // One field above the tabs both searches the cards and takes scans: it
-  // types into the address's search while it has focus (owner decision,
-  // 5 Dec 2026).
-  const search = useAddressField(browsedView.q, (q) => changeCatalogView({ q }))
-  const browsedSection = useMemo(
-    () => sectionItems(variants.data ?? [], browsedView.section),
-    [variants.data, browsedView.section]
-  )
-  // A section with nothing to sell yet (a new one) says so and, for catalog
-  // editors, offers items to move into it.
-  const emptySection =
-    variants.data && browsedView.section && browsedSection.length === 0
-      ? sellSections.sections.find(
-          (section) =>
-            section.id === browsedView.section && section.id !== NO_SECTION
-        )
-      : undefined
-  const browsedItems = useMemo(
-    () => filterCatalog(variants.data ?? [], browsedView),
-    [variants.data, browsedView]
-  )
-  // A card is a product, its sizes together, so the count is of cards.
-  const browsedProducts = useMemo(
-    () => new Set(browsedItems.map((item) => item.product_id)).size,
-    [browsedItems]
-  )
-  const itemTitles = useMemo<ReadonlyMap<string, string>>(
-    () =>
-      new Map(
-        (variants.data ?? []).map((variant) => [
-          variant.id,
-          variantTitle(variant),
-        ])
-      ),
-    [variants.data]
-  )
   // Archiving a product takes its items out of the till's list, so a scan or
   // typed IMEI of one is refused. The list may predate a new item: a miss
   // reads it again before refusing.
@@ -676,76 +561,23 @@ export function SellWorkspace({
     selectService,
   } = serviceDraft
   const [lines, setLines] = useState<CartLine[]>([])
-  // How much of each product the sale holds, for the cards' "n in sale",
-  // and each item's plain line, which a card's stepper changes.
-  const productOfItem = useMemo<ReadonlyMap<string, string>>(
-    () =>
-      new Map(
-        (variants.data ?? []).map((variant) => [variant.id, variant.product_id])
-      ),
-    [variants.data]
-  )
-  const catalogCounts = useMemo(
-    () => productCounts(lines, (id) => productOfItem.get(id)),
-    [lines, productOfItem]
-  )
-  // A key is one exact item, so its card counts that item alone.
-  const itemCounts = useMemo(() => productCounts(lines, (id) => id), [lines])
-  const itemsById = useMemo<ReadonlyMap<string, SellVariant>>(
-    () =>
-      new Map((variants.data ?? []).map((variant) => [variant.id, variant])),
-    [variants.data]
-  )
-  // Gallery or List, remembered on this device (owner decision, 4 Dec 2026).
-  const [sellView, setSellView] = useSellView()
-  const viewMenu = <SellViewMenu value={sellView} onChange={setSellView} />
-  // The size each product's card shows, once staff pick one.
-  const [chosenSizes, setChosenSizes] = useState<ReadonlyMap<string, string>>(
-    () => new Map()
-  )
-  const chooseSize = useCallback((productId: string, variantId: string) => {
-    setChosenSizes((current) => new Map(current).set(productId, variantId))
-  }, [])
-  // The made-to-order items' add-on groups, for the cards' Add-ons chevron.
-  // Adding reads the menu fresh again, so a new required group is not missed.
-  const optionMenu = useQuery({
-    queryKey: keys.optionGroups,
-    queryFn: fetchOptionGroups,
-    staleTime: 30_000,
+  const {
+    catalogCounts,
+    itemCounts,
+    itemsById,
+    sellView,
+    setSellView,
+    chosenSizes,
+    chooseSize,
+    optionMenu,
+    cardAddons,
+    variantImages,
+    addonItems,
+  } = useSellCards({
+    variants,
+    lines,
   })
-  const cardAddons = useMemo(() => {
-    const found = new Map<string, "optional" | "required">()
-    for (const variant of variants.data ?? []) {
-      if (variant.stock_mode !== "made_to_order") continue
-      const groups = productOptionGroups(
-        optionMenu.data?.groups,
-        variant.product_id
-      )
-      if (groups.length)
-        found.set(
-          variant.product_id,
-          addonsRequired(groups) ? "required" : "optional"
-        )
-    }
-    return found
-  }, [optionMenu.data, variants.data])
-  // Each item's photo, for the cart lines' thumbnails, and the items whose
-  // lines can change their add-ons.
-  const variantImages = useMemo(() => {
-    const found = new Map<string, string>()
-    for (const variant of variants.data ?? [])
-      if (variant.image_id) found.set(variant.id, variant.image_id)
-    return found
-  }, [variants.data])
-  const addonItems = useMemo(
-    () =>
-      new Set(
-        (variants.data ?? [])
-          .filter((variant) => cardAddons.has(variant.product_id))
-          .map((variant) => variant.id)
-      ),
-    [variants.data, cardAddons]
-  )
+  const viewMenu = <SellViewMenu value={sellView} onChange={setSellView} />
   const addonsPanel = useAddonsPanel()
   const {
     addons,
@@ -816,80 +648,31 @@ export function SellWorkspace({
           : null,
   })
 
-  const openPeriodOptions = useMemo(
-    () =>
-      (periods.data ?? []).map((period) => ({
-        value: period.id,
-        label: period.name,
-      })),
-    [periods.data]
-  )
-  // Any chosen period (automatic, hand-picked or reviewed) that is no longer
-  // open blocks posting until another one is chosen.
-  const periodUnavailable = Boolean(
-    periodId &&
-    periods.isSuccess &&
-    !openPeriodOptions.some((period) => period.value === periodId)
-  )
-  const customerOptions = useMemo(
-    () =>
-      (parties.data ?? [])
-        .filter((party) => party.is_customer && party.is_active)
-        .map((party) => ({
-          value: party.id,
-          label: party.display_name,
-        })),
-    [parties.data]
-  )
-  // Brand, type and specs come with each item from the till's list.
-  const accessoryChoices = useMemo<AccessoryChoice[]>(
-    () =>
-      (variants.data ?? [])
-        .filter(
-          (variant) => variant.tracking_mode === "quantity" && variant.is_active
-        )
-        .map((variant) => ({
-          id: variant.id,
-          title: itemTitles.get(variant.id) ?? variant.name,
-          brand: variant.brand_name,
-          brandLogo: variant.brand_id
-            ? { id: variant.brand_id, hasLogo: variant.brand_has_logo }
-            : null,
-          type: variant.category_name ?? "",
-          sku: variant.sku,
-          barcode: variant.barcode,
-          unit: variant.base_unit_symbol,
-          specs: variant.attributes,
-        })),
-    [variants.data, itemTitles]
-  )
-  const selectedAccessoryProfile = (unitProfiles.data ?? []).find(
-    (profile) => profile.variant_id === accessoryId
-  )
-  const selectedAccessoryVariant = variants.data?.find(
-    (variant) => variant.id === accessoryId
-  )
-  // The owner's reference cost of the chosen accessory, shown by its price.
-  const accessoryCost = selectedAccessoryVariant?.reference_cost ?? null
-  const selectedAccessoryPacks = (selectedAccessoryProfile?.packs ?? []).filter(
-    (pack) => pack.is_active
-  )
-  const selectedAccessoryPack = selectedAccessoryPacks.find(
-    (pack) => pack.id === accessoryPackId
-  )
-
-  const serviceOptions = useMemo(
-    () =>
-      (services.data ?? [])
-        .filter((service) => service.is_active)
-        .map((service) => ({ value: service.id, label: service.name })),
-    [services.data]
-  )
-  const openSessions = (cash.data ?? []).filter(
-    (session) => session.status === "open"
-  )
-  // A shop has at most one open till (the database allows no more).
-  const openSession = openSessions[0]
+  const {
+    openPeriodOptions,
+    periodUnavailable,
+    customerOptions,
+    accessoryChoices,
+    selectedAccessoryProfile,
+    selectedAccessoryVariant,
+    accessoryCost,
+    selectedAccessoryPacks,
+    selectedAccessoryPack,
+    serviceOptions,
+    openSessions,
+    openSession,
+  } = useSaleChoices({
+    periods,
+    periodId,
+    parties,
+    variants,
+    itemTitles,
+    unitProfiles,
+    accessoryId,
+    accessoryPackId,
+    services,
+    cash,
+  })
 
   /** Moves focus to an item entry field once the field has rendered. */
   function focusItemEntryField(id: "acc-qty" | "device-price") {
@@ -984,54 +767,31 @@ export function SellWorkspace({
     return () => window.cancelAnimationFrame(frame)
   }, [open, sheetView])
 
+  const amounts = useSaleAmounts({
+    lines,
+    partyId,
+    discount,
+    canOverridePrice,
+    settings,
+    tableService,
+    orderType,
+    serviceChargeRemoved,
+    tip,
+  })
   const {
     draftGross,
-    draftNet: previewedNet,
+    itemsNet,
     cartSettled,
     promotionPreview,
-  } = useSaleTotals({ lines, partyId, discount })
-  // Until the price preview catches up with a changed cart, its net is the
-  // old cart's: Payment shows "Checking total…" instead of working from it.
-  const itemsNet = cartSettled ? previewedNet : null
-  // The shop's service charge offers itself on table service orders that
-  // qualify: dine in, or any order type when it is not dine-in only.
-  const shopServiceChargePercent = settings.data?.service_charge_percent ?? null
-  const serviceChargeOffered = Boolean(
-    tableService &&
-    shopServiceChargePercent &&
-    orderType &&
-    (orderType === "dine_in" ||
-      settings.data?.service_charge_dine_in_only === false)
-  )
-  const chargeAmounts = itemsNet
-    ? saleChargeAmounts({
-        itemsNet,
-        serviceChargePercent:
-          serviceChargeOffered && !serviceChargeRemoved
-            ? shopServiceChargePercent
-            : null,
-        tipText: tableService ? tip : "",
-      })
-    : null
-  const tipError =
-    itemsNet && !chargeAmounts ? "Enter the tip as an amount, like 5." : null
-  // What the payments must add up to: the items plus any charges.
-  const draftNet = chargeAmounts?.amountDue ?? null
-  // The till does not send its manual discount to the preview, so the
-  // preview's discount is what the running promotions give.
-  const promotionRunning = salePromotionRunning(promotionPreview.data)
-  const discountError =
-    saleDiscountError(discount, draftGross) ??
-    manualDiscountReplacementError({
-      discount,
-      promotionRunning,
-      canOverridePrice,
-    })
-  const discountReasonShown = manualDiscountReasonNeeded({
-    discount,
+    shopServiceChargePercent,
+    serviceChargeOffered,
+    chargeAmounts,
+    tipError,
+    draftNet,
     promotionRunning,
-    canOverridePrice,
-  })
+    discountError,
+    discountReasonShown,
+  } = amounts
 
   const heldGuard = useRef(false)
   const postingGuard = useRef(false)
@@ -2453,48 +2213,24 @@ export function SellWorkspace({
       onChange: setPeriodId,
       locked: checkoutPending || !open,
     })
-  // Warranty, discount, date, accounting period and memo sit behind "More
-  // details" (calm-flow rule 5). The section opens itself when something
-  // there needs attention: no period can be preselected, the chosen one
-  // became unavailable, the date rules failed or reject the date, an earlier
-  // date is set, a warranty, discount, reason or memo is kept, or the owner's
-  // sale came back over the credit limit. Once opened
-  // it stays open so choosing a period never collapses it.
-  const periodNeedsChoice =
-    periods.isSuccess &&
-    !periodId &&
-    (!transactionDate.state.effectiveDate ||
-      !defaultPeriodId(periods.data, transactionDate.state.effectiveDate))
-  const moreDetailsNeedAttention =
-    periodNeedsChoice ||
-    periodUnavailable ||
-    Boolean(transactionDate.error) ||
-    Boolean(transactionDate.state.dateError) ||
-    Boolean(transactionDate.state.reasonError) ||
-    transactionDate.dirty ||
-    memo.trim() !== "" ||
-    warrantyId !== "" ||
-    !moneyEqual(discount, zeroMoney()) ||
-    Boolean(discountError) ||
-    (discountReasonShown && manualDiscountReason.trim() !== "") ||
-    creditOverrideReason.trim() !== "" ||
-    (creditReasonRequested && user?.role === "owner")
-  const [moreDetailsOpen, setMoreDetailsOpen] = useState(false)
-  /* oxlint-disable react/set-state-in-effect -- latch More details open once something there needs attention */
-  useEffect(() => {
-    if (moreDetailsNeedAttention && checkoutStep === 1) setMoreDetailsOpen(true)
-  }, [moreDetailsNeedAttention, checkoutStep])
-  /* oxlint-enable react/set-state-in-effect */
-  const moreDetailsExpanded =
-    moreDetailsOpen || (moreDetailsNeedAttention && checkoutStep === 1)
-  const moreDetailsSummary = [
-    transactionDate.reviewDate,
-    periodUnavailable
-      ? undefined
-      : openPeriodOptions.find((period) => period.value === periodId)?.label,
-  ]
-    .filter(Boolean)
-    .join(" · ")
+  const { setMoreDetailsOpen, moreDetailsExpanded, moreDetailsSummary } =
+    useMoreDetails({
+      periods,
+      periodId,
+      periodUnavailable,
+      openPeriodOptions,
+      transactionDate,
+      checkoutStep,
+      memo,
+      warrantyId,
+      discount,
+      discountError,
+      discountReasonShown,
+      manualDiscountReason,
+      creditOverrideReason,
+      creditReasonRequested,
+      user,
+    })
   const loading =
     periods.isPending ||
     parties.isPending ||
