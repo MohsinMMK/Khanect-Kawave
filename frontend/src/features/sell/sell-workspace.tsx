@@ -158,14 +158,13 @@ import type {
   OrderType,
   Party,
   PosQuickKey,
-  ResolvedPrice,
   SalesChannel,
   SellCustomer,
   SellService,
   SellVariant,
 } from "@/lib/types"
 
-import { SellCart, type CartLine, type ConversionPreview } from "./sell-cart"
+import { SellCart, type CartLine } from "./sell-cart"
 import {
   addonDraft,
   addonsComplete,
@@ -199,7 +198,6 @@ import {
   EMPTY_IDENTIFIER_MESSAGE,
   lookupSellableDevice,
   lookupVariantByBarcode,
-  PACK_PRICE_DENIED_MESSAGE,
   planAccessoryRepeat,
   CART_CHANGED_DURING_ADD_MESSAGE,
   prepareAccessoryLine,
@@ -215,6 +213,8 @@ import {
   readScaleLabelScan,
   type ScaleLabelUnit,
 } from "./scale-label-scan"
+import { useAccessoryDraft, type ScaleLabelDraft } from "./use-accessory-draft"
+import { useServiceDraft } from "./use-service-draft"
 import { useSalePosting } from "./use-sale-posting"
 import { promotionPreviewQueryRoot, useSaleTotals } from "./use-sale-totals"
 import {
@@ -657,11 +657,7 @@ export function SellWorkspace({
    * What the last scale label filled in: its item, quantity and, for a price
    * label, the price. Cleared once another item is chosen or the draft ends.
    */
-  const scaleLabelDraft = useRef<{
-    variantId: string
-    quantity: string
-    price: string | null
-  } | null>(null)
+  const scaleLabelDraft = useRef<ScaleLabelDraft | null>(null)
   const unitProfiles = useQuery({
     queryKey: keys.catalogUnitProfiles,
     queryFn: fetchVariantUnitProfiles,
@@ -738,43 +734,57 @@ export function SellWorkspace({
   const [price, setPrice] = useState("")
   const [deviceAddPending, setDeviceAddPending] = useState(false)
   const deviceAddInFlight = useRef(false)
-  const [accessoryId, setAccessoryId] = useState("")
-  const [accessoryPackId, setAccessoryPackId] = useState("")
-  const [accessoryConversion, setAccessoryConversion] =
-    useState<ConversionPreview | null>(null)
-  const [accessoryQty, setAccessoryQty] = useState("1")
-  const [accessoryPrice, setAccessoryPrice] = useState("")
-  const [accessoryPricingError, setAccessoryPricingError] = useState<
-    string | null
-  >(null)
-  const [accessoryQuantityError, setAccessoryQuantityError] = useState<
-    string | null
-  >(null)
-  const [accessoryPriceError, setAccessoryPriceError] = useState<string | null>(
-    null
-  )
-  const [accessoryPricingPending, setAccessoryPricingPending] = useState(false)
-  const [accessoryAddPending, setAccessoryAddPending] = useState(false)
-  const accessoryAddInFlight = useRef(false)
-  const accessoryPriceRequest = useRef(0)
-  const accessoryPriceEdit = useRef(0)
-  const [accessoryPriceSource, setAccessoryPriceSource] =
-    useState<ResolvedPrice | null>(null)
-  const [serviceId, setServiceId] = useState("")
-  const [servicePrice, setServicePrice] = useState("")
-  const [servicePricingError, setServicePricingError] = useState<string | null>(
-    null
-  )
-  const [servicePriceError, setServicePriceError] = useState<string | null>(
-    null
-  )
-  const [servicePricingPending, setServicePricingPending] = useState(false)
-  const [serviceAddPending, setServiceAddPending] = useState(false)
-  const serviceAddInFlight = useRef(false)
-  const servicePriceRequest = useRef(0)
-  const servicePriceEdit = useRef(0)
-  const [servicePriceSource, setServicePriceSource] =
-    useState<ResolvedPrice | null>(null)
+  const {
+    accessoryId,
+    accessoryPackId,
+    accessoryConversion,
+    setAccessoryConversion,
+    accessoryQty,
+    setAccessoryQty,
+    accessoryPrice,
+    setAccessoryPrice,
+    accessoryPricingError,
+    setAccessoryPricingError,
+    accessoryQuantityError,
+    setAccessoryQuantityError,
+    accessoryPriceError,
+    setAccessoryPriceError,
+    accessoryPricingPending,
+    accessoryAddPending,
+    setAccessoryAddPending,
+    accessoryAddInFlight,
+    accessoryPriceEdit,
+    accessoryPriceSource,
+    setAccessoryPriceSource,
+    clearAccessoryDraft,
+    loadAccessoryPrice,
+    selectAccessory,
+    selectAccessoryUnit,
+  } = useAccessoryDraft({
+    partyId,
+    canOverridePrice,
+    scaleLabelDraft,
+    focusQuantity: () => focusItemEntryField("acc-qty"),
+  })
+  const {
+    serviceId,
+    servicePrice,
+    setServicePrice,
+    servicePricingError,
+    setServicePricingError,
+    servicePriceError,
+    setServicePriceError,
+    servicePricingPending,
+    serviceAddPending,
+    setServiceAddPending,
+    serviceAddInFlight,
+    servicePriceEdit,
+    servicePriceSource,
+    setServicePriceSource,
+    clearServiceDraft,
+    loadServicePrice,
+    selectService,
+  } = useServiceDraft(partyId)
   const [lines, setLines] = useState<CartLine[]>([])
   // How much of each product the sale holds, for the cards' "n in sale",
   // and each item's plain line, which a card's stepper changes.
@@ -1035,180 +1045,11 @@ export function SellWorkspace({
   // A shop has at most one open till (the database allows no more).
   const openSession = openSessions[0]
 
-  function clearAccessoryDraft() {
-    accessoryPriceRequest.current += 1
-    accessoryPriceEdit.current += 1
-    setAccessoryId("")
-    setAccessoryPackId("")
-    setAccessoryConversion(null)
-    setAccessoryQty("1")
-    scaleLabelDraft.current = null
-    setAccessoryPrice("")
-    setAccessoryPriceSource(null)
-    setAccessoryPricingError(null)
-    setAccessoryQuantityError(null)
-    setAccessoryPriceError(null)
-    setAccessoryPricingPending(false)
-  }
-
-  async function loadAccessoryPrice(
-    variantId: string,
-    customerId: string,
-    editVersion: number
-  ) {
-    const request = accessoryPriceRequest.current + 1
-    accessoryPriceRequest.current = request
-    setAccessoryPricingPending(true)
-    setAccessoryPricingError(null)
-    setAccessoryPriceSource(null)
-    try {
-      const resolved = await resolvePrice(
-        "variant",
-        variantId,
-        customerId || undefined
-      )
-      if (accessoryPriceRequest.current !== request) return
-      setAccessoryPriceSource(resolved)
-      if (accessoryPriceEdit.current === editVersion) {
-        setAccessoryPrice(resolved.price ?? "")
-      }
-    } catch (error) {
-      if (accessoryPriceRequest.current !== request) return
-      setAccessoryPriceSource(null)
-      setAccessoryPricingError(
-        error instanceof ApiRequestError
-          ? error.message
-          : "Could not load saved price"
-      )
-    } finally {
-      if (accessoryPriceRequest.current === request) {
-        setAccessoryPricingPending(false)
-      }
-    }
-  }
-
   /** Moves focus to an item entry field once the field has rendered. */
   function focusItemEntryField(id: "acc-qty" | "device-price") {
     window.requestAnimationFrame(() =>
       itemEntryRef.current?.querySelector<HTMLInputElement>(`#${id}`)?.focus()
     )
-  }
-
-  function selectAccessory(variantId: string, focusQuantity = false) {
-    accessoryPriceRequest.current += 1
-    accessoryPriceEdit.current += 1
-    setAccessoryId(variantId)
-    setAccessoryPackId("")
-    setAccessoryConversion(null)
-    setAccessoryPrice("")
-    setAccessoryPriceSource(null)
-    setAccessoryPricingError(null)
-    setAccessoryQuantityError(null)
-    setAccessoryPriceError(null)
-    setAccessoryPricingPending(false)
-    // A weighed amount belongs to its label: choosing again starts from one.
-    if (
-      scaleLabelDraft.current &&
-      accessoryQty === scaleLabelDraft.current.quantity
-    ) {
-      setAccessoryQty("1")
-    }
-    scaleLabelDraft.current = null
-    if (variantId) {
-      void loadAccessoryPrice(variantId, partyId, accessoryPriceEdit.current)
-      // Quantity and price appear once the accessory is chosen; a pick from
-      // the list starts there, while a scan keeps the scan field for the next.
-      if (focusQuantity) focusItemEntryField("acc-qty")
-    }
-  }
-
-  function selectAccessoryUnit(packVersionId: string) {
-    accessoryPriceRequest.current += 1
-    accessoryPriceEdit.current += 1
-    setAccessoryPackId(packVersionId)
-    setAccessoryConversion(null)
-    setAccessoryPrice("")
-    setAccessoryPricingError(null)
-    setAccessoryPriceError(null)
-    setAccessoryPricingPending(false)
-    if (packVersionId) {
-      if (canOverridePrice) {
-        setAccessoryPriceSource(transactionUnitPriceSource)
-      } else {
-        setAccessoryPriceSource(null)
-        setAccessoryPricingError(PACK_PRICE_DENIED_MESSAGE)
-      }
-      return
-    }
-    setAccessoryPriceSource(null)
-    if (accessoryId) {
-      void loadAccessoryPrice(accessoryId, partyId, accessoryPriceEdit.current)
-    }
-  }
-
-  function clearServiceDraft() {
-    servicePriceRequest.current += 1
-    servicePriceEdit.current += 1
-    setServiceId("")
-    setServicePrice("")
-    setServicePriceSource(null)
-    setServicePricingError(null)
-    setServicePriceError(null)
-    setServicePricingPending(false)
-  }
-
-  async function loadServicePrice(
-    selectedServiceId: string,
-    customerId: string,
-    editVersion: number
-  ) {
-    const request = servicePriceRequest.current + 1
-    servicePriceRequest.current = request
-    setServicePricingPending(true)
-    setServicePricingError(null)
-    setServicePriceSource(null)
-    try {
-      const resolved = await resolvePrice(
-        "service",
-        selectedServiceId,
-        customerId || undefined
-      )
-      if (servicePriceRequest.current !== request) return
-      setServicePriceSource(resolved)
-      if (servicePriceEdit.current === editVersion) {
-        setServicePrice(resolved.price ?? "")
-      }
-    } catch (error) {
-      if (servicePriceRequest.current !== request) return
-      setServicePriceSource(null)
-      setServicePricingError(
-        error instanceof ApiRequestError
-          ? error.message
-          : "Could not load saved price"
-      )
-    } finally {
-      if (servicePriceRequest.current === request) {
-        setServicePricingPending(false)
-      }
-    }
-  }
-
-  function selectService(selectedServiceId: string) {
-    servicePriceRequest.current += 1
-    servicePriceEdit.current += 1
-    setServiceId(selectedServiceId)
-    setServicePrice("")
-    setServicePriceSource(null)
-    setServicePricingError(null)
-    setServicePriceError(null)
-    setServicePricingPending(false)
-    if (selectedServiceId) {
-      void loadServicePrice(
-        selectedServiceId,
-        partyId,
-        servicePriceEdit.current
-      )
-    }
   }
 
   function invalidateUnaddedItemDrafts() {
