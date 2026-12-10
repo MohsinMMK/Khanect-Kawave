@@ -234,10 +234,9 @@ import {
 } from "./sale-accessory-finder"
 import { SaleDeviceFinder } from "./sale-device-finder"
 import { DeviceSalePreview } from "./device-sale-preview"
-import { CustomerCombobox } from "@/features/parties/customer-combobox"
 import { variantTitle } from "@/features/sales-documents/use-item-lookup"
 import { QuantityStepper } from "@/components/quantity-stepper"
-import { SaleCustomerBalance } from "./sale-customer-balance"
+import { SellCheckoutCustomer } from "./sell-checkout-sections"
 import { SaleChargeFields } from "./sale-charge-fields"
 import { SaleSplitBill } from "./sale-split-bill"
 import { SalePaymentFields } from "./sale-payment-fields"
@@ -4675,75 +4674,29 @@ export function SellWorkspace({
                       )}
                     </div>
 
-                    <FieldGroup density="form-compact">
-                      <div className="flex min-w-0 flex-col gap-2">
-                        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-                          <div className="min-w-0 flex-1">
-                            <CustomerCombobox
-                              id="sell-customer"
-                              value={(pendingPartyId ?? partyId) || null}
-                              onChange={(value) =>
-                                void changeCustomer(value ?? "")
-                              }
-                              placeholder="Optional unless on account"
-                              parties={parties.data ?? []}
-                              disabled={
-                                pendingPartyId !== null || checkoutPending
-                              }
-                              canAdd={can(user, "party_write")}
-                            />
-                          </div>
-                          <SaleCustomerBalance
-                            partyId={pendingPartyId ?? partyId}
-                          />
-                        </div>
-                        <FieldDescription>
-                          {pendingPartyId !== null
-                            ? "Refreshing customer pricing…"
-                            : "Changing the customer refreshes saved prices. Prices you changed stay and may need confirmation."}
-                        </FieldDescription>
-                        {lines.some((line) => line.price_needs_confirmation) ? (
-                          <Alert
-                            variant="warning"
-                            layout="stacked"
-                            className="mt-2"
-                          >
-                            <AlertTitle>Price needs confirmation</AlertTitle>
-                            <AlertDescription>
-                              Check prices you changed or entered when no saved
-                              price was available. Confirm each amount before
-                              completing the sale.
-                            </AlertDescription>
-                            {lines
-                              .filter((line) => line.price_needs_confirmation)
-                              .map((line) => (
-                                <Button
-                                  key={line.key}
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="self-start"
-                                  onClick={() =>
-                                    setLines((current) =>
-                                      current.map((item) =>
-                                        item.key === line.key
-                                          ? {
-                                              ...item,
-                                              price_needs_confirmation: false,
-                                            }
-                                          : item
-                                      )
-                                    )
-                                  }
-                                >
-                                  Confirm {line.label} at {shopCurrency()}{" "}
-                                  {line.unit_price}
-                                </Button>
-                              ))}
-                          </Alert>
-                        ) : null}
-                      </div>
-                    </FieldGroup>
+                    <SellCheckoutCustomer
+                      customerId={pendingPartyId ?? partyId}
+                      refreshing={pendingPartyId !== null}
+                      pending={checkoutPending}
+                      onCustomerChange={(value) =>
+                        void changeCustomer(value ?? "")
+                      }
+                      parties={parties.data ?? []}
+                      canAddCustomer={can(user, "party_write")}
+                      lines={lines}
+                      onConfirmPrice={(key) =>
+                        setLines((current) =>
+                          current.map((item) =>
+                            item.key === key
+                              ? {
+                                  ...item,
+                                  price_needs_confirmation: false,
+                                }
+                              : item
+                          )
+                        )
+                      }
+                    />
                     {savedTillUnavailable && cashTillSelectionMissing ? (
                       <Alert variant="warning">
                         <AlertTitle>Choose an open till</AlertTitle>
