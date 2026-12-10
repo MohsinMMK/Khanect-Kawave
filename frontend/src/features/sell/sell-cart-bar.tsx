@@ -8,11 +8,11 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { formatMoney, moneyPositive } from "@/lib/money"
 import type { DocumentView } from "@/lib/types"
-import { type CartLine } from "./sell-cart"
-import { useSalePosting } from "./use-sale-posting"
-import { useSaleTotals } from "./use-sale-totals"
+import type { CartLine } from "./sell-cart"
+import type { useSalePosting } from "./use-sale-posting"
+import type { useSaleTotals } from "./use-sale-totals"
 import { orderServiceText } from "@/features/documents/invoice-labels"
-import { useHeldCart } from "./use-held-cart"
+import type { useHeldCart } from "./use-held-cart"
 
 /** The cart's bar: the next step of the sale, and once it is posted, what to do now. */
 export function SellCartBar({

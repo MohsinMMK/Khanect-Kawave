@@ -1,9 +1,8 @@
+import { optionGroupsQuery } from "./option-groups-query"
 import { useEffect, useState, type KeyboardEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { fetchOptionGroups } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { addMoney, multiplyMoneyByQuantity } from "@/lib/money"
-import { keys } from "@/lib/query-keys"
 import type { SellService, SellVariant } from "@/lib/types"
 import { type CartLine } from "./sell-cart"
 import {
@@ -49,7 +48,7 @@ import { ADDED_ITEM_MESSAGE, type SaleEntry } from "./sale-entry"
 import type { UseQueryResult } from "@tanstack/react-query"
 import type { Dispatch, RefObject, SetStateAction } from "react"
 import type { useSaleChoices } from "./use-sale-choices"
-import type { useScanDraft } from "./use-scan-draft"
+import type { ScanDraft } from "./use-scan-draft"
 import type { useSellBrowse } from "./use-sell-browse"
 
 /** Adds what the seller scans or enters by hand: devices, counted items and
@@ -78,7 +77,7 @@ export function useSaleItemEntry({
   setLookupError,
   showAddons,
 }: {
-  scanDraft: ReturnType<typeof useScanDraft>
+  scanDraft: ScanDraft
   accessoryDraft: ReturnType<typeof useAccessoryDraft>
   serviceDraft: ReturnType<typeof useServiceDraft>
   choices: ReturnType<typeof useSaleChoices>
@@ -360,11 +359,7 @@ export function useSaleItemEntry({
   ): Promise<CartLineOption[] | null | undefined> {
     const variant = variants.data?.find((item) => item.id === variantId)
     if (variant?.stock_mode !== "made_to_order") return undefined
-    const menu = await queryClient.fetchQuery({
-      queryKey: keys.optionGroups,
-      queryFn: fetchOptionGroups,
-      staleTime: 30_000,
-    })
+    const menu = await queryClient.fetchQuery(optionGroupsQuery())
     const groups = productOptionGroups(menu.groups, variant.product_id)
     if (groups.length === 0) return undefined
     return new Promise((resolve) => {

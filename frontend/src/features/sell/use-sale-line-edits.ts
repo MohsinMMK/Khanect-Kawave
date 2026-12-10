@@ -1,17 +1,20 @@
+import type {
+  AccessoryCartLine,
+  DeviceCartLine,
+  ServiceCartLine,
+} from "./sale-lines"
 import { useCallback } from "react"
-import { type CartLine } from "./sell-cart"
+import type { CartLine } from "./sell-cart"
 import { editAccessoryLine, editPricedLine } from "./sale-item-lookup"
 import { clearResolvedRepeats } from "./sale-lines"
 import type { Dispatch, RefObject, SetStateAction } from "react"
-import type { useSaleOrder } from "./use-sale-order"
+import type { SaleOrder } from "./use-sale-order"
 
 /** The cart's own edits: prices, quantities, notes and removing a line. */
 export function useSaleLineEdits({
   lines,
   setLines,
   itemEntryRef,
-  setLookup,
-  setLookupError,
   invalidNotes,
   partyId,
   canOverridePrice,
@@ -19,9 +22,7 @@ export function useSaleLineEdits({
   lines: CartLine[]
   setLines: Dispatch<SetStateAction<CartLine[]>>
   itemEntryRef: RefObject<HTMLFieldSetElement | null>
-  setLookup: (identifier: string) => void
-  setLookupError: (error: string | null) => void
-  invalidNotes: ReturnType<typeof useSaleOrder>["invalidNotes"]
+  invalidNotes: SaleOrder["invalidNotes"]
   partyId: string
   canOverridePrice: boolean
 }) {
@@ -39,13 +40,6 @@ export function useSaleLineEdits({
       }
     },
     [itemEntryRef, lines.length, setLines]
-  )
-  const acceptScannedIdentifier = useCallback(
-    (identifier: string) => {
-      setLookup(identifier)
-      setLookupError(null)
-    },
-    [setLookup, setLookupError]
   )
   const markNoteInvalid = useCallback(
     (key: string, invalid: boolean) => {
@@ -84,7 +78,7 @@ export function useSaleLineEdits({
       unitPrice: string
     ): Promise<string | null> => {
       const line = lines.find(
-        (item): item is Extract<CartLine, { kind: "accessory" }> =>
+        (item): item is AccessoryCartLine =>
           item.key === key && item.kind === "accessory"
       )
       if (!line) return "Line is no longer in the cart"
@@ -111,7 +105,7 @@ export function useSaleLineEdits({
   const saveServiceEdit = useCallback(
     async (key: string, unitPrice: string): Promise<string | null> => {
       const line = lines.find(
-        (item): item is Extract<CartLine, { kind: "service" }> =>
+        (item): item is ServiceCartLine =>
           item.key === key && item.kind === "service"
       )
       if (!line) return "Line is no longer in the cart"
@@ -137,7 +131,7 @@ export function useSaleLineEdits({
   const saveDeviceEdit = useCallback(
     async (key: string, unitPrice: string): Promise<string | null> => {
       const line = lines.find(
-        (item): item is Extract<CartLine, { kind: "device" }> =>
+        (item): item is DeviceCartLine =>
           item.key === key && item.kind === "device"
       )
       if (!line) return "Line is no longer in the cart"
@@ -162,7 +156,6 @@ export function useSaleLineEdits({
 
   return {
     removeLine,
-    acceptScannedIdentifier,
     markNoteInvalid,
     saveLineNote,
     confirmLine,

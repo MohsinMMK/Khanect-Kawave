@@ -1,8 +1,8 @@
 import { defaultPeriodId } from "@/lib/use-default-period"
-import { useTransactionDate } from "@/lib/use-transaction-date"
+import type { useTransactionDate } from "@/lib/use-transaction-date"
 import { useEffect, useState } from "react"
-import { fetchOpenPeriods } from "@/lib/api"
-import { useAuth } from "@/lib/auth"
+import type { OpenPeriod } from "@/lib/types"
+import type { useAuth } from "@/lib/auth"
 import { moneyEqual, zeroMoney } from "@/lib/money"
 import type { UseQueryResult } from "@tanstack/react-query"
 
@@ -24,7 +24,7 @@ export function useMoreDetails({
   creditReasonRequested,
   user,
 }: {
-  periods: UseQueryResult<Awaited<ReturnType<typeof fetchOpenPeriods>>>
+  periods: UseQueryResult<OpenPeriod[]>
   periodId: string
   periodUnavailable: boolean
   openPeriodOptions: { value: string; label: string }[]

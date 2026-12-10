@@ -1,22 +1,21 @@
-import type { Dispatch, SetStateAction } from "react"
 import type { useMoreDetails } from "./use-more-details"
 import type { useSaleAmounts } from "./use-sale-amounts"
-import type { useSaleDetails } from "./use-sale-details"
-import type { useSaleOrder } from "./use-sale-order"
-import type { useSalePayment } from "./use-sale-payment"
+import type { SaleDetails } from "./use-sale-details"
+import type { SaleOrder } from "./use-sale-order"
+import type { SalePayment } from "./use-sale-payment"
 import { PostingDateNotice } from "@/components/posting-date-fields"
-import { useTransactionDate } from "@/lib/use-transaction-date"
+import type { useTransactionDate } from "@/lib/use-transaction-date"
 import { MoneyText } from "@/components/money-text"
 import { SectionTitle } from "@/components/workspace-heading"
 import { ErrorAlert } from "@/components/query-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { useAuth } from "@/lib/auth"
+import type { useAuth } from "@/lib/auth"
 import { moneyPositive } from "@/lib/money"
 import { can } from "@/lib/permissions"
-import { type SettlementDraft } from "@/lib/settlement"
+import type { SettlementDraft } from "@/lib/settlement"
 import type { Party, SellCustomer } from "@/lib/types"
-import { type CartLine } from "./sell-cart"
-import { useSalePosting } from "./use-sale-posting"
+import type { CartLine } from "./sell-cart"
+import type { useSalePosting } from "./use-sale-posting"
 import { parseSaleGuests } from "./sale-lines"
 import {
   SellCheckoutCustomer,
@@ -26,7 +25,7 @@ import {
 import { SaleChargeFields } from "./sale-charge-fields"
 import { SaleSplitBill } from "./sale-split-bill"
 import { SalePaymentFields } from "./sale-payment-fields"
-import { salePaymentDraft, type SaleAppliedPayment } from "./sale-payments"
+import type { salePaymentDraft, SaleAppliedPayment } from "./sale-payments"
 
 /** The review step: who buys, how they pay, and what will be posted. */
 export function SellReviewStep({
@@ -40,7 +39,7 @@ export function SellReviewStep({
   user,
   canOverridePrice,
   lines,
-  setLines,
+  confirmLine,
   transactionDate,
   settlement,
   setSettlement,
@@ -71,16 +70,16 @@ export function SellReviewStep({
   postingErrorShown,
 }: {
   amounts: ReturnType<typeof useSaleAmounts>
-  saleOrder: ReturnType<typeof useSaleOrder>
-  salePayment: ReturnType<typeof useSalePayment>
+  saleOrder: SaleOrder
+  salePayment: SalePayment
   paymentDraft: ReturnType<typeof salePaymentDraft>
-  saleDetails: ReturnType<typeof useSaleDetails>
+  saleDetails: SaleDetails
   moreDetails: ReturnType<typeof useMoreDetails>
   salePosting: ReturnType<typeof useSalePosting>
   user: ReturnType<typeof useAuth>["user"]
   canOverridePrice: boolean
   lines: CartLine[]
-  setLines: Dispatch<SetStateAction<CartLine[]>>
+  confirmLine: (key: string) => void
   transactionDate: ReturnType<typeof useTransactionDate>
   settlement: SettlementDraft
   setSettlement: (next: SettlementDraft) => void
@@ -213,18 +212,7 @@ export function SellReviewStep({
         parties={parties}
         canAddCustomer={can(user, "party_write")}
         lines={lines}
-        onConfirmPrice={(key) =>
-          setLines((current) =>
-            current.map((item) =>
-              item.key === key
-                ? {
-                    ...item,
-                    price_needs_confirmation: false,
-                  }
-                : item
-            )
-          )
-        }
+        onConfirmPrice={confirmLine}
       />
       {savedTillMissing ? (
         <Alert variant="warning">

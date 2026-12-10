@@ -6,6 +6,8 @@ export const ADDED_ITEM_MESSAGE =
 
 /** A form for entering an item by hand: a device, a counted item, a service. */
 export type SaleEntryKind = "device" | "accessory" | "service"
+/** What the items side shows: a form, the quick keys or the cards. */
+export type SellItemTab = SaleEntryKind | "keys" | "catalog"
 /**
  * Add-ons already chosen (none for a card's plain Add) and how many to add,
  * so adding asks nothing more unless the menu now needs a choice.

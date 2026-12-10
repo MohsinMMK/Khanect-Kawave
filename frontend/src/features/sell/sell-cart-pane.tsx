@@ -1,3 +1,5 @@
+import type { useSellAddonPanels } from "./use-sell-addon-panels"
+import type { useSaleLineEdits } from "./use-sale-line-edits"
 import { type ReactNode } from "react"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -5,11 +7,11 @@ import { Button } from "@/components/ui/button"
 import type { DocumentView, SalesChannel } from "@/lib/types"
 import { SellCart, type CartLine } from "./sell-cart"
 import { SellTableService } from "./sell-table-service"
-import { useAddonsPanel } from "./use-addons-panel"
+import type { useAddonsPanel } from "./use-addons-panel"
 import { lineAmount } from "./sale-lines"
 import { kitchenTicketChanges, printKitchenTicket } from "./kitchen-ticket"
 import { SellCompletionBody } from "./sell-cart-bar"
-import type { useSaleOrder } from "./use-sale-order"
+import type { SaleOrder } from "./use-sale-order"
 
 /** The sale beside its items: the order, its cart, and its review once staff continue. */
 export function SellCartPane({
@@ -32,22 +34,15 @@ export function SellCartPane({
   changeDue,
   lines,
   promotionReviewRequired,
-  removeLine,
-  confirmLine,
-  saveAccessoryEdit,
-  saveServiceEdit,
-  saveDeviceEdit,
-  saveLineNote,
-  markNoteInvalid,
   devicesShown,
   variantImages,
   addonItems,
   addons,
-  lineAddonPanel,
-  onLineAddons,
   review,
+  lineEdits,
+  addonPanels,
 }: {
-  saleOrder: ReturnType<typeof useSaleOrder>
+  saleOrder: SaleOrder
   checkoutStep: number
   tablesLocked: boolean
   channelsOffered: SalesChannel[]
@@ -66,21 +61,24 @@ export function SellCartPane({
   changeDue: string
   lines: CartLine[]
   promotionReviewRequired: boolean
-  removeLine: Parameters<typeof SellCart>[0]["onRemove"]
-  confirmLine: Parameters<typeof SellCart>[0]["onConfirm"]
-  saveAccessoryEdit: Parameters<typeof SellCart>[0]["onSaveAccessory"]
-  saveServiceEdit: Parameters<typeof SellCart>[0]["onSaveService"]
-  saveDeviceEdit: Parameters<typeof SellCart>[0]["onSaveDevice"]
-  saveLineNote: Parameters<typeof SellCart>[0]["onSaveNote"]
-  markNoteInvalid: Parameters<typeof SellCart>[0]["onNoteInvalid"]
   devicesShown: boolean
   variantImages: Parameters<typeof SellCart>[0]["images"]
   addonItems: Parameters<typeof SellCart>[0]["addonItems"]
   addons: ReturnType<typeof useAddonsPanel>["addons"]
-  lineAddonPanel: () => Parameters<typeof SellCart>[0]["addonPanel"]
-  onLineAddons: Parameters<typeof SellCart>[0]["onAddons"]
   review: ReactNode
+  lineEdits: ReturnType<typeof useSaleLineEdits>
+  addonPanels: ReturnType<typeof useSellAddonPanels>
 }) {
+  const { lineAddonPanel, onLineAddons } = addonPanels
+  const {
+    removeLine,
+    confirmLine,
+    saveAccessoryEdit,
+    saveServiceEdit,
+    saveDeviceEdit,
+    saveLineNote,
+    markNoteInvalid,
+  } = lineEdits
   const {
     tableService,
     orderType,

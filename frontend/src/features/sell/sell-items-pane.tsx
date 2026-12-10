@@ -1,3 +1,5 @@
+import type { useSellAddonPanels } from "./use-sell-addon-panels"
+import type { useQuickKeys } from "./use-quick-keys"
 import { cn } from "@/lib/utils"
 import { RecordPanel } from "@/components/ui/record-panel"
 import { DatabaseBar } from "@/components/ui/database"
@@ -7,10 +9,9 @@ import { ArrowLeft01Icon } from "@hugeicons/core-free-icons"
 import { SectionTitle } from "@/components/workspace-heading"
 import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
-import { type CartLineOption } from "./item-options"
 import { SellAddonPanel } from "./sell-addon-panel"
 import { SellQuickKeys } from "./sell-quick-keys"
-import { useAddonsPanel, type AddonsOpen } from "./use-addons-panel"
+import type { useAddonsPanel } from "./use-addons-panel"
 import { ENTRY_BODY } from "./sell-entry-forms"
 import { IdentifierCameraScanner } from "./identifier-camera-scanner"
 import { catalogSectionName, KEYS_SECTION } from "./sell-catalog"
@@ -25,7 +26,7 @@ import { SellCatalogGrid } from "./sell-catalog-grid"
 import type { RefObject } from "react"
 import type { SaleEntry, SaleEntryKind } from "./sale-entry"
 import { SellEntryMenu, SellSaleHelp } from "./sell-entry-menu"
-import type { useScanDraft } from "./use-scan-draft"
+import type { ScanDraft } from "./use-scan-draft"
 import type { useSellBrowse } from "./use-sell-browse"
 import type { useSellCards } from "./use-sell-cards"
 import type { useSellItemTab } from "./use-sell-item-tab"
@@ -52,26 +53,15 @@ export function SellItemsPane({
   deviceIdentity,
   taxApplied,
   canEditCatalog,
-  confirmAddons,
-  quickKeyError,
-  quickKeysBusy,
-  quickKeyAvailable,
-  quickKeySoldOut,
-  keyAddonPanel,
-  onAddQuickKey,
-  onStepQuickKey,
-  onKeyAddons,
-  cardAddonPanel,
-  onPickCatalogItem,
-  onStepCatalogItem,
-  onCardAddons,
   acceptScannedIdentifier,
+  quickKeys,
+  addonPanels,
 }: {
   itemTab: ReturnType<typeof useSellItemTab>
   browse: ReturnType<typeof useSellBrowse>
   cards: ReturnType<typeof useSellCards>
   addonsPanel: ReturnType<typeof useAddonsPanel>
-  scanDraft: ReturnType<typeof useScanDraft>
+  scanDraft: ScanDraft
   shown: boolean
   disabled: boolean
   itemsLocked: boolean
@@ -86,25 +76,23 @@ export function SellItemsPane({
   deviceIdentity: boolean
   taxApplied: boolean | undefined
   canEditCatalog: boolean
-  confirmAddons: (
-    open: AddonsOpen,
-    options: CartLineOption[],
-    quantity: string
-  ) => void
-  quickKeyError: string | null
-  quickKeysBusy: number
-  quickKeyAvailable: Parameters<typeof SellQuickKeys>[0]["isAvailable"]
-  quickKeySoldOut: Parameters<typeof SellQuickKeys>[0]["isSoldOut"]
-  keyAddonPanel: Parameters<typeof SellQuickKeys>[0]["renderPanel"]
-  onAddQuickKey: Parameters<typeof SellQuickKeys>[0]["onAdd"]
-  onStepQuickKey: Parameters<typeof SellQuickKeys>[0]["onStep"]
-  onKeyAddons: Parameters<typeof SellQuickKeys>[0]["onAddons"]
-  cardAddonPanel: Parameters<typeof SellCatalogGrid>[0]["renderPanel"]
-  onPickCatalogItem: Parameters<typeof SellCatalogGrid>[0]["onAdd"]
-  onStepCatalogItem: Parameters<typeof SellCatalogGrid>[0]["onStep"]
-  onCardAddons: Parameters<typeof SellCatalogGrid>[0]["onAddons"]
   acceptScannedIdentifier: (identifier: string) => void
+  quickKeys: ReturnType<typeof useQuickKeys>
+  addonPanels: ReturnType<typeof useSellAddonPanels>
 }) {
+  const {
+    confirmAddons,
+    keyAddonPanel,
+    onAddQuickKey,
+    onStepQuickKey,
+    onKeyAddons,
+    cardAddonPanel,
+    onPickCatalogItem,
+    onStepCatalogItem,
+    onCardAddons,
+  } = addonPanels
+  const { quickKeyError, quickKeysBusy, quickKeyAvailable, quickKeySoldOut } =
+    quickKeys
   const {
     servicesOn,
     quickKeyPages,

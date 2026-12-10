@@ -44,12 +44,11 @@ import { useNavAttention } from "@/components/nav-attention"
 import { NavAttentionDot } from "@/components/nav-attention-dot"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
-import { canRole } from "@/lib/roles"
+import { BOOKS_ROLES, canRole } from "@/lib/roles"
 import type { Role } from "@/lib/types"
 import { AttentionText } from "@/components/nav-attention-dot"
 import { SalesCreateItems } from "@/components/sales-create-items"
 import {
-  BOOKS_ROLES,
   type DockSection,
   FINANCE_QUICK_ACTION_LABELS,
   INVENTORY_PRIMARY_PATHS,

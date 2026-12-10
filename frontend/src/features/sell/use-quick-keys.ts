@@ -1,10 +1,11 @@
+import { optionGroupsQuery } from "./option-groups-query"
+import type { AccessoryCartLine } from "./sale-lines"
 import { useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { useQueryClient } from "@tanstack/react-query"
-import { fetchOptionGroups, resolvePrice } from "@/lib/api"
+import { resolvePrice } from "@/lib/api"
 import { ApiRequestError } from "@/lib/http"
 import { addMoney } from "@/lib/money"
-import { keys } from "@/lib/query-keys"
 import type { PosQuickKey, SellService, SellVariant } from "@/lib/types"
 import { type CartLine } from "./sell-cart"
 import {
@@ -180,7 +181,7 @@ export function useQuickKeys({
     }
     quickKeyQueue.current = quickKeyQueue.current.then(() => {
       const line = committedLines.current.find(
-        (item): item is Extract<CartLine, { kind: "accessory" }> =>
+        (item): item is AccessoryCartLine =>
           item.kind === "accessory" &&
           item.variant_id === variantId &&
           !item.pack_version_id &&
@@ -283,11 +284,7 @@ export function useQuickKeys({
         if (variant?.stock_mode === "made_to_order") {
           // The menu is read fresh enough that a new required group, or a
           // choice taken off it, is never skipped.
-          const menu = await queryClient.fetchQuery({
-            queryKey: keys.optionGroups,
-            queryFn: fetchOptionGroups,
-            staleTime: 30_000,
-          })
+          const menu = await queryClient.fetchQuery(optionGroupsQuery())
           const groups = productOptionGroups(menu.groups, variant.product_id)
           if (groups.length) {
             const draft = addonDraft(preset?.options, groups)

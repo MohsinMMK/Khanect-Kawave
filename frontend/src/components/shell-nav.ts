@@ -30,7 +30,7 @@ import { type MoneyActionId } from "@/features/money/money-model"
 import { type MessageKey, type Translate } from "@/lib/i18n/i18n"
 import { type NavMemoryEntry } from "@/components/nav-memory"
 import { pinLabel } from "@/components/nav-pin-actions"
-import { canRole } from "@/lib/roles"
+import { ALL_ROLES, BOOKS_ROLES, canRole } from "@/lib/roles"
 import type { RetailCapabilities, Role } from "@/lib/types"
 
 type AppPath =
@@ -98,8 +98,6 @@ export type NavPanel = {
   }
 }
 
-const ALL_ROLES: Role[] = ["owner", "accountant", "cashier"]
-export const BOOKS_ROLES: Role[] = ["owner", "accountant"]
 export const INVENTORY_PRIMARY_PATHS: ReadonlySet<AppPath> = new Set([
   "/catalog",
   "/devices",

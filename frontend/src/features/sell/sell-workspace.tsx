@@ -669,21 +669,17 @@ export function SellWorkspace({
     setLookupError,
     showAddons,
   })
-  const {
-    removeLine,
-    acceptScannedIdentifier,
-    markNoteInvalid,
-    saveLineNote,
-    confirmLine,
-    saveAccessoryEdit,
-    saveServiceEdit,
-    saveDeviceEdit,
-  } = useSaleLineEdits({
+  const acceptScannedIdentifier = useCallback(
+    (identifier: string) => {
+      setLookup(identifier)
+      setLookupError(null)
+    },
+    [setLookup, setLookupError]
+  )
+  const lineEdits = useSaleLineEdits({
     lines,
     setLines,
     itemEntryRef,
-    setLookup,
-    setLookupError,
     invalidNotes,
     partyId,
     canOverridePrice,
@@ -714,33 +710,15 @@ export function SellWorkspace({
     setEntry,
     setAddedItemMessage,
     cartBusy,
-    removeLine,
+    removeLine: lineEdits.removeLine,
     scannedItemUnit,
     showAddons,
   })
-  const {
-    quickKeysBusy,
-    quickKeyError,
-    setQuickKeyError,
-    quickKeySoldOut,
-    quickKeyAvailable,
-  } = quickKeys
+  const { quickKeysBusy, setQuickKeyError } = quickKeys
   // Taps still being priced hold checkout, so Hold, Send to kitchen, Continue
   // and cart edits never act on a cart missing a tapped item.
   const checkoutPending = cartBusy || quickKeysBusy > 0
-  const {
-    confirmAddons,
-    cardAddonPanel,
-    keyAddonPanel,
-    lineAddonPanel,
-    onPickCatalogItem,
-    onCardAddons,
-    onLineAddons,
-    onStepCatalogItem,
-    onAddQuickKey,
-    onStepQuickKey,
-    onKeyAddons,
-  } = useSellAddonPanels({
+  const addonPanels = useSellAddonPanels({
     cards,
     addonsPanel,
     quickKeys,
@@ -1564,19 +1542,8 @@ export function SellWorkspace({
               pageScanField={pageScanField}
               addedItemMessage={addedItemMessage}
               canEditCatalog={canEditCatalog}
-              confirmAddons={confirmAddons}
-              quickKeyError={quickKeyError}
-              quickKeysBusy={quickKeysBusy}
-              quickKeyAvailable={quickKeyAvailable}
-              quickKeySoldOut={quickKeySoldOut}
-              keyAddonPanel={keyAddonPanel}
-              onAddQuickKey={onAddQuickKey}
-              onStepQuickKey={onStepQuickKey}
-              onKeyAddons={onKeyAddons}
-              cardAddonPanel={cardAddonPanel}
-              onPickCatalogItem={onPickCatalogItem}
-              onStepCatalogItem={onStepCatalogItem}
-              onCardAddons={onCardAddons}
+              quickKeys={quickKeys}
+              addonPanels={addonPanels}
               acceptScannedIdentifier={acceptScannedIdentifier}
               shown={checkoutStep === 0 || wide}
               disabled={held.pending || held.uncertain || resumePending}
@@ -1647,19 +1614,12 @@ export function SellWorkspace({
               changeDue={changeDue}
               lines={lines}
               promotionReviewRequired={promotionReviewRequired}
-              removeLine={removeLine}
-              confirmLine={confirmLine}
-              saveAccessoryEdit={saveAccessoryEdit}
-              saveServiceEdit={saveServiceEdit}
-              saveDeviceEdit={saveDeviceEdit}
-              saveLineNote={saveLineNote}
-              markNoteInvalid={markNoteInvalid}
+              lineEdits={lineEdits}
               devicesShown={capabilities.device_identity}
               variantImages={variantImages}
               addonItems={addonItems}
               addons={addons}
-              lineAddonPanel={lineAddonPanel}
-              onLineAddons={onLineAddons}
+              addonPanels={addonPanels}
               review={
                 checkoutStep === 1 && !postedSale ? (
                   <SellReviewStep
@@ -1673,7 +1633,7 @@ export function SellWorkspace({
                     user={user}
                     canOverridePrice={canOverridePrice}
                     lines={lines}
-                    setLines={setLines}
+                    confirmLine={lineEdits.confirmLine}
                     transactionDate={transactionDate}
                     settlement={settlement}
                     setSettlement={setSettlement}

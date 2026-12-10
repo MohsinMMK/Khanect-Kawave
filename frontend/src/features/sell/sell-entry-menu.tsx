@@ -1,3 +1,4 @@
+import type { SaleEntryKind, SellItemTab } from "./sale-entry"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,7 +21,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
-import { type SaleEntryKind } from "./sale-entry"
 
 /**
  * How a sale goes and its tax and warranty, in one small help at the end of
@@ -73,7 +73,7 @@ export function SellEntryMenu({
 }: {
   deviceIdentity: boolean
   servicesOn: boolean
-  shownItemTab: string
+  shownItemTab: SellItemTab
   onOpen: (kind: SaleEntryKind) => void
 }) {
   const entryKinds: { kind: SaleEntryKind; label: string }[] = [

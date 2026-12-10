@@ -7,7 +7,7 @@ import { STALE } from "@/lib/query-policy"
 import type { SellVariant } from "@/lib/types"
 import { useSellCatalogView } from "./sell-page-slot"
 import { KEYS_SECTION, SERVICES_SECTION } from "./sell-catalog"
-import type { SaleEntry } from "./sale-entry"
+import type { SaleEntry, SellItemTab } from "./sale-entry"
 
 /** The till's items and quick keys, and which of the Sell page's bodies shows:
  * the keys, the cards, or a form for entering an item by hand. */
@@ -71,7 +71,7 @@ export function useSellItemTab({
   // else on its cards (loading ones too, so focus does not jump when they
   // arrive); a shop with no items, or whose items failed, opens on the
   // device form.
-  const pageBody =
+  const pageBody: SellItemTab =
     sectionBody ??
     (hasQuickKeys
       ? "keys"
@@ -84,7 +84,7 @@ export function useSellItemTab({
   const chosenItemTab = entry?.kind ?? pageBody
   // With device tracking off the device form is gone and without quick keys
   // the keys are; either falls back to the item form.
-  const shownItemTab =
+  const shownItemTab: SellItemTab =
     chosenItemTab === "keys" && !hasQuickKeys
       ? capabilities.device_identity
         ? "device"

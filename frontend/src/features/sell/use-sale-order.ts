@@ -1,7 +1,7 @@
 import { useRef, useState } from "react"
 import { useShopCapabilities } from "@/lib/settings-query"
 import type { OrderType } from "@/lib/types"
-import { type CartLine } from "./sell-cart"
+import type { CartLine } from "./sell-cart"
 
 const ORDER_TYPES_SHOWN: readonly OrderType[] = [
   "dine_in",

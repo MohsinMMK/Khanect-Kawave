@@ -1,10 +1,13 @@
 import { useMemo } from "react"
-import {
-  fetchCashSessions,
-  fetchOpenPeriods,
-  fetchVariantUnitProfiles,
-} from "@/lib/api"
-import type { Party, SellCustomer, SellService, SellVariant } from "@/lib/types"
+import type {
+  CashSessionView,
+  OpenPeriod,
+  Party,
+  SellCustomer,
+  SellService,
+  SellVariant,
+  VariantUnitProfile,
+} from "@/lib/types"
 import { type AccessoryChoice } from "./sale-accessory-finder"
 import type { UseQueryResult } from "@tanstack/react-query"
 
@@ -22,18 +25,16 @@ export function useSaleChoices({
   services,
   cash,
 }: {
-  periods: UseQueryResult<Awaited<ReturnType<typeof fetchOpenPeriods>>>
+  periods: UseQueryResult<OpenPeriod[]>
   periodId: string
   parties: UseQueryResult<(SellCustomer | Party)[]>
   variants: UseQueryResult<SellVariant[]>
   itemTitles: ReadonlyMap<string, string>
-  unitProfiles: UseQueryResult<
-    Awaited<ReturnType<typeof fetchVariantUnitProfiles>>
-  >
+  unitProfiles: UseQueryResult<VariantUnitProfile[]>
   accessoryId: string
   accessoryPackId: string
   services: UseQueryResult<SellService[]>
-  cash: UseQueryResult<Awaited<ReturnType<typeof fetchCashSessions>>>
+  cash: UseQueryResult<CashSessionView[]>
 }) {
   const openPeriodOptions = useMemo(
     () =>

@@ -1,3 +1,4 @@
+import type { AccessoryCartLine } from "./sale-lines"
 import { useCallback, useEffect, useRef } from "react"
 import type { PosQuickKey, SellVariant } from "@/lib/types"
 import { type CartLine } from "./sell-cart"
@@ -11,7 +12,7 @@ import {
 } from "./item-options"
 import { SellAddonPanel } from "./sell-addon-panel"
 import { planAccessoryRepeat } from "./sale-item-lookup"
-import { useAddonsPanel, type AddonsOpen } from "./use-addons-panel"
+import type { useAddonsPanel, AddonsOpen } from "./use-addons-panel"
 import { quickKeyCardId, sizeLabel, type SellProduct } from "./sell-catalog"
 import { SellSizePicker } from "./sell-item-card"
 import type { UseQueryResult } from "@tanstack/react-query"
@@ -220,7 +221,7 @@ export function useSellAddonPanels({
       return
     }
     const line = lines.find(
-      (item): item is Extract<CartLine, { kind: "accessory" }> =>
+      (item): item is AccessoryCartLine =>
         item.key === key && item.kind === "accessory"
     )
     const productId = variants.data?.find(
@@ -249,7 +250,7 @@ export function useSellAddonPanels({
    */
   function saveLineAddons(key: string, options: CartLineOption[]) {
     const line = committedLines.current.find(
-      (item): item is Extract<CartLine, { kind: "accessory" }> =>
+      (item): item is AccessoryCartLine =>
         item.key === key && item.kind === "accessory"
     )
     const open = addonsRef.current
@@ -325,7 +326,7 @@ export function useSellAddonPanels({
     const open = addons
     if (open?.place !== "line") return null
     const line = lines.find(
-      (item): item is Extract<CartLine, { kind: "accessory" }> =>
+      (item): item is AccessoryCartLine =>
         item.key === open.lineKey && item.kind === "accessory"
     )
     if (!line) return null

@@ -1,9 +1,9 @@
 import { type ReactNode, type KeyboardEvent } from "react"
 import type { SellService } from "@/lib/types"
-import { type CartLine } from "./sell-cart"
+import type { CartLine } from "./sell-cart"
 import { cartDeviceIds, deviceLookupCode } from "./sale-item-lookup"
-import { useAccessoryDraft } from "./use-accessory-draft"
-import { useServiceDraft } from "./use-service-draft"
+import type { useAccessoryDraft } from "./use-accessory-draft"
+import type { useServiceDraft } from "./use-service-draft"
 import {
   SellAccessoryEntry,
   SellDeviceEntry,
@@ -11,7 +11,7 @@ import {
 } from "./sell-entry-forms"
 import type { UseQueryResult } from "@tanstack/react-query"
 import type { useSaleChoices } from "./use-sale-choices"
-import type { useScanDraft } from "./use-scan-draft"
+import type { ScanDraft } from "./use-scan-draft"
 import type { useSellItemTab } from "./use-sell-item-tab"
 
 /** The form for entering a device, a counted item or a service by hand. */
@@ -41,7 +41,7 @@ export function SellItemForms({
 }: {
   itemTab: ReturnType<typeof useSellItemTab>
   choices: ReturnType<typeof useSaleChoices>
-  scanDraft: ReturnType<typeof useScanDraft>
+  scanDraft: ScanDraft
   accessoryDraft: ReturnType<typeof useAccessoryDraft>
   serviceDraft: ReturnType<typeof useServiceDraft>
   services: UseQueryResult<SellService[]>

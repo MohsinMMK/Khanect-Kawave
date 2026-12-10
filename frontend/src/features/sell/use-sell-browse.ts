@@ -1,7 +1,8 @@
 import { useMemo } from "react"
 import type { SellVariant } from "@/lib/types"
 import { variantTitle } from "@/features/sales-documents/use-item-lookup"
-import { useSellCatalogView } from "./sell-page-slot"
+import type { SellItemTab } from "./sale-entry"
+import type { SellCatalogControl } from "./sell-page-slot"
 import {
   ALL_SECTION,
   filterCatalog,
@@ -23,10 +24,10 @@ export function useSellBrowse({
   variants,
   canEditCatalog,
 }: {
-  catalogView: ReturnType<typeof useSellCatalogView>["view"]
-  changeCatalogView: ReturnType<typeof useSellCatalogView>["change"]
-  pageBody: string
-  shownItemTab: string
+  catalogView: SellCatalogControl["view"]
+  changeCatalogView: SellCatalogControl["change"]
+  pageBody: SellItemTab
+  shownItemTab: SellItemTab
   variants: UseQueryResult<SellVariant[]>
   canEditCatalog: boolean
 }) {

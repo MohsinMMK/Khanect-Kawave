@@ -77,13 +77,12 @@ import { HeaderBand } from "@/components/header-band"
 import { SidebarTitle } from "@/components/sidebar-title"
 import { useAuth } from "@/lib/auth"
 import { can } from "@/lib/permissions"
-import { canRole } from "@/lib/roles"
+import { BOOKS_ROLES, canRole } from "@/lib/roles"
 import type { RetailCapabilities, Role } from "@/lib/types"
 import { AttentionText } from "@/components/nav-attention-dot"
 import { SalesCreateItems } from "@/components/sales-create-items"
 import { SellPanelGroup } from "@/components/sell-panel-group"
 import {
-  BOOKS_ROLES,
   NAV_PANELS,
   type NavDestination,
   type NavPanel,

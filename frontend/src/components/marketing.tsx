@@ -450,7 +450,7 @@ const RAIL_ITEM =
  * the shell draws it today: the labelled icon rail, the Sales panel with the
  * shop switcher and the signed-in person, and the inset page with its 45px
  * title band, view row and database toolbar, each ruled edge to edge, and the
- * bordered register with its pager (app-shell.tsx, invoices-page.tsx,
+ * bordered register with its pager (app-sidebar.tsx, invoices-page.tsx,
  * database-table.tsx). The Open / Overdue / Paid cards stand for the
  * register's payment board lanes, drawn above the table so one picture
  * carries both. It is a drawing with made-up rows, never a real shop's data,

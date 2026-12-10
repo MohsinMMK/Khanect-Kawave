@@ -33,11 +33,10 @@ import { useAppearance } from "@/lib/appearance-context"
 import type { AppearanceLanguage } from "@/lib/appearance"
 import { useDirectionSetting } from "@/lib/direction-context"
 import { settingsQueryOptions } from "@/lib/settings-query"
-import { canRole } from "@/lib/roles"
+import { BOOKS_ROLES, canRole } from "@/lib/roles"
 import { AppSidebar } from "@/components/app-sidebar"
 import { MobileSectionDock } from "@/components/mobile-section-dock"
 import {
-  BOOKS_ROLES,
   BOOKS_WORKSPACE_HEADER_PATHS,
   dockDestinations,
   dockVisible,

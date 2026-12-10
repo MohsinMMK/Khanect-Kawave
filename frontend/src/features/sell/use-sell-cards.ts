@@ -1,8 +1,7 @@
+import { optionGroupsQuery } from "./option-groups-query"
 import { useSellView } from "@/lib/appearance-context"
 import { useCallback, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { fetchOptionGroups } from "@/lib/api"
-import { keys } from "@/lib/query-keys"
 import type { SellVariant } from "@/lib/types"
 import { type CartLine } from "./sell-cart"
 import { addonsRequired, productOptionGroups } from "./item-options"
@@ -49,11 +48,7 @@ export function useSellCards({
   }, [])
   // The made-to-order items' add-on groups, for the cards' Add-ons chevron.
   // Adding reads the menu fresh again, so a new required group is not missed.
-  const optionMenu = useQuery({
-    queryKey: keys.optionGroups,
-    queryFn: fetchOptionGroups,
-    staleTime: 30_000,
-  })
+  const optionMenu = useQuery(optionGroupsQuery())
   const cardAddons = useMemo(() => {
     const found = new Map<string, "optional" | "required">()
     for (const variant of variants.data ?? []) {
