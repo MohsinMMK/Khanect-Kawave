@@ -2,9 +2,6 @@ import { useRetainedPostingGuard } from "@/components/command-palette/retained-p
 import { useDefaultPeriod } from "@/lib/use-default-period"
 import { useTransactionDate } from "@/lib/use-transaction-date"
 import type { TransactionDateInput } from "@/lib/transaction-date"
-import { cn } from "@/lib/utils"
-import { RecordPanel } from "@/components/ui/record-panel"
-import { DatabaseBar } from "@/components/ui/database"
 import { useIsMobile } from "@/hooks/use-mobile"
 import {
   useCallback,
@@ -20,7 +17,6 @@ import {
 import { flushSync } from "react-dom"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  ArrowLeft01Icon,
   CheckmarkCircle02Icon,
   Invoice01Icon,
   KeyboardIcon,
@@ -30,13 +26,11 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/lib/toast"
 import { MoneyText } from "@/components/money-text"
-import { SectionTitle } from "@/components/workspace-heading"
 import { ErrorAlert } from "@/components/query-state"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Toggle } from "@/components/ui/toggle"
 import { Spinner } from "@/components/ui/spinner"
-import { FieldError } from "@/components/ui/field"
 import {
   fetchCashSessions,
   fetchOptionGroups,
@@ -94,14 +88,12 @@ import {
   type CartLineOption,
 } from "./item-options"
 import { SellAddonPanel } from "./sell-addon-panel"
-import { SellQuickKeys } from "./sell-quick-keys"
 import {
   accessoryLineAtPrice,
   ARCHIVED_PRODUCT_ITEM_MESSAGE,
   cartDeviceIds,
   resolveLinePrice,
   deviceCartLine,
-  deviceLookupCode,
   editAccessoryLine,
   editPricedLine,
   itemLeftSell,
@@ -134,12 +126,6 @@ import {
   SellResumeDialog,
   SellShortcutsDialog,
 } from "./sell-dialogs"
-import {
-  ENTRY_BODY,
-  SellAccessoryEntry,
-  SellDeviceEntry,
-  SellServiceEntry,
-} from "./sell-entry-forms"
 import { useSalePosting } from "./use-sale-posting"
 import { promotionPreviewQueryRoot } from "./use-sale-totals"
 import {
@@ -161,7 +147,6 @@ import {
   resumesOnAccount,
   saleChannelSwitch,
 } from "./sale-channel"
-import { IdentifierCameraScanner } from "./identifier-camera-scanner"
 import {
   PAGE_SCAN_ID,
   SellBarcodeScanField,
@@ -171,23 +156,14 @@ import { useDefaultSaleTill } from "./use-default-sale-till"
 import { SaleLoadingBody } from "./sale-sheet-parts"
 import { SellPageSurface } from "./sell-page-surface"
 import {
-  catalogSectionName,
   filterCatalog,
-  KEYS_SECTION,
   quickKeyCardId,
   sizeLabel,
   type SellProduct,
 } from "./sell-catalog"
 import { SellSizePicker } from "./sell-item-card"
-import {
-  SellCatalogBrands,
-  SellCatalogTools,
-  SellViewMenu,
-} from "./sell-catalog-filters"
-import { SellEmptySection, SellSectionTabs } from "./sell-section-tabs"
 import { useCartBeside } from "./use-cart-beside"
-import { SellItemsPin, SellSalePanes } from "./sell-sale-panes"
-import { SellCatalogGrid } from "./sell-catalog-grid"
+import { SellSalePanes } from "./sell-sale-panes"
 import {
   salePaymentDraft,
   salePaymentLabels,
@@ -214,7 +190,6 @@ import { useSaleDetails } from "./use-sale-details"
 import { useSaleOrder } from "./use-sale-order"
 import { useSalePayment } from "./use-sale-payment"
 import { useScanDraft } from "./use-scan-draft"
-import { SellEntryMenu, SellSaleHelp } from "./sell-entry-menu"
 import { SellCartBar } from "./sell-cart-bar"
 import { SellSaleAlerts } from "./sell-sale-alerts"
 import { useSellItemTab } from "./use-sell-item-tab"
@@ -225,6 +200,8 @@ import { useSaleAmounts } from "./use-sale-amounts"
 import { useMoreDetails } from "./use-more-details"
 import { SellReviewStep } from "./sell-review-step"
 import { SellCartPane } from "./sell-cart-pane"
+import { SellItemForms } from "./sell-item-forms"
+import { SellItemsPane } from "./sell-items-pane"
 
 export function SellWorkspace({
   open,
@@ -313,21 +290,13 @@ export function SellWorkspace({
     setKitchenSent,
     invalidNotes,
   } = saleOrder
-  const {
-    servicesOn,
-    quickKeyPages,
-    hasQuickKeys,
-    variants,
-    catalogView,
-    changeCatalogView,
-    pageBody,
-    deviceUnitsOf,
-    shownItemTab,
-  } = useSellItemTab({
+  const itemTab = useSellItemTab({
     capabilities,
     entry,
     setEntry,
   })
+  const { variants, catalogView, changeCatalogView, pageBody, shownItemTab } =
+    itemTab
   const [addedItemMessage, setAddedItemMessage] = useState("")
   const periods = useQuery({
     queryKey: keys.openPeriods,
@@ -338,19 +307,7 @@ export function SellWorkspace({
     queryFn: fetchParties,
   })
   const canEditCatalog = can(user, "catalog_write")
-  const {
-    sellSections,
-    sectionTab,
-    browsedView,
-    pageFieldShown,
-    catalogShown,
-    search,
-    browsedSection,
-    emptySection,
-    browsedItems,
-    browsedProducts,
-    itemTitles,
-  } = useSellBrowse({
+  const browse = useSellBrowse({
     catalogView,
     changeCatalogView,
     pageBody,
@@ -358,6 +315,7 @@ export function SellWorkspace({
     variants,
     canEditCatalog,
   })
+  const { search, itemTitles } = browse
   // Archiving a product takes its items out of the till's list, so a scan or
   // typed IMEI of one is refused. The list may predate a new item: a miss
   // reads it again before refusing.
@@ -469,8 +427,6 @@ export function SellWorkspace({
   const {
     lookup,
     setLookup,
-    identifierScannerOpen,
-    setIdentifierScannerOpen,
     barcodeScan,
     setBarcodeScan,
     barcodeCameraOpen,
@@ -499,68 +455,45 @@ export function SellWorkspace({
   const {
     accessoryId,
     accessoryPackId,
-    accessoryConversion,
     setAccessoryConversion,
     accessoryQty,
     setAccessoryQty,
     accessoryPrice,
-    setAccessoryPrice,
     accessoryPricingError,
     setAccessoryPricingError,
-    accessoryQuantityError,
     setAccessoryQuantityError,
-    accessoryPriceError,
     setAccessoryPriceError,
     accessoryPricingPending,
     accessoryAddPending,
     setAccessoryAddPending,
     accessoryAddInFlight,
-    accessoryPriceEdit,
     accessoryPriceSource,
     setAccessoryPriceSource,
     clearAccessoryDraft,
-    loadAccessoryPrice,
     selectAccessory,
-    selectAccessoryUnit,
   } = accessoryDraft
   const serviceDraft = useServiceDraft(partyId)
   const {
     serviceId,
     servicePrice,
-    setServicePrice,
     servicePricingError,
     setServicePricingError,
-    servicePriceError,
     setServicePriceError,
     servicePricingPending,
     serviceAddPending,
     setServiceAddPending,
     serviceAddInFlight,
-    servicePriceEdit,
     servicePriceSource,
     setServicePriceSource,
     clearServiceDraft,
-    loadServicePrice,
     selectService,
   } = serviceDraft
   const [lines, setLines] = useState<CartLine[]>([])
-  const {
-    catalogCounts,
-    itemCounts,
-    itemsById,
-    sellView,
-    setSellView,
-    chosenSizes,
-    chooseSize,
-    optionMenu,
-    cardAddons,
-    variantImages,
-    addonItems,
-  } = useSellCards({
+  const cards = useSellCards({
     variants,
     lines,
   })
-  const viewMenu = <SellViewMenu value={sellView} onChange={setSellView} />
+  const { itemsById, chooseSize, optionMenu, variantImages, addonItems } = cards
   const addonsPanel = useAddonsPanel()
   const {
     addons,
@@ -631,20 +564,7 @@ export function SellWorkspace({
           : null,
   })
 
-  const {
-    openPeriodOptions,
-    periodUnavailable,
-    customerOptions,
-    accessoryChoices,
-    selectedAccessoryProfile,
-    selectedAccessoryVariant,
-    accessoryCost,
-    selectedAccessoryPacks,
-    selectedAccessoryPack,
-    serviceOptions,
-    openSessions,
-    openSession,
-  } = useSaleChoices({
+  const choices = useSaleChoices({
     periods,
     periodId,
     parties,
@@ -656,6 +576,15 @@ export function SellWorkspace({
     services,
     cash,
   })
+  const {
+    openPeriodOptions,
+    periodUnavailable,
+    customerOptions,
+    selectedAccessoryProfile,
+    selectedAccessoryPack,
+    openSessions,
+    openSession,
+  } = choices
 
   /** Moves focus to an item entry field once the field has rendered. */
   function focusItemEntryField(id: "acc-qty" | "device-price") {
@@ -2934,362 +2863,75 @@ export function SellWorkspace({
             />
           }
           items={
-            <div className="flex min-w-0 flex-col gap-4">
-              {checkoutStep === 0 || wide ? (
-                <fieldset
-                  disabled={
-                    held.pending ||
-                    held.uncertain ||
-                    resumePending ||
-                    itemsLocked
+            <SellItemsPane
+              itemTab={itemTab}
+              browse={browse}
+              cards={cards}
+              addonsPanel={addonsPanel}
+              scanDraft={scanDraft}
+              itemsLocked={itemsLocked}
+              wide={wide}
+              cartShown={cartShown}
+              itemEntryRef={itemEntryRef}
+              entry={entry}
+              pageScanField={pageScanField}
+              addedItemMessage={addedItemMessage}
+              canEditCatalog={canEditCatalog}
+              confirmAddons={confirmAddons}
+              quickKeyError={quickKeyError}
+              quickKeysBusy={quickKeysBusy}
+              quickKeyAvailable={quickKeyAvailable}
+              quickKeySoldOut={quickKeySoldOut}
+              keyAddonPanel={keyAddonPanel}
+              onAddQuickKey={onAddQuickKey}
+              onStepQuickKey={onStepQuickKey}
+              onKeyAddons={onKeyAddons}
+              cardAddonPanel={cardAddonPanel}
+              onPickCatalogItem={onPickCatalogItem}
+              onStepCatalogItem={onStepCatalogItem}
+              onCardAddons={onCardAddons}
+              acceptScannedIdentifier={acceptScannedIdentifier}
+              shown={checkoutStep === 0 || wide}
+              disabled={held.pending || held.uncertain || resumePending}
+              onOpenEntry={openEntry}
+              deviceIdentity={capabilities.device_identity}
+              taxApplied={settings.data?.tax_applied}
+              forms={
+                <SellItemForms
+                  itemTab={itemTab}
+                  choices={choices}
+                  scanDraft={scanDraft}
+                  accessoryDraft={accessoryDraft}
+                  serviceDraft={serviceDraft}
+                  services={services}
+                  lines={lines}
+                  partyId={partyId}
+                  cartEditPending={cartEditPending}
+                  lookupError={lookupError}
+                  setLookupError={setLookupError}
+                  deviceIdentity={capabilities.device_identity}
+                  canViewSuppliers={booksRole}
+                  barcodeField={accessoryBarcodeField}
+                  onShowAllDevices={() => setEntry({ kind: "device" })}
+                  onDevicePicked={() => {
+                    setAddedItemMessage("")
+                    // The price is the next thing to fill.
+                    focusItemEntryField("device-price")
+                  }}
+                  onEnterKey={(event, form) =>
+                    addOnEnter(
+                      event,
+                      form === "accessory" ? addAccessory : addService
+                    )
                   }
-                  // Beside the cart the items stay in sight through Review and
-                  // Sale complete, but out of reach, so the sale cannot change
-                  // under its payment.
-                  inert={itemsLocked}
-                  ref={itemEntryRef}
-                  aria-label="Add sale items"
-                  className={cn(
-                    "flex min-w-0 flex-col gap-4",
-                    itemsLocked && "opacity-60"
-                  )}
-                >
-                  <RecordPanel
-                    aria-labelledby="sell-add-heading"
-                    render={<section />}
-                    variant="plain"
-                    // Clipped without becoming a scroller, so its controls
-                    // can pin to the items pane.
-                    className="w-full min-w-0 overflow-clip"
-                  >
-                    <SellItemsPin
-                      revealHead={Boolean(pageScanError)}
-                      head={
-                        <>
-                          <SectionTitle
-                            id="sell-add-heading"
-                            className="sr-only"
-                          >
-                            Add an item
-                          </SectionTitle>
-                          {/* Row 1: Back from a form, the search-or-scan
-                          field, + Item and the help (owner decision, 5 Dec
-                          2026). */}
-                          <div className="flex min-w-0 items-start gap-2">
-                            {entry ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                onClick={() => openEntry(null)}
-                              >
-                                <HugeiconsIcon
-                                  icon={ArrowLeft01Icon}
-                                  data-icon="inline-start"
-                                  className="rtl:rotate-180"
-                                />
-                                Back
-                              </Button>
-                            ) : null}
-                            {pageFieldShown ? (
-                              // Part of the page body: arrival puts focus here.
-                              <div data-sell-body="" className="min-w-0 flex-1">
-                                {pageScanField}
-                              </div>
-                            ) : (
-                              <div className="flex-1" />
-                            )}
-                            <SellEntryMenu
-                              deviceIdentity={capabilities.device_identity}
-                              servicesOn={servicesOn}
-                              shownItemTab={shownItemTab}
-                              onOpen={openEntry}
-                            />
-                            <SellSaleHelp
-                              taxApplied={settings.data?.tax_applied}
-                            />
-                          </div>
-                          {/* With the cart open beside the items the line is only
-                          heard, since the cart shows it; showing it would push
-                          the cards down. */}
-                          <p
-                            role="status"
-                            className={cn(
-                              "text-xs font-medium text-muted-foreground not-empty:pt-2",
-                              wide && cartShown && "sr-only"
-                            )}
-                          >
-                            {addedItemMessage}
-                          </p>
-                        </>
-                      }
-                    >
-                      {/* Row 2: the sections, then Filter, Sort and View. */}
-                      <DatabaseBar>
-                        <SellSectionTabs
-                          // With a form open no section is shown, so its tab
-                          // goes back to the section rather than opening its
-                          // menu.
-                          value={entry ? undefined : sectionTab}
-                          sections={sellSections}
-                          keys={hasQuickKeys}
-                          services={servicesOn}
-                          canEdit={canEditCatalog}
-                          onChange={(section) => {
-                            openEntry(null)
-                            if (section !== catalogView.section)
-                              // A new section starts with its own brands;
-                              // Keys drops a search, which only cards use.
-                              changeCatalogView({
-                                section,
-                                brand: undefined,
-                                ...(section === KEYS_SECTION
-                                  ? { q: undefined }
-                                  : {}),
-                              })
-                          }}
-                        />
-                        {catalogShown ? (
-                          <SellCatalogTools
-                            view={browsedView}
-                            sectionItems={browsedSection}
-                            onChange={changeCatalogView}
-                          />
-                        ) : null}
-                        {pageFieldShown ? viewMenu : null}
-                      </DatabaseBar>
-                      {/* Row 3: the count and the section's brands. */}
-                      {catalogShown ? (
-                        <SellCatalogBrands
-                          view={browsedView}
-                          sectionItems={browsedSection}
-                          shown={browsedProducts}
-                          onChange={changeCatalogView}
-                        />
-                      ) : null}
-                    </SellItemsPin>
-                    <div className="flex min-w-0 flex-col gap-4">
-                      {addons?.place === "page" ? (
-                        <SellAddonPanel
-                          id="sell-addons-page"
-                          title={addons.title}
-                          basePrice={addons.basePrice}
-                          groups={addons.groups}
-                          draft={addons.draft}
-                          onDraftChange={changeAddonDraft}
-                          autoFocus={!addons.focused}
-                          onFocused={markAddonsFocused}
-                          withQuantity={addons.withQuantity}
-                          message={addons.message}
-                          onCancel={() => showAddons(null)}
-                          onConfirm={(options, quantity) =>
-                            confirmAddons(addons, options, quantity)
-                          }
-                        />
-                      ) : null}
-                      {shownItemTab === "keys" && !catalogShown ? (
-                        <section
-                          aria-label="Quick keys"
-                          data-sell-body=""
-                          className={ENTRY_BODY}
-                        >
-                          <SellQuickKeys
-                            pages={quickKeyPages}
-                            items={itemsById}
-                            titles={itemTitles}
-                            inSale={itemCounts.inSale}
-                            plain={itemCounts.plain}
-                            addons={cardAddons}
-                            isAvailable={quickKeyAvailable}
-                            isSoldOut={quickKeySoldOut}
-                            busy={quickKeysBusy > 0}
-                            error={quickKeyError}
-                            openId={
-                              addons?.place === "card" ? addons.cardId : null
-                            }
-                            layout={sellView}
-                            renderPanel={keyAddonPanel}
-                            onAdd={onAddQuickKey}
-                            onStep={onStepQuickKey}
-                            onAddons={onKeyAddons}
-                          />
-                        </section>
-                      ) : null}
-                      {catalogShown ? (
-                        <section
-                          aria-label="Browse items"
-                          data-sell-body=""
-                          className={ENTRY_BODY}
-                        >
-                          <div className="flex min-w-0 flex-col gap-4">
-                            {quickKeyError ? (
-                              <FieldError>{quickKeyError}</FieldError>
-                            ) : null}
-                            {browsedItems.length ? (
-                              <SellCatalogGrid
-                                label={catalogSectionName(
-                                  sellSections.sections,
-                                  browsedView.section
-                                )}
-                                items={browsedItems}
-                                chosen={chosenSizes}
-                                inSale={catalogCounts.inSale}
-                                plain={catalogCounts.plain}
-                                busy={quickKeysBusy > 0}
-                                layout={sellView}
-                                addons={cardAddons}
-                                openProduct={
-                                  addons?.place === "card"
-                                    ? addons.cardId
-                                    : null
-                                }
-                                renderPanel={cardAddonPanel}
-                                onChoose={chooseSize}
-                                onAdd={onPickCatalogItem}
-                                onStep={onStepCatalogItem}
-                                onAddons={onCardAddons}
-                              />
-                            ) : emptySection ? (
-                              <SellEmptySection
-                                sectionId={emptySection.id}
-                                name={emptySection.name}
-                                items={variants.data ?? []}
-                                canEdit={canEditCatalog}
-                              />
-                            ) : (
-                              <p className="text-sm text-muted-foreground">
-                                {variants.isPending
-                                  ? "Loading items…"
-                                  : "No items match. Clear a filter to see more."}
-                              </p>
-                            )}
-                          </div>
-                        </section>
-                      ) : null}
-                      {shownItemTab === "device" ? (
-                        <SellDeviceEntry
-                          lookup={lookup}
-                          onLookupChange={(value) => {
-                            setLookup(value)
-                            setLookupError(null)
-                          }}
-                          lookupError={lookupError}
-                          addPending={deviceAddPending}
-                          scannerOpen={identifierScannerOpen}
-                          onOpenScanner={() => setIdentifierScannerOpen(true)}
-                          existingDeviceIds={cartDeviceIds(lines)}
-                          deviceUnitsOf={deviceUnitsOf}
-                          onShowAll={() => setEntry({ kind: "device" })}
-                          onPick={(device) => {
-                            setLookup(deviceLookupCode(device))
-                            setLookupError(null)
-                            setAddedItemMessage("")
-                            // The price is the next thing to fill.
-                            focusItemEntryField("device-price")
-                          }}
-                          canViewSuppliers={booksRole}
-                          onClearLookup={() => {
-                            setLookup("")
-                            setLookupError(null)
-                          }}
-                          price={price}
-                          onPriceChange={setPrice}
-                          onAdd={() => void addDevice()}
-                        />
-                      ) : null}
-                      {shownItemTab === "accessory" ? (
-                        <SellAccessoryEntry
-                          deviceIdentity={capabilities.device_identity}
-                          barcodeField={accessoryBarcodeField}
-                          choices={accessoryChoices}
-                          variantsStatus={variants.status}
-                          accessoryId={accessoryId}
-                          addPending={accessoryAddPending}
-                          onPick={(id) => selectAccessory(id, true)}
-                          onRetry={retryAccessoryVariants}
-                          profile={selectedAccessoryProfile}
-                          variant={selectedAccessoryVariant}
-                          packs={selectedAccessoryPacks}
-                          packId={accessoryPackId}
-                          onPackChange={selectAccessoryUnit}
-                          pack={selectedAccessoryPack}
-                          conversion={accessoryConversion}
-                          quantity={accessoryQty}
-                          onQuantityChange={(quantity) => {
-                            setAccessoryQty(quantity)
-                            setAccessoryConversion(null)
-                            setAccessoryQuantityError(null)
-                            setAccessoryPriceError(null)
-                          }}
-                          quantityError={accessoryQuantityError}
-                          onEnterKey={(event) =>
-                            addOnEnter(event, addAccessory)
-                          }
-                          price={accessoryPrice}
-                          onPriceChange={(value) => {
-                            accessoryPriceEdit.current += 1
-                            setAccessoryPrice(value)
-                            setAccessoryPriceError(null)
-                          }}
-                          priceError={accessoryPriceError}
-                          pricingError={accessoryPricingError}
-                          pricingPending={accessoryPricingPending}
-                          priceSource={accessoryPriceSource}
-                          cost={accessoryCost}
-                          cartEditPending={cartEditPending}
-                          onAdd={() => void addAccessory()}
-                          onReloadPrice={() =>
-                            void loadAccessoryPrice(
-                              accessoryId,
-                              partyId,
-                              accessoryPriceEdit.current
-                            )
-                          }
-                        />
-                      ) : null}
-                      {shownItemTab === "service" ? (
-                        <SellServiceEntry
-                          serviceId={serviceId}
-                          onServiceChange={selectService}
-                          servicesError={services.isError}
-                          servicesPending={services.isPending}
-                          servicesLoaded={services.isSuccess}
-                          serviceOptions={serviceOptions}
-                          onRetryServices={retrySellServices}
-                          price={servicePrice}
-                          onPriceChange={(value) => {
-                            servicePriceEdit.current += 1
-                            setServicePrice(value)
-                            setServicePriceError(null)
-                          }}
-                          onPriceKeyDown={(event) =>
-                            addOnEnter(event, addService)
-                          }
-                          priceError={servicePriceError}
-                          pricingError={servicePricingError}
-                          pricingPending={servicePricingPending}
-                          priceSource={servicePriceSource}
-                          addPending={serviceAddPending}
-                          onAdd={() => void addService()}
-                          onReloadPrice={() =>
-                            void loadServicePrice(
-                              serviceId,
-                              partyId,
-                              servicePriceEdit.current
-                            )
-                          }
-                        />
-                      ) : null}
-                    </div>
-                  </RecordPanel>
-                </fieldset>
-              ) : null}
-              {identifierScannerOpen ? (
-                <IdentifierCameraScanner
-                  onOpenChange={setIdentifierScannerOpen}
-                  onScan={acceptScannedIdentifier}
+                  onAddDevice={() => void addDevice()}
+                  onAddAccessory={() => void addAccessory()}
+                  onAddService={() => void addService()}
+                  onRetryItems={retryAccessoryVariants}
+                  onRetryServices={retrySellServices}
                 />
-              ) : null}
-            </div>
+              }
+            />
           }
           cart={
             <SellCartPane
