@@ -158,10 +158,29 @@ async fn configuration_persists_profile_completion_replay_and_me_without_posting
     )
     .await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    // A save and its retry both list the shop types, so setup keeps its choices.
+    let types = serde_json::json!(crate::domain::business_type::options());
+    for _ in 0..2 {
+        let answer = send(
+            router.clone(),
+            json_request(
+                Method::PUT,
+                "/api/business/onboarding",
+                serde_json::json!({"expected_version":3,"idempotency_key":"types","settings":{}}),
+                Some(&owner.cookies),
+                true,
+            ),
+        )
+        .await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        let answer = response_json(answer).await;
+        assert_eq!(answer["settings"]["configuration_version"], 4);
+        assert_eq!(answer["business_types"], types);
+    }
     // A later completion never opens a second year.
     business_setup::save(
         &owner.actor,
-        command(3, "complete-again", serde_json::json!({})),
+        command(4, "complete-again", serde_json::json!({})),
         true,
     )
     .await
@@ -332,6 +351,10 @@ async fn configuration_denies_staff_and_revoked_admin_compatible_patch_stays_ato
     assert_eq!(response.status(), StatusCode::OK);
     let saved = response_json(response).await;
     assert_eq!(saved["configuration_version"], 2);
+    assert_eq!(
+        saved["business_types"],
+        serde_json::json!(crate::domain::business_type::options())
+    );
     business_access::patch_member(
         &other.actor,
         &owner.user.id,
